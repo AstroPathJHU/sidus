@@ -1,0 +1,82 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling", "hatch-vcs"]
+
+[project]
+name = "sidus"
+description = "things"
+authors = [
+    {name = "Benjamin Green"},
+]
+maintainers = [
+    {name = "Benjamin Green", email = "bgreen42@jh.edu"},
+]
+dynamic = ["version"]
+requires-python = ">=3.9"
+
+license = {file = "LICENSE"}
+readme = "README.md"
+dependencies = [
+    "anndata",
+    "geopandas",
+    "pandas",
+    "rapidfuzz",
+    "scanpy",
+    "scikit-bio",
+    "scipy",
+    "scirpy",
+    "shapely",
+    "spatialdata<0.2.6",
+    "spatialdata_io",
+]
+
+[project.optional-dependencies]
+docs = [
+    "ipykernel",
+    "IPython",
+    "nbsphinx",
+    "pandoc",
+    "py2puml",
+    "pydata-sphinx-theme",
+    "sphinx",
+    "sphinxcontrib-plantuml",
+    "sphinx-autoapi>=3.2",
+    "sphinx-design",
+]
+
+test = [
+    "black",
+    "flake8",
+    "pylint",
+    "pytest",
+    "pylint-pytest",
+    "pytest-datafiles",
+]
+
+jupyter = [
+    "jupyter",
+    "sidus[docs,test]",
+]
+
+[tool.black]
+line-length = 80
+
+[tool.hatch.build.targets.wheel]
+packages = ['src/sidus']
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "_version.py"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "error",
+    'ignore:The current Dask DataFrame implementation is deprecated.:DeprecationWarning',
+    'ignore:pkg_resources is deprecated as an API.:DeprecationWarning',
+    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',
+]

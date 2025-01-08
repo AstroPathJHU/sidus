@@ -1,0 +1,6 @@
+name: sidus_test_1
+channels:
+  - defaults
+dependencies:
+  - python=3.10
+prefix: e:\tbcr_pilot_data\envs\sidus_test_1
