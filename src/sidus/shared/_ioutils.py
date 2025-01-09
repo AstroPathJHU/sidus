@@ -43,9 +43,6 @@ def update_sidus_attrs(
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
             in the ``spatialdata_attrs`` (Defaults to "merged)".
-        default_coordinate_system_key: A value specifying the default
-            coordinate system that will be used for plotting the sample
-            in the :mod:`.plotting` methods (Defaults to "downscaled_hires").
         sampleid: If added will be appended with "_\\ ``datatype_key``" and
             the table will be renamed to this.
 

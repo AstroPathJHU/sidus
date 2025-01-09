@@ -20,11 +20,10 @@ dependencies = [
     "anndata",
     "geopandas",
     "pandas",
-    "rapidfuzz",
     "scanpy",
+    "scikit-image",
     "scikit-bio",
     "scipy",
-    "scirpy",
     "shapely",
     "spatialdata<0.2.6",
     "spatialdata_io",
@@ -33,7 +32,7 @@ dependencies = [
 [project.optional-dependencies]
 docs = [
     "ipykernel",
-    "IPython",
+    "ipython>=8.6.0",
     "nbsphinx",
     "pandoc",
     "py2puml",
@@ -41,6 +40,7 @@ docs = [
     "sphinx",
     "sphinxcontrib-plantuml",
     "sphinx-autoapi>=3.2",
+    "sphinx-autodoc-typehints",
     "sphinx-design",
 ]
 
@@ -51,6 +51,7 @@ test = [
     "pytest",
     "pylint-pytest",
     "pytest-datafiles",
+    "pre-commit",
 ]
 
 jupyter = [
@@ -79,4 +80,5 @@ filterwarnings = [
     'ignore:The current Dask DataFrame implementation is deprecated.:DeprecationWarning',
     'ignore:pkg_resources is deprecated as an API.:DeprecationWarning',
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',
+    'ignore:nopython is set for njit and is ignored',
 ]
