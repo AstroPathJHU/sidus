@@ -20,14 +20,17 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.10'
+    - name: Setup ssh key
+      uses: webfactory/ssh-agent@v0.7.0
+      with:
+        ssh-private-key: |
+          ${{ secrets.SSH_PRIVATE_KEY_ASTROPATHPYDB }}
+          ${{ secrets.SSH_PRIVATE_KEY_CIRCUSS }}
     - name: Install dependencies
       run: pip install .["test"]
     - name: Format code with Black
-      run: |
-        black src/sidus --check --line-length 80
+      run: black src/sidus --check --line-length 80
     - name: Check code with flake8
-      run: |
-        flake8 .
+      run: flake8 .
     - name: Lint code with pylint
-      run: |
-        pylint --rcfile=.pylintrc src/
+      run: pylint --rcfile=.pylintrc src/

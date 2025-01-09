@@ -24,20 +24,17 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
-    - name: Setup ssh key
-      uses: webfactory/ssh-agent@v0.9.0
-      with:
-        ssh-private-key: |
-          ${{ secrets.SSH_PRIVATE_KEY_ASTROPATHPYDB }}
-          ${{ secrets.SSH_PRIVATE_KEY_CIRCUSS }}
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
-    - name: Setup token for Python installation
-      run: git config --global url."ssh://git@github.com/".insteadOf https://github.com
+    - name: Setup ssh key
+      uses: webfactory/ssh-agent@v0.7.0
+      with:
+        ssh-private-key: |
+          ${{ secrets.SSH_PRIVATE_KEY_ASTROPATHPYDB }}
+          ${{ secrets.SSH_PRIVATE_KEY_CIRCUSS }}
     - name: Install dependencies
       run: pip install .["test"]
     - name: run pytest
-      run: |
-        pytest tests -W ignore::DeprecationWarning
+      run: pytest tests -W ignore::DeprecationWarning
