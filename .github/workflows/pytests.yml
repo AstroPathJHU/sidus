@@ -27,7 +27,9 @@ jobs:
     - name: Setup ssh key
       uses: webfactory/ssh-agent@v0.9.0
       with:
-        ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+        ssh-private-key: |
+          ${{ secrets.SSH_PRIVATE_KEY_ASTROPATHPYDB }}
+          ${{ secrets.SSH_PRIVATE_KEY_CIRCUSS }}
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v5
       with:
