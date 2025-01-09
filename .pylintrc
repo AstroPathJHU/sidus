@@ -190,11 +190,7 @@ good-names=i,
            k,
            ex,
            Run,
-           _,
-           TISSUE_MASK_SMOOTHING_SIGMA,
-           TISSUE_MIN_SIZE,
-           SMALL_CO_EL,
-           MEDIUM_CO_EL
+           _
 
 # Good variable names regexes, separated by a comma. If names match any regex,
 # they will always be accepted
@@ -564,24 +560,7 @@ contextmanager-decorators=contextlib.contextmanager
 # List of members which are set dynamically and missed by pylint inference
 # system, and so shouldn't trigger E1101 when accessed. Python regular
 # expressions are accepted.
-generated-members=cv2.CC_STAT_AREA,
-                  cv2.connectedComponentsWithStats,
-                  cv2.getStructuringElement,
-                  cv2.MORPH_ELLIPSE,
-                  cv2.MORPH_CLOSE,
-                  cv2.dilate,
-                  cv2.erode,
-                  cv2.morphologyEx,
-                  cv2.MORPH_OPEN,
-                  cv2.BORDER_REPLICATE,
-                  cv2.GaussianBlur,
-                  torch.empty,
-                  torch.tensor,
-                  torch.as_tensor,
-                  cv2.UMat,
-                  cv2.imdecode,
-                  cv2.IMREAD_UNCHANGED,
-                  cv2.warpAffine
+generated-members=
 
 # Tells whether to warn about missing members when the owner of the attribute
 # is inferred to be None.
