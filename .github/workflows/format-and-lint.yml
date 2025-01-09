@@ -26,8 +26,6 @@ jobs:
         ssh-private-key: |
           ${{ secrets.SSH_PRIVATE_KEY_ASTROPATHPYDB }}
           ${{ secrets.SSH_PRIVATE_KEY_CIRCUSS }}
-    - name: Setup token for Python installation
-      run: git config --global url."ssh://git@github.com/".insteadOf https://github.com
     - name: Install dependencies
       run: pip install .["test"]
     - name: Format code with Black
