@@ -45,8 +45,6 @@ docs = [
 ]
 
 test = [
-    "circuss @ git+https://github.com/FertigLab/circuss.git@main",
-    "astropathdb @ git+https://github.com/AstroPathJHU/astropathpy-db.git@main",
     "black",
     "flake8",
     "pylint",
