@@ -103,7 +103,7 @@ class DataView(AttrsHandler):
         return self.sdata[self.table_name].obs
 
     @property
-    def obsm_view(self) -> Union[AxisArrays | AxisArraysView]:
+    def obsm_view(self) -> Union[AxisArrays, AxisArraysView]:
         """shortcut for :attr:`~anndata.AnnData.obsm` from anndata"""
         return self.sdata[self.table_name].obsm
 
@@ -123,18 +123,25 @@ class DataView(AttrsHandler):
             if table_name in tables:
                 return table_name
             raise ValueError("table_name is not a valid table")
+        #
         if len(tables) == 1:
             return tables[0]
+        #
         if len(merged_tables) == 1:
             return merged_tables[0]
-        if dtype is not None:
-            merged_dtype_tables = self.lookup_element(
-                self.sdata.tables, f"merged_{dtype}"
-            )
-            if len(merged_dtype_tables) == 1:
-                return merged_dtype_tables[0]
-            return self.table_datatypes[dtype][0]
-        return tables[0]
+        #
+        if dtype is None:
+            if len(merged_tables) > 0:
+                return merged_tables[0]
+            return tables[0]
+        #
+        merged_dtype_tables = self.lookup_element(
+            self.sdata.tables, f"merged_{dtype}"
+        )
+        #
+        if len(merged_dtype_tables) == 1:
+            return merged_dtype_tables[0]
+        return self.table_datatypes[dtype][0]
 
     def _validate_dtype(self, dtype=None):
         dtype_key = self.uns_view[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY]
@@ -174,9 +181,15 @@ class DataView(AttrsHandler):
             A list of all matching keys.
         """
         if label == "":
-            searchable = re_compile(sampleid).match
+            if sampleid is not None:
+                searchable = re_compile(sampleid).match
+            else:
+                searchable = re_compile("").match
         else:
-            searchable = re_compile(f"{sampleid}_{label}").match
+            if sampleid is not None:
+                searchable = re_compile(f"{sampleid}_{label}").match
+            else:
+                searchable = re_compile(label).match
         return list(filter(searchable, list(element.keys())))
 
 

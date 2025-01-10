@@ -29,3 +29,9 @@ def test_dataview(sampleid_pt15, datafiles):
     #
     assert dview.dtype == "rna"
     assert dview.table_name == "pt15_rna"
+    #
+    sdata["merged_rna"] = sdata["pt15_rna"].copy()
+    dview = DataView(sdata)
+    #
+    assert dview.dtype == "rna"
+    assert dview.table_name == "merged_rna"
