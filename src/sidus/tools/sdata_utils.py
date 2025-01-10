@@ -77,21 +77,15 @@ class DataView(AttrsHandler):
     Base class for visuals in the spatial project.
     """
 
-    def __init__(self, *args, dtype="ir", table_name=None, **kwargs):
+    def __init__(self, *args, dtype=None, table_name=None, **kwargs):
         #
         super().__init__(*args, **kwargs)
         #
-        if table_name is not None:
-            self.__table_name = table_name
-        else:
-            self.__table_name = f"merged_{dtype}"
-        #
-        if self.__table_name not in self.sdata:
-            self.__table_name = self.table_datatypes[dtype][0]
+        self.__table_name = self._validate_table_name(table_name, dtype)
+        self.dtype = self._validate_dtype(dtype)
         #
         self.sample_keys = self.datatype_regions[dtype]
         self.table_keys = self.table_datatypes[dtype]
-        self.dtype = dtype
 
     @property
     def table_name(self) -> str:
@@ -109,7 +103,7 @@ class DataView(AttrsHandler):
         return self.sdata[self.table_name].obs
 
     @property
-    def obsm_view(self) -> Union[AxisArrays | AxisArraysView]:
+    def obsm_view(self) -> Union[AxisArrays, AxisArraysView]:
         """shortcut for :attr:`~anndata.AnnData.obsm` from anndata"""
         return self.sdata[self.table_name].obsm
 
@@ -117,6 +111,45 @@ class DataView(AttrsHandler):
     def uns_view(self) -> MutableMapping:
         """shortcut for :attr:`~anndata.AnnData.uns` from anndata"""
         return self.sdata[self.table_name].uns
+
+    def _validate_table_name(self, table_name, dtype):
+        #
+        tables = [k for k, _ in self.sdata.tables.items()]
+        merged_tables = self.lookup_element(self.sdata.tables, "merged")
+        #
+        if len(tables) == 0:
+            raise ValueError("sdata must have tables element for DataView")
+        if table_name is not None:
+            if table_name in tables:
+                return table_name
+            raise ValueError("table_name is not a valid table")
+        #
+        if len(tables) == 1:
+            return tables[0]
+        #
+        if len(merged_tables) == 1:
+            return merged_tables[0]
+        #
+        if dtype is None:
+            if len(merged_tables) > 0:
+                return merged_tables[0]
+            return tables[0]
+        #
+        merged_dtype_tables = self.lookup_element(
+            self.sdata.tables, f"merged_{dtype}"
+        )
+        #
+        if len(merged_dtype_tables) == 1:
+            return merged_dtype_tables[0]
+        return self.table_datatypes[dtype][0]
+
+    def _validate_dtype(self, dtype=None):
+        dtype_key = self.uns_view[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY]
+        if dtype is not None and dtype != dtype_key:
+            raise ValueError(
+                "dtype of detected table does not match dtype input"
+            )
+        return dtype_key
 
     def uns_nested_dict_as_pd(
         self,
@@ -148,9 +181,15 @@ class DataView(AttrsHandler):
             A list of all matching keys.
         """
         if label == "":
-            searchable = re_compile(sampleid).match
+            if sampleid is not None:
+                searchable = re_compile(sampleid).match
+            else:
+                searchable = re_compile("").match
         else:
-            searchable = re_compile(f"{sampleid}_{label}").match
+            if sampleid is not None:
+                searchable = re_compile(f"{sampleid}_{label}").match
+            else:
+                searchable = re_compile(label).match
         return list(filter(searchable, list(element.keys())))
 
 
