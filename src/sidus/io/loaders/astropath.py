@@ -367,7 +367,7 @@ class AstroSample(PathUtils):
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for data and stores it in an attribute named
-    :attr:`~.AstroPathSample.sdata`.
+    :attr:`~.AstroSample.sdata`.
 
     Args:
         %(AstroPathMxFSpatialPaths:args)s
