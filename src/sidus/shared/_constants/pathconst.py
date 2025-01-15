@@ -1,0 +1,88 @@
+"""Constants for different path properties used in the code."""
+
+from dataclasses import dataclass
+
+from spatialdata_io._constants._constants import VisiumKeys
+
+
+@dataclass
+class PCONST:
+    """Constants for general paths used in the code."""
+
+    #######################
+    # project level paths #
+    #######################
+    SAMPLES_SPEC = "samples.csv"
+    ############################
+    # samples csv column names #
+    ############################
+    SAMPLES_ID = "sampleid"
+    SAMPLES_RNA_ID = "spatial_rna_id"
+    STATIC_SAMPLE_ID = f"<{SAMPLES_ID}>"
+
+
+@dataclass
+class VisiumCONST:
+    """Constants for visium spatial paths used in the code."""
+
+    # spatial rna paths
+    SPATIAL_RNA_SPEC = "spatial_rna"
+    SPATIAL_SPEC = "spatial"
+    SPATIAL_PATH_SCANPY_VARNAME = "path"
+    SPATIAL_COUNT_FILE = "count_file"
+    SPATIAL_SOURCE_IMAGE_PATH = "source_image_path"
+    # spaceranger paths
+    BARCODES_SPEC = "barcodes.tsv"
+    FEATURES_SPEC = "features.tsv"
+    MATRIX_SPEC = "matrix.mtx"
+    FILTERED_COUNTS_SPEC = VisiumKeys.FILTERED_COUNTS_FILE
+    #
+    TISSUE_POSITIONS_SPEC_1 = VisiumKeys.SPOTS_FILE_1
+    TISSUE_POSITIONS_SPEC_2 = VisiumKeys.SPOTS_FILE_2
+    #
+    FILE_NAMES = [
+        BARCODES_SPEC,
+        FEATURES_SPEC,
+        VisiumKeys.FILTERED_COUNTS_FILE,
+        VisiumKeys.RAW_COUNTS_FILE,
+        MATRIX_SPEC,
+    ]
+    #
+    ALIGNED_FIDUCIALS_SPEC = "aligned_fiducials.jpg"
+    DETECTED_TISSUE_IMAGE_SPEC = "detected_tissue_image.jpg"
+    #
+    TISSUE_HIRES_IMAGE_SPEC = "tissue_hires_image.png"
+    TISSUE_LOWRES_IMAGE_SPEC = "tissue_lowres_image.png"
+    SPATIAL_EXTEN = "-1"
+
+
+@dataclass
+class AstroPathCONST:
+    """Constants for AstroPath spatial paths used in the code."""
+
+    EXPR_BITMAP = {
+        "DAPI": 0,
+        "480": 2,
+        "520": 4,
+        "540": 8,
+        "570": 16,
+        "620": 32,
+        "650": 64,
+        "670": 128,
+        "690": 256,
+    }
+    # Merge Config Columns
+    TARGET = "target"
+    TARGETTYPE = "targettype"
+    OPAL = "opal"
+    COMPARTMENT = "compartment"
+    COEXPRESSIONSTATUS = "coexpressionstatus"
+    IMAGEQA = "imageqa"
+    #
+    MEMBRANE = "membrane"
+    TUMOR = "Tumor"
+    LINEAGE = "Lineage"
+    EXPRESSION = "Expression"
+    OTHER = "Other"
+    #
+    CELLID = "cellid"

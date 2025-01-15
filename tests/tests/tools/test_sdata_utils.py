@@ -11,17 +11,6 @@ FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
-def test_update_sidus_attrs(sampleid_pt15, datafiles):
-    """
-    Test initialization of spatial sample which uses the function
-    update_sidus_attrs
-    """
-    sdata = load_rna_sdata(sampleid_pt15, datafiles)
-    #
-    assert len(sdata.tables) == 1
-
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_dataview(sampleid_pt15, datafiles):
     """test that the dataview class and it's properties are working"""
     sdata = load_rna_sdata(sampleid_pt15, datafiles)

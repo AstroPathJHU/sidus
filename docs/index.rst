@@ -1,0 +1,105 @@
+:html_theme.sidebar_secondary.remove:
+
+.. include:: ./defs/external_refs.txt
+
+
+.. _sidus_home_page:
+
+.. image:: ./_figs/sidus_logo_wide.png
+   :alt: sidus (Scalable Interface for Data and Universal Spatial-Omics)
+   :class: dark-light
+   :align: center
+
+=========================================================
+
+.. image:: https://img.shields.io/badge/Python-3.9-3776AB?style=plastic&logo=python&logoColor=ffdd54
+   :target: https://www.python.org
+   :alt: Python 3.9
+
+
+.. image:: https://img.shields.io/badge/Python-3.10-3776AB?style=plastic&logo=python&logoColor=ffdd54
+   :target: https://www.python.org
+   :alt: Python 3.10
+
+-------------------------------------------------------------------------------
+
+*sidus* (Scalable Interface for Data and Universal Spatial-Omics) is a |python| 
+package designed for convenient and scalable analysis of multiomic spatial data
+across multiple samples and modalities. The name *sidus*, meaning
+"a group of stars" or "constellation" in Latin, reflects the package's
+inspiration from astronomy, where many of its spatial analysis methods
+originate.
+
+At it's core, *sidus* leverages the :class:`~spatialdata.SpatialData` format,
+introducing modifications that enable a clean, streamlined analysis and plotting
+API. These enhancements facilitate seamless integration with interactive
+visualization tools, with most plotting functionalities built on the
+HoloViews backend for a rich, dynamic user experience.
+
+Furthermore, *sidus* supports standardized analysis by unifying element naming
+conventions and enhancing the ``spatialdata_attrs`` within
+the :attr:`~anndata.AnnData.uns`. Its robust and scalable data architecture,
+built around a flexible :ref:`data_organization_doc`, ensures efficient handling
+and analysis of diverse multiomic spatial datasets.
+
+-------------------------------------------------------------------------------
+
+.. grid:: 1 2 2 4
+   :gutter: 3
+
+   .. grid-item-card:: :material-outlined:`info;2em;sd-text-info` Introduction
+      :link: intro/introduction
+      :link-type: doc
+
+      Learn about sidus
+      and how to set up an environment.
+   
+   .. grid-item-card:: :material-outlined:`schema;2em;sd-text-info` Library Design
+      :link: design/library_design
+      :link-type: doc
+      
+      Explore the package’s architecture,
+      including data organization and
+      primary data structures.
+
+   .. grid-item-card:: :material-outlined:`data_exploration;2em;sd-text-info` Tutorials
+      :link: pkg_examples_tutorials/examples_and_tutorials
+      :link-type: doc
+      
+      Get started with some easy
+      examples and tutorials!
+
+   .. grid-item-card:: :material-outlined:`api;2em;sd-text-info` API
+      :link: _generated/index
+      :link-type: doc
+      
+      A complete API documentation.
+
+-------------------------------------------------------------------------------
+
+.. toctree::
+   :hidden:
+   :caption: Components
+
+   intro/introduction
+   design/library_design
+   pkg_examples_tutorials/examples_and_tutorials
+
+*sidus* API:
+----------------------
+
+*sidus* Modules
+^^^^^^^^^^^^^^^^^^^^^^^
+
+.. autoapisummary::
+
+   sidus.io
+   sidus.tools
+   sidus.plotting
+
+.. toctree::
+   :hidden:
+   :caption: API
+
+   API <_generated/index>
+   

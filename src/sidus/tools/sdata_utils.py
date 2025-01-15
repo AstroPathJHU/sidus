@@ -16,7 +16,152 @@ from spatialdata.transformations.transformations import Identity
 from xarray.core.dataarray import DataArray
 
 
-from ..shared._constants import DCONST
+from ..shared._constants import DCONST, SIDUSCONST
+
+
+def update_sidus_attrs(
+    sdata: SpatialData,
+    table_key: str,
+    datatype_key: Optional[str] = None,
+    merged_key: Optional[str] = None,
+    sampleid: Optional[str] = None,
+) -> SpatialData:
+    """
+    Update the ``spatialdata_attrs`` in``sdata`` with *SIDUS* keys.
+
+    Add the key input variables (defined in the parameters section below)
+    to new named keys in the ``spatialdata_attrs`` of the
+    :attr:`~anndata.AnnData.uns`. We call these the *SIDUS* keys.
+
+    New ``spatialdata_attrs`` keys:
+        - ``datatype_key`` (defaults to "rna")
+        - ``merged_key`` (defaults to "merged")
+        - ``default_coordinate_system_key``
+            (defaults to "downscaled_hires")
+
+
+    If a ``table_key`` and ``sampleid`` are added, rename the
+    :attr:`~spatialdata.SpatialData.tables` ``table_key`` to
+    ":term:`sampleid`\\_``datatype_key``".
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` to update.
+        table_key: The table key to work on.
+        datatype_key: A value specifying the ``datatype``. This will be added
+            to a "datatype_key" in the ``spatialdata_attrs``
+            (Defaults to "rna").
+        merged_key: A value specifying a group of samples to concatenate and
+            analyze together downstream. This will be added to a "merged_key"
+            in the ``spatialdata_attrs`` (Defaults to "merged)".
+        sampleid: If added will be appended with "_\\ ``datatype_key``" and
+            the table will be renamed to this.
+
+    Note:
+        Defaults do not replace pre-existing values.
+    """
+    if SIDUSCONST.ATTRS_KEY not in sdata[table_key].uns:
+        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY] = {}
+    #
+    if datatype_key is not None:
+        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
+            SIDUSCONST.DATATYPE_KEY
+        ] = datatype_key
+    #
+    if merged_key is not None:
+        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
+            SIDUSCONST.MERGED_KEY
+        ] = merged_key
+    #
+    if sampleid is not None:
+        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
+            SIDUSCONST.SAMPLEID_KEY
+        ] = sampleid
+        new_key = DCONST.LABEL_SPACER.join(
+            (
+                sampleid,
+                sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
+                    SIDUSCONST.DATATYPE_KEY
+                ],
+            )
+        )
+        #
+        if new_key != table_key:
+            sdata[new_key] = sdata[table_key]
+            del sdata[table_key]
+    #
+    return sdata
+
+
+def sidus_element_label(
+    sampleid: str,
+    element_label: str,
+    sample_label: Optional[Union[bool, str]] = None,
+) -> str:
+    """Generalize element label creation"""
+    if sample_label is not None:
+        if isinstance(sample_label, bool):
+            return DCONST.LABEL_SPACER.join(
+                (SIDUSCONST.SAMPLE_LABEL, sampleid, element_label)
+            )
+        return DCONST.LABEL_SPACER.join((sample_label, sampleid, element_label))
+    return DCONST.LABEL_SPACER.join((sampleid, element_label))
+
+
+def lookup_element(
+    element,
+    label: Optional[str] = "",
+    sampleid: Optional[Union[str, int]] = None,
+) -> list:
+    """
+    Lookup an ``element`` for a ``sampleid`` with a ``label``.
+
+    :class:`.AstroSample` labels the elements by prefixing with
+    "sampleid\\_\\ ``sampleid``\\_<element_identifier>".
+    We can then lookup sample specific elements with this method.
+    Below are examples of different elements with this label format.
+
+    Default Images Labels:
+        - "sampleid\\_\\ ``sampleid``\\_image"
+        - EX: "sampleid_1_image"
+
+    Default Annotations Labels:
+        - "sampleid\\_\\ ``sampleid``\\_\\annotations"
+        - EX: "sampleid_1_annotations"
+
+    Default Cells Labels:
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_points"
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
+
+    .. note::
+
+        Spaces in annotation names from the database are replaced with
+        "-".
+
+    Args:
+        element: The spatial data element to perform the lookup on
+            (EX: 'images', 'shapes', 'tables').
+        label: A specific :class:`.AstroSample` label (EX: "_images_",
+            "_rgb_", "_cell_geoms", "_annotations", ...).
+        sampleid: By default, the lookup is performed using the
+            current ``sampleid``, passing a
+            sampleid will lookup keys for that sample instead.
+
+    Returns:
+        A list of all matching keys.
+    """
+    if sampleid is not None:
+        search_str = DCONST.LABEL_SPACER.join(
+            (
+                f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
+                f")?{sampleid}",
+            )
+        )
+    else:
+        search_str = ""
+    if label != "":
+        search_str = DCONST.LABEL_SPACER.join((search_str, label))
+    return list(filter(re_compile(search_str).match, list(element.keys())))
 
 
 @dataclass(init=False)
@@ -29,6 +174,7 @@ class AttrsHandler:
     table_groups: defaultdict
     table_datatypes: defaultdict
     datatype_regions: defaultdict
+    datatype_samples: defaultdict
 
     def __init__(self, sdata: SpatialData):
         #
@@ -36,6 +182,7 @@ class AttrsHandler:
         self.__get_table_groups()
         self.__get_table_datatypes()
         self.__get_datatype_regions()
+        self.__get_datatype_samples()
 
     def __get_table_groups(self):
         """
@@ -44,9 +191,8 @@ class AttrsHandler:
         self.table_groups = defaultdict(list)
         #
         for table_key, table in self.sdata.tables.items():
-            group = table.uns[TableModel.ATTRS_KEY][DCONST.MERGED_KEY]
+            group = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
             self.table_groups[group].append(table_key)
-        #
 
     def __get_table_datatypes(self):
         """get datatypes"""
@@ -54,21 +200,32 @@ class AttrsHandler:
         for table_key, table in self.sdata.tables.items():
             if table_key in self.table_groups:
                 continue
-            datatype = table.uns[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY]
+            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
             self.table_datatypes[datatype].append(table_key)
 
     def __get_datatype_regions(self):
-        """get groups"""
+        """get groups based on regions"""
         self.datatype_regions = defaultdict(list)
         for table_key, table in self.sdata.tables.items():
             if table_key in self.table_groups:
                 continue
-            datatype = table.uns[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY]
+            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
             region_key = table.uns[TableModel.ATTRS_KEY][
                 TableModel.REGION_KEY_KEY
             ]
             self.datatype_regions[datatype].append(
                 table.uns[TableModel.ATTRS_KEY][region_key]
+            )
+
+    def __get_datatype_samples(self):
+        """get groups based on regions"""
+        self.datatype_samples = defaultdict(list)
+        for table_key, table in self.sdata.tables.items():
+            if table_key in self.table_groups:
+                continue
+            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
+            self.datatype_samples[datatype].append(
+                table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
             )
 
 
@@ -115,7 +272,7 @@ class DataView(AttrsHandler):
     def _validate_table_name(self, table_name, dtype):
         #
         tables = [k for k, _ in self.sdata.tables.items()]
-        merged_tables = self.lookup_element(self.sdata.tables, "merged")
+        merged_tables = lookup_element(self.sdata.tables, sampleid="merged")
         #
         if len(tables) == 0:
             raise ValueError("sdata must have tables element for DataView")
@@ -135,8 +292,8 @@ class DataView(AttrsHandler):
                 return merged_tables[0]
             return tables[0]
         #
-        merged_dtype_tables = self.lookup_element(
-            self.sdata.tables, f"merged_{dtype}"
+        merged_dtype_tables = lookup_element(
+            self.sdata.tables, label=dtype, sampleid="merged"
         )
         #
         if len(merged_dtype_tables) == 1:
@@ -144,7 +301,7 @@ class DataView(AttrsHandler):
         return self.table_datatypes[dtype][0]
 
     def _validate_dtype(self, dtype=None):
-        dtype_key = self.uns_view[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY]
+        dtype_key = self.uns_view[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
         if dtype is not None and dtype != dtype_key:
             raise ValueError(
                 "dtype of detected table does not match dtype input"
@@ -167,103 +324,6 @@ class DataView(AttrsHandler):
             .swaplevel(0, 1)
             .sort_index()
         )
-
-    def lookup_element(
-        self,
-        element,
-        label: Optional[str] = "",
-        sampleid: Optional[Union[str, int]] = None,
-    ) -> list:
-        """
-        Lookup a key for a sample with a label in a spatial data element.
-
-        Returns:
-            A list of all matching keys.
-        """
-        if label == "":
-            if sampleid is not None:
-                searchable = re_compile(sampleid).match
-            else:
-                searchable = re_compile("").match
-        else:
-            if sampleid is not None:
-                searchable = re_compile(f"{sampleid}_{label}").match
-            else:
-                searchable = re_compile(label).match
-        return list(filter(searchable, list(element.keys())))
-
-
-def update_sidus_attrs(
-    sdata: SpatialData,
-    table_key: str,
-    datatype_key: Optional[str] = None,
-    merged_key: Optional[str] = None,
-    sampleid: Optional[str] = None,
-) -> SpatialData:
-    """
-    Update the ``spatialdata_attrs`` in``sdata`` with *SIDUS* keys.
-
-    Add the key input variables (defined in the parameters section below)
-    to new named keys in the ``spatialdata_attrs`` of the
-    :attr:`~anndata.AnnData.uns`. We call these the *SIDUS* keys.
-
-    New ``spatialdata_attrs`` keys:
-        - ``datatype_key`` (defaults to "rna")
-        - ``merged_key`` (defaults to "merged")
-        - ``default_coordinate_system_key``
-            (defaults to "downscaled_hires")
-
-
-    If a ``table_key`` and ``sampleid`` are added, rename the
-    :attr:`~spatialdata.SpatialData.tables` ``table_key`` to
-    ":term:`sampleid`\\_``datatype_key``".
-
-    Args:
-        sdata: A :class:`~spatialdata.SpatialData` to update.
-        table_key: The table key to work on.
-        datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the ``spatialdata_attrs``
-            (Defaults to "rna").
-        merged_key: A value specifying a group of samples to concatenate and
-            analyze together downstream. This will be added to a "merged_key"
-            in the ``spatialdata_attrs`` (Defaults to "merged)".
-        sampleid: If added will be appended with "_\\ ``datatype_key``" and
-            the table will be renamed to this.
-
-    Note:
-        Defaults do not replace pre-existing values.
-    """
-    if datatype_key is None:
-        sdata[table_key].uns[TableModel.ATTRS_KEY].setdefault(
-            DCONST.DATATYPE_KEY, DCONST.RNA_MODALITY_ID
-        )
-    else:
-        sdata[table_key].uns[TableModel.ATTRS_KEY][
-            DCONST.DATATYPE_KEY
-        ] = datatype_key
-    #
-    if merged_key is None:
-        sdata[table_key].uns[TableModel.ATTRS_KEY].setdefault(
-            DCONST.MERGED_KEY, DCONST.RNA_MODALITY_MERGED_KEY
-        )
-    else:
-        sdata[table_key].uns[TableModel.ATTRS_KEY][
-            DCONST.MERGED_KEY
-        ] = merged_key
-    #
-    if table_key is not None and sampleid is not None:
-        new_key = DCONST.LABEL_SPACER.join(
-            (
-                sampleid,
-                sdata[table_key].uns[TableModel.ATTRS_KEY][DCONST.DATATYPE_KEY],
-            )
-        )
-        #
-        if new_key != table_key:
-            sdata[new_key] = sdata[table_key]
-            del sdata[table_key]
-    #
-    return sdata
 
 
 class ImageHandler:
@@ -413,7 +473,6 @@ def crop_sdata_image(*args, **kwargs):
     .. seealso::
 
         :meth:`.ImageHandler.crop_image`
-        :meth:`.ImageHandler.color_transformation`
     """
     _cropped_img, _ = ImageHandler().crop_image(*args, **kwargs)
     #

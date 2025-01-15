@@ -1,0 +1,21 @@
+.wy-nav-content {
+    max-width: 99% !important;
+}
+
+.document,
+.plantuml {
+    overflow: auto;
+}
+
+.py.property {
+    display: block !important;
+}
+
+.text-container {
+    background-image: url('../_figs/sidus_logo.png');
+    background-size: cover;
+    /* Adjust as needed */
+    background-repeat: no-repeat;
+    /* Ensure the image doesn't repeat */
+    /* Additional background properties can be added as needed */
+}

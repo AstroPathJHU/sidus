@@ -1,0 +1,5 @@
+Name,Description
+sampleid,a unique ID for each patient
+spatial_ir_seq_id_read_1,the file name for the read 1 tbcr sequencing file
+spatial_ir_seq_id_read_2,the file name for the read 2 tbcr sequencing file
+spatial_rna_id,the file name for the rna sequencing file
