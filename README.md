@@ -1,2 +1,23 @@
-# sidus
-A package for spatial data visualization and analysis 
+# <p align="center"><img src='./docs/_figs/sidus_logo_wide.png' alt="sidus (Scalable Interface for Data and Universal Spatial-Omics)" /></p>
+
+
+[![python](https://img.shields.io/badge/Python-3.9-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
+[![python](https://img.shields.io/badge/Python-3.10-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
+<br>
+<br>
+*sidus* is a package for spatial data visualization and analysis. The full documentation for the package can be found
+[here](https://silver-chainsaw-wo1e34l.pages.github.io/).
+
+### Contributing
+See the [Contributing Page](https://silver-chainsaw-wo1e34l.pages.github.io/intro/contributing.html) for details on how to contribute.
+
+# Installation and Getting Started
+## Installation
+clone the repository with: <br>
+```
+git clone https://github.com/AstroPathJHU/sidus.git
+```
+navigate to the repository in a command prompt and use the following command to install:
+```
+pip install .
+```
