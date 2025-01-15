@@ -1,0 +1,105 @@
+"""
+Base classes for paths objects at a project level (collection of samples).
+"""
+
+from dataclasses import dataclass, InitVar
+from typing import Union, Optional
+from pathlib import Path
+
+from ...shared._constants import PCONST
+from .._ioutils import PathUtils
+
+
+@dataclass(init=False)
+class ProjectSpatialPaths(PathUtils):
+    """
+    The project level paths. If a :term:`project_path` is supplied, this
+    path should be a directory containing the data for all samples to be
+    analyzed and a 'samples.csv' file in the format described in
+    :ref:`samples.csv`. A ``samples_csv_path`` can also be provided that
+    accepts a fully qualified path to the 'samples.csv' file. If a
+    ``samples_csv_path`` is provided but a ``project_path`` is not
+    provided the ``project_path`` will be defined as the folder containing
+    the ``samples_csv_path``.
+
+    Args:
+        project_path: The path to a project for a set of samples to analyze.
+        samples_csv_path: Path to the samples.csv file for a set of samples.
+            Defaults to " ``project_path``/samples.csv", see :ref:`samples.csv`
+            for more details.
+
+    .. see also::
+
+        :ref:`data_structure_diagram_doc`:
+            - Diagram of the directory structure with path delination and
+              descriptions.
+
+        :func:`.load_sidus_project`:
+            - Implentation of loading the project.
+    """
+
+    project_path: InitVar[Union[Path, str]]
+    samples_csv_path: InitVar[Union[Path, str]]
+    """
+    Parameter set indicated by the clonotype analysis.
+    """
+    project: Path
+    samples: Path
+
+    def __init__(
+        self,
+        project_path: Optional[Union[Path, str]] = None,
+        samples_csv_path: Optional[Union[Path, str]] = None,
+    ):
+        #
+        # Use the samples_csv_path directory if samples_csv_path is provided
+        # but not project.
+        #
+        if project_path is None and samples_csv_path is not None:
+            project_path = self._path_name(samples_csv_path)
+        #
+        self.project = project_path
+        self.samples = samples_csv_path
+
+    @property
+    def project(self) -> Path:
+        """
+        Path to the data for all samples to analyze.
+
+        Sample level data is expected to be in named subfolders
+        of this directory.
+        """
+        return self.__project
+
+    @project.setter
+    def project(self, value: Union[Path, str]):
+        if value is None:
+            self.__project = value
+        else:
+            self.__project = Path(value)
+
+    @property
+    def samples(self) -> Path:
+        """
+        Path to the :ref:`samples.csv`.
+        """
+        return self.__samples
+
+    @samples.setter
+    def samples(self, value: Union[Path, str]):
+        #
+        if value is not None:
+            self.__samples = Path(value)
+        elif self.project is not None:
+            self.__samples = self.append_project_path(PCONST.SAMPLES_SPEC)
+        else:
+            self.__samples = None
+
+    def append_project_path(self, value: Union[Path, str]) -> Path:
+        """
+        Return a new path object of the project_path appended with the value.
+
+        Args:
+            value: the value to append the path with
+        """
+        return self._path_join(self.project, value)

@@ -1,0 +1,45 @@
+name: Test Deploy Sphinx documentation to Pages
+
+# Runs on pushes targeting the default branch
+on:
+  push:
+    branches-ignore: [main]
+
+# Cancel any in-progress job or run
+# https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#concurrency
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-deployment:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+    - name: install pandoc
+      uses: pandoc/actions/setup@main
+    - name: sudo update
+      run: sudo apt-get update
+    - name: install graphviz
+      run: sudo apt-get install -y default-jre graphviz
+    - name: checkout code
+      uses: actions/checkout@v4
+    - name: download plantuml
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        REPO: plantuml/plantuml
+        DOWNLOAD_URL: 'https://github.com/plantuml/plantuml/releases/tag/v1.2024.6/download/plantuml.jar'
+      run: |
+        mkdir -p /home/runner/work/sidus/sidus//./docs/_extens
+        gh release download v1.2024.6 --repo "$REPO" \
+            --pattern 'plantuml.jar' \
+            --output '/home/runner/work/sidus/sidus//./docs/_extens/plantuml.jar'
+        chmod +x /home/runner/work/sidus/sidus//./docs/_extens/plantuml.jar
+    - id: deployment
+      uses: sphinx-notes/pages@v3
+      with:
+        checkout: false
+        publish: false

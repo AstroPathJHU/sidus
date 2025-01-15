@@ -1,0 +1,88 @@
+.. |airr| replace:: `AIRR`_
+.. _AIRR: https://docs.airr-community.org/en/stable/
+
+.. |astropath| replace:: `AstroPath`_
+.. _AstroPath: https://www.astropath.org/
+
+.. |astropathdb_issue| replace:: `ISSUE in astropathdb`_
+.. _ISSUE in astropathdb: https://github.com/AstroPathJHU/astropathpy-db/issues
+
+.. |autodoc| replace:: `autodoc`_
+.. _autodoc: https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#module-sphinx.ext.autodoc
+
+.. |autoapi| replace:: `autoapi`_
+.. _autoapi: https://sphinx-autoapi.readthedocs.io/en/latest/
+
+.. |bids| replace:: `Brain Imaging Data Structure (BIDS)`_
+.. _Brain Imaging Data Structure (BIDS): https://www.nature.com/articles/sdata201644
+
+.. |black| replace:: `black`_
+.. _black: https://black.readthedocs.io/en/stable
+
+.. |circuss_issue| replace:: `ISSUE in circuss`_
+.. _ISSUE in circuss: https://github.com/FertigLab/circuss/issues
+
+.. |cmd| replace:: `command prompt`_
+.. _command prompt: https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands#command-line-shells
+
+.. |conda| replace:: `conda`_
+.. _conda: https://anaconda.org/anaconda/conda
+
+.. |fix pip| replace:: `How To Fix 'Pip' Is Not Recognized As An Internal Or External Command`_
+.. _How To Fix 'Pip' Is Not Recognized As An Internal Or External Command: https://www.alphr.com/pip-is-not-recognized-as-an-internal-or-external-command/
+
+.. |flake8| replace:: `flake8`_
+.. _flake8: https://flake8.pycqa.org/en/latest/
+
+.. |GI| replace:: `ISSUE`_
+.. _ISSUE: https://docs.github.com/en/issues/tracking-your-work-with-issues/about-issues#about-issues
+
+.. |holoviews| replace:: `HoloViews`_
+.. _HoloViews: https://holoviews.org/index.html
+
+.. |jupyter| replace:: `Jupyter`_
+.. _Jupyter: https://jupyter.org/
+
+.. |linelength| replace:: 80
+
+.. |main| replace:: `main`_
+.. _main: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches#about-branches
+
+.. |mixcr| replace:: `MIXCR`_
+.. _MIXCR: https://mixcr.com/
+
+.. |PR| replace:: `pull requests`_
+.. _pull requests: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests#about-pull-requests
+
+.. |push| replace:: `git push`_
+.. _git push: https://github.com/git-guides/git-push#git-push
+
+.. |pylint| replace:: `pylint`_
+.. _pylint: https://pylint.readthedocs.io/en/stable/#pylint
+
+.. |python| replace:: `Python`_
+.. _Python: https://www.python.org/
+
+.. |pypi| replace:: `PyPI`_
+.. _PyPI: https://pypi.org/
+
+.. |sciserver| replace:: `SciServer`_
+.. _SciServer: https://sciserver.org/
+
+.. |sciserver_compute| replace:: `SciServer Compute`_
+.. _SciServer Compute: https://apps.sciserver.org/compute/
+
+.. |sdss| replace:: `Sloan Digital Sky Survey (SDSS)`_
+.. _Sloan Digital Sky Survey (SDSS): https://www.sdss.org/
+
+.. |sidus_issue| replace:: `ISSUE in sidus`_
+.. _ISSUE in sidus: https://github.com/AstroPathJHU/sidus/issues
+
+.. |sphinx| replace:: `Sphinx`_
+.. _Sphinx: https://www.sphinx-doc.org/en/master/
+
+.. |subpackage| replace:: `subpackage`_
+.. _subpackage: https://packaging.python.org/en/latest/guides/packaging-namespace-packages/#packaging-namespace-packages
+
+.. |vscode| replace:: `VSCode`_
+.. _VSCode: https://code.visualstudio.com/
