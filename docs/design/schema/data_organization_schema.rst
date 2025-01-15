@@ -30,14 +30,14 @@ input paths as literals, overriding default references unless otherwise noted.
 .. grid:: 1 2 2 2
    :gutter: 5
 
-   .. grid-item-card:: :material-outlined:`storage;2em;sd-text-danger` Data Structure Diagram
+   .. grid-item-card:: :material-outlined:`storage;2em;sd-text-primary` Data Structure Diagram
       :link: data_structure_diagram
       :link-type: doc
 
       A data structure diagram
       with linked definitions for referencing
 
-   .. grid-item-card:: :material-outlined:`article;2em;sd-text-danger` samples.csv
+   .. grid-item-card:: :material-outlined:`article;2em;sd-text-primary` samples.csv
       :link: samples_csv
       :link-type: doc
       

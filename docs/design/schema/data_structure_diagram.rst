@@ -16,19 +16,25 @@ is similar to the |bids| model.”
 
 --------------------------------------------------------------------------
 
-|  :material-outlined:`folder_open;2em;sd-text-danger` :term:`project_path`: 'x:'
-|    :material-outlined:`article;2em;sd-text-danger` :ref:`samples_csv`
-|    :material-outlined:`folder;2em;sd-text-danger` :term:`sampleid`: 'sampleid_0'
-|    :material-outlined:`folder;2em;sd-text-danger` :term:`sampleid`: 'sampleid_1'
-|    :material-outlined:`folder;2em;sd-text-danger` :term:`sampleid`: 'sampleid_2'
-|    :material-outlined:`folder_open;2em;sd-text-danger` :term:`sampleid`: 'sampleid_0' :term:`sampleid`: 'sampleid_3'      
-|      :material-outlined:`folder_open;2em;sd-text-danger` :term:`spatial_rna_path`: 'spatial_rna' *
-|        :material-outlined:`article;2em;sd-text-danger` ``barcodes``: 'barcodes.tsv'
-|        :material-outlined:`article;2em;sd-text-danger` ``features``: 'features.tsv'
-|        :material-outlined:`perm_media;2em;sd-text-danger` ``filtered_features``: 'filtered_features_bc_matrix.h5'
-|        :material-outlined:`perm_media;2em;sd-text-danger` ``raw_features``: 'raw_features_bc_matrix.h5'
-|        :material-outlined:`grid_on;2em;sd-text-danger` ``matrix``: 'matrix.mtx'
-|        :material-outlined:`perm_media;2em;sd-text-danger` ``spaceranger_spatial``: 'spatial'
+|  :material-outlined:`folder_open;2em;sd-text-primary` :term:`project_path`: 'x:'
+|    :material-outlined:`article;2em;sd-text-primary` :ref:`samples_csv`
+|    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_0'
+|    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_1'
+|    :material-outlined:`folder_open;2em;sd-text-primary` :term:`sampleid`: 'sampleid_2'   
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`spatial_rna_path`: 'spatial_rna' *
+|        :material-outlined:`article;2em;sd-text-primary` ``barcodes``: 'barcodes.tsv' *
+|        :material-outlined:`article;2em;sd-text-primary` ``features``: 'features.tsv' *
+|        :material-outlined:`perm_media;2em;sd-text-primary` ``filtered_features``: 'filtered_features_bc_matrix.h5' *
+|        :material-outlined:`perm_media;2em;sd-text-primary` ``raw_features``: 'raw_features_bc_matrix.h5' *
+|        :material-outlined:`grid_on;2em;sd-text-primary` ``matrix``: 'matrix.mtx' *
+|        :material-outlined:`perm_media;2em;sd-text-primary` ``spaceranger_spatial``: 'spatial' *
+|    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_3'
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`image_path`: 'wsi*.zar' *
+|      :material-outlined:`perm_media;2em;sd-text-primary` :term:`annotations_path`: 'im3/ScanN'
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cell_geoms_path`: 'geom/inform' *
+|        :material-outlined:`perm_media;2em;sd-text-primary` ``cell_geom_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cellGeomLoad.csv'
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cell_expressions_path`: 'inform_data/Phenotyped/Results/Tables' *
+|        :material-outlined:`article;2em;sd-text-primary` ``cell_expression_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cleaned_phenotype_table.csv'
 
 .. _spatial_project_input_paths:
 
@@ -68,13 +74,6 @@ Sample Level Input Paths
         required inputs when building a sample. For examples on how to
         input the :term:`sampleid` see the d:ref:`sidus_examples` section.
     
-    slideid
-        The :term:`slideid` is a unique specifier for each of the samples that
-        will be analyzed (ex: 'pt15'). By default this will be used to label
-        the data when it is loaded into a sample. It is one of two
-        required inputs when building a sample. For examples on how to
-        input the :term:`slideid` see the d:ref:`sidus_examples` section.
-    
     sample_path
         The :term:`sample_path` is the full path to a sample's data
         (ex. 'x:/pt15'). If a sample is being built this path must be
@@ -89,7 +88,26 @@ Sample Level Input Paths
         to the :term:`sample_path`. To modify the default location, pass a
         fully qualified path to this argument when building a sample.
     
-    
+    image_path
+        The full path to the sample whole slide image zarr directory for an
+        |astropath| sample. By default the path is built by searching for
+        ":attr:`~.SampleSpatialPaths.sample`/wsi/.*zarr". The
+        folder should have a whole slide image zarr pyramid.
+
+    annotations_path
+        This is not yet in use.
+
+    cell_geoms_path
+        The full path to the sample cell geoms folder. By default the path is
+        built as ":attr:`~.SampleSpatialPaths.sample`/geom". The folder should
+        have cell polygons files for each hpf.
+
+    cell_expressions_path
+        The full path to the sample cell inform data output folder. By default
+        the path is built as
+        ":attr:`~.SampleSpatialPaths.sample`/inform_data/Phenotyped/Results/
+        Tables". The folder should have cell expression data files for each
+        hpf.
     
 
     

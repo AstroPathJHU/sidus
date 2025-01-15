@@ -12,7 +12,7 @@ get started from scratch in the databases.
 
 We aren't able to envision all road blocks or issues so if something new comes
 up or you think additional documentation would be helpful in a certain area,
-head over to the github page and open an |circuss_issue|. Please keep
+head over to the github page and open an |sidus_issue|. Please keep
 in mind that this is the method that our lab typically uses for setting things
 up but is by no means the only way to set up a local environment and is not meant
 to be a holistic |python| guide. 

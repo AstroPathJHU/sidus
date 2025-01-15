@@ -23,21 +23,19 @@
 
 -------------------------------------------------------------------------------
 
-*sidus* (Scalable Interface for Data and Universal Spatial-Omics) is a |python| 
-package designed for convenient and scalable analysis of multiomic spatial data
-across multiple samples and modalities. The name *sidus*, meaning
-"a group of stars" or "constellation" in Latin, reflects the package's
-inspiration from astronomy, where many of its spatial analysis methods
-originate.
+*sidus* is a |python|  package designed for convenient and scalable analysis of
+multiomic spatial data across multiple samples and modalities. The name *sidus*,
+meaning "a group of stars" or "constellation" in Latin, reflects the package's
+inspiration from astronomy.
 
 At it's core, *sidus* leverages the :class:`~spatialdata.SpatialData` format,
 introducing modifications that enable a clean, streamlined analysis and plotting
 API. These enhancements facilitate seamless integration with interactive
 visualization tools, with most plotting functionalities built on the
-HoloViews backend for a rich, dynamic user experience.
+|holoviews| backend for a rich, dynamic user experience.
 
 Furthermore, *sidus* supports standardized analysis by unifying element naming
-conventions and enhancing the ``spatialdata_attrs`` within
+conventions and adding the ``sidus_attrs`` within
 the :attr:`~anndata.AnnData.uns`. Its robust and scalable data architecture,
 built around a flexible :ref:`data_organization_doc`, ensures efficient handling
 and analysis of diverse multiomic spatial datasets.
@@ -47,14 +45,15 @@ and analysis of diverse multiomic spatial datasets.
 .. grid:: 1 2 2 4
    :gutter: 3
 
-   .. grid-item-card:: :material-outlined:`info;2em;sd-text-info` Introduction
+   .. grid-item-card:: :material-outlined:`info;2em;sd-text-primary` Introduction
       :link: intro/introduction
       :link-type: doc
 
-      Learn about sidus
-      and how to set up an environment.
+      Learn about the core functionality of
+      *sidus*, how to install the package,
+      and ways to contribute to its development.
    
-   .. grid-item-card:: :material-outlined:`schema;2em;sd-text-info` Library Design
+   .. grid-item-card:: :material-outlined:`schema;2em;sd-text-primary` Library Design
       :link: design/library_design
       :link-type: doc
       
@@ -62,18 +61,20 @@ and analysis of diverse multiomic spatial datasets.
       including data organization and
       primary data structures.
 
-   .. grid-item-card:: :material-outlined:`data_exploration;2em;sd-text-info` Tutorials
+   .. grid-item-card:: :material-outlined:`data_exploration;2em;sd-text-primary` Tutorials
       :link: pkg_examples_tutorials/examples_and_tutorials
       :link-type: doc
       
-      Get started with some easy
-      examples and tutorials!
+      Follow step-by-step guides to apply
+      *sidus* to real-world analysis tasks.
 
-   .. grid-item-card:: :material-outlined:`api;2em;sd-text-info` API
+   .. grid-item-card:: :material-outlined:`api;2em;sd-text-primary` API
       :link: _generated/index
       :link-type: doc
       
-      A complete API documentation.
+      Access detailed API documentation
+      to understand and use classes, methods,
+      and functions within *sidus*.
 
 -------------------------------------------------------------------------------
 
@@ -87,9 +88,6 @@ and analysis of diverse multiomic spatial datasets.
 
 *sidus* API:
 ----------------------
-
-*sidus* Modules
-^^^^^^^^^^^^^^^^^^^^^^^
 
 .. autoapisummary::
 

@@ -7,8 +7,8 @@ Introduction
 ======================================
 
 *sidus* is a powerful tool designed for the spatial analysis of
-immune receptor sequencing data, enabling researchers to unlock new
-insights from complex datasets. This introduction provides essential
+diverse spatial omic datasets that consist of both multiple data modalities
+and samples. This introduction provides essential
 resources to help you seamlessly integrate *sidus* into your workflows.
 
 Start by exploring our :ref:`installation instructions<install_py_package>` and/or
@@ -37,19 +37,19 @@ the most of what *sidus* has to offer.
 .. grid:: 1 2 2 3
    :gutter: 5
 
-   .. grid-item-card:: :material-outlined:`download;2em;sd-text-danger` Installation
+   .. grid-item-card:: :material-outlined:`download;2em;sd-text-primary` Installation
       :link: sidus_install
       :link-type: doc
 
       Learn how to install the package
 
-   .. grid-item-card:: :material-outlined:`library_add;2em;sd-text-danger` Contributing
+   .. grid-item-card:: :material-outlined:`library_add;2em;sd-text-primary` Contributing
       :link: contributing
       :link-type: doc
          
       Learn how to contribute!
 
-   .. grid-item-card:: :octicon:`codespaces;2em;sd-text-danger` Code Environments
+   .. grid-item-card:: :octicon:`codespaces;2em;sd-text-primary` Code Environments
       :link: setting_up_a_local_environment
       :link-type: doc
 

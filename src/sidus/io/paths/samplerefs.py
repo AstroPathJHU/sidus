@@ -36,14 +36,6 @@ class SampleSpatialPaths(PathUtils):
     processing on output filenames, see :term:`sampleid`
     for more details on how this is used.
     """
-    slideid: str
-    """
-    A unique identifier for a sample's slide data and naming.
-
-    Will be used to search for most data files and used for
-    processing on input filenames, see :term:`slideid`
-    for more details on how this is used.
-    """
     sample: Path
     """
     Stores the :term:`sample_path` (i.e. the sample data directory).
@@ -58,13 +50,9 @@ class SampleSpatialPaths(PathUtils):
         self,
         sampleid: str,
         sample_path: Union[Path, str],
-        slideid: str = None,
         **_,
     ):
         self.sampleid = sampleid
-        if slideid is None:
-            slideid = sampleid
-        self.slideid = slideid
         self.sample = Path(sample_path)
 
     def _append_sample_path(self, value: Union[Path, str]) -> Path:

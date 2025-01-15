@@ -37,6 +37,9 @@
 .. |GI| replace:: `ISSUE`_
 .. _ISSUE: https://docs.github.com/en/issues/tracking-your-work-with-issues/about-issues#about-issues
 
+.. |holoviews| replace:: `HoloViews`_
+.. _HoloViews: https://holoviews.org/index.html
+
 .. |jupyter| replace:: `Jupyter`_
 .. _Jupyter: https://jupyter.org/
 
@@ -71,6 +74,9 @@
 
 .. |sdss| replace:: `Sloan Digital Sky Survey (SDSS)`_
 .. _Sloan Digital Sky Survey (SDSS): https://www.sdss.org/
+
+.. |sidus_issue| replace:: `ISSUE in sidus`_
+.. _ISSUE in sidus: https://github.com/AstroPathJHU/sidus/issues
 
 .. |sphinx| replace:: `Sphinx`_
 .. _Sphinx: https://www.sphinx-doc.org/en/master/

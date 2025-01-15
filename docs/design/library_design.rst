@@ -12,9 +12,9 @@ The library was designed around :class:`~spatialdata.SpatialData` and extends
 the provided :class:`~spatialdata.SpatialData` readers providing improved
 scalability for analysis of multiple samples. *sidus* does this in a few ways, 
 first by standardizing element names and adding some additional
-attribute descriptions to the ``spatialdata_attrs`` :attr:`~anndata.AnnData.uns`
+attribute descriptions to the ``sidus_attrs`` :attr:`~anndata.AnnData.uns`
 field of the :attr:`~spatialdata.SpatialData.tables` elements. This allows us
-to automate basic qc methods across a set of samples and align/merge data
+to automate basic QC methods across a set of samples and align/merge data
 across the samples. It also allows us to provide a clean interface for spatial
 plots of the samples in the :mod:`.plotting` interface. 
 
@@ -32,14 +32,14 @@ examples of this in action see the tutorials on loading datasets in the
 .. grid:: 1 2 3 3
    :gutter: 4
 
-   .. grid-item-card:: :material-outlined:`info;2em;sd-text-danger` Data Structure Description
+   .. grid-item-card:: :material-outlined:`info;2em;sd-text-primary` Data Structure Description
       :link: schema/data_organization_schema
       :link-type: doc
 
       A overview description of the
       data organization schema
 
-   .. grid-item-card:: :material-outlined:`storage;2em;sd-text-danger` Data Structure Diagram
+   .. grid-item-card:: :material-outlined:`storage;2em;sd-text-primary` Data Structure Diagram
       :link: schema/data_structure_diagram
       :link-type: doc
       
@@ -47,7 +47,7 @@ examples of this in action see the tutorials on loading datasets in the
       with linked definitions for referencing
 
 
-   .. grid-item-card:: :material-outlined:`article;2em;sd-text-danger` samples.csv
+   .. grid-item-card:: :material-outlined:`article;2em;sd-text-primary` samples.csv
       :link: schema/samples_csv
       :link-type: doc
       
