@@ -12,7 +12,7 @@ FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_visium(sampleid_pt15, sampleid_pt19, datafiles):
     """
-    Load with a SpatialSample or a list of SpatialSamples
+    Load visium sample as a single sample or as a project
     """
     #
     sample_path = datafiles / sampleid_pt15
