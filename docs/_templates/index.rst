@@ -32,8 +32,10 @@ Extended Documentation
    :hidden:
    :caption: Extended Documentation 
 
+   /_generated/sidus/logging/index
    /_generated/sidus/shared/index
 
 .. autoapisummary::
 
+   sidus.logging
    sidus.shared

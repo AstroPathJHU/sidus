@@ -1,8 +1,4 @@
-{% if obj.display %}
-   {% if is_own_page %}
-      {% if obj.is_top_level_object %}
-:orphan:
-      {% endif %}
+{% if obj.display and is_own_page and not obj.is_top_level_object %}
 
 :py:mod:`~{{ obj.id }}`
 ============{{ "=" * obj.id|length }}
@@ -86,5 +82,4 @@
 
       {% endif %}
       {% endblock %}
-   {% endif %}
 {% endif %}
