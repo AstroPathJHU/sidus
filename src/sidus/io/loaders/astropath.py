@@ -326,10 +326,10 @@ class AstroSampleHandler:
         Args:
             cells: A :class:`~pandas.DataFrame` to add to the class instance.
             region_id: The column from the database table to use for the
-                :attr:`~spatialdata.models.TableModel.REGION_KEY` (Defaults to
+                :class:`~spatialdata.SpatialData` region key (Defaults to
                 "sampleid").
             instance_id: The column database table to use for the
-                :attr:`~spatialdata.models.TableModel.INSTANCE_KEY` (Defaults
+                :class:`~spatialdata.SpatialData` instance key (Defaults
                 to 'cellid').
             coordinate_ids: A list of coordinate columns to use
                 (Defaults to 'px', 'py').

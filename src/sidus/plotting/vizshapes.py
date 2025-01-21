@@ -23,11 +23,21 @@ from shapely.affinity import translate, scale
 
 from ..tools.sdata_utils import ShapesHandler
 from .vizimage import ShowImage
+from ..shared._docs import _docstring
 
 
 class ShowShapesBase:
     """
-    base class for plotting using datashader or as geoms with shared methods.
+    Base class for shared methods used when plotting as datashader or as geoms.
+
+    Args:
+        geom_data: A :class:`~geopandas.GeoDataFrame` to plot.
+        geom_kwargs: Plotting input arguments for the current shape.
+        shape_key: The shape type that is being plotted, used to determine the
+            default settings for that shape type (annos, shapes, spots, cells).
+        shapes: The :class:`.ShapesHandler` object for the current plot with
+            the appropriate bounding box and transforms to apply.
+        ax: The axis to plot on.
     """
 
     def __init__(
@@ -52,7 +62,7 @@ class ShowShapesBase:
 
     def _scale_geoms(self) -> None:
         """
-        Applies an affine transformation from the :class:`ShapesHandler`.
+        Applies an affine transformation from the :class:`.ShapesHandler`.
 
         The affine transformations should usually be applied after updating
         the bounds.
@@ -112,7 +122,7 @@ class ShowShapesBase:
 
 class ShowGeomShapes(ShowShapesBase):
     """
-    class for plotting the shapes as geometries
+    Class for plotting the shapes as geometries
     """
 
     def _handle_color_defaults(self):
@@ -507,6 +517,7 @@ class ShowDatashaderShapes(ShowShapesBase):
             self._datashader_continuous(canvas_size)
 
 
+@_docstring.vizbase_interpd
 class ShowShapes(ShowImage):
     """
     Class for plotting the shapes over the images.
@@ -559,10 +570,7 @@ class ShowShapes(ShowImage):
         :meth:`geopandas.GeoDataFrame.plot`:
             - For details related to the ``shapes_kwargs``
         :class:`.ShowImage`
-            - For additional details on plotting elements.
-        Examples of plotting the elements:
-            - :ref:`show_cells_example`
-            - :ref:`show_annotations_example`
+            - For additional details on plotting image elements.
 
     Color Logic:
         - By default each geometery is randomly colored.
@@ -591,8 +599,9 @@ class ShowShapes(ShowImage):
     Shapes & Annotations Defaults:
         - alpha is set to 0.05 and lw to 0.4
         - By default color annotations on the "lname" column.
-
     """
+
+    PLOT_PARENT = "SHAPES"
 
     def __init__(
         self,

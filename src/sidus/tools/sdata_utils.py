@@ -8,6 +8,7 @@ from re import compile as re_compile
 from typing import Union, Optional, Any
 
 from anndata._core.aligned_mapping import AxisArrays, AxisArraysView
+from datatree import DataTree
 from geopandas import GeoDataFrame
 from pandas import DataFrame, concat
 from shapely.geometry import box
@@ -332,9 +333,7 @@ class ImageHandler:
 
     def __init__(
         self,
-        sdata: SpatialData = None,
-        sampleid: str = None,
-        element_id: Optional[str] = None,
+        img: Union[DataArray, DataTree] = None,
         bb: Union[tuple[int], list[int]] = None,
         scale: Optional[int] = None,
         coordinate_system: Optional[str] = None,
@@ -343,12 +342,11 @@ class ImageHandler:
         w: Optional[int] = 3,
         dpi: Optional[int] = 300,
     ):
-        if sdata is None:
-            self._img = None
+        self._img = img
+        if self._img is None:
             self.coordinate_system = coordinate_system
             self.bb = bb
         else:
-            self.__get_img(sdata, sampleid, element_id)
             self.coordinate_system = coordinate_system
             self._get_base_transforms()
             self._scale = "init"
@@ -365,13 +363,11 @@ class ImageHandler:
         coordinate_system: Optional[str] = None,
     ):
         """
-        Build an instance from a predefined :class:`.AstroDB`.
+        Build an instance without a reference to an image.
 
         Args:
-            sdata: A :class:`~spatialdata.SpatialData` object to load the
-                data into.
         """
-        return cls(sdata=None, bb=bb, coordinate_system=coordinate_system)
+        return cls(img=None, bb=bb, coordinate_system=coordinate_system)
 
     @property
     def transform(self):
@@ -453,37 +449,6 @@ class ImageHandler:
             self.__image = self._img
         else:  # for data tree - needs generalizing
             self.__image = self._img[scale]["image"]
-
-    def __get_img(self, sdata, sampleid, image_element_id):
-        #
-        # if image element id is provided validate it
-        # otherwise check for the default element name
-        #
-        if image_element_id is not None:
-            if image_element_id in sdata:
-                image_element_id = [image_element_id]
-            else:
-                raise ValueError(image_element_id)
-        elif sampleid is not None:
-            image_element_id = lookup_element(sdata.images, "image", sampleid)
-            if len(image_element_id) == 0:
-                image_element_id = lookup_element(sdata.images, "", sampleid)
-        elif len(sdata.images) == 1:
-            image_element_id = list(sdata.images.keys())
-        else:
-            raise ValueError(
-                " ".join(
-                    (
-                        "If more than one image then image_element_id",
-                        " or sampleid input must be provided",
-                    )
-                )
-            )
-        #
-        if len(image_element_id) == 0:
-            raise ValueError("image element to plot could not be found")
-        #
-        self._img = sdata[image_element_id[0]]
 
     def level_from_bb_and_axes(self) -> int:
         """

@@ -96,7 +96,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             sampleid=sampleid_astropath,
             column="phenotype",
             shapes_kwargs={"cmap": color_dict},
-            imvisible=False,
         ).show()
         is None
     )
@@ -107,7 +106,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             sampleid=sampleid_astropath,
             column="meanentirecell520",
             shapes_kwargs={"cmap": "magma"},
-            imvisible=False,
         ).show()
         is None
     )
@@ -117,7 +115,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             sdata=spatialobj,
             sampleid=sampleid_astropath,
             column="phenotype",
-            imvisible=False,
         ).show()
         is None
     )
@@ -127,7 +124,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             sdata=spatialobj,
             sampleid=sampleid_astropath,
             column={"phenotype": ["CD8", "FoxP3"]},
-            imvisible=False,
         ).show()
         is None
     )

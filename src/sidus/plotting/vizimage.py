@@ -9,15 +9,63 @@ from typing import Optional, Any, Union
 import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
 
-from ..tools.sdata_utils import ImageHandler
+from ..tools.sdata_utils import ImageHandler, lookup_element
 from ..tools.tool_utils import ColorTransform
 from .vizbase import VizBase
+from ..shared._docs import _docstring
 
 
+@_docstring.vizbase_interpd
 class ShowImage(VizBase):
     """
-    class to hold image visualization methods
+    Class to hold image visualization methods.
+
+    This is essentially a soft wrapper for :func:`matplotlib.pyplot.imshow`,
+    but modified to render a color transformation of a multi-layer image into
+    rgb and changes some default settings.
+
+    Is used by :class:`.ShowShapes` to be able to handle the image and
+    the geometries for a ``sampleid`` uniformly.
+
+    Args:
+        %(VizBase:args)s
+        sampleid: The sampleid to plot, if empty we try to infer
+            the sampleid from the ``spatial`` input. If the
+            ``sampleid`` is ambigous an error is thrown with a
+            request for a ``sampleid`` input.
+        image_element_id: In the case of more than one ``rgb`` image
+            for a ``sampleid`` or if plotting a different image use
+            ``image_element_id`` to identify the element to plot.
+        cmap: A color map to use, only applied for the color transformation
+            of a multi-layer image to RGB.
+        ctransform: The type of color transformation to apply for the ``cmap``,
+            valid options are currently 'linear' and 'asinh' (Defaults to
+            'asinh').
+        ctransform_kwargs: Arguments for the color transformation, only
+            used by 'asinh' currently and accepts 'scaling', 'contrast',
+            and 'epsilon' values.
+        imvisible: Whether or not to actually plot the image element.
+            Can be used in plotting methods that inherit such as
+            :class:`.ShowShapes`.
+        scale: Specify a scale to use. Defaults to None and auto generates the
+            best scale to use based on viewport size.
+        coordinate_system: The coordinate system to render in, uses the
+            base image coordinate system by default. If no image then it will
+            use the 'global' coordinate system.
+        bb: The bounding box to plot (xmin, ymin, xmax, ymax).
+        imshow_kwargs: A mapping of keyword arguments to supply to
+            :func:`matplotlib.pyplot.imshow`.
+        **kwargs: Keyword arguments passed to :class:`.VizBase`.
+
+    .. seealso::
+
+        :func:`matplotlib.pyplot.imshow`:
+            - For details related to the ``imshow_kwargs``
+        :class:`.ShowShapes`
+            - For additional details on plotting elements.
     """
+
+    PLOT_PARENT = "IMAGE"
 
     def __init__(
         self,
@@ -39,21 +87,19 @@ class ShowImage(VizBase):
         super().__init__(*args, **kwargs)
         #
         self._sampleid = str(sampleid) if sampleid else sampleid
-        self._image_element_id = None
-        self.__imvisible = imvisible
+        image_element_id = self._lookup_image_element_id(image_element_id)
+        self.__imvisible = imvisible if image_element_id else False
         self._color_transform = ColorTransform(
             cmap=cmap,
             ctransform=ctransform,
             ctransform_kwargs=ctransform_kwargs,
         )
         #
-        if not imvisible:
+        if not self.__imvisible:
             self._img = ImageHandler.no_image(bb, coordinate_system)
         else:
             self._img = ImageHandler(
-                sdata=self.dhandler.sdata,
-                sampleid=sampleid,
-                element_id=image_element_id,
+                img=self.dhandler.sdata[image_element_id],
                 bb=bb,
                 scale=scale,
                 coordinate_system=coordinate_system,
@@ -78,6 +124,47 @@ class ShowImage(VizBase):
         self.__imshow_kwargs = imshow_kwargs
         #
         return kwargs
+
+    def _lookup_image_element_id(self, image_element_id):
+        #
+        # if image element id is provided validate it
+        # otherwise check for the default element name
+        #
+        image_elements = self.dhandler.sdata.images
+        #
+        if image_element_id is not None:
+            if image_element_id in self.dhandler.sdata:
+                image_element_id = [image_element_id]
+            else:
+                raise ValueError(image_element_id)
+        elif self._sampleid is not None:
+            image_element_id = lookup_element(
+                image_elements, "image", self._sampleid
+            )
+            if len(image_element_id) == 0:
+                image_element_id = lookup_element(
+                    image_elements, "", self._sampleid
+                )
+        elif len(image_elements) == 1 and self.PLOT_PARENT == "IMAGE":
+            image_element_id = list(image_elements.keys())
+        elif self.PLOT_PARENT == "IMAGE":
+            raise ValueError(
+                " ".join(
+                    (
+                        "If more than one image then image_element_id",
+                        " or sampleid input must be provided",
+                    )
+                )
+            )
+        else:
+            image_element_id = []
+        #
+        if len(image_element_id) == 0:
+            if self.PLOT_PARENT == "IMAGE":
+                raise ValueError("image element to plot could not be found")
+            return None
+        #
+        return image_element_id[0]
 
     def show(self):
         """

@@ -269,7 +269,7 @@ class MetricsVizBase:
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object with
             the :class:`.AstroSample` naming conventions applied.
-        astrodb: A :class:`.AstroDB`.
+        astrodb: humbug for now.
         df: A pandas DataFrame.
     """
 

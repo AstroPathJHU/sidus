@@ -36,6 +36,7 @@ nitpick_ignore = [
     ("py:class", "datashader.reductions.Reduction"),
     ("py:class", "dataclasses.InitVar"),
     ("py:class", "numpy.random.RandomState"),
+    ("py:class", "datatree.DataTree"),
 ]
 
 extensions = [

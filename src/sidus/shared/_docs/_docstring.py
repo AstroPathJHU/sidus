@@ -145,6 +145,10 @@ class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids = ["sidus.io._ioutils.PathUtils"]
 
 
+class _VizBaseKwdocLoader(_KwdocLoader):
+    _base_class_ids = ["sidus.plotting.vizbase.VizBase"]
+
+
 SUB_PATH_IO_NOTE = """
 .. note::
 
@@ -222,3 +226,4 @@ class _KwdocSubstitution:
 
 
 interpd = _KwdocSubstitution()
+vizbase_interpd = _KwdocSubstitution(default_loader=_VizBaseKwdocLoader())
