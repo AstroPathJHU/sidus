@@ -15,7 +15,7 @@ from .vizbase import VizBase
 from ..shared._docs import _docstring
 
 
-@_docstring.vizbase_interpd
+@_docstring.interpd
 class ShowImage(VizBase):
     """
     Class to hold image visualization methods.

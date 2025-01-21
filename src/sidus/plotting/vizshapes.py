@@ -517,7 +517,7 @@ class ShowDatashaderShapes(ShowShapesBase):
             self._datashader_continuous(canvas_size)
 
 
-@_docstring.vizbase_interpd
+@_docstring.interpd
 class ShowShapes(ShowImage):
     """
     Class for plotting the shapes over the images.
