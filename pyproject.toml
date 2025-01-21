@@ -86,10 +86,8 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
-    'ignore:The current Dask DataFrame implementation is deprecated.:DeprecationWarning',
     'ignore:pkg_resources is deprecated as an API.:DeprecationWarning',
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',
     'ignore:nopython is set for njit and is ignored',
-    'ignore:The legacy Dask DataFrame implementation is deprecated and will be removed in a future version.',
     'ignore:Importing read_text from `anndata` is deprecated.',
 ]
