@@ -9,6 +9,7 @@ from pathlib import Path
 from anndata import AnnData
 from datatree import DataTree
 from geopandas import GeoDataFrame
+from numpy import array
 from pandas import DataFrame, CategoricalDtype, read_csv, merge, concat
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
@@ -241,11 +242,14 @@ class AstroSampleHandler:
                 :meth:`spatialdata.models.ShapesModel.parse`.
         """
         if transformations is None:
-            transformations = {SpatialDataCONST.SCALE0: Identity()}
+            transformations = {
+                SpatialDataCONST.SCALE0: Identity(),
+                SpatialDataCONST.GLOBAL_CS: Identity(),
+            }
         if AstroPathCONST.CELLID in shape.columns:
-            shape[AstroPathCONST.CELLID] = shape[AstroPathCONST.CELLID].astype(
-                str
-            )
+            shape.loc[:, AstroPathCONST.CELLID] = shape[
+                AstroPathCONST.CELLID
+            ].astype(str)
         if append:
             anno = self.sdata.shapes[label].copy()
             del self.sdata.shapes[label]
@@ -380,6 +384,9 @@ class AstroSample(PathUtils):
             analyze together downstream. This will be added to a "merged_key"
             in the ``spatialdata_attrs`` (Defaults to "merged)".
         merge_config_path: The path to a merge config file.
+        tile_shape: A 2-D tuple or list for the image tile height and width
+            that the scanner used for image. This is used to remove 10 percent
+            boundary of cells from the resultant image.
         **kwargs: keyword arguments for the :class:`.AstroPathMxFSpatialPaths`.
 
     %(path_io_note)s
@@ -391,6 +398,9 @@ class AstroSample(PathUtils):
         datatype_key: Optional[str] = MODALITYCONST.MIF_MODALITY_ID,
         merged_key: Optional[str] = MODALITYCONST.MIF_MODALITY_MERGED_KEY,
         merge_config_path: Optional[Union[Path, str]] = None,
+        tile_shape: Optional[
+            Union[tuple[float, float], list[float, float]]
+        ] = None,
         **kwargs,
     ):
         self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(
@@ -399,8 +409,9 @@ class AstroSample(PathUtils):
         """
         A dataclass to hold applicable paths for loading the data.
         """
-        #
+        self.tile_shape = tile_shape if tile_shape else (1404, 1872)
         self.merge_elements = merge_config_path
+        self._cells_gdf = None
         #
         self.sdata: SpatialData = self.load_astrosample_data(
             datatype_key=datatype_key,
@@ -428,6 +439,18 @@ class AstroSample(PathUtils):
             merge_config = MergeConfig(merge_config_path=value)
         #
         self.__merge_elements = merge_config.extract_merge_config_elements()
+
+    @property
+    def tile_shape(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """
+        The bounds of the image, used to remove cells in overlaps
+        """
+        return self.__tile_shape
+
+    @tile_shape.setter
+    def tile_shape(self, value):
+        value = array(value)
+        self.__tile_shape = (value * 0.1, value - value * 0.1)
 
     def _add_astropath_image_scale(self, level, dt):
         scale_name = f"scale{level}"
@@ -479,17 +502,10 @@ class AstroSample(PathUtils):
         #
         return concat(dfs, ignore_index=True)
 
-    def _load_cell_geoms(self):
-        """load the astropath cell geoms if the path is not ``None``"""
-        if self.paths.cell_geoms is None:
-            return
-        #
-        cell_geoms = self._load_csv_files_and_merge(self.paths.cell_geoms)
-        # add optional filter for ctype
-        cell_geoms = cell_geoms.loc[cell_geoms["ctype"] == 3]
-        #
+    def _update_cell_geoms_columns(self, cell_geoms):
+        # update columns
         cell_geoms["coords"] = cell_geoms["fid"].str.extract(r"\[(.*?)\]")
-        cell_geoms["cell"] = cell_geoms["n"]
+        cell_geoms.rename(columns={"n": "cell"}, inplace=True)
         #
         cell_geoms["sampleid"] = str(self.paths.sampleid)
         cell_geoms["hpfid"] = cell_geoms["sampleid"] + cell_geoms[
@@ -498,29 +514,36 @@ class AstroSample(PathUtils):
         cell_geoms["cellid"] = cell_geoms["hpfid"] + cell_geoms["cell"].astype(
             str
         ).str.zfill(5)
+        # add optional filter for ctype
+        # cell_geoms = cell_geoms.loc[cell_geoms["ctype"] == 3]
+        idx = cell_geoms.groupby("cellid")["ctype"].idxmin()
+        cell_geoms = cell_geoms.loc[idx].reset_index(drop=True)
         #
-        cells_gdf = GeoDataFrame(
+        return cell_geoms.drop(columns=["field", "ctype", "w", "h", "fid"])
+
+    def _load_cell_geoms(self):
+        """load the astropath cell geoms if the path is not ``None``"""
+        if self.paths.cell_expressions is None or self.paths.cell_geoms is None:
+            return
+        #
+        cell_geoms = self._load_csv_files_and_merge(self.paths.cell_geoms)
+        cell_geoms = self._update_cell_geoms_columns(cell_geoms)
+        # store for later
+        self._cells_gdf = GeoDataFrame(
             cell_geoms.drop(columns="poly"),
             geometry=from_wkt(cell_geoms["poly"]),
         )
-        #
-        shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
-        )
-        self.dhandler.add_astro_shape(cells_gdf, label=shape_label)
 
-    def _get_cellid(self, cell_expressions):
-        #
-        shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
-        )
+    def _get_cell_expressions_cellid(
+        self, cell_expressions: DataFrame
+    ) -> DataFrame:
         #
         cell_expressions["coords"] = (
             cell_expressions["fx"].astype(str)
             + ","
             + cell_expressions["fy"].astype(str)
         )
-        ids_df = self.dhandler.sdata[shape_label].loc[
+        ids_df = self._cells_gdf.loc[
             :, ["cellid", "cell", "hpfid", "sampleid", "coords", "x", "y"]
         ]
         cell_expressions = merge(
@@ -529,14 +552,23 @@ class AstroSample(PathUtils):
         #
         return cell_expressions
 
-    def _load_cell_expressions(self):
+    def _filter_and_add_cell_geoms(self, cell_expressions: DataFrame) -> None:
+        self._cells_gdf = self._cells_gdf.loc[
+            self._cells_gdf["cellid"].isin(cell_expressions["cellid"])
+        ]
+        shape_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
+        )
+        self.dhandler.add_astro_shape(self._cells_gdf, label=shape_label)
+
+    def _load_cell_expressions(self) -> None:
         """
         load the astropath cell expressions if the path is not ``None``
 
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
         """
-        if self.paths.cell_expressions is None:
+        if self.paths.cell_expressions is None or self.paths.cell_geoms is None:
             return
         #
         cell_expressions = self._load_csv_files_and_merge(
@@ -545,7 +577,18 @@ class AstroSample(PathUtils):
         cell_expressions.columns = map(str.lower, cell_expressions.columns)
         cell_expressions["cell"] = cell_expressions["cellid"]
         cell_expressions.drop(columns=["cellid"], inplace=True)
-        cell_expressions = self._get_cellid(cell_expressions)
+        cell_expressions = self._get_cell_expressions_cellid(cell_expressions)
+        #
+        # filter cells in overlap regions
+        #
+        cell_expressions = cell_expressions.loc[
+            (cell_expressions["cellxpos"] >= self.tile_shape[0][1])
+            & (cell_expressions["cellxpos"] <= self.tile_shape[1][1])
+            & (cell_expressions["cellypos"] >= self.tile_shape[0][0])
+            & (cell_expressions["cellypos"] <= self.tile_shape[1][0])
+        ]
+        #
+        self._filter_and_add_cell_geoms(cell_expressions)
         #
         self.dhandler.add_table_from_dataframe(
             cell_expressions,

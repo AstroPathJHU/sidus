@@ -1,0 +1,133 @@
+"""tests for plotting the shapes"""
+
+from pathlib import Path
+
+import pytest
+
+from sidus import io
+from sidus import plotting as pl
+from ..helpers import load_rna_sdata
+
+FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_visium_shape_plot(sampleid_pt15, datafiles):
+    """
+    Load visium sample and plot the shapes
+    """
+    #
+    sample_path = datafiles / sampleid_pt15
+    spatialobj = io.load_visium(sampleid_pt15, sample_path, datatype="rna")
+    #
+    assert pl.ShowShapes(sdata=spatialobj, sampleid="pt15").show() is None
+    # change fig_kwargs and imshow_kwargs and specify elements
+    assert (
+        pl.ShowShapes(
+            spatialobj,
+            shapes_element_id="pt15_spots",
+            image_element_id="pt15_image",
+            fig_kwargs={"figsize": (4, 3), "dpi": 300},
+            imshow_kwargs={"alpha": 0.5},
+        ).show()
+        is None
+    )
+    # turn the axes on
+    assert (
+        pl.ShowShapes(spatialobj, sampleid="pt15", axes_visible=True).show()
+        is None
+    )
+    # bounding box and shapes_kwargs
+    assert (
+        pl.ShowShapes(
+            spatialobj,
+            sampleid="pt15",
+            image_element_id="pt15_image",
+            bb=[5000, 8000, 15000, 12000],
+            fig_kwargs={"figsize": (3, 3), "dpi": 300},
+            shapes_kwargs={"cmap": "viridis"},
+        ).show()
+        is None
+    )
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    sdata = load_rna_sdata(sampleid_pt15, datafiles)
+    assert (
+        pl.ShowShapes(
+            sdata=sdata,
+            shapes_element_id="pt15",
+            image_element_id="pt15_hires_image",
+        ).show()
+        is None
+    )
+    assert (
+        pl.ShowShapes(
+            sdata=sdata,
+            shapes_element_id="pt15",
+            image_element_id="pt15_hires_image",
+            bb=[500, 1000, 1000, 1500],
+        ).show()
+        is None
+    )
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_astropath_shape_plot(sampleid_astropath, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    sample_path = datafiles / sampleid_astropath
+    spatialobj = io.load_astropath(
+        sampleid_astropath, sample_path, image_path=False
+    )
+    #
+    color_dict = {
+        "FoxP3": (255, 0, 0),
+        "CD8FoxP3": (0, 255, 0),
+        "CD8": (255, 255, 0),
+        "Other": (0, 0, 255),
+        "CD163": (255, 0, 255),
+        "Tumor": (255, 127, 80),
+    }
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column="phenotype",
+            shapes_kwargs={"cmap": color_dict},
+            imvisible=False,
+        ).show()
+        is None
+    )
+    #
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column="meanentirecell520",
+            shapes_kwargs={"cmap": "magma"},
+            imvisible=False,
+        ).show()
+        is None
+    )
+    #
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column="phenotype",
+            imvisible=False,
+        ).show()
+        is None
+    )
+    #
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column={"phenotype": ["CD8", "FoxP3"]},
+            imvisible=False,
+        ).show()
+        is None
+    )

@@ -18,7 +18,9 @@ license = {file = "LICENSE"}
 readme = "README.md"
 dependencies = [
     "anndata",
+    "bokeh",
     "geopandas",
+    "holoviews",
     "pandas",
     "scanpy",
     "scikit-image",
@@ -55,8 +57,14 @@ test = [
 ]
 
 jupyter = [
+    "ipykernel",
+    "ipython>=8.6.0",
     "jupyter",
-    "sidus[docs,test]",
+    "jupyter_bokeh",
+]
+
+dev = [
+    "sidus[docs,test,jupyter]",
 ]
 
 [tool.black]
