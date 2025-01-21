@@ -1,16 +1,19 @@
 """basic utilities that the package uses"""
 
-from collections.abc import MutableMapping
+from collections.abc import MutableMapping, Mapping
 from collections import defaultdict
 from dataclasses import dataclass
 from math import ceil, floor
 from re import compile as re_compile
-from typing import Union, Optional
+from typing import Union, Optional, Any
 
 from anndata._core.aligned_mapping import AxisArrays, AxisArraysView
+from datatree import DataTree
+from geopandas import GeoDataFrame
 from pandas import DataFrame, concat
+from shapely.geometry import box
 from spatialdata import SpatialData, get_extent
-from spatialdata.models import TableModel
+from spatialdata.models import TableModel, get_table_keys
 from spatialdata.transformations import get_transformation
 from spatialdata.transformations.transformations import Identity
 from xarray.core.dataarray import DataArray
@@ -210,11 +213,8 @@ class AttrsHandler:
             if table_key in self.table_groups:
                 continue
             datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
-            region_key = table.uns[TableModel.ATTRS_KEY][
-                TableModel.REGION_KEY_KEY
-            ]
             self.datatype_regions[datatype].append(
-                table.uns[TableModel.ATTRS_KEY][region_key]
+                table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY]
             )
 
     def __get_datatype_samples(self):
@@ -328,125 +328,212 @@ class DataView(AttrsHandler):
 
 class ImageHandler:
     """
-    Handle the image when needed
+    Handle the image when needed, mainly used by plotting methods.
     """
 
-    @staticmethod
-    def get_level_from_extent(extent: float) -> int:
-        """
-        Get the best resolution given an image size.
-        """
-        level = 0
-        for level in range(1, 10):
-            #
-            if pow(2, 17 - (level + 1)) <= extent <= pow(2, 17 - level):
-                break
-        level = 9 - level
-        return level
-
-    #
-    def level_from_bb_and_axes(
+    def __init__(
         self,
-        bb_x: Union[tuple[int], list[int]],
-        bb_y: Union[tuple[int], list[int]],
+        img: Union[DataArray, DataTree] = None,
+        bb: Union[tuple[int], list[int]] = None,
+        scale: Optional[int] = None,
+        coordinate_system: Optional[str] = None,
+        invert_y: bool = False,
         h: Optional[int] = 3,
         w: Optional[int] = 3,
         dpi: Optional[int] = 300,
-    ) -> int:
+    ):
+        self._img = img
+        if self._img is None:
+            self.coordinate_system = coordinate_system
+            self.bb = bb
+        else:
+            self.coordinate_system = coordinate_system
+            self._get_base_transforms()
+            self._scale = "init"
+            self.viewport_params = {"h": h, "w": w, "dpi": dpi}
+            self.bb = bb
+            self._scale = scale
+            self.image = self._get_scale()
+            self._invert_y = invert_y
+
+    @classmethod
+    def no_image(
+        cls,
+        bb: Union[tuple[int], list[int]] = None,
+        coordinate_system: Optional[str] = None,
+    ):
+        """
+        Build an instance without a reference to an image.
+
+        Args:
+        """
+        return cls(img=None, bb=bb, coordinate_system=coordinate_system)
+
+    @property
+    def transform(self):
+        """The transformation to the base resolution from image"""
+        return get_transformation(self.image, self.coordinate_system)
+
+    @property
+    def scale_factor(self):
+        """
+        The scale factor for changing resolutions (assumed x=y)
+        """
+        if isinstance(self.transform, Identity):
+            return 1
+        return self.transform.scale[0]
+
+    @property
+    def coordinate_system(self):
+        """coordinate system for the image"""
+        return self.__coordinate_system
+
+    @coordinate_system.setter
+    def coordinate_system(self, coordinate_system):
+        if coordinate_system is not None or self._img is None:
+            self.__coordinate_system = coordinate_system
+            return
+        if isinstance(self._img, DataArray):
+            self.__coordinate_system = next(iter(self._img.transform))
+        else:
+            self.__coordinate_system = next(iter(self._img))
+
+    @property
+    def viewport_params(self) -> dict:
+        """a dictionary of height, width, dpi for the viewport"""
+        return self.__viewport_params
+
+    @viewport_params.setter
+    def viewport_params(self, params):
+        self.__viewport_params = {
+            "h": params["h"],
+            "w": params["w"],
+            "dpi": params["dpi"],
+        }
+        #
+        self.image = self._get_scale()
+
+    @property
+    def bb(self):
+        """the bounding box for the image (xmin, ymin, xmax, ymax)"""
+        return self.__bb
+
+    @bb.setter
+    def bb(self, bb):
+        #
+        if self._img is None:
+            self.__bb = bb
+            return
+        #
+        if bb is None:
+            shape = get_extent(self._img, self.coordinate_system)
+            bb_x = shape["x"]
+            bb_y = shape["y"]
+            bb = [bb_x[0], bb_y[0], bb_x[1], bb_y[1]]
+        #
+        self.__bb = bb
+        self.image = self._get_scale()
+
+    @property
+    def image(self):
+        """the xarray image referenced at the selected scale before cropping"""
+        return self.__image
+
+    @image.setter
+    def image(self, scale):
+        #
+        if scale == "init":
+            return
+        #
+        if isinstance(self._img, DataArray):
+            self.__image = self._img
+        else:  # for data tree - needs generalizing
+            self.__image = self._img[scale]["image"]
+
+    def level_from_bb_and_axes(self) -> int:
         """
         Get the best resolution provided a bounding box and viewport size
 
         The viewport size is found by the hxw and dpi.
         """
         # best size = 1024x1024
-        tile_size = 256
-        viewport_tiles = 4
-        # default size of the output image
-        px_size = viewport_tiles * tile_size
-        output_size_tiles = (
-            viewport_tiles / (px_size / (h * dpi)),
-            viewport_tiles / (px_size / (w * dpi)),
-        )
+        h = self.viewport_params.get("h")
+        w = self.viewport_params.get("w")
+        dpi = self.viewport_params.get("dpi")
         #
-        expected_y_tile_size = (bb_y[1] - bb_y[0]) / output_size_tiles[0]
-        expected_x_tile_size = (bb_x[1] - bb_x[0]) / output_size_tiles[1]
+        viewport_size = ((h * dpi), (w * dpi))
         #
-        return min(
-            self.get_level_from_extent(expected_x_tile_size),
-            self.get_level_from_extent(expected_y_tile_size),
-            8,
-        )
+        extents = ((self.bb[3] - self.bb[1]), (self.bb[2] - self.bb[0]))
+        #
+        scale = None
+        #
+        for scale, scale_factor in self.base_transforms.items():
+            # extent in scaled units
+            y_extent = extents[0] / scale_factor.scale[0]
+            x_extent = extents[1] / scale_factor.scale[1]
+            #
+            if y_extent < viewport_size[0] or x_extent < viewport_size[1]:
+                return scale
+        #
+        return scale
 
-    def crop_image(
-        self,
-        sdata,
-        element_id,
-        bb: Union[tuple[int], list[int]] = None,
-        scale: Optional[int] = None,
-        default_coordinate_system: Optional[str] = None,
-        **kwargs,
-    ):
+    def _get_base_transforms(self):
+        """ """
+        self.base_transforms = {}
+        #
+        if isinstance(self._img, DataArray):
+            return
+        #
+        for _scale in self._img.groups[1:]:
+            self.base_transforms[_scale] = get_transformation(
+                self._img[_scale].image, self.coordinate_system
+            )
+
+    def _get_scale(self, scale=None):
+        if self._scale == "init":
+            return self._scale
+        if isinstance(self._img, DataArray):
+            return None
+        scale = (
+            self.level_from_bb_and_axes()
+            if self._scale is None
+            else self._scale
+        )
+        return f"scale{scale}" if isinstance(scale, int) else scale
+
+    def _update_bb_for_level(self):
+        #
+        bb_x = [self.bb[0], self.bb[2]]
+        bb_y = [self.bb[1], self.bb[3]]
+        #
+        if self._invert_y:
+            bb_y = [
+                self.image["y"].max().data - bb_y[1],
+                self.image["y"].max().data - bb_y[0],
+            ]
+        #
+        bb_x = [
+            floor(bb_x[0] / self.scale_factor),
+            ceil(bb_x[1] / self.scale_factor),
+        ]
+        bb_y = [
+            floor(bb_y[0] / self.scale_factor),
+            ceil(bb_y[1] / self.scale_factor),
+        ]
+        #
+        return bb_x, bb_y
+
+    def crop_image(self):
         """
         Crop an image from a :class:`~spatialdata.SpatialData` dask image.
 
-        Args:
-            sdata: :class:`~spatialdata.SpatialData` object
-            element_id: name of element in sdata to crop
-            bb: The bounding box to get (xmin, ymin, xmax, ymax).
-                Defaults to None to get the whole image.
-            scale: Specify a scale to use. Defaults to None and auto generates
-                the best scale to use based on viewport size and optimal image
-                size of 1024x1024.
-            h: The height of the view port (defaults to 3)
-            w: The width of the view port (defaults to 3)
-            dpi: The dpi of the view port (defaults to 300)
-
         Returns:
-            A tuple of the image and transformation to global coordate system
-
+            The xarray cropped image
         """
-        img = sdata[element_id]
         #
-        if default_coordinate_system is None:
-            if isinstance(img, DataArray):
-                default_coordinate_system = next(iter(img.transform))
-            else:
-                default_coordinate_system = next(iter(img))
+        bb_x, bb_y = self._update_bb_for_level()
         #
-        if bb is None:
-            shape = get_extent(img, default_coordinate_system)
-            bb_x = shape["x"]
-            bb_y = shape["y"]
-        else:
-            bb_x = [bb[0], bb[2]]
-            bb_y = [bb[1], bb[3]]
-        #
-        if isinstance(img, DataArray):
-            scaled_img = img
-        else:  # for data tree - needs generalizing
-            if scale is None:
-                scale = self.level_from_bb_and_axes(bb_x, bb_y, **kwargs)
-            if isinstance(scale, int):
-                scale = f"scale{scale}"
-            scaled_img = img[scale]["image"]
-        #
-        transform = get_transformation(scaled_img, get_all=True)[
-            default_coordinate_system
-        ]
-        #
-        if isinstance(transform, Identity):
-            sf = 1
-        else:
-            sf = transform.scale[0]
-        #
-        return (
-            scaled_img[
-                :,
-                floor(bb_y[0] / sf) : ceil(bb_y[1] / sf),
-                floor(bb_x[0] / sf) : ceil(bb_x[1] / sf),
-            ],
-            transform,
-        )
+        return self.image[:, bb_y[0] : bb_y[1], bb_x[0] : bb_x[1]]
 
 
 def crop_sdata_image(*args, **kwargs):
@@ -474,6 +561,317 @@ def crop_sdata_image(*args, **kwargs):
 
         :meth:`.ImageHandler.crop_image`
     """
-    _cropped_img, _ = ImageHandler().crop_image(*args, **kwargs)
-    #
-    return _cropped_img
+    return ImageHandler(*args, **kwargs).crop_image()
+
+
+class ShapesHandler(DataView):
+    """
+    Handle the shapes when needed, mainly used by plotting methods.
+    """
+
+    def __init__(
+        self,
+        *args,
+        sampleid: str,
+        bb: Union[tuple[int], list[int]] = None,
+        coordinate_system: Optional[str] = None,
+        element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
+        column: Union[str, Mapping[str, Any]] = None,
+        table_name: Optional[str] = None,
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs)
+        #
+        self.coordinate_system = coordinate_system
+        self._sampleid = sampleid
+        ganno, shape_keys = self.__parse_element_input(element_id)
+        self.transform = shape_keys
+        self.bb = bb
+        #
+        self._shape_filter = self.__process_column_input(column)
+        self._table_name = table_name
+        #
+        self.shapes = self.__get_shapes(ganno)
+
+    @property
+    def coordinate_system(self):
+        """the coordinate system for the shape"""
+        return self.__coordinate_system
+
+    @coordinate_system.setter
+    def coordinate_system(self, value):
+        self.__coordinate_system = value if value else "global"
+
+    @property
+    def transform(self):
+        """the transform for the shape"""
+        return self.__transform
+
+    @transform.setter
+    def transform(self, shape_keys):
+        if len(shape_keys) == 0:
+            self.__transform = Identity()
+        else:
+            # should check that all shape keys have the coordinate system
+            self.__transform = get_transformation(
+                self.sdata[shape_keys[0]], self.coordinate_system
+            )
+
+    @property
+    def bb(self):
+        """the bounding box for the shape"""
+        return self.__bb
+
+    @bb.setter
+    def bb(self, value):
+        # if value is None:
+        #    if not isinstance(self.transform, Identity):
+        #        sf = self._shape_transform.scale[0]
+        #    else:
+        #        sf = 1
+        #    self._bb = [int(x * sf) for x in ganno.total_bounds]
+        if value and not isinstance(self.transform, Identity):
+            self.__bb = [int(x / self.transform.scale[0]) for x in value]
+        else:
+            self.__bb = value
+
+    def __parse_element_input(
+        self,
+        shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]],
+    ):
+        """
+        Retrieve and consolidate the shapes for plotting.
+
+        Args:
+            shapes_element_id:
+                Shape elements to retrieve. If None, fetches all shapes for
+                the provided `sampleid`.
+        """
+        #
+        ganno = None
+        #
+        if shapes_element_id is None:
+            # if not shapes element plot all shapes for the sampleid
+            if self._sampleid is None:
+                raise ValueError(
+                    "shapes_element_id or sampleid input must be provided"
+                )
+            shape_keys = lookup_element(
+                self.sdata.shapes, sampleid=self._sampleid
+            )
+        elif isinstance(shapes_element_id, list):
+            # a list of shape tables to use
+            shape_keys = shapes_element_id
+        elif isinstance(shapes_element_id, GeoDataFrame):
+            # a geodataframe is passed to plot
+            ganno = shapes_element_id
+            shape_keys = []
+        else:  # a single shape element is passed
+            shape_keys = [shapes_element_id]
+        #
+        if len(shape_keys) > 0:
+            # combine all of the shapes to plot into a single geodataframe
+            ganno = concat(
+                [self.sdata.shapes[shape_key] for shape_key in shape_keys]
+            ).reset_index(drop=False)
+            self.transform = shape_keys
+        return ganno, shape_keys
+
+    def __process_column_input(self, column):
+        """
+        Process the `column` input into a consistent format.
+
+        Args:
+            column: Column for filtering or coloring geometries.
+
+        Returns:
+            Mapping[str, Any]: Standardized column mapping.
+        """
+        if column is None:
+            self.column = None
+            return None
+        if isinstance(column, str):
+            self.column = column
+            return {column: None}
+        if isinstance(column, Mapping):
+            self.column = next(iter(column))
+            return column
+        raise ValueError("`column` must be a string or a mapping.")
+
+    def shape_label(self):
+        """A label for the shape filter combination"""
+        if self._shape_filter is None:
+            return None
+        filter_values = self._shape_filter[self.column]
+        #
+        if filter_values is None:
+            col_name = self.column.replace("_", " ")
+        else:
+            if isinstance(filter_values, str):
+                filter_strings = filter_values
+            else:
+                filter_strings = ",".join(filter_values)
+            col_name = f"{self.column}: {filter_strings}"
+            #
+        if isinstance(col_name, str):
+            col_name = col_name.replace("_", " ")
+        #
+        return col_name
+
+    def __validate_table_name(self, data_to_subset, column):
+        """
+        If the table name input is passed we validate it.
+
+        The table name can be passed with or without the
+        sampleid. We look up the table if no sampleid is attached,
+        then we validate that the column name exists.
+        """
+        if self._table_name not in self.sdata.tables:
+            tables = lookup_element(
+                self.sdata.tables,
+                self._table_name,
+                self._sampleid,
+            )
+            if len(tables) == 1:
+                self._table_name = tables[0]
+            else:
+                raise ValueError(
+                    f"table name input is ambigious {self._table_name}"
+                )
+        table = data_to_subset[self._table_name]
+        if (
+            column
+            not in table.obs.columns.tolist()
+            + table.var.columns.tolist()
+            + table.var.index.tolist()
+        ):
+            raise ValueError(
+                " ".join(
+                    (
+                        f"'{column}' not in obs or",
+                        f"var of table '{self._table_name}'",
+                    )
+                )
+            )
+        return table
+
+    def __search_for_table(self, data_to_subset, column):
+        """
+        If no table name is passed, we try to decode based on column names
+        """
+        tables_with_column_key = []
+        #
+        for table_name in data_to_subset.tables:
+            table = data_to_subset[table_name]
+            if column in table.obs.columns:
+                tables_with_column_key.append(table_name)
+            if column in table.var.columns:
+                tables_with_column_key.append(table_name)
+            if column in table.var.index:
+                tables_with_column_key.append(table_name)
+        #
+        if len(tables_with_column_key) == 0:
+            raise ValueError(
+                f"{column} not a column in obs or a var index in tables"
+            )
+        #
+        if len(tables_with_column_key) > 1:
+            print("warning about table ambiguity here")
+        #
+        return data_to_subset[tables_with_column_key[0]]
+
+    def __get_table_with_column_key(self, data_to_subset, column):
+        #
+        if self._table_name is not None:
+            return self.__validate_table_name(data_to_subset, column)
+        #
+        return self.__search_for_table(data_to_subset, column)
+
+    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str):
+        """
+        Add a column to the GeoDataFrame from the specified table.
+
+        Args:
+            ganno: :class:`~geopandas.GeoDataFrame` to filter.
+            column: Column name to add.
+
+        Returns:
+            :class:`~geopandas.GeoDataFrame`: Filtered
+                :class:`~geopandas.GeoDataFrame`.
+        """
+        table = self.__get_table_with_column_key(self.sdata, column)
+        table_keys = get_table_keys(table)
+        region_key = table_keys[1]  # Key for sample
+        instance_key = table_keys[2]  # Key for index
+        #
+        if ganno.index.name != instance_key:
+            ganno.set_index(instance_key, inplace=True)
+        #
+        if column in ganno.columns:
+            ganno.drop(columns=column, inplace=True)
+        #
+        if self._sampleid is not None:
+            instance_mask = table.obs[region_key] == self._sampleid
+        else:
+            instance_mask = slice(None)
+        #
+        common_indices = ganno.index.intersection(
+            table.obs.loc[instance_mask].index
+        )
+        #
+        if column in table.obs.columns:
+            instances = table.obs.loc[common_indices, column].values
+        else:  # in var
+            if column not in table.var.index:
+                table.var.set_index(column, inplace=True)
+            idx = table.var.index.get_loc(column)
+            obs_indicies = table.obs.index.get_indexer(common_indices)
+            instances = table.X[obs_indicies, idx]
+        #
+        ganno.loc[common_indices, column] = instances
+        #
+        return ganno
+
+    def _handle_shape_filter_input(self, gdf: GeoDataFrame):
+        """
+        Apply filters based on the `shape_filter` attribute.
+
+        First, we determine if the datas to plot should be from the
+        samples level or project level datasets. This is important
+        for comparing when normalization of measurements is done on
+        a project level basis.
+
+        Next, we handle the input value for ``column`` which can be
+        either a mapping or a string input.
+
+        Args:
+            gdf: :class:`~geopandas.GeoDataFrame` to filter.
+
+        Returns:
+            :class:`~geopandas.GeoDataFrame`: Filtered
+                :class:`~geopandas.GeoDataFrame`.
+        """
+        for column, value in self._shape_filter.items():
+            #
+            if self._table_name is not None or column not in gdf.columns:
+                gdf = self.__subset_data_on_column(gdf, column)
+            if value is not None:
+                gdf = gdf[
+                    gdf[column].isin(
+                        value if isinstance(value, list) else [value]
+                    )
+                ]
+        #
+        return gdf.reset_index(drop=False)
+
+    def __get_shapes(self, ganno: GeoDataFrame):
+        if ganno is None:
+            return ganno
+            #
+        if self.bb is not None:
+            bbox = box(*self.bb)
+            ganno = ganno[ganno.intersects(bbox)]
+        #
+        if self._shape_filter is not None:
+            return self._handle_shape_filter_input(ganno.copy())
+        return ganno.copy()

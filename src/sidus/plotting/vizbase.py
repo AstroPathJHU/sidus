@@ -11,6 +11,7 @@ from cycler import cycler
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
 from spatialdata import SpatialData
+from pandas import DataFrame
 
 from ..tools.sdata_utils import DataView
 
@@ -20,8 +21,8 @@ class VizBase:
     class to hold visualization methods
 
     Args:
-        spatial: A :class:`~spatialdata.SpatialData` object which has
-            the *circuss* keys added.
+        sdata: A :class:`~spatialdata.SpatialData` object which has
+            the *sidus* keys added.
         ax: the axis to display on
         axes_visible: whether or not to turn of the axis (Default: True)
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
@@ -35,7 +36,7 @@ class VizBase:
 
     def __init__(
         self,
-        spatial: Optional[SpatialData] = None,
+        sdata: Optional[SpatialData] = None,
         ax=None,
         axes_visible: Optional[bool] = True,
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -44,10 +45,10 @@ class VizBase:
         **kwargs,
     ):
         #
-        if isinstance(spatial, SpatialData):
-            self.spatial = DataView(spatial)
+        if isinstance(sdata, SpatialData):
+            self.dhandler = DataView(sdata)
         else:
-            self.spatial = spatial
+            self.dhandler = sdata
         #
         self.__fig_defaults(fig_kwargs)
         self.__axes_visible = axes_visible
@@ -58,12 +59,24 @@ class VizBase:
         self.__set_fontsize_dict(fontsize)
         #
 
+    @staticmethod
+    def _init_default_kwd_dict(
+        kwargs: Mapping[str, Any], new_kwarg_element: str
+    ) -> dict:
+        #
+        kwargs = dict(kwargs)
+        #
+        if new_kwarg_element in kwargs:
+            return dict(kwargs[new_kwarg_element])
+        #
+        return {}
+
     def __fig_defaults(self, fig_kwargs):
         #
         fig_kwargs = dict(fig_kwargs)
         fig_kwargs.setdefault("layout", "constrained")
         fig_kwargs.setdefault("figsize", (3, 3))
-        fig_kwargs.setdefault("dpi", 100)
+        fig_kwargs.setdefault("dpi", 200)
         #
         self._fig_kwargs = fig_kwargs
 
@@ -79,12 +92,22 @@ class VizBase:
             "prop_cycle",
             cycler(
                 color=[
-                    "#0072B2",
-                    "#009E73",
+                    "#0173b2",
+                    "tab:orange",
+                    "#029e73",
                     "#D55E00",
-                    "#CC79A7",
-                    "#F0E442",
-                    "#56B4E9",
+                    "#cc78bc",
+                    "#ca9161",
+                    "#fbafe4",
+                    "#949494",
+                    "#ece133",
+                    "#56b4e9",
+                    # "#0072B2",
+                    # "#009E73",
+                    # "#D55E00",
+                    # "#CC79A7",
+                    # "#F0E442",
+                    # "#56B4E9",
                 ],
             ),
         )
@@ -234,6 +257,35 @@ class SubPlots:
         fig_kwargs = dict(fig_kwargs)
         fig_kwargs.setdefault("layout", "constrained")
         fig_kwargs.setdefault("figsize", (4, 4))
-        fig_kwargs.setdefault("dpi", 100)
+        fig_kwargs.setdefault("dpi", 200)
         #
         return fig_kwargs
+
+
+class MetricsVizBase:
+    """
+    class to hold visualization methods
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object with
+            the :class:`.AstroSample` naming conventions applied.
+        astrodb: A :class:`~astropathdb.db_io.build_astrodb.AstroDB`.
+        df: A pandas DataFrame.
+    """
+
+    def __init__(
+        self,
+        sdata: SpatialData = None,
+        astrodb=None,
+        df: DataFrame = None,
+        table_name: str = None,
+    ):
+        #
+        if all(var is None for var in [sdata, astrodb, df]):
+            raise ValueError("one of sdata, astrodb, or df must be provided")
+        #
+        self.astrodb = astrodb
+        self.dhandler = DataView(sdata=sdata)
+        self.df = df
+        self._table_name = table_name
+        #

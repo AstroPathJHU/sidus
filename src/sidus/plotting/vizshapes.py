@@ -9,25 +9,515 @@ from typing import Optional, Union, Any
 
 import datashader as ds
 import datashader.transfer_functions as tf
+from datashader.reductions import Reduction
 from geopandas import GeoDataFrame
 from matplotlib.pyplot import get_cmap
 from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap
 from numpy import array, squeeze, floor
 from numpy.random import rand, seed
-from pandas import concat, DataFrame, CategoricalDtype
+from pandas import DataFrame, CategoricalDtype
 from pandas.api.types import is_integer_dtype, is_string_dtype
-from scipy.sparse import issparse
-from spatialdata.models import get_table_keys
-from spatialdata.transformations import get_transformation
 from spatialdata.transformations.transformations import Identity as sd_ident
 from shapely.affinity import translate, scale
-from shapely.geometry import box
 
-
+from ..tools.sdata_utils import ShapesHandler
 from .vizimage import ShowImage
+from ..shared._docs import _docstring
 
 
+class ShowShapesBase:
+    """
+    Base class for shared methods used when plotting as datashader or as geoms.
+
+    Args:
+        geom_data: A :class:`~geopandas.GeoDataFrame` to plot.
+        geom_kwargs: Plotting input arguments for the current shape.
+        shape_key: The shape type that is being plotted, used to determine the
+            default settings for that shape type (annos, shapes, spots, cells).
+        shapes: The :class:`.ShapesHandler` object for the current plot with
+            the appropriate bounding box and transforms to apply.
+        ax: The axis to plot on.
+    """
+
+    def __init__(
+        self,
+        geom_data: GeoDataFrame,
+        geom_kwargs: dict[str, Any],
+        shape_key: str,
+        shapes: ShapesHandler,
+        ax,
+    ):
+        self.geom_data: GeoDataFrame = geom_data
+        self.geom_kwargs: dict[str, Any] = geom_kwargs
+        self.shape_key: str = shape_key
+        self._shapes: ShapesHandler = shapes
+        self.ax = ax
+
+    def _is_point(self) -> bool:
+        """
+        Checks if the geometry column is "Point" or not.
+        """
+        return self.geom_data["geometry"].geom_type.iloc[0] == "Point"
+
+    def _scale_geoms(self) -> None:
+        """
+        Applies an affine transformation from the :class:`.ShapesHandler`.
+
+        The affine transformations should usually be applied after updating
+        the bounds.
+        """
+        if not isinstance(self._shapes.transform, sd_ident):
+            aff = self._shapes.transform.to_affine_matrix(
+                input_axes=("x", "y"), output_axes=("x", "y")
+            )
+            self.geom_data["geometry"] = self.geom_data["geometry"].apply(
+                lambda geom: scale(
+                    geom, xfact=aff[0, 0], yfact=aff[1, 1], origin=(0, 0)
+                )
+            )
+
+    def _handle_color_defaults(self) -> dict:
+        """
+        Sets up defaults for the colors of all elements
+
+        If 'color' input is passed, will plot colors normally.
+        Otherwise use 'tab10' colormap, also enables use of a list of colors.
+        """
+        #
+        # either color or column can be used, color supercedes
+        #
+        if self.geom_kwargs.get("color"):
+            return
+        #
+        # enable passing a list of colors and converting to listed colormap
+        column = self.geom_kwargs.get("column")
+        #
+        if column:
+            self.geom_kwargs.setdefault("cmap", "tab10")
+        else:
+            seed(0)
+            self.geom_kwargs.setdefault("cmap", rand(100, 3).tolist())
+        #
+        cmap = self.geom_kwargs.get("cmap")
+        #
+        if isinstance(cmap, (DataFrame, dict)):
+            #
+            if not column:
+                raise ValueError("For cmap mapping column input is needed")
+        #
+        if isinstance(cmap, DataFrame):
+            color_df = cmap.copy()
+            color_df["color"] = color_df["color"].str.replace(
+                r"FF$", "", regex=True
+            )
+            color_df = color_df.sort_values(by=column)
+            color_list = color_df["color"].tolist()
+            group_list = color_df[column].tolist()
+            cmap = dict(zip(group_list, color_list))
+        #
+        self.geom_kwargs["cmap"] = cmap
+        #
+
+
+class ShowGeomShapes(ShowShapesBase):
+    """
+    Class for plotting the shapes as geometries
+    """
+
+    def _handle_color_defaults(self):
+        super()._handle_color_defaults()
+        # update color mappings
+        cmap = self.geom_kwargs.get("cmap")
+        # if dictionary, keep only relvant keys then sort them
+        if isinstance(cmap, dict):
+            valid_keys = [
+                key
+                for key in cmap.keys()
+                if key
+                in self.geom_data[self.geom_kwargs.get("column")].unique()
+            ]
+            cmap = [cmap[i] for i in sorted(valid_keys)]
+        #
+        if isinstance(cmap, str):
+            cmap = get_cmap(self.geom_kwargs["cmap"])
+            if len(self.geom_data.index) < len(cmap.colors):
+                cmap = list(cmap.colors[: len(self.geom_data.index)])
+        #
+        if isinstance(cmap, list):
+            self.geom_kwargs["cmap"] = ListedColormap(cmap)
+
+    def _legend_defaults(self):
+        #
+        if "legend" not in self.geom_kwargs or not self.geom_kwargs["legend"]:
+            return
+        #
+        if "legend_kwds" in self.geom_kwargs:
+            legend_kwargs = self.geom_kwargs["legend_kwds"]
+        else:
+            legend_kwargs = {}
+        #
+        # if self._fontsize_dict:
+        #    legend_kwargs.setdefault(
+        #        "fontsize", self._fontsize_dict["xx-small"]
+        #    )
+        #
+        # for categorical legend
+        #
+        if "column" in self.geom_kwargs and isinstance(
+            self.geom_data[self.geom_kwargs["column"]].dtype, CategoricalDtype
+        ):
+            legend_kwargs.setdefault("ncols", 1)
+            legend_kwargs.setdefault("loc", "center left")
+            legend_kwargs.setdefault("bbox_to_anchor", (1, 0.5))
+            legend_kwargs.setdefault("framealpha", 0.9)
+            legend_kwargs.setdefault("fancybox", True)
+            # if (
+            #    "labelcolor" not in legend_kwargs
+            #    and "cmap" in self._spatial_heatmap_kwargs
+            # ):
+            #    legend_kwargs["labelcolor"] = self._spatial_heatmap_kwargs[
+            #        "cmap"
+            #    ].colors
+        #
+        # for numerical legend
+        #
+        else:
+            legend_kwargs.setdefault("fraction", 0.1)
+            legend_kwargs.setdefault("shrink", 0.6)
+            # legend_kwargs.setdefault("fontsize", "xx-small")
+        #
+        self.geom_kwargs["legend_kwds"] = legend_kwargs
+
+    def _cells_defaults(self) -> dict:
+        """
+        Sets up defaults for the cells
+        """
+        self._handle_color_defaults()
+        #
+        if self._is_point():
+            self.geom_kwargs.setdefault("alpha", 0.75)
+            self.geom_kwargs.setdefault("edgecolor", "none")
+            self.geom_kwargs.setdefault("lw", 0.25)
+            if "radius" in self.geom_data.columns:
+                self.geom_kwargs.setdefault(
+                    "markersize",
+                    self.geom_data["radius"]
+                    / self.geom_kwargs.pop("markerscaling", 5),
+                )
+        else:
+            self.geom_kwargs.setdefault("alpha", 0.25)
+            self.geom_kwargs.setdefault("lw", 0.45)
+
+    def _spots_defaults(self) -> dict:
+        """
+        Sets up defaults for shapes that are not cells or annotations.
+        """
+        self._handle_color_defaults()
+        #
+        if self._is_point():
+            self.geom_kwargs.setdefault("alpha", 0.75)
+            self.geom_kwargs.setdefault("edgecolor", "none")
+            self.geom_kwargs.setdefault("lw", 0.25)
+            if "radius" in self.geom_data.columns:
+                self.geom_data["geometry"] = self.geom_data["geometry"].buffer(
+                    self.geom_data.radius
+                    * self.geom_kwargs.pop("markerscaling", 1.25)
+                )
+
+    def _shapes_defaults(self) -> dict:
+        """
+        Sets up defaults for shapes that are not cells or annotations.
+        """
+        self._handle_color_defaults()
+        #
+        self.geom_kwargs.setdefault("alpha", 0.05)
+        self.geom_kwargs.setdefault("lw", 0.4)
+
+    def _annos_defaults(self) -> dict:
+        """
+        Sets up defaults for annotation plotting.
+        """
+        self._shapes_defaults()
+
+    def _plot_boundaries(self):
+        """
+        replot the edges to enhance.
+
+        skip if edgecolor is provided or geom is POINT data type
+        """
+        if self.geom_kwargs.get("edgecolor") or self._is_point():
+            return
+        #
+        if self.geom_kwargs.get("column"):
+            # list of colors for groups
+            # Prepare boundary lines with their corresponding colors
+            lines = []
+            colors = []
+            for geom, group in zip(
+                self.geom_data.geometry,
+                self.geom_data[self.geom_kwargs.get("column")],
+            ):
+                if geom.boundary.is_empty:
+                    continue
+                #
+                if hasattr(geom.boundary, "geoms"):
+                    for line in geom.boundary.geoms:
+                        lines.append(list(line.coords))
+                        colors.append(group)
+                else:
+                    lines.append(list(geom.boundary.coords))
+                    colors.append(group)
+            #
+            if isinstance(colors[0], str):
+                unique_groups = sorted(list(set(colors)))
+                group_mapping = {
+                    group: idx for idx, group in enumerate(unique_groups)
+                }
+                colors = [group_mapping[group] for group in colors]
+            #
+            line_collection = LineCollection(
+                lines,
+                cmap=self.geom_kwargs.get("cmap"),
+                linewidth=self.geom_kwargs["lw"],
+                zorder=0,
+                alpha=0.8,
+            )
+            line_collection.set_array(array(colors))
+            #
+            self.ax.add_collection(line_collection)
+            return
+        #
+        edge_kwargs = {"alpha": 0.7, "lw": self.geom_kwargs["lw"]}
+        #
+        if self.geom_kwargs.get("color"):
+            edge_kwargs["color"] = self.geom_kwargs["color"]
+        else:
+            edge_kwargs["cmap"] = self.geom_kwargs["cmap"]
+            #
+        self.geom_data.boundary.plot(ax=self.ax, **edge_kwargs)
+
+    def plot_geoms(self) -> None:
+        """
+        Plot the geometries on the axis.
+        """
+        # if > 5000 points plot the centroids
+        if not self._is_point() and len(self.geom_data) > 5000:
+            self.geom_data["geometry"] = self.geom_data["geometry"].centroid
+        # set kwarg defaults
+        getattr(self, f"_{self.shape_key}_defaults")()
+        #
+        if self._shapes.bb is not None:
+            self.geom_data["geometry"] = self.geom_data["geometry"].apply(
+                lambda geom: translate(
+                    geom, xoff=-self._shapes.bb[0], yoff=-self._shapes.bb[1]
+                )
+            )
+        # scale the geometry if needed
+        self._scale_geoms()
+        # set legend defaults
+        self._legend_defaults()
+        # plot
+        self.geom_data.plot(ax=self.ax, **self.geom_kwargs)
+        self._plot_boundaries()
+
+
+class ShowDatashaderShapes(ShowShapesBase):
+    """
+    class for plotting the shapes using datashader
+    """
+
+    @staticmethod
+    def __is_discrete(series):
+        """
+        Determine if a pandas Series contains discrete values.
+
+        From ChatGPT
+        """
+        # Check if the column is of integer type or has few unique values
+        # relative to the length
+
+        # A column is considered discrete if it's categorical, integer,
+        # or has a small number of unique values
+        #
+        if (
+            isinstance(series.dtype, CategoricalDtype)
+            or is_string_dtype(series)
+            or is_integer_dtype(series)
+            or series.nunique() < 50
+        ):
+            return True
+        return False
+
+    def _handle_color_defaults(self):
+        super()._handle_color_defaults()
+        if "cmap" in self.geom_kwargs and isinstance(
+            self.geom_kwargs.get("cmap"), str
+        ):
+            self.geom_kwargs["cmap"] = get_cmap(self.geom_kwargs.get("cmap"))
+
+    def _compute_canvas_size(
+        self,
+    ) -> tuple[int, int, tuple[float, float, float, float]]:
+        """
+        Dynamically compute the canvas size for Datashader plots.
+
+
+        Returns:
+            tuple: Plot width, height, and original bounds of the data.
+        """
+        canvas_scale = self.geom_kwargs.get("scale", 128)
+        #
+        bounds = self.geom_data.total_bounds  # [xmin, ymin, xmax, ymax]
+        spatial_width = bounds[2] - bounds[0]
+        spatial_height = bounds[3] - bounds[1]
+        #
+        limits = squeeze(array([spatial_width, spatial_height]) / canvas_scale)
+        bins = (
+            (floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
+        ).astype("int32")
+        return bins[1], bins[0], bounds
+
+    def _datashader_render(
+        self,
+        agg_function: Reduction,
+        shade_args: dict[str, Any],
+        canvas_size: tuple[Any],
+    ) -> None:
+        """
+        Render the Datashader plot and overlay it on the Matplotlib axis.
+
+        Args:
+            agg_function: A Datashader reduction.
+            shade_args: Argument mapping for Datashader `shade`.
+        """
+
+        # Create Datashader canvas and apply aggregation
+        canvas = ds.Canvas(
+            plot_width=canvas_size[0], plot_height=canvas_size[1]
+        )
+        agg = canvas.points(
+            self.geom_data, geometry="geometry", agg=agg_function
+        )
+
+        if self.geom_kwargs.get("spread"):
+            agg = tf.spread(agg, px=self.geom_kwargs["spread"])
+
+        if self.geom_kwargs.get("dynspread"):
+            agg = tf.dynspread(agg, threshold=self.geom_kwargs["dynspread"])
+
+        # Apply shading
+        shaded = tf.shade(agg, **shade_args)
+        img = shaded.to_pil()
+
+        # Translate bounding box based on existing bounds
+        x_offset = self._shapes.bb[0] if self._shapes.bb else 0
+        y_offset = self._shapes.bb[1] if self._shapes.bb else 0
+        extent = (
+            canvas_size[2][0] - x_offset,
+            canvas_size[2][2] - x_offset,
+            canvas_size[2][1] - y_offset,
+            canvas_size[2][3] - y_offset,
+        )
+        # Render the image on the Matplotlib axis
+        self.ax.imshow(img, alpha=1, extent=extent, origin="upper")
+        # handles = [plt.Line2D([0], [0], marker='o', color=color,
+        #    linestyle='None', markersize=10)
+        #    for color in color_list]
+        # labels = groups_list  # Use phenotype labels directly
+        # ax.legend(handles, labels, loc='upper right')
+
+    def _datashader_discrete(
+        self,
+        canvas_size: tuple[Any],
+    ) -> None:
+        """
+        Handle discrete Datashader plots using categorical data.
+        """
+        column = self.geom_kwargs.get("column")
+        self.geom_data.dropna(subset=[column], inplace=True)
+        column_data = self.geom_data[self.geom_kwargs.get("column")]
+        #
+        if not isinstance(column_data.dtype, CategoricalDtype):
+            self.geom_data[column] = column_data.astype("category")
+        agg_function = self.geom_kwargs.get("agg", ds.by(column, ds.count()))
+        #
+        cmap = self.geom_kwargs.get("cmap")
+        if isinstance(cmap, ListedColormap):
+            cmap = [tuple(255 * array(color)) for color in cmap.colors]
+        if isinstance(cmap, list) and isinstance(cmap[0], list):
+            cmap = [tuple(color) for color in cmap]
+        #
+        shade_args = {
+            "color_key": cmap,
+            "cmap": cmap,
+            "rescale_discrete_levels": self.geom_kwargs.get(
+                "rescale_discrete_levels", True
+            ),
+            "color_baseline": self.geom_kwargs.get("color_baseline", 0),
+            "min_alpha": self.geom_kwargs.get("min_alpha", 125),
+        }
+        #
+        for shade_arg in ["how", "alpha", "span", "name"]:
+            if self.geom_kwargs.get(shade_arg):
+                shade_args[shade_arg] = self.geom_kwargs.get(shade_arg)
+        #
+        self._datashader_render(agg_function, shade_args, canvas_size)
+
+    def _datashader_continuous(
+        self,
+        canvas_size: tuple[Any],
+    ) -> None:
+        """
+        Handle continuous Datashader plots using numerical data.
+        """
+        column = self.geom_kwargs.get("column")
+        if column:
+            agg_function = self.geom_kwargs.get("agg", ds.mean(column))
+        else:
+            agg_function = ds.count()
+        #
+        shade_args = {}
+        for shade_arg in ["cmap", "how", "alpha", "min_alpha", "span", "name"]:
+            if self.geom_kwargs.get(shade_arg):
+                shade_args[shade_arg] = self.geom_kwargs.get(shade_arg)
+        #
+        self._datashader_render(agg_function, shade_args, canvas_size)
+
+    def plot_datashader(self) -> None:
+        """
+        Determine whether to plot discrete or continuous data with Datashader.
+
+        Here we get the column to color on, drop "na" from the column,
+        if the data type is not point we plot the centriods, convert string
+        color maps to matplotlib colormaps, then render separately for
+        discrete or continous. Handles cases where the column is not provided
+        by defaulting to count-based aggregation and a default color map.
+        """
+        #
+        self._scale_geoms()
+        canvas_size = self._compute_canvas_size()
+        #
+        column = self.geom_kwargs.get("column")
+        #
+        if column:
+            self.geom_data.dropna(subset=[column], inplace=True)
+        #
+        if not self._is_point():
+            self.geom_data["geometry"] = self.geom_data["geometry"].centroid
+        #
+        self._handle_color_defaults()
+        #
+        if not column:
+            self._datashader_continuous(canvas_size)
+            return
+        if self.__is_discrete(self.geom_data[column]):
+            self._datashader_discrete(canvas_size)
+        else:
+            self._datashader_continuous(canvas_size)
+
+
+@_docstring.interpd
 class ShowShapes(ShowImage):
     """
     Class for plotting the shapes over the images.
@@ -55,6 +545,7 @@ class ShowShapes(ShowImage):
           "lw" from ``shapes_kwargs``.
 
     Args:
+        %(ShowImage:args)s
         shapes_element_id: Specifies the element or list of elements in
             :attr:`~spatialdata.SpatialData.shapes` to plot. If ``None``, all
             shapes for the given `sampleid` are plotted. Can also accept a
@@ -80,10 +571,7 @@ class ShowShapes(ShowImage):
         :meth:`geopandas.GeoDataFrame.plot`:
             - For details related to the ``shapes_kwargs``
         :class:`.ShowImage`
-            - For additional details on plotting elements.
-        Examples of plotting the elements:
-            - :ref:`show_cells_example`
-            - :ref:`show_annotations_example`
+            - For additional details on plotting image elements.
 
     Color Logic:
         - By default each geometery is randomly colored.
@@ -112,10 +600,9 @@ class ShowShapes(ShowImage):
     Shapes & Annotations Defaults:
         - alpha is set to 0.05 and lw to 0.4
         - By default color annotations on the "lname" column.
-
     """
 
-    PLOT_PARENT = "SPOTS"
+    PLOT_PARENT = "SHAPES"
 
     def __init__(
         self,
@@ -128,296 +615,37 @@ class ShowShapes(ShowImage):
     ):
         super().__init__(*args, **kwargs)
         #
-        self._shape_filter = self._process_column_input(column)
-        self._table_name = table_name
-        self._shapes_data = None
-        self._shape_transform = sd_ident()
+        self.__shapes = ShapesHandler(
+            self.dhandler.sdata,
+            sampleid=self._sampleid,
+            bb=self._img.bb,
+            coordinate_system=self._img.coordinate_system,
+            element_id=shapes_element_id,
+            column=column,
+            table_name=table_name,
+        )
+        #
+        self._shapes_data = self.__shapes.shapes
         self.__shapes_kwargs = dict(shapes_kwargs)
         self.__axes_defaults()
-        self.__get_shapes(shapes_element_id=shapes_element_id)
-        self._handle_shape_filter_input()
         self.__sort_shapes()
-
-    def _process_column_input(self, column):
-        """
-        Process the `column` input into a consistent format.
-
-        Args:
-            column: Column for filtering or coloring geometries.
-
-        Returns:
-            Mapping[str, Any]: Standardized column mapping.
-        """
-        if column is None:
-            self._column = None
-            return None
-        if isinstance(column, str):
-            self._column = column
-            return {column: None}
-        if isinstance(column, Mapping):
-            self._column = next(iter(column))
-            return column
-        raise ValueError("`column` must be a string or a mapping.")
 
     def __axes_defaults(self):
         """ """
         # if self.PLOT_PARENT == "RATIOHEATMAP":
         #    return
         #
-        if "title" not in self._axes_kwargs:
-            #
-            if self._shape_filter is not None:
-                #
-                filter_values = self._shape_filter[self._column]
-                #
-                if filter_values is None:
-                    col_name = self._column.replace("_", " ")
-                else:
-                    if isinstance(filter_values, str):
-                        filter_strings = filter_values
-                    else:
-                        filter_strings = ",".join(filter_values)
-                    col_name = f"{self._column}: {filter_strings}"
-                    #
-                if isinstance(col_name, str):
-                    col_name = col_name.replace("_", " ")
-                #
-                self._axes_kwargs["title"] = (
-                    f"Sample ID: {self._sampleid}\n{col_name}"
-                )
-            else:
-                self._axes_kwargs["title"] = f"Sample ID: {self._sampleid}"
-
-    def __get_shape_transform(self, element_id):
-        transforms = get_transformation(
-            self.spatial.sdata[element_id], get_all=True
-        )
-        if self._coordinate_system is not None:
-            self._shape_transform = transforms[self._coordinate_system]
-        else:
-            self._shape_transform = transforms["global"]
-        #
-
-    def __get_shapes(
-        self,
-        shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]],
-    ):
-        """
-        Retrieve and consolidate the shapes for plotting.
-
-        Args:
-            shapes_element_id:
-                Shape elements to retrieve. If None, fetches all shapes for
-                the provided `sampleid`.
-        """
-        #
-        ganno = None
-        #
-        if shapes_element_id is None:
-            # if not shapes element plot all shapes for the sampleid
-            if self._sampleid is None:
-                raise ValueError(
-                    "shapes_element_id or sampleid input must be provided"
-                )
-            shape_keys = self.spatial.lookup_element(
-                self.spatial.sdata.shapes, "", self._sampleid
-            )
-        elif isinstance(shapes_element_id, list):
-            # a list of shape tables to use
-            shape_keys = shapes_element_id
-        elif isinstance(shapes_element_id, GeoDataFrame):
-            # a geodataframe is passed to plot
-            ganno = shapes_element_id
-            shape_keys = []
-        else:  # a single shape element is passed
-            shape_keys = [shapes_element_id]
-        #
-        if len(shape_keys) > 0:
-            # combine all of the shapes to plot into a single geodataframe
-            ganno = concat(
-                [
-                    self.spatial.sdata.shapes[shape_key]
-                    for shape_key in shape_keys
-                ]
-            ).reset_index(drop=False)
-            self.__get_shape_transform(shape_keys[0])
-        #
-        self._shapes_data = ganno
-
-    def __validate_table_name(self, data_to_subset, column):
-        """
-        If the table name input is passed we validate it.
-
-        The table name can be passed with or without the
-        sampleid. We look up the table if no sampleid is attached,
-        then we validate that the column name exists.
-        """
-        if self._table_name not in self.spatial.sdata.tables:
-            tables = self.spatial.lookup_element(
-                self.spatial.sdata.tables,
-                self._table_name,
-                self._sampleid,
-            )
-            if len(tables) == 1:
-                self._table_name = tables[0]
-            else:
-                raise ValueError(
-                    f"table name input is ambigious {self._table_name}"
-                )
-        table = data_to_subset[self._table_name]
-        if (
-            column
-            not in table.obs.columns.tolist()
-            + table.var.columns.tolist()
-            + table.var.index.tolist()
-        ):
-            raise ValueError(
-                " ".join(
-                    (
-                        f"'{column}' not in obs or",
-                        f"var of table '{self._table_name}'",
-                    )
-                )
-            )
-        return table
-
-    def __search_for_table(self, data_to_subset, column):
-        """
-        If no table name is passed, we try to decode based on column names
-        """
-        tables_with_column_key = []
-        #
-        for table_name in data_to_subset.tables:
-            table = data_to_subset[table_name]
-            if column in table.obs.columns:
-                tables_with_column_key.append(table_name)
-            if column in table.var.columns:
-                tables_with_column_key.append(table_name)
-            if column in table.var.index:
-                tables_with_column_key.append(table_name)
-        #
-        if len(tables_with_column_key) == 0:
-            raise ValueError(
-                f"{column} not a column in obs or a var index in tables"
-            )
-        #
-        if len(tables_with_column_key) > 1:
-            print("warning about table ambiguity here")
-        #
-        return data_to_subset[tables_with_column_key[0]]
-
-    def __get_table_with_column_key(self, data_to_subset, column):
-        #
-        if self._table_name is not None:
-            return self.__validate_table_name(data_to_subset, column)
-        #
-        return self.__search_for_table(data_to_subset, column)
-
-    def __subset_data_on_column(
-        self, ganno: GeoDataFrame, column: str, value: str
-    ):
-        """
-        Add a column to the GeoDataFrame from the specified table.
-
-        Args:
-            ganno: :class:`~geopandas.GeoDataFrame` to filter.
-            column: Column name to add.
-
-        Returns:
-            :class:`~geopandas.GeoDataFrame`: Filtered
-                :class:`~geopandas.GeoDataFrame`.
-        """
-        table = self.__get_table_with_column_key(self.spatial.sdata, column)
-        table_keys = get_table_keys(table)
-        region_key = table_keys[1]  # Key for sample
-        instance_key = table_keys[2]  # Key for index
-        #
-        if ganno.index.name != instance_key:
-            ganno.set_index(instance_key, inplace=True)
-        #
-        if column in ganno.columns:
-            ganno.drop(columns=column, inplace=True)
-        #
+        title = None
         if self._sampleid is not None:
-            table = table[table.obs[region_key] == self._sampleid].copy()
-        else:
-            table = table.copy()
+            title = f"Sample ID: {self._sampleid}"
         #
-        if table.obs.index.name != instance_key:
-            table.obs.set_index(instance_key, inplace=True)
-        #
-        common_indices = ganno.index.intersection(table.obs.index)
-        #
-        if column in table.obs.columns:
-            instances = table.obs.loc[common_indices, column].values
-        else:  # in var
-            if column not in table.var.index:
-                table.var.set_index(column, inplace=True)
-                idx = table.var.index.get_loc(value)
-                value = None
+        shape_label = self.__shapes.shape_label()
+        if shape_label is not None:
+            if title is not None:
+                title = "\n".join((title, shape_label))
             else:
-                idx = table.var.index.get_loc(column)
-
-            obs_indicies = table.obs.index.get_indexer(common_indices)
-            instances = table.X[obs_indicies, idx]
-            if issparse(instances):
-                instances = instances.todense()
-        #
-        ganno.loc[common_indices, column] = instances
-        #
-        return ganno, value
-
-    def _handle_shape_filter_input(self):
-        """
-        Apply filters based on the `_shape_filter` attribute.
-
-        First, we determine if the datas to plot should be from the
-        samples level or project level datasets. This is important
-        for comparing when normalization of measurements is done on
-        a project level basis.
-
-        Next, we handle the input value for ``column`` which can be
-        either a mapping or a string input.
-        """
-        #
-        ganno = self._shapes_data
-        #
-        if ganno is None:
-            return
-        #
-        if self._bb is None:
-            if not isinstance(self._shape_transform, sd_ident):
-                sf = self._shape_transform.scale[0]
-            else:
-                sf = 1
-            self._bb = [int(x * sf) for x in ganno.total_bounds]
-        #
-        if self._bb is not None:
-            if not isinstance(self._shape_transform, sd_ident):
-                bb = [int(x / self._shape_transform.scale[0]) for x in self._bb]
-            else:
-                bb = self._bb
-            bbox = box(*bb)
-            ganno = ganno[ganno.intersects(bbox)]
-        #
-        gdf = ganno.copy()
-        #
-        if self._shape_filter is None:
-            self._shapes_data = gdf
-            return
-        #
-        for column, value in self._shape_filter.items():
-            #
-            if self._table_name is not None or column not in gdf.columns:
-                gdf, value = self.__subset_data_on_column(gdf, column, value)
-            if value is not None:
-                gdf = gdf[
-                    gdf[column].isin(
-                        value if isinstance(value, list) else [value]
-                    )
-                ]
-        #
-        self._shapes_data = gdf.reset_index(drop=False)
+                title = shape_label
+        self._axes_kwargs.setdefault("title", title)
 
     def __sort_shapes(self):
         """
@@ -428,6 +656,7 @@ class ShowShapes(ShowImage):
         """
         self._annos_data = None
         self._cells_data = None
+        self._spots_data = None
         #
         if self._shapes_data is None:
             return
@@ -445,530 +674,52 @@ class ShowShapes(ShowImage):
                 self._shapes_data["cellid"].notna()
             ]
             isnull_cols.append("cellid")
-
+        #
+        if "spot_id" in self._shapes_data.columns:
+            self._spots_data = self._shapes_data[
+                self._shapes_data["spot_id"].notna()
+            ]
+            isnull_cols.append("spot_id")
         #
         self._shapes_data = self._shapes_data[
             self._shapes_data[isnull_cols].isna().all(axis=1)
         ]
         #
 
-    def _legend_defaults(self, geom_data, geom_kwargs):
-        #
-        if "legend" not in geom_kwargs or not geom_kwargs["legend"]:
-            return geom_kwargs
-        #
-        if "legend_kwds" in geom_kwargs:
-            legend_kwargs = geom_kwargs["legend_kwds"]
-        else:
-            legend_kwargs = {}
-        #
-        # if self._fontsize_dict:
-        #    legend_kwargs.setdefault(
-        #        "fontsize", self._fontsize_dict["xx-small"]
-        #    )
-        #
-        # for categorical legend
-        #
-        if "column" in geom_kwargs and isinstance(
-            geom_data[geom_kwargs["column"]].dtype, CategoricalDtype
-        ):
-            legend_kwargs.setdefault("ncols", 1)
-            legend_kwargs.setdefault("loc", "center left")
-            legend_kwargs.setdefault("bbox_to_anchor", (1, 0.5))
-            legend_kwargs.setdefault("framealpha", 0.9)
-            legend_kwargs.setdefault("fancybox", True)
-            # if (
-            #    "labelcolor" not in legend_kwargs
-            #    and "cmap" in self._spatial_heatmap_kwargs
-            # ):
-            #    legend_kwargs["labelcolor"] = self._spatial_heatmap_kwargs[
-            #        "cmap"
-            #    ].colors
-        #
-        # for numerical legend
-        #
-        else:
-            legend_kwargs.setdefault("fraction", 0.1)
-            legend_kwargs.setdefault("shrink", 0.6)
-            # legend_kwargs.setdefault("fontsize", "xx-small")
-        #
-        geom_kwargs["legend_kwds"] = legend_kwargs
-        return geom_kwargs
-
-    def __handle_color_defaults(self, shapes_kwargs: dict) -> dict:
-        """
-        Sets up defaults for the colors of all elements
-
-        If 'color' input is passed, will plot colors normally.
-        Otherwise use 'tab10' colormap, also enables use of a list of colors.
-        """
-        #
-        # either color or column can be used, color supercedes
-        #
-        if shapes_kwargs.get("color"):
-            return shapes_kwargs
-        #
-        # enable passing a list of colors and converting to listed colormap
-        column = shapes_kwargs.get("column")
-        #
-        if column:
-            shapes_kwargs.setdefault("cmap", "tab10")
-        else:
-            seed(0)
-            shapes_kwargs.setdefault("cmap", rand(100, 3).tolist())
-        #
-        cmap = shapes_kwargs.get("cmap")
-        #
-        if isinstance(cmap, (DataFrame, dict)):
-            #
-            if not column:
-                raise ValueError("For cmap mapping column input is needed")
-        #
-        if isinstance(cmap, DataFrame):
-            color_df = cmap.copy()
-            color_df["color"] = color_df["color"].str.replace(
-                r"FF$", "", regex=True
-            )
-            color_df = color_df.sort_values(by=column)
-            color_list = color_df["color"].tolist()
-            group_list = color_df[column].tolist()
-            cmap = dict(zip(group_list, color_list))
-        #
-        shapes_kwargs["cmap"] = cmap
-        #
-        return shapes_kwargs
-
-    def _cells_defaults(
-        self, cells_kwargs: dict, as_datashader: Optional[bool] = False
-    ) -> dict:
-        """
-        Sets up defaults for the cells
-        """
-        cells_kwargs = self.__handle_color_defaults(cells_kwargs)
-        #
-        if as_datashader:
-            return cells_kwargs
-        #
-        geom_data = cells_kwargs.pop("geom_data")
-        #
-        if geom_data["geometry"].geom_type.iloc[0] == "Point":
-            cells_kwargs.setdefault("alpha", 0.75)
-            cells_kwargs.setdefault("edgecolor", "none")
-            cells_kwargs.setdefault("lw", 0.25)
-            if "radius" in geom_data.columns:
-                cells_kwargs.setdefault(
-                    "markersize",
-                    geom_data["radius"] / cells_kwargs.pop("markerscaling", 5),
-                )
-        else:
-            cells_kwargs.setdefault("alpha", 0.25)
-            cells_kwargs.setdefault("lw", 0.45)
-        #
-        return cells_kwargs
-
-    def _shapes_defaults(
-        self, shapes_kwargs: dict, as_datashader: Optional[bool] = False
-    ) -> dict:
-        """
-        Sets up defaults for shapes that are not cells or annotations.
-        """
-        shapes_kwargs = self.__handle_color_defaults(shapes_kwargs)
-        #
-        if as_datashader:
-            return shapes_kwargs
-        #
-        geom_data = shapes_kwargs.pop("geom_data")
-        #
-        if geom_data["geometry"].geom_type.iloc[0] == "Point":
-            shapes_kwargs.setdefault("alpha", 0.75)
-            shapes_kwargs.setdefault("edgecolor", "none")
-            shapes_kwargs.setdefault("lw", 0.25)
-            if "radius" in geom_data.columns:
-                #
-                geom_data["geometry"] = geom_data["geometry"].buffer(
-                    geom_data.radius * shapes_kwargs.pop("markerscaling", 1.25)
-                )
-        #
-        return shapes_kwargs
-
-    def _annos_defaults(
-        self, anno_kwargs: dict, as_datashader: Optional[bool] = False
-    ) -> dict:
-        """
-        Sets up defaults for annotation plotting.
-        """
-        #
-        anno_kwargs = self._shapes_defaults(anno_kwargs, as_datashader)
-        #
-        if as_datashader:
-            return anno_kwargs
-        #
-        anno_kwargs.setdefault("alpha", 0.05)
-        anno_kwargs.setdefault("lw", 0.4)
-        #
-        return anno_kwargs
-
-    @staticmethod
-    def __is_discrete(series):
-        """
-        Determine if a pandas Series contains discrete values.
-
-        From ChatGPT
-        """
-        # Check if the column is of integer type or has few unique values
-        # relative to the length
-
-        # A column is considered discrete if it's categorical, integer,
-        # or has a small number of unique values
-        #
-        if (
-            isinstance(series.dtype, CategoricalDtype)
-            or is_string_dtype(series)
-            or is_integer_dtype(series)
-            or series.nunique() < 50
-        ):
-            return True
-        return False
-
-    def _plot_boundaries(self, geom_data, geom_kwargs):
-        """
-        replot the edges to enhance.
-
-        skip if edgecolor is provided or geom is POINT data type
-        """
-        if (
-            geom_kwargs.get("edgecolor")
-            or geom_data["geometry"].geom_type.iloc[0] == "Point"
-        ):
-            return
-        #
-        if geom_kwargs.get("column"):
-            # list of colors for groups
-            # Prepare boundary lines with their corresponding colors
-            lines = []
-            colors = []
-            for geom, group in zip(
-                geom_data.geometry, geom_data[geom_kwargs.get("column")]
-            ):
-                if geom.boundary.is_empty:
-                    continue
-                #
-                if hasattr(geom.boundary, "geoms"):
-                    for line in geom.boundary.geoms:
-                        lines.append(list(line.coords))
-                        colors.append(group)
-                else:
-                    lines.append(list(geom.boundary.coords))
-                    colors.append(group)
-            #
-            if isinstance(colors[0], str):
-                unique_groups = sorted(list(set(colors)))
-                group_mapping = {
-                    group: idx for idx, group in enumerate(unique_groups)
-                }
-                colors = [group_mapping[group] for group in colors]
-            #
-            line_collection = LineCollection(
-                lines,
-                cmap=geom_kwargs.get("cmap"),
-                linewidth=geom_kwargs["lw"],
-                zorder=0,
-                alpha=0.8,
-            )
-            line_collection.set_array(array(colors))
-            #
-            self.ax.add_collection(line_collection)
-            return
-        #
-        edge_kwargs = {"alpha": 0.7, "lw": geom_kwargs["lw"]}
-        #
-        if geom_kwargs.get("color"):
-            edge_kwargs["color"] = geom_kwargs["color"]
-        else:
-            edge_kwargs["cmap"] = geom_kwargs["cmap"]
-            #
-        geom_data.boundary.plot(ax=self.ax, **edge_kwargs)
-
-    def _scale_geoms(self, geom_data):
-        if not isinstance(self._shape_transform, sd_ident):
-            aff = self._shape_transform.to_affine_matrix(
-                input_axes=("x", "y"), output_axes=("x", "y")
-            )
-            geom_data["geometry"] = geom_data["geometry"].apply(
-                lambda geom: scale(
-                    geom, xfact=aff[0, 0], yfact=aff[1, 1], origin=(0, 0)
-                )
-            )
-
-    def _plot_geoms(
-        self,
-        geom_data: GeoDataFrame,
-        geom_kwargs: dict[str, Any],
-        shape_type: str,
-    ) -> None:
-        #
-        if (
-            not geom_data["geometry"].geom_type.iloc[0] == "Point"
-            and len(geom_data) > 5000
-        ):
-            geom_data["geometry"] = geom_data["geometry"].centroid
-        #
-        geom_kwargs["geom_data"] = geom_data
-        geom_kwargs = getattr(self, f"_{shape_type}_defaults")(geom_kwargs)
-        #
-        self._scale_geoms(geom_data)
-        #
-        if self._bb is not None:
-            geom_data["geometry"] = geom_data["geometry"].apply(
-                lambda geom: translate(
-                    geom, xoff=-self._bb[0], yoff=-self._bb[1]
-                )
-            )
-        # update color mappings
-        cmap = geom_kwargs.get("cmap")
-        # if dictionary, keep only relvant keys then sort them
-        if isinstance(cmap, dict):
-            valid_keys = [
-                key
-                for key in cmap.keys()
-                if key in geom_data[geom_kwargs.get("column")].unique()
-            ]
-            cmap = [cmap[i] for i in sorted(valid_keys)]
-        #
-        if isinstance(cmap, str):
-            cmap = get_cmap(geom_kwargs["cmap"])
-            if len(geom_data.index) < len(cmap.colors):
-                cmap = list(cmap.colors[: len(geom_data.index)])
-        #
-        if isinstance(cmap, list):
-            geom_kwargs["cmap"] = ListedColormap(cmap)
-
-        geom_kwargs = self._legend_defaults(geom_data, geom_kwargs)
-        # plot
-        geom_data.plot(ax=self.ax, **geom_kwargs)
-        self._plot_boundaries(geom_data, geom_kwargs)
-
-    def _compute_canvas_size(
-        self, geom_data: GeoDataFrame, geom_kwargs: dict[str, Any]
-    ) -> tuple[int, int, tuple[float, float, float, float]]:
-        """
-        Dynamically compute the canvas size for Datashader plots.
-
-        Args:
-            geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
-
-        Returns:
-            tuple: Plot width, height, and original bounds of the data.
-        """
-        canvas_scale = geom_kwargs.get("scale", 128)
-        #
-        bounds = geom_data.total_bounds  # [xmin, ymin, xmax, ymax]
-        spatial_width = bounds[2] - bounds[0]
-        spatial_height = bounds[3] - bounds[1]
-        #
-        limits = squeeze(array([spatial_width, spatial_height]) / canvas_scale)
-        bins = (
-            (floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
-        ).astype("int32")
-        return bins[1], bins[0], bounds
-
-    def _datashader_render(
-        self,
-        geom_data: GeoDataFrame,
-        geom_kwargs: dict[str, Any],
-        agg_function: ds.reductions.Reduction,
-        shade_args: dict[str, Any],
-        canvas_size: tuple[Any],
-    ) -> None:
-        """
-        Render the Datashader plot and overlay it on the Matplotlib axis.
-
-        Args:
-            geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
-            agg_function: A Datashader reduction.
-            shade_args: Argument mapping for Datashader `shade`.
-        """
-
-        # Create Datashader canvas and apply aggregation
-        canvas = ds.Canvas(
-            plot_width=canvas_size[0], plot_height=canvas_size[1]
-        )
-        agg = canvas.points(geom_data, geometry="geometry", agg=agg_function)
-
-        if geom_kwargs.get("spread"):
-            agg = tf.spread(agg, px=geom_kwargs["spread"])
-
-        if geom_kwargs.get("dynspread"):
-            agg = tf.dynspread(agg, threshold=geom_kwargs["dynspread"])
-
-        # Apply shading
-        shaded = tf.shade(agg, **shade_args)
-        img = shaded.to_pil()
-
-        # Translate bounding box based on existing bounds
-        x_offset = self._bb[0] if self._bb else 0
-        y_offset = self._bb[1] if self._bb else 0
-        extent = (
-            canvas_size[2][0] - x_offset,
-            canvas_size[2][2] - x_offset,
-            canvas_size[2][1] - y_offset,
-            canvas_size[2][3] - y_offset,
-        )
-        # Render the image on the Matplotlib axis
-        self.ax.imshow(img, alpha=1, extent=extent, origin="upper")
-        # handles = [plt.Line2D([0], [0], marker='o', color=color,
-        #    linestyle='None', markersize=10)
-        #    for color in color_list]
-        # labels = groups_list  # Use phenotype labels directly
-        # ax.legend(handles, labels, loc='upper right')
-
-    def _datashader_discrete(
-        self,
-        geom_data: GeoDataFrame,
-        geom_kwargs: dict[str, Any],
-        canvas_size: tuple[Any],
-    ) -> None:
-        """
-        Handle discrete Datashader plots using categorical data.
-
-        Args:
-            geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
-        """
-        column = geom_kwargs.get("column")
-        geom_data.dropna(subset=[column], inplace=True)
-        column_data = geom_data[geom_kwargs.get("column")]
-        #
-        if not isinstance(column_data.dtype, CategoricalDtype):
-            geom_data[column] = column_data.astype("category")
-        agg_function = geom_kwargs.get("agg", ds.by(column, ds.count()))
-        #
-        shade_args = {
-            "color_key": geom_kwargs.get("cmap"),
-            "cmap": geom_kwargs.get("cmap"),
-            "rescale_discrete_levels": geom_kwargs.get(
-                "rescale_discrete_levels", True
-            ),
-            "color_baseline": geom_kwargs.get("color_baseline", 0),
-            "min_alpha": geom_kwargs.get("min_alpha", 125),
-        }
-        #
-        for shade_arg in ["how", "alpha", "span", "name"]:
-            if geom_kwargs.get(shade_arg):
-                shade_args[shade_arg] = geom_kwargs.get(shade_arg)
-        #
-        self._datashader_render(
-            geom_data, geom_kwargs, agg_function, shade_args, canvas_size
-        )
-
-    def _datashader_continuous(
-        self,
-        geom_data: GeoDataFrame,
-        geom_kwargs: dict[str, Any],
-        canvas_size: tuple[Any],
-    ) -> None:
-        """
-        Handle continuous Datashader plots using numerical data.
-
-        Args:
-            geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
-        """
-        column = geom_kwargs.get("column")
-        if column:
-            agg_function = geom_kwargs.get("agg", ds.mean(column))
-        else:
-            agg_function = ds.count()
-        #
-        shade_args = {}
-        for shade_arg in ["cmap", "how", "alpha", "min_alpha", "span", "name"]:
-            if geom_kwargs.get(shade_arg):
-                shade_args[shade_arg] = geom_kwargs.get(shade_arg)
-        #
-        self._datashader_render(
-            geom_data, geom_kwargs, agg_function, shade_args, canvas_size
-        )
-
-    def _plot_datashader(
-        self,
-        geom_data: GeoDataFrame,
-        geom_kwargs: dict[str, Any],
-        shape_type: str,
-    ) -> None:
-        """
-        Determine whether to plot discrete or continuous data with Datashader.
-
-        Here we get the column to color on, drop "na" from the column,
-        if the data type is not point we plot the centriods, convert string
-        color maps to matplotlib colormaps, then render separately for
-        discrete or continous. Handles cases where the column is not provided
-        by defaulting to count-based aggregation and a default color map.
-
-        Args:
-            geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
-        """
-        #
-        self._scale_geoms(geom_data)
-        canvas_size = self._compute_canvas_size(geom_data, geom_kwargs)
-        #
-        column = geom_kwargs.get("column")
-        if column:
-            geom_data.dropna(subset=[column], inplace=True)
-        if not geom_data["geometry"].geom_type.iloc[0] == "Point":
-            geom_data["geometry"] = geom_data["geometry"].centroid
-
-        #
-        geom_kwargs = getattr(self, f"_{shape_type}_defaults")(
-            geom_kwargs, as_datashader=True
-        )
-        #
-        if "cmap" in geom_kwargs and isinstance(geom_kwargs.get("cmap"), str):
-            geom_kwargs["cmap"] = get_cmap(geom_kwargs.get("cmap"))
-        #
-        if not column:
-            self._datashader_continuous(geom_data, geom_kwargs, canvas_size)
-            return
-        if self.__is_discrete(geom_data[column]):
-            self._datashader_discrete(geom_data, geom_kwargs, canvas_size)
-        else:
-            self._datashader_continuous(geom_data, geom_kwargs, canvas_size)
-
-    def _plot_shape(self, geom_data: GeoDataFrame) -> None:
+    def _plot_shape(self, geom_data: GeoDataFrame, shape_key: str) -> None:
         """
         Plot a single geometry dataset.
 
         Args:
             geom_data: Data to plot.
-            geom_kwargs: Plotting arguments.
+            shape_key: Shape type to plot (annos, cells, shapes, spots).
         """
         if geom_data is None or geom_data.empty:
             return
         #
-        if "cellid" in geom_data.columns:
-            shape_type = "cells"
-            geom_kwargs = self.__shapes_kwargs.pop(
-                "cells_kwargs", deepcopy(self.__shapes_kwargs)
-            )
-        elif "lname" in geom_data.columns:
-            shape_type = "annos"
-            geom_kwargs = deepcopy(self.__shapes_kwargs)
-            if "color" not in geom_kwargs and self._column is None:
-                geom_kwargs.setdefault("column", "lname")
-        else:
-            shape_type = "shapes"
-            geom_kwargs = deepcopy(self.__shapes_kwargs)
+        geom_kwargs = self.__shapes_kwargs.pop(
+            f"{shape_key}_kwargs", deepcopy(self.__shapes_kwargs)
+        )
         #
-        geom_kwargs.setdefault("column", self._column)
+        if (
+            shape_key == "annos"
+            and "color" not in geom_kwargs
+            and self.__shapes.column is None
+        ):
+            geom_kwargs.setdefault("column", "lname")
+        #
+        geom_kwargs.setdefault("column", self.__shapes.column)
         #
         if not geom_kwargs.pop("as_datashader", False) and (
             geom_kwargs.pop("as_geometry", False) or len(geom_data) <= 10000
         ):
-            self._plot_geoms(geom_data, geom_kwargs, shape_type)
+            ShowGeomShapes(
+                geom_data, geom_kwargs, shape_key, self.__shapes, self.ax
+            ).plot_geoms()
         else:
-            self._plot_datashader(geom_data, geom_kwargs, shape_type)
+            ShowDatashaderShapes(
+                geom_data, geom_kwargs, shape_key, self.__shapes, self.ax
+            ).plot_datashader()
 
     def show(self):
         """
@@ -977,8 +728,8 @@ class ShowShapes(ShowImage):
         Plots shapes, cells, and annotations using the specified configurations.
         """
         super().show()
-        for key in ["cells", "shapes", "annos"]:
-            self._plot_shape(getattr(self, f"_{key}_data", None))
+        for key in ["cells", "spots", "shapes", "annos"]:
+            self._plot_shape(getattr(self, f"_{key}_data", None), key)
         #
         self.ax.set(**self._axes_kwargs)
         self._handle_fonts()
