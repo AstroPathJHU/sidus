@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.abspath("."))  # For extensions
 # from: https://github.com/scverse/spatialdata-plot/blob/main/docs/conf.py
 
 info = metadata("sidus")
-project_name = info["Name"]
+project = info["Name"]
 author = info["Author"]
 copyright = f"{datetime.now():%Y}, {author}"
 version = info["Version"]
@@ -63,6 +63,10 @@ exclude_patterns = [
 #
 intersphinx_mapping = dict(
     # numpy=("https://numpy.org/devdocs/", None),
+    astropathdb=(
+        "https://laughing-adventure-mzoz3p7.pages.github.io",
+        "./_extens/astropath_objects.inv",
+    ),
     anndata=("https://anndata.readthedocs.io/en/stable", None),
     datashader=("https://datashader.org", None),
     geopandas=("https://geopandas.org/en/stable", None),
@@ -81,7 +85,7 @@ intersphinx_mapping = dict(
 # -- Options for HTML output ---------------------------
 
 html_theme = "pydata_sphinx_theme"
-html_title = project_name
+html_title = project
 html_static_path = ["_static"]
 html_logo = "./_figs/sidus_logo_only.svg"
 html_favicon = "./_figs/sidus_logo.ico"

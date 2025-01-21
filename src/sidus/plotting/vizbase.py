@@ -21,8 +21,8 @@ class VizBase:
     class to hold visualization methods
 
     Args:
-        spatial: A :class:`~spatialdata.SpatialData` object which has
-            the *circuss* keys added.
+        sdata: A :class:`~spatialdata.SpatialData` object which has
+            the *sidus* keys added.
         ax: the axis to display on
         axes_visible: whether or not to turn of the axis (Default: True)
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
@@ -269,7 +269,7 @@ class MetricsVizBase:
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object with
             the :class:`.AstroSample` naming conventions applied.
-        astrodb: humbug for now.
+        astrodb: A :class:`~astropathdb.db_io.build_astrodb.AstroDB`.
         df: A pandas DataFrame.
     """
 

@@ -19,6 +19,7 @@ readme = "README.md"
 dependencies = [
     "anndata",
     "bokeh",
+    "dask<2025.1.0",
     "geopandas",
     "holoviews",
     "pandas",

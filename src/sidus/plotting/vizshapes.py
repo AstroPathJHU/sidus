@@ -545,6 +545,7 @@ class ShowShapes(ShowImage):
           "lw" from ``shapes_kwargs``.
 
     Args:
+        %(ShowImage:args)s
         shapes_element_id: Specifies the element or list of elements in
             :attr:`~spatialdata.SpatialData.shapes` to plot. If ``None``, all
             shapes for the given `sampleid` are plotted. Can also accept a
