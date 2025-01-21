@@ -232,7 +232,9 @@ def _read_tissue_positions_list(path: str):
     return read_coords(path)
 
 
-def load_visium(*args, datatype: Optional[str], **kwargs) -> SpatialData:
+def load_visium(
+    *args, datatype: Optional[str] = MODALITYCONST.RNA_MODALITY_ID, **kwargs
+) -> SpatialData:
     """
     load a spatial data of type ``datatype``
 

@@ -241,7 +241,7 @@ class DataView(AttrsHandler):
         self.__table_name = self._validate_table_name(table_name, dtype)
         self.dtype = self._validate_dtype(dtype)
         #
-        self.sample_keys = self.datatype_regions[dtype]
+        self.sample_keys = self.datatype_samples[dtype]
         self.table_keys = self.table_datatypes[dtype]
 
     @property

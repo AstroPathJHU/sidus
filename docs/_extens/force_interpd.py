@@ -13,7 +13,6 @@ from typing import MethodWrapperType, MethodDescriptorType
 
 from sphinx.util.docstrings import prepare_docstring
 from sphinx.util.typing import stringify_annotation
-from spatialdata import SpatialData
 
 from sidus.shared._docs._docstring import interpd
 import sidus
@@ -29,15 +28,7 @@ for module in modules:
     mod = import_module(module.name)
     classes += inspect.getmembers(mod, inspect.isclass)
 
-# don't document SpatialData elements
-spatialdata_elements = [
-    f".{spatialdata_element}"
-    for spatialdata_element in dir(SpatialData)
-    if spatialdata_element.startswith("_") is False
-    and spatialdata_element != "query"
-]
-
-inherited_elements_to_skip = tuple(["with_traceback"] + spatialdata_elements)
+inherited_elements_to_skip = tuple(["with_traceback"])
 
 
 def elements_to_skip(app, what, name, obj, skip, options):

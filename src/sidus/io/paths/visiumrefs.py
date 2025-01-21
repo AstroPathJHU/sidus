@@ -42,6 +42,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
             ``'raw_feature_bc_matrix'`` , ``'matrix'`` ; the code
             will append the proper default extension. *Note*: The path passed
             must be relative to the spatial path.
+        spatial_rna_ir: The fastq file name for the rna data.
         spatial_io_kwargs: keyword arguments passed to
             :func:`spatialdata_io.visium`.
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
@@ -61,6 +62,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     spatial_rna_path: InitVar[Optional[Union[Path, str]]]
     spatial_rna: Path
     counts_file: Optional[Union[Path, str]]
+    spatial_rna_id: Optional[str]
     spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({})
     """
     kwargs passed to :func:`spatialdata_io.visium`.
@@ -71,12 +73,14 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         *args,
         spatial_rna_path: Optional[Union[Path, str]] = None,
         counts_file: Optional[Union[Path, str]] = None,
+        spatial_rna_id: Optional[str] = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self.spatial_rna = spatial_rna_path
         self.counts_file = counts_file
+        self.spatial_rna_id = spatial_rna_id
         self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
 
     @property

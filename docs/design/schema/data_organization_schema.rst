@@ -20,7 +20,7 @@ this section.
 
 If your data is organized differently, it may be more straightforward to construct
 separate :class:`~spatialdata.SpatialData` objects and then concatenate them.
-For more information on loading the data, refer to the :ref:`sidus_examples` section.
+For more information on loading the data, refer to the :ref:`examples` section.
 
 This organizational schema serves as a reference for understanding the default
 input/output structure. When specifying input paths, always use full paths 

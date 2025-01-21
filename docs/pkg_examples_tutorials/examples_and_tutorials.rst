@@ -1,4 +1,4 @@
-.. _sidus_examples:
+.. _examples:
 
 =======================
 Examples and Tutorials

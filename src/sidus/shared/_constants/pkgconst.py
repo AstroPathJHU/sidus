@@ -78,7 +78,6 @@ class MODALITYCONST:
     #
     MULTI_MODALITY_ID = "multi"
     RNA_MODALITY_ID = "rna"
-    IR_MODALITY_ID = "ir"
     MIF_MODALITY_ID = "mIF"
     #
     RNA_MODALITY_MERGED_KEY = DCONST.LABEL_SPACER.join(
