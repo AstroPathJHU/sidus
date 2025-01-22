@@ -8,6 +8,7 @@ class DCONST:
     """generic constants used throughout the package"""
 
     #
+    EMPTY_STRING = ""
     UNIQUE_INDEX_SPACER = "-"
     LABEL_SPACER = "_"
     #
@@ -69,6 +70,9 @@ class SIDUSCONST:
     Label used to identify a sample's cell geometry data.
     """
     CELLS_POSITIONS = f"{CELLS_LABEL}_positions"
+    """
+    Label used to identify a sample's cell point data.
+    """
 
 
 @dataclass
