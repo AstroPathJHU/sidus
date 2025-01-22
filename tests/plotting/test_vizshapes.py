@@ -127,3 +127,18 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    #
+    assert (
+        pl.ShowShapes(
+            spatialobj,
+            sampleid=sampleid_astropath,
+            bb=(20000, 10000, 45000, 25000),
+            shapes_kwargs={
+                "cells_kwargs": {
+                    "column": "ptype",
+                    "cmap": color_dict,
+                }
+            },
+        ).show()
+        is None
+    )

@@ -430,15 +430,13 @@ class ShowDatashaderShapes(ShowShapesBase):
         # ax.legend(handles, labels, loc='upper right')
 
     def _datashader_discrete(
-        self,
-        canvas_size: tuple[Any],
+        self, canvas_size: tuple[Any], column: str
     ) -> None:
         """
         Handle discrete Datashader plots using categorical data.
         """
-        column = self._geom_kwargs.get("column")
-        self._geom_data.dropna(subset=[column], inplace=True)
-        column_data = self._geom_data[self._geom_kwargs.get("column")]
+        # self._geom_data.dropna(subset=[column], inplace=True) # redundant?
+        column_data = self._geom_data[column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
             self._geom_data[column] = column_data.astype("category")
@@ -467,13 +465,11 @@ class ShowDatashaderShapes(ShowShapesBase):
         self._datashader_render(agg_function, shade_args, canvas_size)
 
     def _datashader_continuous(
-        self,
-        canvas_size: tuple[Any],
+        self, canvas_size: tuple[Any], column: str = None
     ) -> None:
         """
         Handle continuous Datashader plots using numerical data.
         """
-        column = self._geom_kwargs.get("column")
         if column:
             agg_function = self._geom_kwargs.get("agg", ds.mean(column))
         else:
@@ -514,9 +510,9 @@ class ShowDatashaderShapes(ShowShapesBase):
             self._datashader_continuous(canvas_size)
             return
         if self.__is_discrete(self._geom_data[column]):
-            self._datashader_discrete(canvas_size)
+            self._datashader_discrete(canvas_size, column)
         else:
-            self._datashader_continuous(canvas_size)
+            self._datashader_continuous(canvas_size, column)
 
 
 @_docstring.interpd
