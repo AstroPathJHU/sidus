@@ -16,19 +16,15 @@ def test_load_visium(sampleid_pt15, sampleid_pt19, datafiles):
     """
     #
     sample_path = datafiles / sampleid_pt15
-    spatialobj = io.load_visium(sampleid_pt15, sample_path, datatype="rna")
+    spatialobj = io.load_visium(sampleid_pt15, sample_path)
     #
     sample_path2 = datafiles / sampleid_pt19
     spatialobj2 = io.load_visium(sampleid_pt19, sample_path2, datatype="rna")
     # as list of one sample
-    spatialproject = io.load_sidus_project(
-        samples=spatialobj, datatypes="rna", modality="visium"
-    )
+    spatialproject = io.load_project(samples=spatialobj)
     assert len(spatialproject.tables) == 1
     # as list of multiple samples
-    spatialproject = io.load_sidus_project(
-        samples=[spatialobj, spatialobj2], datatypes="rna", modality="visium"
-    )
+    spatialproject = io.load_project(samples=[spatialobj, spatialobj2])
     assert len(spatialproject.tables) == 2
 
 
@@ -38,10 +34,21 @@ def test_load_visium_init_project_path(datafiles):
     Test initialization of spatial sample and check some of the properties.
     """
     #
-    spatialproject = io.load_sidus_project(
-        project_path=datafiles, datatypes="rna", modality="visium"
-    )
+    spatialproject = io.load_project(project_path=datafiles, modality="visium")
     assert len(spatialproject.tables) == 2
+    #
+    spatialproject = io.load_project(
+        project_path=datafiles, sampleids="pt15", modality="visium"
+    )
+    assert len(spatialproject.tables) == 1
+    #
+    spatialproject = io.load_project(
+        project_path=datafiles,
+        samples_csv_path="",
+        sampleids="pt15",
+        modality="visium",
+    )
+    assert len(spatialproject.tables) == 1
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
@@ -50,7 +57,7 @@ def test_load_visium_init_samples_path(datafiles):
     Test initialization of spatial sample and check some of the properties.
     """
     #
-    spatialproject = io.load_sidus_project(
+    spatialproject = io.load_project(
         samples_csv_path=datafiles / "samples.csv",
         datatypes="rna",
         modality="visium",
@@ -64,7 +71,7 @@ def test_load_visium_init_merge_samples(datafiles):
     Test initialization of spatial sample and check some of the properties.
     """
     #
-    spatialproject = io.load_sidus_project(
+    spatialproject = io.load_project(
         project_path=datafiles,
         datatypes="rna",
         merge_tables=True,
@@ -72,7 +79,7 @@ def test_load_visium_init_merge_samples(datafiles):
     )
     assert len(spatialproject.tables) == 3
     #
-    spatialproject = io.load_sidus_project(
+    spatialproject = io.load_project(
         project_path=datafiles, datatypes="rna", modality="visium"
     )
     spatialproject = io.concat_tables(spatialproject, datatype="rna")

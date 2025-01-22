@@ -27,7 +27,7 @@ most components of the directory tree can be added as input variables when
 loading data. This means you can organize your data however you want and still
 use our package. For more details, see the :ref:`data_organization_doc` section and for
 examples of this in action see the tutorials on loading datasets in the
-:ref:`sidus_examples` section. 
+:ref:`examples` section. 
 
 .. grid:: 1 2 3 3
    :gutter: 4

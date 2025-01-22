@@ -116,15 +116,7 @@ loaders_map = {
 }
 
 
-def load_sidus_project(
-    *args,
-    datatypes: Union[str, list[str]],
-    modality: str,
-    samples: Optional[Union[SpatialData, list[SpatialData]]] = None,
-    sampleids: Optional[Union[str, list[str]]] = None,
-    merge_tables: Optional[bool] = False,
-    **kwargs,
-) -> SpatialData:
+class LoadProject:
     """
     Load a project of samples with optional filtering and merging.
 
@@ -161,31 +153,142 @@ def load_sidus_project(
             - Diagram of the directory structure with path delination and
               descriptions.
     """
-    paths = ProjectSpatialPaths(*args, **kwargs)
-    datatypes = [datatypes] if isinstance(datatypes, str) else datatypes
-    sampleids = [sampleids] if isinstance(sampleids, str) else sampleids
-    #
-    if samples is None:
+
+    def __init__(
+        self,
+        *args,
+        modality: Optional[str] = None,
+        datatypes: Optional[Union[str, list[str]]] = None,
+        samples: Optional[Union[SpatialData, list[SpatialData]]] = None,
+        sampleids: Optional[Union[str, list[str]]] = None,
+        merge_tables: Optional[bool] = False,
+        **kwargs,
+    ) -> SpatialData:
+        #
+        self.paths = ProjectSpatialPaths(*args, **kwargs)
+        self.datatypes = (
+            [datatypes] if isinstance(datatypes, str) else datatypes
+        )
+        self.sampleids = (
+            [sampleids] if isinstance(sampleids, str) else sampleids
+        )
+        self.samples = samples
+        self.modality = modality
+        self.merge_tables = merge_tables
+        #
+        self._validate_input()
+
+    def _validate_input(self):
+        #
+        if self.samples is not None:
+            return
+        if self.sampleids is None and not self.paths.samples.is_file():
+            raise ValueError(
+                "One of samples_path, sampleids, or samples is required"
+            )
+        #
+        if self.modality is None:
+            raise ValueError("Either modality or a list of samples is required")
+
+    def _load_sample(self, sampleid, **input_args):
+        """load a sample"""
+        return loaders_map[self.modality](
+            sampleid=sampleid,
+            sample_path=self.paths.append_project_path(sampleid),
+            **input_args,
+        )
+
+    def _load_samples_from_list(self, sampleids, **input_args):
+        """
+        If the samples_path is not valid and a list of sampleids are provided
+        """
+        if self.datatypes:
+            sdatas = [
+                self._load_sample(sampleid, datatype=datatype, **input_args)
+                for sampleid in sampleids
+                for datatype in (self.datatypes)
+            ]
+        else:
+            sdatas = [
+                self._load_sample(sampleid, **input_args)
+                for sampleid in sampleids
+            ]
+
+        return sdatas
+
+    def _load_samples_from_file(self):
+        """
+        If the samples_path is valid use this file to load the samples
+        """
         sdatas = []
-        samples_csv = read_csv(paths.samples)
-        for _, row in samples_csv.iterrows():
-            sample = row[PCONST.SAMPLES_ID]
-            #
-            if sampleids and sample not in sampleids:
+        #
+        samples_dict = read_csv(self.paths.samples).to_dict(orient="records")
+        for sample_row in samples_dict:
+            sampleid = sample_row.pop(PCONST.SAMPLES_ID)
+            if self.sampleids and sampleid not in self.sampleids:
                 continue
-            #
-            for datatype in datatypes:
-                sdatas.append(
-                    loaders_map[modality](
-                        sampleid=sample,
-                        sample_path=paths.append_project_path(sample),
-                        datatype=datatype,
-                    )
-                )
-    else:
-        sdatas = samples if isinstance(samples, list) else [samples]
-    sdata = sd_concat(sdatas)
-    if merge_tables:
-        for dtype in AttrsHandler(sdata).table_datatypes.keys():
-            sdata = concat_tables(sdata, dtype)
-    return sdata
+            sdatas += self._load_samples_from_list([sampleid], **sample_row)
+        return sdatas
+
+    def _load_samples(self):
+        #
+        if self.samples is not None:
+            return (
+                self.samples
+                if isinstance(self.samples, list)
+                else [self.samples]
+            )
+        #
+        if not self.paths.samples.is_file():
+            return self._load_samples_from_list(self.sampleids)
+        #
+        return self._load_samples_from_file()
+
+    def load_project(self):
+        """load the project with the given inputs"""
+        sdatas = self._load_samples()
+        sdata = sd_concat(sdatas)
+        if self.merge_tables:
+            for dtype in AttrsHandler(sdata).table_datatypes.keys():
+                sdata = concat_tables(sdata, dtype)
+        return sdata
+
+
+def load_project(*args, **kwargs) -> SpatialData:
+    """
+    Load a project of samples with optional filtering and merging.
+
+    This function loads data organized according to the
+    :ref:`data_organization_doc`. It supports loading specific datatypes and
+    samples, optionally merging data tables.
+
+    Args:
+        %(ProjectSpatialPaths:args)s
+        datatypes: A single datatype or a list of datatypes to load.
+        modality: The data modality to use for loading (e.g., 'modality_type').
+        samples: A single or a list of `SpatialData` objects to load.
+                Defaults to `None`, in which case data is loaded based on
+                `samples.csv`.
+        sampleids: A single or a list of sample IDs to filter.
+            Defaults to `None`.
+        merge_tables: Whether to merge tables across datatypes after loading.
+            Defaults to `False`.
+        **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
+            (namely: ``project_path``, ``samples_path``).
+
+    Returns:
+        A `SpatialData` object containing the loaded and optionally merged
+        data.
+
+    Raises:
+        ValueError: If no samples are found for the given `sampleids` or
+        `datatypes`.
+
+
+    .. see also::
+
+        :ref:`data_structure_diagram_doc`:
+            - Diagram of the directory structure with path delination and
+              descriptions.
+    """
+    return LoadProject(*args, **kwargs).load_project()

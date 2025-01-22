@@ -173,7 +173,7 @@ SUB_PATH_IO_NOTE = """
     :spaceranger:`\\ `:
         - Description of the :spaceranger:`\\ ` output.
 
-    :ref:`sidus_examples`:
+    :ref:`examples`:
         - For examples on how to load the data with our default
           readers.
 """
