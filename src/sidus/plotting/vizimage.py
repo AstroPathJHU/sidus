@@ -73,7 +73,7 @@ class ShowImage(VizBase):
         sampleid=None,
         image_element_id: Optional[str] = None,
         cmap=None,
-        ctransform="linear",
+        ctransform="asinh",
         ctransform_kwargs: Mapping[str, Any] = MappingProxyType({}),
         imvisible: Optional[bool] = True,
         scale: Optional[int] = None,

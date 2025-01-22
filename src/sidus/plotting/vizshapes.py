@@ -18,7 +18,7 @@ from numpy import array, squeeze, floor
 from numpy.random import rand, seed
 from pandas import DataFrame, CategoricalDtype
 from pandas.api.types import is_integer_dtype, is_string_dtype
-from spatialdata.transformations.transformations import Identity as sd_ident
+from spatialdata.transformations.transformations import Identity
 from shapely.affinity import translate, scale
 
 from ..tools.sdata_utils import ShapesHandler
@@ -67,7 +67,7 @@ class ShowShapesBase:
         The affine transformations should usually be applied after updating
         the bounds.
         """
-        if not isinstance(self._shapes.transform, sd_ident):
+        if not isinstance(self._shapes.transform, Identity):
             aff = self._shapes.transform.to_affine_matrix(
                 input_axes=("x", "y"), output_axes=("x", "y")
             )
@@ -446,7 +446,10 @@ class ShowDatashaderShapes(ShowShapesBase):
         if isinstance(cmap, ListedColormap):
             cmap = [tuple(255 * array(color)) for color in cmap.colors]
         if isinstance(cmap, list) and isinstance(cmap[0], list):
-            cmap = [tuple(color) for color in cmap]
+            if all(x <= 1 for x in cmap[0]):
+                cmap = [tuple(255 * array(color)) for color in cmap]
+            else:
+                cmap = [tuple(color) for color in cmap]
         #
         shade_args = {
             "color_key": cmap,
@@ -475,8 +478,14 @@ class ShowDatashaderShapes(ShowShapesBase):
         else:
             agg_function = ds.count()
         #
-        shade_args = {}
-        for shade_arg in ["cmap", "how", "alpha", "min_alpha", "span", "name"]:
+        cmap = self._geom_kwargs.get("cmap")
+        if isinstance(cmap, list) and isinstance(cmap[0], list):
+            if all(x <= 1 for x in cmap[0]):
+                cmap = [tuple(255 * array(color)) for color in cmap]
+            else:
+                cmap = [tuple(color) for color in cmap]
+        shade_args = {"cmap": cmap}
+        for shade_arg in ["how", "alpha", "min_alpha", "span", "name"]:
             if self._geom_kwargs.get(shade_arg):
                 shade_args[shade_arg] = self._geom_kwargs.get(shade_arg)
         #
@@ -664,24 +673,24 @@ class ShowShapes(ShowImage):
         if "lname" in self._shapes_data.columns:
             self._annos_data = self._shapes_data[
                 self._shapes_data["lname"].notna()
-            ]
+            ].copy()
             isnull_cols.append("lname")
         #
         if "cellid" in self._shapes_data.columns:
             self._cells_data = self._shapes_data[
                 self._shapes_data["cellid"].notna()
-            ]
+            ].copy()
             isnull_cols.append("cellid")
         #
         if "spot_id" in self._shapes_data.columns:
             self._spots_data = self._shapes_data[
                 self._shapes_data["spot_id"].notna()
-            ]
+            ].copy()
             isnull_cols.append("spot_id")
         #
         self._shapes_data = self._shapes_data[
             self._shapes_data[isnull_cols].isna().all(axis=1)
-        ]
+        ].copy()
         #
 
     def _plot_shape(self, geom_data: GeoDataFrame, shape_key: str) -> None:

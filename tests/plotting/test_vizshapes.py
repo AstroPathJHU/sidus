@@ -81,25 +81,12 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     spatialobj = io.load_astropath(
         sampleid_astropath, sample_path, image_path=False
     )
-    #
-    color_dict = {
-        "FoxP3": (255, 0, 0),
-        "CD8FoxP3": (0, 255, 0),
-        "CD8": (255, 255, 0),
-        "Other": (0, 0, 255),
-        "CD163": (255, 0, 255),
-        "Tumor": (255, 127, 80),
-    }
+    # regular plot
     assert (
-        pl.ShowShapes(
-            sdata=spatialobj,
-            sampleid=sampleid_astropath,
-            column="phenotype",
-            shapes_kwargs={"cmap": color_dict},
-        ).show()
+        pl.ShowShapes(sdata=spatialobj, sampleid=sampleid_astropath).show()
         is None
     )
-    #
+    # color by var
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
@@ -109,7 +96,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
-    #
+    # column
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
@@ -118,7 +105,34 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
-    #
+    color_dict = {
+        "FoxP3": (255, 0, 0),
+        "CD8FoxP3": (0, 255, 0),
+        "CD8": (255, 255, 0),
+        "Other": (0, 0, 255),
+        "CD163": (255, 0, 255),
+        "Tumor": (255, 127, 80),
+    }
+    # color by a column and specify the color map
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column="phenotype",
+            shapes_kwargs={"cmap": color_dict},
+        ).show()
+        is None
+    )
+    # column with single value filter
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column={"phenotype": "CD8"},
+        ).show()
+        is None
+    )
+    # column with list filter
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
@@ -127,18 +141,14 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
-    #
+
+    # bounding box and column in kwargs
     assert (
         pl.ShowShapes(
             spatialobj,
-            sampleid=sampleid_astropath,
-            bb=(20000, 10000, 45000, 25000),
-            shapes_kwargs={
-                "cells_kwargs": {
-                    "column": "ptype",
-                    "cmap": color_dict,
-                }
-            },
+            sampleid=1,
+            bb=(11000, 26000, 12000, 32000),
+            shapes_kwargs={"column": "hpfid", "cmap": "tab10"},
         ).show()
         is None
     )

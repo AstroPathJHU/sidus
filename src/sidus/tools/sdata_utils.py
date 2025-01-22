@@ -873,4 +873,4 @@ class ShapesHandler:
         #
         if self._shape_filter is not None:
             return self._handle_shape_filter_input(ganno.copy())
-        return ganno.copy()
+        return ganno
