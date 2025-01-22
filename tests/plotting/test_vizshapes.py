@@ -152,3 +152,13 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+
+    # numeric filter
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=sampleid_astropath,
+            column={"cellnum": [1, 2]},
+        ).show()
+        is None
+    )

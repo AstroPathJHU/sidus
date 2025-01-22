@@ -709,7 +709,7 @@ class ShapesHandler:
             if isinstance(filter_values, str):
                 filter_strings = filter_values
             else:
-                filter_strings = ",".join(filter_values)
+                filter_strings = ",".join([str(v) for v in filter_values])
             col_name = f"{self.column}: {filter_strings}"
             #
         if isinstance(col_name, str):
