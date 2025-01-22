@@ -618,7 +618,7 @@ class ShowShapes(ShowImage):
         super().__init__(*args, **kwargs)
         #
         self.__shapes = ShapesHandler(
-            self.dhandler.sdata,
+            self.sdata,
             sampleid=self._sampleid,
             bb=self._img.bb,
             coordinate_system=self._img.coordinate_system,
