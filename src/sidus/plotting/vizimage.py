@@ -73,7 +73,7 @@ class ShowImage(VizBase):
         sampleid=None,
         image_element_id: Optional[str] = None,
         cmap=None,
-        ctransform="linear",
+        ctransform="asinh",
         ctransform_kwargs: Mapping[str, Any] = MappingProxyType({}),
         imvisible: Optional[bool] = True,
         scale: Optional[int] = None,
@@ -99,7 +99,7 @@ class ShowImage(VizBase):
             self._img = ImageHandler.no_image(bb, coordinate_system)
         else:
             self._img = ImageHandler(
-                img=self.dhandler.sdata[image_element_id],
+                img=self.sdata[image_element_id],
                 bb=bb,
                 scale=scale,
                 coordinate_system=coordinate_system,
@@ -130,10 +130,10 @@ class ShowImage(VizBase):
         # if image element id is provided validate it
         # otherwise check for the default element name
         #
-        image_elements = self.dhandler.sdata.images
+        image_elements = self.sdata.images
         #
         if image_element_id is not None:
-            if image_element_id in self.dhandler.sdata:
+            if image_element_id in self.sdata:
                 image_element_id = [image_element_id]
             else:
                 raise ValueError(image_element_id)

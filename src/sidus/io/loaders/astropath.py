@@ -247,9 +247,9 @@ class AstroSampleHandler:
                 SpatialDataCONST.GLOBAL_CS: Identity(),
             }
         if AstroPathCONST.CELLID in shape.columns:
-            shape.loc[:, AstroPathCONST.CELLID] = shape[
-                AstroPathCONST.CELLID
-            ].astype(str)
+            shape[AstroPathCONST.CELLID] = shape[AstroPathCONST.CELLID].astype(
+                str
+            )
         if append:
             anno = self.sdata.shapes[label].copy()
             del self.sdata.shapes[label]
@@ -308,10 +308,10 @@ class AstroSampleHandler:
     def add_table_from_dataframe(
         self,
         cells,
+        expression_ids: list[str],
         region_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
         instance_id: Optional[str] = AstroPathCONST.CELLID,
         coordinate_ids: Optional[list[str]] = None,
-        expression_ids: Optional[list[str]] = None,
         label: Optional[str] = None,
     ):
         """
@@ -625,6 +625,18 @@ class AstroSample(PathUtils):
             merged_key=merged_key,
             sampleid=sampleid,
         )
+
+
+def add_astro_image(sdata, **kwargs):
+    """
+    Add an image with specified coordinate systems.
+
+    This is useful for adding altered images to the object.
+
+    .. seealso::
+        :meth:`.AstroSampleHandler.add_astro_image`
+    """
+    AstroSampleHandler(sdata=sdata).add_astro_image(**kwargs)
 
 
 def add_astro_shape(sdata, **kwargs):

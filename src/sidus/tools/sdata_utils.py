@@ -564,24 +564,23 @@ def crop_sdata_image(*args, **kwargs):
     return ImageHandler(*args, **kwargs).crop_image()
 
 
-class ShapesHandler(DataView):
+class ShapesHandler:
     """
     Handle the shapes when needed, mainly used by plotting methods.
     """
 
     def __init__(
         self,
-        *args,
+        sdata: SpatialData,
         sampleid: str,
         bb: Union[tuple[int], list[int]] = None,
         coordinate_system: Optional[str] = None,
         element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
         table_name: Optional[str] = None,
-        **kwargs,
     ):
-        super().__init__(*args, **kwargs)
         #
+        self.sdata = sdata
         self.coordinate_system = coordinate_system
         self._sampleid = sampleid
         ganno, shape_keys = self.__parse_element_input(element_id)
@@ -710,7 +709,7 @@ class ShapesHandler(DataView):
             if isinstance(filter_values, str):
                 filter_strings = filter_values
             else:
-                filter_strings = ",".join(filter_values)
+                filter_strings = ",".join([str(v) for v in filter_values])
             col_name = f"{self.column}: {filter_strings}"
             #
         if isinstance(col_name, str):
@@ -874,4 +873,4 @@ class ShapesHandler(DataView):
         #
         if self._shape_filter is not None:
             return self._handle_shape_filter_input(ganno.copy())
-        return ganno.copy()
+        return ganno

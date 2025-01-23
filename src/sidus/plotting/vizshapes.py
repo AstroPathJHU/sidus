@@ -18,7 +18,7 @@ from numpy import array, squeeze, floor
 from numpy.random import rand, seed
 from pandas import DataFrame, CategoricalDtype
 from pandas.api.types import is_integer_dtype, is_string_dtype
-from spatialdata.transformations.transformations import Identity as sd_ident
+from spatialdata.transformations.transformations import Identity
 from shapely.affinity import translate, scale
 
 from ..tools.sdata_utils import ShapesHandler
@@ -67,7 +67,7 @@ class ShowShapesBase:
         The affine transformations should usually be applied after updating
         the bounds.
         """
-        if not isinstance(self._shapes.transform, sd_ident):
+        if not isinstance(self._shapes.transform, Identity):
             aff = self._shapes.transform.to_affine_matrix(
                 input_axes=("x", "y"), output_axes=("x", "y")
             )
@@ -430,15 +430,13 @@ class ShowDatashaderShapes(ShowShapesBase):
         # ax.legend(handles, labels, loc='upper right')
 
     def _datashader_discrete(
-        self,
-        canvas_size: tuple[Any],
+        self, canvas_size: tuple[Any], column: str
     ) -> None:
         """
         Handle discrete Datashader plots using categorical data.
         """
-        column = self._geom_kwargs.get("column")
-        self._geom_data.dropna(subset=[column], inplace=True)
-        column_data = self._geom_data[self._geom_kwargs.get("column")]
+        # self._geom_data.dropna(subset=[column], inplace=True) # redundant?
+        column_data = self._geom_data[column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
             self._geom_data[column] = column_data.astype("category")
@@ -448,7 +446,10 @@ class ShowDatashaderShapes(ShowShapesBase):
         if isinstance(cmap, ListedColormap):
             cmap = [tuple(255 * array(color)) for color in cmap.colors]
         if isinstance(cmap, list) and isinstance(cmap[0], list):
-            cmap = [tuple(color) for color in cmap]
+            if all(x <= 1 for x in cmap[0]):
+                cmap = [tuple(255 * array(color)) for color in cmap]
+            else:
+                cmap = [tuple(color) for color in cmap]
         #
         shade_args = {
             "color_key": cmap,
@@ -467,20 +468,24 @@ class ShowDatashaderShapes(ShowShapesBase):
         self._datashader_render(agg_function, shade_args, canvas_size)
 
     def _datashader_continuous(
-        self,
-        canvas_size: tuple[Any],
+        self, canvas_size: tuple[Any], column: str = None
     ) -> None:
         """
         Handle continuous Datashader plots using numerical data.
         """
-        column = self._geom_kwargs.get("column")
         if column:
             agg_function = self._geom_kwargs.get("agg", ds.mean(column))
         else:
             agg_function = ds.count()
         #
-        shade_args = {}
-        for shade_arg in ["cmap", "how", "alpha", "min_alpha", "span", "name"]:
+        cmap = self._geom_kwargs.get("cmap")
+        if isinstance(cmap, list) and isinstance(cmap[0], list):
+            if all(x <= 1 for x in cmap[0]):
+                cmap = [tuple(255 * array(color)) for color in cmap]
+            else:
+                cmap = [tuple(color) for color in cmap]
+        shade_args = {"cmap": cmap}
+        for shade_arg in ["how", "alpha", "min_alpha", "span", "name"]:
             if self._geom_kwargs.get(shade_arg):
                 shade_args[shade_arg] = self._geom_kwargs.get(shade_arg)
         #
@@ -514,9 +519,9 @@ class ShowDatashaderShapes(ShowShapesBase):
             self._datashader_continuous(canvas_size)
             return
         if self.__is_discrete(self._geom_data[column]):
-            self._datashader_discrete(canvas_size)
+            self._datashader_discrete(canvas_size, column)
         else:
-            self._datashader_continuous(canvas_size)
+            self._datashader_continuous(canvas_size, column)
 
 
 @_docstring.interpd
@@ -618,7 +623,7 @@ class ShowShapes(ShowImage):
         super().__init__(*args, **kwargs)
         #
         self.__shapes = ShapesHandler(
-            self.dhandler.sdata,
+            self.sdata,
             sampleid=self._sampleid,
             bb=self._img.bb,
             coordinate_system=self._img.coordinate_system,
@@ -668,24 +673,24 @@ class ShowShapes(ShowImage):
         if "lname" in self._shapes_data.columns:
             self._annos_data = self._shapes_data[
                 self._shapes_data["lname"].notna()
-            ]
+            ].copy()
             isnull_cols.append("lname")
         #
         if "cellid" in self._shapes_data.columns:
             self._cells_data = self._shapes_data[
                 self._shapes_data["cellid"].notna()
-            ]
+            ].copy()
             isnull_cols.append("cellid")
         #
         if "spot_id" in self._shapes_data.columns:
             self._spots_data = self._shapes_data[
                 self._shapes_data["spot_id"].notna()
-            ]
+            ].copy()
             isnull_cols.append("spot_id")
         #
         self._shapes_data = self._shapes_data[
             self._shapes_data[isnull_cols].isna().all(axis=1)
-        ]
+        ].copy()
         #
 
     def _plot_shape(self, geom_data: GeoDataFrame, shape_key: str) -> None:

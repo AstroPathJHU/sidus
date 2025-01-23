@@ -45,10 +45,7 @@ class VizBase:
         **kwargs,
     ):
         #
-        if isinstance(sdata, SpatialData):
-            self.dhandler = DataView(sdata)
-        else:
-            self.dhandler = sdata
+        self.sdata = sdata
         #
         self.__fig_defaults(fig_kwargs)
         self.__axes_visible = axes_visible
