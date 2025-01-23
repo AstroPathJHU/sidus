@@ -75,6 +75,9 @@
 .. |sdss| replace:: `Sloan Digital Sky Survey (SDSS)`_
 .. _Sloan Digital Sky Survey (SDSS): https://www.sdss.org/
 
+.. |sidus| replace:: `sidus`_
+.. _sidus: https://redesigned-waddle-y65p2r9.pages.github.io/
+
 .. |sidus_issue| replace:: `ISSUE in sidus`_
 .. _ISSUE in sidus: https://github.com/AstroPathJHU/sidus/issues
 

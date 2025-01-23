@@ -9,37 +9,38 @@ import sys
 from datetime import datetime
 from importlib.metadata import metadata
 
+pkg_name = "sidus"
+github_url = "https://github.com/AstroPathJHU/sidus"
+#
 sys.path.insert(
-    0, os.path.abspath("../src/sidus")
+    0, os.path.abspath(f"../src/{pkg_name}")
 )  # Source code dir relative to this file
 sys.path.insert(0, os.path.abspath("."))  # For extensions
-
+#
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
-# from: https://github.com/scverse/spatialdata-plot/blob/main/docs/conf.py
-
-info = metadata("sidus")
-project = info["Name"]
-author = info["Author"]
+#
+info = metadata(pkg_name)
+project = info["name"]
+author = info["author"]
 copyright = f"{datetime.now():%Y}, {author}"
-version = info["Version"]
-release = info["Version"]
-
+release = info["version"]
+version = release.split("+")[0]
+#
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
-
+#
 nitpicky = True
 nitpick_ignore = [
     ("py:class", "anndata._core.aligned_mapping.AxisArrays"),
     ("py:class", "anndata._core.aligned_mapping.AxisArraysView"),
-    ("py:class", "Annotated[int, ResolutionRange()]"),
     ("py:class", "datashader.reductions.Reduction"),
     ("py:class", "dataclasses.InitVar"),
     ("py:class", "numpy.random.RandomState"),
     ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
 ]
-
+#
 extensions = [
     "sphinx.ext.napoleon",
     "nbsphinx",
@@ -54,16 +55,10 @@ extensions = [
     # "sphinxcontrib.plantuml",
 ]
 autosummary_generate = False  # sphinx.ext.autosummary
-
 templates_path = ["_templates"]
-exclude_patterns = [
-    "_build",
-    "Thumbs.db",
-    ".DS_Store",
-]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = dict(
-    # numpy=("https://numpy.org/devdocs/", None),
     astropathdb=(
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",
@@ -72,6 +67,7 @@ intersphinx_mapping = dict(
     datashader=("https://datashader.org", None),
     geopandas=("https://geopandas.org/en/stable", None),
     matplotlib=("https://matplotlib.org/stable", None),
+    numpy=("https://numpy.org/doc/stable/", None),
     pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
     python=("https://docs.python.org/3", None),
     sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
@@ -84,46 +80,45 @@ intersphinx_mapping = dict(
 )
 #
 # -- Options for HTML output ---------------------------
-
+#
 html_theme = "pydata_sphinx_theme"
 html_title = project
 html_static_path = ["_static"]
-html_logo = "./_figs/sidus_logo_only.svg"
-html_favicon = "./_figs/sidus_logo.ico"
-
+html_css_files = ["custom.css"]
+#
+html_logo = f"./_figs/{pkg_name}_logo.svg"
+html_favicon = f"./_figs/{pkg_name}_favicon.ico"
+#
+html_context = {"default_mode": "auto"}
+html_last_updated_fmt = ""
+#
 html_theme_options = {
     "header_links_before_dropdown": 4,
     "navigation_with_keys": False,
     "navigation_depth": 6,
+    "footer_start": ["copyright"],
+    "footer_end": ["version", "last-updated"],
+    "icon_links": [
+        {
+            "name": "GitHub",
+            "url": github_url,
+            "icon": "fa-brands fa-github",
+            "type": "fontawesome",
+        },
+    ],
 }
-
-html_css_files = [
-    "custom.css",
-]
-
-
-# html_baseurl = ''
-
-# autodoc
+#
+# -- Options for autodoc -----------------------------------------------------
+#
 python_use_unqualified_type_names = True
-# autodoc_typehints_description_target = "documented_params"
-# autodoc_class_signature = "separated"
 napoleon_preprocess_types = True
 autodoc_typehints = "description"
 autodoc_preserve_defaults = False
-# autodoc_preserve_defaults = False
 #
-# sphinx_autodoc_typehints
-# always_document_param_types = True
-# always_use_bars_union = True
-# typehints_document_rtype = False
-# typehints_defaults = "comma"
-# simplify_optional_unions = True
-# typehints_use_signature = False
+# -- Options for autoapi -----------------------------------------------------
 #
-# autoapi
 autoapi_root = str("_generated")
-autoapi_dirs = [pathlib.Path("../src/sidus")]
+autoapi_dirs = [pathlib.Path(f"../src/{pkg_name}")]
 autoapi_own_page_level = "attribute"
 autoapi_keep_files = False
 autoapi_options = [
@@ -143,8 +138,6 @@ autoapi_template_dir = pathlib.Path(os.path.abspath("./_templates"))
 #
 extlinks_detect_hardcoded_links = True
 extlinks = {
-    "anndata": ("https://anndata.readthedocs.io/en/stable/%s", "anndata%s"),
-    "scripy": ("https://scirpy.scverse.org/en/stable/%s", "scripy%s"),
     "spatialdata_io": (
         "https://spatialdata.scverse.org/projects/io/en/stable/%s",
         "spatialdata_io%s",
@@ -157,15 +150,6 @@ extlinks = {
             )
         ),
         "Space Ranger Output%s",
-    ),
-    "conda": (
-        "".join(
-            (
-                "https://conda.io/projects/conda/en/latest/",
-                "user-guide/install/index.html%s",
-            )
-        ),
-        "install ``conda``%s",
     ),
 }
 #

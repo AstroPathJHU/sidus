@@ -22,10 +22,10 @@ For those interested in contributing to the development of *sidus*, visit the
 :ref:`contributing_doc` section for guidelines on how to get involved, submit changes,
 and help improve the package.
 
-Once you're familiar with the setup, the :ref:`library_design_doc` section offers an in-depth
-look at the expected data organization, which, while flexible, provides a strong
-foundation for how the package operates. This section also covers the package's
-architecture and the primary data structures that drive its functionality and improve scalability.
+The :ref:`library_design_doc` section offers an in-depth look at the expected data
+organization, which, while flexible, provides a strong foundation for how the
+package operates. This section also covers the package's architecture and the
+primary data structures that drive its functionality and improve scalability.
 
 Next, the :ref:`examples` section will guide you through loading
 your data into these structures, showcasing key analyses you can perform with *sidus*.
