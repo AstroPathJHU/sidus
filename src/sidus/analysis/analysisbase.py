@@ -1,4 +1,6 @@
-""" base class for analysis """
+"""
+Base class for analysis.
+"""
 
 from collections.abc import Mapping
 from typing import Any, Optional, Union
