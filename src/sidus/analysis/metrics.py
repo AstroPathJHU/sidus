@@ -23,7 +23,7 @@ class GetMetrics(TablesUtil):
 
     @staticmethod
     def validate_var_sets(
-        var_sets: Union[str, Mapping[str, Any]]
+        var_sets: Union[str, Mapping[str, Any]],
     ) -> Mapping[str, Any]:
         """
         Checks var set inputs and returns defaults if requested.
@@ -149,7 +149,6 @@ class GetMetrics(TablesUtil):
             on_samples: Perform metrics only on the separate sample tables
                 defined by having the same :term:`datatype_key`.
         """
-        # RNADCONST.GENE_SET_COUNTS
         var_sets = self.validate_var_sets(var_sets)
         table_names = self._get_tables_to_iter(on_project, on_samples)
         for c_table_name in table_names:
