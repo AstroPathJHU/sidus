@@ -35,7 +35,7 @@ spatial data analysis or an experienced researcher, these resources will help yo
 the most of what *sidus* has to offer.
 
 .. grid:: 1 2 2 3
-   :gutter: 5
+   :gutter: 3
 
    .. grid-item-card:: :material-outlined:`download;2em;sd-text-primary` Installation
       :link: sidus_install

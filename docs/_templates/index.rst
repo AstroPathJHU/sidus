@@ -15,12 +15,14 @@ Modules
    :caption: Modules 
    :hidden:
    
+   /_generated/sidus/analysis/index
    /_generated/sidus/io/index
    /_generated/sidus/tools/index
    /_generated/sidus/plotting/index
 
 .. autoapisummary::
 
+   sidus.analysis
    sidus.io
    sidus.tools
    sidus.plotting

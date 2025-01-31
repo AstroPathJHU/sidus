@@ -2,17 +2,20 @@
 Utilities for data input and output
 """
 
+from dataclasses import dataclass
 from typing import Union
-import pathlib
+from pathlib import Path
 
-import numpy
-import packaging
-import pandas
+from numpy import nan
+from packaging.version import parse
+from pandas import read_csv
 
 
 def _readtsv(path):
-    """read a tsv file and return a pandas df"""
-    return pandas.read_csv(path, sep="\t")
+    """
+    Uses pandas to read a tsv file and return a pandas df
+    """
+    return read_csv(path, sep="\t")
 
 
 def _writetsv(data, path):
@@ -20,14 +23,25 @@ def _writetsv(data, path):
     data.to_csv(path, sep="\t", index=False)
 
 
-class PathUtils:  # pylint: disable=too-few-public-methods
-    """base class for utility methods"""
+@dataclass
+class PathUtils:
+    """
+    Base class for utility methods when working with paths classes.
+
+    This is a metaclass that has some utilities for editing and testing paths,
+    wrapping the input into a :class:`~pathlib.Path` call so that the methods
+    can be standardized.
+
+    Using it as a base of all paths classes also allows setting up the
+    argument documentation inheritance schema starting with this class, which
+    is its more useful function.
+    """
 
     @staticmethod
     def _path_join(
-        value1: Union[pathlib.Path, str],
-        value2: Union[pathlib.Path, str, list[Union[pathlib.Path, str]]],
-    ) -> pathlib.Path:
+        value1: Union[Path, str],
+        value2: Union[Path, str, list[Union[Path, str]]],
+    ) -> Path:
         """
         :meth:`~pathlib.PurePath.joinpath` wrapper for reduced imports.
 
@@ -35,42 +49,42 @@ class PathUtils:  # pylint: disable=too-few-public-methods
             value1: left side of path join
             value2: right side of path join
         """
-        if isinstance(value2, list):
+        if isinstance(value2, (tuple, list)):
             p = value1
             for v in value2:
-                p = pathlib.Path.joinpath(p, v)
+                p = Path.joinpath(p, v)
             return p
-        return pathlib.Path.joinpath(value1, value2)
+        return Path.joinpath(value1, value2)
 
     @staticmethod
-    def _path_filename(path: Union[pathlib.Path, str]) -> pathlib.Path:
+    def _path_filename(path: Union[Path, str]) -> Path:
         """
         wrapper for getting the file name from an input path
 
         Args:
             path: the path to extract a filename from
         """
-        return pathlib.Path(path).stem
+        return Path(path).stem
 
     @staticmethod
-    def _path_name(path: Union[pathlib.Path, str]) -> pathlib.Path:
+    def _path_name(path: Union[Path, str]) -> Path:
         """
         wrapper for getting the path name from an input path
 
         Args:
             path: the path to extract a path name from
         """
-        return pathlib.Path(path).parent
+        return Path(path).parent
 
     @staticmethod
-    def _path_exists(path: Union[pathlib.Path, str]) -> pathlib.Path:
+    def _path_exists(path: Union[Path, str]) -> Path:
         """
         wrapper for checking if a file exists
 
         Args:
             path: file to check
         """
-        return pathlib.Path(path).is_dir()
+        return Path(path).is_dir()
 
     @staticmethod
     def _parse_version(version_number):
@@ -79,9 +93,10 @@ class PathUtils:  # pylint: disable=too-few-public-methods
         as numbers
 
         Args:
-            version_number: the version number to parse into numeric
+            version_number: the version number to parse into numeric that can
+                be compared.
         """
-        return packaging.version.parse(version_number)
+        return parse(version_number)
 
     @staticmethod
     def _replace_nan(data, mval=0):
@@ -92,7 +107,7 @@ class PathUtils:  # pylint: disable=too-few-public-methods
             data: the data to replace
             mval: the value to replace nan with
         """
-        return data.replace(numpy.nan, mval)
+        return data.replace(nan, mval)
 
     def _compare_versions(self, version_1, version_2, is_greater=True):
         """

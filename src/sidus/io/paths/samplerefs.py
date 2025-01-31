@@ -52,10 +52,12 @@ class SampleSpatialPaths(PathUtils):
         sample_path: Union[Path, str],
         **_,
     ):
-        self.sampleid = sampleid
+        self.sampleid = str(sampleid)
         self.sample = Path(sample_path)
 
-    def _append_sample_path(self, value: Union[Path, str]) -> Path:
+    def _append_sample_path(
+        self, *value: Union[Path, str, list, tuple]
+    ) -> Path:
         """
         Returns a new path with ``value`` appended the :term:`sample_path`.
 

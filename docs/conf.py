@@ -70,6 +70,7 @@ intersphinx_mapping = dict(
     numpy=("https://numpy.org/doc/stable/", None),
     pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
     python=("https://docs.python.org/3", None),
+    scanpy=("https://scanpy.readthedocs.io/en/stable", None),
     sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
     spatialdata=("https://spatialdata.scverse.org/en/stable", None),
     spatialdata_io=(

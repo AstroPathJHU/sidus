@@ -1,329 +1,232 @@
-"""basic utilities that the package uses"""
+"""
+Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
+"""
 
-from collections.abc import MutableMapping, Mapping
-from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Mapping
 from math import ceil, floor
-from re import compile as re_compile
-from typing import Union, Optional, Any
+from types import MappingProxyType
+from typing import Any, Optional, Union, Collection
 
-from anndata._core.aligned_mapping import AxisArrays, AxisArraysView
+from anndata import AnnData
 from datatree import DataTree
 from geopandas import GeoDataFrame
-from pandas import DataFrame, concat
+from numpy import ravel
+from pandas import concat, Series
+import scanpy as sc
+from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from shapely.geometry import box
 from spatialdata import SpatialData, get_extent
-from spatialdata.models import TableModel, get_table_keys
+from spatialdata.models import get_table_keys
 from spatialdata.transformations import get_transformation
 from spatialdata.transformations.transformations import Identity
 from xarray.core.dataarray import DataArray
 
+from .helpers import lookup_element, get_sidus_keys, DataTypeView
+from ...shared._constants import DCONST
+from ...shared._docs import _docstring
 
-from ..shared._constants import DCONST, SIDUSCONST
 
-
-def update_sidus_attrs(
-    sdata: SpatialData,
-    table_key: str,
-    datatype_key: Optional[str] = None,
-    merged_key: Optional[str] = None,
-    sampleid: Optional[str] = None,
-) -> SpatialData:
+@_docstring.interpd
+class TablesUtil:
     """
-    Update the ``spatialdata_attrs`` in``sdata`` with *SIDUS* keys.
-
-    Add the key input variables (defined in the parameters section below)
-    to new named keys in the ``spatialdata_attrs`` of the
-    :attr:`~anndata.AnnData.uns`. We call these the *SIDUS* keys.
-
-    New ``spatialdata_attrs`` keys:
-        - ``datatype_key`` (defaults to "rna")
-        - ``merged_key`` (defaults to "merged")
-        - ``default_coordinate_system_key``
-            (defaults to "downscaled_hires")
-
-
-    If a ``table_key`` and ``sampleid`` are added, rename the
-    :attr:`~spatialdata.SpatialData.tables` ``table_key`` to
-    ":term:`sampleid`\\_``datatype_key``".
+    General utitlies for interacting with the table elements and preprocessing
 
     Args:
-        sdata: A :class:`~spatialdata.SpatialData` to update.
-        table_key: The table key to work on.
-        datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the ``spatialdata_attrs``
-            (Defaults to "rna").
-        merged_key: A value specifying a group of samples to concatenate and
-            analyze together downstream. This will be added to a "merged_key"
-            in the ``spatialdata_attrs`` (Defaults to "merged)".
-        sampleid: If added will be appended with "_\\ ``datatype_key``" and
-            the table will be renamed to this.
-
-    Note:
-        Defaults do not replace pre-existing values.
-    """
-    if SIDUSCONST.ATTRS_KEY not in sdata[table_key].uns:
-        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY] = {}
-    #
-    if datatype_key is not None:
-        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
-            SIDUSCONST.DATATYPE_KEY
-        ] = datatype_key
-    #
-    if merged_key is not None:
-        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
-            SIDUSCONST.MERGED_KEY
-        ] = merged_key
-    #
-    if sampleid is not None:
-        sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
-            SIDUSCONST.SAMPLEID_KEY
-        ] = sampleid
-        new_key = DCONST.LABEL_SPACER.join(
-            (
-                sampleid,
-                sdata[table_key].uns[SIDUSCONST.ATTRS_KEY][
-                    SIDUSCONST.DATATYPE_KEY
-                ],
-            )
-        )
-        #
-        if new_key != table_key:
-            sdata[new_key] = sdata[table_key]
-            del sdata[table_key]
-    #
-    return sdata
-
-
-def sidus_element_label(
-    sampleid: str,
-    element_label: str,
-    sample_label: Optional[Union[bool, str]] = None,
-) -> str:
-    """Generalize element label creation"""
-    if sample_label is not None:
-        if isinstance(sample_label, bool):
-            return DCONST.LABEL_SPACER.join(
-                (SIDUSCONST.SAMPLE_LABEL, sampleid, element_label)
-            )
-        return DCONST.LABEL_SPACER.join((sample_label, sampleid, element_label))
-    return DCONST.LABEL_SPACER.join((sampleid, element_label))
-
-
-def lookup_element(
-    element,
-    label: Optional[str] = "",
-    sampleid: Optional[Union[str, int]] = None,
-) -> list:
-    """
-    Lookup an ``element`` for a ``sampleid`` with a ``label``.
-
-    :class:`.AstroSample` labels the elements by prefixing with
-    "sampleid\\_\\ ``sampleid``\\_<element_identifier>".
-    We can then lookup sample specific elements with this method.
-    Below are examples of different elements with this label format.
-
-    Default Images Labels:
-        - "sampleid\\_\\ ``sampleid``\\_image"
-        - EX: "sampleid_1_image"
-
-    Default Annotations Labels:
-        - "sampleid\\_\\ ``sampleid``\\_\\annotations"
-        - EX: "sampleid_1_annotations"
-
-    Default Cells Labels:
-        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
-        - "sampleid\\_\\ ``sampleid``\\_\\cell_points"
-        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
-
-    .. note::
-
-        Spaces in annotation names from the database are replaced with
-        "-".
-
-    Args:
-        element: The spatial data element to perform the lookup on
-            (EX: 'images', 'shapes', 'tables').
-        label: A specific :class:`.AstroSample` label (EX: "_images_",
-            "_rgb_", "_cell_geoms", "_annotations", ...).
-        sampleid: By default, the lookup is performed using the
-            current ``sampleid``, passing a
-            sampleid will lookup keys for that sample instead.
-
-    Returns:
-        A list of all matching keys.
-    """
-    if sampleid is not None:
-        search_str = DCONST.LABEL_SPACER.join(
-            (
-                f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-                f")?{sampleid}",
-            )
-        )
-    else:
-        search_str = ""
-    if label != "":
-        search_str = DCONST.LABEL_SPACER.join((search_str, label))
-    return list(filter(re_compile(search_str).match, list(element.keys())))
-
-
-@dataclass(init=False)
-class AttrsHandler:
-    """
-    Class for handling the ``spatialdata_attrs`` field with added keys.
+        %(DataTypeView:args)s
+        **kwargs: Keyword arguments for :class:`.DataTypeView`.
     """
 
-    sdata: SpatialData
-    table_groups: defaultdict
-    table_datatypes: defaultdict
-    datatype_regions: defaultdict
-    datatype_samples: defaultdict
-
-    def __init__(self, sdata: SpatialData):
-        #
-        self.sdata: SpatialData = sdata
-        self.__get_table_groups()
-        self.__get_table_datatypes()
-        self.__get_datatype_regions()
-        self.__get_datatype_samples()
-
-    def __get_table_groups(self):
+    def __init__(self, *args, **kwargs):
+        self.dtview: DataTypeView = DataTypeView(*args, **kwargs)
         """
-        Get groups with same merged key value
+        Holds the :class:`.DataTypeView` accessor instance.
         """
-        self.table_groups = defaultdict(list)
-        #
-        for table_key, table in self.sdata.tables.items():
-            group = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
-            self.table_groups[group].append(table_key)
 
-    def __get_table_datatypes(self):
-        """get datatypes"""
-        self.table_datatypes = defaultdict(list)
-        for table_key, table in self.sdata.tables.items():
-            if table_key in self.table_groups:
-                continue
-            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
-            self.table_datatypes[datatype].append(table_key)
-
-    def __get_datatype_regions(self):
-        """get groups based on regions"""
-        self.datatype_regions = defaultdict(list)
-        for table_key, table in self.sdata.tables.items():
-            if table_key in self.table_groups:
-                continue
-            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
-            self.datatype_regions[datatype].append(
-                table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY]
-            )
-
-    def __get_datatype_samples(self):
-        """get groups based on regions"""
-        self.datatype_samples = defaultdict(list)
-        for table_key, table in self.sdata.tables.items():
-            if table_key in self.table_groups:
-                continue
-            datatype = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
-            self.datatype_samples[datatype].append(
-                table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
-            )
-
-
-class DataView(AttrsHandler):
-    """
-    Base class for visuals in the spatial project.
-    """
-
-    def __init__(self, *args, dtype=None, table_name=None, **kwargs):
-        #
-        super().__init__(*args, **kwargs)
-        #
-        self.__table_name = self._validate_table_name(table_name, dtype)
-        self.dtype = self._validate_dtype(dtype)
-        #
-        self.sample_keys = self.datatype_samples[dtype]
-        self.table_keys = self.table_datatypes[dtype]
-
-    @property
-    def table_name(self) -> str:
-        """primary table name for datatype"""
-        return self.__table_name
-
-    @property
-    def var_view(self) -> DataFrame:
-        """shortcut for :attr:`~anndata.AnnData.var` from anndata"""
-        return self.sdata[self.table_name].var
-
-    @property
-    def obs_view(self) -> DataFrame:
-        """shortcut for :attr:`~anndata.AnnData.obs` from anndata"""
-        return self.sdata[self.table_name].obs
-
-    @property
-    def obsm_view(self) -> Union[AxisArrays, AxisArraysView]:
-        """shortcut for :attr:`~anndata.AnnData.obsm` from anndata"""
-        return self.sdata[self.table_name].obsm
-
-    @property
-    def uns_view(self) -> MutableMapping:
-        """shortcut for :attr:`~anndata.AnnData.uns` from anndata"""
-        return self.sdata[self.table_name].uns
-
-    def _validate_table_name(self, table_name, dtype):
-        #
-        tables = [k for k, _ in self.sdata.tables.items()]
-        merged_tables = lookup_element(self.sdata.tables, sampleid="merged")
-        #
-        if len(tables) == 0:
-            raise ValueError("sdata must have tables element for DataView")
-        if table_name is not None:
-            if table_name in tables:
-                return table_name
-            raise ValueError("table_name is not a valid table")
-        #
-        if len(tables) == 1:
-            return tables[0]
-        #
-        if len(merged_tables) == 1:
-            return merged_tables[0]
-        #
-        if dtype is None:
-            if len(merged_tables) > 0:
-                return merged_tables[0]
-            return tables[0]
-        #
-        merged_dtype_tables = lookup_element(
-            self.sdata.tables, label=dtype, sampleid="merged"
-        )
-        #
-        if len(merged_dtype_tables) == 1:
-            return merged_dtype_tables[0]
-        return self.table_datatypes[dtype][0]
-
-    def _validate_dtype(self, dtype=None):
-        dtype_key = self.uns_view[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
-        if dtype is not None and dtype != dtype_key:
-            raise ValueError(
-                "dtype of detected table does not match dtype input"
-            )
-        return dtype_key
-
-    def uns_nested_dict_as_pd(
+    def _get_tables_to_iter(
         self,
-        key: str,
-    ) -> DataFrame:
-        """view a uns dict as a pandas df"""
-        return (
-            concat(
-                {
-                    k: DataFrame(v).T
-                    for k, v in self.sdata[self.table_name].uns[key].items()
-                },
-                axis=0,
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+    ) -> list:
+        """
+        Builds a list of tables to iter on based on the input.
+
+        Args:
+            on_project: Perform metrics only on the :term:`merged_key`
+                of the :term:`datatype_key` group.
+            on_samples: Perform metrics only on the separate sample tables
+                defined by having the same :term:`datatype_key`.
+        """
+        if self.dtview.table_name is not None:
+            return [self.dtview.table_name]
+        #
+        table_names = []
+        #
+        if on_samples:
+            table_names += self.dtview.table_keys
+        if on_project and self.dtview.project_table_name not in table_names:
+            table_names.append(self.dtview.project_table_name)
+
+        return table_names
+
+    def _apply_method(
+        self, method_dictionary, method_id, method_kwargs, table_name
+    ):
+        if isinstance(method_kwargs, bool):
+            if method_kwargs:
+                method_kwargs = {}
+            else:
+                return
+        #
+        if getattr(self, f"_{method_id}_set_defaults", None):
+            method_kwargs = getattr(self, f"_{method_id}_set_defaults")(
+                **method_kwargs
             )
-            .swaplevel(0, 1)
-            .sort_index()
+        else:
+            method_kwargs = dict(method_kwargs)
+        #
+        method_dictionary[method_id](
+            self.dtview.table(table_name), **method_kwargs
         )
+
+    @staticmethod
+    def subset_sdata_var(
+        adata: AnnData, var_name: str, vals: Union[str, int, Collection]
+    ):
+        """subset a sdata object var table by values in a var column"""
+        if isinstance(vals, str):
+            return adata.var[adata.var[var_name] == vals]
+        return adata.var[adata.var[var_name].isin(vals)]
+
+    def _sc_qc_metrics(self, table_name: str, **kwargs) -> None:
+        """
+        Get QC metrics on a single qc metric.
+
+        Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
+        setting some default values.
+
+        Args:
+            table_name: The table to run :func:`scanpy.pp.calculate_qc_metrics`
+                on.
+            **kwargs: keyword arguments passed to
+                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
+                are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
+        """
+        kwargs.setdefault("inplace", True)
+        kwargs.setdefault("log1p", True)
+        kwargs.setdefault("percent_top", None)
+        #
+        sc.pp.calculate_qc_metrics(self.dtview.table(table_name), **kwargs)
+
+    def sc_qc_metrics(
+        self,
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+        **kwargs,
+    ) -> None:
+        """
+        Get QC metrics iterating on the datatype tables.
+
+        Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
+        setting some default values.
+
+        Args:
+            on_project: Perform metrics only on the :term:`merged_key`
+                of the :term:`datatype_key` group.
+            on_samples: Perform metrics only on the separate sample tables
+                defined by having the same :term:`datatype_key`.
+            **kwargs: keyword arguments passed to
+                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
+                are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
+        """
+        table_names = self._get_tables_to_iter(on_project, on_samples)
+        #
+        for c_table_name in table_names:
+            self._sc_qc_metrics(c_table_name, **kwargs)
+
+    def _validate_qc_metric_exist(self, table_name: str, **kwargs) -> None:
+        """
+        Validate mertics was run on a table by checking for "total_gene_counts"
+
+        If not run then the QC metrics will be performed on the table.
+
+        Args:
+            table_name: The table to run :func:`scanpy.pp.calculate_qc_metrics`
+                on.
+            **kwargs: keyword arguments passed to
+                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
+                are ``inplace=True``, ``log1p=True``, and for immune
+                receptor data ``percent_top=None``.
+        """
+        if DCONST.TOTAL_COUNTS not in self.dtview.table(table_name).var.columns:
+            self._sc_qc_metrics(table_name, **kwargs)
+
+    def _filter_housekeeping_genes(
+        self,
+        table_name: str,
+        filter_mt: Optional[bool] = True,
+        filter_ribo: Optional[bool] = True,
+        filter_hb: Optional[bool] = True,
+    ):
+        adata = self.dtview.sdata[table_name]
+        #
+        _filt = Series(False, index=adata.var.index)
+        #
+        if filter_mt:
+            _filt = _filt | adata.var_names.str.startswith("MT-")
+        if filter_ribo:
+            _filt = _filt | adata.var_names.str.contains("^RP[SL]")
+        if filter_hb:
+            _filt = _filt | adata.var_names.str.contains("^HB[^P]")
+        #
+        del self.dtview.sdata[table_name]
+        self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
+
+    def preprocess(
+        self,
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+        filter_housekeeping: Optional[bool] = True,
+        qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
+    ):
+        """
+        Preprocess the data by running qc metrics and filter cells/genes.
+
+        Args:
+            on_project: Perform metrics only on the :term:`merged_key`
+                of the :term:`datatype_key` group.
+            on_samples: Perform metrics only on the separate sample tables
+                defined by having the same :term:`datatype_key`.
+            qc_metrics_kwargs: Keyword argument mapping for
+                :func:`scanpy.pp.calculate_qc_metrics`.
+            filter_genes_kwargs: Keyword argument mapping for
+                :func:`scanpy.pp.filter_genes`.
+            filter_cells_kwargs: Keyword argument mapping for
+                :func:`scanpy.pp.filter_cells`.
+        """
+        table_names = self._get_tables_to_iter(on_project, on_samples)
+        #
+        if filter_genes_kwargs:
+            filter_genes_kwargs = dict(filter_genes_kwargs)
+            filter_genes_kwargs.setdefault("min_cells", 1)
+        #
+        for c_table_name in table_names:
+            #
+            if filter_housekeeping:
+                self._filter_housekeeping_genes(c_table_name)
+            #
+            self._validate_qc_metric_exist(c_table_name, **qc_metrics_kwargs)
+            #
+            if filter_genes_kwargs:
+                sc.pp.filter_genes(
+                    self.dtview.table(c_table_name), **filter_genes_kwargs
+                )
+            #
+            if filter_cells_kwargs:
+                sc.pp.filter_cells(
+                    self.dtview.table(c_table_name), **filter_cells_kwargs
+                )
 
 
 class ImageHandler:
@@ -536,32 +439,163 @@ class ImageHandler:
         return self.image[:, bb_y[0] : bb_y[1], bb_x[0] : bb_x[1]]
 
 
-def crop_sdata_image(*args, **kwargs):
+class TablesHandler:
     """
-    Crop an image from a :class:`~spatialdata.SpatialData` dask image.
-
-    Args:
-        sdata: :class:`~spatialdata.SpatialData` object
-        element_id: name of element in sdata to crop
-        bb: The bounding box to get (xmin, ymin, xmax, ymax).
-            Defaults to None to get the whole image.
-        scale: Specify a scale to use. Defaults to None and auto generates the
-            best scale to use based on viewport size and optimal image size
-            of 1024x1024.
-        h: The height of the view port (defaults to 3)
-        w: The width of the view port (defaults to 3)
-        dpi: The dpi of the view port (defaults to 300)
-        default_coordinate_system: Base coordinate system for coordinates.
-            Defaults to "scale0".
-
-    Returns:
-        A Dask array of the image
-
-    .. seealso::
-
-        :meth:`.ImageHandler.crop_image`
+    Handle the tables when needed, mainly used by plotting methods.
     """
-    return ImageHandler(*args, **kwargs).crop_image()
+
+    def __init__(
+        self,
+        sdata: SpatialData,
+        sampleid: str = None,
+        table_name: Optional[str] = None,
+        column: Union[str, list[str]] = None,
+        groupby: Union[str, Mapping[str, Any]] = None,
+        colorby: Union[str, Mapping[str, Any]] = None,
+        var_index: str = None,
+        layer=None,
+    ):
+        #
+        self._sampleid = sampleid
+        self.__parse_keys(column, groupby, colorby, var_index)
+        _table_name = self.__get_table_with_column_key(sdata, table_name)
+        self.table: AnnData = sdata[_table_name]
+        if layer is None:
+            self._x = self.table.X
+        else:
+            self._x = self.table.layers[layer]
+        self.__get_key_groupings()
+
+    # @staticmethod
+    def __parse_key(self, key) -> list:
+        """
+        Process the `column` input into a consistent format.
+
+        Args:
+            column: Column for filtering or coloring geometries.
+
+        Returns:
+            Mapping[str, Any]: Standardized column mapping.
+        """
+        if key is None:
+            return [None, [None]]
+        if isinstance(key, str):
+            return [key, [None]]
+        if isinstance(key, Mapping):
+            k = next(iter(key))
+            value = [key[k]] if isinstance(key[k], (int, str)) else key[k]
+            return [k, value]
+        raise ValueError("input must be a string or a mapping.")
+
+    def __parse_keys(self, column, groupby, colorby, var_index):
+        """
+        Process the `column` input into a consistent format.
+
+        Args:
+            column: Column for filtering, should be a single string indicating
+                a var_name or obs field or a mapping indicating an obs field
+                and values or filter on or a var field and values of that
+                field to plot.
+
+        Returns:
+            Mapping[str, Any]: Standardized column mapping.
+        """
+        self.column = [column] if isinstance(column, str) else column
+        self.var_index = var_index
+        self.groupby = self.__parse_key(groupby)
+        self.colorby = self.__parse_key(colorby)
+
+    def __validate_table_name(self, sdata: SpatialData, table_name):
+        """
+        If the table name input is passed we validate it.
+
+        The table name can be passed with or without the
+        sampleid. We look up the table if no sampleid is attached,
+        then we validate that the column name exists.
+        """
+        if table_name not in sdata.tables:
+            # can just use a an extension rather than the full file name.
+            tables = lookup_element(sdata.tables, table_name, self._sampleid)
+            if len(tables) == 1:
+                table_name = tables[0]
+            else:
+                raise ValueError(f"table name input is ambigious {table_name}")
+        return table_name
+
+    def __search_for_table(self, sdata: SpatialData):
+        """
+        If no table name is passed, we try to decode based on column names
+        """
+        tables_with_column_key = []
+        #
+        tables = lookup_element(sdata.tables, sampleid=self._sampleid)
+        #
+        for table_name in tables:
+            table = sdata[table_name]
+            if self.groupby and self.groupby[0] not in table.obs.columns:
+                continue
+            if set(self.column).issubset(table.obs.columns):
+                tables_with_column_key.append(table_name)
+            if set(self.column).issubset(table.var.columns):
+                tables_with_column_key.append(table_name)
+            if set(self.column).issubset(table.var.index):
+                tables_with_column_key.append(table_name)
+        #
+        if len(tables_with_column_key) == 0:
+            raise ValueError("columns not in obs or a var index in tables")
+        #
+        if len(tables_with_column_key) > 1:
+            print("warning about table ambiguity here")
+        #
+        return tables_with_column_key[0]
+
+    def __get_table_with_column_key(self, sdata, table_name) -> str:
+        if table_name is not None:
+            return self.__validate_table_name(sdata, table_name)
+        return self.__search_for_table(sdata)
+
+    def __get_key_groupings(self):
+        """ya ya ya"""
+        if self.groupby[0] and self.groupby[1] == [None]:
+            self.groupby[1] = self.table.obs[self.groupby[0]].unique().tolist()
+        if self.colorby[0] and self.colorby[1] == [None]:
+            self.colorby[1] = self.table.obs[self.colorby[0]].unique().tolist()
+
+    def subset_data_on_column(self, column, group=None, color=None):
+        """
+        Subset the `table` for the column, group, and color specified.
+
+        Args:
+            column: Column name to add.
+        """
+        #
+        g_mask = (
+            self.table.obs[self.groupby[0]] == group
+            if group
+            else Series(True, index=self.table.obs.index)
+        )
+        c_mask = (
+            self.table.obs[self.colorby[0]] == color
+            if color
+            else Series(True, index=self.table.obs.index)
+        )
+        #
+        if column in self.table.obs.columns:
+            return self.table.obs.loc[g_mask & c_mask, column].values
+        # in var
+        if self.var_index:
+            temp = self.table.var.set_index(self.var_index)
+            idx = temp.index.get_loc(column)
+        else:
+            idx = self.table.var.index.get_loc(column)
+        #
+        x = self._x[g_mask & c_mask, idx]
+        if isspmatrix_coo(x):
+            x = csr_matrix(x)  # COO not subscriptable
+        if issparse(x):
+            x.eliminate_zeros()
+            x = x.todense()
+        return ravel(x)
 
 
 class ShapesHandler:
@@ -590,7 +624,7 @@ class ShapesHandler:
         self._shape_filter = self.__process_column_input(column)
         self._table_name = table_name
         #
-        self.shapes = self.__get_shapes(ganno)
+        self.shapes = self.__get_shapes(ganno, shape_keys)
 
     @property
     def coordinate_system(self):
@@ -665,8 +699,15 @@ class ShapesHandler:
             # a geodataframe is passed to plot
             ganno = shapes_element_id
             shape_keys = []
-        else:  # a single shape element is passed
-            shape_keys = [shapes_element_id]
+        else:  # a single shape element id is passed
+            if shapes_element_id not in self.sdata:
+                shape_keys = lookup_element(
+                    self.sdata.shapes,
+                    shapes_element_id,
+                    sampleid=self._sampleid,
+                )
+            else:
+                shape_keys = [shapes_element_id]
         #
         if len(shape_keys) > 0:
             # combine all of the shapes to plot into a single geodataframe
@@ -737,7 +778,7 @@ class ShapesHandler:
                 raise ValueError(
                     f"table name input is ambigious {self._table_name}"
                 )
-        table = data_to_subset[self._table_name]
+        table = data_to_subset[self._table_name].copy()
         if (
             column
             not in table.obs.columns.tolist()
@@ -777,7 +818,7 @@ class ShapesHandler:
         if len(tables_with_column_key) > 1:
             print("warning about table ambiguity here")
         #
-        return data_to_subset[tables_with_column_key[0]]
+        return data_to_subset[tables_with_column_key[0]].copy()
 
     def __get_table_with_column_key(self, data_to_subset, column):
         #
@@ -786,7 +827,9 @@ class ShapesHandler:
         #
         return self.__search_for_table(data_to_subset, column)
 
-    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str):
+    def __subset_data_on_column(
+        self, ganno: GeoDataFrame, column: str, shape_keys: list
+    ):
         """
         Add a column to the GeoDataFrame from the specified table.
 
@@ -799,18 +842,21 @@ class ShapesHandler:
                 :class:`~geopandas.GeoDataFrame`.
         """
         table = self.__get_table_with_column_key(self.sdata, column)
-        table_keys = get_table_keys(table)
-        region_key = table_keys[1]  # Key for sample
-        instance_key = table_keys[2]  # Key for index
+        _, region_key, instance_key = get_table_keys(table)
+        #
+        if table.obs.index.name != instance_key:
+            table.obs = table.obs.set_index(instance_key)
         #
         if ganno.index.name != instance_key:
-            ganno.set_index(instance_key, inplace=True)
+            ganno = ganno.set_index(instance_key)
         #
         if column in ganno.columns:
-            ganno.drop(columns=column, inplace=True)
+            ganno = ganno.drop(columns=column)
         #
-        if self._sampleid is not None:
-            instance_mask = table.obs[region_key] == self._sampleid
+        if len(shape_keys) == 1:
+            instance_mask = table.obs[region_key] == shape_keys[0]
+        elif self._sampleid is not None:
+            instance_mask = table.obs[get_sidus_keys(table)[2]] == shape_keys[0]
         else:
             instance_mask = slice(None)
         #
@@ -822,7 +868,7 @@ class ShapesHandler:
             instances = table.obs.loc[common_indices, column].values
         else:  # in var
             if column not in table.var.index:
-                table.var.set_index(column, inplace=True)
+                table = table.var.set_index(column)
             idx = table.var.index.get_loc(column)
             obs_indicies = table.obs.index.get_indexer(common_indices)
             instances = table.X[obs_indicies, idx]
@@ -831,7 +877,7 @@ class ShapesHandler:
         #
         return ganno
 
-    def _handle_shape_filter_input(self, gdf: GeoDataFrame):
+    def _handle_shape_filter_input(self, gdf: GeoDataFrame, shape_keys: list):
         """
         Apply filters based on the `shape_filter` attribute.
 
@@ -853,7 +899,7 @@ class ShapesHandler:
         for column, value in self._shape_filter.items():
             #
             if self._table_name is not None or column not in gdf.columns:
-                gdf = self.__subset_data_on_column(gdf, column)
+                gdf = self.__subset_data_on_column(gdf, column, shape_keys)
             if value is not None:
                 gdf = gdf[
                     gdf[column].isin(
@@ -863,7 +909,7 @@ class ShapesHandler:
         #
         return gdf.reset_index(drop=False)
 
-    def __get_shapes(self, ganno: GeoDataFrame):
+    def __get_shapes(self, ganno: GeoDataFrame, shape_keys: list):
         if ganno is None:
             return ganno
             #
@@ -872,5 +918,5 @@ class ShapesHandler:
             ganno = ganno[ganno.intersects(bbox)]
         #
         if self._shape_filter is not None:
-            return self._handle_shape_filter_input(ganno.copy())
+            return self._handle_shape_filter_input(ganno.copy(), shape_keys)
         return ganno

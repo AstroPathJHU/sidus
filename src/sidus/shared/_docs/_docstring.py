@@ -10,7 +10,6 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 
 from importlib import import_module
 import inspect
-from itertools import chain
 import re
 
 
@@ -64,13 +63,10 @@ class _KwdocLoader(dict):
         return name, None
 
     def _get_class_elements(self):
-        class_elements = []
         for class_id in self._base_class_ids:
             mod_name, class_name = class_id.rsplit(".", 1)
-            mod_id = import_module(mod_name)
-            class_ = getattr(mod_id, class_name)
-            class_elements.append(recursive_subclasses(class_))
-        return class_elements
+            class_ = getattr(import_module(mod_name), class_name)
+            yield from recursive_subclasses(class_)
 
     def _get_key_target(self, key):
         """
@@ -80,17 +76,16 @@ class _KwdocLoader(dict):
         this looks up class docstrings but can also be used to lookup
         method docstrings.
 
-        The class with the source documentation should inherit either
-        ``SciBase`` or ``VizBase``. The target just needs the substitution
-        reference and ``_docstring.interpd`` decorator.
+        The class with the source documentation should inherit from the
+        parent defined in the `_Kwdocloaders` of the ``_docstring.interpd``
+        decorateor applied. (Ex. `PathUtils` for the basic decorator,
+        `VizBase` for the `interpd_viz`, etc.)
         """
         name, meth = self._get_key_id(key)
         class_elements = self._get_class_elements()
         #
         try:
-            obj = next(
-                obj for obj in chain(*class_elements) if obj.__name__ == name
-            )
+            obj = next(obj for obj in class_elements if obj.__name__ == name)
         except StopIteration as e:
             raise KeyError(key) from e
         except ValueError as e:
@@ -143,6 +138,8 @@ class _KwdocLoader(dict):
 
 class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids = [
+        "sidus.tools.sdata_utils.helpers.AttrsHandler",
+        "sidus.tools.sdata_utils.accessors.TablesUtil",
         "sidus.io._ioutils.PathUtils",
         "sidus.plotting.vizbase.VizBase",
     ]

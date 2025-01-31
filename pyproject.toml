@@ -18,16 +18,19 @@ license = {file = "LICENSE"}
 readme = "README.md"
 dependencies = [
     "anndata",
+    "anndata2ri",
     "bokeh",
     "dask<2024.8.0",
     "geopandas",
+    "geoviews",
     "holoviews",
     "pandas",
     "scanpy",
     "scikit-image",
     "scikit-bio",
     "scipy",
-    "shapely",
+    "shapely>=2.0",
+    "spaGCN",
     "spatialdata<0.2.6",
     "spatialdata_io",
 ]
@@ -90,4 +93,5 @@ filterwarnings = [
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',
     'ignore:nopython is set for njit and is ignored',
     'ignore:Importing read_text from `anndata` is deprecated.',
+    'ignore:This package has been superseded by the `leidenalg`',
 ]

@@ -59,7 +59,6 @@ def test_load_visium_init_samples_path(datafiles):
     #
     spatialproject = io.load_project(
         samples_csv_path=datafiles / "samples.csv",
-        datatypes="rna",
         modality="visium",
     )
     assert len(spatialproject.tables) == 2
@@ -73,16 +72,9 @@ def test_load_visium_init_merge_samples(datafiles):
     #
     spatialproject = io.load_project(
         project_path=datafiles,
-        datatypes="rna",
         merge_tables=True,
         modality="visium",
     )
-    assert len(spatialproject.tables) == 3
-    #
-    spatialproject = io.load_project(
-        project_path=datafiles, datatypes="rna", modality="visium"
-    )
-    spatialproject = io.concat_tables(spatialproject, datatype="rna")
     assert len(spatialproject.tables) == 3
 
 
@@ -95,6 +87,14 @@ def test_load_astropath(sampleid_astropath, datafiles):
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
         sampleid_astropath, sample_path, image_path=False
+    )
+    #
+    assert len(spatialobj.tables) == 1
+    assert len(spatialobj.shapes) == 1
+    #
+    sample_path = datafiles / "thing"
+    spatialobj = io.load_astropath(
+        "thing", sample_path, slideid=sampleid_astropath, image_path=False
     )
     #
     assert len(spatialobj.tables) == 1

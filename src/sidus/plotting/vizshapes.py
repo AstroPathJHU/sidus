@@ -21,7 +21,7 @@ from pandas.api.types import is_integer_dtype, is_string_dtype
 from spatialdata.transformations.transformations import Identity
 from shapely.affinity import translate, scale
 
-from ..tools.sdata_utils import ShapesHandler
+from ..tools.sdata_utils.accessors import ShapesHandler
 from .vizimage import ShowImage
 from ..shared._docs import _docstring
 
@@ -29,6 +29,9 @@ from ..shared._docs import _docstring
 class ShowShapesBase:
     """
     Base class for shared methods used when plotting as datashader or as geoms.
+
+    Provides methods for handling the shape scaling and handling color map
+    inputs.
 
     Args:
         geom_data: The data to plot.
@@ -77,7 +80,7 @@ class ShowShapesBase:
                 )
             )
 
-    def _handle_color_defaults(self) -> dict:
+    def _handle_color_defaults(self) -> None:
         """
         Sets up defaults for the colors of all elements
 
@@ -138,6 +141,7 @@ class ShowGeomShapes(ShowShapesBase):
                 in self._geom_data[self._geom_kwargs.get("column")].unique()
             ]
             cmap = [cmap[i] for i in sorted(valid_keys)]
+
         #
         if isinstance(cmap, str):
             cmap = get_cmap(self._geom_kwargs["cmap"])
@@ -145,6 +149,10 @@ class ShowGeomShapes(ShowShapesBase):
                 cmap = list(cmap.colors[: len(self._geom_data.index)])
         #
         if isinstance(cmap, list):
+            if isinstance(cmap[0], (tuple, list)) and any(
+                x >= 1 for x in cmap[0]
+            ):
+                cmap = [tuple(array(color) / 255) for color in cmap]
             self._geom_kwargs["cmap"] = ListedColormap(cmap)
 
     def _legend_defaults(self):
@@ -153,7 +161,7 @@ class ShowGeomShapes(ShowShapesBase):
             return
         #
         if "legend_kwds" in self._geom_kwargs:
-            legend_kwargs = self._geom_kwargs["legend_kwds"]
+            legend_kwargs = dict(self._geom_kwargs["legend_kwds"])
         else:
             legend_kwargs = {}
         #
@@ -172,6 +180,8 @@ class ShowGeomShapes(ShowShapesBase):
             legend_kwargs.setdefault("bbox_to_anchor", (1, 0.5))
             legend_kwargs.setdefault("framealpha", 0.9)
             legend_kwargs.setdefault("fancybox", True)
+            legend_kwargs.setdefault("markerscale", 0.6)
+            legend_kwargs.setdefault("fontsize", "xx-small")
             # if (
             #    "labelcolor" not in legend_kwargs
             #    and "cmap" in self._spatial_heatmap_kwargs
@@ -203,7 +213,7 @@ class ShowGeomShapes(ShowShapesBase):
                 self._geom_kwargs.setdefault(
                     "markersize",
                     self._geom_data["radius"]
-                    / self._geom_kwargs.pop("markerscaling", 5),
+                    / self._geom_kwargs.pop("markerscaling", 1),
                 )
         else:
             self._geom_kwargs.setdefault("alpha", 0.25)
