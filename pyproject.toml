@@ -18,7 +18,6 @@ license = {file = "LICENSE"}
 readme = "README.md"
 dependencies = [
     "anndata",
-    "anndata2ri",
     "bokeh",
     "dask<2024.8.0",
     "geopandas",
@@ -48,6 +47,10 @@ docs = [
     "sphinx-autoapi>=3.2",
     "sphinx-autodoc-typehints",
     "sphinx-design",
+]
+
+rpy2 = [
+    "anndata2ri",
 ]
 
 test = [
@@ -95,4 +98,5 @@ filterwarnings = [
     'ignore:Importing read_text from `anndata` is deprecated.',
     'ignore:This package has been superseded by the `leidenalg`',
     'ignore:Importing read_csv from `anndata` is deprecated.',
+    'ignore:Importing read_mtx from `anndata` is deprecated.',
 ]
