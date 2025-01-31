@@ -94,4 +94,5 @@ filterwarnings = [
     'ignore:nopython is set for njit and is ignored',
     'ignore:Importing read_text from `anndata` is deprecated.',
     'ignore:This package has been superseded by the `leidenalg`',
+    'ignore:Importing read_csv from `anndata` is deprecated.',
 ]
