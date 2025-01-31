@@ -122,7 +122,7 @@ class VisiumSample(PathUtils):
                     SpatialDataCONST.LOWRES_CS
                 ].inverse(),
             },
-            dims=SpatialDataCONST.DEF_IMG_DIMS,
+            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
         )
         #
         hires_label = sidus_element_label(
@@ -135,7 +135,7 @@ class VisiumSample(PathUtils):
                     SpatialDataCONST.HIRES_CS
                 ].inverse(),
             },
-            dims=SpatialDataCONST.DEF_IMG_DIMS,
+            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
         )
         #
         dt = DataTree(name=SpatialDataCONST.MULTISCALE)

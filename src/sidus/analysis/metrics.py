@@ -38,7 +38,7 @@ class GetMetrics(TablesUtil):
         if isinstance(var_sets, str):
             var_sets = GENESETCONST.DEFAULT_LYMPHOCYTE_GENE_SETS.get(var_sets)
         if len(var_sets) == 0:
-            raise RNAAnalysisInputError
+            raise RNAAnalysisInputError()
         return var_sets
 
     def _score_vars(

@@ -106,7 +106,6 @@ class SpatialDataCONST:
     SCALE1 = "scale1"
     MULTISCALE = "multiscale"
     #
-    DEF_IMG_DIMS = ("c", "y", "x")
     DEF_IMAGE_DIMS = ("c", "y", "x")
     #
     GLOBAL_CS = "global"
