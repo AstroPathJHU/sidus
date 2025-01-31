@@ -6,9 +6,9 @@ import pytest
 
 from sidus import io
 from sidus import tools as tl
-from ..helpers import load_rna_sdata
+from ..._helpers_tests import load_rna_sdata
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
+FIXTURE_DIR = Path(__file__).parent.resolve() / "../../data"
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
