@@ -31,7 +31,7 @@ class GetMetrics(TablesUtil):
         are empty or both are added, will return an error.
 
         Args:
-            var_sets: must be passed as a mapping of ID: [var names,] or as
+            var_sets: must be passed as a mapping of ID to [var names,] or as
                 string for default var sets (i.e. "t_cells" or "b_cells").
         """
         if isinstance(var_sets, str):
@@ -51,7 +51,7 @@ class GetMetrics(TablesUtil):
 
         Args:
             adata: A :class:`~anndata.AnnData` to perform the scoring on.
-            var_sets: A mapping of ID: [var names,] where the ID is the name
+            var_sets: A mapping of ID to [var names,] where the ID is the name
                 of the score added to :attr:`~anndata.AnnData.obs` as a
                 column, converted to lower case and spaces replaced with
                 "_" and appended with "_score".
@@ -78,7 +78,7 @@ class GetMetrics(TablesUtil):
 
         Args:
             var_sets: A named default var set (i.e. "t_cells" or "b_cells")
-                or a mapping of ID: [var names,] where the ID is the name of
+                or a mapping of ID to [var names,] where the ID is the name of
                 the score added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_score".
@@ -118,7 +118,7 @@ class GetMetrics(TablesUtil):
 
         Args:
             adata: A :class:`~anndata.AnnData` to perform the scoring on.
-            var_sets: A mapping of ID: [vars,] where the ID is the name of
+            var_sets: A mapping of ID to [vars,] where the ID is the name of
                 the count added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_counts".
@@ -147,8 +147,8 @@ class GetMetrics(TablesUtil):
             on_samples: Perform metrics only on the separate sample tables
                 defined by having the same :term:`datatype_key`.
         """
+        # RNADCONST.GENE_SET_COUNTS
         var_sets = self.validate_var_sets(var_sets)
         table_names = self._get_tables_to_iter(on_project, on_samples)
         for c_table_name in table_names:
             self._count_vars(self.dtview.table(c_table_name), var_sets)
-            # RNADCONST.GENE_SET_COUNTS
