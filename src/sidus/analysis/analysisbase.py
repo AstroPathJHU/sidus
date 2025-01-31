@@ -11,8 +11,8 @@ import scanpy as sc
 
 from ..logging.exceptions import RNAAnalysisInputError
 from ..shared._constants import GENESETCONST, DCONST
-from ..tools.sdata_utils.accessors import TablesUtil
 from ..tools._utils import _get_std_label
+from ..tools.sdata_utils.accessors import TablesUtil
 
 
 class GetMetrics(TablesUtil):
@@ -51,10 +51,10 @@ class GetMetrics(TablesUtil):
 
         Args:
             adata: A :class:`~anndata.AnnData` to perform the scoring on.
-            var_sets: A mapping of ID: [var names,] where the ID is the name of
-                the score added to :attr:`~anndata.AnnData.obs` as a column,
-                converted to lower case and spaces replaced with "_" and
-                appended with "_score".
+            var_sets: A mapping of ID: [var names,] where the ID is the name
+                of the score added to :attr:`~anndata.AnnData.obs` as a
+                column, converted to lower case and spaces replaced with
+                "_" and appended with "_score".
             **kwargs: Keyword arguments that are passed to
                 :func:`~scanpy.tl.score_genes`.
         """
