@@ -24,9 +24,16 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.10'
-    - name: Install rpy2 Dependencies
+    - name: Set R_HOME Environment Variable
       run: |
-        export LD_LIBRARY_PATH="$(python -m rpy2.situation LD_LIBRARY_PATH)":${R_LIBS_USER}
+        echo "R_HOME=$(Rscript -e 'cat(R.home())')" >> $GITHUB_ENV
+        echo "R_LIBS_USER=$(Rscript -e 'cat(Sys.getenv(\"R_LIBS_USER\"))')" >> $GITHUB_ENV
+      shell: bash
+    - name: Set PATH for R and Rtools
+      run: |
+        echo "C:\rtools40\usr\bin" >> $GITHUB_PATH
+        echo "${{ env.R_HOME }}\bin" >> $GITHUB_PATH
+      shell: bash
     - name: Install rpy2
       run: pip install rpy2
     - name: Install dependencies
