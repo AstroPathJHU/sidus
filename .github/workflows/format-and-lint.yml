@@ -26,20 +26,9 @@ jobs:
         python-version: '3.10'
     - name: Install rpy2 Dependencies
       run: |
-        install.packages("RInside", repos='http://cran.r-project.org')
-        install.packages("Rcpp", repos='http://cran.r-project.org')
-      shell: Rscript {0}
-
+        export LD_LIBRARY_PATH="$(python -m rpy2.situation LD_LIBRARY_PATH)":${R_LIBS_USER}
     - name: Install rpy2
       run: pip install rpy2
-
-    - name: Set R_HOME Environment Variable
-      run: echo "R_HOME=$(Rscript -e 'cat(R.home())')" >> $GITHUB_ENV
-      shell: bash
-
-    - name: Run Python Test with rpy2
-      run: |
-        python -c "import rpy2.robjects as ro; print(ro.r('R.version.string'))"
     - name: Install dependencies
       run: pip install .["test"]
     - name: Format code with Black
