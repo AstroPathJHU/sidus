@@ -30,10 +30,10 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
-    - name: pip install rpy2
+    - name: R_HOME Manually
       if: startsWith(matrix.os, 'windows')
       run: |
-        pip install --no-cache-dir --global-option=build_ext --global-option="-L$R_LIBS_USER" rpy2
+        run: echo "R_HOME=$R_LIBS_USER\R" >> $GITHUB_ENV
     - name: Install dependencies
       run: pip install .["test"]
     - name: run pytest

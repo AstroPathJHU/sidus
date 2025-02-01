@@ -22,9 +22,8 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.10'
-    - name: Install rpy2 with Correct Paths
-      run: |
-        pip install --no-cache-dir --global-option=build_ext --global-option="-L$R_LIBS_USER" rpy2
+    - name: Set R_HOME Manually
+      run: echo "R_HOME=$R_LIBS_USER\R" >> $GITHUB_ENV
     - name: Install dependencies
       run: pip install .["test"]
     - name: Format code with Black
