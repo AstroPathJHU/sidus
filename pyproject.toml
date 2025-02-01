@@ -49,7 +49,7 @@ docs = [
     "sphinx-design",
 ]
 
-rpy2 = [
+r = [
     "anndata2ri",
 ]
 
@@ -61,6 +61,7 @@ test = [
     "pylint-pytest",
     "pytest-datafiles",
     "pre-commit",
+    "sidus[r]",
 ]
 
 jupyter = [
