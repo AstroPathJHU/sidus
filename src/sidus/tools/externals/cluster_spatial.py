@@ -98,7 +98,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
         lvalue = spg.search_l(0.5, adj)
         # Search for suitable resolution
         if issparse(adata.X):
-            adata.X = adata.X.todense()
+            adata.X = np.ndarray(adata.X.todense())
         res = spg.search_res(adata, adj, lvalue, n_clusters)
         clf = spg.SpaGCN()
         clf.set_l(lvalue)
