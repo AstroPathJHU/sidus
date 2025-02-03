@@ -9,6 +9,7 @@ import random
 
 from anndata import AnnData
 import numpy as np
+from scipy.sparse import issparse
 import SpaGCN as spg
 from spatialdata.transformations import get_transformation, Identity
 import torch
@@ -96,6 +97,8 @@ class ClusterSpatialSpaGCN(TablesUtil):
         # Find the l value given p
         lvalue = spg.search_l(0.5, adj)
         # Search for suitable resolution
+        if issparse(adata.X):
+            adata.X = adata.X.todense()
         res = spg.search_res(adata, adj, lvalue, n_clusters)
         clf = spg.SpaGCN()
         clf.set_l(lvalue)
