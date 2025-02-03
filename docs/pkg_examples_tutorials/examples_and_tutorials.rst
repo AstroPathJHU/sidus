@@ -4,50 +4,56 @@
 Examples and Tutorials
 =======================
 
-Here we provided an introduction to some of the base classes. 
-Full descriptions can be found in the API section of the documentation.
+Here we provided an introduction to some of the base functionality of *sidus*. 
+Full descriptions can be found in the :ref:`API<api>` section of the
+documentation.
 
 .. note::
    
    - '*': Beside the names indicates tutorials that have not been started
    - '+': Indicates tutorials that are in progress
 
-Plotting Sample Data
-^^^^^^^^^^^^^^^^^^^^^^
-
-.. grid:: 1 2 2 3
-   :gutter: 3
+Core functionality of `sidus`
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. grid:: 1 2 3 3
+   :gutter: 2
 
 
    .. grid-item-card:: 
-      :img-top: sampledata/imgs/loading_cell_data_with_astrosample.png
-      :link: sampledata/show_images
+      :img-top: core/imgs/loading.png
+      :link: core/loading_data
       :link-type: doc
       :text-align: center
 
-      Working with Images using ``SpatialData`` +
+      Learn how to load datasets with *sidus* from
+      a single sample or a project of samples with
+      the :mod:`.io` module.
    
    .. grid-item-card:: 
-      :img-top: sampledata/imgs/loading_cell_data_with_astrosample.png
-      :link: sampledata/show_annotations
+      :img-top: core/imgs/plotting.png
+      :link: core/plotting_elements
       :link-type: doc
       :text-align: center
       
-      Working with Annotations using ``SpatialData`` +
-
+      Learn how to plot different elements
+      with *sidus* using the :mod:`.plotting`
+      module.
+   
    .. grid-item-card:: 
-      :img-top: sampledata/imgs/loading_cell_data_with_astrosample.png
-      :link: sampledata/show_cells
+      :img-top: core/imgs/visium_analysis.png
+      :link: core/visium_analysis
       :link-type: doc
       :text-align: center
-
-      Working with Cells using ``SpatialData`` +
+      
+      Analyze a 10x Visium slide with
+      *sidus* using the :mod:`.tools` and
+      :mod:`.analysis` modules
 
 .. toctree::
    :hidden:
-   :caption: Plotting Sample Data
-   
-   sampledata/show_images
-   sampledata/show_annotations
-   sampledata/show_cells
+   :caption: Core functionality of *sidus*
+
+   core/loading_data
+   core/plotting_elements
+   core/visium_analysis
 

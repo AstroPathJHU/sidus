@@ -52,8 +52,8 @@ Search for and install the following extensions:
 
 - |python|
 - |jupyter|
-- Black Formatter
-- Pylint
+- |black| Formatter
+- |pylint|
 
 If you want to further help to configure the formatting extensions head 
 to the :ref:`contributing_doc` section, these settings are usually unecessary

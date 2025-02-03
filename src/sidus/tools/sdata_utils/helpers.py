@@ -1,0 +1,567 @@
+"""
+Helpers for interacting with :class:`~spatialdata.SpatialData`.
+"""
+
+from collections import defaultdict
+from re import compile as re_compile
+from typing import Union, Optional
+import warnings
+
+from anndata import AnnData, concat as anndata_concat
+from pandas import DataFrame, concat
+from spatialdata import SpatialData
+from spatialdata.models import TableModel
+
+from ...logging import LOGDEFS
+from ...shared._constants import DCONST, AnndataCONST, SIDUSCONST
+from ...shared._docs import _docstring
+from .._utils import _column_to_category
+
+
+def sidus_element_label(
+    sampleid: str,
+    element_label: str,
+    sample_label: Optional[Union[bool, str]] = None,
+) -> str:
+    """Generalize element label creation"""
+    if sample_label is not None:
+        if isinstance(sample_label, bool):
+            return DCONST.LABEL_SPACER.join(
+                (SIDUSCONST.SAMPLE_LABEL, sampleid, element_label)
+            )
+        return DCONST.LABEL_SPACER.join((sample_label, sampleid, element_label))
+    return DCONST.LABEL_SPACER.join((sampleid, element_label))
+
+
+def update_sidus_attrs(
+    sdata: SpatialData,
+    table_key: str,
+    datatype_key: Optional[str] = None,
+    merged_key: Optional[str] = None,
+    sampleid_key: Optional[str] = None,
+    sampleid: Optional[Union[str, int, list]] = None,
+) -> SpatialData:
+    """
+    Update or add the :term:`sidus attributes` in *tables* of `sdata`.
+
+    Add the key input variables (defined in the parameters section below)
+    to new named keys in the :term:`sidus attributes` of the
+    :attr:`~anndata.AnnData.uns`. We call these the :term:`sidus attributes`.
+
+    :term:`sidus attributes` keys:
+        - :term:`datatype_key`
+        - :term:`merged_key` (defaults to "merged")
+        - :term:`sampleid_key`
+
+
+    If a `sampleid` is added, rename the :attr:`~spatialdata.SpatialData.tables`
+    `table_key` to ":term:`sampleid`\\_`datatype_key`" if not already set.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` to update.
+        table_key: The table key to work on.
+        datatype_key: A value specifying the ``datatype``. This will be added
+            to a "datatype_key" in the :term:`sidus attributes`.
+        merged_key: A value specifying a group of samples to concatenate and
+            analyze together downstream. This will be added to a "merged_key"
+            in the :term:`sidus attributes` (Defaults to "merged)".
+        sampleid_key: A value specifying the column in the
+            :attr:`~anndata.AnnData.obs` table indicating the :term:`sampleid`
+            of the sample.
+        sampleid: If added will be appended with "_\\ ``datatype_key``" and
+            prepended with "sampleid\\_". The table will be renamed to this
+            if not already set to this or the name without "sampleid\\_".
+
+    .. seealso::
+
+        :ref:`loading_data` for an example of implementation.
+    """
+    attrs = sdata[table_key].uns.get(SIDUSCONST.ATTRS_KEY, {})
+    if datatype_key:
+        attrs[SIDUSCONST.DATATYPE_KEY] = datatype_key
+    elif not attrs.get(SIDUSCONST.DATATYPE_KEY):
+        raise ValueError(
+            "datatype key must be supplied on initial attribute definition"
+        )
+    #
+    if merged_key:
+        attrs[SIDUSCONST.MERGED_KEY] = merged_key
+    elif not attrs.get(SIDUSCONST.MERGED_KEY):
+        attrs[SIDUSCONST.MERGED_KEY] = SIDUSCONST.MERGED_KEY_ID
+    #
+    if sampleid_key:
+        attrs[SIDUSCONST.SAMPLEID_KEY] = sampleid_key
+    elif not attrs.get(SIDUSCONST.SAMPLEID_KEY):
+        attrs[SIDUSCONST.SAMPLEID_KEY] = SIDUSCONST.SAMPLE_LABEL
+    #
+    if sampleid is not None:
+        if isinstance(sampleid, list) and len(sampleid) == 1:
+            sampleid = sampleid[0]
+        if isinstance(sampleid, (str, int)):
+            new_key = (
+                sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY]),
+                sidus_element_label(
+                    sampleid, attrs[SIDUSCONST.DATATYPE_KEY], True
+                ),
+            )
+            #
+            if table_key not in new_key:
+                sdata[new_key[0]] = sdata[table_key]
+                del sdata[table_key]
+                table_key = new_key[0]
+            #
+            if (
+                attrs[SIDUSCONST.SAMPLEID_KEY]
+                not in sdata[table_key].obs.columns
+            ):
+                sdata[table_key].obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
+    #
+    sdata[table_key].uns[SIDUSCONST.ATTRS_KEY] = attrs
+    _column_to_category(sdata[table_key].obs, attrs[SIDUSCONST.SAMPLEID_KEY])
+    #
+    return sdata
+
+
+def lookup_element(
+    element,
+    label: Optional[str] = "",
+    sampleid: Optional[Union[str, int]] = None,
+) -> list:
+    """
+    Lookup an ``element`` for a ``sampleid`` with a ``label``.
+
+    :class:`.AstroSample` labels the elements by prefixing with
+    "sampleid\\_\\ ``sampleid``\\_<element_identifier>".
+    We can then lookup sample specific elements with this method.
+    Below are examples of different elements with this label format.
+
+    Default Images Labels:
+        - "sampleid\\_\\ ``sampleid``\\_image"
+        - EX: "sampleid_1_image"
+
+    Default Annotations Labels:
+        - "sampleid\\_\\ ``sampleid``\\_\\annotations"
+        - EX: "sampleid_1_annotations"
+
+    Default Cells Labels:
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_points"
+        - "sampleid\\_\\ ``sampleid``\\_\\cell_geoms"
+
+    .. note::
+
+        Spaces in annotation names from the database are replaced with
+        "-".
+
+    Args:
+        element: The spatial data element to perform the lookup on
+            (EX: 'images', 'shapes', 'tables').
+        label: A specific :class:`.AstroSample` label (EX: "_images_",
+            "_rgb_", "_cell_geoms", "_annotations", ...).
+        sampleid: By default, the lookup is performed using the
+            current ``sampleid``, passing a
+            sampleid will lookup keys for that sample instead.
+
+    Returns:
+        A list of all matching keys.
+    """
+    if sampleid is not None:
+        search_str = DCONST.LABEL_SPACER.join(
+            (
+                f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
+                f")?{sampleid}",
+            )
+        )
+    else:
+        search_str = ""
+    if label != "":
+        search_str = DCONST.LABEL_SPACER.join((search_str, label))
+    return list(filter(re_compile(search_str).match, list(element.keys())))
+
+
+def get_sidus_keys(table: TableModel):
+    """
+    Returns the sidus keys for a table.
+
+    Returns a tuple as :term:`datatype_key`, :term:`merged_key`,
+    :term:`sampleid_key`.
+    """
+    merged_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+    datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
+    sampleid_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
+    #
+    return datatype_key, merged_key, sampleid_key
+
+
+class AttrsHandler:
+    """
+    Class for handling the :term:`sidus attributes` keys for all tables.
+
+    Args:
+        sdata: The :class:`~spatialdata.SpatialData` instance.
+    """
+
+    sdata: SpatialData
+    """
+    The :class:`~spatialdata.SpatialData` instance.
+    """
+    table_groups: defaultdict
+    """
+    A dictionary with keys for the :term:`merged_key` of each
+    :attr:`~spatialdata.SpatialData.tables` in the `sdata` and
+    values indicating the corresponding
+    :attr:`~spatialdata.SpatialData.tables`. This key specifies a set
+    of samples that should be analyzed together and is what is used to name
+    the sames using :func:`.concat_tables`.
+    """
+    table_datatypes: defaultdict
+    """
+    A dictionary with keys for each :term:`datatype_key` of each
+    :attr:`~spatialdata.SpatialData.tables` in the `sdata` and
+    values indicating the corresponding
+    :attr:`~spatialdata.SpatialData.tables`.
+    """
+    datatype_samples: defaultdict
+    """
+    A dictionary with keys for each :term:`datatype_key` of each
+    :attr:`~spatialdata.SpatialData.tables` in the `sdata` and
+    values indicating the corresponding samples.
+    """
+
+    def __init__(self, sdata: SpatialData):
+        #
+        self.sdata: SpatialData = sdata
+        self.__get_table_groups()
+
+    def __get_table_groups(self) -> None:
+        """
+        Fill the attributes.
+        """
+        self.table_groups = defaultdict(list)
+        self.table_datatypes = defaultdict(list)
+        self.datatype_samples = defaultdict(list)
+        #
+        for table_key, table in self.sdata.tables.items():
+            keys = get_sidus_keys(table)
+            self.table_groups[keys[1]].append(table_key)
+            if table_key in self.table_groups:
+                continue
+            self.table_datatypes[keys[0]].append(table_key)
+            sampleids = list(table.obs[keys[2]].cat.categories)
+            self.datatype_samples[keys[0]] += sampleids
+
+
+@_docstring.interpd
+class DataTypeView(AttrsHandler):
+    """
+    Class for accessing tables in `sdata` with the same `datatype`.
+
+    This class is used as an accessor for many of the methods that are applied
+    to all samples of a particular datatype using the :term:`datatype_key`
+    to group samples of a datatype. Also references a project table for the
+    group using the :term:`merged_key`. By applying a `table_name` this
+    can reference a single table instead of the entire group.
+
+    Args:
+        %(AttrsHandler:args)s
+        table_name: The table name for the accessor, specifies essentially
+            that this accessor is for a single table vs an entire `datatype`.
+        dtype: The datatype for the view. By default will be inferred from
+            the `table_name` :term:`datatype_key`.
+        layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
+            interest to use.
+        **kwargs: Keyword arguments for :class:`.AttrsHandler`.
+            Namely, the :class:`~spatialdata.SpatialData` instance.
+    """
+
+    def __init__(
+        self,
+        sdata: SpatialData,
+        table_name: Optional[str] = None,
+        dtype: Optional[str] = None,
+        layer: Optional[str] = None,
+    ):
+        super().__init__(sdata)
+        self.table_name: str = table_name
+        """
+        The table name for the accessor.
+
+        Adding an input `table_name`, specifies essentially
+        that this accessor is for a single table vs an entire `datatype`
+        or 'project'. Downstream methods will only run on this `table_name` if
+        it was provided.
+        """
+        self.project_table_name = [table_name, dtype]
+        self.dtype = dtype
+        self.sample_keys = self.datatype_samples[self.dtype]
+        self.table_keys = self.table_datatypes[self.dtype]
+        self.layer_name = layer
+
+    @property
+    def project_table_name(self) -> str:
+        """
+        The primary `project_table_name` for datatype to access.
+
+        If a table name is not input this will attempted to be inferred.
+        If only one table or one merged table is present that table name
+        is returned. If more than one of either is present, the first table
+        of each type respectively is returned. If a `dtype` is present, then
+        the lookup is prioritized for tables with the `dtype` extension.
+        """
+        return self.__project_table_name
+
+    @project_table_name.setter
+    def project_table_name(
+        self, value: list[Union[str, None], Union[str, None]]
+    ):
+        self.__project_table_name = self._validate_project_table_name(*value)
+
+    @property
+    def dtype(self) -> str:
+        """
+        The :term:`datatype_key` for the accessor.
+
+        By default will be inferred from the `project_table_name`
+        :term:`datatype_key`.
+        If the `dtype` input is provided, then it is compared to the
+        :term:`datatype_key` of the defined value there to the input `dtype`.
+        If no `dtype` is provided then we infer it from that key.
+        """
+        return self.__dtype
+
+    @dtype.setter
+    def dtype(self, value: Union[str, None]):
+        dtype_key = self.sdata[self.project_table_name].uns[
+            SIDUSCONST.ATTRS_KEY
+        ][SIDUSCONST.DATATYPE_KEY]
+        if value is not None and value != dtype_key:
+            raise ValueError(
+                "datatype key of detected table does not match dtype input"
+            )
+        self.__dtype = dtype_key
+
+    @property
+    def sample_keys(self) -> list:
+        """
+        The :term:`sampleid` values for the :attr:`~.DataTypeView.dtype`.
+        """
+        return self.__sample_keys
+
+    @sample_keys.setter
+    def sample_keys(self, value: list):
+        self.__sample_keys = value
+
+    @property
+    def table_keys(self) -> list:
+        """
+        The tables with :term:`datatype_key` for :attr:`~.DataTypeView.dtype`.
+        """
+        return self.__table_keys
+
+    @table_keys.setter
+    def table_keys(self, value: list):
+        self.__table_keys = value
+
+    def _validate_project_table_name(
+        self, table_name: Optional[str] = None, dtype: Optional[str] = None
+    ) -> str:
+        """
+        Validates an input `project_table_name` or infers it.
+
+        The `project_table_name` is inferred as the :term:`merged_key` table if
+        it exists or the first table in the
+        :attr:`~spatialdata.SpatialData.tables` element, prioritizing a
+        datatype if provided with the `dtype` input.
+
+        Args:
+            table_name: The table name for the accessor. If not added will
+                attempted to be inferred. If only one table or one merged table
+                is present that table name is returned. If more than one of
+                either is present, the first table of each type respectively
+                is returned. If a `dtype` is present, then the lookup is
+                prioritized for tables with the `dtype` extension.
+            dtype: The datatype for the view. By default will be inferred from
+                the `project_table_name` :term:`datatype_key`.
+        """
+        #
+        if not self.sdata.tables:
+            raise ValueError("sdata must have tables element for DataTypeView")
+        # allow for lookup here (see tablehandler)
+        tables = [k for k, _ in self.sdata.tables.items()]
+        #
+        if table_name is not None:
+            if table_name in tables:
+                return table_name
+            raise ValueError(
+                f"input `table_name` {table_name} is not a valid table"
+            )
+        #
+        merged_tables = lookup_element(self.sdata.tables, sampleid="merged")
+        #
+        if len(tables) == 1:
+            return tables[0]
+        #
+        if len(merged_tables) == 1:
+            return merged_tables[0]
+        #
+        if dtype is None:
+            if len(merged_tables) > 0:
+                # inference warning
+                return merged_tables[0]
+            # inference warning
+            return tables[0]
+        #
+        merged_dtype_tables = lookup_element(
+            self.sdata.tables, label=dtype, sampleid="merged"
+        )
+        #
+        if len(merged_dtype_tables) == 1:
+            return merged_dtype_tables[0]
+        # inference warning with len(dtype key tables)
+        return self.table_datatypes[dtype][0]
+
+    def table(self, table_name: str = None) -> AnnData:
+        """
+        Helper method to get a table.
+
+        Returns the :attr:`~.DataTypeView.table_name` by default.
+        """
+        return self.sdata[table_name if table_name else self.table_name]
+
+    def layer(
+        self,
+        layer: Optional[str] = None,
+        table_name: Optional[str] = None,
+        copy: bool = False,
+    ):
+        """
+        Get the X data from a layer in a table.
+
+        Defaults to the :attr:`~.DataTypeView.table_name` X layer.
+
+        Args:
+            layer: The layer to select, defaults to 'X'
+            table_name: The table to use, defaults to
+                :attr:`~.DataTypeView.table_name`
+            copy: optionally return a copy of X
+        """
+        #
+        table = self.table(table_name)
+        layer = layer if layer else self.layer_name
+        #
+        if layer:
+            x = table.layers[layer]
+        else:
+            x = table.X
+        #
+        if copy:
+            return x.copy()
+        return x
+
+    def uns_nested_dict_as_pd(
+        self,
+        key: str,
+        table_name: Optional[str] = None,
+    ) -> DataFrame:
+        """
+        View a uns dict as a :class:`~pandas.DataFrame`.
+
+        Convert a nested dictionary provided by the `key` in the
+        :attr:`~anndata.AnnData.uns` field to a :class:`~pandas.DataFrame`.
+
+        An example of the format would be {'field1:{'ind1':[obs]}}.
+        """
+        return (
+            concat(
+                {
+                    k: DataFrame(v).T
+                    for k, v in self.table(table_name).uns[key].items()
+                },
+                axis=0,
+            )
+            .swaplevel(0, 1)
+            .sort_index()
+        )
+
+
+def _merge_vars(
+    df1: DataFrame,
+    df2: DataFrame,
+    suffix: str = None,
+    how: str = DCONST.OUTER_JOIN,
+    on: list[str] = None,
+) -> DataFrame:
+    """
+    merge list of data frames on clone name
+
+    Args:
+        dfs: a list of data frames to join
+        how: the join method
+        on: columns to join the tables on
+        index: the column to use as the index in the end
+    """
+    # if on is None:
+    # on = ['']
+    if len(df1) == 0:
+        df2.rename(
+            columns={
+                c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns
+            },
+            inplace=True,
+        )
+    return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
+
+
+def concat_tables(
+    sdata: SpatialData,
+    datatype: str,
+    vars_to_keep: Optional[list[str]] = None,
+    **concat_kwargs,
+):
+    """
+    Merge the :class:`~spatialdata.SpatialData` tables with data from ``var``.
+
+    This function enables merging :class:`~anndata.AnnData` tables from
+    a :class:`~spatialdata.SpatialData` object while keeping some of
+    the ``var`` columns.
+
+    Args:
+        sdata: The :class:`~spatialdata.SpatialData` to perform the merge
+            on.
+        datatype: The ``datatype_key`` group to merge. See
+            ``update_sidus_attrs`` for details on the key.
+        vars_to_keep: A list of columns in ``var`` that should be kept.
+        **concat_kwargs: Keyword arguments for :func:`~anndata.concat`.
+    """
+    sdata_types = AttrsHandler(sdata)
+    adatas = []
+    #
+    for sid in sdata_types.table_datatypes[datatype]:
+        adatas.append(sdata[sid])
+        if vars_to_keep is not None:
+            vars_to_keep = _merge_vars(
+                vars_to_keep,
+                sdata[sid].var.reset_index(),
+                suffix=sid,
+            )
+    #
+    concat_kwargs.setdefault("uns_merge", AnndataCONST.UNS_MERGE_TYPE)
+    concat_kwargs.setdefault("merge", AnndataCONST.MERGE_TYPE)
+    concat_kwargs.setdefault("join", AnndataCONST.JOIN_TYPE)
+    concat_kwargs.setdefault("fill_value", AnndataCONST.FILL_VALUE)
+    #
+    with warnings.catch_warnings():
+        warnings.simplefilter(LOGDEFS.IGNORE)
+        adata = anndata_concat(adatas, **concat_kwargs)
+    #
+    if vars_to_keep is not None:
+        adata.var = vars_to_keep  # .set_index("thing")
+    #
+    # update spatial data attributes in uns
+    #
+    region_key = adata.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY_KEY]
+    adata.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = list(
+        adata.obs[region_key].cat.categories
+    )
+    sdata.tables[adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]] = adata
+    return sdata

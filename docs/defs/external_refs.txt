@@ -4,6 +4,9 @@
 .. |astropath| replace:: `AstroPath`_
 .. _AstroPath: https://www.astropath.org/
 
+.. |astropathdb| replace:: `astropathdb`_
+.. _astropathdb: https://laughing-adventure-mzoz3p7.pages.github.io
+
 .. |astropathdb_issue| replace:: `ISSUE in astropathdb`_
 .. _ISSUE in astropathdb: https://github.com/AstroPathJHU/astropathpy-db/issues
 
@@ -28,11 +31,20 @@
 .. |conda| replace:: `conda`_
 .. _conda: https://anaconda.org/anaconda/conda
 
+.. |dask| replace:: `dask`_
+.. _dask: https://www.dask.org/
+
+.. |datashader| replace:: `datashader`_
+.. _datashader: https://datashader.org/
+
 .. |fix pip| replace:: `How To Fix 'Pip' Is Not Recognized As An Internal Or External Command`_
 .. _How To Fix 'Pip' Is Not Recognized As An Internal Or External Command: https://www.alphr.com/pip-is-not-recognized-as-an-internal-or-external-command/
 
 .. |flake8| replace:: `flake8`_
 .. _flake8: https://flake8.pycqa.org/en/latest/
+
+.. |geopandas| replace:: `geopandas`_
+.. _geopandas: https://geopandas.org/en/stable/
 
 .. |GI| replace:: `ISSUE`_
 .. _ISSUE: https://docs.github.com/en/issues/tracking-your-work-with-issues/about-issues#about-issues
@@ -75,8 +87,14 @@
 .. |sdss| replace:: `Sloan Digital Sky Survey (SDSS)`_
 .. _Sloan Digital Sky Survey (SDSS): https://www.sdss.org/
 
+.. |sidus| replace:: `sidus`_
+.. _sidus: https://redesigned-waddle-y65p2r9.pages.github.io/
+
 .. |sidus_issue| replace:: `ISSUE in sidus`_
 .. _ISSUE in sidus: https://github.com/AstroPathJHU/sidus/issues
+
+.. |spaceranger| replace:: `spaceranger`_
+.. _spaceranger: https://support.10xgenomics.com/spatial-gene-expression/software/pipelines/latest/output/overview/
 
 .. |sphinx| replace:: `Sphinx`_
 .. _Sphinx: https://www.sphinx-doc.org/en/master/
@@ -86,3 +104,6 @@
 
 .. |vscode| replace:: `VSCode`_
 .. _VSCode: https://code.visualstudio.com/
+
+.. |xarray| replace:: `xarray`_
+.. _xarray: https://docs.xarray.dev/en/stable/

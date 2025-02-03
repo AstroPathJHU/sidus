@@ -72,7 +72,7 @@ def update_arg_line(obj, line_content, arg_name):
         #
         arg_type = annotations[arg_name]
         #
-        if hasattr(arg_type, "type"):
+        if not inspect.isclass(arg_type) and hasattr(arg_type, "type"):
             arg_type = arg_type.type
         #
         typestring = stringify_annotation(arg_type, "smart")

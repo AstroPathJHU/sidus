@@ -17,7 +17,7 @@ is similar to the |bids| model.”
 --------------------------------------------------------------------------
 
 |  :material-outlined:`folder_open;2em;sd-text-primary` :term:`project_path`: 'x:'
-|    :material-outlined:`article;2em;sd-text-primary` :ref:`samples_csv`
+|    :material-outlined:`article;2em;sd-text-primary` :term:`samples_csv_path`: 'samples.csv'
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_0'
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_1'
 |    :material-outlined:`folder_open;2em;sd-text-primary` :term:`sampleid`: 'sampleid_2'   
@@ -38,74 +38,129 @@ is similar to the |bids| model.”
 
 .. _spatial_project_input_paths:
 
-Project Level Input Paths
+General :term:`project` Level Terms
 -----------------------------------------
 
 .. glossary::
 
+   project
+      The :term:`project` is used throughout *sidus* to denote a set of
+      :term:`sample`\s that will be analyzed together. The :term:`project` could
+      contain data from a single data modality or from multiple modalities.
+
    project_path
       The :term:`project_path` can be passed as input when creating a
-      project using a :ref:`samples_csv`. The path should be a
-      directory that holds sample level data, separated into subfolders
+      :term:`project` using a :ref:`samples_csv`. The path should be a
+      directory that holds :term:`sample` level data, separated into subfolders
       labeled by their :term:`sampleid`. The default reference location for
       a :ref:`samples_csv` file is also in this folder. See the
       :ref:`data_structure_diagram_doc` for more details on reference locations.
    
-   samples_path
+   samples_csv_path
       This is the fully qualified path to the :ref:`samples_csv` that can
-      be passed as input when creating a project. The default location
+      be passed as input when creating a :term:`project`. The default location
       is in the :term:`project_path` and named :ref:`samples.csv`. If a
-      :term:`samples_path` is supplied without a :term:`project_path`, the
-      :term:`samples_path` will be taken as the root when trying to load the
-      samples.
+      :term:`samples_csv_path` is supplied without a :term:`project_path`, the
+      :term:`samples_csv_path` will be taken as the root when trying to load the
+      :term:`sample`\s.
 
 
 .. _spatial_sample_input_paths:
 
-Sample Level Input Paths
+General :term:`sample` Level Terms
 -------------------------------------
 
 .. glossary::
 
+    sample
+        The :term:`sample` is used throughout *sidus* to denote the
+        data from a single source, typically either a single patient
+        or mouse.
+
     sampleid
-        The :term:`sampleid` is a unique specifier for each of the samples that
+        The :term:`sampleid` is a unique specifier for each of the :term:`sample`\s that
         will be analyzed (ex: 'pt15'). By default this will be used to label
-        the data when it is loaded into a sample. It is one of two
-        required inputs when building a sample. For examples on how to
+        the data when it is loaded into a :term:`sample`. It is one of two
+        required inputs when building a :term:`sample`\. For examples on how to
         input the :term:`sampleid` see the d:ref:`sidus_examples` section.
     
     sample_path
-        The :term:`sample_path` is the full path to a sample's data
-        (ex. 'x:/pt15'). If a sample is being built this path must be
-        provided. If sample data is being autoloaded as a project
+        The :term:`sample_path` is the full path to a :term:`sample`'s data
+        (ex. 'x:/pt15'). If a :term:`sample` is being built this path must be
+        provided. If :term:`sample` data is being autoloaded as a :term:`project`
         using a :ref:`samples_csv`, for each row the :term:`sampleid` will be
         appended to the input :term:`project_path` to build the
         :term:`sample_path`.
 
+    sidus attributes
+        The :term:`sidus attributes` refer to a set of keys which are added to
+        the :attr:`~anndata.AnnData.uns` field within the
+        :attr:`~spatialdata.SpatialData.tables` of a
+        :class:`~spatialdata.SpatialData`. These attributes are added when loading
+        data using the *sidus* :mod:`.io` module. They are then used throughout the
+        code to specify whether or not a table or set of tables are from the same
+        data modaility. The keys can also be added after loading a
+        :class:`~spatialdata.SpatialData` instance using the function
+        :func:`.update_sidus_attrs`. The keys are the :term:`datatype_key`,
+        :term:`merged_key`, and :term:`sampleid_key`.
+    
+    datatype_key
+        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        to define what datatype is being analyzed (ex: 'rna' or 'ir') in the
+        current :attr:`~spatialdata.SpatialData.tables` of a
+        :class:`~spatialdata.SpatialData` instance
+
+    merged_key
+        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        to define a group of :attr:`~spatialdata.SpatialData.tables` in a
+        :class:`~spatialdata.SpatialData` instance that will be analyzed
+        together. This key will be used for the table name if the data is
+        concatenated by :func:`.concat_tables`. If the key is equal to the
+        name of the table then we assume it is a merged table.
+
+    sampleid_key
+        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        to define what samples are being analyzed in the current
+        :attr:`~spatialdata.SpatialData.tables` of a
+        :class:`~spatialdata.SpatialData` instance. Sometimes this will be
+        used to name things, but will also be used to look for corresponding
+        elements for the :term:`sample`\s in the
+        :class:`~spatialdata.SpatialData` instance.
+
+Visium specific :term:`sample` Level Terms
+---------------------------------------------
+
+.. glossary::
+
     spatial_rna_path
         The :term:`spatial_rna_path` is the path for the :spaceranger:`\ `
-        output of a sample. By default path is built by appending 'spatial_rna'
-        to the :term:`sample_path`. To modify the default location, pass a
-        fully qualified path to this argument when building a sample.
-    
+        output of a :term:`sample`. By default path is built by appending
+        'spatial_rna' to the :term:`sample_path`. To modify the default location, pass a
+        fully qualified path to this argument when building a :term:`sample`.
+
+|astropath| specific :term:`sample` Level Terms
+-------------------------------------------------
+
+.. glossary::
+
     image_path
-        The full path to the sample whole slide image zarr directory for an
-        |astropath| sample. By default the path is built by searching for
-        ":attr:`~.SampleSpatialPaths.sample`/wsi/.*zarr". The
-        folder should have a whole slide image zarr pyramid.
+        The full path to the :term:`sample` whole slide image zarr directory for an
+        |astropath| :term:`sample`. By default the path is built by searching for
+        ":term:`sampleid`/wsi/.*zarr". The folder should have a whole slide image
+        zarr pyramid.
 
     annotations_path
         This is not yet in use.
 
     cell_geoms_path
-        The full path to the sample cell geoms folder. By default the path is
+        The full path to the :term:`sample` cell geoms folder. By default the path is
         built as ":attr:`~.SampleSpatialPaths.sample`/geom". The folder should
         have cell polygons files for each hpf.
 
     cell_expressions_path
-        The full path to the sample cell inform data output folder. By default
+        The full path to the :term:`sample` cell inform data output folder. By default
         the path is built as
-        ":attr:`~.SampleSpatialPaths.sample`/inform_data/Phenotyped/Results/
+        ":term:`sampleid`/inform_data/Phenotyped/Results/
         Tables". The folder should have cell expression data files for each
         hpf.
     

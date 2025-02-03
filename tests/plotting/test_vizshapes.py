@@ -6,7 +6,7 @@ import pytest
 
 from sidus import io
 from sidus import plotting as pl
-from ..helpers import load_rna_sdata
+from .._helpers_tests import load_rna_sdata
 
 FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 

@@ -17,9 +17,14 @@ class LOGDEFS:
 class EXCEPT:  # pylint: disable=too-few-public-methods
     """Error messages"""
 
-    STD_ASTROPATHDB_ERROR = "database: %s"
-    STD_ASTROPATHDB_SAMPLE_ERROR = "database: %s, sampleid: %s"
-    STD_ASTROPATHDB_IMAGE_ERROR = "database: %s, sampleid: %s, level: %s"
+    STD_SAMPLE_ERROR = "sampleid: %s"
+    STD_IMAGE_ERROR = "sampleid: %s"
+    RNA_ANALYSIS_NO_GENES = " ".join(
+        (
+            "either gene_sets or use_default_set",
+            "must be passed and not both",
+        )
+    )
 
 
 @dataclass

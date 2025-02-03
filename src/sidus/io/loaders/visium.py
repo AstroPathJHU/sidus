@@ -10,7 +10,7 @@ import warnings
 from datatree import DataTree
 from pandas import read_csv
 from spatialdata import SpatialData
-from spatialdata.models import Image2DModel, TableModel
+from spatialdata.models import Image2DModel, TableModel, get_table_keys
 from spatialdata.transformations import (
     get_transformation,
     remove_transformation,
@@ -30,7 +30,7 @@ from ...shared._constants import (
     SIDUSCONST,
 )
 from ...shared._docs import _docstring
-from ...tools import update_sidus_attrs, sidus_element_label
+from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
 
 
 @_docstring.interpd
@@ -73,43 +73,41 @@ class VisiumSample(PathUtils):
     %(path_io_note)s
     """
 
-    def __init__(
-        self,
-        *args,
-        datatype_key: Optional[str] = MODALITYCONST.RNA_MODALITY_ID,
-        merged_key: Optional[str] = MODALITYCONST.RNA_MODALITY_MERGED_KEY,
-        **kwargs,
-    ):
+    def __init__(self, *args, **kwargs):
         super().__init__()
         self.paths: VisiumSpatialPaths = VisiumSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
         """
-        self.sdata: SpatialData = self.load_visium(
-            datatype_key=datatype_key,
-            merged_key=merged_key,
-        )
+        self.sdata: SpatialData = self.load_visium()
         """
         The :class:`~spatialdata.SpatialData` instance loaded.
         """
 
-    def _update_shapes_element_to_spots(self, sdata, spots_label):
+    def _update_shapes_element_to_spots(
+        self, sdata: SpatialData, spots_label: str
+    ):
+        #
+        table = sdata[SpatialDataCONST.TABLE_ID]
+        _, region_key, instance_key = get_table_keys(table)
+        sdata[self.paths.sampleid].set_index(
+            sdata[self.paths.sampleid].index.astype(str), inplace=True
+        )
         #
         sdata[spots_label] = sdata[self.paths.sampleid]
         del sdata[self.paths.sampleid]
         #
-        region_key = sdata[SpatialDataCONST.TABLE_ID].uns[TableModel.ATTRS_KEY][
-            TableModel.REGION_KEY_KEY
-        ]
-        sdata[SpatialDataCONST.TABLE_ID].uns[TableModel.ATTRS_KEY][
-            region_key
-        ] = spots_label
-        sdata[SpatialDataCONST.TABLE_ID].obs[SIDUSCONST.SAMPLE_LABEL] = sdata[
-            SpatialDataCONST.TABLE_ID
-        ].obs[region_key]
-        sdata[SpatialDataCONST.TABLE_ID].obs[region_key] = spots_label
+        region_key = table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY_KEY]
+        table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = [spots_label]
+        table.obs[SIDUSCONST.SAMPLE_LABEL] = table.obs[region_key]
+        table.obs[region_key] = spots_label
+        table.obs[region_key] = table.obs[region_key].astype("category")
+        # change instance keys to strings
+        table.obs[instance_key] = table.obs[instance_key].astype(str)
 
-    def _update_image_element_to_multiscale(self, sdata, spots_label):
+    def _update_image_element_to_multiscale(
+        self, sdata: SpatialData, spots_label: str
+    ):
         #
         c_transformations = get_transformation(sdata[spots_label], get_all=True)
         #
@@ -124,7 +122,7 @@ class VisiumSample(PathUtils):
                     SpatialDataCONST.LOWRES_CS
                 ].inverse(),
             },
-            dims=SpatialDataCONST.DEF_IMG_DIMS,
+            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
         )
         #
         hires_label = sidus_element_label(
@@ -137,7 +135,7 @@ class VisiumSample(PathUtils):
                     SpatialDataCONST.HIRES_CS
                 ].inverse(),
             },
-            dims=SpatialDataCONST.DEF_IMG_DIMS,
+            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
         )
         #
         dt = DataTree(name=SpatialDataCONST.MULTISCALE)
@@ -206,7 +204,6 @@ class VisiumSample(PathUtils):
             self.paths.sampleid, SIDUSCONST.SPOTS_LABEL
         )
         self._update_shapes_element_to_spots(sdata, spots_label)
-        #
         self._update_image_element_to_multiscale(sdata, spots_label)
         # sidus keys
         return update_sidus_attrs(

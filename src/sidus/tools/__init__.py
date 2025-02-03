@@ -1,24 +1,30 @@
 """Helper functions for handling data"""
 
-from .sdata_utils import (
-    DataView,
+from .sdata_utils.helpers import (
     update_sidus_attrs,
     sidus_element_label,
     lookup_element,
-    ImageHandler,
-    crop_sdata_image,
-    ShapesHandler,
+    concat_tables,
+    DataTypeView,
 )
-from .tool_utils import RandomState, ColorTransform
+
+from .sdata_utils.expose import crop_xarray_image, preprocess, sc_qc_metrics
+
+from .externals.find_hvg import basic_scanpy, sctransform
+from .externals.cluster_expression import cluster_leiden
+from .externals.cluster_spatial import spagcn
 
 __all__ = (
-    "DataView",
     "update_sidus_attrs",
     "sidus_element_label",
     "lookup_element",
-    "ImageHandler",
-    "ShapesHandler",
-    "crop_sdata_image",
-    "ColorTransform",
-    "RandomState",
+    "concat_tables",
+    "crop_xarray_image",
+    "DataTypeView",
+    "preprocess",
+    "sc_qc_metrics",
+    "basic_scanpy",
+    "sctransform",
+    "cluster_leiden",
+    "spagcn",
 )

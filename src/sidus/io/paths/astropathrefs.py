@@ -103,12 +103,24 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     Args:
         %(SampleSpatialPaths:args)s
         image_path: The full path to the sample whole slide image zarr
-            directory.
+            directory, see :term:`image_path` for additional details.
+            Set to `False` to skip loading the image.
         annotations_path: The full path to the sample annotations or
-            list of annotations files.
-        cell_geoms_path: The full path to the sample cell geoms folder.
+            list of annotations files, see :term:`annotations_path` for
+            additional details. Set to `False` to skip loading the
+            annotations.
+        cell_geoms_path: The full path to the sample cell geoms folder,
+            see :term:`cell_geoms_path` for additional details. Set to
+            `False` to skip loading the cell geometries and cell tables /
+            expressions.
         cell_expressions_path: The full path to the sample cell inform data
-            output folder.
+            output folder, see :term:`cell_expressions_path` for additional
+            details. Set to `False` to skip loading the cell geometries and
+            cell tables / expressions.
+        slideid: An optional specifer that will be used in place of the
+            :term:`sampleid` for loading the data. This is useful if the
+            name you want to use for analysis is different than the name
+            used to identify data in the directory.
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
 
     %(path_io_note)s
@@ -122,6 +134,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     cell_geoms: Path
     cell_expressions_path: InitVar[Optional[Union[Path, str, bool]]]
     cell_expressions: Path
+    slideid: InitVar[Optional[str]]
+    scan: Optional[Union[str, int]]
 
     def __init__(
         self,
@@ -130,10 +144,17 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         annotations_path: Optional[Union[Path, str, bool]] = None,
         cell_geoms_path: Optional[Union[Path, str, bool]] = None,
         cell_expressions_path: Optional[Union[Path, str, bool]] = None,
+        slideid: Optional[str] = None,
+        scan: Optional[Union[str, int]] = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
+        if slideid:
+            self.sample = Path(
+                str(self.sample).replace(self.sampleid, str(slideid))
+            )
         self.image = image_path
+        self.scan = scan
         self.annotations = annotations_path
         self.cell_geoms = cell_geoms_path
         self.cell_expressions = cell_expressions_path
@@ -164,6 +185,20 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._image = Path(wsi_images[0])
 
     @property
+    def scan(self) -> str:
+        """
+        The scan folder for the samples.
+        """
+        return self.__scan
+
+    @scan.setter
+    def scan(self, value):
+        if value:
+            value = str(value)
+            value = f"Scan{value}" if not value.startswith("Scan") else value
+        self.__scan = value
+
+    @property
     def annotations(self) -> Path:
         """
         The full path to the sample annotations or list of annotations files.
@@ -176,8 +211,10 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._annotations = None
         elif value is not None:
             self._annotations = Path(value)
+        elif self.scan:
+            self._annotations = self._append_sample_path("im3", self.scan)
         else:
-            self._annotations = None
+            self._annotations = value
 
     @property
     def cell_geoms(self) -> Path:

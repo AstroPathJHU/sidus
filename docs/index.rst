@@ -23,7 +23,7 @@
 
 -------------------------------------------------------------------------------
 
-*sidus* is a |python|  package designed for convenient and scalable analysis of
+*sidus* is a |python| package designed for convenient and scalable analysis of
 multiomic spatial data across multiple samples and modalities. The name *sidus*,
 meaning "a group of stars" or "constellation" in Latin, reflects the package's
 inspiration from astronomy.
@@ -35,10 +35,11 @@ visualization tools, with most plotting functionalities built on the
 |holoviews| backend for a rich, dynamic user experience.
 
 Furthermore, *sidus* supports standardized analysis by unifying element naming
-conventions and adding the ``sidus_attrs`` within
-the :attr:`~anndata.AnnData.uns`. Its robust and scalable data architecture,
-built around a flexible :ref:`data_organization_doc`, ensures efficient handling
-and analysis of diverse multiomic spatial datasets.
+conventions and adding the :term:`sidus attributes` within the :attr:`~anndata.AnnData.uns`
+in the :attr:`~spatialdata.SpatialData.tables` of a :class:`~spatialdata.SpatialData`
+instance. Its robust and scalable data architecture, built around a flexible
+:ref:`data_organization_doc`, ensures efficient handling and analysis of diverse
+multiomic spatial datasets from multiple samples.
 
 -------------------------------------------------------------------------------
 
@@ -50,8 +51,8 @@ and analysis of diverse multiomic spatial datasets.
       :link-type: doc
 
       Learn about the core functionality of
-      *sidus*, how to install the package,
-      and ways to contribute to its development.
+      *sidus*, how to :ref:`install the package<install_py_package>`,
+      and ways to :ref:`contributing_doc` to its development.
    
    .. grid-item-card:: :material-outlined:`schema;2em;sd-text-primary` Library Design
       :link: design/library_design
@@ -91,6 +92,7 @@ and analysis of diverse multiomic spatial datasets.
 
 .. autoapisummary::
 
+   sidus.analysis
    sidus.io
    sidus.tools
    sidus.plotting

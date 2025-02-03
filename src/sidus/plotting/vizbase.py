@@ -5,15 +5,14 @@ basic class for graphing and visualizing things
 from collections.abc import Mapping
 from math import ceil
 from types import MappingProxyType
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from cycler import cycler
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
 from spatialdata import SpatialData
-from pandas import DataFrame
 
-from ..tools.sdata_utils import DataView
+from ..tools.sdata_utils.accessors import TablesHandler
 
 
 class VizBase:
@@ -273,16 +272,23 @@ class MetricsVizBase:
     def __init__(
         self,
         sdata: SpatialData = None,
-        astrodb=None,
-        df: DataFrame = None,
-        table_name: str = None,
+        sampleid: str = None,
+        table_name: Optional[str] = None,
+        column: Union[str, list[str]] = None,
+        groupby: Union[str, Mapping[str, Any]] = None,
+        colorby: Union[str, Mapping[str, Any]] = None,
+        var_index: str = None,
+        layer=None,
     ):
         #
-        if all(var is None for var in [sdata, astrodb, df]):
-            raise ValueError("one of sdata, astrodb, or df must be provided")
-        #
-        self.astrodb = astrodb
-        self.dhandler = DataView(sdata=sdata)
-        self.df = df
-        self._table_name = table_name
+        self.dhandler = TablesHandler(
+            sdata=sdata,
+            sampleid=sampleid,
+            table_name=table_name,
+            column=column,
+            groupby=groupby,
+            colorby=colorby,
+            var_index=var_index,
+            layer=layer,
+        )
         #

@@ -24,12 +24,17 @@ class DCONST:
     COUNT_FUNC = "count"
     SHANNON_FUNC = "shannon"
     #
-    OBSERVS_ID = "obs"
     GEX_OBS_ID = "GEX"
     GEN_OBS_ID = "GEN"
     VARIABLE_COL_ID = "variable"
     #
     LEVENSHTIEN_DISTANCE = "levenshtein"
+    #
+    COLOR = "color"
+    #
+    TOTAL_COUNTS = "total_counts"
+    SCORE_EXTEN = "score"
+    COUNTS_EXTEN = "counts"
 
 
 @dataclass
@@ -101,7 +106,6 @@ class SpatialDataCONST:
     SCALE1 = "scale1"
     MULTISCALE = "multiscale"
     #
-    DEF_IMG_DIMS = ("c", "y", "x")
     DEF_IMAGE_DIMS = ("c", "y", "x")
     #
     GLOBAL_CS = "global"
@@ -125,3 +129,4 @@ class AnndataCONST:
     UNS_MERGE_TYPE = "unique"
     JOIN_TYPE = DCONST.OUTER_JOIN
     FILL_VALUE = 0
+    OBS_ID = "obs"

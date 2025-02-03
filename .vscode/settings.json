@@ -6,6 +6,7 @@
     "flake8.args": [
         "--config=${workspaceFolder}/.flake8"
     ],
+    "black-formatter.importStrategy": "fromEnvironment",
     "editor.tokenColorCustomizations": {
         "textMateRules": [
             {

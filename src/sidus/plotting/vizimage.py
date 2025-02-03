@@ -9,8 +9,9 @@ from typing import Optional, Any, Union
 import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
 
-from ..tools.sdata_utils import ImageHandler, lookup_element
-from ..tools.tool_utils import ColorTransform
+from ..tools.sdata_utils.helpers import lookup_element
+from ..tools.sdata_utils.accessors import ImageHandler
+from ..tools._utils import ColorTransform
 from .vizbase import VizBase
 from ..shared._docs import _docstring
 

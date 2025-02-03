@@ -34,5 +34,12 @@ For testing only use:
     pip install .[test]
 
 
+For development, which installs all of the above deps, use:
+
+.. code-block:: text
+
+    pip install .[test]
+
+
 
 
