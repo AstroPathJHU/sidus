@@ -48,7 +48,7 @@ class RUtils:
         set up the R_HOME in os enivron
         """
         #
-        if "R_HOME" in os.environ or "R" in os.environ:
+        if "R_HOME" in os.environ or os.name != "nt":
             return
         #
         r_path = "C:/Program Files/R" if r_path is None else r_path

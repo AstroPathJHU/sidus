@@ -1,5 +1,6 @@
 """tests for the external cluster expressions modules"""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,7 @@ def test_basic_sc_leiden(datafiles):
     assert "leiden" in sample["pt19_rna"].uns
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Test only runs on Windows")
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_sctransform(datafiles):
     """
