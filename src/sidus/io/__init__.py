@@ -25,9 +25,9 @@ be conviently applied across multiple :term:`sample`\\s in a :term:`project`.
 """
 
 from .loaders.astropath import load_astropath
-from .loaders.astropath import add_astro_image
-from .loaders.astropath import add_astro_shape
-from .loaders.astropath import add_table_from_dataframe
+from ._ioutils import add_astro_image
+from ._ioutils import add_astro_shape
+from ._ioutils import add_table_from_dataframe
 from .loaders.visium import load_visium
 from .sidus_io import load_project
 

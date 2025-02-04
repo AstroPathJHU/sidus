@@ -79,7 +79,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
-        sampleid_astropath, sample_path, image_path=False
+        1, sample_path, slideid=sampleid_astropath, image_path=False
     )
     # regular plot
     assert (

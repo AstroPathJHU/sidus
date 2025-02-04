@@ -311,6 +311,19 @@ class FindHVGSCTransform(TablesUtil):
         else:
             adata.uns["hvg"] = {"flavor": "sctransform"}
 
+    def _check_for_default_vars_to_regress(self, adata: AnnData, kwargs):
+        #
+        cols = adata.obs.columns
+        vars_to_regress = []
+        #
+        for var_id in ["mt", "ribo", "hb"]:
+            vars_to_regress += cols[
+                cols.str.contains(f"^pct.*{var_id}$")
+            ].tolist()
+        #
+        kwargs.setdefault("vars_to_regress", vars_to_regress)
+        return kwargs
+
     def _sctransform(self, table_name: str, **kwargs):
         #
         layer = self.dtview.layer(table_name=table_name)
@@ -321,6 +334,7 @@ class FindHVGSCTransform(TablesUtil):
         #
         cell_names = adata.obs_names
         gene_names = adata.var_names
+        kwargs = self._check_for_default_vars_to_regress(adata, kwargs)
         #
         sct_gene_names, sct_data, var_features = self.run_sctransform(
             layer, cell_names, gene_names, adata.obs, **kwargs
