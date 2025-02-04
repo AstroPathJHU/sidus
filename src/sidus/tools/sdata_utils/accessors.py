@@ -723,8 +723,11 @@ class ShapesHandler:
         if len(shape_keys) > 0:
             # combine all of the shapes to plot into a single geodataframe
             ganno = concat(
-                [self.sdata.shapes[shape_key] for shape_key in shape_keys]
-            ).reset_index(drop=False)
+                [
+                    self.sdata.shapes[shape_key].reset_index(drop=False)
+                    for shape_key in shape_keys
+                ]
+            ).reset_index()
             self.transform = shape_keys
         return ganno, shape_keys
 
@@ -857,6 +860,8 @@ class ShapesHandler:
         #
         if ganno.index.name != instance_key:
             ganno = ganno.set_index(instance_key)
+        #
+        ganno = ganno.loc[ganno.index.notna()]
         #
         if column in ganno.columns:
             ganno = ganno.drop(columns=column)

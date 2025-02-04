@@ -34,8 +34,8 @@ class VisiumSample(PathUtils):
     """Base class to load visium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
-    for visium data using :func:`spatialdata_io.visium` and stores it
-    in an attribute named :attr:`~.VisiumSample.sdata` with a few notable
+    for visium data using :func:`spatialdata_io.visium` and stores it and
+    returns it using :meth:`~.VisiumSample.load_visium` with a few notable
     changes to the default :class:`~spatialdata.SpatialData` visium reader
     for improved downstream scalability with multiple data modalities and
     samples.

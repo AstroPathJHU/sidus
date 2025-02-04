@@ -243,8 +243,7 @@ class AstroSample(PathUtils):
     """Base class to load AstroPath mIF data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
-    for data and stores it in an attribute named
-    :attr:`~.AstroSample.sdata`.
+    for data and returns it using :meth:`~.AstroSample.load_astropath`.
 
     Args:
         %(AstroPathMxFSpatialPaths:args)s
@@ -482,7 +481,7 @@ class AstroSample(PathUtils):
             annos_df, transformations=TRANSFORMS
         )
 
-    def load_astrosample_data(self):
+    def load_astropath(self):
         """
         load the astropath data into a spatial data object
         """
@@ -504,4 +503,4 @@ def load_astropath(*args, **kwargs) -> SpatialData:
 
     %(path_io_note)s
     """
-    return AstroSample(*args, **kwargs).load_astrosample_data()
+    return AstroSample(*args, **kwargs).load_astropath()

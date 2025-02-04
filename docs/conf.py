@@ -39,6 +39,7 @@ nitpick_ignore = [
     ("py:class", "numpy.random.RandomState"),
     ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
+    ("py:class", "param.Parameterized"),
 ]
 #
 extensions = [
