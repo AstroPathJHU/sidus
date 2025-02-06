@@ -194,8 +194,8 @@ def pca_heatmap(sample, **opts):
     Creates an interactive heatmap visualization using SpatialData.
 
     Parameters:
-        sample (SpatialData): The SpatialData object containing tables.
-        opts (dict, optional): Custom Holoviews options.
+        sample: The SpatialData object containing tables.
+        opts: Custom Holoviews options.
 
     Returns:
         pn.Row: A Panel layout with widgets and the interactive heatmap.

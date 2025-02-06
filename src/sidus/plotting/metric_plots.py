@@ -22,7 +22,7 @@ hv.extension("bokeh")
 @dataclass
 class PlotOptions:
     """
-    dataclass for the PCA Heatmap defaults
+    dataclass for the metric plot option defaults
     """
 
     OVERLAY = {"width": 800, "height": 600}
@@ -64,15 +64,7 @@ class MetricsPlot(param.Parameterized):
     @property
     def adata(self) -> AnnData:
         """Returns the AnnData object for the currently selected table."""
-        return self.__adata
-
-    @adata.setter
-    def adata(self, value: list[str]):
-        adata = self.sample[self.table_name]
-        if value is None:
-            self.__adata = adata
-        else:
-            self.__adata = adata[adata.obs[value[0]] == value[1]]
+        return self.sample[self.table_name]
 
     def update_plot_options(self, plot_options):
         """
@@ -261,7 +253,7 @@ class MetricsPlot(param.Parameterized):
 
 class MetricsLayout(MetricsPlot):
     """
-    Class for plotting the PCA Heatmap as a HoloViews panel.
+    Class for plotting the Metrics as a HoloViews layout.
     """
 
     def __init__(self, *args, columns, **params):
@@ -298,7 +290,7 @@ def metrics_plot(
     """
     Creates a visualization of a table in SpatialData.
 
-    Parameters:
+    Args:
         sample: The SpatialData object containing tables.
         table_name: The table from the SpatialData object to use.
         column: A column or list of columns to plot from obs or a var_name.
@@ -312,7 +304,7 @@ def metrics_plot(
 
     Returns:
         A Panel layout with widgets and the interactive plot or if rendering
-        multiple plots a holoview layout.
+            multiple plots a holoview layout.
     """
     if isinstance(column, list) or (
         kind == "histogram" and groupby is not None
