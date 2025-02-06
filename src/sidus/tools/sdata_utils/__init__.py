@@ -7,6 +7,7 @@ from .helpers import (
     sidus_element_label,
     lookup_element,
     concat_tables,
+    get_obs_types,
     DataTypeView,
 )
 
@@ -17,6 +18,7 @@ __all__ = (
     "sidus_element_label",
     "lookup_element",
     "concat_tables",
+    "get_obs_types",
     "DataTypeView",
     "crop_xarray_image",
     "preprocess",
