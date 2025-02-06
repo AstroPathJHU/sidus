@@ -565,3 +565,22 @@ def concat_tables(
     )
     sdata.tables[adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]] = adata
     return sdata
+
+
+def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
+    """
+    Get the numeric and categorical columns from obs.
+
+    numeric ~ nunique < 20
+    """
+    numeric = []
+    categorical = []
+    #
+    for col in adata.obs.columns:
+        if col == "region":
+            continue
+        if adata.obs[col].nunique() < 20:
+            categorical.append(col)
+        else:
+            numeric.append(col)
+    return numeric, categorical

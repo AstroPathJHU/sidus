@@ -142,6 +142,7 @@ class PCAHeatmap(param.Parameterized):
             layers.insert(0, "X")
         #
         self.param.layer.objects = layers
+        # this needs updating
         self.layer = layers[0] if layers else None
 
     def update_pcs_options(self):
@@ -188,13 +189,13 @@ class PCAHeatmap(param.Parameterized):
         )
 
 
-def pca_heatmap(sample, opts=None):
+def pca_heatmap(sample, **opts):
     """
     Creates an interactive heatmap visualization using SpatialData.
 
     Parameters:
-        sample (SpatialData): The SpatialData object containing tables.
-        opts (dict, optional): Custom Holoviews options.
+        sample: The SpatialData object containing tables.
+        opts: Custom Holoviews options.
 
     Returns:
         pn.Row: A Panel layout with widgets and the interactive heatmap.

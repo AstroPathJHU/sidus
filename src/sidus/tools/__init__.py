@@ -14,6 +14,8 @@ from .externals.find_hvg import basic_scanpy, sctransform
 from .externals.cluster_expression import cluster_leiden
 from .externals.cluster_spatial import spagcn
 
+from . import spatial
+
 __all__ = (
     "update_sidus_attrs",
     "sidus_element_label",
@@ -27,4 +29,5 @@ __all__ = (
     "sctransform",
     "cluster_leiden",
     "spagcn",
+    "spatial",
 )
