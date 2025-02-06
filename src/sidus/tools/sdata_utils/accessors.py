@@ -10,7 +10,7 @@ from typing import Any, Optional, Union, Collection
 from anndata import AnnData
 from datatree import DataTree
 from geopandas import GeoDataFrame
-from numpy import ravel
+from numpy import ravel, where
 from pandas import concat, Series
 import scanpy as sc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
@@ -160,6 +160,13 @@ class TablesUtil:
         if DCONST.TOTAL_COUNTS not in self.dtview.table(table_name).var.columns:
             self._sc_qc_metrics(table_name, **kwargs)
 
+    def _qc_housekeeping_genes(self, table_name: str):
+        adata = self.dtview.sdata[table_name]
+        #
+        adata.var["mt"] = adata.var_names.str.startswith("MT-")
+        adata.var["ribo"] = adata.var_names.str.contains("^RP[SL]")
+        adata.var["hb"] = adata.var_names.str.contains("^HB[^P]")
+
     def _filter_housekeeping_genes(
         self,
         table_name: str,
@@ -215,6 +222,10 @@ class TablesUtil:
             #
             if filter_housekeeping:
                 self._filter_housekeeping_genes(c_table_name)
+            else:
+                self._qc_housekeeping_genes(c_table_name)
+                qc_metrics_kwargs = dict(qc_metrics_kwargs)
+                qc_metrics_kwargs.setdefault("qc_vars", ["mt", "hb", "ribo"])
             #
             self._validate_qc_metric_exist(c_table_name, **qc_metrics_kwargs)
             #
@@ -532,7 +543,7 @@ class TablesHandler:
         #
         for table_name in tables:
             table = sdata[table_name]
-            if self.groupby and self.groupby[0] not in table.obs.columns:
+            if self.groupby[0] and self.groupby[0] not in table.obs.columns:
                 continue
             if set(self.column).issubset(table.obs.columns):
                 tables_with_column_key.append(table_name)
@@ -606,7 +617,7 @@ class ShapesHandler:
     def __init__(
         self,
         sdata: SpatialData,
-        sampleid: str,
+        sampleid: str = None,
         bb: Union[tuple[int], list[int]] = None,
         coordinate_system: Optional[str] = None,
         element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
@@ -624,7 +635,7 @@ class ShapesHandler:
         self._shape_filter = self.__process_column_input(column)
         self._table_name = table_name
         #
-        self.shapes = self.__get_shapes(ganno, shape_keys)
+        self.shapes = self.__get_shapes(ganno)
 
     @property
     def coordinate_system(self):
@@ -712,8 +723,11 @@ class ShapesHandler:
         if len(shape_keys) > 0:
             # combine all of the shapes to plot into a single geodataframe
             ganno = concat(
-                [self.sdata.shapes[shape_key] for shape_key in shape_keys]
-            ).reset_index(drop=False)
+                [
+                    self.sdata.shapes[shape_key].reset_index(drop=False)
+                    for shape_key in shape_keys
+                ]
+            ).reset_index()
             self.transform = shape_keys
         return ganno, shape_keys
 
@@ -751,14 +765,14 @@ class ShapesHandler:
                 filter_strings = filter_values
             else:
                 filter_strings = ",".join([str(v) for v in filter_values])
-            col_name = f"{self.column}: {filter_strings}"
+            col_name = f"{filter_strings}"
             #
         if isinstance(col_name, str):
             col_name = col_name.replace("_", " ")
         #
         return col_name
 
-    def __validate_table_name(self, data_to_subset, column):
+    def __validate_table_name(self, column) -> AnnData:
         """
         If the table name input is passed we validate it.
 
@@ -778,7 +792,7 @@ class ShapesHandler:
                 raise ValueError(
                     f"table name input is ambigious {self._table_name}"
                 )
-        table = data_to_subset[self._table_name].copy()
+        table = self.sdata[self._table_name]
         if (
             column
             not in table.obs.columns.tolist()
@@ -795,14 +809,16 @@ class ShapesHandler:
             )
         return table
 
-    def __search_for_table(self, data_to_subset, column):
+    def __search_for_table(self, column) -> AnnData:
         """
         If no table name is passed, we try to decode based on column names
         """
         tables_with_column_key = []
         #
-        for table_name in data_to_subset.tables:
-            table = data_to_subset[table_name]
+        tables = lookup_element(self.sdata.tables, sampleid=self._sampleid)
+        #
+        for table_name in tables:
+            table = self.sdata[table_name]
             if column in table.obs.columns:
                 tables_with_column_key.append(table_name)
             if column in table.var.columns:
@@ -818,18 +834,16 @@ class ShapesHandler:
         if len(tables_with_column_key) > 1:
             print("warning about table ambiguity here")
         #
-        return data_to_subset[tables_with_column_key[0]].copy()
+        return self.sdata[tables_with_column_key[0]]
 
-    def __get_table_with_column_key(self, data_to_subset, column):
+    def __get_table_with_column_key(self, column) -> AnnData:
         #
         if self._table_name is not None:
-            return self.__validate_table_name(data_to_subset, column)
+            return self.__validate_table_name(column)
         #
-        return self.__search_for_table(data_to_subset, column)
+        return self.__search_for_table(column)
 
-    def __subset_data_on_column(
-        self, ganno: GeoDataFrame, column: str, shape_keys: list
-    ):
+    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str):
         """
         Add a column to the GeoDataFrame from the specified table.
 
@@ -841,43 +855,42 @@ class ShapesHandler:
             :class:`~geopandas.GeoDataFrame`: Filtered
                 :class:`~geopandas.GeoDataFrame`.
         """
-        table = self.__get_table_with_column_key(self.sdata, column)
-        _, region_key, instance_key = get_table_keys(table)
-        #
-        if table.obs.index.name != instance_key:
-            table.obs = table.obs.set_index(instance_key)
+        table = self.__get_table_with_column_key(column)
+        _, _, instance_key = get_table_keys(table)
         #
         if ganno.index.name != instance_key:
             ganno = ganno.set_index(instance_key)
         #
+        ganno = ganno.loc[ganno.index.notna()]
+        #
         if column in ganno.columns:
             ganno = ganno.drop(columns=column)
         #
-        if len(shape_keys) == 1:
-            instance_mask = table.obs[region_key] == shape_keys[0]
-        elif self._sampleid is not None:
-            instance_mask = table.obs[get_sidus_keys(table)[2]] == shape_keys[0]
+        if self._sampleid is not None:
+            instance_mask = (
+                table.obs[get_sidus_keys(table)[2]] == self._sampleid
+            )
         else:
             instance_mask = slice(None)
         #
-        common_indices = ganno.index.intersection(
-            table.obs.loc[instance_mask].index
+        common_mask = table.obs.loc[instance_mask, instance_key].isin(
+            ganno.index
         )
+        obs_indices = where(common_mask)[0]
         #
         if column in table.obs.columns:
-            instances = table.obs.loc[common_indices, column].values
+            instances = table.obs.loc[common_mask, column].values
         else:  # in var
             if column not in table.var.index:
-                table = table.var.set_index(column)
+                table.var = table.var.set_index(column)
             idx = table.var.index.get_loc(column)
-            obs_indicies = table.obs.index.get_indexer(common_indices)
-            instances = table.X[obs_indicies, idx]
+            instances = table.X[obs_indices, idx]
         #
-        ganno.loc[common_indices, column] = instances
+        ganno.loc[table.obs.loc[common_mask, instance_key], column] = instances
         #
         return ganno
 
-    def _handle_shape_filter_input(self, gdf: GeoDataFrame, shape_keys: list):
+    def _handle_shape_filter_input(self, gdf: GeoDataFrame):
         """
         Apply filters based on the `shape_filter` attribute.
 
@@ -899,7 +912,7 @@ class ShapesHandler:
         for column, value in self._shape_filter.items():
             #
             if self._table_name is not None or column not in gdf.columns:
-                gdf = self.__subset_data_on_column(gdf, column, shape_keys)
+                gdf = self.__subset_data_on_column(gdf, column)
             if value is not None:
                 gdf = gdf[
                     gdf[column].isin(
@@ -909,14 +922,14 @@ class ShapesHandler:
         #
         return gdf.reset_index(drop=False)
 
-    def __get_shapes(self, ganno: GeoDataFrame, shape_keys: list):
+    def __get_shapes(self, ganno: GeoDataFrame):
         if ganno is None:
             return ganno
             #
         if self.bb is not None:
             bbox = box(*self.bb)
-            ganno = ganno[ganno.intersects(bbox)]
+            ganno = ganno.loc[ganno.intersects(bbox)]
         #
         if self._shape_filter is not None:
-            return self._handle_shape_filter_input(ganno.copy(), shape_keys)
+            return self._handle_shape_filter_input(ganno)
         return ganno

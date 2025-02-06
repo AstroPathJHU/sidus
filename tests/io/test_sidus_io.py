@@ -31,17 +31,17 @@ def test_load_visium(sampleid_pt15, sampleid_pt19, datafiles):
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_visium_init_project_path(datafiles):
     """
-    Test initialization of spatial sample and check some of the properties.
+    Test initialization of project with various input arguments.
     """
-    #
+    # a project path only
     spatialproject = io.load_project(project_path=datafiles, modality="visium")
     assert len(spatialproject.tables) == 2
-    #
+    # a project path and sampleids to load
     spatialproject = io.load_project(
         project_path=datafiles, sampleids="pt15", modality="visium"
     )
     assert len(spatialproject.tables) == 1
-    #
+    # a project path, sampleids to load, and empty samples csv path
     spatialproject = io.load_project(
         project_path=datafiles,
         samples_csv_path="",
@@ -49,27 +49,13 @@ def test_load_visium_init_project_path(datafiles):
         modality="visium",
     )
     assert len(spatialproject.tables) == 1
-
-
-@pytest.mark.datafiles(FIXTURE_DIR)
-def test_load_visium_init_samples_path(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
-    #
+    # a samples csv file only
     spatialproject = io.load_project(
         samples_csv_path=datafiles / "samples.csv",
         modality="visium",
     )
     assert len(spatialproject.tables) == 2
-
-
-@pytest.mark.datafiles(FIXTURE_DIR)
-def test_load_visium_init_merge_samples(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
-    #
+    # with merge_tables as `True`
     spatialproject = io.load_project(
         project_path=datafiles,
         merge_tables=True,
@@ -81,21 +67,24 @@ def test_load_visium_init_merge_samples(datafiles):
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_astropath(sampleid_astropath, datafiles):
     """
-    Load with a SpatialSample or a list of SpatialSamples
+    Load an astropath sample
     """
+    # make sure the slideid replaces the sampleid in the input path correctly
+    # as this is what has to happen when loading as a project
+    sample_path = datafiles / "1"
+    spatialobj = io.load_astropath(
+        1, sample_path, slideid=sampleid_astropath, image_path=False
+    )
     #
+    assert len(spatialobj.tables) == 1
+    assert len(spatialobj.shapes) == 2
+    assert len(spatialobj.points) == 1
+    # also test when the path already has the slideid
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
-        sampleid_astropath, sample_path, image_path=False
+        1, sample_path, slideid=sampleid_astropath, image_path=False
     )
     #
     assert len(spatialobj.tables) == 1
-    assert len(spatialobj.shapes) == 1
-    #
-    sample_path = datafiles / "thing"
-    spatialobj = io.load_astropath(
-        "thing", sample_path, slideid=sampleid_astropath, image_path=False
-    )
-    #
-    assert len(spatialobj.tables) == 1
-    assert len(spatialobj.shapes) == 1
+    assert len(spatialobj.shapes) == 2
+    assert len(spatialobj.points) == 1

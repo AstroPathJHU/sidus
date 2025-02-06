@@ -6,10 +6,10 @@
 <br>
 <br>
 *sidus* is a package for spatial data visualization and analysis. The full documentation for the package can be found
-[here](https://silver-chainsaw-wo1e34l.pages.github.io/).
+[here](https://redesigned-waddle-y65p2r9.pages.github.io/).
 
 ### Contributing
-See the [Contributing Page](https://silver-chainsaw-wo1e34l.pages.github.io/intro/contributing.html) for details on how to contribute.
+See the [Contributing Page](https://redesigned-waddle-y65p2r9.pages.github.io/intro/contributing.html) for details on how to contribute.
 
 # Installation and Getting Started
 ## Installation

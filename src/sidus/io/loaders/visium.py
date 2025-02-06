@@ -10,13 +10,9 @@ import warnings
 from datatree import DataTree
 from pandas import read_csv
 from spatialdata import SpatialData
-from spatialdata.models import Image2DModel, TableModel, get_table_keys
-from spatialdata.transformations import (
-    get_transformation,
-    remove_transformation,
-    set_transformation,
-)
-from spatialdata.transformations.transformations import Identity
+from spatialdata.models import get_table_keys
+from spatialdata.transformations import get_transformation, set_transformation
+
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
 
@@ -26,8 +22,8 @@ from ..paths.visiumrefs import VisiumSpatialPaths
 from ...shared._constants import (
     VisiumCONST,
     MODALITYCONST,
-    SpatialDataCONST,
     SIDUSCONST,
+    SpatialDataCONST as SDCONST,
 )
 from ...shared._docs import _docstring
 from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
@@ -38,8 +34,8 @@ class VisiumSample(PathUtils):
     """Base class to load visium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
-    for visium data using :func:`spatialdata_io.visium` and stores it
-    in an attribute named :attr:`~.VisiumSample.sdata` with a few notable
+    for visium data using :func:`spatialdata_io.visium` and stores it and
+    returns it using :meth:`~.VisiumSample.load_visium` with a few notable
     changes to the default :class:`~spatialdata.SpatialData` visium reader
     for improved downstream scalability with multiple data modalities and
     samples.
@@ -51,14 +47,10 @@ class VisiumSample(PathUtils):
 
     Args:
         %(VisiumSpatialPaths:args)s
-        datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the ``sidus_attrs``
-            (Defaults to "rna") and prepended to :term:`sampleid`
-            to rename the default 'table' loaded for the sample
-            (e.g. "``sampleid``\\_``table_key``\\").
-        merged_key: A value specifying a group of samples to concatenate and
-            analyze together downstream. This will be added to a "merged_key"
-            in the ``sidus_attrs`` (Defaults to "merged)".
+        use_multiscale: Whether or not to use a multiscale image for the
+            hires and lowres images or to leave them as separate images
+            in the returned :class:`~spatialdata.SpatialData`. The latter
+            is the default :class:`~spatialdata.SpatialData` method.
         **kwargs: keyword arguments for the :class:`.VisiumSpatialPaths`.
 
     .. warning::
@@ -73,94 +65,72 @@ class VisiumSample(PathUtils):
     %(path_io_note)s
     """
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, use_multiscale: Optional[bool] = True, **kwargs):
         super().__init__()
         self.paths: VisiumSpatialPaths = VisiumSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
         """
-        self.sdata: SpatialData = self.load_visium()
-        """
-        The :class:`~spatialdata.SpatialData` instance loaded.
-        """
+        self._use_multiscale = use_multiscale
 
-    def _update_shapes_element_to_spots(
-        self, sdata: SpatialData, spots_label: str
+    def _update_spot_index_to_string(self, sdata: SpatialData):
+        #
+        table = sdata[SDCONST.TABLE_ID]
+        region, _, instance_key = get_table_keys(table)
+        #
+        sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
+        table.obs[instance_key] = table.obs[instance_key].astype(str)
+
+    def _get_image_labels(self, spots_label):
+        lowres_label = sidus_element_label(spots_label, SDCONST.LOWRES_IMAGE)
+        hires_label = sidus_element_label(spots_label, SDCONST.HIRES_IMAGE)
+        image_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.IMAGES
+        )
+        return lowres_label, hires_label, image_label
+
+    def _update_transforms(
+        self, sdata, transforms, spots_label, hires_label, lowres_label
     ):
         #
-        table = sdata[SpatialDataCONST.TABLE_ID]
-        _, region_key, instance_key = get_table_keys(table)
-        sdata[self.paths.sampleid].set_index(
-            sdata[self.paths.sampleid].index.astype(str), inplace=True
+        tforms_lowres = {
+            SDCONST.SCALE1: transforms[SDCONST.GLOBAL_CS],
+            SDCONST.SCALE0: transforms[SDCONST.LOWRES_CS].inverse(),
+        }
+        tforms_hires = {SDCONST.SCALE0: transforms[SDCONST.HIRES_CS].inverse()}
+        tforms_spots = {
+            SDCONST.GLOBAL_CS: transforms[SDCONST.GLOBAL_CS],
+            SDCONST.SCALE0: transforms[SDCONST.GLOBAL_CS],
+        }
+        #
+        set_transformation(
+            sdata[lowres_label], transformation=tforms_lowres, set_all=True
         )
+        set_transformation(
+            sdata[hires_label], transformation=tforms_hires, set_all=True
+        )
+        set_transformation(
+            sdata[spots_label], transformation=tforms_spots, set_all=True
+        )
+
+    def _create_multiscale_datatree(self, sdata, hires, lowres):
         #
-        sdata[spots_label] = sdata[self.paths.sampleid]
-        del sdata[self.paths.sampleid]
+        dt = DataTree(name=SDCONST.MULTISCALE)
+        DataTree(name=SDCONST.SCALE0, parent=dt, data=sdata[hires])
+        DataTree(name=SDCONST.SCALE1, parent=dt, data=sdata[lowres])
         #
-        region_key = table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY_KEY]
-        table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = [spots_label]
-        table.obs[SIDUSCONST.SAMPLE_LABEL] = table.obs[region_key]
-        table.obs[region_key] = spots_label
-        table.obs[region_key] = table.obs[region_key].astype("category")
-        # change instance keys to strings
-        table.obs[instance_key] = table.obs[instance_key].astype(str)
+        del sdata[hires]
+        del sdata[lowres]
+        #
+        return compute_coordinates(dt)
 
     def _update_image_element_to_multiscale(
         self, sdata: SpatialData, spots_label: str
     ):
-        #
-        c_transformations = get_transformation(sdata[spots_label], get_all=True)
-        #
-        lowres_label = sidus_element_label(
-            self.paths.sampleid, SpatialDataCONST.LOWRES_IMAGE
-        )
-        im_lowres = Image2DModel.parse(
-            sdata[lowres_label].data,
-            transformations={
-                SpatialDataCONST.SCALE1: Identity(),
-                SpatialDataCONST.SCALE0: c_transformations[
-                    SpatialDataCONST.LOWRES_CS
-                ].inverse(),
-            },
-            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
-        )
-        #
-        hires_label = sidus_element_label(
-            self.paths.sampleid, SpatialDataCONST.HIRES_IMAGE
-        )
-        im_hires = Image2DModel.parse(
-            sdata[hires_label].data,
-            transformations={
-                SpatialDataCONST.SCALE0: c_transformations[
-                    SpatialDataCONST.HIRES_CS
-                ].inverse(),
-            },
-            dims=SpatialDataCONST.DEF_IMAGE_DIMS,
-        )
-        #
-        dt = DataTree(name=SpatialDataCONST.MULTISCALE)
-        DataTree(name=SpatialDataCONST.SCALE0, parent=dt, data=im_hires)
-        DataTree(name=SpatialDataCONST.SCALE1, parent=dt, data=im_lowres)
-        dt = compute_coordinates(dt)
-        #
-        image_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.IMAGES
-        )
-        sdata[image_label] = dt
-        #
-        del sdata[hires_label]
-        del sdata[lowres_label]
-        remove_transformation(sdata[spots_label], remove_all=True)
-        set_transformation(
-            sdata[spots_label],
-            Identity(),
-            to_coordinate_system=SpatialDataCONST.GLOBAL_CS,
-        )
-        set_transformation(
-            sdata[spots_label],
-            Identity(),
-            to_coordinate_system=SpatialDataCONST.SCALE0,
-        )
+        transforms = get_transformation(sdata[spots_label], get_all=True)
+        lowres, hires, image = self._get_image_labels(spots_label)
+        self._update_transforms(sdata, transforms, spots_label, hires, lowres)
+        sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 
     def load_visium(
         self,
@@ -173,7 +143,7 @@ class VisiumSample(PathUtils):
 
         The arguments passed are as follows:
             - ``path`` -> :attr:`~.VisiumSpatialPaths.spatial_rna`
-            - ``dataset_id`` -> :attr:`~.SampleSpatialPaths.sampleid`
+            - ``dataset_id`` -> :attr:`~.SampleSpatialPaths.sampleid` "_spots"
             - ``counts_file`` -> :attr:`~.VisiumSpatialPaths.counts_file`
             - ``**kwargs`` -> :attr:`~.VisiumSpatialPaths.spatial_io_kwargs`
 
@@ -186,6 +156,10 @@ class VisiumSample(PathUtils):
             - ``merged_key`` (defaults to "merged")
         """
         #
+        spots_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.SPOTS_LABEL
+        )
+        #
         sdata_log = logging.getLogger(LOGDEFS.SPATIAL_DATA_LOGGER)
         sdata_init_level = sdata_log.level
         sdata_log.setLevel(logging.ERROR)
@@ -194,21 +168,19 @@ class VisiumSample(PathUtils):
             warnings.simplefilter(LOGDEFS.IGNORE)
             sdata = visum_rna_io(
                 path=self.paths.spatial_rna,
-                dataset_id=self.paths.sampleid,
+                dataset_id=spots_label,
                 counts_file=self.paths.counts_file,
                 **self.paths.spatial_io_kwargs,
             )
         sdata_log.setLevel(sdata_init_level)
-        # rename shapes element to spots
-        spots_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.SPOTS_LABEL
-        )
-        self._update_shapes_element_to_spots(sdata, spots_label)
-        self._update_image_element_to_multiscale(sdata, spots_label)
+        #
+        # self._update_spot_index_to_string(sdata)
+        if self._use_multiscale:
+            self._update_image_element_to_multiscale(sdata, spots_label)
         # sidus keys
         return update_sidus_attrs(
             sdata,
-            table_key=SpatialDataCONST.TABLE_ID,
+            table_key=SDCONST.TABLE_ID,
             datatype_key=datatype_key,
             merged_key=merged_key,
             sampleid=self.paths.sampleid,
@@ -246,5 +218,5 @@ def load_visium(
     # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
     #    return VisiumIRSample(*args, **kwargs).spatial
     if datatype == MODALITYCONST.RNA_MODALITY_ID:
-        return VisiumSample(*args, **kwargs).sdata
+        return VisiumSample(*args, **kwargs).load_visium()
     raise ValueError(f"{datatype} not valid")

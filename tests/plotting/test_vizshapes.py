@@ -79,18 +79,15 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
-        sampleid_astropath, sample_path, image_path=False
+        1, sample_path, slideid=sampleid_astropath, image_path=False
     )
     # regular plot
-    assert (
-        pl.ShowShapes(sdata=spatialobj, sampleid=sampleid_astropath).show()
-        is None
-    )
+    assert pl.ShowShapes(sdata=spatialobj, sampleid=1).show() is None
     # color by var
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
+            sampleid=1,
             column="meanentirecell520",
             shapes_kwargs={"cmap": "magma"},
         ).show()
@@ -100,7 +97,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
+            sampleid=1,
             column="phenotype",
         ).show()
         is None
@@ -117,7 +114,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
+            sampleid=1,
             column="phenotype",
             shapes_kwargs={"cmap": color_dict},
         ).show()
@@ -127,7 +124,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
+            sampleid=1,
             column={"phenotype": "CD8"},
         ).show()
         is None
@@ -136,7 +133,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
+            sampleid=1,
             column={"phenotype": ["CD8", "FoxP3"]},
         ).show()
         is None
@@ -148,7 +145,9 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             spatialobj,
             sampleid=1,
             bb=(11000, 26000, 12000, 32000),
-            shapes_kwargs={"column": "hpfid", "cmap": "tab10"},
+            shapes_kwargs={
+                "annos_kwargs": {"column": "layer", "cmap": "tab10"}
+            },
         ).show()
         is None
     )
@@ -157,8 +156,8 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     assert (
         pl.ShowShapes(
             sdata=spatialobj,
-            sampleid=sampleid_astropath,
-            column={"cellnum": [1, 2]},
+            sampleid=1,
+            column={"exprphenotype": [4, 64]},
         ).show()
         is None
     )

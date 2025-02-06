@@ -17,6 +17,7 @@ def preprocess(
     *args,
     on_project: Optional[bool] = True,
     on_samples: Optional[bool] = True,
+    filter_housekeeping: Optional[bool] = True,
     qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
     filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
     filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -42,6 +43,7 @@ def preprocess(
     TablesUtil(*args, **kwargs).preprocess(
         on_project=on_project,
         on_samples=on_samples,
+        filter_housekeeping=filter_housekeeping,
         qc_metrics_kwargs=qc_metrics_kwargs,
         filter_genes_kwargs=filter_genes_kwargs,
         filter_cells_kwargs=filter_cells_kwargs,

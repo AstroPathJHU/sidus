@@ -17,17 +17,11 @@ requires-python = ">=3.9"
 license = {file = "LICENSE"}
 readme = "README.md"
 dependencies = [
-    "anndata",
     "bokeh",
     "dask<2024.8.0",
-    "geopandas",
     "geoviews",
     "holoviews",
-    "pandas",
     "scanpy",
-    "scikit-image",
-    "scikit-bio",
-    "scipy",
     "shapely>=2.0",
     "spaGCN",
     "spatialdata<0.2.6",

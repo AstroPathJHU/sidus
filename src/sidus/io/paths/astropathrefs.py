@@ -130,32 +130,41 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     image: Path
     annotations_path: InitVar[Optional[Union[Path, str, bool]]]
     annotations: Path
+    annotations_metadata_path: InitVar[Optional[Union[Path, str, bool]]]
+    annotations_metadata: Path
+    fields_path: InitVar[Optional[Union[Path, str, bool]]]
+    fields: Path
     cell_geoms_path: InitVar[Optional[Union[Path, str, bool]]]
     cell_geoms: Path
     cell_expressions_path: InitVar[Optional[Union[Path, str, bool]]]
     cell_expressions: Path
     slideid: InitVar[Optional[str]]
-    scan: Optional[Union[str, int]]
 
     def __init__(
         self,
         *args,
         image_path: Optional[Union[Path, str, bool]] = None,
         annotations_path: Optional[Union[Path, str, bool]] = None,
+        annotations_metadata_path: Optional[Union[Path, str, bool]] = None,
+        fields_path: Optional[Union[Path, str, bool]] = None,
         cell_geoms_path: Optional[Union[Path, str, bool]] = None,
         cell_expressions_path: Optional[Union[Path, str, bool]] = None,
         slideid: Optional[str] = None,
-        scan: Optional[Union[str, int]] = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
         if slideid:
-            self.sample = Path(
-                str(self.sample).replace(self.sampleid, str(slideid))
+            self.sample = self.sample.with_name(str(slideid))
+        #
+        if not self.sampleid.isdigit():
+            raise ValueError(
+                "sampleid must by convertable to integer for AstroPath loading"
             )
+        #
         self.image = image_path
-        self.scan = scan
         self.annotations = annotations_path
+        self.annotations_metadata = annotations_metadata_path
+        self.fields = fields_path
         self.cell_geoms = cell_geoms_path
         self.cell_expressions = cell_expressions_path
 
@@ -184,19 +193,11 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
                 return
             self._image = Path(wsi_images[0])
 
-    @property
-    def scan(self) -> str:
-        """
-        The scan folder for the samples.
-        """
-        return self.__scan
-
-    @scan.setter
-    def scan(self, value):
-        if value:
-            value = str(value)
-            value = f"Scan{value}" if not value.startswith("Scan") else value
-        self.__scan = value
+    def __search_on_path(self, value):
+        _files = glob(str(value))
+        if len(_files) == 0:
+            return None
+        return _files[0]
 
     @property
     def annotations(self) -> Path:
@@ -211,10 +212,43 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._annotations = None
         elif value is not None:
             self._annotations = Path(value)
-        elif self.scan:
-            self._annotations = self._append_sample_path("im3", self.scan)
         else:
-            self._annotations = value
+            anno_path = self.__append_dbload_path("*_regions.csv")
+            self._annotations = self.__search_on_path(anno_path)
+
+    @property
+    def annotations_metadata(self) -> Path:
+        """
+        The full path to the sample annotations or list of annotations files.
+        """
+        return self._annotations_metadata
+
+    @annotations_metadata.setter
+    def annotations_metadata(self, value: Union[bool, Path, str]):
+        if not value and isinstance(value, bool):
+            self._annotations_metadata = None
+        elif value is not None:
+            self._annotations_metadata = Path(value)
+        else:
+            anno_path = self.__append_dbload_path("*_annotations.csv")
+            self._annotations_metadata = self.__search_on_path(anno_path)
+
+    @property
+    def fields(self) -> Path:
+        """
+        The full path to the sample annotations or list of annotations files.
+        """
+        return self._fields
+
+    @fields.setter
+    def fields(self, value: Union[bool, Path, str]):
+        if not value and isinstance(value, bool):
+            self._fields = None
+        elif value is not None:
+            self._fields = Path(value)
+        else:
+            fields_path = self.__append_dbload_path("*_fields.csv")
+            self._fields = self.__search_on_path(fields_path)
 
     @property
     def cell_geoms(self) -> Path:
@@ -261,3 +295,13 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._cell_expressions = self._append_sample_path(
                 "inform_data/Phenotyped/Results/Tables"
             )
+
+    def __append_dbload_path(self, value: Union[Path, str]) -> Path:
+        """
+        return a new path with ``value`` appended
+            to :attr:`~.VisiumSpatialPaths.spatial_rna`.
+
+        Args:
+            value: the value to append the path with
+        """
+        return self._append_sample_path("dbload", value)

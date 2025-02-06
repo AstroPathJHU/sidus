@@ -172,8 +172,10 @@ class ShowGeomShapes(ShowShapesBase):
         #
         # for categorical legend
         #
-        if "column" in self._geom_kwargs and isinstance(
-            self._geom_data[self._geom_kwargs["column"]].dtype, CategoricalDtype
+        column_data = self._geom_data[self._geom_kwargs["column"]]
+        if "column" in self._geom_kwargs and (
+            isinstance(column_data.dtype, CategoricalDtype)
+            or is_string_dtype(column_data)
         ):
             legend_kwargs.setdefault("ncols", 1)
             legend_kwargs.setdefault("loc", "center left")
@@ -184,18 +186,16 @@ class ShowGeomShapes(ShowShapesBase):
             legend_kwargs.setdefault("fontsize", "xx-small")
             # if (
             #    "labelcolor" not in legend_kwargs
-            #    and "cmap" in self._spatial_heatmap_kwargs
+            #    and "cmap" in self._geom_kwargs
             # ):
-            #    legend_kwargs["labelcolor"] = self._spatial_heatmap_kwargs[
-            #        "cmap"
-            #    ].colors
+            #    legend_kwargs["labelcolor"] = self._geom_kwargs["cmap"].colors
         #
         # for numerical legend
         #
         else:
             legend_kwargs.setdefault("fraction", 0.1)
             legend_kwargs.setdefault("shrink", 0.6)
-            # legend_kwargs.setdefault("fontsize", "xx-small")
+            legend_kwargs.setdefault("fontsize", "xx-small")
         #
         self._geom_kwargs["legend_kwds"] = legend_kwargs
 
@@ -244,7 +244,7 @@ class ShowGeomShapes(ShowShapesBase):
         self._handle_color_defaults()
         #
         self._geom_kwargs.setdefault("alpha", 0.05)
-        self._geom_kwargs.setdefault("lw", 0.4)
+        self._geom_kwargs.setdefault("lw", 1)
 
     def _annos_defaults(self) -> dict:
         """
