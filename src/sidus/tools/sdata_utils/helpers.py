@@ -317,6 +317,11 @@ class DataTypeView(AttrsHandler):
         self.__project_table_name = self._validate_project_table_name(*value)
 
     @property
+    def project_table(self) -> AnnData:
+        """The primary `project_table` for datatype access"""
+        return self.sdata[self.project_table_name]
+
+    @property
     def dtype(self) -> str:
         """
         The :term:`datatype_key` for the accessor.

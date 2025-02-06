@@ -195,7 +195,7 @@ class ShowGeomShapes(ShowShapesBase):
         else:
             legend_kwargs.setdefault("fraction", 0.1)
             legend_kwargs.setdefault("shrink", 0.6)
-            legend_kwargs.setdefault("fontsize", "xx-small")
+            # legend_kwargs.setdefault("fontsize", "xx-small")
         #
         self._geom_kwargs["legend_kwds"] = legend_kwargs
 
