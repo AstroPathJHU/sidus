@@ -768,7 +768,7 @@ class ShapesHandler:
             col_name = f"{filter_strings}"
             #
         if isinstance(col_name, str):
-            col_name = col_name.replace("_", " ")
+            col_name = col_name.replace("_", " ").title()
         #
         return col_name
 
@@ -843,7 +843,7 @@ class ShapesHandler:
         #
         return self.__search_for_table(column)
 
-    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str):
+    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str, value):
         """
         Add a column to the GeoDataFrame from the specified table.
 
@@ -867,15 +867,9 @@ class ShapesHandler:
             ganno = ganno.drop(columns=column)
         #
         if self._sampleid is not None:
-            instance_mask = (
-                table.obs[get_sidus_keys(table)[2]] == self._sampleid
-            )
-        else:
-            instance_mask = slice(None)
+            table = table[table.obs[get_sidus_keys(table)[2]] == self._sampleid]
         #
-        common_mask = table.obs.loc[instance_mask, instance_key].isin(
-            ganno.index
-        )
+        common_mask = table.obs.loc[:, instance_key].isin(ganno.index)
         obs_indices = where(common_mask)[0]
         #
         if column in table.obs.columns:
@@ -883,12 +877,21 @@ class ShapesHandler:
         else:  # in var
             if column not in table.var.index:
                 table.var = table.var.set_index(column)
-            idx = table.var.index.get_loc(column)
+                idx = table.var.index.get_loc(value)
+                value = None
+            else:
+                idx = table.var.index.get_loc(column)
             instances = table.X[obs_indices, idx]
+            if isspmatrix_coo(instances):
+                instances = csr_matrix(instances)  # COO not subscriptable
+            if issparse(instances):
+                instances.eliminate_zeros()
+                instances = instances.todense()
+            instances = ravel(instances)
         #
         ganno.loc[table.obs.loc[common_mask, instance_key], column] = instances
         #
-        return ganno
+        return ganno, value
 
     def _handle_shape_filter_input(self, gdf: GeoDataFrame):
         """
@@ -912,7 +915,7 @@ class ShapesHandler:
         for column, value in self._shape_filter.items():
             #
             if self._table_name is not None or column not in gdf.columns:
-                gdf = self.__subset_data_on_column(gdf, column)
+                gdf, value = self.__subset_data_on_column(gdf, column, value)
             if value is not None:
                 gdf = gdf[
                     gdf[column].isin(

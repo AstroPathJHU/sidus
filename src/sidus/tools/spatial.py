@@ -16,6 +16,7 @@ def join_geoms_on_category(
     column=None,
     table_name=None,
     label=None,
+    filter_islands=False,
 ):
     """
     Joins multiple geometeries from a spatialdata object into one.
@@ -51,20 +52,22 @@ def join_geoms_on_category(
     merged_gdf["geometry"] = (
         merged_gdf.set_geometry("geometry").buffer(radius).buffer(-radius)
     )
-    # filter regions less than two spots in size
-    merged_gdf = merged_gdf.set_geometry("geometry").explode(ignore_index=True)
-    merged_gdf["area"] = merged_gdf.geometry.area
-    merged_gdf = merged_gdf[
-        merged_gdf["area"] >= 2 * np.pi * (50 * 2) ** 2
-    ].reset_index(drop=True)
-    #
-    # grow and shrink each group again by 4 spots to fill holes
-    #
-    # merged_gdf["geometry"] = merged_gdf.buffer(radius * 2).buffer(-radius * 2)
-    #
-    # now remove regions if they are completely inside others
-    #
-    merged_gdf = merged_gdf.sort_values(by="area", ascending=False)
+    if filter_islands:
+        # filter regions less than two spots in size
+        merged_gdf = merged_gdf.set_geometry("geometry").explode(
+            ignore_index=True
+        )
+        merged_gdf["area"] = merged_gdf.geometry.area
+        merged_gdf = merged_gdf[
+            merged_gdf["area"] >= 2 * np.pi * (50 * 2) ** 2
+        ].reset_index(drop=True)
+        #
+        merged_gdf = merged_gdf.sort_values(by="area", ascending=False)
+        merged_gdf["geometry"] = (
+            merged_gdf.set_geometry("geometry")
+            .buffer(radius * 2.5)
+            .buffer(-radius * 2.5)
+        )
     #
     # final_geometries = []
     # assigned_spots = set()
@@ -87,11 +90,7 @@ def join_geoms_on_category(
     # merged_gdf = merged_gdf.dropna(subset=["geometry"]).reset_index(drop=True)
     merged_gdf = merged_gdf.rename({column: "lname"}, axis=1).set_index("lname")
     # clean up again... shouldn't be needed
-    merged_gdf["geometry"] = (
-        merged_gdf.set_geometry("geometry")
-        .buffer(radius * 2.5)
-        .buffer(-radius * 2.5)
-    )
+
     #
     if label is None:
         label = f"{sampleid}_regions"

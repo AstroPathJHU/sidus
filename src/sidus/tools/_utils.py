@@ -20,11 +20,7 @@ def _get_std_label(label_id: str, label_exten: str):
     Converts to lower case, spaces replaced with "_" and
     appended with "_exten".
     """
-    clean_label = (
-        label_id.lower()
-        .strip()
-        .replace(DCONST.EMPTY_STRING, DCONST.LABEL_SPACER)
-    )
+    clean_label = label_id.lower().strip().replace(" ", DCONST.LABEL_SPACER)
     #
     return DCONST.LABEL_SPACER.join((clean_label, label_exten))
 

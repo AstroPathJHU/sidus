@@ -11,6 +11,8 @@ from .helpers import (
     DataTypeView,
 )
 
+from .accessors import TablesUtil
+
 from .expose import crop_xarray_image, preprocess, sc_qc_metrics
 
 __all__ = (
@@ -19,6 +21,7 @@ __all__ = (
     "lookup_element",
     "concat_tables",
     "get_obs_types",
+    "TablesUtil",
     "DataTypeView",
     "crop_xarray_image",
     "preprocess",
