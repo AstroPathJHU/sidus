@@ -923,7 +923,9 @@ class ShapesHandler:
                     )
                 ]
         #
-        return gdf.reset_index(drop=False)
+        if gdf.index.name and gdf.index.name not in gdf.columns:
+            return gdf.reset_index(drop=False)
+        return gdf
 
     def __get_shapes(self, ganno: GeoDataFrame):
         if ganno is None:

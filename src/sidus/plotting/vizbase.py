@@ -150,7 +150,7 @@ class VizBase:
         getattr(ax, f"set_{tick_id}ticklabels")(
             getattr(ax, f"get_{tick_id}ticklabels")(),
             fontsize=self._fontsize_dict["xx-small"],
-            fontname="arial",
+            # fontname="arial",
             color=c,
         )
 
@@ -169,19 +169,19 @@ class VizBase:
         #
         self.ax.set_title(
             self.ax.get_title(),
-            fontname="arial",
+            # fontname="arial",
             fontsize=self._fontsize_dict["medium"],
             color=c,
         )
         self.ax.set_ylabel(
             self.ax.get_ylabel(),
-            fontname="arial",
+            # fontname="arial",
             fontsize=self._fontsize_dict["small"],
             color=c,
         )
         self.ax.set_xlabel(
             self.ax.get_xlabel(),
-            fontname="arial",
+            # fontname="arial",
             fontsize=self._fontsize_dict["small"],
             color=c,
         )
