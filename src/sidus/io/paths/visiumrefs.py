@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, InitVar
+from dataclasses import dataclass, InitVar, field
 from types import MappingProxyType
 from typing import Any, Union, Optional
 from pathlib import Path
@@ -63,7 +63,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     spatial_rna: Path
     counts_file: Optional[Union[Path, str]]
     spatial_rna_id: Optional[str]
-    spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({})
+    spatial_io_kwargs: Mapping[str, Any] = field(
+        default_factory=MappingProxyType({})
+    )
     """
     kwargs passed to :func:`spatialdata_io.visium`.
     """

@@ -8,7 +8,6 @@ from types import MappingProxyType
 from typing import Any, Optional, Union, Collection
 
 from anndata import AnnData
-from datatree import DataTree
 from geopandas import GeoDataFrame
 from numpy import ravel, where
 from pandas import concat, Series
@@ -19,6 +18,7 @@ from spatialdata import SpatialData, get_extent
 from spatialdata.models import get_table_keys
 from spatialdata.transformations import get_transformation
 from spatialdata.transformations.transformations import Identity
+from xarray import DataTree
 from xarray.core.dataarray import DataArray
 
 from .helpers import lookup_element, get_sidus_keys, DataTypeView

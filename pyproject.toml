@@ -12,19 +12,18 @@ maintainers = [
     {name = "Benjamin Green", email = "bgreen42@jh.edu"},
 ]
 dynamic = ["version"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 
 license = {file = "LICENSE"}
 readme = "README.md"
 dependencies = [
     "bokeh",
-    "dask<2024.8.0",
     "geoviews",
     "holoviews",
     "scanpy",
     "shapely>=2.0",
     "spaGCN",
-    "spatialdata<0.2.6",
+    "spatialdata>0.2.5",
     "spatialdata_io",
 ]
 
@@ -87,11 +86,11 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
-    'ignore:pkg_resources is deprecated as an API.:DeprecationWarning',
-    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',
-    'ignore:nopython is set for njit and is ignored',
-    'ignore:Importing read_text from `anndata` is deprecated.',
-    'ignore:This package has been superseded by the `leidenalg`',
-    'ignore:Importing read_csv from `anndata` is deprecated.',
-    'ignore:Importing read_mtx from `anndata` is deprecated.',
+    'ignore:pkg_resources is deprecated as an API.:DeprecationWarning', # xarray_schema
+    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
+    'ignore:This package has been superseded by the `leidenalg`', # spaGCN
+    'ignore:Importing read_text from `anndata` is deprecated.', # spaGCN
+    'ignore:Importing read_csv from `anndata` is deprecated.', # spaGCN
+    'ignore:Importing read_mtx from `anndata` is deprecated.', # spaGCN
+    'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
 ]

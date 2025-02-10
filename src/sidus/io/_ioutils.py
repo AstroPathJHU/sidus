@@ -277,7 +277,7 @@ def add_table_from_dataframe(
     )
 
 
-def add_astro_image(sdata: SpatialData, image, label: str, **kwargs):
+def add_image(sdata: SpatialData, image, label: str, **kwargs):
     """
     Add an image to the `sdata` setting default coordinate systems and dims.
 
@@ -307,7 +307,7 @@ def add_astro_image(sdata: SpatialData, image, label: str, **kwargs):
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
 
-def add_astro_shape(
+def add_shape(
     sdata: SpatialData,
     shape: GeoDataFrame,
     label: str,

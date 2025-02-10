@@ -6,7 +6,7 @@ import numpy as np
 from shapely import unary_union
 
 from .sdata_utils.accessors import ShapesHandler
-from ..io._ioutils import add_astro_shape
+from ..io._ioutils import add_shape
 
 
 def join_geoms_on_category(
@@ -94,4 +94,4 @@ def join_geoms_on_category(
     #
     if label is None:
         label = f"{sampleid}_regions"
-    add_astro_shape(sdata, merged_gdf.set_geometry("geometry"), label=label)
+    add_shape(sdata, merged_gdf.set_geometry("geometry"), label=label)
