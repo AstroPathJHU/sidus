@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from spatialdata.transformations.transformations import Identity
+
 
 @dataclass
 class DCONST:
@@ -76,7 +78,11 @@ class SIDUSCONST:
     """
     CELLS_POSITIONS = f"{CELLS_LABEL}_positions"
     """
-    Label used to identify a sample's cell point data.
+    Label used to identify a sample's cell geom point data.
+    """
+    CELLS_POINTS = f"{CELLS_LABEL}_points"
+    """
+    Label used to identify a sample's cell x,y point data.
     """
 
 
@@ -116,6 +122,11 @@ class SpatialDataCONST:
     LOWRES_IMAGE = "lowres_image"
     #
     SPATIAL = "spatial"
+    #
+    DEF_SHAPE_TRANSFORMATIONS = {
+        SCALE0: Identity(),
+        GLOBAL_CS: Identity(),
+    }
 
 
 @dataclass

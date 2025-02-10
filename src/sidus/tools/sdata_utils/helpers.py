@@ -19,7 +19,7 @@ from .._utils import _column_to_category
 
 
 def sidus_element_label(
-    sampleid: str,
+    sampleid: Union[str, int],
     element_label: str,
     sample_label: Optional[Union[bool, str]] = None,
 ) -> str:
@@ -27,10 +27,12 @@ def sidus_element_label(
     if sample_label is not None:
         if isinstance(sample_label, bool):
             return DCONST.LABEL_SPACER.join(
-                (SIDUSCONST.SAMPLE_LABEL, sampleid, element_label)
+                (SIDUSCONST.SAMPLE_LABEL, str(sampleid), element_label)
             )
-        return DCONST.LABEL_SPACER.join((sample_label, sampleid, element_label))
-    return DCONST.LABEL_SPACER.join((sampleid, element_label))
+        return DCONST.LABEL_SPACER.join(
+            (sample_label, str(sampleid), element_label)
+        )
+    return DCONST.LABEL_SPACER.join((str(sampleid), element_label))
 
 
 def update_sidus_attrs(

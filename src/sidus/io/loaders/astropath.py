@@ -5,7 +5,6 @@ build a visium sample object.
 from typing import Optional, Union
 from pathlib import Path
 
-from datatree import DataTree
 import dask.dataframe as dd
 from geopandas import GeoDataFrame
 from numpy import int64
@@ -19,7 +18,7 @@ from spatialdata.models import (
 from spatialdata.transformations.transformations import Identity, Scale
 from spatialdata.transformations._utils import compute_coordinates
 from shapely import from_wkt
-from xarray import open_zarr
+from xarray import open_zarr, DataTree
 
 from .._ioutils import PathUtils, add_table_from_dataframe
 from ..paths.astropathrefs import (
@@ -59,10 +58,6 @@ CELLS_METADATA_COLS = [
     "file",
     "region",
 ]
-TRANSFORMS = {
-    SpatialDataCONST.SCALE0: Identity(),
-    SpatialDataCONST.GLOBAL_CS: Identity(),
-}
 
 
 class MergeConfig(PathUtils):
@@ -315,8 +310,7 @@ class AstroSample(PathUtils):
             self.__fields = fields.drop(columns=cols_to_drop)
         return self.__fields
 
-    def _add_astropath_image_scale(self, level, dt):
-        scale_name = f"scale{level}"
+    def _add_image_scale(self, level, scale_name):
         xdata = open_zarr(self.paths.image, group=scale_name)
         #
         _scale = pow(2, level)
@@ -332,13 +326,14 @@ class AstroSample(PathUtils):
             scale=im_scale,
             transformations=im_transformations,
         )
-        return DataTree(name=scale_name, parent=dt, data=im)
+        return im.to_dataset(name="image", promote_attrs=True)
 
     def _build_multiscale_datatree_image(self):
-        dt = DataTree(name=SpatialDataCONST.MULTISCALE)
+        data_objects = {}
         for level in range(0, 10):
-            self._add_astropath_image_scale(level, dt)
-        return compute_coordinates(dt)
+            scale_name = f"scale{level}"
+            data_objects[scale_name] = self._add_image_scale(level, scale_name)
+        return compute_coordinates(DataTree.from_dict(data_objects))
 
     def _load_astropath_image(self, sdata):
         """load the astropath image if the path is not ``None``"""
@@ -384,7 +379,7 @@ class AstroSample(PathUtils):
             self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
         )
         sdata[shape_label] = ShapesModel.parse(
-            geoms_df, transformations=TRANSFORMS
+            geoms_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
         )
 
     def _update_cell_expression_cols(self, expr_ddf):
@@ -410,8 +405,7 @@ class AstroSample(PathUtils):
             filter_primary_area, meta=expr_ddf._meta
         )
         expr_df = expr_ddf.compute()
-        expr_df = expr_df.set_index("cellid", drop=False)
-        expr_df = expr_df.sort_index()
+        expr_df = expr_df.set_index("cellid", drop=False).sort_index()
         expr_df["cellid"] = expr_df["cellid"].astype(int64)
         #
         return expr_df
@@ -425,7 +419,8 @@ class AstroSample(PathUtils):
             self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, True
         )
         sdata[points_label] = PointsModel.parse(
-            positions, transformations=TRANSFORMS
+            positions,
+            transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS,
         )
         return points_label
 
@@ -478,7 +473,7 @@ class AstroSample(PathUtils):
             self.paths.sampleid, SIDUSCONST.ANNOTATIONS, True
         )
         sdata[shape_label] = ShapesModel.parse(
-            annos_df, transformations=TRANSFORMS
+            annos_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
         )
 
     def load_astropath(self):

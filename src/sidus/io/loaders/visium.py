@@ -7,14 +7,13 @@ import logging
 from typing import Optional
 import warnings
 
-from datatree import DataTree
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 from spatialdata.transformations import get_transformation, set_transformation
-
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
+from xarray import DataTree
 
 from .._ioutils import PathUtils
 from ...logging import LOGDEFS
@@ -115,14 +114,18 @@ class VisiumSample(PathUtils):
 
     def _create_multiscale_datatree(self, sdata, hires, lowres):
         #
-        dt = DataTree(name=SDCONST.MULTISCALE)
-        DataTree(name=SDCONST.SCALE0, parent=dt, data=sdata[hires])
-        DataTree(name=SDCONST.SCALE1, parent=dt, data=sdata[lowres])
-        #
+        dt = {
+            SDCONST.SCALE0: sdata[hires].to_dataset(
+                name="image", promote_attrs=True
+            ),
+            SDCONST.SCALE1: sdata[lowres].to_dataset(
+                name="image", promote_attrs=True
+            ),
+        }
         del sdata[hires]
         del sdata[lowres]
         #
-        return compute_coordinates(dt)
+        return compute_coordinates(DataTree.from_dict(dt))
 
     def _update_image_element_to_multiscale(
         self, sdata: SpatialData, spots_label: str
