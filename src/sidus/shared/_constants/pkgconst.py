@@ -1,11 +1,8 @@
 """Constants used throughout the package for data methods."""
 
 from dataclasses import dataclass
-import dask.config
 
-dask.config.set({"dataframe.query-planning": None})
-# pylint: disable=wrong-import-position
-from spatialdata.transformations.transformations import Identity  # noqa
+from spatialdata.transformations.transformations import Identity
 
 
 @dataclass
