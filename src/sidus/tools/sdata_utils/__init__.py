@@ -13,7 +13,7 @@ from .helpers import (
 
 from .accessors import TablesUtil
 
-from .expose import crop_xarray_image, preprocess, sc_qc_metrics
+from .expose import crop_xarray_image
 
 __all__ = (
     "update_sidus_attrs",
@@ -24,6 +24,4 @@ __all__ = (
     "TablesUtil",
     "DataTypeView",
     "crop_xarray_image",
-    "preprocess",
-    "sc_qc_metrics",
 )

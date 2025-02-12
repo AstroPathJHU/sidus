@@ -93,6 +93,7 @@ multiomic spatial datasets from multiple samples.
 .. autoapisummary::
 
    sidus.analysis
+   sidus.externals
    sidus.io
    sidus.tools
    sidus.plotting

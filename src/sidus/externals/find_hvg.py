@@ -14,10 +14,10 @@ import numpy as np
 import scanpy as sc
 from spatialdata import SpatialData
 
-from ..sdata_utils.accessors import TablesUtil
-from ...shared._constants import DCONST
-from ...shared._docs import _docstring
-from .._utils import RUtils
+from ..shared._constants import DCONST
+from ..shared._docs import _docstring
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools._utils import RUtils
 
 
 @_docstring.interpd

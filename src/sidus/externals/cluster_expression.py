@@ -10,9 +10,9 @@ from pathlib import Path
 import pandas
 import scanpy as sc
 
-from ..sdata_utils.accessors import TablesUtil
-from ...shared._docs import _docstring
-from .._utils import SIDUSRAND
+from ..shared._docs import _docstring
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools._utils import SIDUSRAND
 
 
 @_docstring.interpd

@@ -14,10 +14,10 @@ import SpaGCN as spg
 from spatialdata.transformations import get_transformation, Identity
 import torch
 
-from ..sdata_utils.accessors import TablesUtil
-from ..sdata_utils.helpers import lookup_element
-from ...shared._constants import DCONST
-from ...shared._docs import _docstring
+from ..shared._constants import DCONST
+from ..shared._docs import _docstring
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools.sdata_utils.helpers import lookup_element
 
 
 def _set_rand_seeds(seed=100):
