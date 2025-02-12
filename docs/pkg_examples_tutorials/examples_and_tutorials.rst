@@ -13,8 +13,8 @@ documentation.
    - '*': Beside the names indicates tutorials that have not been started
    - '+': Indicates tutorials that are in progress
 
-Core functionality of `sidus`
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Core functionality of ``sidus``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 .. grid:: 1 2 3 3
    :gutter: 2
 

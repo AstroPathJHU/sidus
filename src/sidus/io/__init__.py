@@ -4,9 +4,9 @@ Module for loading datasets from a :term:`sample` or :term:`project`.
 The *sidus* :mod:`.io` module provides efficient readers for loading spatial
 omics data for a :term:`sample` or multiple :term:`sample`\\s into a
 :class:`~spatialdata.SpatialData` instance. Data can also be loaded by the
-standard `spatialdata_io` package and made *sidus* compatible with
+standard ``spatialdata_io`` package and made *sidus* compatible with
 :func:`.update_sidus_attrs`. However, the *sidus* :mod:`.io`
-differs from the standard `spatialdata_io` package in a few significant
+differs from the standard ``spatialdata_io`` package in a few significant
 ways, which are detailed below and highlighted in the :ref:`loading_data`
 tutorial.
 
