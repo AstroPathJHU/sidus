@@ -564,7 +564,7 @@ def ranked_heatmap(
 
     Returns:
         Either a pn.Row; a Panel layout with widgets and an interactive heatmap
-        or a layout with multiple heatmaps (will not render widgets).
+            or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
     #
@@ -756,7 +756,7 @@ def pca_heatmap(
     is to be rendered, it will return a ``DynamicMap`` with buttons to change
     the data plotted.
 
-    Parameters:
+    Args:
         sdata: The :class:`~spatialdata.SpatialData` instance containing tables
             to plot.
         table_name: The table or list of tables from the
@@ -776,7 +776,7 @@ def pca_heatmap(
 
     Returns:
         Either a pn.Row; a Panel layout with widgets and an interactive heatmap
-        or a layout with multiple heatmaps (will not render widgets).
+            or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
     #
