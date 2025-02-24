@@ -50,7 +50,9 @@ class HeatmapBase(MetricsPlotBase):
 
     @property
     def groups(self):
-        """the groups from groupby"""
+        """
+        the groups from groupby
+        """
         if self.dendrogram_key is not None:
             return self.adata.uns[self.dendrogram_key]["categories_ordered"]
         # should check if all ordered are in groups
@@ -172,7 +174,9 @@ class HeatmapBase(MetricsPlotBase):
         return self.adata.var.index[idxs].tolist()
 
     def _select_var_indices(self):
-        """select the var values to plot"""
+        """
+        select the var values to plot
+        """
         if self.rank_key != "None":
             return self._select_var_indices_rank_key()
         if self.var_names[0] not in (None, "None"):
@@ -210,13 +214,11 @@ class HeatmapBase(MetricsPlotBase):
             .sort_values()
         )
         return {cat: sampled[cat].index.tolist() for cat in self.groups}
-        # return self.adata.obs.index.get_indexer(indices.index)
 
     def _select_obs_indices_random_n(self):
         return np.random.choice(
             self.adata.obs_names, self.n_obs, replace=False
         ).tolist()
-        # return np.flatnonzero(self.adata.obs.index.isin(indices))
 
     def _select_obs_indices(self):
         if self.rank_obs_by != "None" and self.groupby != "None":
@@ -340,7 +342,6 @@ class HeatmapBase(MetricsPlotBase):
             #
             if adata_element == "obs" and self.invert_axes:
                 positions.append((" ", f"{cat}-{inds[ind]}", cat))
-                # positions.append((" \n", f"{cat}-{inds[ind]}", ""))
             elif adata_element == "obs" and not self.invert_axes:
                 positions.append((f"{cat}-{inds[ind]}", " ", cat))
                 positions.append((f"{cat}-{inds[ind]}", " \n", ""))
@@ -515,8 +516,6 @@ def ranked_heatmap(
     layer: Optional[str] = None,
     uselog: Optional[bool] = False,
     var_type: Optional[str] = "Genes",
-    # obs_positions (group_labels, group_colorbar, dendrogram)
-    # var_positions (group_labels, group_colorbar, dendrogram)
     invert_axes: Optional[bool] = False,
     dynamic: Optional[bool] = True,
     **kwargs,
@@ -529,7 +528,7 @@ def ranked_heatmap(
     the data plotted.
 
     Args:
-       sdata: The :class:`~spatialdata.SpatialData` instance containing tables
+        sdata: The :class:`~spatialdata.SpatialData` instance containing tables
             to plot.
         table_name: The table or list of tables from the
             :class:`~spatialdata.SpatialData` object to plot. If multiple table
@@ -563,10 +562,12 @@ def ranked_heatmap(
         **kwargs: Custom Holoviews options for the heatmap plot.
 
     Returns:
-        Either a pn.Row; a Panel layout with widgets and an interactive heatmap
+        Either a pn.Row (a Panel layout with widgets and an interactive heatmap)
             or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
+    # obs_positions (group_labels, group_colorbar, dendrogram)
+    # var_positions (group_labels, group_colorbar, dendrogram)
     #
     var_names = [var_names] if not isinstance(var_names, list) else var_names
     #
@@ -775,7 +776,7 @@ def pca_heatmap(
         **kwargs: Custom Holoviews options for the heatmap plot.
 
     Returns:
-        Either a pn.Row; a Panel layout with widgets and an interactive heatmap
+        Either a pn.Row (a Panel layout with widgets and an interactive heatmap)
             or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
