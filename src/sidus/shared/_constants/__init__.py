@@ -11,6 +11,7 @@ from .pkgconst import (
     SpatialDataCONST,
 )
 from .pathconst import AstroPathCONST, PCONST, VisiumCONST
+from .plotconst import PlotOptions
 from .rnaconst import RNADCONST, GENESETCONST
 
 __all__ = (
@@ -23,6 +24,7 @@ __all__ = (
     "AstroPathCONST",
     "PCONST",
     "VisiumCONST",
+    "PlotOptions",
     "RNADCONST",
     "GENESETCONST",
 )

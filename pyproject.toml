@@ -22,7 +22,7 @@ dependencies = [
     "holoviews",
     "scanpy",
     "shapely>=2.0",
-    "spaGCN",
+    "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
     "spatialdata>0.2.5",
     "spatialdata_io",
 ]
@@ -86,11 +86,8 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
+    'ignore:Importing read_text from `anndata` is deprecated.', # spatialdata io
     'ignore:pkg_resources is deprecated as an API.:DeprecationWarning', # xarray_schema
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
-    'ignore:This package has been superseded by the `leidenalg`', # spaGCN
-    'ignore:Importing read_text from `anndata` is deprecated.', # spaGCN
-    'ignore:Importing read_csv from `anndata` is deprecated.', # spaGCN
-    'ignore:Importing read_mtx from `anndata` is deprecated.', # spaGCN
     'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
 ]

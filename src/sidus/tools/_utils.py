@@ -8,7 +8,8 @@ import dask.array as da
 from numpy import zeros, arange, ndarray
 from numpy.random import MT19937, SeedSequence, RandomState as NumpyRand
 from packaging.version import Version
-from pandas import DataFrame, CategoricalDtype
+from pandas import DataFrame, CategoricalDtype, Series
+from pandas.api.types import is_string_dtype
 
 from ..shared._constants import DCONST, MIFDEFCONST
 
@@ -25,10 +26,54 @@ def _get_std_label(label_id: str, label_exten: str):
     return DCONST.LABEL_SPACER.join((clean_label, label_exten))
 
 
+def _get_std_title(s):
+    """
+    Return a convenient formatted title for naming things like plots.
+
+    Removes "_" and white space. Also captializes words if they have no
+    capital letters.
+    """
+    words = s.replace("_", " ").split()
+    #
+    title = " ".join(
+        word if any(letter.isupper() for letter in word) else word.capitalize()
+        for word in words
+    )
+    return title.strip()
+
+
+def _series_to_category(series: Series):
+    """convert a series to category if not already done"""
+    if not isinstance(series, CategoricalDtype):
+        return series.astype(str).astype("category")
+    return series
+
+
 def _column_to_category(df: DataFrame, col: str):
     """convert a data frame columne to category if not already done"""
     if col in df.columns and not isinstance(df[col], CategoricalDtype):
         df[col] = df[col].astype("category")
+
+
+def _is_discrete(series, nunique=50):
+    """
+    Determine if a pandas Series contains discrete values.
+
+    From ChatGPT
+    """
+    # Check if the column is of integer type or has few unique values
+    # relative to the length
+
+    # A column is considered discrete if it's categorical, integer,
+    # or has a small number of unique values
+    #
+    if (
+        isinstance(series.dtype, CategoricalDtype)
+        or is_string_dtype(series)
+        or series.nunique() < nunique
+    ):
+        return True
+    return False
 
 
 class RUtils:
