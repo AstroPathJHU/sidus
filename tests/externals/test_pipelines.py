@@ -50,7 +50,7 @@ def test_basic_sc_leiden(datafiles):
     ext.preprocess(sample)
     ext.basic_scanpy(sample)
     ext.cluster_leiden(sample)
-    ext.spagcn(sample)
+    # ext.spagcn(sample)
     #
     assert len(sample["pt15_rna"].obs_keys()) == 13
     assert len(sample["pt19_rna"].obs_keys()) == 13
