@@ -13,7 +13,7 @@ documentation.
    - '*': Beside the names indicates tutorials that have not been started
    - '+': Indicates tutorials that are in progress
 
-Core functionality of ``sidus``
+Core Functionality of ``sidus``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 .. grid:: 1 2 3 3
    :gutter: 2
@@ -51,7 +51,7 @@ Core functionality of ``sidus``
 
 .. toctree::
    :hidden:
-   :caption: Core functionality of *sidus*
+   :caption: Core Functionality of *sidus*
 
    core/loading_data
    core/plotting_elements

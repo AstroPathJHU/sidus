@@ -177,7 +177,6 @@ class VisiumSample(PathUtils):
             )
         sdata_log.setLevel(sdata_init_level)
         #
-        # self._update_spot_index_to_string(sdata)
         if self._use_multiscale:
             self._update_image_element_to_multiscale(sdata, spots_label)
         # sidus keys

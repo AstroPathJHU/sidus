@@ -80,16 +80,6 @@ class PathUtils:
         return Path.joinpath(value1, value2)
 
     @staticmethod
-    def _path_filename(path: Union[Path, str]) -> Path:
-        """
-        wrapper for getting the file name from an input path
-
-        Args:
-            path: the path to extract a filename from
-        """
-        return Path(path).stem
-
-    @staticmethod
     def _path_name(path: Union[Path, str]) -> Path:
         """
         wrapper for getting the path name from an input path
@@ -98,16 +88,6 @@ class PathUtils:
             path: the path to extract a path name from
         """
         return Path(path).parent
-
-    @staticmethod
-    def _path_exists(path: Union[Path, str]) -> Path:
-        """
-        wrapper for checking if a file exists
-
-        Args:
-            path: file to check
-        """
-        return Path(path).is_dir()
 
     @staticmethod
     def _parse_version(version_number):
