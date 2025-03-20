@@ -3,8 +3,17 @@ logging class for the package
 """
 
 import logging
+import warnings
 
 from ._log_constants import LOGDEFS
+
+# this message is coming from spatialdata_io and we are ignoring it because it
+# is not something we can control / maintain thus it just causes confusion
+#
+warnings.filterwarnings(
+    "ignore",
+    message="Importing read_text from `anndata` is deprecated.",
+)
 
 
 def _set_log_level(log_level=None):

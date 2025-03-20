@@ -12,7 +12,7 @@ import param
 from spatialdata import SpatialData
 
 from .dendrogram import Dendrogram
-from .metric_plots import ensure_backend, MetricsPlotBase
+from .vizbase import ensure_backend, MetricsPlotBase
 
 
 class HeatmapBase(MetricsPlotBase):
@@ -453,7 +453,7 @@ class HeatmapBase(MetricsPlotBase):
         gspec = pn.GridSpec(
             styles={"background": "White", "border": "0px"},
             margin=0,
-            sizing_mode="fixed",
+            # sizing_mode="fixed",
         )
         gspec[0, :16] = dendrograms[0].opts(
             height=50,

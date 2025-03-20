@@ -18,7 +18,7 @@ def test_dataview(sampleid_pt15, datafiles):
     dview = tl.sdata_utils.DataTypeView(sdata)
     #
     assert dview.dtype == "rna"
-    assert dview.project_table_name == "pt15_rna"
+    assert dview.project_table_name == "merged_rna"
     #
     sdata["merged_rna"] = sdata["pt15_rna"].copy()
     dview = tl.sdata_utils.DataTypeView(sdata)

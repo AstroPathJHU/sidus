@@ -129,10 +129,8 @@ class ClusterSpatialSpaGCN(TablesUtil):
         Run SpaGCN on a set of samples
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
             n_clusters: Number of clusters to converge on (Defaults to
                 7).
         """
@@ -155,10 +153,8 @@ def spagcn(
 
     Args:
         %(TablesUtil:args)s
-        on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-        on_samples: Perform metrics only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         n_clusters: Number of clusters to converge on (Defaults to
             7).
         **kwargs: Keyword arguments for :class:`.TablesUtil`.

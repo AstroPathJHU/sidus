@@ -4,7 +4,7 @@ Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 
 from collections.abc import Mapping
 from math import ceil, floor
-from typing import Any, Optional, Union, Collection
+from typing import Any, Optional, Union, Collection, Callable
 
 from anndata import AnnData
 from geopandas import GeoDataFrame
@@ -39,6 +39,11 @@ class TablesUtil:
         Holds the :class:`.DataTypeView` accessor instance.
         """
 
+    @property
+    def has_project_table(self) -> bool:
+        """Check if the current instance has a project table"""
+        return self.dtview.project_table_name in self.dtview.sdata
+
     def _get_tables_to_iter(
         self,
         on_project: Optional[bool] = True,
@@ -48,10 +53,8 @@ class TablesUtil:
         Builds a list of tables to iter on based on the input.
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
         """
         if self.dtview.table_name is not None:
             return [self.dtview.table_name]
@@ -60,12 +63,36 @@ class TablesUtil:
         #
         if on_samples:
             table_names += self.dtview.table_keys
-        if on_project and self.dtview.project_table_name not in table_names:
+        if on_project and self.has_project_table:
+            # and self.dtview.project_table_name not in table_names
             table_names.append(self.dtview.project_table_name)
 
         return table_names
 
-    def _apply_method(
+    # pylint: disable=keyword-arg-before-vararg
+    def _apply_method_to_tables(
+        self,
+        func: Callable[..., None],
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+        *args,
+        **kwargs,
+    ) -> None:
+        """
+        Generalized method to apply on tables returned by _get_tables_to_iter.
+
+        Args:
+            func: The function to apply to each table.
+            %(on_project)s
+            %(on_samples)s
+            *args: Positional arguments to pass to func.
+            **kwargs: Keyword arguments to pass to func.
+        """
+        table_names = self._get_tables_to_iter(on_project, on_samples)
+        for c_table_name in table_names:
+            func(c_table_name, *args, **kwargs)
+
+    def _apply_method_to_tables_from_dict(
         self, method_dictionary, method_id, method_kwargs, table_name
     ):
         if isinstance(method_kwargs, bool):

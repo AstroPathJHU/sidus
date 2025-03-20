@@ -1,11 +1,12 @@
 """Build a basic dendrogram with HoloViews"""
 
+import math
 from typing import Optional
 
 import holoviews as hv
 import numpy as np
 import param
-from .metric_plots import MetricsPlotBase
+from .vizbase import MetricsPlotBase
 
 
 class Dendrogram(MetricsPlotBase):
@@ -34,7 +35,7 @@ class Dendrogram(MetricsPlotBase):
             return
         #
         locations = []
-        loc_ind = 0
+        loc_ind = 1
         #
         for cat in self.categories:
             cat_len = len(indices[cat])
@@ -92,9 +93,10 @@ class Dendrogram(MetricsPlotBase):
         #
         n_groups = len(self.categories)
         _paths = []
+        imax = 10 * math.ceil(np.max(self.icoord) / 10)
         #
         for x, y in zip(self.dcoord, self.icoord):
-            _shifted = np.array(y) / n_groups
+            _shifted = (np.array(y) / imax) * n_groups
             y_new = [
                 self.dendro_locs[_base][0]
                 + self.dendro_locs[_base][1] * _offset

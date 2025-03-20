@@ -53,18 +53,15 @@ class PreProcessScanpy(TablesUtil):
         setting some default values.
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
             **kwargs: keyword arguments passed to
                 :func:`scanpy.pp.calculate_qc_metrics`. Defaults
                 are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
-        #
-        for c_table_name in table_names:
-            self._sc_qc_metrics(c_table_name, **kwargs)
+        self._apply_method_to_tables(
+            self._sc_qc_metrics, on_project, on_samples, **kwargs
+        )
 
     def _validate_qc_metric_exist(self, table_name: str, **kwargs) -> None:
         """
@@ -111,10 +108,9 @@ class PreProcessScanpy(TablesUtil):
         del self.dtview.sdata[table_name]
         self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
 
-    def preprocess(
+    def _preprocess(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        table_name: str,
         filter_housekeeping: Optional[bool] = True,
         qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -124,10 +120,7 @@ class PreProcessScanpy(TablesUtil):
         Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            table_name: The table to run
             qc_metrics_kwargs: Keyword argument mapping for
                 :func:`scanpy.pp.calculate_qc_metrics`.
             filter_genes_kwargs: Keyword argument mapping for
@@ -135,32 +128,43 @@ class PreProcessScanpy(TablesUtil):
             filter_cells_kwargs: Keyword argument mapping for
                 :func:`scanpy.pp.filter_cells`.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        if filter_housekeeping:
+            self._filter_housekeeping_genes(table_name)
+        else:
+            self._qc_housekeeping_genes(table_name)
+            qc_metrics_kwargs = dict(qc_metrics_kwargs)
+            qc_metrics_kwargs.setdefault("qc_vars", ["mt", "hb", "ribo"])
+        #
+        self._validate_qc_metric_exist(table_name, **qc_metrics_kwargs)
         #
         if filter_genes_kwargs:
             filter_genes_kwargs = dict(filter_genes_kwargs)
             filter_genes_kwargs.setdefault("min_cells", 1)
+            sc.pp.filter_genes(
+                self.dtview.table(table_name), **filter_genes_kwargs
+            )
         #
-        for c_table_name in table_names:
-            #
-            if filter_housekeeping:
-                self._filter_housekeeping_genes(c_table_name)
-            else:
-                self._qc_housekeeping_genes(c_table_name)
-                qc_metrics_kwargs = dict(qc_metrics_kwargs)
-                qc_metrics_kwargs.setdefault("qc_vars", ["mt", "hb", "ribo"])
-            #
-            self._validate_qc_metric_exist(c_table_name, **qc_metrics_kwargs)
-            #
-            if filter_genes_kwargs:
-                sc.pp.filter_genes(
-                    self.dtview.table(c_table_name), **filter_genes_kwargs
-                )
-            #
-            if filter_cells_kwargs:
-                sc.pp.filter_cells(
-                    self.dtview.table(c_table_name), **filter_cells_kwargs
-                )
+        if filter_cells_kwargs:
+            sc.pp.filter_cells(
+                self.dtview.table(table_name), **filter_cells_kwargs
+            )
+
+    def preprocess(
+        self,
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+        **kwargs,
+    ):
+        """
+        Preprocess the data by running qc metrics and filter cells/genes.
+
+        Args:
+            %(on_project)s
+            %(on_samples)s
+        """
+        self._apply_method_to_tables(
+            self._preprocess, on_project, on_samples, **kwargs
+        )
 
 
 @_docstring.interpd
@@ -179,10 +183,8 @@ def preprocess(
 
     Args:
         %(TablesUtil:args)s
-        on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-        on_samples: Perform metrics only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         qc_metrics_kwargs: Keyword argument mapping for
             :func:`scanpy.pp.calculate_qc_metrics`.
         filter_genes_kwargs: Keyword argument mapping for
@@ -217,10 +219,8 @@ def sc_qc_metrics(
 
     Args:
         %(TablesUtil:args)s
-        on_project: Perform metrics only on the :term:`merged_key`
-            of the :term:`datatype_key` group.
-        on_samples: Perform metrics only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         kwargs: keyword arguments passed to
             :func:`scanpy.pp.calculate_qc_metrics`. Defaults
             are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.

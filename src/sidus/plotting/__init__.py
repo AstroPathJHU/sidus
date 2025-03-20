@@ -5,8 +5,8 @@ from .vizshapes import ShowShapes
 from .vizbase import SubPlots
 from .metric_heatmaps import pca_heatmap
 from .metric_heatmaps import ranked_heatmap
-from .metric_plots import metrics_plot
-from .metric_plots import scatter_plot
+from .vizmetrics import metrics_plot
+from .vizmetrics import scatter_plot
 
 __all__ = (
     "ShowImage",
