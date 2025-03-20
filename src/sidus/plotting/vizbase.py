@@ -306,6 +306,9 @@ class MetricsVizBase:
         #
 
 
+_docstring.interpd.update(PlotDocs.BASIC)
+
+
 def ensure_backend(backend="bokeh"):
     """ensure backend exists"""
     if backend not in hv.Store.renderers:

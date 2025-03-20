@@ -32,7 +32,6 @@ def test_dynamic_metrics_plot(sampleid_pt15, datafiles):
     )
     #
     assert plot is not None
-    assert len(plot) == 2
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)

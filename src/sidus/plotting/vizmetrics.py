@@ -19,8 +19,6 @@ from ..tools._utils import _is_discrete, _get_std_title, _series_to_category
 from ..shared._constants import PlotDocs, MetricWidgets
 from ..shared._docs import _docstring
 
-_docstring.interpd.update(PlotDocs.BASIC)
-
 
 @_docstring.interpd
 class MetricsPlot(MetricsPlotBase):
@@ -189,9 +187,11 @@ class MetricsPlot(MetricsPlotBase):
             df = pd.concat(dfs)
         #
         if len(self.param.colorby_groups.objects) > 1:
-            df = df.loc[df["color"].isin(self.colorby_groups)]
+            g = [str(gp) for gp in self.colorby_groups]
+            df = df.loc[df["color"].isin(g)]
         if len(self.param.groupby_groups.objects) > 1:
-            df = df.loc[df["group"].isin(self.groupby_groups)]
+            g = [str(gp) for gp in self.groupby_groups]
+            df = df.loc[df["group"].isin(g)]
         #
         return df
 
