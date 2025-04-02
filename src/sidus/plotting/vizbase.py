@@ -343,15 +343,29 @@ class MetricsPlotBase(param.Parameterized):
         doc=PlotDocs.USELOG,
     )
     var_type = param.String(default=None)
+    colorby_groups = param.ListSelector(default=["All"], objects=["All"])
+    groupby_groups = param.ListSelector(default=["All"], objects=["All"])
 
     def __init__(
-        self, sdata: SpatialData, plot_options=None, column=None, **params
+        self,
+        sdata: SpatialData,
+        plot_options=None,
+        column=None,
+        colorby_groups=None,
+        groupby_groups=None,
+        **params,
     ):
+        #
         if not sdata.tables:
             raise ValueError(
                 "SpatialData object must contain at least one table."
             )
-        super().__init__(sdata=sdata, **params)
+        super().__init__(
+            sdata=sdata,
+            colorby_groups=self._update_grouping_input(colorby_groups),
+            groupby_groups=self._update_grouping_input(groupby_groups),
+            **params,
+        )
         # This is done here because the number of allowed inputs can vary.
         self.column = pn.widgets.MultiChoice(
             options=[],
@@ -375,6 +389,13 @@ class MetricsPlotBase(param.Parameterized):
     def adata(self) -> AnnData:
         """Returns the AnnData object for the currently selected table."""
         return self.sdata[self.table_name]
+
+    def _update_grouping_input(self, grouping):
+        if grouping is None:
+            return ["All"]
+        if isinstance(grouping, str):
+            return [grouping]
+        return grouping
 
     def handle_column_input(self, column):
         """handle the column input"""
@@ -418,6 +439,11 @@ class MetricsPlotBase(param.Parameterized):
         with param.parameterized.discard_events(self):
             # list selectors of n dims
             if isinstance(c_param_param, param.ListSelector):
+                #
+                if isinstance(ndims, str) and ndims == "reset":
+                    setattr(self, param_name, new_params)
+                    return
+                #
                 c_new_params = c_param
                 for dim in range(ndims):
                     if c_new_params[dim] not in new_params:
@@ -689,3 +715,17 @@ class MetricsPlotBase(param.Parameterized):
         ):
             return []
         return col_data.unique().tolist()
+
+    def _get_colors_from_cmap(self, color_groups=None):
+        """
+        Return a colors list from a dictionary color map or a cmap name.
+        """
+        if isinstance(self.cmap, dict):
+            return [self.cmap[color] for color in sorted(color_groups)]
+        #
+        colors_list = [
+            rgb2hex(color)
+            for color in get_cmap(self.cmap, lut=len(color_groups)).colors
+        ]
+        #
+        return colors_list  # dict(zip(color_groups, colors_list))

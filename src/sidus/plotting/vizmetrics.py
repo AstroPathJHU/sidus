@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from typing import Any, Union, Optional
 
-
 from anndata._core.views import ArrayView
 import holoviews as hv
 from holoviews import opts
@@ -43,27 +42,6 @@ class MetricsPlot(MetricsPlotBase):
     basis = param.Selector(default="obs", objects=["obs", "var", "var_columns"])
     kind = param.Selector(objects=["histogram", "violin", "bar"])
     kde = param.Boolean(default=True, doc=PlotDocs.KDE)
-    colorby_groups = param.ListSelector(default=["All"], objects=["All"])
-    groupby_groups = param.ListSelector(default=["All"], objects=["All"])
-
-    def __init__(self, *args, colorby_groups, groupby_groups, **params):
-        # allow for string and None input
-        colorby_groups = self._update_grouping_input(colorby_groups)
-        groupby_groups = self._update_grouping_input(groupby_groups)
-        #
-        super().__init__(
-            *args,
-            colorby_groups=colorby_groups,
-            groupby_groups=groupby_groups,
-            **params,
-        )
-
-    def _update_grouping_input(self, grouping):
-        if grouping is None:
-            return ["All"]
-        if isinstance(grouping, str):
-            return [grouping]
-        return grouping
 
     @param.depends("colorby", watch=True)
     def _on_colorby_change(self):
@@ -508,7 +486,6 @@ class ScatterPlot(MetricsPlotBase):
     dimensions = param.ListSelector(default=[None, None])
     x_dimension = param.Selector(default=None, objects=[])
     y_dimension = param.Selector(default=None, objects=[])
-    groups = param.ListSelector(default=["All"], objects=["All"])
     kind = param.Selector(default="scatter", objects=["scatter"])
 
     def update_dimensions_options(self):
@@ -516,12 +493,7 @@ class ScatterPlot(MetricsPlotBase):
         Update ``dimensions`` options based on the selected ``basis``.
         """
         if self.basis == "var":
-            if self.var_column is not None and self.var_column != "None":
-                dimensions_opts = list(
-                    self.adata.var.loc[:, self.var_column].unique()
-                )
-            else:
-                dimensions_opts = list(self.adata.var_names)
+            dimensions_opts = self._update_var_column_options()
         elif self.basis == "var_columns":
             dimensions_opts = self.adata.var.select_dtypes(
                 include=np.number
@@ -593,9 +565,8 @@ class ScatterPlot(MetricsPlotBase):
             self.colorby, default_categorical=False, update_cmap=True
         )
         #
-        self.param.groups.objects = group_opts
-        if self.groups not in group_opts:
-            self.param.update(groups=group_opts)
+        self.param.colorby_groups.objects = group_opts
+        self.param.update(colorby_groups=group_opts)
 
     @param.depends("x_dimension", "y_dimension", watch=True)
     def _on_xy_dimension_change(self):
@@ -608,7 +579,7 @@ class ScatterPlot(MetricsPlotBase):
         "dimensions",
         "colorby",
         "layer",
-        "groups",
+        "colorby_groups",
         "uselog",
     )
     def render_scatterplot(self):
@@ -616,8 +587,8 @@ class ScatterPlot(MetricsPlotBase):
         collect the data and render the heatmap when any settings change.
         """
         grps = (
-            [self.basis, self.colorby, self.groups]
-            if len(self.param.groups.objects) > 1
+            [self.basis, self.colorby, self.colorby_groups]
+            if len(self.param.colorby_groups.objects) > 1
             else None
         )
         #
@@ -741,7 +712,7 @@ def scatter_plot(
     dimensions: Optional[Union[list[tuple[str, int]], tuple[int, str]]] = None,
     colorby: Optional[Union[list[str], str]] = None,
     layer: Optional[str] = None,
-    groups: Optional[list[str]] = "All",
+    colorby_groups: Optional[Union[str, list[str]]] = None,
     uselog: Optional[bool] = False,
     dynamic: Optional[bool] = True,
     **plot_options,
@@ -769,7 +740,8 @@ def scatter_plot(
             tuples is passed, multiple plots will be rendered.
         colorby: %(COLORBY)s
         layer: %(LAYER)s
-        groups: Groups from the ``colorby`` column to plot (only valid if
+        colorby_groups: Groups from the ``colorby`` column to plot (only valid
+            if
             the ``colorby`` column is categorical (defined as having ``dtypes``
             of integer or string or having less than 50 elements). ``groups``
             will be cast to all plots.
@@ -784,7 +756,6 @@ def scatter_plot(
     ensure_backend()
     #
     dimensions = [None, None] if dimensions is None else dimensions
-    groups = [groups] if isinstance(groups, str) else groups
     #
     if (
         isinstance(dimensions[0], list)
@@ -801,7 +772,7 @@ def scatter_plot(
             colorbys=colorby,
             basis=basis,
             multi_dimensions=dimensions,
-            groups=groups,
+            colorby_groups=colorby_groups,
             var_column=var_column,
             uselog=uselog,
             plot_options=plot_options,
@@ -814,7 +785,7 @@ def scatter_plot(
         colorby=colorby,
         basis=basis,
         dimensions=dimensions,
-        groups=groups,
+        colorby_groups=colorby_groups,
         var_column=var_column,
         uselog=uselog,
         plot_options=plot_options,
@@ -835,7 +806,7 @@ def scatter_plot(
                 "y_dimension",
                 "colorby",
                 "layer",
-                "groups",
+                "colorby_groups",
                 "uselog",
             ],
         )

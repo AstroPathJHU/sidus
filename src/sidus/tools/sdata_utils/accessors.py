@@ -719,10 +719,8 @@ class ShapesHandler:
         return self.sdata[tables_with_column_key[0]]
 
     def __get_table_with_column_key(self, column) -> AnnData:
-        #
         if self._table_name is not None:
             return self.__validate_table_name(column)
-        #
         return self.__search_for_table(column)
 
     def __subset_data_on_column(self, ganno: GeoDataFrame, column: str, value):

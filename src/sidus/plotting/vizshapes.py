@@ -632,6 +632,13 @@ class ShowShapes(ShowImage):
     ):
         super().__init__(*args, **kwargs)
         #
+        self._get_shapes(shapes_element_id, column, table_name)
+        self.__shapes_kwargs = dict(shapes_kwargs)
+        self.__axes_defaults()
+        self.__sort_shapes()
+
+    def _get_shapes(self, shapes_element_id, column, table_name):
+        #
         self.__shapes = ShapesHandler(
             self.sdata,
             sampleid=self._sampleid,
@@ -643,9 +650,6 @@ class ShowShapes(ShowImage):
         )
         #
         self._shapes_data = self.__shapes.shapes
-        self.__shapes_kwargs = dict(shapes_kwargs)
-        self.__axes_defaults()
-        self.__sort_shapes()
 
     def __axes_defaults(self):
         """ """
