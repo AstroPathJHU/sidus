@@ -1,6 +1,6 @@
 # pylint: skip-file
 
-""" my conftest """
+"""my conftest"""
 
 from spatialdata_io import visium as visum_rna_io
 from warnings import catch_warnings, simplefilter
@@ -22,7 +22,8 @@ def load_rna_sdata(sampleid, files):
     return update_sidus_attrs(
         sdata,
         table_key=SpatialDataCONST.TABLE_ID,
-        datatype_key=MODALITYCONST.RNA_MODALITY_ID,
-        merged_key=MODALITYCONST.RNA_MODALITY_MERGED_KEY,
+        datatype_key=MODALITYCONST.RNA_DATATYPE,
+        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+        merged_key=MODALITYCONST.RNA_MERGED_KEY,
         sampleid=sampleid,
     )

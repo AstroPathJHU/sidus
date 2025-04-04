@@ -35,10 +35,12 @@ def sidus_element_label(
     return DCONST.LABEL_SPACER.join((str(sampleid), element_label))
 
 
+# pylint: disable=too-many-branches
 def update_sidus_attrs(
     sdata: SpatialData,
     table_key: str,
     datatype_key: Optional[str] = None,
+    modality_key: Optional[str] = None,
     merged_key: Optional[str] = None,
     sampleid_key: Optional[str] = None,
     sampleid: Optional[Union[str, int, list]] = None,
@@ -52,6 +54,7 @@ def update_sidus_attrs(
 
     :term:`sidus attributes` keys:
         - :term:`datatype_key`
+        - :term:`modality_key`
         - :term:`merged_key` (defaults to "merged")
         - :term:`sampleid_key`
 
@@ -64,6 +67,8 @@ def update_sidus_attrs(
         table_key: The table key to work on.
         datatype_key: A value specifying the ``datatype``. This will be added
             to a "datatype_key" in the :term:`sidus attributes`.
+        modality_key: A value specifying the ``modality``. This will be added
+            to a "modality_key" in the :term:`sidus attributes`.
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
             in the :term:`sidus attributes` (Defaults to "merged)".
@@ -79,11 +84,19 @@ def update_sidus_attrs(
         :ref:`loading_data` for an example of implementation.
     """
     attrs = sdata[table_key].uns.get(SIDUSCONST.ATTRS_KEY, {})
+    #
     if datatype_key:
         attrs[SIDUSCONST.DATATYPE_KEY] = datatype_key
     elif not attrs.get(SIDUSCONST.DATATYPE_KEY):
         raise ValueError(
             "datatype key must be supplied on initial attribute definition"
+        )
+    #
+    if modality_key:
+        attrs[SIDUSCONST.MODALITY_KEY] = modality_key
+    elif not attrs.get(SIDUSCONST.MODALITY_KEY):
+        raise ValueError(
+            "modality key must be supplied on initial attribute definition"
         )
     #
     if merged_key:
@@ -186,15 +199,17 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     Returns the sidus keys for a table.
 
     Returns a tuple as :term:`datatype_key`, :term:`merged_key`,
-    :term:`sampleid_key`.
+    :term:`sampleid_key`, :term:`modality_key`.
     """
     if not isinstance(table, AnnData):
         raise ValueError("input must be a AnnData instance to get keys")
-    merged_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+
     datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
+    modality_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MODALITY_KEY]
+    merged_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
     sampleid_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
     #
-    return datatype_key, merged_key, sampleid_key
+    return datatype_key, merged_key, sampleid_key, modality_key
 
 
 class AttrsHandler:

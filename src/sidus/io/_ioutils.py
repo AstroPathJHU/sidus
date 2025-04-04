@@ -165,7 +165,7 @@ def __get_spatial_keys_from_dataframe(
     #
     if label is None:
         label = sidus_element_label(
-            samples[0], MODALITYCONST.MIF_MODALITY_ID, True
+            samples[0], MODALITYCONST.VECTRA_MODALITY_ID, True
         )
     #
     if region_id not in data.columns:
@@ -176,6 +176,8 @@ def __get_spatial_keys_from_dataframe(
     return data, regions, label, samples
 
 
+# pylint: disable=too-many-positional-arguments
+# pylint: disable=too-many-branches
 def add_table_from_dataframe(
     sdata: SpatialData,
     cells: DataFrame,
@@ -187,6 +189,7 @@ def add_table_from_dataframe(
     coordinate_ids: Optional[list[str]] = None,
     label: Optional[str] = None,
     datatype_key: Optional[str] = "misc",
+    modality_key: Optional[str] = "misc",
     merged_key: Optional[str] = None,
     uns: Optional[dict] = None,
 ):
@@ -216,6 +219,7 @@ def add_table_from_dataframe(
         label: The label for the element which will be used for the
             element (Defaults to "sampleid_X_mIF").
         datatype_key: for :term:`sidus attributes` (Defaults to "misc")
+        modality_key: for :term:`sidus attributes` (Defaults to "misc")
         merged_key: for :term:`sidus attributes` (Defaults to "merged")
     """
     #
@@ -252,6 +256,7 @@ def add_table_from_dataframe(
         sdata,
         table_key=label,
         datatype_key=datatype_key,
+        modality_key=modality_key,
         merged_key=merged_key,
         sampleid=sampleids,
     )

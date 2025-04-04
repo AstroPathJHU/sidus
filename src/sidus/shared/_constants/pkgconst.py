@@ -47,6 +47,7 @@ class SIDUSCONST:
     ATTRS_KEY = "sidus_attrs"
     #
     DATATYPE_KEY = "datatype_key"
+    MODALITY_KEY = "modality_key"
     MERGED_KEY = "merged_key"
     MERGED_KEY_ID = "merged"
     SAMPLEID_KEY = "sampleid_key"
@@ -92,14 +93,19 @@ class MODALITYCONST:
 
     #
     MULTI_MODALITY_ID = "multi"
-    RNA_MODALITY_ID = "rna"
-    MIF_MODALITY_ID = "mIF"
+    VISIUM_MODALITY_ID = "visium"
+    VECTRA_MODALITY_ID = "vectra"
+    POLARIS_MODALITY_ID = "polaris"
     #
-    RNA_MODALITY_MERGED_KEY = DCONST.LABEL_SPACER.join(
-        (SIDUSCONST.MERGED_KEY_ID, RNA_MODALITY_ID)
+    MULTI_DATATYPE = "multi"
+    RNA_DATATYPE = "rna"
+    MIF_DATATYPE = "mIF"
+    #
+    RNA_MERGED_KEY = DCONST.LABEL_SPACER.join(
+        (SIDUSCONST.MERGED_KEY_ID, RNA_DATATYPE)
     )
-    MIF_MODALITY_MERGED_KEY = DCONST.LABEL_SPACER.join(
-        (SIDUSCONST.MERGED_KEY_ID, MIF_MODALITY_ID)
+    MIF_MERGED_KEY = DCONST.LABEL_SPACER.join(
+        (SIDUSCONST.MERGED_KEY_ID, MIF_DATATYPE)
     )
 
 

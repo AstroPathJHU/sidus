@@ -259,8 +259,8 @@ class AstroSample(PathUtils):
     def __init__(
         self,
         *args,
-        datatype_key: Optional[str] = MODALITYCONST.MIF_MODALITY_ID,
-        merged_key: Optional[str] = MODALITYCONST.MIF_MODALITY_MERGED_KEY,
+        datatype_key: Optional[str] = MODALITYCONST.MIF_DATATYPE,
+        merged_key: Optional[str] = MODALITYCONST.MIF_MERGED_KEY,
         merge_config_path: Optional[Union[Path, str]] = None,
         **kwargs,
     ):
@@ -461,6 +461,7 @@ class AstroSample(PathUtils):
             metadata_ids=CELLS_METADATA_COLS,
             coordinate_ids=["cellxpos", "cellypos"],
             datatype_key=self._datatype_key,
+            modality_key=MODALITYCONST.VECTRA_MODALITY_ID,
             merged_key=self._merged_key,
             uns=self.merge_elements,
         )
