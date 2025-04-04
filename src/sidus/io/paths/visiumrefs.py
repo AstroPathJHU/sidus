@@ -10,7 +10,8 @@ from pathlib import Path
 from .samplerefs import SampleSpatialPaths
 from ...shared._constants import VisiumCONST
 from ...shared._docs import _docstring
-from ...logging import sidus_logger, WARNINGS
+from ...logging import sidus_logger
+from ...logging._log_constants import WARN
 
 
 @_docstring.interpd
@@ -182,7 +183,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
                 VisiumCONST.TISSUE_POSITIONS_SPEC_2
             )
         #
-        sidus_logger.warning(WARNINGS.SPOTS_FILE_WARNING)
+        sidus_logger.warning(WARN.SPOTS_FILE_WARNING)
         #
         return self.spaceranger_spatial
 

@@ -86,19 +86,16 @@ class GetMetrics(TablesUtil):
                 the score added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_score".
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
             **kwargs: Keyword arguments that are passed to
                 :func:`~scanpy.tl.score_genes`.
         """
         var_sets = self.validate_var_sets(var_sets)
         #
-        table_names = self._get_tables_to_iter(on_project, on_samples)
-        #
-        for c_table_name in table_names:
-            self._score_vars(c_table_name, var_sets, **kwargs)
+        self._apply_method_to_tables(
+            self._score_vars, on_project, on_samples, var_sets, **kwargs
+        )
 
     @staticmethod
     def _index_and_count_vars(
@@ -144,12 +141,10 @@ class GetMetrics(TablesUtil):
                 the score added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_score".
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
         """
         var_sets = self.validate_var_sets(var_sets)
-        table_names = self._get_tables_to_iter(on_project, on_samples)
-        for c_table_name in table_names:
-            self._count_vars(c_table_name, var_sets)
+        self._apply_method_to_tables(
+            self._count_vars, on_project, on_samples, var_sets
+        )

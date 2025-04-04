@@ -14,10 +14,10 @@ import SpaGCN as spg
 from spatialdata.transformations import get_transformation, Identity
 import torch
 
-from ..sdata_utils.accessors import TablesUtil
-from ..sdata_utils.helpers import lookup_element
-from ...shared._constants import DCONST
-from ...shared._docs import _docstring
+from ..shared._constants import DCONST
+from ..shared._docs import _docstring
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools.sdata_utils.helpers import lookup_element
 
 
 def _set_rand_seeds(seed=100):
@@ -129,10 +129,8 @@ class ClusterSpatialSpaGCN(TablesUtil):
         Run SpaGCN on a set of samples
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
             n_clusters: Number of clusters to converge on (Defaults to
                 7).
         """
@@ -155,10 +153,8 @@ def spagcn(
 
     Args:
         %(TablesUtil:args)s
-        on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-        on_samples: Perform metrics only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         n_clusters: Number of clusters to converge on (Defaults to
             7).
         **kwargs: Keyword arguments for :class:`.TablesUtil`.

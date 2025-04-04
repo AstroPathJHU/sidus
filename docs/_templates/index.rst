@@ -16,6 +16,7 @@ Modules
    :hidden:
    
    /_generated/sidus/analysis/index
+   /_generated/sidus/externals/index
    /_generated/sidus/io/index
    /_generated/sidus/tools/index
    /_generated/sidus/plotting/index
@@ -23,6 +24,7 @@ Modules
 .. autoapisummary::
 
    sidus.analysis
+   sidus.externals
    sidus.io
    sidus.tools
    sidus.plotting

@@ -14,10 +14,10 @@ import numpy as np
 import scanpy as sc
 from spatialdata import SpatialData
 
-from ..sdata_utils.accessors import TablesUtil
-from ...shared._constants import DCONST
-from ...shared._docs import _docstring
-from .._utils import RUtils
+from ..shared._constants import DCONST
+from ..shared._docs import _docstring
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools._utils import RUtils
 
 
 @_docstring.interpd
@@ -73,10 +73,8 @@ class FindHVGScanpy(TablesUtil):
         Run basic scanpy hvg pipeline
 
         Args:
-            on_project: Perform only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
             normalize: Keyword argument mapping for
                 :func:`scanpy.pp.normalize_total`.
             log1p: Keyword argument mapping for
@@ -87,11 +85,15 @@ class FindHVGScanpy(TablesUtil):
         table_names = self._get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
-            self._apply_method(
+            self._apply_method_to_tables_from_dict(
                 self.sc_hvg, "normalize", normalize, c_table_name
             )
-            self._apply_method(self.sc_hvg, "log1p", log1p, c_table_name)
-            self._apply_method(self.sc_hvg, "find_hvg", find_hvg, c_table_name)
+            self._apply_method_to_tables_from_dict(
+                self.sc_hvg, "log1p", log1p, c_table_name
+            )
+            self._apply_method_to_tables_from_dict(
+                self.sc_hvg, "find_hvg", find_hvg, c_table_name
+            )
 
 
 @_docstring.interpd
@@ -112,10 +114,8 @@ def basic_scanpy(
 
     Args:
         %(TablesUtil:args)s
-        on_project: Perform only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-        on_samples: Perform only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         normalize: Keyword argument mapping for
             :func:`scanpy.pp.normalize_total`.
         log1p: Keyword argument mapping for
@@ -321,7 +321,8 @@ class FindHVGSCTransform(TablesUtil):
                 cols.str.contains(f"^pct.*{var_id}$")
             ].tolist()
         #
-        kwargs.setdefault("vars_to_regress", vars_to_regress)
+        if len(vars_to_regress) > 0:
+            kwargs.setdefault("vars_to_regress", vars_to_regress)
         return kwargs
 
     def _sctransform(self, table_name: str, **kwargs):
@@ -414,10 +415,8 @@ def sctransform(
 
     Args:
         %(FindHVGSCTransform:args)s
-        on_project: Perform metrics only on the :term:`merged_key`
-            of the :term:`datatype_key` group.
-        on_samples: Perform metrics only on the separate sample tables
-            defined by having the same :term:`datatype_key`.
+        %(on_project)s
+        %(on_samples)s
         **kwargs: Keyword arguments passed to `SCTransform`. For the arg
                 names, use '_' instead of '.'.
     """

@@ -9,7 +9,7 @@ from __future__ import annotations
 import inspect
 from importlib import import_module
 import pkgutil
-from typing import MethodWrapperType, MethodDescriptorType
+from typing import MethodWrapperType, MethodDescriptorType, types
 
 from sphinx.util.docstrings import prepare_docstring
 from sphinx.util.typing import stringify_annotation
@@ -28,14 +28,12 @@ for module in modules:
     mod = import_module(module.name)
     classes += inspect.getmembers(mod, inspect.isclass)
 
-inherited_elements_to_skip = tuple(["with_traceback"])
-
 
 def elements_to_skip(app, what, name, obj, skip, options):
     if what == "package" and "_docs" in name:
         return True
     if what in ("attribute", "method", "data", "property") and obj.inherited:
-        if "._" in name or name.endswith(inherited_elements_to_skip):
+        if "._" in name or name.endswith("with_traceback"):
             return True
     return skip
 
@@ -50,6 +48,24 @@ def find_attr(name):
         if hasattr(class_[1], name):
             return getattr(class_[1], name)
     return None
+
+
+def should_process(what, obj, name):
+    #
+    if what not in ("class", "function", "method"):
+        return False
+    #
+    obj = find_attr(name)
+    if (
+        isinstance(
+            obj, (MethodDescriptorType, MethodWrapperType, types.MethodType)
+        )
+        or obj.__doc__ is None
+        or "doc" in getattr(obj, "__name__", "")
+        or (name.startswith("__") and name.endswith("__"))
+    ):
+        return False
+    return obj
 
 
 def update_arg_line(obj, line_content, arg_name):
@@ -87,68 +103,60 @@ def update_arg_line(obj, line_content, arg_name):
 
 def process_docstring(app, what, name, obj, options, lines):
     #
-    if what in ("class", "function"):  # "method",
-        # class method in resolution mapping breaks
-        # possible solution here
-        #  https://stackoverflow.com/a/70311041
+    obj = should_process(what, obj, name)
+    #
+    if not obj:
+        return
+    #
+    obj = interpd(obj)
+    lines[:] = prepare_docstring(obj.__doc__)
+    #
+    is_args_section = False
+    lines_to_remove = []
+    in_kwargs_section = False
+    arg_names = []
+    # edit the args sections for :param:
+    for idx, line in enumerate(lines):
         #
-        obj = find_attr(name)
-        if (
-            isinstance(obj, (MethodDescriptorType, MethodWrapperType))
-            or obj.__doc__ is None
-            or "doc" in obj.__name__
-            or (name.startswith("__") and name.endswith("__"))
-        ):
-            return
-        obj = interpd(obj)
-        lines[:] = prepare_docstring(obj.__doc__)
+        if "Args:" in line:
+            lines[idx] = ""
+            is_args_section = True
+            continue
         #
-        is_args_section = False
-        lines_to_remove = []
-        in_kwargs_section = False
-        arg_names = []
-        # edit the args sections for :param:
-        for idx, line in enumerate(lines):
-            #
-            if "Args:" in line:
-                lines[idx] = ""
-                is_args_section = True
+        if not is_args_section:
+            continue
+        #
+        if line == "":  # end of args
+            break
+        #
+        if line.strip().startswith("**kwargs:"):
+            in_kwargs_section = True
+            lines_to_remove.append(idx)
+            continue
+        #
+        indent = len(line) - len(line.lstrip())
+        line_content = line.lstrip()
+        #
+        if in_kwargs_section:
+            if indent == 4:
+                in_kwargs_section = False
+            else:
+                lines_to_remove.append(idx)
                 continue
-            #
-            if not is_args_section:
-                continue
-            #
-            if line == "":  # end of args
-                break
-            #
-            if line.strip().startswith("**kwargs:"):
+        #
+        if indent == 4:
+            arg_name = line_content.split(":", 1)[0]
+            if arg_name in arg_names:
                 in_kwargs_section = True
                 lines_to_remove.append(idx)
                 continue
-            #
-            indent = len(line) - len(line.lstrip())
-            line_content = line.lstrip()
-            #
-            if in_kwargs_section:
-                if indent == 4:
-                    in_kwargs_section = False
-                else:
-                    lines_to_remove.append(idx)
-                    continue
-            #
-            if indent == 4:
-                arg_name = line_content.split(":", 1)[0]
-                if arg_name in arg_names:
-                    in_kwargs_section = True
-                    lines_to_remove.append(idx)
-                    continue
-                arg_names.append(arg_name)
-                lines[idx] = update_arg_line(obj, line_content, arg_name)
-            else:
-                lines[idx] = f"    {line_content}"
-            #
-        for index in sorted(lines_to_remove, reverse=True):
-            del lines[index]
+            arg_names.append(arg_name)
+            lines[idx] = update_arg_line(obj, line_content, arg_name)
+        else:
+            lines[idx] = f"    {line_content}"
+        #
+    for index in sorted(lines_to_remove, reverse=True):
+        del lines[index]
 
 
 def setup(sphinx):

@@ -4,14 +4,12 @@ Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 
 from collections.abc import Mapping
 from math import ceil, floor
-from types import MappingProxyType
-from typing import Any, Optional, Union, Collection
+from typing import Any, Optional, Union, Collection, Callable
 
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from numpy import ravel, where
 from pandas import concat, Series
-import scanpy as sc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from shapely.geometry import box
 from spatialdata import SpatialData, get_extent
@@ -22,7 +20,6 @@ from xarray import DataTree
 from xarray.core.dataarray import DataArray
 
 from .helpers import lookup_element, get_sidus_keys, DataTypeView
-from ...shared._constants import DCONST
 from ...shared._docs import _docstring
 
 
@@ -42,6 +39,11 @@ class TablesUtil:
         Holds the :class:`.DataTypeView` accessor instance.
         """
 
+    @property
+    def has_project_table(self) -> bool:
+        """Check if the current instance has a project table"""
+        return self.dtview.project_table_name in self.dtview.sdata
+
     def _get_tables_to_iter(
         self,
         on_project: Optional[bool] = True,
@@ -51,10 +53,8 @@ class TablesUtil:
         Builds a list of tables to iter on based on the input.
 
         Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
+            %(on_project)s
+            %(on_samples)s
         """
         if self.dtview.table_name is not None:
             return [self.dtview.table_name]
@@ -63,12 +63,36 @@ class TablesUtil:
         #
         if on_samples:
             table_names += self.dtview.table_keys
-        if on_project and self.dtview.project_table_name not in table_names:
+        if on_project and self.has_project_table:
+            # and self.dtview.project_table_name not in table_names
             table_names.append(self.dtview.project_table_name)
 
         return table_names
 
-    def _apply_method(
+    # pylint: disable=keyword-arg-before-vararg
+    def _apply_method_to_tables(
+        self,
+        func: Callable[..., None],
+        on_project: Optional[bool] = True,
+        on_samples: Optional[bool] = True,
+        *args,
+        **kwargs,
+    ) -> None:
+        """
+        Generalized method to apply on tables returned by _get_tables_to_iter.
+
+        Args:
+            func: The function to apply to each table.
+            %(on_project)s
+            %(on_samples)s
+            *args: Positional arguments to pass to func.
+            **kwargs: Keyword arguments to pass to func.
+        """
+        table_names = self._get_tables_to_iter(on_project, on_samples)
+        for c_table_name in table_names:
+            func(c_table_name, *args, **kwargs)
+
+    def _apply_method_to_tables_from_dict(
         self, method_dictionary, method_id, method_kwargs, table_name
     ):
         if isinstance(method_kwargs, bool):
@@ -96,148 +120,6 @@ class TablesUtil:
         if isinstance(vals, str):
             return adata.var[adata.var[var_name] == vals]
         return adata.var[adata.var[var_name].isin(vals)]
-
-    def _sc_qc_metrics(self, table_name: str, **kwargs) -> None:
-        """
-        Get QC metrics on a single qc metric.
-
-        Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
-        setting some default values.
-
-        Args:
-            table_name: The table to run :func:`scanpy.pp.calculate_qc_metrics`
-                on.
-            **kwargs: keyword arguments passed to
-                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
-                are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
-        """
-        kwargs.setdefault("inplace", True)
-        kwargs.setdefault("log1p", True)
-        kwargs.setdefault("percent_top", None)
-        #
-        sc.pp.calculate_qc_metrics(self.dtview.table(table_name), **kwargs)
-
-    def sc_qc_metrics(
-        self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
-        **kwargs,
-    ) -> None:
-        """
-        Get QC metrics iterating on the datatype tables.
-
-        Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
-        setting some default values.
-
-        Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
-            **kwargs: keyword arguments passed to
-                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
-                are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
-        """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
-        #
-        for c_table_name in table_names:
-            self._sc_qc_metrics(c_table_name, **kwargs)
-
-    def _validate_qc_metric_exist(self, table_name: str, **kwargs) -> None:
-        """
-        Validate mertics was run on a table by checking for "total_gene_counts"
-
-        If not run then the QC metrics will be performed on the table.
-
-        Args:
-            table_name: The table to run :func:`scanpy.pp.calculate_qc_metrics`
-                on.
-            **kwargs: keyword arguments passed to
-                :func:`scanpy.pp.calculate_qc_metrics`. Defaults
-                are ``inplace=True``, ``log1p=True``, and for immune
-                receptor data ``percent_top=None``.
-        """
-        if DCONST.TOTAL_COUNTS not in self.dtview.table(table_name).var.columns:
-            self._sc_qc_metrics(table_name, **kwargs)
-
-    def _qc_housekeeping_genes(self, table_name: str):
-        adata = self.dtview.sdata[table_name]
-        #
-        adata.var["mt"] = adata.var_names.str.startswith("MT-")
-        adata.var["ribo"] = adata.var_names.str.contains("^RP[SL]")
-        adata.var["hb"] = adata.var_names.str.contains("^HB[^P]")
-
-    def _filter_housekeeping_genes(
-        self,
-        table_name: str,
-        filter_mt: Optional[bool] = True,
-        filter_ribo: Optional[bool] = True,
-        filter_hb: Optional[bool] = True,
-    ):
-        adata = self.dtview.sdata[table_name]
-        #
-        _filt = Series(False, index=adata.var.index)
-        #
-        if filter_mt:
-            _filt = _filt | adata.var_names.str.startswith("MT-")
-        if filter_ribo:
-            _filt = _filt | adata.var_names.str.contains("^RP[SL]")
-        if filter_hb:
-            _filt = _filt | adata.var_names.str.contains("^HB[^P]")
-        #
-        del self.dtview.sdata[table_name]
-        self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
-
-    def preprocess(
-        self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
-        filter_housekeeping: Optional[bool] = True,
-        qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
-    ):
-        """
-        Preprocess the data by running qc metrics and filter cells/genes.
-
-        Args:
-            on_project: Perform metrics only on the :term:`merged_key`
-                of the :term:`datatype_key` group.
-            on_samples: Perform metrics only on the separate sample tables
-                defined by having the same :term:`datatype_key`.
-            qc_metrics_kwargs: Keyword argument mapping for
-                :func:`scanpy.pp.calculate_qc_metrics`.
-            filter_genes_kwargs: Keyword argument mapping for
-                :func:`scanpy.pp.filter_genes`.
-            filter_cells_kwargs: Keyword argument mapping for
-                :func:`scanpy.pp.filter_cells`.
-        """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
-        #
-        if filter_genes_kwargs:
-            filter_genes_kwargs = dict(filter_genes_kwargs)
-            filter_genes_kwargs.setdefault("min_cells", 1)
-        #
-        for c_table_name in table_names:
-            #
-            if filter_housekeeping:
-                self._filter_housekeeping_genes(c_table_name)
-            else:
-                self._qc_housekeeping_genes(c_table_name)
-                qc_metrics_kwargs = dict(qc_metrics_kwargs)
-                qc_metrics_kwargs.setdefault("qc_vars", ["mt", "hb", "ribo"])
-            #
-            self._validate_qc_metric_exist(c_table_name, **qc_metrics_kwargs)
-            #
-            if filter_genes_kwargs:
-                sc.pp.filter_genes(
-                    self.dtview.table(c_table_name), **filter_genes_kwargs
-                )
-            #
-            if filter_cells_kwargs:
-                sc.pp.filter_cells(
-                    self.dtview.table(c_table_name), **filter_cells_kwargs
-                )
 
 
 class ImageHandler:
@@ -837,10 +719,8 @@ class ShapesHandler:
         return self.sdata[tables_with_column_key[0]]
 
     def __get_table_with_column_key(self, column) -> AnnData:
-        #
         if self._table_name is not None:
             return self.__validate_table_name(column)
-        #
         return self.__search_for_table(column)
 
     def __subset_data_on_column(self, ganno: GeoDataFrame, column: str, value):

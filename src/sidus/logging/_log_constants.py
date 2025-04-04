@@ -28,7 +28,7 @@ class EXCEPT:  # pylint: disable=too-few-public-methods
 
 
 @dataclass
-class WARNINGS:
+class WARN:
     """warning messages"""
 
     #
@@ -36,3 +36,4 @@ class WARNINGS:
         "could not find tissue_positions or tissue_positions_list"
     )
     #
+    DEPRCATION = "'%s' is deprecated use '%s' instead."

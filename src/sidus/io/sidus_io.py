@@ -22,7 +22,84 @@ LOADERS_MAPPING = {
 
 
 @_docstring.interpd
-class LoadProject:
+class BaseProject:
+    """
+    Base class for implementing project level operations.
+
+    Args:
+        %(ProjectSpatialPaths:args)s
+        sampleids: A single or a list of :term:`sampleid`\\s to filter.
+            Defaults to `None` which will load all :term:`sample`\\s in
+            the :term:`samples_csv_path`\\.
+        **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
+            (namely: ``project_path``, ``samples_path``).
+    """
+
+    OPERATION_MAPPING = {}
+
+    def __init__(
+        self,
+        *args,
+        sampleids: Optional[Union[str, list[str]]] = None,
+        **kwargs,
+    ) -> SpatialData:
+        #
+        self.paths = ProjectSpatialPaths(*args, **kwargs)
+        self.sampleids = (
+            [sampleids] if isinstance(sampleids, (int, str)) else sampleids
+        )
+        if self.sampleids:
+            self.sampleids = [str(sample) for sample in self.sampleids]
+        #
+        self.operation_key = ""
+
+    def _process_sample(self, sampleid, **input_args):
+        """load a sample"""
+        return self.OPERATION_MAPPING[self.operation_key](
+            sampleid=sampleid,
+            sample_path=self.paths.append_project_path(sampleid),
+            **input_args,
+        )
+
+    def _process_samples_from_list(self, sampleids, **input_args):
+        """
+        If the samples_path is not valid and a list of sampleids are provided
+        """
+        return [
+            self._process_sample(sampleid, **input_args)
+            for sampleid in sampleids
+        ]
+
+    def _process_samples_from_file(self, **kwargs):
+        """
+        If the samples_path is valid use this file to load the samples
+        """
+        sdatas = []
+        #
+        samples_df = read_csv(self.paths.samples)
+        samples_df.columns = map(str.lower, samples_df.columns)
+        samples_df["sampleid"] = samples_df["sampleid"].astype(str)
+        #
+        samples_dict = samples_df.to_dict(orient="records")
+        #
+        for sample_row in samples_dict:
+            sampleid = sample_row.pop(PCONST.SAMPLES_ID)
+            if self.sampleids and sampleid not in self.sampleids:
+                continue
+            input_args = {**kwargs, **sample_row}
+            sdatas += self._process_samples_from_list([sampleid], **input_args)
+        return sdatas
+
+    def _process_samples(self, **kwargs):
+        #
+        if not self.paths.samples.is_file():
+            return self._process_samples_from_list(self.sampleids, **kwargs)
+        #
+        return self._process_samples_from_file(**kwargs)
+
+
+@_docstring.interpd
+class LoadProject(BaseProject):
     """
     Load a project of samples with optional filtering and merging.
 
@@ -62,28 +139,25 @@ class LoadProject:
             - For examples of loading the data for a :term:`project`\\.
     """
 
+    OPERATION_MAPPING = LOADERS_MAPPING
+
     def __init__(
         self,
         *args,
-        sampleids: Optional[Union[str, list[str]]] = None,
         modality: Optional[str] = None,
         datatypes: Optional[Union[str, list[str]]] = None,
         samples: Optional[Union[SpatialData, list[SpatialData]]] = None,
         merge_tables: Optional[bool] = False,
         **kwargs,
-    ) -> SpatialData:
+    ):
         #
-        self.paths = ProjectSpatialPaths(*args, **kwargs)
+        super().__init__(*args, **kwargs)
         self.datatypes = (
             [datatypes] if isinstance(datatypes, str) else datatypes
         )
-        self.sampleids = (
-            [sampleids] if isinstance(sampleids, (int, str)) else sampleids
-        )
-        if self.sampleids:
-            self.sampleids = [str(sample) for sample in self.sampleids]
+        #
         self.samples = samples
-        self.modality = modality
+        self.operation_key = modality
         self.merge_tables = merge_tables
         #
         self._validate_input()
@@ -97,58 +171,26 @@ class LoadProject:
                 "One of samples_path, sampleids, or samples is required"
             )
         #
-        if self.modality is None:
+        if self.operation_key is None:
             raise ValueError("Either modality or a list of samples is required")
         #
-        if self.modality not in LOADERS_MAPPING:
-            raise ValueError(f"Modality {self.modality} is not valid")
+        if self.operation_key not in self.OPERATION_MAPPING:
+            raise ValueError(f"Modality {self.operation_key} is not valid")
 
-    def _load_sample(self, sampleid, **input_args):
-        """load a sample"""
-        return LOADERS_MAPPING[self.modality](
-            sampleid=sampleid,
-            sample_path=self.paths.append_project_path(sampleid),
-            **input_args,
-        )
-
-    def _load_samples_from_list(self, sampleids, **input_args):
+    def _process_samples_from_list(self, sampleids, **input_args):
         """
         If the samples_path is not valid and a list of sampleids are provided
         """
         if self.datatypes:
-            sdatas = [
-                self._load_sample(sampleid, datatype=datatype, **input_args)
+            return [
+                self._process_sample(sampleid, datatype=datatype, **input_args)
                 for sampleid in sampleids
                 for datatype in (self.datatypes)
             ]
-        else:
-            sdatas = [
-                self._load_sample(sampleid, **input_args)
-                for sampleid in sampleids
-            ]
-
-        return sdatas
-
-    def _load_samples_from_file(self):
-        """
-        If the samples_path is valid use this file to load the samples
-        """
-        sdatas = []
         #
-        samples_df = read_csv(self.paths.samples)
-        samples_df.columns = map(str.lower, samples_df.columns)
-        samples_df["sampleid"] = samples_df["sampleid"].astype(str)
-        #
-        samples_dict = samples_df.to_dict(orient="records")
-        #
-        for sample_row in samples_dict:
-            sampleid = sample_row.pop(PCONST.SAMPLES_ID)
-            if self.sampleids and sampleid not in self.sampleids:
-                continue
-            sdatas += self._load_samples_from_list([sampleid], **sample_row)
-        return sdatas
+        return super()._process_samples_from_list(sampleids, **input_args)
 
-    def _load_samples(self):
+    def _process_samples(self, **kwargs):
         #
         if self.samples is not None:
             return (
@@ -157,14 +199,11 @@ class LoadProject:
                 else [self.samples]
             )
         #
-        if not self.paths.samples.is_file():
-            return self._load_samples_from_list(self.sampleids)
-        #
-        return self._load_samples_from_file()
+        return super()._process_samples(**kwargs)
 
-    def load_project(self):
+    def load_project(self) -> SpatialData:
         """load the project with the given inputs"""
-        sdatas = self._load_samples()
+        sdatas = self._process_samples()
         sdata = sd_concat(sdatas)
         if self.merge_tables:
             for dtype in AttrsHandler(sdata).table_datatypes.keys():

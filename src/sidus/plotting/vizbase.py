@@ -7,12 +7,24 @@ from math import ceil
 from types import MappingProxyType
 from typing import Any, Optional, Union
 
+from anndata import AnnData
+from anndata._core.views import ArrayView
 from cycler import cycler
+import holoviews as hv
+import numpy as np
+from matplotlib.colors import rgb2hex
+from matplotlib.pyplot import get_cmap
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
+import panel as pn
+import param
+from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
 from ..tools.sdata_utils.accessors import TablesHandler
+from ..tools._utils import _is_discrete, _series_to_category
+from ..shared._constants import PlotOptions, PlotDocs
+from ..shared._docs import _docstring
 
 
 class VizBase:
@@ -292,3 +304,428 @@ class MetricsVizBase:
             layer=layer,
         )
         #
+
+
+_docstring.interpd.update(PlotDocs.BASIC)
+
+
+def ensure_backend(backend="bokeh"):
+    """ensure backend exists"""
+    if backend not in hv.Store.renderers:
+        hv.extension(backend)
+
+
+@_docstring.interpd
+class MetricsPlotBase(param.Parameterized):
+    """
+    Class for plotting the PCA Heatmap as a HoloViews panel.
+
+    Args:
+        sdata: %(SDATA)s
+        table_name: %(TABLE_NAME)s
+    """
+
+    sdata = param.ClassSelector(class_=SpatialData, doc=PlotDocs.SDATA)
+    table_name = param.Selector(
+        default=None, objects=[], doc=PlotDocs.TABLE_NAME
+    )
+    basis = param.Selector(default=None, objects=[], doc=PlotDocs.BASIS)
+    var_column = param.Selector(
+        default=None, objects=[], doc=PlotDocs.VAR_COLUMN
+    )
+    layer = param.Selector(default=None, objects=[], doc=PlotDocs.LAYER)
+    colorby = param.Selector(default=None, objects=[], doc=PlotDocs.COLORBY)
+    groupby = param.Selector(default=None, objects=[], doc=PlotDocs.GROUPBY)
+    kind = param.Selector(default=None, objects=[], doc=PlotDocs.KIND)
+    uselog = param.Selector(
+        default=False,
+        objects=["log1p", "log", "log1px", "logx", "log1py", "logy", False],
+        doc=PlotDocs.USELOG,
+    )
+    var_type = param.String(default=None)
+    colorby_groups = param.ListSelector(default=["All"], objects=["All"])
+    groupby_groups = param.ListSelector(default=["All"], objects=["All"])
+
+    def __init__(
+        self,
+        sdata: SpatialData,
+        plot_options=None,
+        column=None,
+        colorby_groups=None,
+        groupby_groups=None,
+        **params,
+    ):
+        #
+        if not sdata.tables:
+            raise ValueError(
+                "SpatialData object must contain at least one table."
+            )
+        super().__init__(
+            sdata=sdata,
+            colorby_groups=self._update_grouping_input(colorby_groups),
+            groupby_groups=self._update_grouping_input(groupby_groups),
+            **params,
+        )
+        # This is done here because the number of allowed inputs can vary.
+        self.column = pn.widgets.MultiChoice(
+            options=[],
+            name="Column",
+            description=PlotDocs.COLUMN,
+            width=275,
+            min_width=200,
+            max_width=300,
+            height=90,
+            min_height=90,
+            max_height=90,
+            height_policy="fixed",
+        )
+        self.handle_column_input(column)
+        self.update_plot_options(plot_options)
+        self._init_cmap = self.cmap = self.plot_options.pop("cmap", None)
+        self._adata_nunique = {"obs": None, "var": None}
+        self.update_sdata(sdata)
+
+    @property
+    def adata(self) -> AnnData:
+        """Returns the AnnData object for the currently selected table."""
+        return self.sdata[self.table_name]
+
+    def _update_grouping_input(self, grouping):
+        if grouping is None:
+            return ["All"]
+        if isinstance(grouping, str):
+            return [grouping]
+        return grouping
+
+    def handle_column_input(self, column):
+        """handle the column input"""
+        self.column_id = None
+        if column is None:
+            return
+        column = [column] if isinstance(column, str) else column
+        if isinstance(column, dict):
+            self.column_id = list(column.keys())[0]
+            column = list(column.values())
+        if not isinstance(column, list):
+            raise ValueError("column must be a string, list or dict")
+        with param.parameterized.discard_events(self):
+            self.column.value = column
+
+    def update_plot_options(self, plot_options):
+        """
+        Update the plot options based on the plot `kind`
+        """
+        self.plot_options = getattr(PlotOptions, self.kind.upper()).copy()
+        if self.kind == "histogram":
+            self.legend_options = {
+                "legend_opts": self.plot_options.pop("legend_opts")
+            }
+        else:
+            self.legend_options = None
+        if plot_options is not None:
+            self.plot_options.update(plot_options)
+
+    def _update_param(self, param_name: str, new_params, ndims=2):
+        """
+        Updates a parameters objects and sets the parameter if not already set.
+        """
+        c_param = getattr(self, param_name)
+        c_param_param = getattr(self.param, param_name)
+        if isinstance(c_param_param, param.Integer):
+            c_param_param.bounds = new_params
+        else:
+            c_param_param.objects = new_params
+        #
+        with param.parameterized.discard_events(self):
+            # list selectors of n dims
+            if isinstance(c_param_param, param.ListSelector):
+                #
+                if isinstance(ndims, str) and ndims == "reset":
+                    setattr(self, param_name, new_params)
+                    return
+                #
+                c_new_params = c_param
+                for dim in range(ndims):
+                    if c_new_params[dim] not in new_params:
+                        c_new_params[dim] = new_params[dim]
+                if c_new_params != c_param:
+                    setattr(self, param_name, c_new_params)
+            # integer selectors inside range
+            elif isinstance(c_param_param, param.Integer):
+                if c_param > new_params[1]:
+                    setattr(self, param_name, new_params[1])
+            # single string selectors in categories
+            elif c_param not in new_params:
+                setattr(self, param_name, new_params[0])
+
+    def update_sdata(self, new_sdata: SpatialData):
+        """
+        Dynamically update the ``sdata`` instance and refresh table options.
+        """
+        self.sdata = new_sdata
+        self._update_param("table_name", list(new_sdata.tables.keys()))
+        self._on_table_change()
+
+    def update_layer_options(self):
+        """Update ``layer`` options based on the selected ``table_name``."""
+        layers = list(self.adata.layers.keys())
+        if "X" not in layers:
+            layers.insert(0, "X")
+        #
+        self._update_param("layer", layers)
+
+    def update_adata_unique(self):
+        """
+        Update ``_adata_nunique`` dict for obs and var nunique elements.
+
+        These are referenced later when updating the options for the plot.
+        """
+        self._adata_nunique["obs"] = self.adata.obs.nunique()
+        self._adata_nunique["var"] = self.adata.var.nunique()
+
+    def update_var_column_options(self):
+        """
+        Update ``var_column`` options based on the selected ``table_name``.
+
+        These are used to color the plots by a particular column in ``var``.
+        The column should be categorical, thus columns with types of 'object',
+        'category', or 'int' and less than 50 unique values are included.
+        """
+        var_cols = ["None"] + list(
+            set(
+                self.adata.var.select_dtypes(
+                    ["object", "category", "int"]
+                ).columns.tolist()
+                + self.adata.var.columns[
+                    self._adata_nunique["var"] < 50
+                ].tolist()
+            )
+        )
+        #
+        self._update_param("var_column", var_cols)
+
+    def _update_obs_column_options(self):
+        """on obs basis options"""
+        obs_cols_numeric = self.adata.obs.select_dtypes(
+            include=np.number
+        ).columns
+        obs_cols_nunique = self.adata.obs.columns[
+            self._adata_nunique["obs"] > 5
+        ]
+        return list(set(obs_cols_numeric) & set(obs_cols_nunique))
+
+    def _update_var_column_options(self):
+        """on var basis options check for var_column"""
+        if self.var_column not in (None, "None"):
+            return list(self.adata.var.loc[:, self.var_column].unique())
+        return self.adata.var_names.tolist()
+
+    def _update_var_columns_column_options(self):
+        """on var columns basis options"""
+        return self.adata.var.select_dtypes(include=np.number).columns.tolist()
+
+    def _filter_adata_on_groups(self, groups=None) -> AnnData:
+        """
+        Filter ``adata`` based on the selected groups.
+
+        Groups should be a tuple of (element, column, values) where element
+        is the element to filter on (``obs`` or ``var_columns``), column is
+        the column to filter on from the element, and values are the values
+        in the column to filter on.
+        """
+        if groups is None:
+            return self.adata
+        #
+        if groups[0] == "var_columns":
+            return self.adata[
+                :, self.adata.var.loc[:, groups[1]].isin(groups[2])
+            ]
+        #
+        return self.adata[self.adata.obs.loc[:, groups[1]].isin(groups[2])]
+
+    def _get_obs_data(self, adata: AnnData, column=None):
+        """
+        See method :meth:`~.MetricsPlotBase._get_data`
+        """
+        return adata.obs.loc[:, column]
+
+    def _layer(
+        self,
+        adata: AnnData,
+        ravel: Optional[bool] = True,
+    ):
+        #
+        if self.layer is not None and self.layer != "X":
+            _x = adata.layers[self.layer]
+        else:
+            _x = adata.X
+        #
+        if isspmatrix_coo(_x):
+            _x = csr_matrix(_x)  # COO not subscriptable
+        #
+        if issparse(_x):
+            _x.eliminate_zeros()
+            _x = _x.todense()
+        #
+        if ravel:
+            return np.ravel(_x)
+        #
+        return _x
+
+    def _get_var_data(
+        self,
+        adata: AnnData,
+        column: Optional[Union[list[str], str]] = None,
+        ravel: Optional[bool] = True,
+    ):
+        """
+        See method :meth:`~.MetricsPlotBase._get_data`
+        """
+        if column is not None:
+            if self.var_column not in (None, "None"):
+                adata = adata[
+                    :,
+                    adata.var.loc[:, self.var_column].isin(
+                        column if isinstance(column, list) else [column]
+                    ),
+                ]
+            else:
+                adata = adata[:, column]
+        return self._layer(adata, ravel)
+
+    def _get_var_columns_data(self, adata: AnnData, column):
+        """
+        See method :meth:`~.MetricsPlotBase._get_data`
+        """
+        return adata.var.loc[:, column]
+
+    def _get_obsm_data(self, adata: AnnData, column, field):
+        """
+        See method :meth:`~.MetricsPlotBase._get_data`
+        """
+        return adata.obsm[field][:, column]
+
+    def _get_data(self, element=None, column=None, field=None, groups=None):
+        """
+        Returns the data from the specified element.
+        """
+        adata = self._filter_adata_on_groups(groups)
+        #
+        if element is None:
+            if column is None or column in adata.var_names:
+                element = "var"
+            elif column in adata.obs.columns:
+                element = "obs"
+            elif column in adata.var.columns:
+                element = "var_columns"
+            else:
+                raise ValueError(f"{column} is not valid")
+        if element in ("var", "var_columns", "obs"):
+            return getattr(self, f"_get_{element}_data")(adata, column=column)
+        return getattr(self, f"_get_{element}_data")(adata, column, field)
+
+    @param.depends("table_name", watch=True)
+    def _on_table_change(self):
+        self.update_layer_options()
+        self.update_adata_unique()
+        self.update_var_column_options()
+
+    def _check_uselog(self, x, y) -> tuple[float, float]:
+        # should probably also be sure to pop from plot_options
+        # at the beginning of the func, just incase
+        # possible issue with log when switching basis or dimensions
+        # need to somehow check when that happens and remove log,
+        # but also need it to work when rendering a layout
+        self.plot_options["logx"] = False
+        self.plot_options["logy"] = False
+        #
+        if not self.uselog:
+            return x, y
+        #
+        if self.uselog in ("log1p", "log1px"):
+            x = np.log1p(x)  # self.plot_options["logx"] = True
+        if self.uselog in ("log1p", "log1py"):
+            y = np.log1p(y)  # self.plot_options["logy"] = True
+        if self.uselog in ("log", "logx"):
+            x = np.log10(x)  # self.plot_options["logx"] = True
+        if self.uselog in ("log", "logy"):
+            y = np.log10(y)  # self.plot_options["logy"] = True
+        #
+        return x, y
+
+    def _get_lims(self, x, y):
+        return (
+            (0.95 * np.min(x), 1.05 * np.max(x)),
+            (0.95 * np.min(y), 1.05 * np.max(y)),
+        )
+
+    def _update_cmap(self, column, use_init=True, default_categorical=True):
+        """
+        Check or create a colormapping in the table for a column.
+        """
+        if self._init_cmap is not None and use_init:
+            self.cmap = self._init_cmap
+        elif column is None and default_categorical:
+            self.cmap = "Set1"
+        elif column is None and not default_categorical:
+            self.cmap = "magma_r"
+        elif isinstance(column, (ArrayView, np.ndarray)):
+            self.cmap = "magma_r"
+        elif column.nunique() == 2:
+            self.cmap = "RdBu"
+        elif _is_discrete(column, 20):
+            #
+            column = _series_to_category(column)
+            color_key = f"{column.name}_colors"
+            cats = column.cat.categories
+            #
+            if color_key in self.adata.uns:
+                colors = self.adata.uns[color_key]
+                if isinstance(colors, dict):
+                    self.cmap = colors
+                else:
+                    self.cmap = dict(zip(cats, colors))
+            else:
+                colors = [
+                    rgb2hex(color)
+                    for color in get_cmap("tab20", lut=len(cats)).colors
+                ]
+                self.adata.uns[color_key] = colors
+                self.cmap = dict(zip(cats, colors))
+        else:
+            self.cmap = "magma_r"
+
+    def _get_grouping_options(
+        self, grouping_col, default_categorical=True, update_cmap=False
+    ):
+        if (
+            grouping_col not in ("columns", "None")
+            and self.basis == "var_columns"
+        ):
+            col_data = self.adata.var.loc[:, grouping_col]
+        elif grouping_col in self.adata.obs:
+            col_data = self.adata.obs.loc[:, grouping_col]
+        else:
+            col_data = None
+        #
+        if update_cmap:
+            self._update_cmap(col_data, default_categorical=default_categorical)
+        if col_data is None or (
+            not default_categorical and not _is_discrete(col_data, 20)
+        ):
+            return []
+        return col_data.unique().tolist()
+
+    def _get_colors_from_cmap(self, color_groups=None):
+        """
+        Return a colors list from a dictionary color map or a cmap name.
+        """
+        if isinstance(self.cmap, dict):
+            return [self.cmap[color] for color in sorted(color_groups)]
+        #
+        colors_list = [
+            rgb2hex(color)
+            for color in get_cmap(self.cmap, lut=len(color_groups)).colors
+        ]
+        #
+        return colors_list  # dict(zip(color_groups, colors_list))

@@ -137,8 +137,8 @@ class VisiumSample(PathUtils):
 
     def load_visium(
         self,
-        datatype_key: str = MODALITYCONST.RNA_MODALITY_ID,
-        merged_key: str = MODALITYCONST.RNA_MODALITY_MERGED_KEY,
+        datatype_key: str = MODALITYCONST.RNA_DATATYPE,
+        merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
     ) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.
 
@@ -177,7 +177,6 @@ class VisiumSample(PathUtils):
             )
         sdata_log.setLevel(sdata_init_level)
         #
-        # self._update_spot_index_to_string(sdata)
         if self._use_multiscale:
             self._update_image_element_to_multiscale(sdata, spots_label)
         # sidus keys
@@ -185,6 +184,7 @@ class VisiumSample(PathUtils):
             sdata,
             table_key=SDCONST.TABLE_ID,
             datatype_key=datatype_key,
+            modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
             merged_key=merged_key,
             sampleid=self.paths.sampleid,
         )
@@ -205,21 +205,20 @@ def _read_tissue_positions_list(path: str):
 
 
 def load_visium(
-    *args, datatype: Optional[str] = MODALITYCONST.RNA_MODALITY_ID, **kwargs
+    *args, datatype: Optional[str] = MODALITYCONST.RNA_DATATYPE, **kwargs
 ) -> SpatialData:
     """
     load a spatial data of type ``datatype``
 
     Args:
         %(VisiumSample:args)s
-        datatype: the data type for the spatial sample. Options are
-            'rna', 'ir', and 'multi'.
+        datatype: the data type for the spatial sample. Options are 'rna'.
         **kwargs: Keyword arguments for loading the data.
 
     %(path_io_note)s
     """
     # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
     #    return VisiumIRSample(*args, **kwargs).spatial
-    if datatype == MODALITYCONST.RNA_MODALITY_ID:
+    if datatype == MODALITYCONST.RNA_DATATYPE:
         return VisiumSample(*args, **kwargs).load_visium()
     raise ValueError(f"{datatype} not valid")

@@ -259,8 +259,8 @@ class AstroSample(PathUtils):
     def __init__(
         self,
         *args,
-        datatype_key: Optional[str] = MODALITYCONST.MIF_MODALITY_ID,
-        merged_key: Optional[str] = MODALITYCONST.MIF_MODALITY_MERGED_KEY,
+        datatype_key: Optional[str] = MODALITYCONST.MIF_DATATYPE,
+        merged_key: Optional[str] = MODALITYCONST.MIF_MERGED_KEY,
         merge_config_path: Optional[Union[Path, str]] = None,
         **kwargs,
     ):
@@ -283,14 +283,21 @@ class AstroSample(PathUtils):
         return self.__merge_elements
 
     @merge_elements.setter
-    def merge_elements(self, value: Union[str, Path]):
+    def merge_elements(self, value: Union[bool, Path, str]):
+        #
+        if None in (self.paths.fields, self.paths.cell_expressions):
+            self.__merge_elements = None
+            return
         #
         if value is None:
             merge_config = MergeConfig(project_path=f"{self.paths.sample}/..")
         else:
             merge_config = MergeConfig(merge_config_path=value)
         #
-        self.__merge_elements = merge_config.extract_merge_config_elements()
+        if merge_config.paths.merge_config is None:
+            self.__merge_elements = None
+        else:
+            self.__merge_elements = merge_config.extract_merge_config_elements()
 
     @property
     def fields(self):
@@ -347,7 +354,7 @@ class AstroSample(PathUtils):
 
     def _load_cell_geoms(self, sdata):
         """load the astropath cell geoms if the path is not ``None``"""
-        if self.paths.fields is None or self.paths.cell_geoms is None:
+        if None in (self.paths.fields, self.paths.cell_geoms):
             return
         #
         geoms_ddf = dd.read_csv(
@@ -431,7 +438,11 @@ class AstroSample(PathUtils):
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
         """
-        if self.paths.cell_expressions is None or self.paths.fields is None:
+        if None in (
+            self.paths.cell_expressions,
+            self.paths.fields,
+            self.merge_elements,
+        ):
             return
         #
         expr_ddf = dd.read_csv(
@@ -450,6 +461,7 @@ class AstroSample(PathUtils):
             metadata_ids=CELLS_METADATA_COLS,
             coordinate_ids=["cellxpos", "cellypos"],
             datatype_key=self._datatype_key,
+            modality_key=MODALITYCONST.VECTRA_MODALITY_ID,
             merged_key=self._merged_key,
             uns=self.merge_elements,
         )

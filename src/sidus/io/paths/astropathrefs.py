@@ -52,12 +52,11 @@ class AstroPathProjectPaths(ProjectSpatialPaths):
         """
         The batchid for a set of samples
         """
+        return self._batchid
 
     @batchid.setter
     def batchid(self, value: str):
-        if value is not None:
-            value = str(value).zfill(2)
-        self._batchid = value
+        self._batchid = str(value).zfill(2) if value is not None else value
 
     @property
     def merge_config(self) -> Path:
@@ -70,9 +69,11 @@ class AstroPathProjectPaths(ProjectSpatialPaths):
         return self._merge_config
 
     @merge_config.setter
-    def merge_config(self, value: Union[Path, str]):
+    def merge_config(self, value: Union[bool, Path, str]):
         #
-        if value is not None:
+        if not value and isinstance(value, bool):
+            self._merge_config = None
+        elif value and not isinstance(value, bool):
             self._merge_config = Path(value)
         else:
             if self.batchid is None:
@@ -85,9 +86,7 @@ class AstroPathProjectPaths(ProjectSpatialPaths):
                         f"Batch/MergeConfig_{self.batchid}.csv"
                     )
                 ]
-            if len(_files) == 0:
-                self._merge_config = None
-            self._merge_config = Path(_files[0])
+            self._merge_config = None if len(_files) == 0 else Path(_files[0])
 
 
 @_docstring.interpd
@@ -158,7 +157,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         #
         if not self.sampleid.isdigit():
             raise ValueError(
-                "sampleid must by convertable to integer for AstroPath loading"
+                "sampleid must be convertable to integer for AstroPath loading"
             )
         #
         self.image = image_path
@@ -188,16 +187,11 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._image = Path(value)
         else:
             wsi_images = glob(str(self._append_sample_path("wsi/*zarr")))
-            if len(wsi_images) == 0:
-                self._image = None
-                return
-            self._image = Path(wsi_images[0])
+            self._image = None if len(wsi_images) == 0 else Path(wsi_images[0])
 
     def __search_on_path(self, value):
         _files = glob(str(value))
-        if len(_files) == 0:
-            return None
-        return _files[0]
+        return None if len(_files) == 0 else Path(_files[0])
 
     @property
     def annotations(self) -> Path:
@@ -270,7 +264,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         elif value and not isinstance(value, bool):
             self._cell_geoms = Path(value)
         else:
-            self._cell_geoms = self._append_sample_path("geom/inform")
+            default = self._append_sample_path("geom/inform")
+            self.cell_geoms = default if default.exists() else None
 
     @property
     def cell_expressions(self) -> Path:
@@ -292,14 +287,17 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         elif value is not None:
             self._cell_expressions = Path(value)
         else:
-            self._cell_expressions = self._append_sample_path(
+            default = self._append_sample_path(
                 "inform_data/Phenotyped/Results/Tables"
             )
+            self._cell_expressions = default if default.exists() else None
 
     def __append_dbload_path(self, value: Union[Path, str]) -> Path:
         """
-        return a new path with ``value`` appended
-            to :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        Return a new path with ``value`` appended to "dbload" path.
+
+        The "dbload" path is at
+        ":attr:`~.AstroPathMxFSpatialPaths.sampleid`/dbload" path.
 
         Args:
             value: the value to append the path with

@@ -15,13 +15,13 @@ FIXTURE_DIR = Path(__file__).parent.resolve() / "../../data"
 def test_dataview(sampleid_pt15, datafiles):
     """test that the dataview class and it's properties are working"""
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
-    dview = tl.DataTypeView(sdata)
+    dview = tl.sdata_utils.DataTypeView(sdata)
     #
     assert dview.dtype == "rna"
-    assert dview.project_table_name == "pt15_rna"
+    assert dview.project_table_name == "merged_rna"
     #
     sdata["merged_rna"] = sdata["pt15_rna"].copy()
-    dview = tl.DataTypeView(sdata)
+    dview = tl.sdata_utils.DataTypeView(sdata)
     #
     assert dview.dtype == "rna"
     assert dview.project_table_name == "merged_rna"
@@ -36,5 +36,7 @@ def test_concat_samples(datafiles):
     spatialproject = io.load_project(
         project_path=datafiles, datatypes="rna", modality="visium"
     )
-    spatialproject = tl.concat_tables(spatialproject, datatype="rna")
+    spatialproject = tl.sdata_utils.concat_tables(
+        spatialproject, datatype="rna"
+    )
     assert len(spatialproject.tables) == 3

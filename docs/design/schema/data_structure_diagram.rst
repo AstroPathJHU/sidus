@@ -102,12 +102,18 @@ General :term:`sample` Level Terms
         data modaility. The keys can also be added after loading a
         :class:`~spatialdata.SpatialData` instance using the function
         :func:`.update_sidus_attrs`. The keys are the :term:`datatype_key`,
-        :term:`merged_key`, and :term:`sampleid_key`.
+        :term:`modality_key`, :term:`merged_key`, and :term:`sampleid_key`.
     
     datatype_key
         The :term:`datatype_key` is used in the :term:`sidus attributes` to
         to define what datatype is being analyzed (ex: 'rna' or 'ir') in the
         current :attr:`~spatialdata.SpatialData.tables` of a
+        :class:`~spatialdata.SpatialData` instance
+    
+    modality_key
+        The :term:`modality_key` is used in the :term:`sidus attributes` to
+        to define what modality is being analyzed (ex: 'visium' or 'mIF') in
+        the current :attr:`~spatialdata.SpatialData.tables` of a
         :class:`~spatialdata.SpatialData` instance
 
     merged_key

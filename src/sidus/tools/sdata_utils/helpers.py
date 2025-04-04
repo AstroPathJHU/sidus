@@ -35,10 +35,12 @@ def sidus_element_label(
     return DCONST.LABEL_SPACER.join((str(sampleid), element_label))
 
 
+# pylint: disable=too-many-branches
 def update_sidus_attrs(
     sdata: SpatialData,
     table_key: str,
     datatype_key: Optional[str] = None,
+    modality_key: Optional[str] = None,
     merged_key: Optional[str] = None,
     sampleid_key: Optional[str] = None,
     sampleid: Optional[Union[str, int, list]] = None,
@@ -52,6 +54,7 @@ def update_sidus_attrs(
 
     :term:`sidus attributes` keys:
         - :term:`datatype_key`
+        - :term:`modality_key`
         - :term:`merged_key` (defaults to "merged")
         - :term:`sampleid_key`
 
@@ -64,6 +67,8 @@ def update_sidus_attrs(
         table_key: The table key to work on.
         datatype_key: A value specifying the ``datatype``. This will be added
             to a "datatype_key" in the :term:`sidus attributes`.
+        modality_key: A value specifying the ``modality``. This will be added
+            to a "modality_key" in the :term:`sidus attributes`.
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
             in the :term:`sidus attributes` (Defaults to "merged)".
@@ -79,11 +84,19 @@ def update_sidus_attrs(
         :ref:`loading_data` for an example of implementation.
     """
     attrs = sdata[table_key].uns.get(SIDUSCONST.ATTRS_KEY, {})
+    #
     if datatype_key:
         attrs[SIDUSCONST.DATATYPE_KEY] = datatype_key
     elif not attrs.get(SIDUSCONST.DATATYPE_KEY):
         raise ValueError(
             "datatype key must be supplied on initial attribute definition"
+        )
+    #
+    if modality_key:
+        attrs[SIDUSCONST.MODALITY_KEY] = modality_key
+    elif not attrs.get(SIDUSCONST.MODALITY_KEY):
+        raise ValueError(
+            "modality key must be supplied on initial attribute definition"
         )
     #
     if merged_key:
@@ -158,8 +171,8 @@ def lookup_element(
     Args:
         element: The spatial data element to perform the lookup on
             (EX: 'images', 'shapes', 'tables').
-        label: A specific :class:`.AstroSample` label (EX: "_images_",
-            "_rgb_", "_cell_geoms", "_annotations", ...).
+        label: A specific :class:`.AstroSample` label (EX: "_images",
+            "_rgb", "_cell_geoms", "_annotations", ...).
         sampleid: By default, the lookup is performed using the
             current ``sampleid``, passing a
             sampleid will lookup keys for that sample instead.
@@ -177,22 +190,26 @@ def lookup_element(
     else:
         search_str = ""
     if label != "":
-        search_str = DCONST.LABEL_SPACER.join((search_str, label))
+        search_str = f".*{DCONST.LABEL_SPACER}".join((search_str, f"{label}$"))
     return list(filter(re_compile(search_str).match, list(element.keys())))
 
 
-def get_sidus_keys(table: TableModel):
+def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     """
     Returns the sidus keys for a table.
 
     Returns a tuple as :term:`datatype_key`, :term:`merged_key`,
-    :term:`sampleid_key`.
+    :term:`sampleid_key`, :term:`modality_key`.
     """
-    merged_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+    if not isinstance(table, AnnData):
+        raise ValueError("input must be a AnnData instance to get keys")
+
     datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
+    modality_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MODALITY_KEY]
+    merged_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
     sampleid_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
     #
-    return datatype_key, merged_key, sampleid_key
+    return datatype_key, merged_key, sampleid_key, modality_key
 
 
 class AttrsHandler:
@@ -293,38 +310,15 @@ class DataTypeView(AttrsHandler):
         or 'project'. Downstream methods will only run on this `table_name` if
         it was provided.
         """
-        self.project_table_name = [table_name, dtype]
-        self.dtype = dtype
-        self.sample_keys = self.datatype_samples[self.dtype]
-        self.table_keys = self.table_datatypes[self.dtype]
-        self.layer_name = layer
-
-    @property
-    def project_table_name(self) -> str:
-        """
-        The primary `project_table_name` for datatype to access.
-
-        If a table name is not input this will attempted to be inferred.
-        If only one table or one merged table is present that table name
-        is returned. If more than one of either is present, the first table
-        of each type respectively is returned. If a `dtype` is present, then
-        the lookup is prioritized for tables with the `dtype` extension.
-        """
-        return self.__project_table_name
-
-    @project_table_name.setter
-    def project_table_name(
-        self, value: list[Union[str, None], Union[str, None]]
-    ):
-        self.__project_table_name = self._validate_project_table_name(*value)
-
-    @property
-    def project_table(self) -> AnnData:
-        """The primary `project_table` for datatype access"""
-        return self.sdata[self.project_table_name]
-
-    @property
-    def dtype(self) -> str:
+        keys = get_sidus_keys(
+            self.sdata[self._find_table_for_keys_inference(table_name, dtype)]
+        )
+        #
+        if dtype is not None and dtype != keys[0]:
+            raise ValueError(
+                "datatype key of detected table does not match dtype input"
+            )
+        self.dtype: str = keys[0]
         """
         The :term:`datatype_key` for the accessor.
 
@@ -334,18 +328,24 @@ class DataTypeView(AttrsHandler):
         :term:`datatype_key` of the defined value there to the input `dtype`.
         If no `dtype` is provided then we infer it from that key.
         """
-        return self.__dtype
+        self.project_table_name: str = keys[1]
+        """
+        The primary `project_table_name` for datatype to access.
 
-    @dtype.setter
-    def dtype(self, value: Union[str, None]):
-        dtype_key = self.sdata[self.project_table_name].uns[
-            SIDUSCONST.ATTRS_KEY
-        ][SIDUSCONST.DATATYPE_KEY]
-        if value is not None and value != dtype_key:
-            raise ValueError(
-                "datatype key of detected table does not match dtype input"
-            )
-        self.__dtype = dtype_key
+        If a table name is not input this will attempted to be inferred.
+        If only one table or one merged table is present that table name
+        is returned. If more than one of either is present, the first table
+        of each type respectively is returned. If a `dtype` is present, then
+        the lookup is prioritized for tables with the `dtype` extension.
+        """
+        self.sample_keys = self.datatype_samples[self.dtype]
+        self.table_keys = self.table_datatypes[self.dtype]
+        self.layer_name = layer
+
+    @property
+    def project_table(self) -> AnnData:
+        """The primary `project_table` for datatype access"""
+        return self.sdata[self.project_table_name]
 
     @property
     def sample_keys(self) -> list:
@@ -369,24 +369,21 @@ class DataTypeView(AttrsHandler):
     def table_keys(self, value: list):
         self.__table_keys = value
 
-    def _validate_project_table_name(
+    def _find_table_for_keys_inference(
         self, table_name: Optional[str] = None, dtype: Optional[str] = None
     ) -> str:
         """
-        Validates an input `project_table_name` or infers it.
+        Infers a table to get the ``project_table_name`` and ``dtype``.
 
-        The `project_table_name` is inferred as the :term:`merged_key` table if
-        it exists or the first table in the
-        :attr:`~spatialdata.SpatialData.tables` element, prioritizing a
-        datatype if provided with the `dtype` input.
+        If a table name is input or if there is only one table in the instance
+        the project table name is inferred from that. If a ``dtype`` is input
+        or if there is only one datatype in the instance the project table name
+        is inferred from one of those tables. Otherwise the first "merged"
+        table or the first table is used to infer the project name.
 
         Args:
             table_name: The table name for the accessor. If not added will
-                attempted to be inferred. If only one table or one merged table
-                is present that table name is returned. If more than one of
-                either is present, the first table of each type respectively
-                is returned. If a `dtype` is present, then the lookup is
-                prioritized for tables with the `dtype` extension.
+                attempted to be inferred.
             dtype: The datatype for the view. By default will be inferred from
                 the `project_table_name` :term:`datatype_key`.
         """
@@ -403,29 +400,23 @@ class DataTypeView(AttrsHandler):
                 f"input `table_name` {table_name} is not a valid table"
             )
         #
-        merged_tables = lookup_element(self.sdata.tables, sampleid="merged")
-        #
         if len(tables) == 1:
             return tables[0]
         #
-        if len(merged_tables) == 1:
-            return merged_tables[0]
+        if dtype is None and len(self.table_datatypes) == 1:
+            dtype = next(iter(self.table_datatypes))
         #
-        if dtype is None:
-            if len(merged_tables) > 0:
-                # inference warning
-                return merged_tables[0]
-            # inference warning
+        if dtype is not None:
+            dtype_tables = lookup_element(self.sdata.tables, label=dtype)
+            return dtype_tables[0]
+        #
+        merged_tables = lookup_element(self.sdata.tables, sampleid="merged")
+        #
+        if len(merged_tables) == 0:
+            # infered from table[0] warning
             return tables[0]
-        #
-        merged_dtype_tables = lookup_element(
-            self.sdata.tables, label=dtype, sampleid="merged"
-        )
-        #
-        if len(merged_dtype_tables) == 1:
-            return merged_dtype_tables[0]
-        # inference warning with len(dtype key tables)
-        return self.table_datatypes[dtype][0]
+        # infered from merged table 0 warning
+        return merged_tables[0]
 
     def table(self, table_name: str = None) -> AnnData:
         """

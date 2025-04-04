@@ -142,6 +142,7 @@ class _PathsKwdocLoader(_KwdocLoader):
         "sidus.tools.sdata_utils.accessors.TablesUtil",
         "sidus.io._ioutils.PathUtils",
         "sidus.plotting.vizbase.VizBase",
+        "sidus.plotting.vizmetrics.MetricsPlotBase",
     ]
 
 
@@ -175,6 +176,11 @@ SUB_PATH_IO_NOTE = """
           readers.
 """
 
+ON_PROJECT = """on_project: Perform only on the :term:`merged_key` of the
+:term:`datatype_key` group."""
+ON_SAMPLES = """on_samples: Perform only on the separate sample tables defined
+by having the same :term:`datatype_key`."""
+
 
 class _KwdocSubstitution:
     """
@@ -197,8 +203,13 @@ class _KwdocSubstitution:
     def __init__(self, default_loader=_PathsKwdocLoader()):
         self.params = default_loader
         self.params["path_io_note"] = SUB_PATH_IO_NOTE
+        self.params["on_project"] = ON_PROJECT
+        self.params["on_samples"] = ON_SAMPLES
 
     def __call__(self, obj):
+        #
+        if not obj.__doc__:
+            return obj
         #
         _docs = inspect.cleandoc(obj.__doc__)
         arg_substitutions = re.findall(r"%\(([^)]*?:args)\)s", _docs)
