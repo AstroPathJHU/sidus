@@ -6,10 +6,10 @@ from typing import Optional
 import holoviews as hv
 import numpy as np
 import param
-from .vizbase import MetricsPlotBase
+from .vizbase import HVSDataPlotBase
 
 
-class Dendrogram(MetricsPlotBase):
+class Dendrogram(HVSDataPlotBase):
     """basic class for building a dendrogram"""
 
     dendrogram_key = param.Selector(default=None, objects=[])

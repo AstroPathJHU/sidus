@@ -142,7 +142,7 @@ class _PathsKwdocLoader(_KwdocLoader):
         "sidus.tools.sdata_utils.accessors.TablesUtil",
         "sidus.io._ioutils.PathUtils",
         "sidus.plotting.vizbase.VizBase",
-        "sidus.plotting.vizmetrics.MetricsPlotBase",
+        "sidus.plotting.vizbase.HVSDataPlotBase",
     ]
 
 

@@ -12,10 +12,10 @@ import param
 from spatialdata import SpatialData
 
 from .dendrogram import Dendrogram
-from .vizbase import ensure_backend, MetricsPlotBase
+from .vizbase import ensure_backend, HVSDataPlotBase
 
 
-class HeatmapBase(MetricsPlotBase):
+class HeatmapBase(HVSDataPlotBase):
     """
     base class for heatmapping
     """
