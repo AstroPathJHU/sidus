@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from typing import Any, Union, Optional
 
-from anndata._core.views import ArrayView
 import holoviews as hv
 from holoviews import opts
 import numpy as np
@@ -12,11 +11,171 @@ import panel as pn
 import param
 from spatialdata import SpatialData
 
-from .vizbase import MetricsPlotBase, ensure_backend
+from .vizbase import HVSDataPlotBase, ensure_backend
 from ..tools._math import get_histogram, get_histogram_parameters
 from ..tools._utils import _is_discrete, _get_std_title, _series_to_category
 from ..shared._constants import PlotDocs, MetricWidgets
 from ..shared._docs import _docstring
+
+
+class MetricsPlotBase(HVSDataPlotBase):
+    """
+    Base class for generating basic metrics plots.
+
+    The base class is created to enable standardization of the histograms
+    violins and bar plots. The class is not intended to be used directly.
+    """
+
+    kind = param.Selector(objects=["histogram", "violin", "bar"])
+    metric = param.Selector(default="umi_count")
+    kde = param.Boolean(default=True, doc=PlotDocs.KDE)
+    fraction = param.Boolean(default=False)
+    log1p = param.Boolean(default=False)
+    unique = param.Boolean(default=False)
+    step_size = param.Number(default=0, bounds=(0, None))
+
+    def _get_data_df(self):
+        """
+        Get the data for the plot.
+
+        This method should be overriden in the base class.
+        """
+        return None
+
+    def _column_name(self):
+        if len(self.column.value) > 1 and self.column_id is not None:
+            return self.column_id
+            # return hv.Dimension("value", label=_get_std_title(self.column_id))
+        if len(self.column.value) == 1:
+            return self.column.value[0]
+        return "values"
+
+    def _get_column_dim(self, value=None, bounds=None):
+        value = value if value is not None else self._column_name()
+        if bounds is None:
+            return hv.Dimension("values", label=_get_std_title(value))
+        return hv.Dimension("values", label=_get_std_title(value), range=bounds)
+
+    def _render_histogram_overlay(self, df):
+        #
+        unique_colors = sorted(df["color"].unique())
+        _step_size, bounds = get_histogram_parameters(df["values"].values)
+        _step_size = (
+            max(_step_size, 1) if self.step_size == 0 else self.step_size
+        )
+        vdim = "Density" if self.kde else "Frequency"
+        pidx = 1 if self.kde else 2
+        #
+        overlays = []
+        for color in unique_colors:
+            color_df = df.loc[df["color"] == color]
+            if color_df["values"].nunique() < 3:
+                continue
+            hist_data = get_histogram(
+                color_df["values"].values, _step_size, bounds
+            )
+            overlays.append(
+                hv.Area(
+                    (hist_data[0], hist_data[pidx]),
+                    kdims=self._get_column_dim(bounds=bounds),
+                    vdims=vdim,
+                    label=_get_std_title(color),
+                )
+            )
+        #
+        kdims = (
+            []
+            if self.colorby == "None"
+            else hv.Dimension("color", label=_get_std_title(self.colorby))
+        )
+        overlay = hv.Overlay(
+            overlays, kdims=kdims, group=_get_std_title(self._column_name())
+        )
+        #
+        return overlay.opts(
+            opts.Area(
+                color=hv.Cycle(self._get_colors_from_cmap(unique_colors)),
+                **self.plot_options,
+            ),
+            opts.Overlay(**self.legend_options),
+        )
+
+    def _render_histogram(self, df):
+        #
+        if self.groupby == "None":
+            return self._render_histogram_overlay(df)
+        #
+        layouts = []
+        group_id = ""
+        groups = self.adata.obs[self.groupby].unique()
+        cols = len(groups)
+        #
+        for group in sorted(groups):
+            group_id = f"{self.groupby}: {str(group)} - "
+            group_df = df.loc[df["group"] == group]
+            overlay = self._render_histogram_overlay(group_df)
+            layouts.append(overlay.relabel(group_id))
+        #
+        return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
+
+    def _get_grouping_dims(self):
+        kdims = []
+        if self.groupby != "None":
+            kdims.append(
+                hv.Dimension("group", label=_get_std_title(self.groupby))
+            )
+        if self.colorby != "None":
+            kdims.append(
+                hv.Dimension("color", label=_get_std_title(self.colorby))
+            )
+        return kdims
+
+    def _render_violin(self, df):
+        #
+        violin = hv.Violin(
+            df,
+            kdims=self._get_grouping_dims(),
+            vdims=self._get_column_dim(),
+            group=_get_std_title(self._column_name()),
+        ).sort()
+        #
+        violin_args = {"violin_cmap": self.cmap}
+        #
+        if self.colorby != "None":
+            violin_args["violin_color"] = hv.dim("color").str()
+        #
+        return violin.opts(opts.Violin(**violin_args, **self.plot_options))
+
+    def _render_bar(self, df):
+        #
+        agg_func = self.plot_options.pop("agg_func", "mean")
+        if agg_func == "mean":
+            agg_func = np.mean
+        elif agg_func == "sum":
+            agg_func = np.sum
+        else:
+            raise NotImplementedError(agg_func)
+        #
+        bars = (
+            hv.Bars(
+                df,
+                kdims=self._get_grouping_dims(),
+                vdims=self._get_column_dim(),
+                group=_get_std_title(self._column_name()),
+            )
+            .aggregate(function=agg_func)
+            .sort()
+        )
+        #
+        return bars.opts(opts.Bars(cmap=self.cmap, **self.plot_options))
+
+    def render_graph(self):
+        """
+        A placeholder for the method to render the graph for the plot type.
+
+        This method should be overridden in the base class.
+        """
+        return getattr(self, f"_render_{self.kind}")(self._get_data_df())
 
 
 @_docstring.interpd
@@ -40,8 +199,6 @@ class MetricsPlot(MetricsPlotBase):
     """
 
     basis = param.Selector(default="obs", objects=["obs", "var", "var_columns"])
-    kind = param.Selector(objects=["histogram", "violin", "bar"])
-    kde = param.Boolean(default=True, doc=PlotDocs.KDE)
 
     @param.depends("colorby", watch=True)
     def _on_colorby_change(self):
@@ -133,7 +290,7 @@ class MetricsPlot(MetricsPlotBase):
     def _get_data_df(self):
         #
         df = pd.DataFrame(
-            {"value": self._get_data(column=self.column.value[0])},
+            {"values": self._get_data(column=self.column.value[0])},
             index=self.adata.obs.index,
         )
         #
@@ -157,7 +314,7 @@ class MetricsPlot(MetricsPlotBase):
             dfs = [df]
             for col in self.column.value[1:]:
                 df_c = pd.DataFrame(
-                    {"value": self._get_data(column=col)},
+                    {"values": self._get_data(column=col)},
                     index=self.adata.obs.index,
                 )
                 df_c["color"] = col
@@ -172,132 +329,6 @@ class MetricsPlot(MetricsPlotBase):
             df = df.loc[df["group"].isin(g)]
         #
         return df
-
-    def _column_name(self):
-        if len(self.column.value) > 1 and self.column_id is not None:
-            return self.column_id
-            # return hv.Dimension("value", label=_get_std_title(self.column_id))
-        if len(self.column.value) == 1:
-            return self.column.value[0]
-        return "value"
-
-    def _get_column_dim(self, value=None, bounds=None):
-        value = value if value is not None else self._column_name()
-        if bounds is None:
-            return hv.Dimension("value", label=_get_std_title(value))
-        return hv.Dimension("value", label=_get_std_title(value), range=bounds)
-
-    def _render_histogram_overlay(self, df):
-        #
-        unique_colors = df["color"].unique()
-        _step_size, bounds = get_histogram_parameters(df["value"].values)
-        _step_size = max(_step_size, 0.01)
-        vdim = "Density" if self.kde else "Frequency"
-        pidx = 1 if self.kde else 2
-        #
-        overlays = []
-        for color in sorted(unique_colors):
-            color_df = df.loc[df["color"] == color]
-            hist_data = get_histogram(
-                color_df["value"].values, _step_size, bounds
-            )
-            overlays.append(
-                hv.Area(
-                    (hist_data[0], hist_data[pidx]),
-                    kdims=self._get_column_dim(bounds=bounds),
-                    vdims=vdim,
-                    label=_get_std_title(color),
-                )
-            )
-        #
-        kdims = (
-            []
-            if self.colorby == "None"
-            else hv.Dimension("color", label=_get_std_title(self.colorby))
-        )
-        overlay = hv.Overlay(
-            overlays, kdims=kdims, group=_get_std_title(self._column_name())
-        )
-        #
-        colors = (
-            self.cmap
-            if not isinstance(self.cmap, dict)
-            else [self.cmap[color] for color in sorted(unique_colors)]
-        )
-        #
-        return overlay.opts(
-            opts.Area(color=hv.Cycle(colors), **self.plot_options),
-            opts.Overlay(**self.legend_options),
-        )
-
-    def _render_histogram(self, df):
-        #
-        if self.groupby == "None":
-            return self._render_histogram_overlay(df)
-        #
-        layouts = []
-        group_id = ""
-        groups = self.adata.obs[self.groupby].unique()
-        cols = len(groups)
-        #
-        for group in sorted(groups):
-            group_id = f"{self.groupby}: {str(group)} - "
-            group_df = df.loc[df["group"] == group]
-            overlay = self._render_histogram_overlay(group_df)
-            layouts.append(overlay.relabel(group_id))
-        #
-        return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
-
-    def _get_grouping_dims(self):
-        kdims = []
-        if self.groupby != "None":
-            kdims.append(
-                hv.Dimension("group", label=_get_std_title(self.groupby))
-            )
-        if self.colorby != "None":
-            kdims.append(
-                hv.Dimension("color", label=_get_std_title(self.colorby))
-            )
-        return kdims
-
-    def _render_violin(self, df):
-        #
-        violin = hv.Violin(
-            df,
-            kdims=self._get_grouping_dims(),
-            vdims=self._get_column_dim(),
-            group=_get_std_title(self._column_name()),
-        ).sort()
-        #
-        violin_args = {"violin_cmap": self.cmap}
-        #
-        if self.colorby != "None":
-            violin_args["violin_color"] = hv.dim("color").str()
-        #
-        return violin.opts(opts.Violin(**violin_args, **self.plot_options))
-
-    def _render_bar(self, df):
-        #
-        agg_func = self.plot_options.pop("agg_func", "mean")
-        if agg_func == "mean":
-            agg_func = np.mean
-        elif agg_func == "sum":
-            agg_func = np.sum
-        else:
-            raise NotImplementedError(agg_func)
-        #
-        bars = (
-            hv.Bars(
-                df,
-                kdims=self._get_grouping_dims(),
-                vdims=self._get_column_dim(),
-                group=_get_std_title(self._column_name()),
-            )
-            .aggregate(function=agg_func)
-            .sort()
-        )
-        #
-        return bars.opts(opts.Bars(cmap=self.cmap, **self.plot_options))
 
     @param.depends(
         "table_name",
@@ -320,26 +351,9 @@ class MetricsPlot(MetricsPlotBase):
         if len(self.column.value) > 0:
             return getattr(self, f"_render_{self.kind}")(self._get_data_df())
         data = pd.DataFrame(
-            [[0, "All", "All"]], columns=["value", "color", "group"]
+            [[0, "All", "All"]], columns=["values", "color", "group"]
         )
         return getattr(self, f"_render_{self.kind}")(data)
-
-
-class MetricsLayout(MetricsPlot):
-    """
-    Class for plotting the Metrics as a HoloViews layout.
-    """
-
-    def __init__(self, *args, columns, table_names, **params):
-        super().__init__(*args, **params)
-        if columns is None:
-            raise ValueError("columns must be provided for multiple graphs")
-        self.columns = [columns] if isinstance(columns, str) else columns
-        self.table_names = (
-            [table_names]
-            if table_names is None or isinstance(table_names, str)
-            else table_names
-        )
 
     def render_layout(self):
         """
@@ -363,6 +377,58 @@ class MetricsLayout(MetricsPlot):
                 layouts.append(self.render_graph())
         #
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
+
+
+def _bottom_widgets_row(_plot, bottom_left, bottom_right):
+    """
+    Define the bottom widgets for the plot.
+
+    Args:
+        bottom_left: The left side widgets.
+        bottom_right: The right side widgets.
+
+    Returns:
+        A dictionary with the defined widgets.
+    """
+    return pn.Row(
+        pn.Param(
+            _plot.param,
+            parameters=list(bottom_left.keys()),
+            widgets=bottom_left,
+            show_name=False,
+            margin=2,
+        ),
+        pn.Param(
+            _plot.param,
+            parameters=list(bottom_right.keys()),
+            widgets=bottom_right,
+            show_name=False,
+            margin=2,
+        ),
+    )
+
+
+def _create_plot_grid(widgets, _plot):
+    """
+    Create a grid layout for the plot.
+
+    Args:
+        widgets: The widgets to display.
+        _plot: The plot to display.
+
+    Returns:
+        A grid layout with the widgets and the plot.
+    """
+    gspec = pn.GridSpec(
+        max_width=800,
+        ncols=5,
+        sizing_mode="scale_both",
+        max_height=400,
+        design=pn.theme.Material,
+    )
+    gspec[:, 0:2] = pn.Card(widgets, hide_header=True)
+    gspec[0:4, 2:5] = hv.DynamicMap(_plot.render_graph).opts(responsive=True)
+    return gspec
 
 
 @_docstring.interpd
@@ -395,26 +461,6 @@ def metrics_plot(
     """
     ensure_backend("bokeh")
     #
-    if any(isinstance(x, list) for x in (table_name, column)) or (
-        kind == "histogram" and groupby is not None
-    ):
-        plot_options.setdefault("width", 350)
-        plot_options.setdefault("height", 350)
-        return MetricsLayout(
-            sdata=sdata,
-            table_names=table_name,
-            columns=column,
-            basis=basis,
-            layer=layer,
-            colorby=colorby,
-            colorby_groups=colorby_groups,
-            groupby=groupby,
-            groupby_groups=groupby_groups,
-            kind=kind,
-            kde=kde,
-            plot_options=plot_options,
-        ).render_layout()
-    #
     _plot = MetricsPlot(
         sdata=sdata,
         table_name=table_name,
@@ -427,12 +473,19 @@ def metrics_plot(
         groupby_groups=groupby_groups,
         kind=kind,
         kde=kde,
+        plot_options=plot_options,
     )
+    #
+    if any(isinstance(x, list) for x in (table_name, column)) or (
+        kind == "histogram" and groupby is not None
+    ):
+        return _plot.render_layout()
     #
     if not dynamic:
         return _plot.render_graph()
     #
     bottom_right = MetricWidgets.BOTTOM_RIGHT.copy()
+    #
     if kind == "histogram":
         bottom_right["kde"] = {"type": pn.widgets.Checkbox}
     else:
@@ -447,46 +500,108 @@ def metrics_plot(
             show_name=False,
         ),
         _plot.column,
-        pn.Row(
-            pn.Param(
-                _plot.param,
-                parameters=list(MetricWidgets.BOTTOM_LEFT.keys()),
-                widgets=MetricWidgets.BOTTOM_LEFT,
-                show_name=False,
-                margin=2,
-            ),
-            pn.Param(
-                _plot.param,
-                parameters=list(bottom_right.keys()),
-                widgets=bottom_right,
-                show_name=False,
-                margin=2,
-            ),
-        ),
+        _bottom_widgets_row(_plot, MetricWidgets.BOTTOM_LEFT, bottom_right),
     )
     #
-    gspec = pn.GridSpec(
-        max_width=800,
-        ncols=5,
-        sizing_mode="scale_both",
-        max_height=400,
-        design=pn.theme.Material,
-    )
-    gspec[:, 0:2] = pn.Card(widgets, hide_header=True)
-    gspec[0:4, 2:5] = hv.DynamicMap(_plot.render_graph).opts(responsive=True)
-    return gspec
+    return _create_plot_grid(widgets, _plot)
 
 
-class ScatterPlot(MetricsPlotBase):
+class ScatterPlotBase(HVSDataPlotBase):
     """
     Class for plotting scatter plots as a HoloViews panel.
     """
 
     basis = param.Selector(default=None, objects=[])
-    dimensions = param.ListSelector(default=[None, None])
+    dimensions = param.ListSelector(
+        default=[None, None], doc=PlotDocs.DIMENSIONS
+    )
     x_dimension = param.Selector(default=None, objects=[])
     y_dimension = param.Selector(default=None, objects=[])
     kind = param.Selector(default="scatter", objects=["scatter"])
+
+    def __init__(self, *args, dimensions=None, colorby=None, **params):
+        #
+        if isinstance(dimensions[0], list):
+            self.multi_dimensions = dimensions
+            dimensions = None
+        else:
+            self.multi_dimensions = [dimensions]
+        #
+        if isinstance(colorby, list):
+            self.colorbys = colorby
+            colorby = None
+        else:
+            self.colorbys = [colorby]
+        super().__init__(
+            *args, dimensions=dimensions, colorby=colorby, **params
+        )
+
+    @param.depends("x_dimension", "y_dimension", watch=True)
+    def _on_xy_dimension_change(self):
+        self.dimensions = [self.x_dimension, self.y_dimension]
+
+    def _update_dims(self, x, y, lbl=None):
+        #
+        dims = self._check_uselog(x, y)
+        lims = self._get_lims(*dims)
+        #
+        if lbl is not None:
+            x_lbl = _get_std_title(f"{lbl} {self.dimensions[0]}")
+            y_lbl = _get_std_title(f"{lbl} {self.dimensions[1]}")
+        else:
+            x_lbl = _get_std_title(self.dimensions[0])
+            y_lbl = _get_std_title(self.dimensions[1])
+        #
+        kdims = [
+            hv.Dimension("x", label=x_lbl, range=lims[0]),
+            hv.Dimension("y", label=y_lbl, range=lims[1]),
+        ]
+        #
+        return (pd.DataFrame({"x": dims[0], "y": dims[1]}), kdims, lims)
+
+    def render_scatterplot(self):
+        """
+        Render the scatterplot.
+
+        This method should be overridden in the base class.
+        """
+        return hv.Points(self._get_data()).opts(**self.plot_options)
+
+    def render_layout(self):
+        """
+        render a layout with multiple columns or groups
+        """
+        n_dims, n_colors, n_tables = map(
+            len, [self.multi_dimensions, self.colorbys, self.table_names]
+        )
+        #
+        self.plot_options.setdefault("width", 350)
+        self.plot_options.setdefault("height", 350)
+        #
+        cols = n_colors if n_dims == 1 else n_dims
+        cols = n_tables if cols == 1 else cols
+        cols = min(cols, 4)
+        #
+        layouts = []
+        #
+        for table_name in self.table_names:
+            if table_name is not None:
+                self.table_name = table_name
+            for colorby in self.colorbys:
+                if colorby is not None:
+                    self.colorby = colorby
+                for dimensions in self.multi_dimensions:
+                    if None not in dimensions:
+                        self.dimensions = dimensions
+                    layouts.append(self.render_scatterplot())
+        #
+        return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
+
+
+class ScatterPlot(ScatterPlotBase):
+    """
+    Class for plotting scatter plots as a HoloViews panel.
+    """
 
     def update_dimensions_options(self):
         """
@@ -568,9 +683,67 @@ class ScatterPlot(MetricsPlotBase):
         self.param.colorby_groups.objects = group_opts
         self.param.update(colorby_groups=group_opts)
 
-    @param.depends("x_dimension", "y_dimension", watch=True)
-    def _on_xy_dimension_change(self):
-        self.dimensions = [self.x_dimension, self.y_dimension]
+    def _var_scatterplot(self, grps):
+        """
+        Get the data for the scatterplot from var type data.
+
+        This method should be overriden in the base class.
+        """
+        #
+        dims = (
+            self._get_data(
+                element=self.basis,
+                column=self.dimensions[0],
+                field=None,
+                groups=grps,
+            ),
+            self._get_data(
+                element=self.basis,
+                column=self.dimensions[1],
+                field=None,
+                groups=grps,
+            ),
+        )
+        #
+        dims, kdims, lims = self._update_dims(*dims)
+        #
+        if self.colorby != "None" and self.basis == "var_columns":
+            dims["color"] = self._get_data(
+                element=self.basis, column=self.colorby, groups=grps
+            )
+        #
+        return dims, kdims, lims
+
+    def _obsm_scatterplot(self, grps):
+        """
+        Get the data for the scatterplot from obsm.
+
+        This method should be overriden in the base class.
+        """
+        #
+        dims = (
+            self._get_data(
+                element="obsm",
+                column=self.dimensions[0],
+                field=self.basis,
+                groups=grps,
+            ),
+            self._get_data(
+                element="obsm",
+                column=self.dimensions[1],
+                field=self.basis,
+                groups=grps,
+            ),
+        )
+        #
+        dims, kdims, lims = self._update_dims(
+            *dims, lbl=self.basis.replace("X_", "").upper()
+        )
+        #
+        if self.colorby != "None":
+            dims["color"] = self._get_data(column=self.colorby, groups=grps)
+        #
+        return dims, kdims, lims
 
     @param.depends(
         "table_name",
@@ -593,114 +766,31 @@ class ScatterPlot(MetricsPlotBase):
         )
         #
         if self.basis in ("var", "var_columns"):
-            elmnt = self.basis
-            fld = None
-            spec = ""
-            xlbl = _get_std_title(self.dimensions[0])
-            ylbl = _get_std_title(self.dimensions[1])
+            dims, kdims, lims = self._var_scatterplot(grps)
         else:
-            elmnt = "obsm"
-            fld = self.basis
-            spec = self.basis.replace("X", "").upper()
-            xlbl = _get_std_title(f"{spec} {self.dimensions[0]}")
-            ylbl = _get_std_title(f"{spec} {self.dimensions[1]}")
-            spec = f"{spec} by"
-        #
-        dims = (
-            self._get_data(
-                element=elmnt, column=self.dimensions[0], field=fld, groups=grps
-            ),
-            self._get_data(
-                element=elmnt, column=self.dimensions[1], field=fld, groups=grps
-            ),
-        )
-        #
-        dims = self._check_uselog(*dims)
-        xlim, ylim = self._get_lims(*dims)
-        kdims = hv.Dimension("x", label=xlbl, range=xlim)
-        vdims = hv.Dimension("y", label=ylbl, range=ylim)
+            dims, kdims, lims = self._obsm_scatterplot(grps)
         #
         if self.colorby == "None":
-            return hv.Scatter(dims, kdims=kdims, vdims=vdims).opts(
-                cmap=self.cmap, xlim=xlim, ylim=ylim, **self.plot_options
+            return hv.Points(dims, kdims=kdims).opts(
+                cmap=self.cmap, xlim=lims[0], ylim=lims[1], **self.plot_options
             )
-        if self.basis == "var_columns":
-            z = self._get_data(
-                element=self.basis, column=self.colorby, groups=grps
-            )
-        else:
-            z = self._get_data(column=self.colorby, groups=grps)
-        vdims = [vdims, hv.Dimension("z", label=self.colorby)]
-        if not isinstance(z, (ArrayView, np.ndarray)) and _is_discrete(z, 10):
-            z = _series_to_category(z)
+        #
+        if _is_discrete(dims["color"], 10):
+            dims["color"] = _series_to_category(dims["color"])
             legend_pos = "bottom_left"
         else:
             legend_pos = "top_right"
         #
-        lbl = _get_std_title(f"{spec} {self.colorby}")
-        return hv.Scatter(
-            (dims[0], dims[1], z), kdims=kdims, vdims=vdims, label=lbl
+        return hv.Points(
+            dims, kdims=kdims, vdims=hv.Dimension("color", label=self.colorby)
         ).opts(
-            color="z",
+            color="color",
             cmap=self.cmap,
-            xlim=xlim,
-            ylim=ylim,
+            xlim=lims[0],
+            ylim=lims[1],
             legend_position=legend_pos,
             **self.plot_options,
         )
-
-
-class ScatterPlotLayout(ScatterPlot):
-    """
-    Class for plotting scatter plots as a HoloViews layout.
-    """
-
-    def __init__(
-        self, *args, multi_dimensions, colorbys, table_names, **params
-    ):
-        super().__init__(*args, **params)
-        self.multi_dimensions = (
-            multi_dimensions
-            if isinstance(multi_dimensions[0], list)
-            else [multi_dimensions]
-        )
-        self.colorbys = (
-            [colorbys]
-            if colorbys is None or isinstance(colorbys, str)
-            else colorbys
-        )
-        self.table_names = (
-            [table_names]
-            if table_names is None or isinstance(table_names, str)
-            else table_names
-        )
-
-    def render_layout(self):
-        """
-        render a layout with multiple columns or groups
-        """
-        n_dims, n_colors, n_tables = map(
-            len, [self.multi_dimensions, self.colorbys, self.table_names]
-        )
-        #
-        cols = n_colors if n_dims == 1 else n_dims
-        cols = n_tables if cols == 1 else cols
-        cols = min(cols, 4)
-        #
-        layouts = []
-        #
-        for table_name in self.table_names:
-            if table_name is not None:
-                self.table_name = table_name
-            for colorby in self.colorbys:
-                if colorby is not None:
-                    self.colorby = colorby
-                for dimensions in self.multi_dimensions:
-                    if None not in dimensions:
-                        self.dimensions = dimensions
-                    layouts.append(self.render_scatterplot())
-        #
-        return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 
 
 @_docstring.interpd
@@ -725,7 +815,7 @@ def scatter_plot(
     the data plotted.
 
     Args:
-        %(MetricsPlotBase:args)s
+        %(HVSDataPlotBase:args)s
         basis: The basis for the plot, either 'var', 'var_columns'
             or a field from ``obsm``. Only one ``basis`` can be provided
             at a time.
@@ -757,27 +847,6 @@ def scatter_plot(
     #
     dimensions = [None, None] if dimensions is None else dimensions
     #
-    if (
-        isinstance(dimensions[0], list)
-        or isinstance(colorby, list)
-        or isinstance(table_name, list)
-    ):
-        plot_options = dict(plot_options)
-        plot_options.setdefault("width", 350)
-        plot_options.setdefault("height", 350)
-        return ScatterPlotLayout(
-            sdata=sdata,
-            table_names=table_name,
-            layer=layer,
-            colorbys=colorby,
-            basis=basis,
-            multi_dimensions=dimensions,
-            colorby_groups=colorby_groups,
-            var_column=var_column,
-            uselog=uselog,
-            plot_options=plot_options,
-        ).render_layout()
-    #
     _scatterplot = ScatterPlot(
         sdata=sdata,
         table_name=table_name,
@@ -790,6 +859,13 @@ def scatter_plot(
         uselog=uselog,
         plot_options=plot_options,
     )
+    #
+    if (
+        isinstance(dimensions[0], list)
+        or isinstance(colorby, list)
+        or isinstance(table_name, list)
+    ):
+        return _scatterplot.render_layout()
     #
     if not dynamic:
         return _scatterplot.render_scatterplot()

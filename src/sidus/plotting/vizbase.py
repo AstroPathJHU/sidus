@@ -21,7 +21,6 @@ import param
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from ..tools.sdata_utils.accessors import TablesHandler
 from ..tools._utils import _is_discrete, _series_to_category
 from ..shared._constants import PlotOptions, PlotDocs
 from ..shared._docs import _docstring
@@ -270,42 +269,6 @@ class SubPlots:
         return fig_kwargs
 
 
-class MetricsVizBase:
-    """
-    class to hold visualization methods
-
-    Args:
-        sdata: A :class:`~spatialdata.SpatialData` object with
-            the :class:`.AstroSample` naming conventions applied.
-        astrodb: A :class:`~astropathdb.db_io.build_astrodb.AstroDB`.
-        df: A pandas DataFrame.
-    """
-
-    def __init__(
-        self,
-        sdata: SpatialData = None,
-        sampleid: str = None,
-        table_name: Optional[str] = None,
-        column: Union[str, list[str]] = None,
-        groupby: Union[str, Mapping[str, Any]] = None,
-        colorby: Union[str, Mapping[str, Any]] = None,
-        var_index: str = None,
-        layer=None,
-    ):
-        #
-        self.dhandler = TablesHandler(
-            sdata=sdata,
-            sampleid=sampleid,
-            table_name=table_name,
-            column=column,
-            groupby=groupby,
-            colorby=colorby,
-            var_index=var_index,
-            layer=layer,
-        )
-        #
-
-
 _docstring.interpd.update(PlotDocs.BASIC)
 
 
@@ -313,12 +276,17 @@ def ensure_backend(backend="bokeh"):
     """ensure backend exists"""
     if backend not in hv.Store.renderers:
         hv.extension(backend)
+        pn.extension()
 
 
 @_docstring.interpd
-class MetricsPlotBase(param.Parameterized):
+class HVSDataPlotBase(param.Parameterized):
     """
-    Class for plotting the PCA Heatmap as a HoloViews panel.
+    Base class for plotting SpatialData Tables using param and holoviews.
+
+    This sets up the basic parameters and methods for indexing into a
+    :class:`~spatialdata.SpatialData` object and plotting the data in
+    the different tables of that object.
 
     Args:
         sdata: %(SDATA)s
@@ -349,10 +317,11 @@ class MetricsPlotBase(param.Parameterized):
     def __init__(
         self,
         sdata: SpatialData,
-        plot_options=None,
+        table_name=None,
         column=None,
         colorby_groups=None,
         groupby_groups=None,
+        plot_options=None,
         **params,
     ):
         #
@@ -360,8 +329,22 @@ class MetricsPlotBase(param.Parameterized):
             raise ValueError(
                 "SpatialData object must contain at least one table."
             )
+        #
+        if isinstance(column, list):
+            self.columns = column
+            column = None
+        else:
+            self.columns = [column]
+        #
+        if isinstance(table_name, list):
+            self.table_names = table_name
+            table_name = None
+        else:
+            self.table_names = [table_name]
+        #
         super().__init__(
             sdata=sdata,
+            table_name=table_name,
             colorby_groups=self._update_grouping_input(colorby_groups),
             groupby_groups=self._update_grouping_input(groupby_groups),
             **params,
