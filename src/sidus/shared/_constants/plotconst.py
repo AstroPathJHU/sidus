@@ -40,6 +40,8 @@ class PlotOptions:
     SCATTER = BASE_OPTIONS.copy()
     SCATTER.update(COLORBAR.copy())
     SCATTER.update(CATEGORICAL_LEGEND.copy())
+    #
+    DYNAMIC_SCATTER = BASE_OPTIONS.copy()
     # SCATTER.update({"width": 400, "height": 400})
     #
     CATEGORY = SCATTER.copy()
