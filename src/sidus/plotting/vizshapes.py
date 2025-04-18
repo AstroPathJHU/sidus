@@ -14,7 +14,7 @@ from geopandas import GeoDataFrame
 from matplotlib.pyplot import get_cmap
 from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap
-from numpy import array, squeeze, floor
+import numpy as np
 from numpy.random import rand, seed
 from pandas import DataFrame, CategoricalDtype
 from pandas.api.types import is_integer_dtype, is_string_dtype
@@ -152,7 +152,7 @@ class ShowGeomShapes(ShowShapesBase):
             if isinstance(cmap[0], (tuple, list)) and any(
                 x >= 1 for x in cmap[0]
             ):
-                cmap = [tuple(array(color) / 255) for color in cmap]
+                cmap = [tuple(np.array(color) / 255) for color in cmap]
             self._geom_kwargs["cmap"] = ListedColormap(cmap)
 
     def _legend_defaults(self):
@@ -295,7 +295,7 @@ class ShowGeomShapes(ShowShapesBase):
                 zorder=0,
                 alpha=0.8,
             )
-            line_collection.set_array(array(colors))
+            line_collection.set_array(np.array(colors))
             #
             self.ax.add_collection(line_collection)
             return
@@ -384,9 +384,11 @@ class ShowDatashaderShapes(ShowShapesBase):
         spatial_width = bounds[2] - bounds[0]
         spatial_height = bounds[3] - bounds[1]
         #
-        limits = squeeze(array([spatial_width, spatial_height]) / canvas_scale)
+        limits = np.squeeze(
+            np.array([spatial_width, spatial_height]) / canvas_scale
+        )
         bins = (
-            (floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
+            (np.floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
         ).astype("int32")
         return bins[1], bins[0], bounds
 
@@ -454,10 +456,10 @@ class ShowDatashaderShapes(ShowShapesBase):
         #
         cmap = self._geom_kwargs.get("cmap")
         if isinstance(cmap, ListedColormap):
-            cmap = [tuple(255 * array(color)) for color in cmap.colors]
+            cmap = [tuple(255 * np.array(color)) for color in cmap.colors]
         if isinstance(cmap, list) and isinstance(cmap[0], list):
             if all(x <= 1 for x in cmap[0]):
-                cmap = [tuple(255 * array(color)) for color in cmap]
+                cmap = [tuple(255 * np.array(color)) for color in cmap]
             else:
                 cmap = [tuple(color) for color in cmap]
         #
@@ -491,7 +493,7 @@ class ShowDatashaderShapes(ShowShapesBase):
         cmap = self._geom_kwargs.get("cmap")
         if isinstance(cmap, list) and isinstance(cmap[0], list):
             if all(x <= 1 for x in cmap[0]):
-                cmap = [tuple(255 * array(color)) for color in cmap]
+                cmap = [tuple(255 * np.array(color)) for color in cmap]
             else:
                 cmap = [tuple(color) for color in cmap]
         shade_args = {"cmap": cmap}
