@@ -41,9 +41,9 @@ def _readtsv(path, **kwargs):
     return read_csv(path, sep="\t", **kwargs)
 
 
-def _writetsv(data, path):
-    """read a tsv file and return a pandas df"""
-    data.to_csv(path, sep="\t", index=False)
+def _writetsv(data, path, index=False, **kwargs):
+    """write a pandas dataframe to a tsv file"""
+    data.to_csv(path, sep="\t", index=index, **kwargs)
 
 
 @dataclass
