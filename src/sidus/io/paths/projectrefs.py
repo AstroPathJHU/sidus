@@ -2,8 +2,10 @@
 Base classes for paths objects at a project level (collection of samples).
 """
 
-from dataclasses import dataclass, InitVar
-from typing import Union, Optional
+from collections.abc import Mapping
+from dataclasses import dataclass, InitVar, field
+from types import MappingProxyType
+from typing import Union, Optional, Any
 from pathlib import Path
 
 from ...shared._constants import PCONST
@@ -53,11 +55,15 @@ class ProjectSpatialPaths(PathUtils):
     samples_csv_path: InitVar[Union[Path, str]]
     project: Path
     samples: Path
+    project_kwargs: Mapping[str, Any] = field(
+        default_factory=MappingProxyType({})
+    )
 
     def __init__(
         self,
         project_path: Optional[Union[Path, str]] = None,
         samples_csv_path: Optional[Union[Path, str]] = None,
+        **kwargs,
     ):
         #
         # Use the samples_csv_path directory if samples_csv_path is provided
@@ -68,6 +74,7 @@ class ProjectSpatialPaths(PathUtils):
         #
         self.project = project_path
         self.samples = samples_csv_path
+        self.project_kwargs = kwargs
 
     @property
     def project(self) -> Path:
