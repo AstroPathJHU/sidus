@@ -59,6 +59,7 @@ class BaseProject:
             sampleid=sampleid,
             sample_path=self.paths.append_project_path(sampleid),
             **input_args,
+            **self.paths.project_kwargs,
         )
 
     def _process_samples_from_list(self, sampleids, **input_args):
@@ -83,9 +84,15 @@ class BaseProject:
         samples_dict = samples_df.to_dict(orient="records")
         #
         for sample_row in samples_dict:
+            #
             sampleid = sample_row.pop(PCONST.SAMPLES_ID)
-            if self.sampleids and sampleid not in self.sampleids:
+            isgood = sample_row.pop("isgood", 1)
+            #
+            if (
+                self.sampleids and sampleid not in self.sampleids
+            ) or isgood == 0:
                 continue
+            #
             input_args = {**kwargs, **sample_row}
             sdatas += self._process_samples_from_list([sampleid], **input_args)
         return sdatas

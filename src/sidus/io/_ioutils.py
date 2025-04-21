@@ -34,11 +34,11 @@ from ..tools.sdata_utils.helpers import (
 )
 
 
-def _readtsv(path):
+def _readtsv(path, **kwargs):
     """
     Uses pandas to read a tsv file and return a pandas df
     """
-    return read_csv(path, sep="\t")
+    return read_csv(path, sep="\t", **kwargs)
 
 
 def _writetsv(data, path):
