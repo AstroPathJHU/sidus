@@ -4,13 +4,15 @@ Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 
 from collections.abc import Mapping
 from math import ceil, floor
+from numbers import Number
 from types import MappingProxyType
 from typing import Any, Optional, Union, Collection, Callable
 import warnings
 
 from anndata import AnnData
+import awkward as ak
 from geopandas import GeoDataFrame
-from numpy import ravel, ndarray
+import numpy as np
 from pandas import concat
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from shapely.geometry import box
@@ -384,7 +386,7 @@ class TablesHandler:
         #
         return tables
 
-    def __validate_table_has_column_key(self, tables) -> None:
+    def _validate_table_has_column_key(self, tables) -> None:
         """
         If no table name is passed, we try to decode based on column names
         """
@@ -400,6 +402,8 @@ class TablesHandler:
                 tables_with_column_keys.append(_table_name)
             if set(self.column).issubset(table.var.index):
                 tables_with_column_keys.append(_table_name)
+            if self.column[0] in table.obsm:
+                tables_with_column_keys.append(_table_name)
         #
         return tables_with_column_keys
 
@@ -411,7 +415,7 @@ class TablesHandler:
         tables = self.__validate_input_table_name(table_name)
         #
         if self.column is not None:
-            tables = self.__validate_table_has_column_key(tables)
+            tables = self._validate_table_has_column_key(tables)
         #
         if len(tables) == 0:
             raise ValueError("table could not be found")
@@ -421,11 +425,12 @@ class TablesHandler:
         #
         self._table_name = tables[0]
 
-    def handle_groups_filter(self, groups: Mapping[str, Any]):
+    def handle_groups_filter(self, groups: Mapping[str, Any], table=None):
         """
         Handle the groups filter input.
         """
-        table = self.sdata[self._table_name]
+        if table is None:
+            table = self.sdata[self._table_name]
         #
         if self._sampleid is not None:
             table = table[table.obs[get_sidus_keys(table)[2]] == self._sampleid]
@@ -472,7 +477,7 @@ class TablesHandler:
         if issparse(x):
             x.eliminate_zeros()
             x = x.todense()
-        return ravel(x)
+        return np.ravel(x)
 
 
 class ShapesHandler:
@@ -503,14 +508,7 @@ class ShapesHandler:
         self._table_name = table_name
         #
         self._shape_filter = dict(groups)
-        self.column = self.__process_column_input(column)
-        self._table_utils = TablesHandler(
-            sdata,
-            sampleid=sampleid,
-            table_name=table_name,
-            column=self.column,
-            groups=self._shape_filter,
-        )
+        self.column = self._process_column_input(column)
         #
         self.var_index = var_index
         self.layer = layer
@@ -609,7 +607,7 @@ class ShapesHandler:
             self.transform = shape_keys
         return ganno, shape_keys
 
-    def __process_column_input(self, column):
+    def _process_column_input(self, column):
         """
         Process the `column` input into a consistent format.
 
@@ -619,7 +617,11 @@ class ShapesHandler:
         Returns:
             Mapping[str, Any]: Standardized column mapping.
         """
-        if isinstance(column, str) or column is None:
+        if column is None:
+            return column
+        if isinstance(column, str):
+            if ":" in column:
+                return column.split(":")
             return column
         if isinstance(column, Mapping):
             column_warning = " ".join(
@@ -657,7 +659,118 @@ class ShapesHandler:
         #
         return _get_std_title(" - ".join(plot_name))
 
-    def __get_column_data(self, table: AnnData, ganno: GeoDataFrame):
+    @staticmethod
+    def __evaluate_obsm_condition(obsm_field, value):
+        """
+        Evaluate the condition for awkward obsm fields
+        """
+        #
+        if not isinstance(value, (tuple, list)):
+            return obsm_field == value
+        #
+        if isinstance(value[0], str):
+            # pylint: disable=no-member
+            return ak.str.is_in(obsm_field, value)
+        #
+        if isinstance(value[0], Number):
+            return ak.from_iter(
+                [
+                    np.isin(obsm_field[index], value)
+                    for index in range(len(obsm_field))
+                ]
+            )
+
+        raise ValueError(
+            f"Unsupported value type in awkward indexer: {type(value)}"
+        )
+
+    @staticmethod
+    def _get_awkward_field_from_iter(table, obsm_group):
+        """
+        Get the awkward field from the table using the obsm_group
+        """
+        #
+        if isinstance(obsm_group, str):
+            obsm_group = obsm_group.split(":")
+        #
+        if len(obsm_group) == 1:
+            return table.obsm[obsm_group[0]]
+        #
+        obsm_field = table.obsm[obsm_group[0]]
+        #
+        for group in obsm_group[1:]:
+            obsm_field = obsm_field[group]
+        #
+        return obsm_field
+
+    def __get_obsm_column_data(self, table, obsm_field):
+        # pylint: disable=no-member
+        obsm_data = (
+            ak.to_dataframe(obsm_field, anonymous=self.column)
+            .reset_index(drop=True)
+            .set_index(table.obs_names)
+        )
+        #
+        table = table.copy()
+        #
+        table.obs.loc[:, self.column] = obsm_data[self.column]
+        #
+        return table
+
+    def __handle_obsm_groups_filter(self, table_groups, table):
+        obsm_groups = {
+            group: table_groups[group] for group in table_groups if ":" in group
+        }
+        #
+        if len(obsm_groups) == 0:
+            return table
+        #
+        obsm_conditions = []
+        #
+        for obsm_group, value in obsm_groups.items():
+            #
+            obsm_field = self._get_awkward_field_from_iter(table, obsm_group)
+            #
+            obsm_conditions.append(
+                self.__evaluate_obsm_condition(obsm_field, value)
+            )
+        #
+        obsm_mask = ak.prod(obsm_conditions, axis=0) == 1
+        #
+        if isinstance(self.column, str) or self.column is None:
+            return table[np.array(ak.any(obsm_mask, axis=1))]
+        #
+        obsm_field = self._get_awkward_field_from_iter(table, self.column)
+        self.column = ":".join(self.column)
+        #
+        if self.column in table_groups:
+            obsm_field = ak.firsts(obsm_field[obsm_mask])
+        else:
+            obsm_field = ak.sum(obsm_field[obsm_mask], axis=1)
+        #
+        return self.__get_obsm_column_data(table, obsm_field)
+
+    def _get_table_data(self, table_groups):
+        #
+        table_utils = TablesHandler(
+            self.sdata,
+            sampleid=self._sampleid,
+            table_name=self._table_name,
+            column=self.column,
+            groups=self._shape_filter,
+        )
+        #
+        table_utils.process_table_input(self._table_name)
+        normal_groups = {
+            group: table_groups[group]
+            for group in table_groups
+            if ":" not in group
+        }
+        #
+        table = table_utils.handle_groups_filter(normal_groups)
+        return self.__handle_obsm_groups_filter(table_groups, table)
+
+    def _get_column_data(self, table: AnnData, ganno: GeoDataFrame):
         """
         Add a column to the GeoDataFrame from the specified table.
 
@@ -700,14 +813,14 @@ class ShapesHandler:
             else:
                 instances = table[common_mask].layers[self.layer][:, idx]
             #
-            if isinstance(instances, ndarray) and instances.base is not None:
+            if isinstance(instances, np.ndarray) and instances.base is not None:
                 instances = instances.copy()
             if isspmatrix_coo(instances):
                 instances = csr_matrix(instances)  # COO not subscriptable
             if issparse(instances):
                 instances.eliminate_zeros()
                 instances = instances.todense()
-            instances = ravel(instances)
+            instances = np.ravel(instances)
         #
         ganno.loc[table.obs.loc[common_mask, instance_key], self.column] = (
             instances
@@ -753,10 +866,14 @@ class ShapesHandler:
         ):
             return ganno
         #
-        self._table_utils.process_table_input(self._table_name)
-        table = self._table_utils.handle_groups_filter(table_groups)
+        table = self._get_table_data(table_groups)
         #
-        ganno = self.__get_column_data(table, ganno)
+        if isinstance(self.column, list):
+            obsm_field = self._get_awkward_field_from_iter(table, self.column)
+            self.column = ":".join(self.column)
+            table = self.__get_obsm_column_data(table, obsm_field)
+
+        ganno = self._get_column_data(table, ganno)
         #
         if ganno.index.name and ganno.index.name not in ganno.columns:
             return ganno.reset_index(drop=False)
