@@ -285,7 +285,7 @@ class AstroSample(PathUtils):
     @merge_elements.setter
     def merge_elements(self, value: Union[bool, Path, str]):
         #
-        if None in (self.paths.fields, self.paths.cell_expressions):
+        if None in (self.paths.fields, self.paths.cells_table):
             self.__merge_elements = None
             return
         #
@@ -352,13 +352,13 @@ class AstroSample(PathUtils):
         )
         sdata[image_label] = self._build_multiscale_datatree_image()
 
-    def _load_cell_geoms(self, sdata):
+    def _load_cells_boundaries(self, sdata):
         """load the astropath cell geoms if the path is not ``None``"""
-        if None in (self.paths.fields, self.paths.cell_geoms):
+        if None in (self.paths.fields, self.paths.cells_boundaries):
             return
         #
         geoms_ddf = dd.read_csv(
-            f"{str(self.paths.cell_geoms)}/*.csv", assume_missing=True
+            f"{str(self.paths.cells_boundaries)}/*.csv", assume_missing=True
         )
         fields = self.fields
         fields["field"] = fields["n"]
@@ -431,7 +431,7 @@ class AstroSample(PathUtils):
         )
         return points_label
 
-    def _load_cell_expressions(self, sdata) -> None:
+    def _load_cells_table(self, sdata) -> None:
         """
         load the astropath cell expressions if the path is not ``None``
 
@@ -439,14 +439,14 @@ class AstroSample(PathUtils):
         there, otherwise will generate new. The hpfid will not be the same!!
         """
         if None in (
-            self.paths.cell_expressions,
+            self.paths.cells_table,
             self.paths.fields,
             self.merge_elements,
         ):
             return
         #
         expr_ddf = dd.read_csv(
-            f"{str(self.paths.cell_expressions)}/*.csv", assume_missing=True
+            f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
         )
         expr_df = self._update_cell_expression_cols(expr_ddf)
         #
@@ -494,8 +494,8 @@ class AstroSample(PathUtils):
         """
         sdata = SpatialData()
         self._load_astropath_image(sdata)
-        self._load_cell_geoms(sdata)
-        self._load_cell_expressions(sdata)
+        self._load_cells_boundaries(sdata)
+        self._load_cells_table(sdata)
         self._load_annotations(sdata)
         return sdata
 

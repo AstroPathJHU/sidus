@@ -158,12 +158,12 @@ Visium specific :term:`sample` Level Terms
     annotations_path
         This is not yet in use.
 
-    cell_geoms_path
+    cells_boundaries_path
         The full path to the :term:`sample` cell geoms folder. By default the path is
         built as ":attr:`~.SampleSpatialPaths.sample`/geom". The folder should
         have cell polygons files for each hpf.
 
-    cell_expressions_path
+    cells_table_path
         The full path to the :term:`sample` cell inform data output folder. By default
         the path is built as
         ":term:`sampleid`/inform_data/Phenotyped/Results/

@@ -628,18 +628,19 @@ class ShowShapes(ShowImage):
         *args,
         shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
+        groups: Mapping[str, Any] = MappingProxyType({}),
         table_name: Optional[str] = None,
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
         #
-        self._get_shapes(shapes_element_id, column, table_name)
+        self._get_shapes(shapes_element_id, column, groups, table_name)
         self.__shapes_kwargs = dict(shapes_kwargs)
         self.__axes_defaults()
         self.__sort_shapes()
 
-    def _get_shapes(self, shapes_element_id, column, table_name):
+    def _get_shapes(self, shapes_element_id, column, groups, table_name):
         #
         self.__shapes = ShapesHandler(
             self.sdata,
@@ -648,10 +649,11 @@ class ShowShapes(ShowImage):
             coordinate_system=self._img.coordinate_system,
             element_id=shapes_element_id,
             column=column,
+            groups=groups,
             table_name=table_name,
         )
         #
-        self._shapes_data = self.__shapes.shapes
+        self._shapes_data = self.__shapes.get_shapes()
 
     def __axes_defaults(self):
         """ """

@@ -51,7 +51,7 @@ class VizBase:
         axes_visible: Optional[bool] = True,
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        fontsize: Optional[int] = 10,
+        fontsize: Optional[int] = 8,
         **kwargs,
     ):
         #
@@ -181,19 +181,19 @@ class VizBase:
         self.ax.set_title(
             self.ax.get_title(),
             # fontname="arial",
-            fontsize=self._fontsize_dict["medium"],
+            fontsize=self._fontsize_dict["small"],
             color=c,
         )
         self.ax.set_ylabel(
             self.ax.get_ylabel(),
             # fontname="arial",
-            fontsize=self._fontsize_dict["small"],
+            fontsize=self._fontsize_dict["xx-small"],
             color=c,
         )
         self.ax.set_xlabel(
             self.ax.get_xlabel(),
             # fontname="arial",
-            fontsize=self._fontsize_dict["small"],
+            fontsize=self._fontsize_dict["xx-small"],
             color=c,
         )
         #
