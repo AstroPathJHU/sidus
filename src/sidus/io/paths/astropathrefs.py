@@ -4,6 +4,7 @@ from dataclasses import dataclass, InitVar
 from glob import glob
 from typing import Union, Optional
 from pathlib import Path
+import warnings
 
 from .samplerefs import SampleSpatialPaths
 from .projectrefs import ProjectSpatialPaths
@@ -108,12 +109,12 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             list of annotations files, see :term:`annotations_path` for
             additional details. Set to `False` to skip loading the
             annotations.
-        cell_geoms_path: The full path to the sample cell geoms folder,
-            see :term:`cell_geoms_path` for additional details. Set to
+        cells_boundaries_path: The full path to the sample cell geoms folder,
+            see :term:`cells_boundaries_path` for additional details. Set to
             `False` to skip loading the cell geometries and cell tables /
             expressions.
-        cell_expressions_path: The full path to the sample cell inform data
-            output folder, see :term:`cell_expressions_path` for additional
+        cells_table_path: The full path to the sample cell inform data
+            output folder, see :term:`cells_table_path` for additional
             details. Set to `False` to skip loading the cell geometries and
             cell tables / expressions.
         slideid: An optional specifer that will be used in place of the
@@ -133,11 +134,14 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     annotations_metadata: Path
     fields_path: InitVar[Optional[Union[Path, str, bool]]]
     fields: Path
-    cell_geoms_path: InitVar[Optional[Union[Path, str, bool]]]
-    cell_geoms: Path
-    cell_expressions_path: InitVar[Optional[Union[Path, str, bool]]]
-    cell_expressions: Path
+    cells_table_path: InitVar[Optional[Union[Path, str, bool]]]
+    cells_table: Path
+    cells_boundaries_path: InitVar[Optional[Union[Path, str, bool]]]
+    cells_boundaries: Path
     slideid: InitVar[Optional[str]]
+    #
+    cell_geoms_path: InitVar[Optional[Union[Path, str, bool]]]
+    cell_expressions_path: InitVar[Optional[Union[Path, str, bool]]]
 
     def __init__(
         self,
@@ -146,8 +150,10 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         annotations_path: Optional[Union[Path, str, bool]] = None,
         annotations_metadata_path: Optional[Union[Path, str, bool]] = None,
         fields_path: Optional[Union[Path, str, bool]] = None,
-        cell_geoms_path: Optional[Union[Path, str, bool]] = None,
+        cells_table_path: Optional[Union[Path, str, bool]] = False,
         cell_expressions_path: Optional[Union[Path, str, bool]] = None,
+        cells_boundaries_path: Optional[Union[Path, str, bool]] = False,
+        cell_geoms_path: Optional[Union[Path, str, bool]] = None,
         slideid: Optional[str] = None,
         **kwargs,
     ):
@@ -164,8 +170,18 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         self.annotations = annotations_path
         self.annotations_metadata = annotations_metadata_path
         self.fields = fields_path
-        self.cell_geoms = cell_geoms_path
-        self.cell_expressions = cell_expressions_path
+        if cell_geoms_path is not None:
+            warnings.warn(
+                "cell_geoms_path is deprecated, use cells_boundaries_path"
+            )
+            cells_boundaries_path = cell_geoms_path
+        if cell_expressions_path is not None:
+            warnings.warn(
+                "cell_expressions_path is deprecated, use cells_table_path"
+            )
+            cells_table_path = cell_expressions_path
+        self.cells_table = cells_table_path
+        self.cells_boundaries = cells_boundaries_path
 
     @property
     def image(self) -> Path:
@@ -204,7 +220,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     def annotations(self, value: Union[bool, Path, str]):
         if not value and isinstance(value, bool):
             self._annotations = None
-        elif value is not None:
+        elif value and not isinstance(value, bool):
             self._annotations = Path(value)
         else:
             anno_path = self.__append_dbload_path("*_regions.csv")
@@ -221,7 +237,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     def annotations_metadata(self, value: Union[bool, Path, str]):
         if not value and isinstance(value, bool):
             self._annotations_metadata = None
-        elif value is not None:
+        elif value and not isinstance(value, bool):
             self._annotations_metadata = Path(value)
         else:
             anno_path = self.__append_dbload_path("*_annotations.csv")
@@ -238,14 +254,14 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     def fields(self, value: Union[bool, Path, str]):
         if not value and isinstance(value, bool):
             self._fields = None
-        elif value is not None:
+        elif value and not isinstance(value, bool):
             self._fields = Path(value)
         else:
             fields_path = self.__append_dbload_path("*_fields.csv")
             self._fields = self.__search_on_path(fields_path)
 
     @property
-    def cell_geoms(self) -> Path:
+    def cells_boundaries(self) -> Path:
         """
         The full path to the sample cell geoms folder.
 
@@ -254,21 +270,21 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         folder should have cell polygons files for each
         hpf.
         """
-        return self._cell_geoms
+        return self._cells_boundaries
 
-    @cell_geoms.setter
-    def cell_geoms(self, value: Union[bool, Path, str]):
+    @cells_boundaries.setter
+    def cells_boundaries(self, value: Union[bool, Path, str]):
         #
         if not value and isinstance(value, bool):
-            self._cell_geoms = None
+            self._cells_boundaries = None
         elif value and not isinstance(value, bool):
-            self._cell_geoms = Path(value)
+            self._cells_boundaries = Path(value)
         else:
             default = self._append_sample_path("geom/inform")
-            self.cell_geoms = default if default.exists() else None
+            self.cells_boundaries = default if default.exists() else None
 
     @property
-    def cell_expressions(self) -> Path:
+    def cells_table(self) -> Path:
         """
         The full path to the sample cell inform data output folder.
 
@@ -277,20 +293,20 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         Tables". The folder should have cell expression data files for each
         hpf.
         """
-        return self._cell_expressions
+        return self._cells_table
 
-    @cell_expressions.setter
-    def cell_expressions(self, value: Union[bool, Path, str]):
+    @cells_table.setter
+    def cells_table(self, value: Union[bool, Path, str]):
         #
         if not value and isinstance(value, bool):
-            self._cell_expressions = None
-        elif value is not None:
-            self._cell_expressions = Path(value)
+            self._cells_table = None
+        elif value and not isinstance(value, bool):
+            self._cells_table = Path(value)
         else:
             default = self._append_sample_path(
                 "inform_data/Phenotyped/Results/Tables"
             )
-            self._cell_expressions = default if default.exists() else None
+            self._cells_table = default if default.exists() else None
 
     def __append_dbload_path(self, value: Union[Path, str]) -> Path:
         """

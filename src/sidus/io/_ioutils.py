@@ -165,7 +165,7 @@ def __get_spatial_keys_from_dataframe(
     #
     if label is None:
         label = sidus_element_label(
-            samples[0], MODALITYCONST.VECTRA_MODALITY_ID, True
+            samples[0], MODALITYCONST.MIF_DATATYPE, True
         )
     #
     if region_id not in data.columns:

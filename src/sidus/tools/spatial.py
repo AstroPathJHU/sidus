@@ -36,7 +36,7 @@ def join_geoms_on_category(
         element_id=element_id,
         column=column,
         table_name=table_name,
-    ).shapes
+    ).get_shapes()
     radius = shape_w_col.radius.iloc[0]
     # merge regions with the same spot next to it, then clean up each group.
     shape_w_col["geometry"] = shape_w_col["geometry"].buffer(radius * 1.5)

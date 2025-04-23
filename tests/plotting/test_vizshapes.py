@@ -79,7 +79,12 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
-        1, sample_path, slideid=sampleid_astropath, image_path=False
+        1,
+        sample_path,
+        slideid=sampleid_astropath,
+        image_path=False,
+        cells_table_path=True,
+        cells_boundaries_path=True,
     )
     # regular plot
     assert pl.ShowShapes(sdata=spatialobj, sampleid=1).show() is None
@@ -125,7 +130,8 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         pl.ShowShapes(
             sdata=spatialobj,
             sampleid=1,
-            column={"phenotype": "CD8"},
+            column="phenotype",
+            groups={"phenotype": "CD8"},
         ).show()
         is None
     )
@@ -134,7 +140,8 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         pl.ShowShapes(
             sdata=spatialobj,
             sampleid=1,
-            column={"phenotype": ["CD8", "FoxP3"]},
+            column="phenotype",
+            groups={"phenotype": ["CD8", "FoxP3"]},
         ).show()
         is None
     )
@@ -157,7 +164,8 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         pl.ShowShapes(
             sdata=spatialobj,
             sampleid=1,
-            column={"exprphenotype": [4, 64]},
+            column="exprphenotype",
+            groups={"exprphenotype": [4, 64]},
         ).show()
         is None
     )

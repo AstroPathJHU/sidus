@@ -4,12 +4,16 @@ Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 
 from collections.abc import Mapping
 from math import ceil, floor
+from numbers import Number
+from types import MappingProxyType
 from typing import Any, Optional, Union, Collection, Callable
+import warnings
 
 from anndata import AnnData
+import awkward as ak
 from geopandas import GeoDataFrame
-from numpy import ravel, where
-from pandas import concat, Series
+import numpy as np
+from pandas import concat
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from shapely.geometry import box
 from spatialdata import SpatialData, get_extent
@@ -21,6 +25,7 @@ from xarray.core.dataarray import DataArray
 
 from .helpers import lookup_element, get_sidus_keys, DataTypeView
 from ...shared._docs import _docstring
+from .._utils import _get_std_title
 
 
 @_docstring.interpd
@@ -343,152 +348,136 @@ class TablesHandler:
         sampleid: str = None,
         table_name: Optional[str] = None,
         column: Union[str, list[str]] = None,
-        groupby: Union[str, Mapping[str, Any]] = None,
-        colorby: Union[str, Mapping[str, Any]] = None,
+        groups: Mapping[str, Any] = MappingProxyType({}),
         var_index: str = None,
         layer=None,
     ):
         #
+        self.sdata = sdata
         self._sampleid = sampleid
-        self.__parse_keys(column, groupby, colorby, var_index)
-        _table_name = self.__get_table_with_column_key(sdata, table_name)
-        self.table: AnnData = sdata[_table_name]
-        if layer is None:
-            self._x = self.table.X
-        else:
-            self._x = self.table.layers[layer]
-        self.__get_key_groupings()
-
-    # @staticmethod
-    def __parse_key(self, key) -> list:
-        """
-        Process the `column` input into a consistent format.
-
-        Args:
-            column: Column for filtering or coloring geometries.
-
-        Returns:
-            Mapping[str, Any]: Standardized column mapping.
-        """
-        if key is None:
-            return [None, [None]]
-        if isinstance(key, str):
-            return [key, [None]]
-        if isinstance(key, Mapping):
-            k = next(iter(key))
-            value = [key[k]] if isinstance(key[k], (int, str)) else key[k]
-            return [k, value]
-        raise ValueError("input must be a string or a mapping.")
-
-    def __parse_keys(self, column, groupby, colorby, var_index):
-        """
-        Process the `column` input into a consistent format.
-
-        Args:
-            column: Column for filtering, should be a single string indicating
-                a var_name or obs field or a mapping indicating an obs field
-                and values or filter on or a var field and values of that
-                field to plot.
-
-        Returns:
-            Mapping[str, Any]: Standardized column mapping.
-        """
         self.column = [column] if isinstance(column, str) else column
         self.var_index = var_index
-        self.groupby = self.__parse_key(groupby)
-        self.colorby = self.__parse_key(colorby)
+        self.groups = dict(groups)
+        #
+        self._table_name = table_name
+        self.layer = layer
 
-    def __validate_table_name(self, sdata: SpatialData, table_name):
+    def __validate_input_table_name(self, table_name) -> list[str]:
         """
         If the table name input is passed we validate it.
 
         The table name can be passed with or without the
-        sampleid. We look up the table if no sampleid is attached,
-        then we validate that the column name exists.
+        sampleid.
         """
-        if table_name not in sdata.tables:
-            # can just use a an extension rather than the full file name.
-            tables = lookup_element(sdata.tables, table_name, self._sampleid)
-            if len(tables) == 1:
-                table_name = tables[0]
-            else:
-                raise ValueError(f"table name input is ambigious {table_name}")
-        return table_name
+        if table_name is None:
+            return lookup_element(self.sdata.tables, sampleid=self._sampleid)
+        #
+        if table_name in self.sdata.tables:
+            return [table_name]
+        #
+        tables = lookup_element(
+            self.sdata.tables,
+            table_name,
+            self._sampleid,
+        )
+        #
+        if len(tables) == 0:
+            raise ValueError(f"table name input not found {table_name}")
+        #
+        return tables
 
-    def __search_for_table(self, sdata: SpatialData):
+    def _validate_table_has_column_key(self, tables) -> None:
         """
         If no table name is passed, we try to decode based on column names
         """
-        tables_with_column_key = []
+        tables_with_column_keys = []
         #
-        tables = lookup_element(sdata.tables, sampleid=self._sampleid)
-        #
-        for table_name in tables:
-            table = sdata[table_name]
-            if self.groupby[0] and self.groupby[0] not in table.obs.columns:
-                continue
+        for _table_name in tables:
+            #
+            table = self.sdata[_table_name]
+            #
             if set(self.column).issubset(table.obs.columns):
-                tables_with_column_key.append(table_name)
+                tables_with_column_keys.append(_table_name)
             if set(self.column).issubset(table.var.columns):
-                tables_with_column_key.append(table_name)
+                tables_with_column_keys.append(_table_name)
             if set(self.column).issubset(table.var.index):
-                tables_with_column_key.append(table_name)
+                tables_with_column_keys.append(_table_name)
+            if self.column[0] in table.obsm:
+                tables_with_column_keys.append(_table_name)
         #
-        if len(tables_with_column_key) == 0:
-            raise ValueError("columns not in obs or a var index in tables")
-        #
-        if len(tables_with_column_key) > 1:
-            print("warning about table ambiguity here")
-        #
-        return tables_with_column_key[0]
+        return tables_with_column_keys
 
-    def __get_table_with_column_key(self, sdata, table_name) -> str:
-        if table_name is not None:
-            return self.__validate_table_name(sdata, table_name)
-        return self.__search_for_table(sdata)
-
-    def __get_key_groupings(self):
-        """ya ya ya"""
-        if self.groupby[0] and self.groupby[1] == [None]:
-            self.groupby[1] = self.table.obs[self.groupby[0]].unique().tolist()
-        if self.colorby[0] and self.colorby[1] == [None]:
-            self.colorby[1] = self.table.obs[self.colorby[0]].unique().tolist()
-
-    def subset_data_on_column(self, column, group=None, color=None):
+    def process_table_input(self, table_name) -> None:
         """
-        Subset the `table` for the column, group, and color specified.
-
-        Args:
-            column: Column name to add.
+        If no table name is passed, we try to decode based on column names
         """
         #
-        g_mask = (
-            self.table.obs[self.groupby[0]] == group
-            if group
-            else Series(True, index=self.table.obs.index)
-        )
-        c_mask = (
-            self.table.obs[self.colorby[0]] == color
-            if color
-            else Series(True, index=self.table.obs.index)
-        )
+        tables = self.__validate_input_table_name(table_name)
         #
-        if column in self.table.obs.columns:
-            return self.table.obs.loc[g_mask & c_mask, column].values
+        if self.column is not None:
+            tables = self._validate_table_has_column_key(tables)
+        #
+        if len(tables) == 0:
+            raise ValueError("table could not be found")
+        #
+        if len(tables) > 1:
+            raise ValueError(f"table name input is ambigious {table_name}")
+        #
+        self._table_name = tables[0]
+
+    def handle_groups_filter(self, groups: Mapping[str, Any], table=None):
+        """
+        Handle the groups filter input.
+        """
+        if table is None:
+            table = self.sdata[self._table_name]
+        #
+        if self._sampleid is not None:
+            table = table[table.obs[get_sidus_keys(table)[2]] == self._sampleid]
+        #
+        if groups is None or len(groups) == 0:
+            return table
+        #
+        instance_mask = []
+        #
+        for column, value in groups.items():
+            instance_mask.append(
+                table.obs[column].isin(
+                    value if isinstance(value, list) else [value]
+                )
+            )
+        #
+        instance_mask = concat(instance_mask, axis=1).all(axis=1)
+        #
+        return table[instance_mask]
+
+    def get_column_data(self, table):
+        """
+        Get the column data from the table.
+        """
+        if self.column is None:
+            return None
+        #
+        if self.column in table.obs.columns:
+            return table.obs.loc[:, self.column].values
         # in var
         if self.var_index:
-            temp = self.table.var.set_index(self.var_index)
-            idx = temp.index.get_loc(column)
+            temp = table.var.set_index(self.var_index)
+            idx = temp.index.get_loc(self.column)
         else:
-            idx = self.table.var.index.get_loc(column)
+            idx = table.var.index.get_loc(self.column)
         #
-        x = self._x[g_mask & c_mask, idx]
+        if self.layer is None:
+            x = table.X[:, idx]
+        else:
+            x = table.layers[self.layer][:, idx]
+        #
         if isspmatrix_coo(x):
             x = csr_matrix(x)  # COO not subscriptable
         if issparse(x):
             x.eliminate_zeros()
             x = x.todense()
-        return ravel(x)
+        return np.ravel(x)
 
 
 class ShapesHandler:
@@ -504,20 +493,25 @@ class ShapesHandler:
         coordinate_system: Optional[str] = None,
         element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
+        groups: Mapping[str, Any] = MappingProxyType({}),
         table_name: Optional[str] = None,
+        var_index: str = None,
+        layer=None,
     ):
         #
         self.sdata = sdata
         self.coordinate_system = coordinate_system
         self._sampleid = sampleid
-        ganno, shape_keys = self.__parse_element_input(element_id)
+        self._ganno, shape_keys = self.__parse_element_input(element_id)
         self.transform = shape_keys
         self.bb = bb
-        #
-        self._shape_filter = self.__process_column_input(column)
         self._table_name = table_name
         #
-        self.shapes = self.__get_shapes(ganno)
+        self._shape_filter = dict(groups)
+        self.column = self._process_column_input(column)
+        #
+        self.var_index = var_index
+        self.layer = layer
 
     @property
     def coordinate_system(self):
@@ -613,7 +607,7 @@ class ShapesHandler:
             self.transform = shape_keys
         return ganno, shape_keys
 
-    def __process_column_input(self, column):
+    def _process_column_input(self, column):
         """
         Process the `column` input into a consistent format.
 
@@ -624,106 +618,159 @@ class ShapesHandler:
             Mapping[str, Any]: Standardized column mapping.
         """
         if column is None:
-            self.column = None
-            return None
-        if isinstance(column, str):
-            self.column = column
-            return {column: None}
-        if isinstance(column, Mapping):
-            self.column = next(iter(column))
             return column
+        if isinstance(column, str):
+            if ":" in column:
+                return column.split(":")
+            return column
+        if isinstance(column, Mapping):
+            column_warning = " ".join(
+                (
+                    "`column` input as a mapping is deprecated and will be"
+                    "removed in a future version. Use `groups` instead for",
+                    "filtering.",
+                )
+            )
+            warnings.warn(column_warning, DeprecationWarning)
+            self._shape_filter.update(column)
+            return next(iter(column))
         raise ValueError("`column` must be a string or a mapping.")
 
     def shape_label(self):
         """A label for the shape filter combination"""
-        if self._shape_filter is None:
+        if len(self._shape_filter) == 0 and self.column is None:
             return None
-        filter_values = self._shape_filter[self.column]
         #
-        if filter_values is None:
-            col_name = self.column.replace("_", " ")
-        else:
-            if isinstance(filter_values, str):
-                filter_strings = filter_values
-            else:
-                filter_strings = ",".join([str(v) for v in filter_values])
-            col_name = f"{filter_strings}"
-            #
-        if isinstance(col_name, str):
-            col_name = col_name.replace("_", " ").title()
+        plot_name = []
         #
-        return col_name
+        if self.column is not None and self.column not in self._shape_filter:
+            plot_name.append(self.column)
+        #
+        if len(self._shape_filter) > 0:
+            for c_name, filter_values in self._shape_filter.items():
+                if isinstance(filter_values, str):
+                    filter_strings = filter_values
+                else:
+                    filter_strings = ",".join([str(v) for v in filter_values])
+                plot_name.append(f"{c_name}: {filter_strings}")
+        #
+        if len(plot_name) == 0:
+            return None
+        #
+        return _get_std_title(" - ".join(plot_name))
 
-    def __validate_table_name(self, column) -> AnnData:
+    @staticmethod
+    def __evaluate_obsm_condition(obsm_field, value):
         """
-        If the table name input is passed we validate it.
+        Evaluate the condition for awkward obsm fields
+        """
+        #
+        if not isinstance(value, (tuple, list)):
+            return obsm_field == value
+        #
+        if isinstance(value[0], str):
+            # pylint: disable=no-member
+            return ak.str.is_in(obsm_field, value)
+        #
+        if isinstance(value[0], Number):
+            return ak.from_iter(
+                [
+                    np.isin(obsm_field[index], value)
+                    for index in range(len(obsm_field))
+                ]
+            )
 
-        The table name can be passed with or without the
-        sampleid. We look up the table if no sampleid is attached,
-        then we validate that the column name exists.
+        raise ValueError(
+            f"Unsupported value type in awkward indexer: {type(value)}"
+        )
+
+    @staticmethod
+    def _get_awkward_field_from_iter(table, obsm_group):
         """
-        if self._table_name not in self.sdata.tables:
-            tables = lookup_element(
-                self.sdata.tables,
-                self._table_name,
-                self._sampleid,
-            )
-            if len(tables) == 1:
-                self._table_name = tables[0]
-            else:
-                raise ValueError(
-                    f"table name input is ambigious {self._table_name}"
-                )
-        table = self.sdata[self._table_name]
-        if (
-            column
-            not in table.obs.columns.tolist()
-            + table.var.columns.tolist()
-            + table.var.index.tolist()
-        ):
-            raise ValueError(
-                " ".join(
-                    (
-                        f"'{column}' not in obs or",
-                        f"var of table '{self._table_name}'",
-                    )
-                )
-            )
+        Get the awkward field from the table using the obsm_group
+        """
+        #
+        if isinstance(obsm_group, str):
+            obsm_group = obsm_group.split(":")
+        #
+        if len(obsm_group) == 1:
+            return table.obsm[obsm_group[0]]
+        #
+        obsm_field = table.obsm[obsm_group[0]]
+        #
+        for group in obsm_group[1:]:
+            obsm_field = obsm_field[group]
+        #
+        return obsm_field
+
+    def __get_obsm_column_data(self, table, obsm_field):
+        # pylint: disable=no-member
+        obsm_data = (
+            ak.to_dataframe(obsm_field, anonymous=self.column)
+            .reset_index(drop=True)
+            .set_index(table.obs_names)
+        )
+        #
+        table = table.copy()
+        #
+        table.obs.loc[:, self.column] = obsm_data[self.column]
+        #
         return table
 
-    def __search_for_table(self, column) -> AnnData:
-        """
-        If no table name is passed, we try to decode based on column names
-        """
-        tables_with_column_key = []
+    def __handle_obsm_groups_filter(self, table_groups, table):
+        obsm_groups = {
+            group: table_groups[group] for group in table_groups if ":" in group
+        }
         #
-        tables = lookup_element(self.sdata.tables, sampleid=self._sampleid)
+        if len(obsm_groups) == 0:
+            return table
         #
-        for table_name in tables:
-            table = self.sdata[table_name]
-            if column in table.obs.columns:
-                tables_with_column_key.append(table_name)
-            if column in table.var.columns:
-                tables_with_column_key.append(table_name)
-            if column in table.var.index:
-                tables_with_column_key.append(table_name)
+        obsm_conditions = []
         #
-        if len(tables_with_column_key) == 0:
-            raise ValueError(
-                f"{column} not a column in obs or a var index in tables"
+        for obsm_group, value in obsm_groups.items():
+            #
+            obsm_field = self._get_awkward_field_from_iter(table, obsm_group)
+            #
+            obsm_conditions.append(
+                self.__evaluate_obsm_condition(obsm_field, value)
             )
         #
-        if len(tables_with_column_key) > 1:
-            print("warning about table ambiguity here")
+        obsm_mask = ak.prod(obsm_conditions, axis=0) == 1
         #
-        return self.sdata[tables_with_column_key[0]]
+        if isinstance(self.column, str) or self.column is None:
+            return table[np.array(ak.any(obsm_mask, axis=1))]
+        #
+        obsm_field = self._get_awkward_field_from_iter(table, self.column)
+        self.column = ":".join(self.column)
+        #
+        if self.column in table_groups:
+            obsm_field = ak.firsts(obsm_field[obsm_mask])
+        else:
+            obsm_field = ak.sum(obsm_field[obsm_mask], axis=1)
+        #
+        return self.__get_obsm_column_data(table, obsm_field)
 
-    def __get_table_with_column_key(self, column) -> AnnData:
-        if self._table_name is not None:
-            return self.__validate_table_name(column)
-        return self.__search_for_table(column)
+    def _get_table_data(self, table_groups):
+        #
+        table_utils = TablesHandler(
+            self.sdata,
+            sampleid=self._sampleid,
+            table_name=self._table_name,
+            column=self.column,
+            groups=self._shape_filter,
+        )
+        #
+        table_utils.process_table_input(self._table_name)
+        normal_groups = {
+            group: table_groups[group]
+            for group in table_groups
+            if ":" not in group
+        }
+        #
+        table = table_utils.handle_groups_filter(normal_groups)
+        return self.__handle_obsm_groups_filter(table_groups, table)
 
-    def __subset_data_on_column(self, ganno: GeoDataFrame, column: str, value):
+    def _get_column_data(self, table: AnnData, ganno: GeoDataFrame):
         """
         Add a column to the GeoDataFrame from the specified table.
 
@@ -735,7 +782,6 @@ class ShapesHandler:
             :class:`~geopandas.GeoDataFrame`: Filtered
                 :class:`~geopandas.GeoDataFrame`.
         """
-        table = self.__get_table_with_column_key(column)
         _, _, instance_key = get_table_keys(table)
         #
         if ganno.index.name != instance_key:
@@ -743,78 +789,93 @@ class ShapesHandler:
         #
         ganno = ganno.loc[ganno.index.notna()]
         #
-        if column in ganno.columns:
-            ganno = ganno.drop(columns=column)
+        if self.column in ganno.columns:
+            ganno = ganno.drop(columns=self.column)
         #
-        if self._sampleid is not None:
-            table = table[table.obs[get_sidus_keys(table)[2]] == self._sampleid]
+        if self.column is None:
+            common_mask = ganno.index.isin(table.obs.loc[:, instance_key])
+            return ganno.loc[common_mask]
         #
         common_mask = table.obs.loc[:, instance_key].isin(ganno.index)
-        obs_indices = where(common_mask)[0]
+        # obs_indices = where(common_mask)[0]
         #
-        if column in table.obs.columns:
-            instances = table.obs.loc[common_mask, column].values
+        if self.column in table.obs.columns:
+            instances = table.obs.loc[common_mask, self.column].values
         else:  # in var
-            if column not in table.var.index:
-                table.var = table.var.set_index(column)
-                idx = table.var.index.get_loc(value)
-                value = None
+            if self.var_index:
+                temp = table.var.set_index(self.var_index)
+                idx = temp.index.get_loc(self.column)
             else:
-                idx = table.var.index.get_loc(column)
-            instances = table.X[obs_indices, idx]
+                idx = table.var.index.get_loc(self.column)
+            #
+            if self.layer is None:
+                instances = table[common_mask].X[:, idx]
+            else:
+                instances = table[common_mask].layers[self.layer][:, idx]
+            #
+            if isinstance(instances, np.ndarray) and instances.base is not None:
+                instances = instances.copy()
             if isspmatrix_coo(instances):
                 instances = csr_matrix(instances)  # COO not subscriptable
             if issparse(instances):
                 instances.eliminate_zeros()
                 instances = instances.todense()
-            instances = ravel(instances)
+            instances = np.ravel(instances)
         #
-        ganno.loc[table.obs.loc[common_mask, instance_key], column] = instances
+        ganno.loc[table.obs.loc[common_mask, instance_key], self.column] = (
+            instances
+        )
         #
-        return ganno, value
+        return ganno.dropna(subset=[self.column])
 
-    def _handle_shape_filter_input(self, gdf: GeoDataFrame):
+    def get_shapes(self):
         """
-        Apply filters based on the `shape_filter` attribute.
+        Filter the geodataframe based on the bounding box and groups input.
 
-        First, we determine if the datas to plot should be from the
-        samples level or project level datasets. This is important
-        for comparing when normalization of measurements is done on
-        a project level basis.
-
-        Next, we handle the input value for ``column`` which can be
-        either a mapping or a string input.
-
-        Args:
-            gdf: :class:`~geopandas.GeoDataFrame` to filter.
-
-        Returns:
-            :class:`~geopandas.GeoDataFrame`: Filtered
-                :class:`~geopandas.GeoDataFrame`.
+        Also adds the column data to the geodataframe if a column is passed.
         """
-        for column, value in self._shape_filter.items():
-            #
-            if self._table_name is not None or column not in gdf.columns:
-                gdf, value = self.__subset_data_on_column(gdf, column, value)
-            if value is not None:
-                gdf = gdf[
-                    gdf[column].isin(
-                        value if isinstance(value, list) else [value]
-                    )
-                ]
+        ganno = self._ganno
         #
-        if gdf.index.name and gdf.index.name not in gdf.columns:
-            return gdf.reset_index(drop=False)
-        return gdf
-
-    def __get_shapes(self, ganno: GeoDataFrame):
         if ganno is None:
             return ganno
-            #
+        #
         if self.bb is not None:
             bbox = box(*self.bb)
             ganno = ganno.loc[ganno.intersects(bbox)]
         #
-        if self._shape_filter is not None:
-            return self._handle_shape_filter_input(ganno)
+        ganno_columns = set(self._shape_filter.keys()) & set(ganno.columns)
+        #
+        for column in ganno_columns:
+            value = self._shape_filter[column]
+            ganno = ganno[
+                ganno[column].isin(
+                    value if isinstance(value, list) else [value]
+                )
+            ]
+        #
+        table_groups = {
+            k: v
+            for k, v in self._shape_filter.items()
+            if k not in ganno.columns
+        }
+        #
+        if (
+            len(table_groups) == 0
+            and self._table_name is None
+            and self.column in [None] + ganno.columns.tolist()
+        ):
+            return ganno
+        #
+        table = self._get_table_data(table_groups)
+        #
+        if isinstance(self.column, list):
+            obsm_field = self._get_awkward_field_from_iter(table, self.column)
+            self.column = ":".join(self.column)
+            table = self.__get_obsm_column_data(table, obsm_field)
+
+        ganno = self._get_column_data(table, ganno)
+        #
+        if ganno.index.name and ganno.index.name not in ganno.columns:
+            return ganno.reset_index(drop=False)
+        #
         return ganno
