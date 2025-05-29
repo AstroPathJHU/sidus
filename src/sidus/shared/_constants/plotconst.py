@@ -205,3 +205,57 @@ class MetricWidgets:
         "layer": SELECTOR,
     }
     #
+
+
+class ShowShapesOptions:
+    """options for showing shapes"""
+
+    DATASHADE = {
+        "how": "eq_hist",
+        "alpha": 255,
+        "min_alpha": 40,
+        "span": None,
+        "name": None,
+        "color_baseline": None,
+        "rescale_discrete_levels": False,
+    }
+    DATASHADE_DISCRETE = DATASHADE.copy()
+    DATASHADE_DISCRETE.update(
+        {
+            "rescale_discrete_levels": True,
+            "color_baseline": 0,
+            "min_alpha": 125,
+        }
+    )
+    #
+    DATASHADE_SPREAD = {
+        "spread": 1,
+        "spread_shape": "circle",
+        "spread_how": None,
+        "spread_mask": None,
+    }
+    #
+    DATASHADE_DYNSPREAD = {
+        "dynspread": 0.5,
+        "dynspread_max_px": 3,
+        "dynspread_shape": "circle",
+        "dynspread_how": None,
+    }
+    #
+    GEOM_CELLS_POINTS = {"alpha": 0.75, "edgecolor": "none", "lw": 0.25}
+    #
+    GEOM_CELLS_POLY = {"alpha": 0.25, "lw": 0.45}
+    #
+    GEOM_SHAPES = {"alpha": 0.05, "lw": 1}
+    #
+    DISCRETE_GEO_LEGEND = {
+        "ncols": 1,
+        "loc": "center left",
+        "bbox_to_anchor": (1, 0.5),
+        "framealpha": 0.9,
+        "fancybox": True,
+        "markerscale": 0.6,
+        "fontsize": "xx-small",
+    }
+    #
+    CONTINOUS_GEO_LEGEND = {"fraction": 0.1, "shrink": 0.6}

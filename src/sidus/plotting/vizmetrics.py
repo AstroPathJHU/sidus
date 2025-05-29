@@ -27,7 +27,6 @@ class MetricsPlotBase(HVSDataPlotBase):
     """
 
     kind = param.Selector(objects=["histogram", "violin", "bar"])
-    metric = param.Selector(default="umi_count")
     kde = param.Boolean(default=True, doc=PlotDocs.KDE)
     fraction = param.Boolean(default=False)
     log1p = param.Boolean(default=False)
@@ -95,6 +94,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         return overlay.opts(
             opts.Area(
                 color=hv.Cycle(self._get_colors_from_cmap(unique_colors)),
+                line_color=hv.Cycle(self._get_colors_from_cmap(unique_colors)),
                 **self.plot_options,
             ),
             opts.Overlay(**self.legend_options),
@@ -148,7 +148,8 @@ class MetricsPlotBase(HVSDataPlotBase):
 
     def _render_bar(self, df):
         #
-        agg_func = self.plot_options.pop("agg_func", "mean")
+        popts = self.plot_options.copy()
+        agg_func = popts.pop("agg_func", "mean")
         if agg_func == "mean":
             agg_func = np.mean
         elif agg_func == "sum":
@@ -167,7 +168,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             .sort()
         )
         #
-        return bars.opts(opts.Bars(cmap=self.cmap, **self.plot_options))
+        return bars.opts(opts.Bars(cmap=self.cmap, **popts))
 
     def render_graph(self):
         """
@@ -350,10 +351,7 @@ class MetricsPlot(MetricsPlotBase):
         """
         if len(self.column.value) > 0:
             return getattr(self, f"_render_{self.kind}")(self._get_data_df())
-        data = pd.DataFrame(
-            [[0, "All", "All"]], columns=["values", "color", "group"]
-        )
-        return getattr(self, f"_render_{self.kind}")(data)
+        return getattr(self, f"_render_{self.kind}")(self._empty_plot_df())
 
     def render_layout(self):
         """
@@ -444,6 +442,7 @@ def metrics_plot(
     groupby_groups: Optional[Union[str, list[str]]] = None,
     kind: Optional[str] = "histogram",
     kde: Optional[bool] = True,
+    step_size: Optional[float] = 0,
     dynamic: Optional[bool] = True,
     **plot_options,
 ):
@@ -473,6 +472,7 @@ def metrics_plot(
         groupby_groups=groupby_groups,
         kind=kind,
         kde=kde,
+        step_size=step_size,
         plot_options=plot_options,
     )
     #
@@ -546,11 +546,11 @@ class ScatterPlotBase(HVSDataPlotBase):
         lims = self._get_lims(*dims)
         #
         if lbl is not None:
-            x_lbl = _get_std_title(f"{lbl} {self.dimensions[0]}")
-            y_lbl = _get_std_title(f"{lbl} {self.dimensions[1]}")
+            x_lbl = _get_std_title(f"{lbl} {str(self.dimensions[0])}")
+            y_lbl = _get_std_title(f"{lbl} {str(self.dimensions[1])}")
         else:
-            x_lbl = _get_std_title(self.dimensions[0])
-            y_lbl = _get_std_title(self.dimensions[1])
+            x_lbl = _get_std_title(str(self.dimensions[0]))
+            y_lbl = _get_std_title(str(self.dimensions[1]))
         #
         kdims = [
             hv.Dimension("x", label=x_lbl, range=lims[0]),
@@ -708,9 +708,12 @@ class ScatterPlot(ScatterPlotBase):
         dims, kdims, lims = self._update_dims(*dims)
         #
         if self.colorby != "None" and self.basis == "var_columns":
-            dims["color"] = self._get_data(
+            color = self._get_data(
                 element=self.basis, column=self.colorby, groups=grps
             )
+            if isinstance(color, pd.Series):
+                color = color.values
+            dims["color"] = color
         #
         return dims, kdims, lims
 
@@ -741,7 +744,10 @@ class ScatterPlot(ScatterPlotBase):
         )
         #
         if self.colorby != "None":
-            dims["color"] = self._get_data(column=self.colorby, groups=grps)
+            color = self._get_data(column=self.colorby, groups=grps)
+            if isinstance(color, pd.Series):
+                color = color.values
+            dims["color"] = color
         #
         return dims, kdims, lims
 

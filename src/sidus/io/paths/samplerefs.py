@@ -1,6 +1,7 @@
 """reference paths for the spatial sample data."""
 
 from dataclasses import dataclass, InitVar
+from glob import glob
 from typing import Union
 from pathlib import Path
 
@@ -68,3 +69,7 @@ class SampleSpatialPaths(PathUtils):
             value: the value to append the path with
         """
         return self._path_join(self.sample, value)
+
+    def _search_on_path(self, value):
+        _files = glob(str(value))
+        return None if len(_files) == 0 else Path(_files[0])

@@ -398,11 +398,11 @@ class TablesHandler:
             #
             if set(self.column).issubset(table.obs.columns):
                 tables_with_column_keys.append(_table_name)
-            if set(self.column).issubset(table.var.columns):
+            elif set(self.column).issubset(table.var.columns):
                 tables_with_column_keys.append(_table_name)
-            if set(self.column).issubset(table.var.index):
+            elif set(self.column).issubset(table.var.index):
                 tables_with_column_keys.append(_table_name)
-            if self.column[0] in table.obsm:
+            elif self.column[0] in table.obsm:
                 tables_with_column_keys.append(_table_name)
         #
         return tables_with_column_keys
@@ -494,6 +494,7 @@ class ShapesHandler:
         element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
         groups: Mapping[str, Any] = MappingProxyType({}),
+        cmin: Optional[float] = None,
         table_name: Optional[str] = None,
         var_index: str = None,
         layer=None,
@@ -505,6 +506,7 @@ class ShapesHandler:
         self._ganno, shape_keys = self.__parse_element_input(element_id)
         self.transform = shape_keys
         self.bb = bb
+        self.cmin = cmin
         self._table_name = table_name
         #
         self._shape_filter = dict(groups)
@@ -713,7 +715,11 @@ class ShapesHandler:
         #
         table = table.copy()
         #
-        table.obs.loc[:, self.column] = obsm_data[self.column]
+        table.obs.loc[:, self.column] = obsm_data[self.column].convert_dtypes()
+        #
+        if self.cmin is not None:
+            idx = table.obs.loc[table.obs.loc[:, self.column] > self.cmin].index
+            table = table[idx]
         #
         return table
 
@@ -871,6 +877,7 @@ class ShapesHandler:
         if isinstance(self.column, list):
             obsm_field = self._get_awkward_field_from_iter(table, self.column)
             self.column = ":".join(self.column)
+            obsm_field = ak.firsts(obsm_field)
             table = self.__get_obsm_column_data(table, obsm_field)
 
         ganno = self._get_column_data(table, ganno)

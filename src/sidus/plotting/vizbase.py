@@ -16,6 +16,7 @@ from matplotlib.colors import rgb2hex
 from matplotlib.pyplot import get_cmap
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
+from pandas import DataFrame
 import panel as pn
 import param
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
@@ -311,8 +312,8 @@ class HVSDataPlotBase(param.Parameterized):
         doc=PlotDocs.USELOG,
     )
     var_type = param.String(default=None)
-    colorby_groups = param.ListSelector(default=["All"], objects=["All"])
-    groupby_groups = param.ListSelector(default=["All"], objects=["All"])
+    colorby_groups = param.ListSelector(default=["All"])
+    groupby_groups = param.ListSelector(default=["All"])
 
     def __init__(
         self,
@@ -487,7 +488,7 @@ class HVSDataPlotBase(param.Parameterized):
         #
         self._update_param("var_column", var_cols)
 
-    def _update_obs_column_options(self):
+    def _update_obs_column_options(self) -> list[str]:
         """on obs basis options"""
         obs_cols_numeric = self.adata.obs.select_dtypes(
             include=np.number
@@ -712,3 +713,18 @@ class HVSDataPlotBase(param.Parameterized):
         ]
         #
         return colors_list  # dict(zip(color_groups, colors_list))
+
+    def _empty_plot_df(
+        self,
+        colorby="All",
+        groupby="All",
+        values="values",
+        color="color",
+        group="group",
+    ):
+        """
+        Create an empty DataFrame with the same columns as the data.
+        """
+        return DataFrame(
+            [[0, colorby, groupby]], columns=[values, color, group]
+        )

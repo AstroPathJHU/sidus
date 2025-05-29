@@ -1,12 +1,21 @@
 """utilies or common elements used primarily by tools module"""
 
+from collections.abc import Mapping
 import os
-from typing import Optional, Union
+from typing import Optional, Union, Any
 from pathlib import Path
 
 import dask.array as da
-from numpy import zeros, arange, ndarray
-from numpy.random import MT19937, SeedSequence, RandomState as NumpyRand
+from matplotlib.colors import Colormap, ListedColormap, to_rgb
+from matplotlib.pyplot import get_cmap
+from numpy import zeros, arange, ndarray, array
+from numpy.random import (
+    MT19937,
+    SeedSequence,
+    RandomState as NumpyRand,
+    seed,
+    rand,
+)
 from packaging.version import Version
 from pandas import DataFrame, CategoricalDtype, Series
 from pandas.api.types import is_string_dtype
@@ -74,6 +83,25 @@ def _is_discrete(series, nunique=50):
     ):
         return True
     return False
+
+
+def _update_dict_with_defaults(
+    input_dict: Mapping[str, Any], default_dict: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """
+    Update a dictionary with defaults from another dictionary.
+
+    Args:
+        input_dict: The dictionary to update.
+        default_dict: The dictionary containing default values.
+
+    Returns:
+        A new dictionary with updated values.
+    """
+    default_dict.update(
+        {k: input_dict[k] for k in input_dict.keys() & default_dict.keys()}
+    )
+    return default_dict
 
 
 class RUtils:
@@ -295,3 +323,174 @@ class ColorTransform:
         # multi-channel
         rgb_vec = self._apply_multi_channel_scaling()
         return self._do_color_transformation(rgb_vec)
+
+
+class ColorMaps:
+    """
+    Initialize colomap handling for plotting. see `validate_cmap`.
+    """
+
+    def __init__(
+        self,
+        cmap: Union[str, DataFrame, Mapping[str, Any]] = None,
+        column: Optional[str] = None,
+        data_df=None,
+        plotting_backend: str = "geopandas",
+        categorical=True,
+    ):
+
+        self.cmap = self._handle_cmap_defaults(cmap, column, categorical)
+        self._column = column.lower() if column else None
+        self._plotting_backend = plotting_backend
+        self._data_df = data_df
+        self._categorical = categorical
+
+    @staticmethod
+    def _handle_cmap_defaults(cmap, column, categorical):
+        #
+        if cmap is not None:
+            return cmap
+        if column is None:
+            seed(0)
+            return rand(100, 3).tolist()
+        if categorical:
+            return "tab10"
+        return "viridis"
+
+    def _df_cmap_to_dict(self):
+        #
+        if not isinstance(self.cmap, DataFrame):
+            return
+        #
+        df = self.cmap.copy()
+        df.columns = df.columns.str.lower()
+        df = df.sort_values(by=self._column)
+        #
+        self.cmap = dict(zip(df[self._column], df["color"]))
+
+    def _str_cmap_to_list(self):
+        #
+        # need a list of length index for plotting the boundaries of polygons
+        #
+        # should add support for other colormaps here
+        # and check other colormapping mechanisms for geopandas
+        # (i.e. may want to just pass the cmap string)
+        # (probably don't need to for datashader but need to check)
+        #
+        if not isinstance(self.cmap, str):
+            return
+        #
+        self.cmap = get_cmap(self.cmap)
+        #
+        if self._plotting_backend == "datashader" and not self._categorical:
+            return
+        # categorical color_key in datashader does not use callable colormaps
+        if self._plotting_backend == "datashader":
+            data_length = len(self._data_df[self._column].unique())
+        else:
+            data_length = len(self._data_df[self._column].index)
+        #
+        if data_length > len(self.cmap.colors):
+            self.cmap = self.cmap.resampled(data_length)
+        #
+        self.cmap = list(self.cmap.colors[:data_length])
+
+    def _validate_rgb_values(self, color):
+        #
+        if isinstance(color, str):
+            color = to_rgb(color.replace(r"FF$", ""))
+        if self._plotting_backend == "geopandas":
+            if any(x > 1 for x in color):
+                return tuple(array(color) / 255)
+            return tuple(color)
+        if self._plotting_backend == "datashader" and all(
+            x <= 1 for x in color
+        ):
+            return tuple((255 * array(color)).astype(int))
+        return tuple(array(color, dtype=int))
+
+    def _handle_mapping_cmap(self):
+        #
+        if not isinstance(self.cmap, Mapping):
+            return
+        #
+        if self._plotting_backend == "datashader":
+            self.cmap = {
+                k: self._validate_rgb_values(v) for k, v in self.cmap.items()
+            }  #
+        else:
+            valid_keys = [
+                key
+                for key in self.cmap.keys()
+                if key in self._data_df[self._column].unique()
+            ]
+            self.cmap = [self.cmap[i] for i in sorted(valid_keys)]
+
+    def _confirm_cmap_isvalid(self):
+        #
+        err_msg = (
+            f"cmap {type(self.cmap)} is not valid "
+            + f"for {self._plotting_backend} plotting backend."
+        )
+        #
+        if self._plotting_backend == "datashader":
+
+            if self._categorical and not isinstance(self.cmap, (Mapping, list)):
+                raise ValueError(err_msg)
+            if not self._categorical and not isinstance(
+                self.cmap, (Mapping, Colormap, list)
+            ):
+                raise ValueError(err_msg)
+        if self._plotting_backend == "geopandas" and not isinstance(
+            self.cmap, (str, Colormap, list)
+        ):
+            raise ValueError(err_msg)
+
+    def validate_cmap(self):
+        """validate the colormap for plotting"""
+        self._df_cmap_to_dict()
+        #
+        self._str_cmap_to_list()
+        #
+        self._handle_mapping_cmap()
+        #
+        if isinstance(self.cmap, (tuple, list)):
+            self.cmap = [
+                self._validate_rgb_values(color) for color in self.cmap
+            ]
+        #
+        if self._plotting_backend == "geopandas" and isinstance(
+            self.cmap, list
+        ):
+            self.cmap = ListedColormap(self.cmap)
+        #
+        self._confirm_cmap_isvalid()
+
+
+def validate_cmap(
+    cmap: Union[str, DataFrame, Mapping[str, Any]] = None,
+    column: Optional[str] = None,
+    data_df: Optional[DataFrame] = None,
+    plotting_backend: str = "geopandas",
+    categorical: bool = True,
+) -> Union[Mapping[str, Any], Colormap, list]:
+    """
+    Validate and prepare a colormap for use in plotting.
+
+    Args:
+        cmap: A string representing a colormap name, a DataFrame with color
+            mappings, or a dictionary mapping categories to colors.
+        column: The column in the DataFrame to use for color mapping.
+        data_df: DataFrame containing the data to be plotted.
+        plotting_backend: The plotting backend to use ('geopandas' or
+            'datashader').
+        categorical: Whether the colormap is categorical.
+
+    Returns:
+        Validated colormap ready for plotting.
+    """
+
+    color_maps = ColorMaps(cmap, column, data_df, plotting_backend, categorical)
+    color_maps.validate_cmap()
+
+    return color_maps.cmap
