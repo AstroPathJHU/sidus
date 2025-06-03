@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import pytest
 
 from sidus import io
@@ -41,6 +42,8 @@ def test_visium_image_plot(sampleid_pt15, datafiles):
         ).show()
         is None
     )
+    #
+    plt.close("all")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
@@ -59,3 +62,24 @@ def test_basic_sdata_image_plot(sampleid_pt15, datafiles):
         ).show()
         is None
     )
+    #
+    plt.close("all")
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_show_image_input_errors(sampleid_pt15, datafiles):
+    """test that input errors are raised correctly"""
+    #
+    sdata = load_rna_sdata(sampleid_pt15, datafiles)
+    #
+    with pytest.raises(ValueError, match=r"could not find.*"):
+        pl.ShowImage(sdata=sdata, image_element_id="things").show()
+    #
+    with pytest.raises(ValueError, match=r"image element to plot could not.*"):
+        pl.ShowImage(sdata=sdata, sampleid="thing").show()
+    #
+    with pytest.raises(ValueError, match=r"More than one image.*"):
+        pl.ShowImage(sdata=sdata).show()
+    #
+    with pytest.raises(ValueError, match="no image element in sdata to plot"):
+        pl.ShowImage().show()

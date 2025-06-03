@@ -385,10 +385,10 @@ class ColorMaps:
         if self._plotting_backend == "datashader" and not self._categorical:
             return
         # categorical color_key in datashader does not use callable colormaps
-        if self._plotting_backend == "datashader":
+        if self._column is not None:
             data_length = len(self._data_df[self._column].unique())
         else:
-            data_length = len(self._data_df[self._column].index)
+            data_length = len(self._data_df.index)
         #
         if data_length > len(self.cmap.colors):
             self.cmap = self.cmap.resampled(data_length)
@@ -448,6 +448,12 @@ class ColorMaps:
 
     def validate_cmap(self):
         """validate the colormap for plotting"""
+        #
+        if self._column is None and isinstance(self.cmap, (Mapping, DataFrame)):
+            raise ValueError(
+                "cmap is a mapping or dataframe but no column is provided."
+            )
+        #
         self._df_cmap_to_dict()
         #
         self._str_cmap_to_list()

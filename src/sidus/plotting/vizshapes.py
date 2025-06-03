@@ -12,6 +12,7 @@ import datashader.transfer_functions as tf
 from datashader.reductions import Reduction
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
+from matplotlib.colors import Colormap
 import numpy as np
 from pandas import CategoricalDtype
 
@@ -284,13 +285,17 @@ class ShowDatashaderShapes(ShowShapesBase):
         spatial_width = bounds[2] - bounds[0]
         spatial_height = bounds[3] - bounds[1]
         #
-        limits = np.squeeze(
+        # limits = np.squeeze(
+        #    np.array([spatial_width, spatial_height]) / canvas_scale
+        # )
+        # bins = (
+        #    (np.floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
+        # ).astype("int32")
+        limits = np.ceil(
             np.array([spatial_width, spatial_height]) / canvas_scale
-        )
-        bins = (
-            (np.floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
         ).astype("int32")
-        return bins[1], bins[0], bounds
+        #
+        return limits[1].astype("int32"), limits[0].astype("int32"), bounds
 
     def _datashader_render(
         self,
@@ -319,23 +324,33 @@ class ShowDatashaderShapes(ShowShapesBase):
                 ShowShapesOptions.DATASHADE_SPREAD.copy(), self._geom_kwargs
             )
             agg = tf.spread(agg, **s_args.values())
-
         if "dynspread" in self._geom_kwargs:
             ds_args = _update_dict_with_defaults(
                 ShowShapesOptions.DATASHADE_DYNSPREAD.copy(), self._geom_kwargs
             )
             agg = tf.dynspread(agg, **ds_args.values())
-
         # Apply shading
         shade_args = _update_dict_with_defaults(self._geom_kwargs, shade_args)
         #
         if "cmap" in self._geom_kwargs:
-            shade_args["cmap"] = self._geom_kwargs["cmap"]
-            shade_args["color_key"] = self._geom_kwargs["cmap"]
+            cmap = self._geom_kwargs["cmap"]
+            if isinstance(cmap, Colormap):
+                masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
+                span = np.nanmin(masked_data), np.nanmax(masked_data)
+                if span[0] == span[1]:
+                    raise ValueError(
+                        (
+                            "The span of ds.agg was zero, cannot apply"
+                            + " cmap. Use a larger scale, listed cmap, "
+                            + " or as_geometry=True to plot as geoms."
+                        )
+                    )
+            shade_args["cmap"] = cmap
+            shade_args["color_key"] = cmap
+
         #
         shaded = tf.shade(agg, **shade_args)
         img = shaded.to_pil()
-
         # Translate bounding box based on existing bounds
         x_offset = self._bb[0] if self._bb else 0
         y_offset = self._bb[1] if self._bb else 0

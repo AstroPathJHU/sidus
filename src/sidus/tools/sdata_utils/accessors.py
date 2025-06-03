@@ -418,7 +418,14 @@ class TablesHandler:
             tables = self._validate_table_has_column_key(tables)
         #
         if len(tables) == 0:
-            raise ValueError("table could not be found")
+            if table_name is not None:
+                raise ValueError(
+                    f"table name input {table_name} does not have the column"
+                    f" {self.column}"
+                )
+            raise ValueError(
+                f"table could not be found with column {self.column}"
+            )
         #
         if len(tables) > 1:
             raise ValueError(f"table name input is ambigious {table_name}")
@@ -607,6 +614,11 @@ class ShapesHandler:
                 ]
             ).reset_index()
             self.transform = shape_keys
+        if len(shape_keys) == 0 and ganno is None:
+            raise ValueError(
+                "no shapes found to plot for shapes_element_id:"
+                f" {shapes_element_id} and sampleid: {self._sampleid}"
+            )
         return ganno, shape_keys
 
     def _process_column_input(self, column):
@@ -834,6 +846,20 @@ class ShapesHandler:
         #
         return ganno.dropna(subset=[self.column])
 
+    def __reset_index(self, ganno: GeoDataFrame) -> GeoDataFrame:
+        """
+        Reset the index if the index name is not in the columns.
+
+        Args:
+            ganno: The GeoDataFrame to reset the index for.
+
+        Returns:
+            GeoDataFrame: The GeoDataFrame with the index reset.
+        """
+        if ganno.index.name and ganno.index.name not in ganno.columns:
+            return ganno.reset_index(drop=False)
+        return ganno
+
     def get_shapes(self):
         """
         Filter the geodataframe based on the bounding box and groups input.
@@ -870,7 +896,7 @@ class ShapesHandler:
             and self._table_name is None
             and self.column in [None] + ganno.columns.tolist()
         ):
-            return ganno
+            return self.__reset_index(ganno)
         #
         table = self._get_table_data(table_groups)
         #
@@ -882,7 +908,4 @@ class ShapesHandler:
 
         ganno = self._get_column_data(table, ganno)
         #
-        if ganno.index.name and ganno.index.name not in ganno.columns:
-            return ganno.reset_index(drop=False)
-        #
-        return ganno
+        return self.__reset_index(ganno)

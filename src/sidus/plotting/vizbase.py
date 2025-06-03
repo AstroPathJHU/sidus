@@ -10,6 +10,7 @@ from typing import Any, Optional, Union
 from anndata import AnnData
 from anndata._core.views import ArrayView
 from cycler import cycler
+from geopandas import GeoDataFrame
 import holoviews as hv
 import numpy as np
 from matplotlib.colors import rgb2hex
@@ -56,7 +57,16 @@ class VizBase:
         **kwargs,
     ):
         #
-        self.sdata = sdata
+        if sdata is not None and not isinstance(sdata, SpatialData):
+            if isinstance(sdata, GeoDataFrame):
+                raise TypeError(
+                    "sdata must be an instance of spatialdata.SpatialData, "
+                    "use shapes_element_id for GeoDataFrame input."
+                )
+            raise TypeError(
+                "sdata must be an instance of spatialdata.SpatialData"
+            )
+        self.sdata = sdata if sdata is not None else SpatialData()
         #
         self.__fig_defaults(fig_kwargs)
         self.__axes_visible = axes_visible
