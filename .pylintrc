@@ -315,7 +315,7 @@ max-statements=50
 min-public-methods=0
 
 # Maximum number of positional arguments (see R0917).
-max-positional-arguments=12
+max-positional-arguments=15
 
 [EXCEPTIONS]
 

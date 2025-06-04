@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import pytest
 
 from sidus import io
@@ -9,6 +10,38 @@ from sidus import plotting as pl
 from .._helpers_tests import load_rna_sdata
 
 FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_geopandas_shape_plot(sampleid_pt15, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    sdata = load_rna_sdata(sampleid_pt15, datafiles)
+    #
+    assert pl.ShowShapes(shapes_element_id=sdata["pt15"]).show() is None
+    # with cmap
+    assert (
+        pl.ShowShapes(
+            shapes_element_id=sdata["pt15"],
+            shapes_kwargs={"cmap": "viridis"},
+        ).show()
+        is None
+    )
+    # datashader
+    assert (
+        pl.ShowShapes(
+            shapes_element_id=sdata["pt15"],
+            shapes_kwargs={"as_datashader": True},
+        ).show()
+        is None
+    )
+    # datashader with cmap
+    with pytest.raises(ValueError, match=r"The span of ds.agg.*"):
+        pl.ShowShapes(
+            shapes_element_id=sdata["pt15"],
+            shapes_kwargs={"cmap": "viridis", "as_datashader": True},
+        ).show()
+    #
+    plt.close("all")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
@@ -37,7 +70,7 @@ def test_visium_shape_plot(sampleid_pt15, datafiles):
         pl.ShowShapes(spatialobj, sampleid="pt15", axes_visible=True).show()
         is None
     )
-    # bounding box and shapes_kwargs
+    # bounding box and cmap in shapes_kwargs
     assert (
         pl.ShowShapes(
             spatialobj,
@@ -49,6 +82,7 @@ def test_visium_shape_plot(sampleid_pt15, datafiles):
         ).show()
         is None
     )
+    plt.close("all")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
@@ -72,6 +106,7 @@ def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
         ).show()
         is None
     )
+    plt.close("all")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
@@ -107,6 +142,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    #
     color_dict = {
         "FoxP3": (255, 0, 0),
         "CD8FoxP3": (0, 255, 0),
@@ -135,6 +171,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    #
     # column with list filter
     assert (
         pl.ShowShapes(
@@ -158,7 +195,7 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
-
+    #
     # numeric filter
     assert (
         pl.ShowShapes(
@@ -169,3 +206,37 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    #
+    plt.close("all")
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_show_shapes_input_errors(sampleid_pt15, datafiles):
+    """test that input errors are raised correctly"""
+    #
+    sdata = load_rna_sdata(sampleid_pt15, datafiles)
+    #
+    with pytest.raises(ValueError, match=r"shapes_element_id.*"):
+        pl.ShowShapes(sdata=sdata).show()
+    #
+    with pytest.raises(ValueError, match=r"no shapes found.*"):
+        pl.ShowShapes(sdata=sdata, shapes_element_id="thing").show()
+    #
+    with pytest.raises(TypeError, match=r"sdata must be.*"):
+        pl.ShowShapes(sdata=sdata["pt15"]).show()
+    #
+    with pytest.raises(TypeError, match=r"sdata must be.*"):
+        pl.ShowShapes(sdata=sdata["pt15_rna"]).show()
+    #
+    with pytest.raises(ValueError, match=r"table name input.*"):
+        pl.ShowShapes(
+            sdata=sdata,
+            shapes_element_id="pt15",
+            table_name="pt15_rna",
+            column="things",
+        ).show()
+    #
+    with pytest.raises(ValueError, match=r"table could not be found with.*"):
+        pl.ShowShapes(
+            sdata=sdata, shapes_element_id="pt15", column="things"
+        ).show()

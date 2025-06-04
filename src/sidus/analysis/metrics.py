@@ -12,13 +12,19 @@ import scanpy as sc
 
 from ..logging.exceptions import RNAAnalysisInputError
 from ..shared._constants import GENESETCONST, DCONST
+from ..shared._docs import _docstring
 from ..tools._utils import _get_std_label
 from ..tools.sdata_utils.accessors import TablesUtil
 
 
+@_docstring.interpd
 class GetMetrics(TablesUtil):
     """
     Base class for gathering metrics for analysis.
+
+    Args:
+        %(TablesUtil:args)s
+        **kwargs: Keyword arguments for :class:`.TablesUtil`.
     """
 
     @staticmethod
@@ -93,6 +99,8 @@ class GetMetrics(TablesUtil):
         """
         var_sets = self.validate_var_sets(var_sets)
         #
+        kwargs.setdefault("layer", self.dtview.layer_name)
+        #
         self._apply_method_to_tables(
             self._score_vars, on_project, on_samples, var_sets, **kwargs
         )
@@ -148,3 +156,65 @@ class GetMetrics(TablesUtil):
         self._apply_method_to_tables(
             self._count_vars, on_project, on_samples, var_sets
         )
+
+
+@_docstring.interpd
+def score_vars(
+    *args,
+    var_sets: Union[str, Mapping[str, Any]],
+    on_project: Optional[bool] = True,
+    on_samples: Optional[bool] = True,
+    **kwargs,
+):
+    """
+    Counts a mapping of var sets iterating on the datatype tables.
+
+    Args:
+        %(TablesUtil:args)s
+        var_sets: A named default var set (i.e. "t_cells" or "b_cells")
+            or a mapping of ID to (vars,) where the ID is the name of
+            the score added to :attr:`~anndata.AnnData.obs` as a column,
+            converted to lower case and spaces replaced with "_" and
+            appended with "_score".
+        %(on_project)s
+        %(on_samples)s
+        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+    """
+    GetMetrics(*args, **kwargs).score_vars(
+        var_sets=var_sets,
+        on_project=on_project,
+        on_samples=on_samples,
+    )
+
+
+@_docstring.interpd
+def count_vars(
+    *args,
+    var_sets: Union[str, Mapping[str, Any]],
+    on_project: Optional[bool] = True,
+    on_samples: Optional[bool] = True,
+    **kwargs,
+):
+    """
+    Scores a mapping of var sets iterating on the datatype tables.
+
+    Uses :meth:`~.GetMetrics._score_vars` to loop through the mappings
+    and run each var set. That method in turn implements
+    :func:`scanpy.tl.score_genes`.
+
+    Args:
+        %(TablesUtil:args)s
+        var_sets: A named default var set (i.e. "t_cells" or "b_cells")
+            or a mapping of ID to (vars,) where the ID is the name of
+            the score added to :attr:`~anndata.AnnData.obs` as a column,
+            converted to lower case and spaces replaced with "_" and
+            appended with "_score".
+        %(on_project)s
+        %(on_samples)s
+        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+    """
+    GetMetrics(*args, **kwargs).count_vars(
+        var_sets=var_sets,
+        on_project=on_project,
+        on_samples=on_samples,
+    )

@@ -1,5 +1,5 @@
 """The methods for analyzing the data."""
 
-from .metrics import GetMetrics
+from .metrics import score_vars, count_vars
 
-__all__ = ("GetMetrics",)
+__all__ = ("score_vars", "count_vars")

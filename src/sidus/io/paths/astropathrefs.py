@@ -205,10 +205,6 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             wsi_images = glob(str(self._append_sample_path("wsi/*zarr")))
             self._image = None if len(wsi_images) == 0 else Path(wsi_images[0])
 
-    def __search_on_path(self, value):
-        _files = glob(str(value))
-        return None if len(_files) == 0 else Path(_files[0])
-
     @property
     def annotations(self) -> Path:
         """
@@ -224,7 +220,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._annotations = Path(value)
         else:
             anno_path = self.__append_dbload_path("*_regions.csv")
-            self._annotations = self.__search_on_path(anno_path)
+            self._annotations = self._search_on_path(anno_path)
 
     @property
     def annotations_metadata(self) -> Path:
@@ -241,7 +237,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._annotations_metadata = Path(value)
         else:
             anno_path = self.__append_dbload_path("*_annotations.csv")
-            self._annotations_metadata = self.__search_on_path(anno_path)
+            self._annotations_metadata = self._search_on_path(anno_path)
 
     @property
     def fields(self) -> Path:
@@ -258,7 +254,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self._fields = Path(value)
         else:
             fields_path = self.__append_dbload_path("*_fields.csv")
-            self._fields = self.__search_on_path(fields_path)
+            self._fields = self._search_on_path(fields_path)
 
     @property
     def cells_boundaries(self) -> Path:

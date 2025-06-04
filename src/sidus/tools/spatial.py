@@ -4,6 +4,8 @@ For spatial tools and stuff.
 
 import numpy as np
 from shapely import unary_union
+from shapely.affinity import scale, translate
+from spatialdata.transformations.transformations import Identity
 
 from .sdata_utils.accessors import ShapesHandler
 from ..io._ioutils import add_shape
@@ -95,3 +97,52 @@ def join_geoms_on_category(
     if label is None:
         label = f"{sampleid}_regions"
     add_shape(sdata, merged_gdf.set_geometry("geometry"), label=label)
+
+
+def _is_point(geom_data) -> bool:
+    """
+    Checks if the geometry column is "Point" or not.
+    """
+    return geom_data["geometry"].geom_type.iloc[0] == "Point"
+
+
+def _scale_geoms(geom_data, transform):
+    """
+    Applies an affine transformation from the :class:`.ShapesHandler`.
+
+    The affine transformations should usually be applied after updating
+    the bounds.
+    """
+    if not isinstance(transform, Identity):
+        aff = transform.to_affine_matrix(
+            input_axes=("x", "y"), output_axes=("x", "y")
+        )
+        geom_data["geometry"] = geom_data["geometry"].apply(
+            lambda geom: scale(
+                geom, xfact=aff[0, 0], yfact=aff[1, 1], origin=(0, 0)
+            )
+        )
+    return geom_data
+
+
+def _translate_geoms(geom_data, bb):
+    """
+    Applies an affine transformation from the :class:`.ShapesHandler`.
+
+    The affine transformations should usually be applied after updating
+    the bounds.
+    """
+    if bb is not None:
+        geom_data["geometry"] = geom_data["geometry"].apply(
+            lambda geom: translate(geom, xoff=-bb[0], yoff=-bb[1])
+        )
+    return geom_data
+
+
+def _geom_to_point(geom_data):
+    """
+    Converts the geometry column to points.
+    """
+    if not _is_point(geom_data):
+        geom_data["geometry"] = geom_data["geometry"].centroid
+    return geom_data

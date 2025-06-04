@@ -137,7 +137,10 @@ class ShowImage(VizBase):
             if image_element_id in self.sdata:
                 image_element_id = [image_element_id]
             else:
-                raise ValueError(image_element_id)
+                raise ValueError(
+                    f"could not find image_element_id: '{image_element_id}' in"
+                    " sdata"
+                )
         elif self._sampleid is not None:
             image_element_id = lookup_element(
                 image_elements, "image", self._sampleid
@@ -146,30 +149,31 @@ class ShowImage(VizBase):
                 image_element_id = lookup_element(
                     image_elements, "", self._sampleid
                 )
+            if len(image_element_id) == 0:
+                if self.PLOT_PARENT == "IMAGE":
+                    raise ValueError(
+                        "image element to plot could not be found for"
+                        f" sampleid: {self._sampleid}"
+                    )
+                return None
+            # warning for elif len(image_element_id) > 1?
         elif len(image_elements) == 1 and self.PLOT_PARENT == "IMAGE":
             image_element_id = list(image_elements.keys())
-        elif self.PLOT_PARENT == "IMAGE":
+        elif self.PLOT_PARENT == "IMAGE" and len(image_elements) > 1:
             raise ValueError(
-                " ".join(
-                    (
-                        "If more than one image then image_element_id",
-                        " or sampleid input must be provided",
-                    )
-                )
+                "More than one image in sdata, please provide an"
+                " image_element_id or sampleid input."
             )
+        elif self.PLOT_PARENT == "IMAGE" and len(image_elements) == 0:
+            raise ValueError("no image element in sdata to plot")
         else:
-            image_element_id = []
-        #
-        if len(image_element_id) == 0:
-            if self.PLOT_PARENT == "IMAGE":
-                raise ValueError("image element to plot could not be found")
             return None
         #
         return image_element_id[0]
 
     def show(self):
         """
-        show the plt
+        show the plot
         """
         #
         super().show()

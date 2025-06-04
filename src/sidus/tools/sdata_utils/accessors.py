@@ -398,11 +398,11 @@ class TablesHandler:
             #
             if set(self.column).issubset(table.obs.columns):
                 tables_with_column_keys.append(_table_name)
-            if set(self.column).issubset(table.var.columns):
+            elif set(self.column).issubset(table.var.columns):
                 tables_with_column_keys.append(_table_name)
-            if set(self.column).issubset(table.var.index):
+            elif set(self.column).issubset(table.var.index):
                 tables_with_column_keys.append(_table_name)
-            if self.column[0] in table.obsm:
+            elif self.column[0] in table.obsm:
                 tables_with_column_keys.append(_table_name)
         #
         return tables_with_column_keys
@@ -418,7 +418,14 @@ class TablesHandler:
             tables = self._validate_table_has_column_key(tables)
         #
         if len(tables) == 0:
-            raise ValueError("table could not be found")
+            if table_name is not None:
+                raise ValueError(
+                    f"table name input {table_name} does not have the column"
+                    f" {self.column}"
+                )
+            raise ValueError(
+                f"table could not be found with column {self.column}"
+            )
         #
         if len(tables) > 1:
             raise ValueError(f"table name input is ambigious {table_name}")
@@ -494,6 +501,7 @@ class ShapesHandler:
         element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
         groups: Mapping[str, Any] = MappingProxyType({}),
+        cmin: Optional[float] = None,
         table_name: Optional[str] = None,
         var_index: str = None,
         layer=None,
@@ -505,6 +513,7 @@ class ShapesHandler:
         self._ganno, shape_keys = self.__parse_element_input(element_id)
         self.transform = shape_keys
         self.bb = bb
+        self.cmin = cmin
         self._table_name = table_name
         #
         self._shape_filter = dict(groups)
@@ -605,6 +614,11 @@ class ShapesHandler:
                 ]
             ).reset_index()
             self.transform = shape_keys
+        if len(shape_keys) == 0 and ganno is None:
+            raise ValueError(
+                "no shapes found to plot for shapes_element_id:"
+                f" {shapes_element_id} and sampleid: {self._sampleid}"
+            )
         return ganno, shape_keys
 
     def _process_column_input(self, column):
@@ -713,7 +727,11 @@ class ShapesHandler:
         #
         table = table.copy()
         #
-        table.obs.loc[:, self.column] = obsm_data[self.column]
+        table.obs.loc[:, self.column] = obsm_data[self.column].convert_dtypes()
+        #
+        if self.cmin is not None:
+            idx = table.obs.loc[table.obs.loc[:, self.column] > self.cmin].index
+            table = table[idx]
         #
         return table
 
@@ -828,6 +846,20 @@ class ShapesHandler:
         #
         return ganno.dropna(subset=[self.column])
 
+    def __reset_index(self, ganno: GeoDataFrame) -> GeoDataFrame:
+        """
+        Reset the index if the index name is not in the columns.
+
+        Args:
+            ganno: The GeoDataFrame to reset the index for.
+
+        Returns:
+            GeoDataFrame: The GeoDataFrame with the index reset.
+        """
+        if ganno.index.name and ganno.index.name not in ganno.columns:
+            return ganno.reset_index(drop=False)
+        return ganno
+
     def get_shapes(self):
         """
         Filter the geodataframe based on the bounding box and groups input.
@@ -864,18 +896,16 @@ class ShapesHandler:
             and self._table_name is None
             and self.column in [None] + ganno.columns.tolist()
         ):
-            return ganno
+            return self.__reset_index(ganno)
         #
         table = self._get_table_data(table_groups)
         #
         if isinstance(self.column, list):
             obsm_field = self._get_awkward_field_from_iter(table, self.column)
             self.column = ":".join(self.column)
+            obsm_field = ak.firsts(obsm_field)
             table = self.__get_obsm_column_data(table, obsm_field)
 
         ganno = self._get_column_data(table, ganno)
         #
-        if ganno.index.name and ganno.index.name not in ganno.columns:
-            return ganno.reset_index(drop=False)
-        #
-        return ganno
+        return self.__reset_index(ganno)
