@@ -3,7 +3,6 @@ Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 """
 
 from collections.abc import Mapping
-from math import ceil, floor
 from numbers import Number
 from types import MappingProxyType
 from typing import Any, Optional, Union, Collection, Callable
@@ -26,6 +25,7 @@ from xarray.core.dataarray import DataArray
 from .helpers import lookup_element, get_sidus_keys, DataTypeView
 from ...shared._docs import _docstring
 from .._utils import _get_std_title
+from .._math import get_transformed_aabb
 
 
 @_docstring.interpd
@@ -176,15 +176,6 @@ class ImageHandler:
         return get_transformation(self.image, self.coordinate_system)
 
     @property
-    def scale_factor(self):
-        """
-        The scale factor for changing resolutions (assumed x=y)
-        """
-        if isinstance(self.transform, Identity):
-            return 1
-        return self.transform.scale[0]
-
-    @property
     def coordinate_system(self):
         """coordinate system for the image"""
         return self.__coordinate_system
@@ -194,10 +185,9 @@ class ImageHandler:
         if coordinate_system is not None or self._img is None:
             self.__coordinate_system = coordinate_system
             return
-        if isinstance(self._img, DataArray):
-            self.__coordinate_system = next(iter(self._img.transform))
-        else:
-            self.__coordinate_system = next(iter(self._img))
+        self.__coordinate_system = next(
+            iter(get_transformation(self._img, get_all=True))
+        )
 
     @property
     def viewport_params(self) -> dict:
@@ -263,17 +253,14 @@ class ImageHandler:
         dpi = self.viewport_params.get("dpi")
         #
         viewport_size = ((h * dpi), (w * dpi))
-        #
-        extents = ((self.bb[3] - self.bb[1]), (self.bb[2] - self.bb[0]))
-        #
         scale = None
         #
-        for scale, scale_factor in self.base_transforms.items():
+        for scale, transform in self.base_transforms.items():
             # extent in scaled units
-            y_extent = extents[0] / scale_factor.scale[0]
-            x_extent = extents[1] / scale_factor.scale[1]
+            bb = get_transformed_aabb(transform, self.bb)
+            extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
             #
-            if y_extent < viewport_size[0] or x_extent < viewport_size[1]:
+            if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
                 return scale
         #
         return scale
@@ -286,8 +273,12 @@ class ImageHandler:
             return
         #
         for _scale in self._img.groups[1:]:
-            self.base_transforms[_scale] = get_transformation(
-                self._img[_scale].image, self.coordinate_system
+            self.base_transforms[_scale] = (
+                get_transformation(
+                    self._img[_scale].image, self.coordinate_system
+                )
+                .inverse()
+                .to_affine_matrix(("x", "y"), ("x", "y"))
             )
 
     def _get_scale(self, scale=None):
@@ -304,25 +295,18 @@ class ImageHandler:
 
     def _update_bb_for_level(self):
         #
-        bb_x = [self.bb[0], self.bb[2]]
-        bb_y = [self.bb[1], self.bb[3]]
+        bb = self.bb
         #
         if self._invert_y:
-            bb_y = [
-                self.image["y"].max().data - bb_y[1],
-                self.image["y"].max().data - bb_y[0],
-            ]
+            bb[1] = self.image["y"].max().data - self.bb[3]
+            bb[3] = self.image["y"].max().data - self.bb[1]
         #
-        bb_x = [
-            floor(bb_x[0] / self.scale_factor),
-            ceil(bb_x[1] / self.scale_factor),
-        ]
-        bb_y = [
-            floor(bb_y[0] / self.scale_factor),
-            ceil(bb_y[1] / self.scale_factor),
-        ]
+        bb = get_transformed_aabb(
+            self.transform.inverse().to_affine_matrix(("x", "y"), ("x", "y")),
+            bb,
+        )
         #
-        return bb_x, bb_y
+        return [bb[0], bb[2]], [bb[1], bb[3]]
 
     def crop_image(self):
         """
@@ -553,14 +537,14 @@ class ShapesHandler:
 
     @bb.setter
     def bb(self, value):
-        # if value is None:
-        #    if not isinstance(self.transform, Identity):
-        #        sf = self._shape_transform.scale[0]
-        #    else:
-        #        sf = 1
-        #    self._bb = [int(x * sf) for x in ganno.total_bounds]
-        if value and not isinstance(self.transform, Identity):
-            self.__bb = [int(x / self.transform.scale[0]) for x in value]
+        #
+        if value:
+            self.__bb = get_transformed_aabb(
+                self.transform.inverse().to_affine_matrix(
+                    ("x", "y"), ("x", "y")
+                ),
+                value,
+            )
         else:
             self.__bb = value
 
@@ -613,7 +597,6 @@ class ShapesHandler:
                     for shape_key in shape_keys
                 ]
             ).reset_index()
-            self.transform = shape_keys
         if len(shape_keys) == 0 and ganno is None:
             raise ValueError(
                 "no shapes found to plot for shapes_element_id:"

@@ -94,6 +94,7 @@ class MODALITYCONST:
     #
     MULTI_MODALITY_ID = "multi"
     VISIUM_MODALITY_ID = "visium"
+    XENIUM_MODALITY_ID = "xenium"
     VECTRA_MODALITY_ID = "vectra"
     POLARIS_MODALITY_ID = "polaris"
     #
@@ -130,7 +131,6 @@ class SpatialDataCONST:
     SPATIAL = "spatial"
     #
     DEF_SHAPE_TRANSFORMATIONS = {
-        SCALE0: Identity(),
         GLOBAL_CS: Identity(),
     }
 

@@ -181,11 +181,13 @@ class ShowImage(VizBase):
         if self.__imvisible:
             #
             cropped_image = self._img.crop_image()
+            extent = get_extent(cropped_image, self._img.coordinate_system)
             #
-            affine_transform = self._img.transform.to_affine_matrix(
-                input_axes=("x", "y"), output_axes=("x", "y")
+            trans = mtransforms.Affine2D(
+                matrix=self._img.transform.to_affine_matrix(
+                    ("x", "y"), ("x", "y")
+                )
             )
-            trans = mtransforms.Affine2D(matrix=affine_transform)
             trans_data = trans + self.ax.transData
             # I might be able to set all of this at once in matplotlib
             # I also might be able to use matplotlib to do the
@@ -196,7 +198,6 @@ class ShowImage(VizBase):
             im = self.ax.imshow(rgb_image.compute(), **self.__imshow_kwargs)
             # fix coordinates
             im.set_transform(trans_data)
-            extent = get_extent(cropped_image, self._img.coordinate_system)
             self.ax.set_xlim(extent["x"])
             self.ax.set_ylim(extent["y"][1], extent["y"][0])
             # xarray.plot.imshow(

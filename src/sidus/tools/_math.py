@@ -48,3 +48,32 @@ def get_histogram(
     ediff = abs(edges[1] - edges[0]) / 2
     new_edges = edges[:-1] + ediff
     return new_edges, counts / counts.sum(), counts
+
+
+def get_transformed_aabb(
+    affine: np.ndarray, bbox: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    """
+    Calculate the transformed axis-aligned bounding box (AABB).
+
+    Args:
+        affine: A 2D numpy array representing the affine transformation matrix.
+        bbox: A tuple of four integers representing the bounding box (x0, y0,
+            x1, y1).
+
+    Returns:
+        A tuple of four integers representing the transformed bounding box
+        (min_x, min_y, max_x, max_y).
+    """
+    x0, y0, x1, y1 = bbox
+    corners = np.array(
+        [
+            [x0, y0, 1],
+            [x0, y1, 1],
+            [x1, y0, 1],
+            [x1, y1, 1],
+        ]
+    )
+    transformed = corners @ affine.T  # shape: (4, 2)
+    xs, ys = transformed[:, 0], transformed[:, 1]
+    return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))

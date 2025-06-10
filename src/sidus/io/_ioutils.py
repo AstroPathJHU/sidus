@@ -18,13 +18,18 @@ from spatialdata.models import (
     Image2DModel,
     TableModel,
 )
-from spatialdata.transformations.transformations import Identity
-from xarray import DataArray
+from spatialdata.transformations.transformations import (
+    Identity,
+    Scale,
+    Sequence,
+)
+from spatialdata.transformations._utils import compute_coordinates
+from xarray import DataArray, open_zarr, DataTree
 
 from ..shared._constants import (
     AstroPathCONST,
     MODALITYCONST,
-    SpatialDataCONST,
+    SpatialDataCONST as SDCONST,
     SIDUSCONST,
 )
 from ..tools._utils import _column_to_category
@@ -243,7 +248,7 @@ def add_table_from_dataframe(
             X=cells[expression_ids].to_numpy(),
             obs=cells[metadata_ids],
             var=DataFrame(index=expression_ids),
-            obsm={SpatialDataCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
+            obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
         ),
         instance_key=instance_id,
         region=regions,
@@ -282,12 +287,12 @@ def add_image(sdata: SpatialData, image, label: str, **kwargs):
     kwargs.setdefault(
         "transformations",
         {
-            SpatialDataCONST.SCALE0: Identity(),
-            SpatialDataCONST.GLOBAL_CS: Identity(),
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
         },
     )
     if not isinstance(image, DataArray):
-        kwargs.setdefault("dims", SpatialDataCONST.DEF_IMAGE_DIMS)
+        kwargs.setdefault("dims", SDCONST.DEF_IMAGE_DIMS)
     #
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
@@ -326,8 +331,8 @@ def add_shape(
     kwargs.setdefault(
         "transformations",
         {
-            SpatialDataCONST.SCALE0: Identity(),
-            SpatialDataCONST.GLOBAL_CS: Identity(),
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
         },
     )
     # if AstroPathCONST.CELLID in shape.columns:
@@ -341,3 +346,52 @@ def add_shape(
         )
     else:
         sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)
+
+
+def _add_image_scale(image_path, level, scale_name):
+    #
+    xdata = open_zarr(image_path, group=scale_name)
+    #
+    _scale = pow(2, level)
+    im_scale = {"x": _scale, "y": _scale}
+    #
+    transform = Identity()
+    if level == 0:
+        transform = Identity()
+    else:
+        transform = Sequence(
+            [Scale([_scale, _scale], axes=("x", "y")), Identity()]
+        )
+    #
+    im = Image2DModel.parse(
+        xdata["image"].transpose("c", "y", "x"),
+        scale=im_scale,
+        transformations={SDCONST.GLOBAL_CS: transform},
+    )
+    return im.to_dataset(name="image", promote_attrs=True)
+
+
+def read_multiscale_image(
+    image_path: Union[Path, str],
+    n_scales: int = 9,
+):
+    """
+    Read a multiscale :class:`~xarray.DataTree` from a zarr store.
+
+    This function reads an image from the specified path and creates a
+    multiscale representation of the image by generating multiple scales
+    from the original image. Each scale is represented as a separate
+    :class:`~spatialdata.models.Image2DModel` object, which can be added to a
+    :class:`~spatialdata.SpatialData` object.
+
+    Args:
+        image_path: The path to the image file.
+        n_scales: The number of scales to generate from the image.
+    """
+    data_objects = {}
+    for level in range(0, n_scales + 1):
+        scale_name = f"scale{level}"
+        data_objects[scale_name] = _add_image_scale(
+            image_path, level, scale_name
+        )
+    return compute_coordinates(DataTree.from_dict(data_objects))
