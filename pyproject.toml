@@ -21,6 +21,7 @@ dependencies = [
     "bokeh",
     "geoviews",
     "holoviews",
+    "orjson",
     "scanpy",
     "shapely>=2.0",
     "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
