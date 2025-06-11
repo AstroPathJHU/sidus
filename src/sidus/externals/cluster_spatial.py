@@ -50,7 +50,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
         return self.dtview.sdata[image[0]]
 
     def _get_coords(self, adata: AnnData, image):
-        transformation = get_transformation(image, "scale0")
+        transformation = get_transformation(image, "global")
         if isinstance(transformation, Identity):
             scale = 1
         else:

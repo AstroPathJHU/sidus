@@ -24,10 +24,11 @@ from ..tools._utils import (
 )
 from ..tools.spatial import (
     _is_point,
-    _scale_geoms,
+    _transform_geoms,
     _translate_geoms,
     _geom_to_point,
 )
+from ..tools._math import get_transformed_aabb
 from ..tools.sdata_utils.accessors import ShapesHandler
 from .vizimage import ShowImage
 from ..shared._constants import ShowShapesOptions
@@ -125,8 +126,10 @@ class ShowGeomShapes(ShowShapesBase):
         ):
             defaults = ShowShapesOptions.DISCRETE_GEO_LEGEND
             _column_to_category(self._geom_data, self._geom_kwargs["column"])
+            self._handle_color_defaults("geopandas")
             # legend_kwargs["labelcolor"] = self._geom_kwargs["cmap"].colors
         else:  # for numerical legend
+            self._handle_color_defaults("geopandas", categorical=False)
             defaults = ShowShapesOptions.CONTINOUS_GEO_LEGEND
         #
         for k, v in defaults.items():
@@ -251,12 +254,14 @@ class ShowGeomShapes(ShowShapesBase):
         if len(self._geom_data) > 5000:
             self._geom_data = _geom_to_point(self._geom_data)
         # set kwarg defaults
-        self._handle_color_defaults("geopandas")
         getattr(self, f"_{self._shape_key}_defaults")()
         #
         self._geom_data = _translate_geoms(self._geom_data, self._bb)
         # scale the geometry if needed
-        self._geom_data = _scale_geoms(self._geom_data, self._transform)
+        self._geom_data = _transform_geoms(
+            self._geom_data,
+            self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+        )
         # set legend defaults
         self._legend_defaults()
         # plot
@@ -352,8 +357,14 @@ class ShowDatashaderShapes(ShowShapesBase):
         shaded = tf.shade(agg, **shade_args)
         img = shaded.to_pil()
         # Translate bounding box based on existing bounds
-        x_offset = self._bb[0] if self._bb else 0
-        y_offset = self._bb[1] if self._bb else 0
+        if self._bb is not None:
+            bb = get_transformed_aabb(
+                self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+                self._bb,
+            )
+        else:
+            bb = [0, 0]
+        x_offset, y_offset = bb[:2]
         extent = (
             canvas_size[2][0] - x_offset,
             canvas_size[2][2] - x_offset,
@@ -414,7 +425,10 @@ class ShowDatashaderShapes(ShowShapesBase):
         by defaulting to count-based aggregation and a default color map.
         """
         #
-        self._geom_data = _scale_geoms(self._geom_data, self._transform)
+        self._geom_data = _transform_geoms(
+            self._geom_data,
+            self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+        )
         canvas_size = self._compute_canvas_size()
         #
         column = self._geom_kwargs.get("column")
@@ -604,6 +618,12 @@ class ShowShapes(ShowImage):
                 self._shapes_data["cellid"].notna()
             ].copy()
             isnull_cols.append("cellid")
+        #
+        if "cell_id" in self._shapes_data.columns:
+            self._cells_data = self._shapes_data[
+                self._shapes_data["cell_id"].notna()
+            ].copy()
+            isnull_cols.append("cell_id")
         #
         if "spot_id" in self._shapes_data.columns:
             self._spots_data = self._shapes_data[

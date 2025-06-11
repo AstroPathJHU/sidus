@@ -29,6 +29,7 @@ from ._ioutils import add_shape
 from ._ioutils import add_table_from_dataframe
 from .loaders.astropath import load_astropath
 from .loaders.visium import load_visium
+from .loaders.xenium import load_xenium
 from .sidus_io import load_project
 
 __all__ = (
@@ -37,5 +38,6 @@ __all__ = (
     "add_table_from_dataframe",
     "load_visium",
     "load_astropath",
+    "load_xenium",
     "load_project",
 )

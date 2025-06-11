@@ -4,7 +4,7 @@ For spatial tools and stuff.
 
 import numpy as np
 from shapely import unary_union
-from shapely.affinity import scale, translate
+from shapely.affinity import affine_transform, translate
 from spatialdata.transformations.transformations import Identity
 
 from .sdata_utils.accessors import ShapesHandler
@@ -106,7 +106,7 @@ def _is_point(geom_data) -> bool:
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
-def _scale_geoms(geom_data, transform):
+def _transform_geoms(geom_data, transform):
     """
     Applies an affine transformation from the :class:`.ShapesHandler`.
 
@@ -114,13 +114,13 @@ def _scale_geoms(geom_data, transform):
     the bounds.
     """
     if not isinstance(transform, Identity):
-        aff = transform.to_affine_matrix(
-            input_axes=("x", "y"), output_axes=("x", "y")
+        #
+        transform = (
+            transform[0:2, 0:2].flatten().tolist() + transform[0:2, 2].tolist()
         )
+        #
         geom_data["geometry"] = geom_data["geometry"].apply(
-            lambda geom: scale(
-                geom, xfact=aff[0, 0], yfact=aff[1, 1], origin=(0, 0)
-            )
+            lambda geom: affine_transform(geom, transform)
         )
     return geom_data
 

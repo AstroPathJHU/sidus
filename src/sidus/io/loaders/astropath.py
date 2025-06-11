@@ -11,16 +11,17 @@ from numpy import int64
 from pandas import DataFrame, read_csv
 from spatialdata import SpatialData
 from spatialdata.models import (
-    Image2DModel,
     ShapesModel,
     PointsModel,
 )
-from spatialdata.transformations.transformations import Identity, Scale
-from spatialdata.transformations._utils import compute_coordinates
 from shapely import from_wkt
-from xarray import open_zarr, DataTree
 
-from .._ioutils import PathUtils, add_table_from_dataframe
+
+from .._ioutils import (
+    PathUtils,
+    add_table_from_dataframe,
+    read_multiscale_image,
+)
 from ..paths.astropathrefs import (
     AstroPathMxFSpatialPaths,
     AstroPathProjectPaths,
@@ -317,31 +318,6 @@ class AstroSample(PathUtils):
             self.__fields = fields.drop(columns=cols_to_drop)
         return self.__fields
 
-    def _add_image_scale(self, level, scale_name):
-        xdata = open_zarr(self.paths.image, group=scale_name)
-        #
-        _scale = pow(2, level)
-        im_scale = {"x": _scale, "y": _scale}
-        scale0_transformation = Scale([_scale, _scale], axes=("x", "y"))
-        im_transformations = {
-            scale_name: Identity(),
-            SpatialDataCONST.SCALE0: scale0_transformation,
-        }
-        #
-        im = Image2DModel.parse(
-            xdata["image"].transpose("c", "y", "x"),
-            scale=im_scale,
-            transformations=im_transformations,
-        )
-        return im.to_dataset(name="image", promote_attrs=True)
-
-    def _build_multiscale_datatree_image(self):
-        data_objects = {}
-        for level in range(0, 10):
-            scale_name = f"scale{level}"
-            data_objects[scale_name] = self._add_image_scale(level, scale_name)
-        return compute_coordinates(DataTree.from_dict(data_objects))
-
     def _load_astropath_image(self, sdata):
         """load the astropath image if the path is not ``None``"""
         if self.paths.image is None:
@@ -350,7 +326,7 @@ class AstroSample(PathUtils):
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
         )
-        sdata[image_label] = self._build_multiscale_datatree_image()
+        sdata[image_label] = read_multiscale_image(self.paths.image)
 
     def _load_cells_boundaries(self, sdata):
         """load the astropath cell geoms if the path is not ``None``"""

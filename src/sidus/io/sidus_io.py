@@ -9,7 +9,7 @@ from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
-from .loaders import load_visium, load_astropath
+from .loaders import load_visium, load_astropath, load_xenium
 from ..tools.sdata_utils.helpers import AttrsHandler, concat_tables
 from ..shared._constants import PCONST
 from ..shared._docs import _docstring
@@ -18,6 +18,7 @@ from .paths.projectrefs import ProjectSpatialPaths
 LOADERS_MAPPING = {
     "astropath": load_astropath,
     "visium": load_visium,
+    "xenium": load_xenium,
 }
 
 

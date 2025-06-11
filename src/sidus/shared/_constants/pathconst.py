@@ -57,6 +57,38 @@ class VisiumCONST:
 
 
 @dataclass
+class XeniumCONST:
+    """Constants for visium spatial paths used in the code."""
+
+    # spatial rna paths
+    SPATIAL_RNA_SPEC = "spatial_rna"
+    SPATIAL_SPEC = "spatial"
+    #
+    XENIUM_SPECS = "experiment.xenium"
+    #
+    CELLID = "cell_id"
+    BOUNDARIES_X = "vertex_x"
+    BOUNDARIES_Y = "vertex_y"
+    Z_LEVEL = "z_level"
+    NUCLEUS_COUNT = "nucleus_count"
+    #
+    CELLS_BOUNDARIES_SPEC = "cell_boundaries.parquet"
+    NUCLEUS_BOUNDARIES_SPEC = "nucleus_boundaries.parquet"
+    CELLS_LABELS_SPEC = "cells.zarr.zip"
+    NUCLEUS_LABELS_SPEC = "nucleus.zarr.zip"
+    TRANSCRIPTS_SPEC = "transcripts.parquet"
+    #
+    CELLS_BOUNDARIES = "cells_boundaries"
+    CELLS_LABELS = "cells_labels"
+    NUCLEUS_BOUNDARIES = "nucleus_boundaries"
+    NUCLEUS_LABELS = "nucleus_labels"
+    TRANSCRIPTS = "transcripts"
+    #
+    SPATIAL_EXTEN = "-1"
+    SDATA_ZARR_SPEC = "spatial_data.zarr"
+
+
+@dataclass
 class AstroPathCONST:
     """Constants for AstroPath spatial paths used in the code."""
 

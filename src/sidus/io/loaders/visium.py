@@ -10,7 +10,11 @@ import warnings
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
-from spatialdata.transformations import get_transformation, set_transformation
+from spatialdata.transformations import (
+    get_transformation,
+    set_transformation,
+    Sequence,
+)
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
 from xarray import DataTree
@@ -92,14 +96,14 @@ class VisiumSample(PathUtils):
         self, sdata, transforms, spots_label, hires_label, lowres_label
     ):
         #
-        tforms_lowres = {
-            SDCONST.SCALE1: transforms[SDCONST.GLOBAL_CS],
-            SDCONST.SCALE0: transforms[SDCONST.LOWRES_CS].inverse(),
-        }
-        tforms_hires = {SDCONST.SCALE0: transforms[SDCONST.HIRES_CS].inverse()}
+        tform_low = transforms[SDCONST.LOWRES_CS].inverse()
+        tform_hi = transforms[SDCONST.HIRES_CS].inverse()
+        tform_low.scale = tform_low.scale / tform_hi.scale
+        #
+        tforms_lowres = {SDCONST.GLOBAL_CS: Sequence([tform_low, tform_hi])}
+        tforms_hires = {SDCONST.GLOBAL_CS: tform_hi}
         tforms_spots = {
             SDCONST.GLOBAL_CS: transforms[SDCONST.GLOBAL_CS],
-            SDCONST.SCALE0: transforms[SDCONST.GLOBAL_CS],
         }
         #
         set_transformation(

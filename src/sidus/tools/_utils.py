@@ -264,7 +264,15 @@ class ColorTransform:
             return
         #
         if value is None:
-            value = MIFDEFCONST.MIXING_MATRIX.get(self.shape[0], 8)
+            if self.shape[0] > 9:
+                raise ValueError(
+                    "cmap  must be provided for an image with more than 9",
+                    " channels.",
+                )
+            if self.shape[0] in MIFDEFCONST.MIXING_MATRIX:
+                value = MIFDEFCONST.MIXING_MATRIX.get(self.shape[0])
+            else:
+                value = MIFDEFCONST.MIXING_MATRIX.get(9)
         #
         value = _hexcolor_df_to_cmap(value)
         #
@@ -342,7 +350,7 @@ class ColorMaps:
         self.cmap = self._handle_cmap_defaults(cmap, column, categorical)
         self._column = column.lower() if column else None
         self._plotting_backend = plotting_backend
-        self._data_df = data_df
+        self._data_df = data_df.rename(columns=str.lower, inplace=False)
         self._categorical = categorical
 
     @staticmethod
@@ -381,9 +389,10 @@ class ColorMaps:
             return
         #
         self.cmap = get_cmap(self.cmap)
-        #
-        if self._plotting_backend == "datashader" and not self._categorical:
+        # self._plotting_backend == "datashader" and
+        if not self._categorical:
             return
+
         # categorical color_key in datashader does not use callable colormaps
         if self._column is not None:
             data_length = len(self._data_df[self._column].unique())

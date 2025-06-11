@@ -57,3 +57,23 @@ Core Functionality of ``sidus``
    core/plotting_elements
    core/visium_analysis
 
+
+Technology Focus
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. grid:: 1 2 3 3
+   :gutter: 2
+
+
+   .. grid-item-card:: 
+      :link: technology_focus/xenium
+      :link-type: doc
+      :text-align: center
+
+      Loading and Plotting Xenium Data
+   
+
+.. toctree::
+   :hidden:
+   :caption: Technology Focus
+
+   technology_focus/xenium
