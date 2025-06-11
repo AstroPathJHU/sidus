@@ -389,9 +389,10 @@ class ColorMaps:
             return
         #
         self.cmap = get_cmap(self.cmap)
-        #
-        if self._plotting_backend == "datashader" or not self._categorical:
+        # self._plotting_backend == "datashader" and
+        if not self._categorical:
             return
+
         # categorical color_key in datashader does not use callable colormaps
         if self._column is not None:
             data_length = len(self._data_df[self._column].unique())

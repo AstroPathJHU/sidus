@@ -357,11 +357,14 @@ class ShowDatashaderShapes(ShowShapesBase):
         shaded = tf.shade(agg, **shade_args)
         img = shaded.to_pil()
         # Translate bounding box based on existing bounds
-        bb = get_transformed_aabb(
-            self._transform.to_affine_matrix(("x", "y"), ("x", "y")), self._bb
-        )
-        x_offset = bb[0] if bb else 0
-        y_offset = bb[1] if bb else 0
+        if self._bb is not None:
+            bb = get_transformed_aabb(
+                self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+                self._bb,
+            )
+        else:
+            bb = [0, 0]
+        x_offset, y_offset = bb[:2]
         extent = (
             canvas_size[2][0] - x_offset,
             canvas_size[2][2] - x_offset,
