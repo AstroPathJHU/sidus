@@ -1,7 +1,8 @@
 # pylint: skip-file
 
-""" my conftest """
+"""my conftest"""
 
+import dask
 import pytest
 
 
@@ -27,3 +28,10 @@ def sampleid_astropath():
     has mIF data
     """
     return "test_astrosample"
+
+
+@pytest.fixture(autouse=True)
+def use_sync_dask_scheduler():
+    """Force Dask to use the synchronous scheduler during tests."""
+    with dask.config.set(scheduler="synchronous"):
+        yield

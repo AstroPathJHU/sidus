@@ -51,10 +51,12 @@ class SampleSpatialPaths(PathUtils):
         self,
         sampleid: str,
         sample_path: Union[Path, str],
+        modality: str = None,
         **_,
     ):
         self.sampleid = str(sampleid)
         self.sample = Path(sample_path)
+        self._modality = modality
 
     def _append_sample_path(
         self, *value: Union[Path, str, list, tuple]
@@ -68,6 +70,8 @@ class SampleSpatialPaths(PathUtils):
         Args:
             value: the value to append the path with
         """
+        if self._modality is not None:
+            value = [self._modality] + list(value)
         return self._path_join(self.sample, value)
 
     def _search_on_path(self, value):

@@ -443,15 +443,16 @@ class ColorMaps:
         )
         #
         if self._plotting_backend == "datashader":
-
+            # fix that error message
             if self._categorical and not isinstance(self.cmap, (Mapping, list)):
                 raise ValueError(err_msg)
             if not self._categorical and not isinstance(
                 self.cmap, (Mapping, Colormap, list)
             ):
                 raise ValueError(err_msg)
+        #
         if self._plotting_backend == "geopandas" and not isinstance(
-            self.cmap, (str, Colormap, list)
+            self.cmap, (Mapping, Colormap, list)
         ):
             raise ValueError(err_msg)
 

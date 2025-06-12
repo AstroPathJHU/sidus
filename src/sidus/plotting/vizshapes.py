@@ -95,18 +95,12 @@ class ShowGeomShapes(ShowShapesBase):
     Class for plotting the shapes as geometries
     """
 
-    def _legend_defaults(self):
+    def _check_discrete(self) -> bool:
         #
-        if not self._geom_kwargs.get("legend", False):
-            return
-        legend_kwargs = dict(self._geom_kwargs.get("legend_kwds", {}))
-        #
-        # if self._fontsize_dict:
-        #    legend_kwargs.setdefault(
-        #        "fontsize", self._fontsize_dict["xx-small"]
-        #    )
-        #
-        # for categorical legend
+        if not self._geom_kwargs.get("column"):
+            # no column provided, use default discrete legend
+            self._handle_color_defaults("geopandas", categorical=False)
+            return ShowShapesOptions.CONTINOUS_GEO_LEGEND
         #
         column_data = self._geom_data[self._geom_kwargs["column"]]
         #
@@ -124,13 +118,26 @@ class ShowGeomShapes(ShowShapesBase):
                 or _is_discrete(column_data)
             )
         ):
-            defaults = ShowShapesOptions.DISCRETE_GEO_LEGEND
             _column_to_category(self._geom_data, self._geom_kwargs["column"])
             self._handle_color_defaults("geopandas")
-            # legend_kwargs["labelcolor"] = self._geom_kwargs["cmap"].colors
-        else:  # for numerical legend
-            self._handle_color_defaults("geopandas", categorical=False)
-            defaults = ShowShapesOptions.CONTINOUS_GEO_LEGEND
+            return ShowShapesOptions.DISCRETE_GEO_LEGEND
+        #
+        self._handle_color_defaults("geopandas", categorical=False)
+        return ShowShapesOptions.CONTINOUS_GEO_LEGEND
+
+    def _legend_defaults(self):
+        #
+        defaults = self._check_discrete()
+        if not self._geom_kwargs.get("legend", False):
+            return
+        legend_kwargs = dict(self._geom_kwargs.get("legend_kwds", {}))
+        #
+        # if self._fontsize_dict:
+        #    legend_kwargs.setdefault(
+        #        "fontsize", self._fontsize_dict["xx-small"]
+        #    )
+        #
+        # for categorical legend
         #
         for k, v in defaults.items():
             legend_kwargs.setdefault(k, v)
@@ -553,12 +560,15 @@ class ShowShapes(ShowImage):
     ):
         super().__init__(*args, **kwargs)
         #
-        self._get_shapes(shapes_element_id, column, groups, cmin, table_name)
         self.__shapes_kwargs = dict(shapes_kwargs)
+        self._get_shapes(shapes_element_id, column, groups, cmin, table_name)
         self.__axes_defaults()
         self.__sort_shapes()
 
     def _get_shapes(self, shapes_element_id, column, groups, cmin, table_name):
+        #
+        if column is None and "column" in self.__shapes_kwargs:
+            column = self.__shapes_kwargs.get("column")
         #
         self.__shapes = ShapesHandler(
             self.sdata,
@@ -659,6 +669,10 @@ class ShowShapes(ShowImage):
             geom_kwargs.setdefault("column", "lname")
         #
         geom_kwargs.setdefault("column", self.__shapes.column)
+        # if column check if all values are null and return if so
+        if geom_kwargs.get("column") is not None:
+            if geom_data[geom_kwargs["column"]].isnull().all():
+                return
         #
         if not geom_kwargs.pop("as_datashader", False) and (
             geom_kwargs.pop("as_geometry", False) or len(geom_data) <= 10000
