@@ -109,20 +109,33 @@ def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
-def test_astropath_shape_plot(sampleid_astropath, datafiles):
-    """test that a basic sdata object with a non-multiscale image plots"""
-    sample_path = datafiles / sampleid_astropath
+def load_astropath_sdata(sampleid, datafiles):
+    """Load astropath sdata object"""
+    sample_path = datafiles / sampleid
     spatialobj = io.load_astropath(
         1,
         sample_path,
-        slideid=sampleid_astropath,
-        image_path=False,
+        slideid=sampleid,
+        image_path=True,
         cells_table_path=True,
         cells_boundaries_path=True,
     )
+    return spatialobj
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_astropath_shape_plot(sampleid_astropath, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
     # regular plot
     assert pl.ShowShapes(sdata=spatialobj, sampleid=1).show() is None
+    plt.close("all")
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_astropath_shape_plot_column(sampleid_astropath, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
     # color by var
     assert (
         pl.ShowShapes(
@@ -161,6 +174,24 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    #
+    # numeric filter
+    assert (
+        pl.ShowShapes(
+            sdata=spatialobj,
+            sampleid=1,
+            column="exprphenotype",
+            groups={"exprphenotype": [4, 64]},
+        ).show()
+        is None
+    )
+    plt.close("all")
+
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_astropath_shape_plot_groups(sampleid_astropath, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
     # column with single value filter
     assert (
         pl.ShowShapes(
@@ -182,7 +213,13 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
         ).show()
         is None
     )
+    plt.close("all")
 
+
+@pytest.mark.datafiles(FIXTURE_DIR)
+def test_astropath_shape_plot_annotations(sampleid_astropath, datafiles):
+    """test that a basic sdata object with a non-multiscale image plots"""
+    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
     # bounding box and column in kwargs
     assert (
         pl.ShowShapes(
@@ -192,17 +229,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
             shapes_kwargs={
                 "annos_kwargs": {"column": "layer", "cmap": "tab10"}
             },
-        ).show()
-        is None
-    )
-    #
-    # numeric filter
-    assert (
-        pl.ShowShapes(
-            sdata=spatialobj,
-            sampleid=1,
-            column="exprphenotype",
-            groups={"exprphenotype": [4, 64]},
         ).show()
         is None
     )

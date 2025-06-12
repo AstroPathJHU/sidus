@@ -7,6 +7,15 @@
         "--config=${workspaceFolder}/.flake8"
     ],
     "black-formatter.importStrategy": "fromEnvironment",
+    "[python]": {
+        "editor.defaultFormatter": "ms-python.black-formatter"
+    },
+    "editor.formatOnSave": true,
+    "autoDocstring.docstringFormat": "google",
+    "autoDocstring.startOnNewLine": true,
+    "autoDocstring.guessTypes": true,
+    "autoDocstring.quoteStyle": "\"\"\"",
+    "autoDocstring.customTemplatePath": ".mustache",
     "editor.tokenColorCustomizations": {
         "textMateRules": [
             {
@@ -18,13 +27,5 @@
         ],
         "comments": "#5C9148" // Change this to your preferred colour for single-line comments
     },
-    "[python]": {
-        "editor.defaultFormatter": "ms-python.black-formatter"
-    },
-    "editor.formatOnSave": true,
-    "autoDocstring.docstringFormat": "google",
-    "autoDocstring.startOnNewLine": true,
-    "autoDocstring.guessTypes": true,
-    "autoDocstring.quoteStyle": "\"\"\"",
-    "autoDocstring.customTemplatePath": ".mustache"
+    "terminal.integrated.shellIntegration.enabled": false
 }
