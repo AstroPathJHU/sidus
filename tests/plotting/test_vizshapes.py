@@ -7,7 +7,8 @@ import pytest
 
 from sidus import io
 from sidus import plotting as pl
-from .._helpers_tests import load_rna_sdata
+
+from .._helpers_tests import load_rna_sdata, load_astropath_plotting_sdata
 
 FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
@@ -107,35 +108,24 @@ def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
         is None
     )
     plt.close("all")
-
-
-def load_astropath_sdata(sampleid, datafiles):
-    """Load astropath sdata object"""
-    sample_path = datafiles / sampleid
-    spatialobj = io.load_astropath(
-        1,
-        sample_path,
-        slideid=sampleid,
-        image_path=True,
-        cells_table_path=True,
-        cells_boundaries_path=True,
-    )
-    return spatialobj
+    print("test_basic_sdata_shape_plot passed")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
-    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
+    spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
     # regular plot
+    print("test_astropath_shape_plot")
     assert pl.ShowShapes(sdata=spatialobj, sampleid=1).show() is None
+    print("test_astropath_shape_plot passed")
     plt.close("all")
 
 
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_column(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
-    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
+    spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
     # color by var
     assert (
         pl.ShowShapes(
@@ -191,7 +181,7 @@ def test_astropath_shape_plot_column(sampleid_astropath, datafiles):
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_groups(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
-    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
+    spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
     # column with single value filter
     assert (
         pl.ShowShapes(
@@ -219,7 +209,7 @@ def test_astropath_shape_plot_groups(sampleid_astropath, datafiles):
 @pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_annotations(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
-    spatialobj = load_astropath_sdata(sampleid_astropath, datafiles)
+    spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
     # bounding box and column in kwargs
     assert (
         pl.ShowShapes(
