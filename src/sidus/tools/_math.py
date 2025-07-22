@@ -4,6 +4,15 @@ import numpy as np
 
 
 def _scotts_step_size(data):
+    """
+    Calculate Scott's step size for histogram binning.
+
+    Args:
+        data: Input data for which to calculate the step size.
+
+    Returns:
+        The calculated step size.
+    """
     data = np.asarray(data)
     std = np.std(data)
     _step_size = 3.5 * std / np.cbrt(len(data))
@@ -11,6 +20,9 @@ def _scotts_step_size(data):
 
 
 def _freedman_diaconis_step_size(data, clip=0.995):
+    """
+    Calculate Freedman-Diaconis step size for histogram binning.
+    """
     data = np.asarray(data)
     if len(data) < 2:
         return 1.0  # fallback for tiny input

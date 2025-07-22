@@ -496,7 +496,7 @@ class ScatterPlotBase(HVSDataPlotBase):
     def _on_y_dimension_change(self):
         self.dimensions[1] = self.y_dimension
 
-    def _kdim(self, axis, lims, lbl=None) -> hv.Dimension:
+    def _kdim(self, axis, lims, lbl=None):
         """
         Get the label for the dimension based on the ndim.
 
@@ -505,7 +505,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             lbl: Optional label to prepend to the dimension label.
 
         Returns:
-            A formatted label string.
+            A holoviews dimension with a formatted label.
         """
         ndim = 0 if axis == "x" else 1
         if lbl is not None:

@@ -26,7 +26,7 @@ class HVRenderBase(param.Parameterized):
     Abstract base class for rendering HoloViews plot classes.
 
     The abstract class defines the basic properties and methods required for
-    the plot rendering interface in :mod:`.render_plots` which includes logic
+    the plot rendering interface which includes logic
     for rendering as single graphs, layouts, or Panel objects.
     """
 
@@ -622,7 +622,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def _get_obs_data(self, adata: AnnData, column=None):
         """
-        See method :meth:`~.MetricsPlotBase._get_data`
+        See method :meth:`~.HVSDataPlotBase._get_data`
         """
         return adata.obs.loc[:, column]
 
@@ -659,7 +659,7 @@ class HVSDataPlotBase(ParamPlotBase):
         ravel: Optional[bool] = False,
     ):
         """
-        See method :meth:`~.MetricsPlotBase._get_data`
+        See method :meth:`~.HVSDataPlotBase._get_data`
         """
         if column is not None:
             if self.var_column not in (None, "None"):
@@ -675,13 +675,13 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def _get_var_columns_data(self, adata: AnnData, column):
         """
-        See method :meth:`~.MetricsPlotBase._get_data`
+        See method :meth:`~.HVSDataPlotBase._get_data`
         """
         return adata.var.loc[:, column]
 
     def _get_obsm_data(self, adata: AnnData, column, field):
         """
-        See method :meth:`~.MetricsPlotBase._get_data`
+        See method :meth:`~.HVSDataPlotBase._get_data`
         """
         _x = adata.obsm[field][:, column]
         if _x.ndim >= 1 and _x.shape[-1] == 1:

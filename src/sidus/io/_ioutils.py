@@ -352,7 +352,14 @@ def add_shape(
 
 
 def _add_image_scale(image_path, level, scale_name):
-    #
+    """
+    Add a single image scale to the :class:`~xarray.DataTree`.
+
+    This function reads an image from the specified path and creates a
+    single scale from the original image. The scale is represented as a
+    :class:`~spatialdata.models.Image2DModel` object, which can be added to a
+    :class:`~spatialdata.SpatialData` object.
+    """
     xdata = open_zarr(image_path, group=scale_name)
     #
     _scale = pow(2, level)

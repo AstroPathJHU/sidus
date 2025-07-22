@@ -110,6 +110,10 @@ html_theme_options = {
     ],
 }
 #
+# -- Options for autosectionlabel --------------------------------------------
+#
+autosectionlabel_prefix_document = True
+#
 # -- Options for autodoc -----------------------------------------------------
 #
 python_use_unqualified_type_names = True

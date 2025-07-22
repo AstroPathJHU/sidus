@@ -31,9 +31,9 @@ is similar to the |bids| model.”
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_3'
 |      :material-outlined:`folder_open;2em;sd-text-primary` :term:`image_path`: 'wsi*.zar' *
 |      :material-outlined:`perm_media;2em;sd-text-primary` :term:`annotations_path`: 'im3/ScanN'
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cell_geoms_path`: 'geom/inform' *
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_boundaries_path`: 'geom/inform' *
 |        :material-outlined:`perm_media;2em;sd-text-primary` ``cell_geom_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cellGeomLoad.csv'
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cell_expressions_path`: 'inform_data/Phenotyped/Results/Tables' *
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_table_path`: 'inform_data/Phenotyped/Results/Tables' *
 |        :material-outlined:`article;2em;sd-text-primary` ``cell_expression_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cleaned_phenotype_table.csv'
 
 .. _spatial_project_input_paths:
