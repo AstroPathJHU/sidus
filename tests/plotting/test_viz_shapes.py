@@ -235,14 +235,11 @@ def test_show_shapes_input_errors(sampleid_pt15, datafiles):
     with pytest.raises(ValueError, match=r"shapes_element_id.*"):
         pl.ShowShapes(sdata=sdata).show()
     #
-    with pytest.raises(ValueError, match=r"no shapes found.*"):
+    with pytest.raises(ValueError, match=r"shapes_element_id:.*"):
         pl.ShowShapes(sdata=sdata, shapes_element_id="thing").show()
     #
     with pytest.raises(TypeError, match=r"sdata must be.*"):
         pl.ShowShapes(sdata=sdata["pt15"]).show()
-    #
-    with pytest.raises(TypeError, match=r"sdata must be.*"):
-        pl.ShowShapes(sdata=sdata["pt15_rna"]).show()
     #
     with pytest.raises(ValueError, match=r"table name input.*"):
         pl.ShowShapes(

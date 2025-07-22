@@ -1,12 +1,12 @@
 """plotting"""
 
-from .vizimage import ShowImage
-from .vizshapes import ShowShapes
-from .vizbase import SubPlots
-from .metric_heatmaps import pca_heatmap
-from .metric_heatmaps import ranked_heatmap
-from .vizmetrics import metrics_plot
-from .vizmetrics import scatter_plot
+from .viz_image import ShowImage
+from .viz_shapes import ShowShapes
+from .viz_base import SubPlots
+from .expose_plots import pca_heatmap
+from .expose_plots import ranked_heatmap
+from .expose_plots import metrics_plot
+from .expose_plots import scatter_plot
 
 __all__ = (
     "ShowImage",

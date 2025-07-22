@@ -191,7 +191,10 @@ def lookup_element(
         search_str = ""
     if label != "":
         search_str = f".*{DCONST.LABEL_SPACER}".join((search_str, f"{label}$"))
-    return list(filter(re_compile(search_str).match, list(element.keys())))
+    #
+    if not isinstance(element, list):
+        element = list(element.keys())
+    return list(filter(re_compile(search_str).match, element))
 
 
 def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:

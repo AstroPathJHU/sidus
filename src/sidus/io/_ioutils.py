@@ -236,26 +236,29 @@ def add_table_from_dataframe(
     if coordinate_ids is None:
         coordinate_ids = SIDUSCONST.CELLS_POSITIONS
     #
-    if metadata_ids is None:
-        metadata_ids = [
-            col
-            for col in cells.columns
-            if col not in [expression_ids + coordinate_ids]
-        ]
+    metadata_ids = list(cells.columns) if metadata_ids is None else metadata_ids
+    metadata_ids = [
+        col
+        for col in metadata_ids
+        if col not in expression_ids + coordinate_ids
+    ]
     #
+    adata = AnnData(
+        X=cells[expression_ids].to_numpy(),
+        obs={"obs_names": cells[instance_id].astype(str)},
+        var=DataFrame(index=expression_ids),
+        obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
+    )
+    cells.index = cells.index.astype(str)
+    adata.obs = cells.loc[:, metadata_ids]
     sdata[label] = TableModel.parse(
-        AnnData(
-            X=cells[expression_ids].to_numpy(),
-            obs=cells[metadata_ids],
-            var=DataFrame(index=expression_ids),
-            obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
-        ),
+        adata,
         instance_key=instance_id,
         region=regions,
         region_key=region_id,
     )
     if uns is not None:
-        sdata[label].uns["astropath_keys"] = sdata[label]
+        sdata[label].uns["astropath_keys"] = uns
     #
     update_sidus_attrs(
         sdata,

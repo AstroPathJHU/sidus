@@ -30,7 +30,7 @@ from ..tools.spatial import (
 )
 from ..tools._math import get_transformed_aabb
 from ..tools.sdata_utils.accessors import ShapesHandler
-from .vizimage import ShowImage
+from .viz_image import ShowImage
 from ..shared._constants import ShowShapesOptions
 from ..shared._docs import _docstring
 

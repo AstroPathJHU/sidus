@@ -11,7 +11,16 @@ from .pkgconst import (
     SpatialDataCONST,
 )
 from .pathconst import AstroPathCONST, PCONST, VisiumCONST, XeniumCONST
-from .plotconst import PlotOptions, PlotDocs, MetricWidgets, ShowShapesOptions
+from .plotconst import (
+    PlotOptions,
+    PlotDocs,
+    PlotWidgets,
+    MetricWidgets,
+    ScatterWidgets,
+    HeatmapWidgets,
+    PCAHeatmapWidgets,
+    ShowShapesOptions,
+)
 from .rnaconst import RNADCONST, GENESETCONST
 
 __all__ = (
@@ -27,7 +36,11 @@ __all__ = (
     "XeniumCONST",
     "PlotOptions",
     "PlotDocs",
+    "PlotWidgets",
     "MetricWidgets",
+    "ScatterWidgets",
+    "HeatmapWidgets",
+    "PCAHeatmapWidgets",
     "RNADCONST",
     "GENESETCONST",
     "ShowShapesOptions",

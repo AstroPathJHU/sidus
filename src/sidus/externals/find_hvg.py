@@ -173,7 +173,8 @@ class FindHVGSCTransform(TablesUtil):
     """
 
     ASSAY = "sobj@assays$SCT"
-    FEATURE_ATTRS = f"{ASSAY}@SCTModel.list$counts@feature.attributes"
+    MODEL_LIST = f"{ASSAY}@SCTModel.list"
+    FEATURE_ATTRS = "feature.attributes"
 
     def __init__(
         self,
@@ -267,11 +268,14 @@ class FindHVGSCTransform(TablesUtil):
             #
             # highly variable genes, geometric mean, variance,
             # residual variance
+            a = list(r(f"names({self.MODEL_LIST})"))
+            feature_attrs = f"{self.MODEL_LIST}${a[0]}@{self.FEATURE_ATTRS}"
+            #
             var_features = (
                 list((r(f"{self.ASSAY}@var.features"))),
-                r(f"{self.FEATURE_ATTRS}$gmean"),
-                r(f"{self.FEATURE_ATTRS}$variance"),
-                r(f"{self.FEATURE_ATTRS}$residual_variance"),
+                r(f"{feature_attrs}$gmean"),
+                r(f"{feature_attrs}$variance"),
+                r(f"{feature_attrs}$residual_variance"),
             )
         #
         return sct_gene_names, sct_data, var_features

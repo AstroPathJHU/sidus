@@ -7,7 +7,6 @@ from pathlib import Path
 
 import dask.dataframe as dd
 from geopandas import GeoDataFrame
-from numpy import int64
 from pandas import DataFrame, read_csv
 from spatialdata import SpatialData
 from spatialdata.models import (
@@ -176,12 +175,15 @@ class MergeConfig(PathUtils):
         #
         return ptype_values
 
+    def _target_merge_config(self) -> DataFrame:
+        is_numeric = self.merge_config_data[AstroPathCONST.OPAL].str.isdecimal()
+        return self.merge_config_data[is_numeric]
+
     def _get_expression_columns(self) -> list[str]:
         """
         get the expression columns specified to use by the file
         """
-        is_numeric = self.merge_config_data[AstroPathCONST.OPAL].str.isdecimal()
-        filtered_merge_config_data = self.merge_config_data[is_numeric]
+        filtered_merge_config_data = self._target_merge_config()
 
         def merge_and_clean(compartment, opal):
             merged = f"mean{compartment}{opal}"
@@ -203,6 +205,8 @@ class MergeConfig(PathUtils):
             "expr_bitvalues": self._get_expression_bit_mapping(),
             "ptype_values": self._get_ptype_mappings(),
             "expr_cols": self._get_expression_columns(),
+            "batchid": self.merge_config_data["batchid"].iloc[0],
+            "targets": self._target_merge_config()["target"].tolist(),
         }
         #
         return elements
@@ -291,9 +295,14 @@ class AstroSample(PathUtils):
             return
         #
         if value is None:
-            merge_config = MergeConfig(project_path=f"{self.paths.sample}/..")
+            merge_config = MergeConfig(
+                project_path=f"{self.paths.sample}/..",
+                batchid=self.paths.batchid,
+            )
         else:
-            merge_config = MergeConfig(merge_config_path=value)
+            merge_config = MergeConfig(
+                merge_config_path=value, batchid=self.paths.batchid
+            )
         #
         if merge_config.paths.merge_config is None:
             self.__merge_elements = None
@@ -350,9 +359,8 @@ class AstroSample(PathUtils):
         )
         #
         geoms_df = geoms_ddf.compute()
-        geoms_df["cellid"] = geoms_df["cellid"].astype(int64)
-        geoms_df = geoms_df.set_index("cellid")
-        geoms_df = geoms_df.sort_index()
+        geoms_df["cellid"] = geoms_df["cellid"].astype(object)
+        geoms_df = geoms_df.set_index("cellid").sort_index()
         #
         geoms_df = GeoDataFrame(
             geoms_df.drop(columns="poly"), geometry=from_wkt(geoms_df["poly"])
@@ -383,13 +391,13 @@ class AstroSample(PathUtils):
         expr_ddf["cellid"] = expr_ddf["hpfid"] + expr_ddf["cellid"].astype(
             int
         ).astype(str).str.zfill(5)
-        # pylint: disable=protected-access
+        # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
             filter_primary_area, meta=expr_ddf._meta
         )
         expr_df = expr_ddf.compute()
-        expr_df = expr_df.set_index("cellid", drop=False).sort_index()
-        expr_df["cellid"] = expr_df["cellid"].astype(int64)
+        expr_df["cellid"] = expr_df["cellid"].astype(object)
+        expr_df = expr_df.sort_values("cellid").reset_index(drop=True)
         #
         return expr_df
 
@@ -441,6 +449,12 @@ class AstroSample(PathUtils):
             merged_key=self._merged_key,
             uns=self.merge_elements,
         )
+        #
+        cells_label = sidus_element_label(
+            self.paths.sampleid, self._datatype_key, True
+        )
+        sdata[cells_label].var["targets"] = self.merge_elements["targets"]
+        sdata[cells_label].obs["batchid"] = self.merge_elements["batchid"]
 
     def _load_annotations(self, sdata):
         if self.paths.annotations is None:

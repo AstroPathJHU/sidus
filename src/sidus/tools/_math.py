@@ -3,21 +3,53 @@
 import numpy as np
 
 
+def _scotts_step_size(data):
+    data = np.asarray(data)
+    std = np.std(data)
+    _step_size = 3.5 * std / np.cbrt(len(data))
+    return _step_size if _step_size > 0 else np.ptp(data) / 10
+
+
+def _freedman_diaconis_step_size(data, clip=0.995):
+    data = np.asarray(data)
+    if len(data) < 2:
+        return 1.0  # fallback for tiny input
+
+    # clip outliers (e.g., top/bottom 0.5%)
+    lower, upper = np.percentile(data, [(1 - clip) * 100, clip * 100])
+    clipped = data[(data >= lower) & (data <= upper)]
+    if len(clipped) < 2:
+        clipped = data
+
+    iqr = np.subtract(*np.percentile(clipped, [75, 25]))
+    _step_size = 2 * iqr / np.cbrt(len(clipped))
+    return _step_size if _step_size > 0 else np.ptp(clipped) / 10
+
+
 def get_histogram_parameters(
     d: np.ndarray,
-    _step_size: float = None,
+    _step_size: float = 0,
     bounds: tuple = None,
 ):
     """
     Get the histogram parameters based on Freedman-Diaconis rule
     """
-    if _step_size is None:
-        q1 = np.quantile(d, 0.25)
-        q3 = np.quantile(d, 0.75)
-        _step_size = 2 * (q3 - q1) / len(d) ** (1 / 3)
     #
     if bounds is None:
         bounds = (np.min(d), np.max(d))
+    #
+    if _step_size > bounds[1] - bounds[0]:
+        _step_size = 0
+    #
+    if round(_step_size, 5) == 0:
+        _step_size = _scotts_step_size(d)
+    #
+    if round(_step_size, 5) == 0:
+        _step_size = _freedman_diaconis_step_size(d)
+    #
+    if round(_step_size, 5) == 0:
+        _step_size = 1.0
+    #
     return _step_size, bounds
 
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass, InitVar
 from glob import glob
 from typing import Union, Optional
 from pathlib import Path
+import re
 import warnings
 
 from .samplerefs import SampleSpatialPaths
@@ -315,3 +316,31 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             value: the value to append the path with
         """
         return self._append_sample_path("dbload", value)
+
+    @property
+    def batchid(self) -> str:
+        """
+        Find the batch ID for the sample.
+        """
+        im3_path = self.sample / "im3"
+        if not im3_path.exists():
+            return None
+        #
+        scan_dirs = [
+            (int(m.group(1)), p)
+            for p in im3_path.iterdir()
+            if p.is_dir() and (m := re.fullmatch(r"Scan(\d+)", p.name))
+        ]
+
+        # Sort by N descending
+        scan_dirs.sort(reverse=True)
+
+        # Check each for batch.txt
+        for _, scan_path in scan_dirs:
+            for candidate in ("BatchID.txt", "batchid.txt"):
+                batch_file = scan_path / candidate
+                if batch_file.exists():
+                    return batch_file.read_text()
+
+        # If none found
+        raise FileNotFoundError("No batch.txt found in any ScanN folder.")
