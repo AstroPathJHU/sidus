@@ -59,7 +59,7 @@ General :term:`project` Level Terms
    samples_csv_path
       This is the fully qualified path to the :ref:`samples_csv` that can
       be passed as input when creating a :term:`project`. The default location
-      is in the :term:`project_path` and named :ref:`samples.csv`. If a
+      is in the :term:`project_path` and named :ref:`samples_csv`. If a
       :term:`samples_csv_path` is supplied without a :term:`project_path`, the
       :term:`samples_csv_path` will be taken as the root when trying to load the
       :term:`sample`\s.

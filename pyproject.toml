@@ -22,6 +22,7 @@ dependencies = [
     "geoviews",
     "holoviews",
     "orjson",
+    "pyarrow<21.0.0",
     "scanpy",
     "shapely>=2.0",
     "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
