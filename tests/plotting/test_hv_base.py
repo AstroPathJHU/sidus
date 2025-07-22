@@ -23,9 +23,9 @@ def test_hvsdataplotbase_basic_build(sampleid_pt15, datafiles):
     plot_base = pl.hv_base.HVSDataPlotBase(sample)
     #
     assert plot_base.table_name == f"{sampleid_pt15}_rna"
-    assert plot_base.kind == "histogram"
-    assert plot_base.column.value[0] is None
-    assert plot_base.plot_options == {"framewise": True, "alpha": 0.45}
+    assert plot_base.kind == "base"
+    assert plot_base.column.value == [None]
+    assert plot_base.plot_options == {"framewise": True}
     #
     with pytest.raises(ValueError, match=r"SpatialData object must contain*"):
         pl.hv_base.HVSDataPlotBase(SpatialData())
@@ -41,7 +41,7 @@ def test_hvsdataplotbase_column(sampleid_pt15, datafiles):
     #
     # check default column value
     #
-    assert plot_base.column.value[0] is None
+    assert plot_base.column.value == [None]
     assert plot_base.column.max_items == 1
     #
     # check that column updates with colorby columns
