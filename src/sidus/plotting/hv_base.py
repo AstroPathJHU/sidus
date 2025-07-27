@@ -17,7 +17,7 @@ from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
 from ..tools._utils import _is_discrete, _series_to_category
-from ..shared._constants import PlotOptions, PlotDocs
+from ..shared._constants import PlotOptions, PlotDocs, PlotWidgets
 from ..shared._docs import _docstring
 
 
@@ -227,12 +227,10 @@ class ParamUtils(param.Parameterized):
             for param_name, value in kwargs.items()
         ]
 
-    def _init_grouping_input(self, grouping):
+    def _init_grouping_input(self, grouping, default="All"):
         if grouping is None:
-            return ["All"]
-        if isinstance(grouping, str):
-            return [grouping]
-        return grouping
+            return [default] if isinstance(default, str) else default
+        return [grouping] if isinstance(grouping, str) else grouping
 
     def _update_param(self, param_name: str, new_params, ndims=2):
         """
@@ -283,6 +281,9 @@ class ParamPlotBase(ParamUtils):
         objects=["log1p", "log", "log1px", "logx", "log1py", "logy", False],
         doc=PlotDocs.USELOG,
     )
+    fraction = param.Boolean(default=False)
+    log1p = param.Boolean(default=False)
+    unique = param.Boolean(default=False)
 
     def __init__(self, plot_options=None, **params):
         super().__init__(**params)
@@ -561,19 +562,9 @@ class HVSDataPlotBase(ParamPlotBase):
         column = self._init_column_input(column, colorby=colorby)
         self.column = pn.widgets.MultiChoice(
             value=column,
-            name="Column",
-            option_limit=5,
-            search_option_limit=5,
-            placeholder="Select column",
             description=PlotDocs.COLUMN,
-            width=275,
-            min_width=200,
-            max_width=300,
-            height=90,
-            min_height=90,
-            max_height=90,
-            height_policy="fixed",
             max_items=10 if colorby == "columns" else 1,
+            **PlotWidgets.MULTI_CHOICE_PARAMS,
         )
         self.column.param.watch(self._sync_column_value, "value")
 
@@ -620,20 +611,21 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         return self.adata[self.adata.obs.loc[:, groups[1]].isin(groups[2])]
 
-    def _get_obs_data(self, adata: AnnData, column=None):
+    def _get_adata(self, adata: Optional[AnnData] = None):
+        #
+        if adata is None:
+            return self.adata
+        return adata
+
+    def _get_obs_data(self, column=None, adata: Optional[AnnData] = None):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
-        return adata.obs.loc[:, column]
+        return self._get_adata(adata).obs.loc[:, column]
 
-    def _layer(
-        self,
-        adata: Optional[AnnData] = None,
-        ravel: Optional[bool] = False,
-    ):
+    def _layer(self, adata: Optional[AnnData] = None):
         #
-        if adata is None:
-            adata = self.adata
+        adata = self._get_adata(adata)
         #
         if self.layer is not None and self.layer != "X":
             _x = adata.layers[self.layer]
@@ -647,20 +639,21 @@ class HVSDataPlotBase(ParamPlotBase):
             _x.eliminate_zeros()
             _x = _x.todense()
         #
-        if ravel or (_x.ndim >= 1 and _x.shape[-1] == 1):
+        if _x.ndim >= 1 and _x.shape[-1] == 1:
             return np.ravel(_x)
         #
         return _x
 
     def _get_var_data(
         self,
-        adata: AnnData,
         column: Optional[Union[list[str], str]] = None,
-        ravel: Optional[bool] = False,
+        adata: Optional[AnnData] = None,
     ):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
+        adata = self._get_adata(adata)
+        #
         if column is not None:
             if self.var_column not in (None, "None"):
                 adata = adata[
@@ -671,50 +664,52 @@ class HVSDataPlotBase(ParamPlotBase):
                 ]
             else:
                 adata = adata[:, column]
-        return self._layer(adata, ravel)
+        return self._layer(adata)
 
-    def _get_var_columns_data(self, adata: AnnData, column):
+    def _get_var_columns_data(self, column, adata: Optional[AnnData] = None):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
-        return adata.var.loc[:, column]
+        return self._get_adata(adata).var.loc[:, column]
 
-    def _get_obsm_data(self, adata: AnnData, column, field):
+    def _get_obsm_data(
+        self, column, field: str, adata: Optional[AnnData] = None, **_
+    ):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
-        _x = adata.obsm[field][:, column]
+        _x = self._get_adata(adata).obsm[field][:, column]
         if _x.ndim >= 1 and _x.shape[-1] == 1:
             return np.ravel(_x)
         return _x
 
-    def _get_data(self, element=None, column=None, field=None, groups=None):
+    def _get_data(self, element=None, column=None, field=None, **kwargs):
         """
         Returns the data from the specified element.
         """
-        adata = self._filter_adata_on_groups(groups)
-        #
         column = [column] if not isinstance(column, list) else column
         #
         if element is None:
             if (
                 column is None
-                or set(column).issubset(adata.var_names)
+                or set(column).issubset(self.adata.var_names)
                 or (
                     self.var_column not in (None, "None")
-                    and set(column).issubset(adata.var[self.var_column].values)
+                    and set(column).issubset(
+                        self.adata.var[self.var_column].values
+                    )
                 )
             ):
                 element = "var"
-            elif set(column).issubset(adata.obs.columns):
+            elif set(column).issubset(self.adata.obs.columns):
                 element = "obs"
-            elif set(column).issubset(adata.var.columns):
+            elif set(column).issubset(self.adata.var.columns):
                 element = "var_columns"
             else:
                 raise ValueError(f"{column} is not valid")
         if element in ("var", "var_columns", "obs"):
-            return getattr(self, f"_get_{element}_data")(adata, column=column)
-        return getattr(self, f"_get_{element}_data")(adata, column, field)
+            return getattr(self, f"_get_{element}_data")(column=column)
+        return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
 
     def _get_grouping_options(self, grouping_col, default_categorical=True):
         # possible adata_element usage
@@ -748,11 +743,14 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         return c_param
 
-    def _sync_group_options(self, which, **kwargs):
+    def _sync_group_options(self, which, group_opts=None, **kwargs):
         """Update the groupby_groups or colorby_groups based on selection."""
         param_name = f"{which}_groups"
         # ### add all policy -> all subset, all global, neg, and none
-        group_opts = self._get_grouping_options(getattr(self, which), **kwargs)
+        if group_opts is None:
+            group_opts = self._get_grouping_options(
+                getattr(self, which), **kwargs
+            )
         self.param[param_name].objects = group_opts
         #
         self.param.update(

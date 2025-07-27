@@ -333,14 +333,14 @@ class ShowDatashaderShapes(ShowShapesBase):
 
         if "spread" in self._geom_kwargs:
             s_args = _update_dict_with_defaults(
-                ShowShapesOptions.DATASHADE_SPREAD.copy(), self._geom_kwargs
+                self._geom_kwargs, ShowShapesOptions.DATASHADE_SPREAD.copy()
             )
-            agg = tf.spread(agg, **s_args.values())
+            agg = tf.spread(agg, *s_args.values())
         if "dynspread" in self._geom_kwargs:
             ds_args = _update_dict_with_defaults(
-                ShowShapesOptions.DATASHADE_DYNSPREAD.copy(), self._geom_kwargs
+                self._geom_kwargs, ShowShapesOptions.DATASHADE_DYNSPREAD.copy()
             )
-            agg = tf.dynspread(agg, **ds_args.values())
+            agg = tf.dynspread(agg, *ds_args.values())
         # Apply shading
         shade_args = _update_dict_with_defaults(self._geom_kwargs, shade_args)
         #

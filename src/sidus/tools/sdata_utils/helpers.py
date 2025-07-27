@@ -427,7 +427,9 @@ class DataTypeView(AttrsHandler):
 
         Returns the :attr:`~.DataTypeView.table_name` by default.
         """
-        return self.sdata[table_name if table_name else self.table_name]
+        table_name = table_name if table_name else self.table_name
+        table_name = table_name if table_name else self.table_keys[0]
+        return self.sdata[table_name]
 
     def layer(
         self,

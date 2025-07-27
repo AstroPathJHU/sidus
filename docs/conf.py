@@ -39,7 +39,6 @@ nitpick_ignore = [
     ("py:class", "numpy.random.RandomState"),
     ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
-    ("py:class", "param.Parameterized"),
 ]
 #
 extensions = [
@@ -70,6 +69,7 @@ intersphinx_mapping = dict(
     matplotlib=("https://matplotlib.org/stable", None),
     numpy=("https://numpy.org/doc/stable/", None),
     pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
+    param=("https://param.holoviz.org", None),
     python=("https://docs.python.org/3", None),
     scanpy=("https://scanpy.readthedocs.io/en/stable", None),
     sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),

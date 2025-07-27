@@ -69,6 +69,7 @@ jupyter = [
 
 dev = [
     "sidus[docs,test,jupyter]",
+    "selenium",
 ]
 
 [tool.black]

@@ -187,7 +187,7 @@ class PlotWidgets:
     """define the widgets for the plotting"""
 
     SELECTOR = {"type": pn.widgets.Select, "width": 125, "align": "center"}
-    MULTI_CHOICE = {
+    MULTI_SELECT = {
         "type": pn.widgets.MultiSelect,
         "size": 2,
         "min_width": 10,
@@ -206,6 +206,20 @@ class PlotWidgets:
     FLOAT_INPUT = {
         "type": pn.widgets.FloatInput,
         "width": 125,
+    }
+    MULTI_CHOICE_PARAMS = {
+        "name": "Column",
+        "option_limit": 5,
+        "search_option_limit": 5,
+        "placeholder": "Select...",
+        "width": 275,
+        "min_width": 200,
+        "max_width": 300,
+        "height": 90,
+        "min_height": 90,
+        "max_height": 90,
+        "height_policy": "fixed",
+        # "align": "center",
     }
 
 
@@ -226,13 +240,13 @@ class MetricWidgets:
     BOTTOM_LEFT = {
         "var_column": PlotWidgets.SELECTOR,
         "colorby": PlotWidgets.SELECTOR,
-        "colorby_groups": PlotWidgets.MULTI_CHOICE,
+        "colorby_groups": PlotWidgets.MULTI_SELECT,
     }
     #
     BOTTOM_RIGHT = {
         "layer": PlotWidgets.SELECTOR,
         "groupby": PlotWidgets.SELECTOR,
-        "groupby_groups": PlotWidgets.MULTI_CHOICE,
+        "groupby_groups": PlotWidgets.MULTI_SELECT,
     }
     BOTTOM_RIGHT_HISTOGRAM = {
         "layer": PlotWidgets.SELECTOR,
@@ -270,7 +284,7 @@ class ScatterWidgets:
     }
     #
     BOTTOM_RIGHT = {
-        "colorby_groups": PlotWidgets.MULTI_CHOICE,
+        "colorby_groups": PlotWidgets.MULTI_SELECT,
     }
 
 

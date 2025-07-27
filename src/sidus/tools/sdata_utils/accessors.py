@@ -126,6 +126,12 @@ class TablesUtil:
             return adata.var[adata.var[var_name] == vals]
         return adata.var[adata.var[var_name].isin(vals)]
 
+    def _is_spot_data(self, table_name: str) -> bool:
+        """Check if the data is from Visium spots."""
+        if get_sidus_keys(self.dtview.table(table_name))[3] == "visium":
+            return True
+        return False
+
 
 class ImageHandler:
     """
@@ -163,11 +169,7 @@ class ImageHandler:
         bb: Union[tuple[int], list[int]] = None,
         coordinate_system: Optional[str] = None,
     ):
-        """
-        Build an instance without a reference to an image.
-
-        Args:
-        """
+        """Build an instance without a reference to an image."""
         return cls(img=None, bb=bb, coordinate_system=coordinate_system)
 
     @property
@@ -245,9 +247,8 @@ class ImageHandler:
         """
         Get the best resolution provided a bounding box and viewport size
 
-        The viewport size is found by the hxw and dpi.
+        The viewport size, found by the hxw and dpi, best size around 1024x1024
         """
-        # best size = 1024x1024
         h = self.viewport_params.get("h")
         w = self.viewport_params.get("w")
         dpi = self.viewport_params.get("dpi")
@@ -315,9 +316,7 @@ class ImageHandler:
         Returns:
             The xarray cropped image
         """
-        #
         bb_x, bb_y = self._update_bb_for_level()
-        #
         return self.image[:, bb_y[0] : bb_y[1], bb_x[0] : bb_x[1]]
 
 
@@ -347,15 +346,7 @@ class TablesHandler:
         self.layer = layer
 
     def _process_column_input(self, column):
-        """
-        Process the `column` input into a consistent format.
-
-        Args:
-            column: Column for filtering or coloring geometries.
-
-        Returns:
-            Mapping[str, Any]: Standardized column mapping.
-        """
+        """Process the `column` input into a consistent format."""
         if column is None:
             return column
         if isinstance(column, str):
@@ -447,9 +438,7 @@ class TablesHandler:
         self.table_name = tables[0]
 
     def handle_groups_filter(self, groups: Mapping[str, Any], table=None):
-        """
-        Handle the groups filter input.
-        """
+        """Handle the groups filter input."""
         if table is None:
             table = self.sdata[self.table_name]
         #
@@ -473,9 +462,7 @@ class TablesHandler:
         return table[instance_mask]
 
     def get_column_data(self, table):
-        """
-        Get the column data from the table.
-        """
+        """Get the column data from the table."""
         if self.column is None:
             return None
         #
@@ -581,12 +568,7 @@ class ShapesHandler:
             self.__bb = value
 
     def _get_elements_in_coordinate_system(self) -> None:
-        """
-        Get the elements in the specified coordinate system.
-
-        Returns:
-            list[str]: List of element IDs in the coordinate system.
-        """
+        """Get the elements in the specified coordinate system."""
         self._elements_in_coordinate_system = {}
         #
         if len(self.sdata.shapes) == 0:
@@ -609,15 +591,7 @@ class ShapesHandler:
             )
 
     def _find_shapes_element_id(self, shapes_element_id: str):
-        """
-        Find the shapes element ID in the spatial data.
-
-        Args:
-            shapes_element_id: The ID of the shapes element to find.
-
-        Returns:
-            str: The found shapes element ID.
-        """
+        """Find the shapes element ID in the spatial data."""
         if shapes_element_id not in self.sdata:
             shape_keys = lookup_element(
                 self._elements_in_coordinate_system,
@@ -648,10 +622,6 @@ class ShapesHandler:
     ):
         """
         Retrieve and consolidate the shapes for plotting.
-
-        Args:
-            shapes_element_id: Shape elements to retrieve. If None,
-                fetches all shapes for the provided `sampleid`.
         """
         #
         if shapes_element_id is not None and not isinstance(
@@ -803,7 +773,6 @@ class ShapesHandler:
         """
         Get the awkward field from the table using the obsm_group
         """
-        #
         if isinstance(obsm_group, str):
             obsm_group = obsm_group.split(":")
         #
@@ -881,14 +850,6 @@ class ShapesHandler:
     def _get_column_data(self, table: AnnData, ganno: GeoDataFrame):
         """
         Add a column to the GeoDataFrame from the specified table.
-
-        Args:
-            ganno: :class:`~geopandas.GeoDataFrame` to filter.
-            column: Column name to add.
-
-        Returns:
-            :class:`~geopandas.GeoDataFrame`: Filtered
-                :class:`~geopandas.GeoDataFrame`.
         """
         _, _, instance_key = get_table_keys(table)
         #
@@ -949,7 +910,6 @@ class ShapesHandler:
 
         Also adds the column data to the geodataframe if a column is passed.
         """
-        #
         if self._ganno is None:
             ganno = concat(
                 [

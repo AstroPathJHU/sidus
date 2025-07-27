@@ -124,9 +124,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _select_var_indices_top_n(self):
         # top genes in layer
-        idxs = np.argsort(
-            np.ravel(self._layer(self.adata, ravel=False).mean(axis=0))
-        )[-self.n_var :]
+        idxs = np.argsort(np.ravel(self._layer().mean(axis=0)))[-self.n_var :]
         #
         if self.var_column not in (None, "None"):
             return self.adata.var[self.var_column].iloc[idxs].tolist()
@@ -223,9 +221,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             self._indices["obs"], adata_element="obs"
         )
         #
-        _hmap_data = self._get_var_data(
-            self.adata, column=var_names, ravel=False
-        )
+        _hmap_data = self._get_var_data(column=var_names)
         _hmap_data = np.array(_hmap_data[obs_indices])
         #
         if self.uselog and np.min(_hmap_data) >= -1:
@@ -534,7 +530,7 @@ class CompositeHeatmap(HeatmapBase):
             #
             groups = ["obs", self.groupby, [cat]]
             adata = self._filter_adata_on_groups(groups)
-            _x = self._layer(adata, ravel=False)
+            _x = self._layer(adata)
             idx = np.argsort(np.ravel(_x.mean(axis=0)))[-n_vals:]
             #
             if self.var_column not in (None, "None"):
