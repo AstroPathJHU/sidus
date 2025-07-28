@@ -658,7 +658,7 @@ class ShapesHandler:
         #
         self._ganno = None
         self._table_utils = None
-        if column is None:
+        if column is None and len(self._shape_filter) == 0:
             self.column = None
             return
         #
@@ -948,11 +948,11 @@ class ShapesHandler:
         #
         table = self._get_table_data(table_groups)
         #
-        if ":" in self.column:
+        if self.column is not None and ":" in self.column:
             obsm_field = self._get_awkward_field_from_iter(table, self.column)
             obsm_field = ak.firsts(obsm_field)
             table = self.__get_obsm_column_data(table, obsm_field)
-
+        #
         ganno = self._get_column_data(table, ganno)
         #
         return self.__reset_index(ganno)
