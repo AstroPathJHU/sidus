@@ -50,19 +50,21 @@ def test_basic_sc_leiden(datafiles):
     ext.preprocess(sample)
     ext.basic_scanpy(sample)
     ext.cluster_leiden(sample)
+    ext.rank_groups_and_get_dendrogram(sample)
     # ext.spagcn(sample)
     #
     assert len(sample["pt15_rna"].obs_keys()) == 11
     assert len(sample["pt19_rna"].obs_keys()) == 11
     #
-    assert "hvg" in sample["pt15_rna"].uns
-    assert "pca" in sample["pt15_rna"].uns
-    assert "neighbors" in sample["pt15_rna"].uns
-    assert "umap" in sample["pt15_rna"].uns
-    assert "leiden" in sample["pt15_rna"].uns
+    new_keys = [
+        "hvg",
+        "pca",
+        "neighbors",
+        "umap",
+        "leiden",
+        "rank_genes_groups",
+        "dendrogram_leiden",
+    ]
     #
-    assert "hvg" in sample["pt19_rna"].uns
-    assert "pca" in sample["pt19_rna"].uns
-    assert "neighbors" in sample["pt19_rna"].uns
-    assert "umap" in sample["pt19_rna"].uns
-    assert "leiden" in sample["pt19_rna"].uns
+    assert set(new_keys).issubset(sample["pt15_rna"].uns.keys())
+    assert set(new_keys).issubset(sample["pt19_rna"].uns.keys())

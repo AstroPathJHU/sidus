@@ -13,7 +13,7 @@ class PlotOptions:
 
     OVERLAY = {"width": 800, "height": 600}
 
-    BASE_OPTIONS = {"framewise": True}
+    BASE = {"framewise": True}
 
     #
     COLORBAR = {"colorbar": True, "colorbar_opts": {"width": 15}}
@@ -28,7 +28,7 @@ class PlotOptions:
         }
     }
     #
-    BASE_METRICS_OPTIONS = BASE_OPTIONS.copy()
+    BASE_METRICS_OPTIONS = BASE.copy()
     BASE_METRICS_OPTIONS.update(CATEGORICAL_LEGEND.copy())
     HISTOGRAM = BASE_METRICS_OPTIONS.copy()
     HISTOGRAM.update({"alpha": 0.45})
@@ -37,11 +37,11 @@ class PlotOptions:
     BAR = BASE_METRICS_OPTIONS.copy()
     BAR.update({"alpha": 0.75})
     #
-    SCATTER = BASE_OPTIONS.copy()
+    SCATTER = BASE.copy()
     SCATTER.update(COLORBAR.copy())
     SCATTER.update(CATEGORICAL_LEGEND.copy())
     #
-    DYNAMIC_SCATTER = BASE_OPTIONS.copy()
+    DYNAMIC_SCATTER = BASE.copy()
     # SCATTER.update({"width": 400, "height": 400})
     #
     CATEGORY = SCATTER.copy()
@@ -81,6 +81,17 @@ class PlotOptions:
         "line_color": "black",
         "border": 0,
     }
+    #
+    # line_cap: round or square work best, butt is too sharp
+    # line_join does not seem to have effect
+    # line_dash as "solid" seems to improve visibility of overlaid labels
+    #
+    CATEGORY_SEGMENTS = {
+        "show_legend": False,
+        # "line_cap": "square",
+        "line_dash": "solid",
+    }
+    CATEGORY_LABELS = {"text_font_size": "10pt", "text_color": "black"}
 
 
 @dataclass
@@ -172,11 +183,11 @@ class PlotDocs:
 
 
 @dataclass
-class MetricWidgets:
-    """define the widgets for the metric plotting"""
+class PlotWidgets:
+    """define the widgets for the plotting"""
 
     SELECTOR = {"type": pn.widgets.Select, "width": 125, "align": "center"}
-    MULTI_CHOICE = {
+    MULTI_SELECT = {
         "type": pn.widgets.MultiSelect,
         "size": 2,
         "min_width": 10,
@@ -184,9 +195,40 @@ class MetricWidgets:
         "width": 125,
         "align": "center",
     }
-    #
+    INT_INPUT = {
+        "type": pn.widgets.IntInput,
+        "width": 125,
+        "align": "center",
+    }
+    CHECKBOX = {
+        "type": pn.widgets.Checkbox,
+    }
+    FLOAT_INPUT = {
+        "type": pn.widgets.FloatInput,
+        "width": 125,
+    }
+    MULTI_CHOICE_PARAMS = {
+        "name": "Column",
+        "option_limit": 5,
+        "search_option_limit": 5,
+        "placeholder": "Select...",
+        "width": 275,
+        "min_width": 200,
+        "max_width": 300,
+        "height": 90,
+        "min_height": 90,
+        "max_height": 90,
+        "height_policy": "fixed",
+        # "align": "center",
+    }
+
+
+@dataclass
+class MetricWidgets:
+    """define the widgets for the metric plotting"""
+
     TOP = {
-        "table_name": SELECTOR,
+        "table_name": PlotWidgets.SELECTOR,
         "basis": {
             "type": pn.widgets.RadioButtonGroup,
             "align": "center",
@@ -196,15 +238,120 @@ class MetricWidgets:
     }
     #
     BOTTOM_LEFT = {
-        "var_column": SELECTOR,
-        "colorby": SELECTOR,
-        "colorby_groups": MULTI_CHOICE,
+        "var_column": PlotWidgets.SELECTOR,
+        "colorby": PlotWidgets.SELECTOR,
+        "colorby_groups": PlotWidgets.MULTI_SELECT,
     }
     #
     BOTTOM_RIGHT = {
-        "layer": SELECTOR,
+        "layer": PlotWidgets.SELECTOR,
+        "groupby": PlotWidgets.SELECTOR,
+        "groupby_groups": PlotWidgets.MULTI_SELECT,
+    }
+    BOTTOM_RIGHT_HISTOGRAM = {
+        "layer": PlotWidgets.SELECTOR,
+        "kde": {
+            "type": pn.widgets.Checkbox,
+        },
+        "step_size": {
+            "type": pn.widgets.FloatInput,
+            "width": 125,
+        },
+    }
+
+
+@dataclass
+class ScatterWidgets:
+    """define the widgets for the scatter plotting"""
+
+    TOP_LEFT = {
+        "table_name": PlotWidgets.SELECTOR,
+        "layer": PlotWidgets.SELECTOR,
+        "x_dimension": PlotWidgets.SELECTOR,
     }
     #
+    TOP_RIGHT = {
+        "basis": PlotWidgets.SELECTOR,
+        "var_column": PlotWidgets.SELECTOR,
+        "y_dimension": PlotWidgets.SELECTOR,
+    }
+    #
+    BOTTOM_LEFT = {
+        "colorby": PlotWidgets.SELECTOR,
+        "uselog": {
+            "type": pn.widgets.Checkbox,
+        },
+    }
+    #
+    BOTTOM_RIGHT = {
+        "colorby_groups": PlotWidgets.MULTI_SELECT,
+    }
+
+
+@dataclass
+class HeatmapWidgets:
+    """define the widgets for the heatmap plotting"""
+
+    TOP_LEFT = {
+        "table_name": PlotWidgets.SELECTOR,
+        "layer": PlotWidgets.SELECTOR,
+        "groupby": PlotWidgets.SELECTOR,
+    }
+    #
+    TOP_RIGHT = {
+        "var_column": PlotWidgets.SELECTOR,
+        "var_names": PlotWidgets.SELECTOR,
+        # "groupby_groups": PlotWidgets.SELECTOR,
+        # "var_groups": PlotWidgets.SELECTOR,
+    }
+    #
+    BOTTOM_LEFT = {
+        "rank_obs_by": PlotWidgets.SELECTOR,
+        "rank_var_by": PlotWidgets.SELECTOR,
+        "rank_key": PlotWidgets.SELECTOR,
+    }
+    #
+    BOTTOM_RIGHT = {
+        "n_obs": {
+            "type": pn.widgets.IntSlider,
+        },
+        "n_var": {
+            "type": pn.widgets.IntSlider,
+        },
+        "uselog": {
+            "type": pn.widgets.Checkbox,
+        },
+        "invert_axes": {
+            "type": pn.widgets.Checkbox,
+        },
+    }
+
+
+@dataclass
+class PCAHeatmapWidgets:
+    """define the widgets for the PCA heatmap plotting"""
+
+    TOP_LEFT = {
+        "table_name": PlotWidgets.SELECTOR,
+        "dimension": PlotWidgets.INT_INPUT,
+    }
+    #
+    TOP_RIGHT = {
+        "layer": PlotWidgets.SELECTOR,
+        "uselog": {
+            "type": pn.widgets.Checkbox,
+        },
+        # "groupby_groups": PlotWidgets.SELECTOR,
+        # "var_groups": PlotWidgets.SELECTOR,
+    }
+    #
+    BOTTOM_LEFT = {
+        "n_obs": PlotWidgets.INT_INPUT,
+    }
+    #
+    BOTTOM_RIGHT = {
+        "n_var": PlotWidgets.INT_INPUT,
+    }
 
 
 class ShowShapesOptions:

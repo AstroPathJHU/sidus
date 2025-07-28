@@ -180,8 +180,10 @@ class RUtils:
         names_to_install = [
             x for x in packnames if not rpackages.isinstalled(x)
         ]
+
         #
         if len(names_to_install) > 0:
+            print("installing:", names_to_install)
             utils.install_packages(StrVector(names_to_install))
         #
         if not rpackages.isinstalled("glmGamPoi"):

@@ -191,7 +191,10 @@ def lookup_element(
         search_str = ""
     if label != "":
         search_str = f".*{DCONST.LABEL_SPACER}".join((search_str, f"{label}$"))
-    return list(filter(re_compile(search_str).match, list(element.keys())))
+    #
+    if not isinstance(element, list):
+        element = list(element.keys())
+    return list(filter(re_compile(search_str).match, element))
 
 
 def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
@@ -424,7 +427,9 @@ class DataTypeView(AttrsHandler):
 
         Returns the :attr:`~.DataTypeView.table_name` by default.
         """
-        return self.sdata[table_name if table_name else self.table_name]
+        table_name = table_name if table_name else self.table_name
+        table_name = table_name if table_name else self.table_keys[0]
+        return self.sdata[table_name]
 
     def layer(
         self,

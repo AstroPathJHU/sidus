@@ -2,11 +2,13 @@
 
 """my conftest"""
 
+import numpy as np
 from spatialdata_io import visium as visum_rna_io
 from warnings import catch_warnings, simplefilter
 
 from sidus.tools import update_sidus_attrs
 from sidus import io
+from sidus import externals as ext
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
 
 
@@ -42,3 +44,39 @@ def load_astropath_plotting_sdata(sid, dfiles):
         cells_boundaries_path=True,
     )
     return spatialobj
+
+
+def preprocessed_sample(
+    sampleid,
+    datafiles,
+    dummy_categories=False,
+    dummy_copy=False,
+    rank_groups=False,
+):
+    """
+    Load and preprocess the visium sample
+    """
+    sample_path = datafiles / sampleid
+    sample = io.load_visium(sampleid, sample_path, datatype="rna")
+    ext.preprocess(sample)
+    #
+    sample_name = f"{sampleid}_rna"
+    #
+    if dummy_copy:
+        sample["dummy"] = sample[sample_name].copy()
+    #
+    if dummy_categories:
+        cat_1 = ["Cat", "Dog", "Hamster", "Rabbit"]
+        cat_2 = ["A", "B"]
+        #
+        _sample_1 = np.random.choice(cat_1, len(sample[sample_name].obs.index))
+        _sample_2 = np.random.choice(cat_2, len(sample[sample_name].obs.index))
+        #
+        sample[sample_name].obs["cat_1"] = _sample_1
+        sample[sample_name].obs["cat_2"] = _sample_2
+    if rank_groups:
+        ext.basic_scanpy(sample)
+        ext.cluster_leiden(sample)
+        ext.rank_groups_and_get_dendrogram(sample)
+    #
+    return sample

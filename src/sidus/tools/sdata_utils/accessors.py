@@ -126,6 +126,12 @@ class TablesUtil:
             return adata.var[adata.var[var_name] == vals]
         return adata.var[adata.var[var_name].isin(vals)]
 
+    def _is_spot_data(self, table_name: str) -> bool:
+        """Check if the data is from Visium spots."""
+        if get_sidus_keys(self.dtview.table(table_name))[3] == "visium":
+            return True
+        return False
+
 
 class ImageHandler:
     """
@@ -163,11 +169,7 @@ class ImageHandler:
         bb: Union[tuple[int], list[int]] = None,
         coordinate_system: Optional[str] = None,
     ):
-        """
-        Build an instance without a reference to an image.
-
-        Args:
-        """
+        """Build an instance without a reference to an image."""
         return cls(img=None, bb=bb, coordinate_system=coordinate_system)
 
     @property
@@ -245,9 +247,8 @@ class ImageHandler:
         """
         Get the best resolution provided a bounding box and viewport size
 
-        The viewport size is found by the hxw and dpi.
+        The viewport size, found by the hxw and dpi, best size around 1024x1024
         """
-        # best size = 1024x1024
         h = self.viewport_params.get("h")
         w = self.viewport_params.get("w")
         dpi = self.viewport_params.get("dpi")
@@ -315,9 +316,7 @@ class ImageHandler:
         Returns:
             The xarray cropped image
         """
-        #
         bb_x, bb_y = self._update_bb_for_level()
-        #
         return self.image[:, bb_y[0] : bb_y[1], bb_x[0] : bb_x[1]]
 
 
@@ -339,12 +338,33 @@ class TablesHandler:
         #
         self.sdata = sdata
         self._sampleid = sampleid
-        self.column = [column] if isinstance(column, str) else column
-        self.var_index = var_index
         self.groups = dict(groups)
+        self.column = self._process_column_input(column)
+        self.var_index = var_index
         #
-        self._table_name = table_name
+        self.table_name = table_name
         self.layer = layer
+
+    def _process_column_input(self, column):
+        """Process the `column` input into a consistent format."""
+        if column is None:
+            return column
+        if isinstance(column, str):
+            if ":" in column:
+                return column.split(":")
+            return column
+        if isinstance(column, Mapping):
+            column_warning = " ".join(
+                (
+                    "`column` input as a mapping is deprecated and will be"
+                    "removed in a future version. Use `groups` instead for",
+                    "filtering.",
+                )
+            )
+            warnings.warn(column_warning, DeprecationWarning)
+            self.groups.update(column)
+            return next(iter(column))
+        raise ValueError("`column` must be a string or a mapping.")
 
     def __validate_input_table_name(self, table_name) -> list[str]:
         """
@@ -380,13 +400,14 @@ class TablesHandler:
             #
             table = self.sdata[_table_name]
             #
-            if set(self.column).issubset(table.obs.columns):
+            if isinstance(self.column, list):
+                if self.column[0] in table.obsm:
+                    tables_with_column_keys.append(_table_name)
+            elif self.column in table.obs.columns:
                 tables_with_column_keys.append(_table_name)
-            elif set(self.column).issubset(table.var.columns):
+            elif self.column in table.var.columns:
                 tables_with_column_keys.append(_table_name)
-            elif set(self.column).issubset(table.var.index):
-                tables_with_column_keys.append(_table_name)
-            elif self.column[0] in table.obsm:
+            elif self.column in table.var.index:
                 tables_with_column_keys.append(_table_name)
         #
         return tables_with_column_keys
@@ -414,14 +435,12 @@ class TablesHandler:
         if len(tables) > 1:
             raise ValueError(f"table name input is ambigious {table_name}")
         #
-        self._table_name = tables[0]
+        self.table_name = tables[0]
 
     def handle_groups_filter(self, groups: Mapping[str, Any], table=None):
-        """
-        Handle the groups filter input.
-        """
+        """Handle the groups filter input."""
         if table is None:
-            table = self.sdata[self._table_name]
+            table = self.sdata[self.table_name]
         #
         if self._sampleid is not None:
             table = table[table.obs[get_sidus_keys(table)[2]] == self._sampleid]
@@ -443,9 +462,7 @@ class TablesHandler:
         return table[instance_mask]
 
     def get_column_data(self, table):
-        """
-        Get the column data from the table.
-        """
+        """Get the column data from the table."""
         if self.column is None:
             return None
         #
@@ -493,15 +510,15 @@ class ShapesHandler:
         #
         self.sdata = sdata
         self.coordinate_system = coordinate_system
+        self._get_elements_in_coordinate_system()
         self._sampleid = sampleid
-        self._ganno, shape_keys = self.__parse_element_input(element_id)
-        self.transform = shape_keys
-        self.bb = bb
-        self.cmin = cmin
-        self._table_name = table_name
+        self._shapes = self.__parse_element_input(element_id)
         #
         self._shape_filter = dict(groups)
-        self.column = self._process_column_input(column)
+        self.__parse_column_input(column, table_name)
+        self.transform = self._ganno
+        self.bb = bb
+        self.cmin = cmin
         #
         self.var_index = var_index
         self.layer = layer
@@ -521,13 +538,15 @@ class ShapesHandler:
         return self.__transform
 
     @transform.setter
-    def transform(self, shape_keys):
-        if len(shape_keys) == 0:
+    def transform(self, shape_key):
+        if shape_key is None:
+            shape_key = next(iter(self._shapes))
+        if not hasattr(shape_key, "attrs"):
             self.__transform = Identity()
         else:
             # should check that all shape keys have the coordinate system
             self.__transform = get_transformation(
-                self.sdata[shape_keys[0]], self.coordinate_system
+                self.sdata[shape_key], self.coordinate_system
             )
 
     @property
@@ -548,78 +567,101 @@ class ShapesHandler:
         else:
             self.__bb = value
 
+    def _get_elements_in_coordinate_system(self) -> None:
+        """Get the elements in the specified coordinate system."""
+        self._elements_in_coordinate_system = {}
+        #
+        if len(self.sdata.shapes) == 0:
+            return
+        for (
+            element_cat,
+            element_id,
+            element,
+        ) in self.sdata.gen_spatial_elements():
+            if not element_cat == "shapes":
+                continue
+            tform = get_transformation(element, get_all=True)
+            if self.coordinate_system in tform:
+                self._elements_in_coordinate_system[element_id] = element
+        #
+        if len(self._elements_in_coordinate_system) == 0:
+            raise ValueError(
+                "No shapes found in the coordinate system: "
+                f"'{self.coordinate_system}' to plot. "
+            )
+
+    def _find_shapes_element_id(self, shapes_element_id: str):
+        """Find the shapes element ID in the spatial data."""
+        if shapes_element_id not in self.sdata:
+            shape_keys = lookup_element(
+                self._elements_in_coordinate_system,
+                shapes_element_id,
+                sampleid=self._sampleid,
+            )
+        else:
+            shape_keys = [shapes_element_id]
+        #
+        if len(shape_keys) > 1:
+            raise ValueError(
+                f"shapes_element_id: {shapes_element_id} corresponds to"
+                f"multiple shapes: {shape_keys}. Please specify a single"
+                "shape element ID."
+            )
+        #
+        if len(shape_keys) == 0:
+            raise ValueError(
+                f"shapes_element_id: {shapes_element_id} not found in the "
+                "spatial data."
+            )
+        #
+        return shape_keys[0]
+
     def __parse_element_input(
         self,
         shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]],
     ):
         """
         Retrieve and consolidate the shapes for plotting.
-
-        Args:
-            shapes_element_id:
-                Shape elements to retrieve. If None, fetches all shapes for
-                the provided `sampleid`.
         """
         #
-        ganno = None
+        if shapes_element_id is not None and not isinstance(
+            shapes_element_id, list
+        ):
+            shapes_element_id = [shapes_element_id]
         #
         if shapes_element_id is None:
-            # if not shapes element plot all shapes for the sampleid
+            #
             if self._sampleid is None:
                 raise ValueError(
                     "shapes_element_id or sampleid input must be provided"
                 )
-            shape_keys = lookup_element(
-                self.sdata.shapes, sampleid=self._sampleid
+            shapes_element_id = lookup_element(
+                self._elements_in_coordinate_system, sampleid=self._sampleid
             )
-        elif isinstance(shapes_element_id, list):
-            # a list of shape tables to use
-            shape_keys = shapes_element_id
-        elif isinstance(shapes_element_id, GeoDataFrame):
-            # a geodataframe is passed to plot
-            ganno = shapes_element_id
-            shape_keys = []
-        else:  # a single shape element id is passed
-            if shapes_element_id not in self.sdata:
-                shape_keys = lookup_element(
-                    self.sdata.shapes,
-                    shapes_element_id,
-                    sampleid=self._sampleid,
-                )
+        shapes = {}
+        for i, shape in enumerate(shapes_element_id):
+            if isinstance(shape, GeoDataFrame):
+                shapes[i] = shape
             else:
-                shape_keys = [shapes_element_id]
+                shape_keys = self._find_shapes_element_id(shape)
+                shapes[shape_keys] = self.sdata[shape_keys]
         #
-        if len(shape_keys) > 0:
-            # combine all of the shapes to plot into a single geodataframe
-            ganno = concat(
-                [
-                    self.sdata.shapes[shape_key].reset_index(drop=False)
-                    for shape_key in shape_keys
-                ]
-            ).reset_index()
-        if len(shape_keys) == 0 and ganno is None:
+        if len(shapes) == 0:
             raise ValueError(
                 "no shapes found to plot for shapes_element_id:"
                 f" {shapes_element_id} and sampleid: {self._sampleid}"
             )
-        return ganno, shape_keys
+        #
+        return shapes
 
-    def _process_column_input(self, column):
-        """
-        Process the `column` input into a consistent format.
-
-        Args:
-            column: Column for filtering or coloring geometries.
-
-        Returns:
-            Mapping[str, Any]: Standardized column mapping.
-        """
-        if column is None:
-            return column
-        if isinstance(column, str):
-            if ":" in column:
-                return column.split(":")
-            return column
+    def __parse_column_input(self, column, table_name):
+        #
+        self._ganno = None
+        self._table_utils = None
+        if column is None and len(self._shape_filter) == 0:
+            self.column = None
+            return
+        #
         if isinstance(column, Mapping):
             column_warning = " ".join(
                 (
@@ -630,8 +672,53 @@ class ShapesHandler:
             )
             warnings.warn(column_warning, DeprecationWarning)
             self._shape_filter.update(column)
-            return next(iter(column))
-        raise ValueError("`column` must be a string or a mapping.")
+            column = next(iter(column))
+        #
+        self.column = column
+        #
+        for shape_key, shape in self._shapes.items():
+            if self.column in shape.columns or self.column in shape.index.names:
+                self._ganno = shape_key
+                break
+        #
+        if self._ganno is not None and not set(self._shape_filter).issubset(
+            self._shapes[self._ganno].columns
+        ):
+            raise ValueError(
+                f"Column {self.column} found in the shapes element: "
+                f"{self._ganno}. But some of the shape filters were not."
+                "Either both the column and shape filters should be in the"
+                "shapes element or both should be in the tables."
+            )
+        #
+        if self._ganno is None:
+            self._table_utils = TablesHandler(
+                self.sdata,
+                sampleid=self._sampleid,
+                table_name=table_name,
+                column=self.column,
+                groups=self._shape_filter,
+            )
+            #
+            self._table_utils.process_table_input(table_name)
+            #
+            _, _, instance_key = get_table_keys(
+                self.sdata[self._table_utils.table_name]
+            )
+            # should also check the region
+            for shape_key, shape in self._shapes.items():
+                if (
+                    instance_key in shape.columns
+                    or instance_key in shape.index.names
+                ):
+                    self._ganno = shape_key
+                    break
+            #
+            if self._ganno is None:
+                raise ValueError(
+                    f"Column {self.column} not found in the shapes element: "
+                    f"{self._shapes.keys()}. Please provide a valid column."
+                )
 
     def shape_label(self):
         """A label for the shape filter combination"""
@@ -686,7 +773,6 @@ class ShapesHandler:
         """
         Get the awkward field from the table using the obsm_group
         """
-        #
         if isinstance(obsm_group, str):
             obsm_group = obsm_group.split(":")
         #
@@ -738,11 +824,10 @@ class ShapesHandler:
         #
         obsm_mask = ak.prod(obsm_conditions, axis=0) == 1
         #
-        if isinstance(self.column, str) or self.column is None:
+        if ":" in self.column or self.column is None:
             return table[np.array(ak.any(obsm_mask, axis=1))]
         #
         obsm_field = self._get_awkward_field_from_iter(table, self.column)
-        self.column = ":".join(self.column)
         #
         if self.column in table_groups:
             obsm_field = ak.firsts(obsm_field[obsm_mask])
@@ -753,35 +838,18 @@ class ShapesHandler:
 
     def _get_table_data(self, table_groups):
         #
-        table_utils = TablesHandler(
-            self.sdata,
-            sampleid=self._sampleid,
-            table_name=self._table_name,
-            column=self.column,
-            groups=self._shape_filter,
-        )
-        #
-        table_utils.process_table_input(self._table_name)
         normal_groups = {
             group: table_groups[group]
             for group in table_groups
             if ":" not in group
         }
         #
-        table = table_utils.handle_groups_filter(normal_groups)
+        table = self._table_utils.handle_groups_filter(normal_groups)
         return self.__handle_obsm_groups_filter(table_groups, table)
 
     def _get_column_data(self, table: AnnData, ganno: GeoDataFrame):
         """
         Add a column to the GeoDataFrame from the specified table.
-
-        Args:
-            ganno: :class:`~geopandas.GeoDataFrame` to filter.
-            column: Column name to add.
-
-        Returns:
-            :class:`~geopandas.GeoDataFrame`: Filtered
-                :class:`~geopandas.GeoDataFrame`.
         """
         _, _, instance_key = get_table_keys(table)
         #
@@ -798,7 +866,6 @@ class ShapesHandler:
             return ganno.loc[common_mask]
         #
         common_mask = table.obs.loc[:, instance_key].isin(ganno.index)
-        # obs_indices = where(common_mask)[0]
         #
         if self.column in table.obs.columns:
             instances = table.obs.loc[common_mask, self.column].values
@@ -832,12 +899,6 @@ class ShapesHandler:
     def __reset_index(self, ganno: GeoDataFrame) -> GeoDataFrame:
         """
         Reset the index if the index name is not in the columns.
-
-        Args:
-            ganno: The GeoDataFrame to reset the index for.
-
-        Returns:
-            GeoDataFrame: The GeoDataFrame with the index reset.
         """
         if ganno.index.name and ganno.index.name not in ganno.columns:
             return ganno.reset_index(drop=False)
@@ -849,10 +910,15 @@ class ShapesHandler:
 
         Also adds the column data to the geodataframe if a column is passed.
         """
-        ganno = self._ganno
-        #
-        if ganno is None:
-            return ganno
+        if self._ganno is None:
+            ganno = concat(
+                [
+                    shape.reset_index(drop=False)
+                    for shape in self._shapes.values()
+                ]
+            ).reset_index()
+        else:
+            ganno = self._shapes[self._ganno].reset_index(drop=False)
         #
         if self.bb is not None:
             bbox = box(*self.bb)
@@ -876,19 +942,17 @@ class ShapesHandler:
         #
         if (
             len(table_groups) == 0
-            and self._table_name is None
             and self.column in [None] + ganno.columns.tolist()
         ):
             return self.__reset_index(ganno)
         #
         table = self._get_table_data(table_groups)
         #
-        if isinstance(self.column, list):
+        if self.column is not None and ":" in self.column:
             obsm_field = self._get_awkward_field_from_iter(table, self.column)
-            self.column = ":".join(self.column)
             obsm_field = ak.firsts(obsm_field)
             table = self.__get_obsm_column_data(table, obsm_field)
-
+        #
         ganno = self._get_column_data(table, ganno)
         #
         return self.__reset_index(ganno)

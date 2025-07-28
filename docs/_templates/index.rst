@@ -20,6 +20,7 @@ Modules
    /_generated/sidus/io/index
    /_generated/sidus/tools/index
    /_generated/sidus/plotting/index
+   /_generated/sidus/preprocessing/index
 
 .. autoapisummary::
 
@@ -28,6 +29,7 @@ Modules
    sidus.io
    sidus.tools
    sidus.plotting
+   sidus.preprocessing
 
 Extended Documentation
 ---------------------------

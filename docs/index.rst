@@ -97,6 +97,7 @@ multiomic spatial datasets from multiple samples.
    sidus.io
    sidus.tools
    sidus.plotting
+   sidus.preprocessing
 
 .. toctree::
    :hidden:

@@ -43,7 +43,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
     def _find_image(self, table_name: str):
         image = lookup_element(
             self.dtview.sdata.images,
-            sampleid=table_name.split(DCONST.LABEL_SPACER)[0],
+            sampleid=table_name.rsplit(DCONST.LABEL_SPACER, 1)[0],
         )
         if len(image) != 1:
             raise ValueError(f"could not find related image for: {table_name}")

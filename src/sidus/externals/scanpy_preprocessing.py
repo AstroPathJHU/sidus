@@ -105,8 +105,9 @@ class PreProcessScanpy(TablesUtil):
         if filter_hb:
             _filt = _filt | adata.var_names.str.contains("^HB[^P]")
         #
-        del self.dtview.sdata[table_name]
-        self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
+        if _filt.any():
+            del self.dtview.sdata[table_name]
+            self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
 
     def _preprocess(
         self,

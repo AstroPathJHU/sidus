@@ -9,8 +9,10 @@ from __future__ import annotations
 import inspect
 from importlib import import_module
 import pkgutil
+from pathlib import Path
 from typing import MethodWrapperType, MethodDescriptorType, types
 
+import nbformat as nbf
 from sphinx.util.docstrings import prepare_docstring
 from sphinx.util.typing import stringify_annotation
 
@@ -159,6 +161,29 @@ def process_docstring(app, what, name, obj, options, lines):
         del lines[index]
 
 
+def preprocess_notebooks(app):
+    srcdir = Path(app.srcdir)
+    notebooks = srcdir.rglob("*.ipynb")  # Recursively find notebooks
+
+    for ipath in notebooks:
+        ntbk = nbf.read(ipath, nbf.NO_CONVERT)
+        edited = False
+
+        for cell in ntbk.cells:
+            if cell.get("cell_type") != "raw":
+                continue
+            metadata = cell.setdefault("metadata", {})
+            if "raw_mimetype" not in metadata:
+                cellid = cell.get("id", "<no-id>")
+                print(f"Adding raw_mimetype to {ipath} cell {cellid}")
+                metadata["raw_mimetype"] = "text/restructuredtext"
+                edited = True
+
+        if edited:
+            nbf.write(ntbk, ipath)
+
+
 def setup(sphinx):
     sphinx.connect("autoapi-skip-member", elements_to_skip)
     sphinx.connect("autodoc-process-docstring", process_docstring)
+    sphinx.connect("builder-inited", preprocess_notebooks)

@@ -38,16 +38,7 @@ Core Functionality of ``sidus``
       Learn how to plot different elements
       with *sidus* using the :mod:`.plotting`
       module.
-   
-   .. grid-item-card:: 
-      :img-top: core/imgs/visium_analysis.png
-      :link: core/visium_analysis
-      :link-type: doc
-      :text-align: center
-      
-      Analyze a 10x Visium slide with
-      *sidus* using the :mod:`.tools` and
-      :mod:`.analysis` modules
+
 
 .. toctree::
    :hidden:
@@ -55,7 +46,6 @@ Core Functionality of ``sidus``
 
    core/loading_data
    core/plotting_elements
-   core/visium_analysis
 
 
 Technology Focus
@@ -71,9 +61,50 @@ Technology Focus
 
       Loading and Plotting Xenium Data
    
+   .. grid-item-card:: 
+      :img-top: technology_focus/imgs/visium.png
+      :link: technology_focus/visium
+      :link-type: doc
+      :text-align: center
+      
+      Analyze a 10x Visium slide with
+      *sidus* using the :mod:`.tools` and
+      :mod:`.analysis` modules
+   
+   .. grid-item-card:: 
+      :link: technology_focus/astropath
+      :link-type: doc
+      :text-align: center
+
+      Analyze AstroPath slides with
+      *sidus*
+   
 
 .. toctree::
    :hidden:
    :caption: Technology Focus
 
    technology_focus/xenium
+   technology_focus/visium
+   technology_focus/astropath
+
+Help Building & Adding to Documentation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. grid:: 1 2 3 3
+   :gutter: 2
+
+
+   .. grid-item-card::
+      :img-top: documentation/imgs/example.png 
+      :link: documentation/show_panels
+      :link-type: doc
+      :text-align: center
+
+      Showing Plots from Panel in Documentation
+
+
+.. toctree::
+   :hidden:
+   :caption: Help Building & Adding to Documentation
+
+   documentation/show_panels
