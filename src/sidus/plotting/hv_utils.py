@@ -100,10 +100,6 @@ class CategorySegments(ObsVarElementBase):
         default=1,
         doc="Padding between segments when in the vertical direction.",
     )
-    line_width = param.Integer(
-        default=20,
-        doc="Width of the segments.",
-    )
 
     @property
     def _buffer_positions(self):
@@ -200,7 +196,6 @@ class CategorySegments(ObsVarElementBase):
         segment = hv.Path(self.positions, vdims=["c"]).opts(
             color=hv.dim("c"),
             cmap=self.cmap,
-            line_width=self.line_width,
             **self.plot_options,
         )
         buffers = self._render_buffers()
@@ -250,7 +245,9 @@ class CategoryLabels(ObsVarElementBase):
             holoviews.Segments: The rendered segments.
         """
         angle = 0 if self.is_horizontal else -90
-        return hv.Labels(self.positions).opts(angle=angle, **self.plot_options)
+        popts = self.plot_options.copy()
+        popts.setdefault("angle", angle)
+        return hv.Labels(self.positions).opts(**popts)
 
 
 class Dendrogram(ObsVarElementBase):

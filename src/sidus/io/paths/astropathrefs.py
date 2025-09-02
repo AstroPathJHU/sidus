@@ -147,13 +147,13 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        image_path: Optional[Union[Path, str, bool]] = None,
-        annotations_path: Optional[Union[Path, str, bool]] = None,
-        annotations_metadata_path: Optional[Union[Path, str, bool]] = None,
-        fields_path: Optional[Union[Path, str, bool]] = None,
-        cells_table_path: Optional[Union[Path, str, bool]] = False,
+        image_path: Optional[Union[Path, str, bool]] = True,
+        annotations_path: Optional[Union[Path, str, bool]] = True,
+        annotations_metadata_path: Optional[Union[Path, str, bool]] = True,
+        fields_path: Optional[Union[Path, str, bool]] = True,
+        cells_table_path: Optional[Union[Path, str, bool]] = None,
         cell_expressions_path: Optional[Union[Path, str, bool]] = None,
-        cells_boundaries_path: Optional[Union[Path, str, bool]] = False,
+        cells_boundaries_path: Optional[Union[Path, str, bool]] = None,
         cell_geoms_path: Optional[Union[Path, str, bool]] = None,
         slideid: Optional[str] = None,
         **kwargs,
@@ -167,10 +167,18 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
                 "sampleid must be convertable to integer for AstroPath loading"
             )
         #
-        self.image = image_path
-        self.annotations = annotations_path
-        self.annotations_metadata = annotations_metadata_path
-        self.fields = fields_path
+        self.image = self._validate_element_args(
+            image_path, "*zarr", "wsi/*zarr"
+        )
+        self.annotations = self._validate_element_args(
+            annotations_path, "dbload/*_regions.csv"
+        )
+        self.annotations_metadata = self._validate_element_args(
+            annotations_metadata_path, "dbload/*_annotations.csv"
+        )
+        self.fields = self._validate_element_args(
+            fields_path, "dbload/*_fields.csv"
+        )
         if cell_geoms_path is not None:
             warnings.warn(
                 "cell_geoms_path is deprecated, use cells_boundaries_path"
@@ -181,141 +189,44 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
                 "cell_expressions_path is deprecated, use cells_table_path"
             )
             cells_table_path = cell_expressions_path
-        self.cells_table = cells_table_path
-        self.cells_boundaries = cells_boundaries_path
+        self.cells_table = self._validate_element_args(
+            cells_table_path,
+            "cells.parquet",
+            "wsi/cells.parquet",
+            "inform_data/Phenotyped/Results/Tables",
+        )
+        self.cells_boundaries = self._validate_element_args(
+            cells_boundaries_path,
+            "cells_boundaries.parquet",
+            "wsi/cells_boundaries.parquet",
+            "geom/inform",
+        )
 
-    @property
-    def image(self) -> Path:
+    def _validate_element_args(
+        self, value: Union[bool, Path, str], *defaults: str
+    ):
         """
-        The full path to the sample whole slide image zarr directory.
+        Allows passing a path or a boolean value to element input args.
 
-        By default the path is built by searching for
-        ":attr:`~.SampleSpatialPaths.sample`/wsi/.*zarr". The
-        folder should have a whole slide image zarr pyramid
+        Can be set to False or ``None``
         """
-        return self._image
-
-    @image.setter
-    def image(self, value: Union[bool, Path, str]):
-        #
         if not value and isinstance(value, bool):
-            self._image = None
-        elif value and not isinstance(value, bool):
-            self._image = Path(value)
-        else:
-            wsi_images = glob(str(self._append_sample_path("wsi/*zarr")))
-            self._image = None if len(wsi_images) == 0 else Path(wsi_images[0])
-
-    @property
-    def annotations(self) -> Path:
-        """
-        The full path to the sample annotations or list of annotations files.
-        """
-        return self._annotations
-
-    @annotations.setter
-    def annotations(self, value: Union[bool, Path, str]):
-        if not value and isinstance(value, bool):
-            self._annotations = None
-        elif value and not isinstance(value, bool):
-            self._annotations = Path(value)
-        else:
-            anno_path = self.__append_dbload_path("*_regions.csv")
-            self._annotations = self._search_on_path(anno_path)
-
-    @property
-    def annotations_metadata(self) -> Path:
-        """
-        The full path to the sample annotations or list of annotations files.
-        """
-        return self._annotations_metadata
-
-    @annotations_metadata.setter
-    def annotations_metadata(self, value: Union[bool, Path, str]):
-        if not value and isinstance(value, bool):
-            self._annotations_metadata = None
-        elif value and not isinstance(value, bool):
-            self._annotations_metadata = Path(value)
-        else:
-            anno_path = self.__append_dbload_path("*_annotations.csv")
-            self._annotations_metadata = self._search_on_path(anno_path)
-
-    @property
-    def fields(self) -> Path:
-        """
-        The full path to the sample annotations or list of annotations files.
-        """
-        return self._fields
-
-    @fields.setter
-    def fields(self, value: Union[bool, Path, str]):
-        if not value and isinstance(value, bool):
-            self._fields = None
-        elif value and not isinstance(value, bool):
-            self._fields = Path(value)
-        else:
-            fields_path = self.__append_dbload_path("*_fields.csv")
-            self._fields = self._search_on_path(fields_path)
-
-    @property
-    def cells_boundaries(self) -> Path:
-        """
-        The full path to the sample cell geoms folder.
-
-        By default the path is built as
-        ":attr:`~.SampleSpatialPaths.sample`/geom". The
-        folder should have cell polygons files for each
-        hpf.
-        """
-        return self._cells_boundaries
-
-    @cells_boundaries.setter
-    def cells_boundaries(self, value: Union[bool, Path, str]):
-        #
-        if not value and isinstance(value, bool):
-            self._cells_boundaries = None
-        elif value and not isinstance(value, bool):
-            self._cells_boundaries = Path(value)
-        else:
-            default = self._append_sample_path("geom/inform")
-            self.cells_boundaries = default if default.exists() else None
-
-    @property
-    def cells_table(self) -> Path:
-        """
-        The full path to the sample cell inform data output folder.
-
-        By default the path is built as
-        ":attr:`~.SampleSpatialPaths.sample`/inform_data/Phenotyped/Results/
-        Tables". The folder should have cell expression data files for each
-        hpf.
-        """
-        return self._cells_table
-
-    @cells_table.setter
-    def cells_table(self, value: Union[bool, Path, str]):
-        #
-        if not value and isinstance(value, bool):
-            self._cells_table = None
-        elif value and not isinstance(value, bool):
-            self._cells_table = Path(value)
-        else:
-            default = self._append_sample_path(
-                "inform_data/Phenotyped/Results/Tables"
-            )
-            self._cells_table = default if default.exists() else None
-
-    def __append_dbload_path(self, value: Union[Path, str]) -> Path:
-        """
-        Return a new path with ``value`` appended to "dbload" path.
-
-        The "dbload" path is at
-        ":attr:`~.AstroPathMxFSpatialPaths.sampleid`/dbload" path.
-
-        Args:
-            value: the value to append the path with
-        """
-        return self._append_sample_path("dbload", value)
+            return None
+        if isinstance(value, (Path, str)):
+            return Path(value)
+        if value is None or (value and isinstance(value, bool)):
+            for idx, default in enumerate(defaults):
+                if idx > 1 and value is None:
+                    return None
+                element_path = self._append_sample_path(default)
+                _valid = self._search_on_path(element_path)
+                if _valid:
+                    return _valid
+            return None
+        raise TypeError(
+            "Expected a boolean, Path or str for element",
+            f" args, got {type(value)}",
+        )
 
     @property
     def batchid(self) -> str:

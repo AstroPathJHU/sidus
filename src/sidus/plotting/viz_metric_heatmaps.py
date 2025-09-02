@@ -11,6 +11,7 @@ import param
 from .hv_base import HVSDataPlotBase, HVRenderBase
 from .hv_utils import CategorySegments, CategoryLabels, Dendrogram
 from ..shared._constants import HeatmapWidgets, PCAHeatmapWidgets
+from ..tools._utils import _column_to_category, StratifiedSampler
 
 
 class HeatmapBase(HVSDataPlotBase, HVRenderBase):
@@ -30,7 +31,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         default=[],
         doc="List of categories in the order they should be displayed.",
     )
-    n_obs = param.Integer(default=500, bounds=(0, 10000))
+    n_obs = param.Integer(default=500, bounds=(0, 100000))
     n_var = param.Integer(default=50, bounds=(0, 1000))
     uselog = param.Selector(default=False, objects=[True, False])
     invert_axes = param.Boolean(default=False)
@@ -157,12 +158,18 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             return self._select_obs_indices_rank_obs_by()
         return self._select_obs_indices_random_n()
 
+    def _groupby_order(self, adata_element="var"):
+        """
+        Returns the groupby order for the heatmap.
+        """
+        if adata_element == "var":
+            return self.var_groups
+        return self.groupby_groups  # [str(g) for g in self.groupby_groups]
+
     def _prepare_indices(self, indices, adata_element="var"):
         #
         categories = None
-        group_order = (
-            self.groupby_groups if adata_element == "obs" else self.var_groups
-        )
+        group_order = self._groupby_order(adata_element)
         #
         if isinstance(indices, dict):
             categories = np.ravel(
@@ -206,8 +213,8 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             {
                 "xaxis": x,
                 "yaxis": y,
-                "xrotation": 90,
-                "yrotation": self.__init_axes.get("xrotation"),
+                "xrotation": self.__init_axes.get("xrotation"),
+                "yrotation": self.__init_axes.get("yrotation"),
             }
         )
         return (var_names, obs_names, _hmap_data)
@@ -300,14 +307,19 @@ class CompositeHeatmap(HeatmapBase):
         default=10,
         doc="Padding between segments when in the vertical direction.",
     )
-    segment_line_width = param.Integer(default=20, doc="Width of the segments.")
+    segments_options = param.Dict(
+        default={}, doc="Holoviews options for segments."
+    )
+    category_label_options = param.Dict(
+        default={}, doc="Holoviews options for category labels."
+    )
 
     @property
     def groupby_opts(self):
         """
         Returns the groupby options for the heatmap.
         """
-        return ["None"] + self.adata.obs.columns[
+        return ["None"] + self._adata_nunique["obs"].index[
             (self._adata_nunique["obs"] < 50) & (self._adata_nunique["obs"] > 1)
         ].tolist()
 
@@ -550,110 +562,19 @@ class CompositeHeatmap(HeatmapBase):
             return self._select_var_indices_groupby()
         return self._select_var_indices_top_n()
 
-    def _group_and_summarize_obs(self):
-        """
-        Group the observations by the groupby column and summarize the data.
-        """
-        group_indices = self.adata.obs.groupby(self.groupby, observed=False)[
-            self.groupby
-        ].apply(lambda g: g.index.to_numpy())
-        group_indices = group_indices[self.groupby_groups]
-        group_counts = group_indices.apply(len)
-        #
-        return group_indices, group_counts, group_counts.sum()
-
-    def _allocate_obs_group_sizes(self, group_counts, total_n):
-        """
-        Allocate observations group sizes.
-        """
-        # Floor-based proportional targets
-        raw_props = group_counts / total_n * self.n_obs
-        floor_targets = np.floor(raw_props).astype(int)
-        remainders = raw_props - floor_targets
-
-        # Distribute leftover samples to groups with largest remainder
-        allocated = floor_targets.copy()
-        to_distribute = self.n_obs - allocated.sum()
-        if to_distribute > 0:
-            top_up_groups = remainders.nlargest(to_distribute).index
-            allocated[top_up_groups] += 1
-        return allocated
-
-    def _ranked_obs_indices(self, indices, size):
-        """
-        Selects observation indices based on ranking by a column.
-        """
-        return (
-            self.adata.obs[self.rank_obs_by][indices]
-            .nlargest(size)
-            .index.to_numpy()
-        )
-
-    def _allocate_obs_indices(self, group_indices, residual_n, allocated):
-        #
-        result = {}
-        eligible = []
-        # Initial allocation
-        for group in allocated.index:
-            idx = group_indices[group]
-            target = allocated[group]
-            available = len(idx)
-
-            if available <= target:
-                result[group] = idx
-                residual_n -= available
-            else:
-                if self.rank_obs_by == "None":
-                    sampled = np.random.choice(idx, size=target, replace=False)
-                else:
-                    sampled = self._ranked_obs_indices(idx, target)
-                result[group] = sampled
-                residual_n -= target
-                leftover = np.setdiff1d(idx, sampled, assume_unique=True)
-                eligible.append((group, leftover, len(leftover)))
-
-        # Distribute any remaining
-        if residual_n > 0 and eligible:
-            total_remaining = sum(extra for _, _, extra in eligible)
-            for group, leftover, extra in eligible:
-                n_extra = min(
-                    round(residual_n * extra / total_remaining),
-                    len(leftover),
-                    residual_n,
-                )
-                if self.rank_obs_by == "None":
-                    sampled_extra = np.random.choice(
-                        leftover, size=n_extra, replace=False
-                    )
-                else:
-                    sampled_extra = self._ranked_obs_indices(leftover, n_extra)
-                result[group] = np.concatenate([result[group], sampled_extra])
-                residual_n -= n_extra
-                if residual_n <= 0:
-                    break
-
-        # Return the result
-        return result
-
-    def _select_obs_indices_groupby(self):
-        """
-        Select observations from each group in the groupby.
-
-        Either selects randomly or ranked by rank_obs_by column.
-
-        Returns:
-            dict: A dictionary mapping each category in groupby_groups to a
-                list of random observation indices.
-        """
-        group_indices, group_counts, total_n = self._group_and_summarize_obs()
-        if self.n_obs >= total_n:
-            return group_indices.to_dict()
-        allocated = self._allocate_obs_group_sizes(group_counts, total_n)
-        return self._allocate_obs_indices(group_indices, self.n_obs, allocated)
-
     def _select_obs_indices(self):
         if self.groupby != "None":
-            return self._select_obs_indices_groupby()
+            if self.rank_obs_by != "None":
+                obs_cols = [self.rank_obs_by, self.groupby]
+            else:
+                obs_cols = [self.groupby]
+            return StratifiedSampler(
+                df=self.adata.obs.loc[:, obs_cols],
+                groups=self.groupby,
+                n_rows=self.n_obs,
+                rank_by=self.rank_obs_by,
+                groupby_groups=self.groupby_groups,
+            ).select_indices()
         if self.rank_obs_by != "None" and self.groupby == "None":
             return self._select_obs_indices_rank_obs_by()
         return self._select_obs_indices_random_n()
@@ -669,25 +590,16 @@ class CompositeHeatmap(HeatmapBase):
             return "var groups"
         return self.groupby
 
-    def _groupby_order(self, adata_element="var"):
-        """
-        Returns the groupby order for the heatmap.
-        """
-        if adata_element == "var":
-            return self.var_groups
-        return self.groupby_groups
-
-    def _category_segments(self, adata_element="var"):
+    def _category_segments(self, sopts, adata_element="var"):
         #
         return CategorySegments(
             indices=self._indices[adata_element],
             invert_axes=self.invert_axes,
             groupby=self._groupby_label(adata_element),
             groupby_order=self._groupby_order(adata_element),
-            plot_options={"cmap": self.cmap},
+            plot_options=sopts,
             horizontal_padding=self.horizontal_padding,
             vertical_padding=self.vertical_padding,
-            line_width=self.segment_line_width,
             element=adata_element,
         ).render_segments()
 
@@ -699,6 +611,7 @@ class CompositeHeatmap(HeatmapBase):
             groupby=self._groupby_label(adata_element),
             groupby_order=self._groupby_order(adata_element),
             element=adata_element,
+            plot_options=self.category_label_options,
         ).render_labels()
 
     def _dendrograms(self, adata_element="var"):
@@ -721,21 +634,30 @@ class CompositeHeatmap(HeatmapBase):
         #
         if isinstance(self._indices["obs"], dict):
             #
-            self._update_cmap(
+            _column_to_category(self.adata.obs, self.groupby)
+            cmap = self._get_cmap(
                 self.adata.obs.loc[:, self.groupby],
                 use_init=False,
                 uns=self.adata.uns,
+                colorby=self.groupby,
+                categories=self.groupby_groups,
             )
+            sopts = self.segments_options.copy()
+            sopts.setdefault("cmap", cmap)
             #
-            segments.append(self._category_segments(adata_element="obs"))
+            segments.append(self._category_segments(sopts, adata_element="obs"))
             labels.append(self._category_labels(adata_element="obs"))
         #
         if isinstance(self._indices["var"], dict):
-            if isinstance(self.cmap, str) or not set(self.var_groups).issubset(
-                set(self.cmap.keys())
+            if isinstance(cmap, str) or not set(self.var_groups).issubset(
+                set(cmap.keys())
             ):
-                self.cmap = "Set1"
-            segments.append(self._category_segments(adata_element="var"))
+                cmap = "Set1"
+            #
+            sopts = self.segments_options.copy()
+            sopts.setdefault("cmap", cmap)
+            #
+            segments.append(self._category_segments(sopts, adata_element="var"))
             labels.append(self._category_labels(adata_element="var"))
         #
         return hv.Overlay(
@@ -751,7 +673,6 @@ class CompositeHeatmap(HeatmapBase):
         #
         group_hmap.opts(hv.opts.HeatMap(colorbar_position="left"))
         #
-
         var_dendrogram = self._dendrograms(adata_element="var")
         obs_dendrogram = self._dendrograms(adata_element="obs")
         #

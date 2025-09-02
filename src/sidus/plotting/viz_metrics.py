@@ -2,18 +2,30 @@
 
 from abc import abstractmethod
 
+import datashader as ds
 import holoviews as hv
 from holoviews import opts
+from holoviews.operation.datashader import datashade, dynspread, rasterize
 import numpy as np
-import pandas as pd
+from pandas import DataFrame, Series
 import panel as pn
 import param
 
 from .hv_base import HVRenderBase, HVSDataPlotBase
-from ..shared._constants import PlotDocs, MetricWidgets, ScatterWidgets
+from ..shared._constants import (
+    PlotDocs,
+    PlotOptions,
+    MetricWidgets,
+    ScatterWidgets,
+)
 from ..shared._docs import _docstring
 from ..tools._math import get_histogram, get_histogram_parameters
-from ..tools._utils import _is_discrete, _get_std_title, _series_to_category
+from ..tools._utils import (
+    _is_discrete,
+    _get_std_title,
+    StratifiedSampler,
+    zero_padded_dataframe,
+)
 
 
 class MetricsPlotBase(HVSDataPlotBase):
@@ -29,6 +41,7 @@ class MetricsPlotBase(HVSDataPlotBase):
     kind = param.Selector(objects=["histogram", "violin", "bar"])
     kde = param.Boolean(default=True, doc=PlotDocs.KDE)
     step_size = param.Number(default=0, bounds=(0, None))
+    agg_func = param.Selector(objects=["mean", "median", "sum"], default="mean")
 
     @property
     def as_layout(self):
@@ -76,13 +89,6 @@ class MetricsPlotBase(HVSDataPlotBase):
     def _update_column_options(self):
         """
         Update available columns for selection.
-
-        Updates the column options based on the current basis and colorby
-        selection. For example, if the basis is 'var_columns', it will update
-        the column options to include the var columns. This method triggers
-        a change in the plot unless it is silenced externally, if silenced
-        it must be triggered manually to sync with ``column_options`` and the
-        plot itself.
         """
         column_options = getattr(self, f"_update_{self.basis}_column_options")()
         #
@@ -103,14 +109,16 @@ class MetricsPlotBase(HVSDataPlotBase):
     def _default_grouping_categories(self, with_columns=False):
         """
         Used to get the grouping categories for colorby or groupby.
-
-        Lanched in _on_basis_change. Differentiates between obs and var
-        basis vs var_columns basis.
         """
         elem = "var" if self.basis == "var_columns" else "obs"
-        gopts = self.adata_element.columns[
-            (self._adata_nunique[elem] < 20) & (self._adata_nunique[elem] > 1)
-        ].tolist()
+        gopts = (
+            self._adata_nunique[elem]
+            .index[
+                (self._adata_nunique[elem] < 100)
+                & (self._adata_nunique[elem] > 1)
+            ]
+            .tolist()
+        )
         if with_columns:
             return ["None", "columns"] + gopts
         return ["None"] + gopts
@@ -139,23 +147,57 @@ class MetricsPlotBase(HVSDataPlotBase):
         if self.basis == "var":
             self._update_column_options()
 
-    def _get_column_dim(self, value=None, bounds=None):
-        name = value or self._column_name()
-        dim = hv.Dimension("values", label=_get_std_title(name))
+    def _set_cmap(self, df):
+        """
+        Set the colormap for the plot.
+
+        This method is used to set the colormap based on the current
+        colorby selection and the available colors in the adata.uns.
+        """
+        if (
+            self.colorby == "columns"
+            or len(self.column_value) == 0
+            or (self.colorby == "None" and self.groupby == "None")
+        ):
+
+            return "color", self._get_cmap(None)
+        #
+        colorid = "group" if self.colorby == "None" else "color"
+        colorby = getattr(self, f"{colorid}by")
+        groups = sorted(self.param[f"{colorid}by_groups"].objects)
+        #
+        return colorid, self._get_cmap(
+            df[colorid], uns=self.adata.uns, colorby=colorby, categories=groups
+        )
+        #
+
+    def _handle_histogram_colors(self, df):
+        """
+        Handle the colors for the histogram plot.
+        """
+        _, cmap = self._set_cmap(df)
+        #
+        if self.colorby == "None" or len(self.column_value) == 0:
+            unique_colors = ["All"]
+            colorby_id = "all"
+        elif self.colorby == "columns":
+            unique_colors = sorted(self.column_value)
+            colorby_id = "columns"
+        else:
+            unique_colors = sorted(self.colorby_groups)
+            colorby_id = self.colorby
+        #
+        color_cycle = hv.Cycle(self._get_colors_from_cmap(cmap, unique_colors))
+        #
+        return unique_colors, colorby_id, color_cycle
+
+    def _get_column_dim(self, bounds=None):
+        dim = hv.Dimension("values", label=self._column_name())
         return dim if bounds is None else dim.clone(range=bounds)
 
     def _histogram_from_df(self, df, c_color, _step_size, bounds):
         """
         Generate a histogram from the DataFrame.
-
-        Args:
-            df: The DataFrame containing the data.
-            c_color: The color for the histogram.
-            _step_size: The step size for the histogram.
-            bounds: The bounds for the histogram.
-
-        Returns:
-            A HoloViews Area object representing the histogram.
         """
         vdim, pidx = ["Density", 1] if self.kde else ["Frequency", 2]
         color_df = df.loc[df["color"] == c_color, "values"]
@@ -167,34 +209,21 @@ class MetricsPlotBase(HVSDataPlotBase):
             label=_get_std_title(c_color),
         )
 
-    def _render_histogram_overlay(self, df):
+    def _render_histogram_overlay(self, df, unique_colors, colorby_id, c_cycle):
         #
-        uni_col = sorted(df["color"].unique())
         _step_size, bounds = get_histogram_parameters(
             df["values"].values, self.step_size
         )
         #
-        overlays = []
-        for c_color in uni_col:
-            overlays.append(
-                self._histogram_from_df(df, c_color, _step_size, bounds)
-            )
-        #
-        c_cycle = hv.Cycle(self._get_colors_from_cmap(uni_col))
-        kdim = (
-            []
-            if self.colorby == "None"
-            else [
-                hv.Dimension(
-                    "color", label=_get_std_title(self.colorby), values=uni_col
-                )
-            ]
-        )
         overlays = hv.Overlay(
-            overlays,
-            group=_get_std_title(self._column_name()),
-            kdims=kdim,
+            [
+                self._histogram_from_df(df, c_color, _step_size, bounds)
+                for c_color in unique_colors
+            ],
+            group=self._column_name(),
+            kdims=hv.Dimension("color", label=_get_std_title(colorby_id)),
         )
+        #
         return overlays.opts(
             opts.Area(
                 fill_color=c_cycle, line_color=c_cycle, **self.plot_options
@@ -204,82 +233,84 @@ class MetricsPlotBase(HVSDataPlotBase):
 
     def _render_histogram(self, df):
         #
+        unique_colors, colorby_id, color_cycle = self._handle_histogram_colors(
+            df
+        )
+        #
         if self.groupby == "None":
-            return self._render_histogram_overlay(df)
+            return self._render_histogram_overlay(
+                df, unique_colors, colorby_id, color_cycle
+            )
         #
         layouts = []
-        group_id = ""
         cols = len(self.groupby_groups)
         #
         for group in sorted(self.groupby_groups):
             group_id = f"{self.groupby}: {str(group)} - "
             group_df = df.loc[df["group"] == group]
-            overlay = self._render_histogram_overlay(group_df)
+            overlay = self._render_histogram_overlay(
+                group_df, unique_colors, colorby_id, color_cycle
+            )
             layouts.append(overlay.relabel(group_id))
         #
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 
-    def _get_grouping_kdims(self):
+    def _get_dims(self):
         """
-        get the kdims for Violin and Bar plots.
+        get the dims for Violin and Bar plots.
         """
-        if self.groupby == "None" and self.colorby == "None":
-            return hv.Dimension("group", label="Group")
-        #
         kdims = []
         #
         if self.groupby != "None":
-            kdims.append(
-                hv.Dimension("group", label=_get_std_title(self.groupby))
-            )
+            group_label = _get_std_title(self.groupby)
+            kdims.append(hv.Dimension("group", label=f" {group_label}"))
+
+        #
         if self.colorby != "None":
             kdims.append(
                 hv.Dimension("color", label=_get_std_title(self.colorby))
             )
-        return kdims
+        #
+        if not kdims:
+            kdims.append(hv.Dimension("color", label="Group"))
+        #
+        return kdims, [self._get_column_dim()], self._column_name()
 
     def _render_violin(self, df):
         #
-        violin = hv.Violin(
-            df,
-            kdims=self._get_grouping_kdims(),
-            vdims=self._get_column_dim(),
-            group=_get_std_title(self._column_name()),
-        ).sort()
+        kdims, vdims, group = self._get_dims()
+        colorid, cmap = self._set_cmap(df)
         #
-        violin_args = {"violin_cmap": self.cmap}
-        #
-        if self.colorby != "None":
-            violin_args["violin_color"] = hv.dim("color").str()
-        #
+        violin = hv.Violin(df, kdims=kdims, vdims=vdims, group=group).sort()
+        violin_args = {
+            "violin_cmap": cmap,
+            "violin_color": hv.dim(colorid).str(),
+        }
         return violin.opts(opts.Violin(**violin_args, **self.plot_options))
 
     def _render_bar(self, df):
         #
-        popts = self.plot_options.copy()
-        agg_func = popts.pop("agg_func", "mean")
-        if agg_func == "mean":
-            agg_func = np.mean
-        elif agg_func == "sum":
-            agg_func = np.sum
-        else:
-            raise NotImplementedError(agg_func)
-        #
-        bars = (
-            hv.Bars(
-                df,
-                kdims=self._get_grouping_kdims(),
-                vdims=self._get_column_dim(),
-                group=_get_std_title(self._column_name()),
+        if self.agg_func not in PlotOptions.BAR_AGGERGATE_OPTIONS:
+            raise ValueError(
+                f"Invalid aggregation function: {self.agg_func}. "
+                "Available options are: "
+                f"{', '.join(PlotOptions.BAR_AGGERGATE_OPTIONS.keys())}."
             )
+        agg_func = PlotOptions.BAR_AGGERGATE_OPTIONS.get(self.agg_func)
+        #
+        kdims, vdims, group = self._get_dims()
+        colorid, cmap = self._set_cmap(df)
+        bars = (
+            hv.Bars(df, kdims=kdims, vdims=vdims, group=group)
             .aggregate(function=agg_func)
             .sort()
         )
-        # to color groups with no colorby
-        # use color=hv.dim("group").str()
-        # is buggy with colorby for some reason
         #
-        return bars.opts(opts.Bars(cmap=self.cmap, **popts))
+        return bars.opts(
+            opts.Bars(
+                cmap=cmap, color=hv.dim(colorid).str(), **self.plot_options
+            )
+        )
 
     @abstractmethod
     def _get_data_df(self):
@@ -304,12 +335,6 @@ class MetricsPlotBase(HVSDataPlotBase):
     def _validate_column_inputs(self, column):
         """
         Validate the column input for the plot.
-
-        Args:
-            column: The column input to validate.
-
-        Raises:
-            TypeError: If the column input is not valid.
         """
         if column is None:
             return
@@ -347,6 +372,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         for table_name in self.table_names:
             if table_name is not None:
                 self.table_name = table_name
+                self._on_table_name_change()
             if isinstance(self.columns, list):
                 for column in self.columns:
                     self._validate_column_inputs(column)
@@ -424,7 +450,6 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         Update available ``colorby`` options for selection.
         """
         self._sync_group_options("colorby")
-        #
         if self.colorby != "columns" and len(self.column_value) > 1:
             self._update_column_options()
 
@@ -432,49 +457,92 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         """
         The label for the column to be plotted.
         """
-        if self.colorby == "columns":
-            if self.column_id is not None:
-                return self.column_id
-        elif len(self.column_value) == 1:
-            return self.column_value[0]
-        return "values"
+        if self.colorby == "columns" and self.column_id is not None:
+            return f"{_get_std_title(self.column_id)} "
+        if self.colorby != "columns" and len(self.column_value) == 1:
+            return f"{_get_std_title(self.column_value[0])} "
+        return "Values"
+
+    def _sample_adata(self, n_rows=100000):
+        """
+        Sample the adata object to reduce the number of rows for plotting.
+        """
+        sampling_groupby_groups = {}
+        #
+        if self.groupby != "None":
+            sampling_groupby_groups[self.groupby] = self.groupby_groups
+        if self.colorby not in ("None", "columns"):
+            sampling_groupby_groups[self.colorby] = self.colorby_groups
+        #
+        groups = list(sampling_groupby_groups.keys())
+        sampler = StratifiedSampler(
+            self.adata_element().loc[:, groups],
+            groups=groups,
+            n_rows=n_rows,
+            groupby_groups=sampling_groupby_groups,
+        )
+        inds = sampler.select_indices(as_dict=False)
+        #
+        if self.basis == "var_columns":
+            adata = self.adata[:, inds]
+        else:
+            adata = self.adata[inds, :]
+        #
+        return adata, sampler.group_sizes
 
     def _get_data_df(self):
         #
-        df = self._get_data(element=self.basis, column=self.column_value)
+        sampling_groups = []
+        sampling_groupby_groups = {}
+        #
+        adata, group_counts = self._sample_adata()
+        df = self._get_data(
+            element=self.basis, column=self.column_value, adata=adata
+        )
         if isinstance(df, np.ndarray):
-            df = pd.DataFrame(
-                df, columns=self.column_value, index=self.adata_element.index
+            df = DataFrame(
+                df,
+                columns=self.column_value,
+                index=self.adata_element(adata).index,
             )
-        if not isinstance(df, pd.DataFrame):
+        if not isinstance(df, DataFrame):
             raise TypeError(
                 f"Expected data to be a DataFrame, got {type(df)}"
                 "internal error, please report."
             )
         #
-        if self.groupby in self.adata_element:
-            df["group"] = self.adata_element.loc[:, self.groupby].astype(str)
+        if self.groupby != "None":
+            df["group"] = (
+                self.adata_element(adata).loc[:, self.groupby].astype(str)
+            )
+            sampling_groups.append("group")
+            sampling_groupby_groups["group"] = self.groupby_groups
         else:
             df["group"] = "All"
         #
         if self.colorby == "columns":
             df = df.melt(var_name="color", value_name="values", id_vars="group")
-            self._update_cmap(None, uns=self.adata.uns)
-        elif self.colorby in self.adata_element:
+            sampling_groups.append("color")
+            sampling_groupby_groups["color"] = self.column_value
+        elif self.colorby != "None":
             # could do better if colorby is in obs and column in obs
             df = df.rename(columns={self.column_value[0]: "values"})
-            col_data = self.adata_element.loc[:, self.colorby]
-            self._update_cmap(col_data, uns=self.adata.uns)
-            df["color"] = col_data.astype(str)
+            df["color"] = (
+                self.adata_element(adata).loc[:, self.colorby].astype(str)
+            )
+            sampling_groups.append("color")
+            sampling_groupby_groups["color"] = self.colorby_groups
         else:
             df = df.rename(columns={self.column_value[0]: "values"})
             df["color"] = "All"
-            self._update_cmap(None, uns=self.adata.uns)
         #
-        if len(self.param.colorby_groups.objects) > 1:
-            df = df[df["color"].isin(map(str, self.colorby_groups))]
-        if len(self.param.groupby_groups.objects) > 1:
-            df = df[df["group"].isin(map(str, self.groupby_groups))]
+        df = zero_padded_dataframe(
+            df,
+            sampling_groups,
+            value_cols="values",
+            n_rows=2,
+            group_counts=group_counts,
+        )
         #
         return df
 
@@ -523,9 +591,6 @@ class ScatterPlotBase(HVSDataPlotBase):
     def obsm_array_basis_opts(self):
         """
         Get the basis for the x dimension based on the selected basis.
-
-        Returns:
-            The basis for the x dimension.
         """
         return [bas for bas in self.adata.obsm if bas.startswith("X_")]
 
@@ -541,17 +606,12 @@ class ScatterPlotBase(HVSDataPlotBase):
     def colorby_opts(self):
         """
         Collect available ``colorby`` options for selection.
-
-        Need to restrict large categories to avoid performance issues.
         """
 
     @property
     def dimensions_opts(self):
         """
         Find the available dimensions options based on the basis.
-
-        Returns:
-            A list of available dimensions options.
         """
         if self.basis == "var":
             return self._update_var_column_options()
@@ -611,6 +671,8 @@ class ScatterPlotBase(HVSDataPlotBase):
         The dimensions should be updated to reflect the new ``var_names``.
         """
         if self.basis == "var":
+            self._update_param("colorby", self.colorby_opts)
+            self._on_colorby_change()
             self._update_dimensions_options()
 
     @abstractmethod
@@ -628,31 +690,29 @@ class ScatterPlotBase(HVSDataPlotBase):
     def _get_colorby_column_data(self, df):
         """
         Add a color column to the DataFrame based on the colorby selection.
-
-        Args:
-            df: The DataFrame to which the color column will be added.
-
-        Returns:
-            The DataFrame with the added color column.
         """
         el = self.basis if self.basis == "var_columns" else None
         color = self._get_data(element=el, column=self.colorby)
         #
-        if len(self.param.colorby_groups.objects) > 1:
-            if not isinstance(color, pd.DataFrame):
-                raise TypeError(
-                    "Internal error, colorby should be a DataFrame "
-                    f"but got {type(color)}, please report."
-                )
-            df["color"] = color.astype(str)
-            return df[df["color"].isin(map(str, self.colorby_groups))]
-        #
         if isinstance(color, np.ndarray):
-            color = pd.Series(
-                color, index=self.adata_element.index, name="color"
+            color = Series(
+                color, index=self.adata_element().index, name="color"
+            )
+        #
+        if not isinstance(color, (Series, DataFrame)):
+            raise TypeError(
+                "Internal error, colorby should be a Series or DataFrame "
+                f"but got {type(color)}, please report this issue."
             )
         #
         df["color"] = color
+        #
+        if _is_discrete(df["color"], 20):
+            df["color"] = df["color"].astype(str)
+        #
+        if len(self.param.colorby_groups.objects) > 1:
+            return df[df["color"].isin(self.colorby_groups)]
+        #
         return df
 
     def _get_data_df(self):
@@ -665,14 +725,14 @@ class ScatterPlotBase(HVSDataPlotBase):
             )
         #
         if isinstance(df, np.ndarray):
-            df = pd.DataFrame(
-                df, columns=["x", "y"], index=self.adata_element.index
+            df = DataFrame(
+                df, columns=["x", "y"], index=self.adata_element().index
             )
         else:
             df = df.rename(
                 columns={self.dimensions[0]: "x", self.dimensions[1]: "y"}
             )
-        # dims = self._check_uselog(x, y)
+        #
         if self.colorby != "None":
             return self._get_colorby_column_data(df)
         return df
@@ -680,30 +740,17 @@ class ScatterPlotBase(HVSDataPlotBase):
     def _kdim(self, axis, lims, lbl=None):
         """
         Get the label for the dimension based on the ndim.
-
-        Args:
-            ndim: The dimension index (0 or 1).
-            lbl: Optional label to prepend to the dimension label.
-
-        Returns:
-            A holoviews dimension with a formatted label.
         """
         ndim = 0 if axis == "x" else 1
         if lbl is not None:
-            lbl = _get_std_title(f"{lbl} {str(self.dimensions[ndim])}")
+            lbl = _get_std_title(f"{lbl} {self.dimensions[ndim]}")
         else:
-            lbl = _get_std_title(str(self.dimensions[ndim]))
+            lbl = _get_std_title(self.dimensions[ndim])
         return hv.Dimension(axis, label=lbl, range=lims[ndim])
 
     def _get_dims(self, df):
         """
         Get the dimensions for the scatter plot.
-
-        Args:
-            df: The DataFrame containing the data.
-
-        Returns:
-            A tuple of x and y dimensions.
         """
         if self.basis in self.default_basis_opts:
             lbl = None
@@ -713,50 +760,139 @@ class ScatterPlotBase(HVSDataPlotBase):
         kdims = [self._kdim("x", lims, lbl), self._kdim("y", lims, lbl)]
         return kdims, lims
 
+    def _clean_plot_options(self, plot_opts, options_to_remove=None):
+        """
+        Clean the plot options for the scatter plot.
+        """
+        if options_to_remove is None:
+            options_to_remove = [
+                "legend_offset",
+                "legend_opts",
+                "legend_position",
+            ]
+        for k in options_to_remove:
+            if k in plot_opts:
+                del plot_opts[k]
+        return plot_opts
+
+    def _get_cmap_sp(self, df=None, check_as_dict=False):
+        #
+        if df is None:
+            return self._get_cmap(None, default_categorical=False)
+        #
+        cmap = self._get_cmap(
+            df["color"],
+            default_categorical=False,
+            uns=self.adata.uns,
+            colorby=self.colorby,
+            categories=self.param.colorby_groups.objects,
+        )
+        #
+        if check_as_dict and not isinstance(cmap, dict):
+            cmap = dict(
+                zip(
+                    self.colorby_groups,
+                    self._get_colors_from_cmap(cmap, self.colorby_groups),
+                )
+            )
+        return cmap
+
     def _render_scatter_no_color(self):
         """
         Render a scatter plot without color grouping.
         """
         df = self._get_data_df()
         kdims, lims = self._get_dims(df)
-        self._update_cmap(None, default_categorical=False, uns=self.adata.uns)
+        _plot_opts = self.plot_options.copy()
         #
-        return hv.Points(df, kdims=kdims).opts(
-            cmap=self.cmap, xlim=lims[0], ylim=lims[1], **self.plot_options
+        plot = hv.Points(df, kdims=kdims)
+        #
+        if df.shape[0] > 10000:
+            _plot_opts = self._clean_plot_options(_plot_opts)
+            plot = rasterize(plot, dynamic=False)
+        #
+        return plot.opts(
+            cmap=self._get_cmap_sp(), xlim=lims[0], ylim=lims[1], **_plot_opts
         )
+
+    def _render_scatter_color_large(self, df, kdims, vdims, plot_opts):
+        """
+        Render a scatter plot with color grouping for large datasets.
+        """
+        cmap = self._get_cmap_sp(df, check_as_dict=True)
+        #
+        plots = {}
+        color_key = {}
+        colors = sorted(self.colorby_groups)
+        #
+        for color in colors:
+            df1 = df.loc[df["color"] == color]
+            plots[color] = hv.Points(df1, kdims)
+            color_key[color] = hv.Points([(0, 0)], label=str(color)).opts(
+                color=cmap[color], size=0
+            )
+        #
+        if len(plots) > 1:
+            dynplot = dynspread(
+                datashade(
+                    hv.NdOverlay(plots, kdims=["color"]),
+                    aggregator=ds.by("color", ds.count()),
+                    color_key=cmap,
+                    min_alpha=75,
+                    dynamic=False,
+                ),
+                threshold=0.95,
+            )
+        elif len(plots) == 1:
+            dynplot = rasterize(
+                hv.NdOverlay(plots, kdims=["color"]), dynamic=False
+            ).opts(cmap=list([cmap[colors[0]]]))
+        else:
+            raise ValueError(
+                "Internal error, please report this issue. "
+                "No data available for the selected color groups."
+            )
+        #
+        plot_opts = self._clean_plot_options(
+            plot_opts, ["colorbar", "colorbar_opts"]
+        )
+        #
+        return dynplot * hv.NdOverlay(color_key, kdims=vdims).opts(**plot_opts)
 
     def _render_scatter_color(self):
         """
         Render a scatter plot with color grouping.
         """
         df = self._get_data_df()
-        kdims, lims = self._get_dims(df)
-        self._update_cmap(
-            df["color"], default_categorical=False, uns=self.adata.uns
-        )
+        kdims, _ = self._get_dims(df)
+        #
+        vdims = [hv.Dimension("color", label=_get_std_title(self.colorby))]
         #
         _plot_opts = self.plot_options.copy()
-        _plot_opts.update(
-            {
-                "color": hv.dim("color"),
-                "cmap": self.cmap,
-                "xlim": lims[0],
-                "ylim": lims[1],
-            }
-        )
         #
-        if _is_discrete(df["color"], 10):
-            df["color"] = _series_to_category(df["color"])
-            _plot_opts["legend_position"] = "bottom_left"
-        else:
-            _plot_opts["legend_position"] = "top_right"
+        if df.shape[0] > 10000 and not _is_discrete(df["color"], 20):
+            #
+            _plot_opts = self._clean_plot_options(_plot_opts)
+            # pylint: disable = no-member
+            return rasterize(
+                hv.Points(df, kdims, vdims),
+                aggregator=ds.mean("color"),
+                dynamic=False,
+            ).opts(cmap=self._get_cmap_sp(df), **_plot_opts)
         #
-        vdims = [hv.Dimension("color", label=self.colorby)]
+        if df.shape[0] > 10000:
+            return self._render_scatter_color_large(
+                df, kdims, vdims, _plot_opts
+            )
+        #
         if "count" in df.columns:
             size_scaling = _plot_opts.pop("size", 10)
             _plot_opts["size"] = hv.dim("count").norm() * size_scaling
             vdims.append(hv.Dimension("count"))
             _plot_opts.setdefault("alpha", 0.5)
+        _plot_opts.update(
+            {"color": hv.dim("color"), "cmap": self._get_cmap_sp(df)}
+        )
         #
         return hv.Points(df, kdims=kdims, vdims=vdims).opts(**_plot_opts)
 
@@ -789,9 +925,11 @@ class ScatterPlotBase(HVSDataPlotBase):
         for table_name in self.table_names:
             if table_name is not None:
                 self.table_name = table_name
+                self._on_table_name_change()
             for colorby in self.colorbys:
                 if colorby is not None:
                     self.colorby = colorby
+                    self._on_colorby_change()
                 for i, dims in enumerate(self.x_dimensions):
                     if dims is not None:
                         self.dimensions = [dims, self.y_dimensions[i]]
@@ -832,8 +970,6 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
     def colorby_opts(self):
         """
         Collect available ``colorby`` options for selection.
-
-        Need to restrict large categories to avoid performance issues.
         """
         if self.basis == "var_columns":
             return ["None"] + self.adata.var.columns.tolist()

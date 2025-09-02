@@ -240,7 +240,7 @@ def add_table_from_dataframe(
     metadata_ids = [
         col
         for col in metadata_ids
-        if col not in expression_ids + coordinate_ids
+        if col not in expression_ids + coordinate_ids and col in cells.columns
     ]
     #
     adata = AnnData(

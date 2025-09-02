@@ -28,7 +28,6 @@ from ..tools.spatial import (
     _translate_geoms,
     _geom_to_point,
 )
-from ..tools._math import get_transformed_aabb
 from ..tools.sdata_utils.accessors import ShapesHandler
 from .viz_image import ShowImage
 from ..shared._constants import ShowShapesOptions
@@ -365,10 +364,11 @@ class ShowDatashaderShapes(ShowShapesBase):
         img = shaded.to_pil()
         # Translate bounding box based on existing bounds
         if self._bb is not None:
-            bb = get_transformed_aabb(
-                self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
-                self._bb,
-            )
+            # bb = get_transformed_aabb(
+            #    self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+            #    self._bb,
+            # )
+            bb = self._bb
         else:
             bb = [0, 0]
         x_offset, y_offset = bb[:2]
@@ -682,8 +682,8 @@ class ShowShapes(ShowImage):
                 geom_kwargs,
                 shape_key,
                 self.ax,
-                self.__shapes.transform,
-                self.__shapes.bb,
+                self.__shapes.transform(),
+                self.__shapes.scaled_bb,
             ).plot_geoms()
         else:
             ShowDatashaderShapes(
@@ -691,7 +691,7 @@ class ShowShapes(ShowImage):
                 geom_kwargs,
                 shape_key,
                 self.ax,
-                self.__shapes.transform,
+                self.__shapes.transform(),
                 self.__shapes.bb,
             ).plot_datashader()
 

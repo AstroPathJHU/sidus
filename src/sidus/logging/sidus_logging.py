@@ -7,12 +7,21 @@ import warnings
 
 from ._log_constants import LOGDEFS
 
-# this message is coming from spatialdata_io and we are ignoring it because it
-# is not something we can control / maintain thus it just causes confusion
+# these messages are coming from spatialdata_io and we are ignoring it
+# because it is not something we can control / maintain thus it just
+# causes confusion
 #
 warnings.filterwarnings(
     "ignore",
+    message=".*legacy Dask DataFrame implementation is deprecated.*",
+)
+warnings.filterwarnings(
+    "ignore",
     message="Importing read_text from `anndata` is deprecated.",
+)
+warnings.filterwarnings(
+    "ignore",
+    message=".*ignoring keyword argument 'read_only'.*",
 )
 
 

@@ -10,6 +10,7 @@ from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
 from .loaders import load_visium, load_astropath, load_xenium
+from ..logging import sidus_logger
 from ..tools.sdata_utils.helpers import AttrsHandler, concat_tables
 from ..shared._constants import PCONST
 from ..shared._docs import _docstring
@@ -56,6 +57,12 @@ class BaseProject:
 
     def _process_sample(self, sampleid, **input_args):
         """load a sample"""
+        sidus_logger.debug(
+            "Processing sample %s with %s", sampleid, self.operation_key
+        )
+        sidus_logger.debug(
+            "kwargs: %s", {**input_args, **self.paths.project_kwargs}
+        )
         return self.OPERATION_MAPPING[self.operation_key](
             sampleid=sampleid,
             sample_path=self.paths.append_project_path(sampleid),
@@ -67,6 +74,7 @@ class BaseProject:
         """
         If the samples_path is not valid and a list of sampleids are provided
         """
+        sidus_logger.debug("Processing %d samples", len(sampleids))
         return [
             self._process_sample(sampleid, **input_args)
             for sampleid in sampleids
@@ -81,6 +89,14 @@ class BaseProject:
         samples_df = read_csv(self.paths.samples)
         samples_df.columns = map(str.lower, samples_df.columns)
         samples_df["sampleid"] = samples_df["sampleid"].astype(str)
+        if self.sampleids:
+            total_samples = len(self.sampleids)
+        elif "isgood" in samples_df.columns:
+            total_samples = samples_df["isgood"].sum()
+        else:
+            total_samples = len(samples_df.index)
+        #
+        sidus_logger.debug("Processing %d samples", total_samples)
         #
         samples_dict = samples_df.to_dict(orient="records")
         #
@@ -94,8 +110,7 @@ class BaseProject:
             ) or isgood == 0:
                 continue
             #
-            input_args = {**kwargs, **sample_row}
-            sdatas += self._process_samples_from_list([sampleid], **input_args)
+            sdatas += [self._process_sample(sampleid, **kwargs, **sample_row)]
         return sdatas
 
     def _process_samples(self, **kwargs):
@@ -215,7 +230,7 @@ class LoadProject(BaseProject):
         sdata = sd_concat(sdatas)
         if self.merge_tables:
             for dtype in AttrsHandler(sdata).table_datatypes.keys():
-                sdata = concat_tables(sdata, dtype)
+                concat_tables(sdata, dtype)
         return sdata
 
 
@@ -260,7 +275,7 @@ def load_project(*args, **kwargs) -> SpatialData:
         merge_tables: Whether to merge tables across datatypes after loading.
             Defaults to `False`.
         **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
-            (namely: ``project_path``, ``samples_path``).
+            (namely: ``project_path``, ``samples_csv_path``).
 
     Returns:
         A `SpatialData` object containing the loaded and optionally merged

@@ -5,6 +5,7 @@
 # pylint: disable = too-many-locals
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Union, Optional
 
 import holoviews as hv
@@ -89,6 +90,7 @@ def scatter_plot(
     colorby_groups: Optional[Union[str, list[str]]] = None,
     uselog: Optional[bool] = False,
     dynamic: Optional[bool] = True,
+    debug: Optional[bool] = False,
     **plot_options,
 ):
     """
@@ -143,6 +145,7 @@ def scatter_plot(
         uselog=uselog,
         plot_options=plot_options,
         dynamic=dynamic,
+        debug=debug,
     ).render_output()
 
 
@@ -166,7 +169,8 @@ def ranked_heatmap(
     invert_axes: Optional[bool] = False,
     horizontal_padding: Optional[int] = 1,
     vertical_padding: Optional[int] = 10,
-    segment_line_width: Optional[int] = 20,
+    segments_options: Mapping[str, Any] = MappingProxyType({}),
+    category_label_options: Mapping[str, Any] = MappingProxyType({}),
     dynamic: Optional[bool] = False,
     **kwargs,
 ):
@@ -247,7 +251,8 @@ def ranked_heatmap(
         invert_axes=invert_axes,
         horizontal_padding=horizontal_padding,
         vertical_padding=vertical_padding,
-        segment_line_width=segment_line_width,
+        segments_options=dict(segments_options),
+        category_label_options=dict(category_label_options),
         dynamic=dynamic,
         plot_options=kwargs,
     ).render_output()

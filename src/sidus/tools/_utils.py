@@ -1,23 +1,24 @@
 """utilies or common elements used primarily by tools module"""
 
 from collections.abc import Mapping
+from itertools import product
 import os
 from typing import Optional, Union, Any
 from pathlib import Path
+from random import uniform
+
 
 import dask.array as da
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
 from matplotlib.pyplot import get_cmap
-from numpy import zeros, arange, ndarray, array
+import numpy as np
 from numpy.random import (
     MT19937,
     SeedSequence,
     RandomState as NumpyRand,
-    seed,
-    rand,
 )
 from packaging.version import Version
-from pandas import DataFrame, CategoricalDtype, Series
+from pandas import DataFrame, CategoricalDtype, Series, concat
 from pandas.api.types import is_string_dtype
 
 from ..shared._constants import DCONST, MIFDEFCONST
@@ -42,6 +43,9 @@ def _get_std_title(s):
     Removes "_" and white space. Also captializes words if they have no
     capital letters.
     """
+    if not isinstance(s, str):
+        s = str(s)
+    #
     words = s.replace("_", " ").split()
     #
     title = " ".join(
@@ -51,20 +55,29 @@ def _get_std_title(s):
     return title.strip()
 
 
-def _series_to_category(series: Series):
+def _series_to_category(
+    series: Union[DataFrame, Series], col: str = None
+) -> Series:
     """convert a series to category if not already done"""
-    if not isinstance(series, CategoricalDtype):
+    if isinstance(series, DataFrame):
+        if col is None:
+            series = series.iloc[:, 0]
+        else:
+            series = series[col]
+    if not isinstance(series.dtype, CategoricalDtype):
         return series.astype(str).astype("category")
     return series
 
 
 def _column_to_category(df: DataFrame, col: str):
     """convert a data frame columne to category if not already done"""
-    if col in df.columns and not isinstance(df[col], CategoricalDtype):
-        df[col] = df[col].astype("category")
+    if col in df.columns and not isinstance(df[col].dtype, CategoricalDtype):
+        df[col] = df[col].astype(str).astype("category")
 
 
-def _is_discrete(series, nunique=50):
+def _is_discrete(
+    series: Union[DataFrame, Series], nunique: int = 50, col: str = None
+):
     """
     Determine if a pandas Series contains discrete values.
 
@@ -76,6 +89,11 @@ def _is_discrete(series, nunique=50):
     # A column is considered discrete if it's categorical, integer,
     # or has a small number of unique values
     #
+    if isinstance(series, DataFrame):
+        if col is None:
+            series = series.iloc[:, 0]
+        else:
+            series = series[col]
     if (
         isinstance(series.dtype, CategoricalDtype)
         or is_string_dtype(series)
@@ -83,6 +101,31 @@ def _is_discrete(series, nunique=50):
     ):
         return True
     return False
+
+
+def _categorical_col_to_df(
+    df: DataFrame,
+    series: Union[DataFrame, Series, np.ndarray],
+    nunique: int = 50,
+    col_name: str = "color",
+) -> None:
+    """
+    Add a column to a DataFrame and type as category if discrete.
+
+    Args:
+        df: The DataFrame containing the column.
+        series: The Series or np.ndarray to add as a column.
+        nunique: The number of unique values to consider for discrete
+            categorization.
+        col_name: The name of the column to add.
+
+    Returns:
+        The DataFrame with the specified column converted to the target dtype.
+    """
+    if isinstance(series, np.ndarray):
+        df[col_name] = series
+    elif _is_discrete(series, nunique=nunique):
+        df[col_name] = _series_to_category(series)
 
 
 def _update_dict_with_defaults(
@@ -209,18 +252,18 @@ SIDUSRAND = RandomState(MT19937(SeedSequence(0)))
 
 
 def _hexcolor_df_to_cmap(
-    hexcolors_df: Union[DataFrame, dict, ndarray], layer_name: str = "layer"
+    hexcolors_df: Union[DataFrame, dict, np.ndarray], layer_name: str = "layer"
 ):
     """color df to cmap"""
-    if isinstance(hexcolors_df, ndarray):
+    if isinstance(hexcolors_df, np.ndarray):
         return hexcolors_df
     if isinstance(hexcolors_df, dict):
         hexcolors_df = DataFrame(
             list(hexcolors_df.items()), columns=[layer_name, DCONST.COLOR]
         )
-    m = zeros((len(hexcolors_df.index), 3))
+    m = np.zeros((len(hexcolors_df.index), 3))
     #
-    for n in arange(len(hexcolors_df)):
+    for n in np.arange(len(hexcolors_df)):
         c1 = hexcolors_df[DCONST.COLOR].iloc[n][1:]
         for a in range(3):
             idx = 2 * a
@@ -246,26 +289,16 @@ class ColorTransform:
         """A reference to the shape of the image"""
         return self.image.shape
 
-    @property
-    def cmap(self):
+    def _validate_cmap(self):
         """
-        The color matrix for the color transformation.
+        Validate the colormap for plotting.
 
-        The color matrix can be added as a numpy array (mx3),
-        a dictionary or pandas dataframe with layers and hexcolors.
+        Raises:
+            ValueError: If the colormap is not valid.
         """
-        if self.__cmap is None:
-            self.cmap = None
-        return self.__cmap
-
-    @cmap.setter
-    def cmap(self, value: Union[DataFrame, dict, ndarray]):
-        #
         if self.image is None or self.shape[0] == 3:
-            self.__cmap = None
             return
-        #
-        if value is None:
+        if self.cmap is None:
             if self.shape[0] > 9:
                 raise ValueError(
                     "cmap  must be provided for an image with more than 9",
@@ -275,12 +308,14 @@ class ColorTransform:
                 value = MIFDEFCONST.MIXING_MATRIX.get(self.shape[0])
             else:
                 value = MIFDEFCONST.MIXING_MATRIX.get(9)
+        else:
+            value = self.cmap
         #
         value = _hexcolor_df_to_cmap(value)
         #
         if self.shape[0] < value.shape[1]:
             raise ValueError("cmap does not have enough colors")
-        self.__cmap = value[: self.shape[0]]
+        self.cmap = value[: self.shape[0]]
 
     def _parse_args(self, ctransform, ctransform_kwargs):
         #
@@ -332,6 +367,7 @@ class ColorTransform:
             return self.image.transpose("y", "x", "c")
         # multi-channel
         rgb_vec = self._apply_multi_channel_scaling()
+        self._validate_cmap()
         return self._do_color_transformation(rgb_vec)
 
 
@@ -361,8 +397,8 @@ class ColorMaps:
         if cmap is not None:
             return cmap
         if column is None:
-            seed(0)
-            return rand(100, 3).tolist()
+            np.random.seed(0)
+            return np.random.rand(100, 3).tolist()
         if categorical:
             return "tab10"
         return "viridis"
@@ -412,13 +448,13 @@ class ColorMaps:
             color = to_rgb(color.replace(r"FF$", ""))
         if self._plotting_backend == "geopandas":
             if any(x > 1 for x in color):
-                return tuple(array(color) / 255)
+                return tuple(np.array(color) / 255)
             return tuple(color)
         if self._plotting_backend == "datashader" and all(
             x <= 1 for x in color
         ):
-            return tuple((255 * array(color)).astype(int))
-        return tuple(array(color, dtype=int))
+            return tuple((255 * np.array(color)).astype(int))
+        return tuple(np.array(color, dtype=int))
 
     def _handle_mapping_cmap(self):
         #
@@ -512,3 +548,294 @@ def validate_cmap(
     color_maps.validate_cmap()
 
     return color_maps.cmap
+
+
+class StratifiedSampler:
+    """
+    Stratify sample a dataframe
+
+    Args:
+        df: The DataFrame object containing observations.
+        groupby: The column or columns to stratify by.
+        n_rows: The total number of observations to sample.
+        rank_by: Column name to rank observations by.
+        groupby_groups: Specific groups to sample from in the groupby column.
+            By default, all unique values in the groupby column will be used.
+    """
+
+    def __init__(
+        self,
+        df,
+        groups: Optional[Union[str, list]] = None,
+        n_rows: int = 1000,
+        rank_by: str = "None",
+        groupby_groups: Union[Mapping[str, list], list] = None,
+    ):
+
+        self.df = df
+        self.groups = [groups] if isinstance(groups, str) else groups
+        self.n_rows = n_rows
+        self.rank_by = rank_by
+        self.groupby_groups = self.__validate_groupby_groups(groupby_groups)
+        self.group_sizes = None
+
+    def __validate_groupby_groups(self, groupby_groups):
+        #
+        if self.groups is None or len(self.groups) == 0:
+            return None
+        #
+        if groupby_groups is None or len(groupby_groups) == 0:
+            groupby_groups = {}
+            for group in self.groups:
+                groupby_groups[group] = self.df[group].unique().tolist()
+        #
+        if isinstance(groupby_groups, Mapping):
+            groupby_groups = list(groupby_groups.values())
+        #
+        if not isinstance(groupby_groups, list):
+            raise TypeError("groupby_groups must be a list, dict, or None. ")
+        #
+        if len(self.groups) == 1 and not isinstance(groupby_groups[0], list):
+            groupby_groups = [groupby_groups]
+        #
+        for i, group in enumerate(self.groups):
+            target_dtype = self.df[group].dtype
+            if isinstance(target_dtype, CategoricalDtype):
+                target_dtype = self.df[group].cat.categories.dtype
+            groupby_groups[i] = (
+                Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
+            )
+        #
+        if len(groupby_groups) != len(self.groups):
+            raise ValueError(
+                "If groupby_groups is a list, it must match the "
+                "number of groups."
+            )
+        #
+        if len(self.groups) == 1:
+            return groupby_groups[0]
+        return list(product(*groupby_groups))
+
+    def _group_and_summarize_rows(self):
+        """
+        Group the observations by the groupby column and summarize the data.
+        """
+        # Get the indices for each group
+        grouping = self.df.groupby(self.groups, observed=False)[self.groups]
+        existing = [g for g in grouping.groups if g in self.groupby_groups]
+        self.group_sizes = grouping.size()[existing]
+        group_indices = grouping.apply(lambda g: g.index.to_numpy())[existing]
+        group_counts = group_indices.apply(len)
+        #
+        return group_indices, group_counts, group_counts.sum()
+
+    def _allocate_equal_group_sizes(self, group_counts):
+        """
+        Allocate observations group sizes equally.
+        """
+        n_groups = len(group_counts)
+        base = self.n_rows // n_groups
+        allocated = np.minimum(group_counts, base).astype(int)
+
+        # Remaining to distribute after base
+        remaining = self.n_rows - int(allocated.sum())
+        capacity_left = group_counts - allocated
+
+        while remaining > 0 and capacity_left.sum() > 0:
+            # Prioritize groups with the most remaining capacity
+            priorities = (capacity_left).sort_values(ascending=False).index
+            for group in priorities:
+                if remaining <= 0:
+                    break
+                max_add = min(capacity_left.loc[group], remaining, 3)
+                if max_add > 0:
+                    allocated[group] += max_add
+                    remaining -= max_add
+                    capacity_left.loc[group] -= max_add
+
+        return allocated
+
+    def _allocate_proportional_group_sizes(self, group_counts, total_n):
+        """
+        Allocate observations group sizes.
+        """
+        # Floor-based proportional targets
+        allocated = np.floor(group_counts / total_n * self.n_rows).astype(int)
+        to_distribute = self.n_rows - allocated.sum()
+        #
+        smallest_groups = allocated.nsmallest(to_distribute).index
+        #
+        for group in smallest_groups:
+            if to_distribute <= 0:
+                break
+            # Max allowable rows to add to this group
+            max_add = min(
+                group_counts.loc[group] - allocated[group],
+                to_distribute,
+                3,
+            )
+            if max_add > 0:
+                allocated[group] += max_add
+                to_distribute -= max_add
+        #
+        return allocated
+
+    def _ranked_indices(self, indices, size):
+        """
+        Selects observation indices based on ranking by a column.
+        """
+        return self.df[self.rank_by][indices].nlargest(size).index.to_numpy()
+
+    def _allocate_indices(self, group_indices, residual_n, allocated):
+        #
+        result = {}
+        eligible = []
+        # Initial allocation
+        for group in allocated.index:
+            idx = group_indices[group]
+            target = allocated[group]
+            available = len(idx)
+
+            if available <= target:
+                result[group] = idx
+                residual_n -= available
+            else:
+                if self.rank_by == "None":
+                    sampled = np.random.choice(idx, size=target, replace=False)
+                else:
+                    sampled = self._ranked_indices(idx, target)
+                result[group] = sampled
+                residual_n -= target
+                available -= len(sampled)
+                eligible.append((group, available))
+
+        # Distribute any remaining
+        if residual_n > 0 and eligible:
+            total_remaining = sum(extra for _, extra in eligible)
+            for group, extra in eligible:
+                leftover = np.setdiff1d(
+                    group_indices[group], result[group], assume_unique=True
+                )
+                n_extra = min(
+                    round(residual_n * extra / total_remaining),
+                    len(leftover),
+                    residual_n,
+                )
+                if self.rank_by == "None":
+                    sampled_extra = np.random.choice(
+                        leftover, size=n_extra, replace=False
+                    )
+                else:
+                    sampled_extra = self._ranked_indices(leftover, n_extra)
+                result[group] = np.concatenate([result[group], sampled_extra])
+                residual_n -= n_extra
+                if residual_n <= 0:
+                    break
+
+        # Return the result
+        return result
+
+    def select_indices(self, as_dict: bool = True, equal: bool = True):
+        """
+        Select observations from each group in the groupby.
+
+        Either selects randomly or ranked by rank_obs_by column.
+
+        Args:
+            as_dict: Whether to return the result as a dictionary mapping
+                each category in groupby_groups to a list of random
+                observation indices. If False, returns a flat list of
+                observation indices.
+            equal: Whether to allocate observations equally across groups.
+                If False, allocates proportionally based on group sizes.
+
+        Returns:
+            dict: A dictionary mapping each category in groupby_groups to a
+                list of random observation indices.
+        """
+        if self.groups is None or len(self.groups) == 0:
+            if self.n_rows >= len(self.df.index):
+                return self.df.index.tolist()
+            return np.random.choice(
+                self.df.index, self.n_rows, replace=False
+            ).tolist()
+        group_indices, group_counts, total_n = self._group_and_summarize_rows()
+        #
+        if self.n_rows >= total_n:
+            indices = group_indices.to_dict()
+            if not as_dict:
+                return np.concatenate(list(indices.values()))
+            return indices
+        #
+        if equal:
+            allocated = self._allocate_equal_group_sizes(group_counts)
+        else:
+            allocated = self._allocate_proportional_group_sizes(
+                group_counts, total_n
+            )
+        inds = self._allocate_indices(group_indices, self.n_rows, allocated)
+        #
+        if as_dict:
+            return inds
+        return np.concatenate(list(inds.values()))
+
+    def get_sampled_df(self):
+        """
+        Select observations from each group in the groupby.
+
+        Either selects randomly or ranked by rank_obs_by column.
+
+        Returns:
+            pd.DataFrame: A DataFrame containing the sampled observations.
+        """
+        sampled_indices = self.select_indices()
+        if isinstance(sampled_indices, dict):
+            sampled_indices = np.concatenate(list(sampled_indices.values()))
+        return self.df.loc[sampled_indices]
+
+
+def zero_padded_dataframe(
+    df,
+    groups,
+    value_cols=None,
+    n_rows=2,
+    group_counts=None,
+    jitter=0.000001,
+    groupby_groups=None,
+):
+    """
+    Ensure that each group in the DataFrame has at least two rows.
+    """
+    if not groups:
+        return df
+    if value_cols is None:
+        value_cols = df.columns.difference(groups)
+    value_cols = value_cols if isinstance(value_cols, list) else [value_cols]
+    #
+    if group_counts is None:
+        # for group in groups:
+        #     _column_to_category(df, group)
+        group_counts = df.groupby(groups, observed=False).size()
+        if groupby_groups is not None:
+            group_counts = group_counts[groupby_groups]
+    #
+    underfilled = group_counts[group_counts < n_rows]
+    padding_rows = []
+    for key_tuple, count in underfilled.items():
+        to_add = n_rows - count
+        group_key = dict(zip(groups, key_tuple))
+        for _ in range(to_add):
+            padding_rows.append(
+                {
+                    **group_key,
+                    **{col: uniform(0, jitter) for col in value_cols},
+                }
+            )
+
+    # Combine with original
+    df = concat([df, DataFrame(padding_rows)], ignore_index=True)
+    #
+    for group in groups:
+        df[group] = df[group].astype(str)
+
+    return df.reset_index(drop=True)

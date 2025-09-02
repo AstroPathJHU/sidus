@@ -29,7 +29,15 @@ from ...shared._constants import (
     SpatialDataCONST as SDCONST,
 )
 from ...shared._docs import _docstring
-from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
+from ...tools.sdata_utils.helpers import (
+    lookup_element,
+    update_sidus_attrs,
+    sidus_element_label,
+)
+from ...logging.exceptions import (
+    MissingLowResImageError,
+    MissingHighResImageError,
+)
 
 
 @_docstring.interpd
@@ -84,9 +92,22 @@ class VisiumSample(PathUtils):
         sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
-    def _get_image_labels(self, spots_label):
-        lowres_label = sidus_element_label(spots_label, SDCONST.LOWRES_IMAGE)
-        hires_label = sidus_element_label(spots_label, SDCONST.HIRES_IMAGE)
+    def _get_image_labels(self, sdata):
+        #
+        lowres_label = lookup_element(
+            sdata.images, SDCONST.LOWRES_IMAGE, self.paths.sampleid
+        )
+        if len(lowres_label) == 0:
+            raise MissingLowResImageError(self.paths.sampleid)
+        lowres_label = lowres_label[0]
+        #
+        hires_label = lookup_element(
+            sdata.images, SDCONST.HIRES_IMAGE, self.paths.sampleid
+        )
+        if len(hires_label) == 0:
+            raise MissingHighResImageError(self.paths.sampleid)
+        hires_label = hires_label[0]
+        #
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES
         )
@@ -96,15 +117,19 @@ class VisiumSample(PathUtils):
         self, sdata, transforms, spots_label, hires_label, lowres_label
     ):
         #
-        tform_low = transforms[SDCONST.LOWRES_CS].inverse()
-        tform_hi = transforms[SDCONST.HIRES_CS].inverse()
+        tform_low_id = [k for k in transforms if SDCONST.LOWRES_CS in k]
+        tform_low = transforms[tform_low_id[0]].inverse()
+        tform_hi_id = [k for k in transforms if SDCONST.HIRES_CS in k]
+        tform_hi = transforms[tform_hi_id[0]].inverse()
         tform_low.scale = tform_low.scale / tform_hi.scale
+        if SDCONST.GLOBAL_CS in transforms:
+            base_tform = SDCONST.GLOBAL_CS
+        else:
+            base_tform = spots_label
         #
-        tforms_lowres = {SDCONST.GLOBAL_CS: Sequence([tform_low, tform_hi])}
-        tforms_hires = {SDCONST.GLOBAL_CS: tform_hi}
-        tforms_spots = {
-            SDCONST.GLOBAL_CS: transforms[SDCONST.GLOBAL_CS],
-        }
+        tforms_lowres = {base_tform: Sequence([tform_low, tform_hi])}
+        tforms_hires = {base_tform: tform_hi}
+        tforms_spots = {base_tform: transforms[base_tform]}
         #
         set_transformation(
             sdata[lowres_label], transformation=tforms_lowres, set_all=True
@@ -135,7 +160,7 @@ class VisiumSample(PathUtils):
         self, sdata: SpatialData, spots_label: str
     ):
         transforms = get_transformation(sdata[spots_label], get_all=True)
-        lowres, hires, image = self._get_image_labels(spots_label)
+        lowres, hires, image = self._get_image_labels(sdata)
         self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 

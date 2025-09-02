@@ -6,9 +6,8 @@ from types import MappingProxyType
 from typing import Any, Optional, Union
 
 from anndata import AnnData
-from anndata._core.views import ArrayView
 import numpy as np
-from matplotlib.colors import rgb2hex
+from matplotlib.colors import LinearSegmentedColormap, rgb2hex
 from matplotlib.pyplot import get_cmap
 from pandas import DataFrame
 import panel as pn
@@ -16,7 +15,8 @@ import param
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from ..tools._utils import _is_discrete, _series_to_category
+from ..tools._utils import _is_discrete
+from ..tools.sdata_utils.helpers import set_adata_nunique
 from ..shared._constants import PlotOptions, PlotDocs, PlotWidgets
 from ..shared._docs import _docstring
 
@@ -33,26 +33,26 @@ class HVRenderBase(param.Parameterized):
     _nrenders: int = param.Integer(default=0, doc="Number of renders.")
     __abstract = True
 
-    def __init__(self, dynamic: bool = True, debug: bool = False, **params):
+    def __init__(
+        self,
+        dynamic: bool = True,
+        debug: bool = False,
+        height: int = 500,
+        width: int = 600,
+        **params,
+    ):
         #
         self._dynamic: bool = dynamic
         self._debug: bool = debug
         #
-        self.debug_pane = pn.pane.Str("", height=50)
-        self._log_lines = []
-        #
-        self._panel_grid = pn.GridSpec(
-            max_width=1000 if self._debug else 800,
-            ncols=6 if self._debug else 5,
-            sizing_mode="scale_both",
-            max_height=450,
-            design=pn.theme.Material,
-        )
+        self.height = height
+        self.width = width
+        self._debug_pane = pn.pane.Str("")
+        self.__panel_grid = pn.GridSpec()
+        self.watchers = []
         #
         super().__init__(**params)
-        #
         self._initialize_params()
-        self.watchers = []
 
     @property
     @abstractmethod
@@ -92,32 +92,6 @@ class HVRenderBase(param.Parameterized):
         Render a layout of plots.
         """
 
-    def _log(self, *msg):
-        """
-        Send log messages to the debug pane.
-
-        Args:
-            msg: The message(s) to log. Can be a single entry or a tuple.
-        """
-        _max_log_lines = 20
-        # Convert and flatten tuple into a single string
-        if isinstance(msg, tuple):
-            msg = "\n".join(str(m) for m in msg)
-        else:
-            msg = str(msg)
-
-        # Split into lines
-        new_lines = msg.splitlines()
-
-        # If new message exceeds limit, display it fully
-        if len(new_lines) > _max_log_lines:
-            self._log_lines = new_lines
-        else:
-            self._log_lines.extend(new_lines)
-            self._log_lines = self._log_lines[-_max_log_lines:]
-
-        self.debug_pane.object = "\n".join(self._log_lines)
-
     def _widget_param(
         self, widgets, show_name=False, margin=10, align="center", **kwargs
     ):
@@ -147,10 +121,29 @@ class HVRenderBase(param.Parameterized):
         """
         Render the plot as a Panel grid.
         """
-        self._panel_grid[:, 0:2] = pn.Card(self.widgets, hide_header=True)
+        width = 400 + self.width
         if self._debug:
-            self._panel_grid[:, 5:6] = self.debug_pane
-        self._panel_grid[0:4, 2:5] = self.render_graph
+            width += 400
+        ncols = 1 + (width // 200)
+        #
+        self.__panel_grid = pn.GridSpec(
+            max_width=width,
+            ncols=ncols,
+            sizing_mode="scale_both",
+            max_height=450,
+            design=pn.theme.Material,
+        )
+        #
+        self.__panel_grid[:, 0:2] = pn.Card(
+            self.widgets, align="center", hide_header=True
+        )
+        #
+        if self._debug:
+            dpane = ncols - 2
+            self.__panel_grid[:, dpane:] = self._debug_pane
+            self.__panel_grid[:, 2:dpane] = self.render_graph
+        else:
+            self.__panel_grid[:, 2:] = self.render_graph
 
     def _set_watchers(self):
         """
@@ -169,7 +162,7 @@ class HVRenderBase(param.Parameterized):
             loading: Whether to set the loading state to True or False.
         """
         if not self.as_layout and self._dynamic:
-            self._panel_grid.loading = loading
+            self.__panel_grid.loading = loading
             # so we don't retrigger the watchers while loading
             if loading:
                 self.param.unwatch(self.watchers)
@@ -199,7 +192,7 @@ class HVRenderBase(param.Parameterized):
             return self.render_graph()
         self._render_panel_grid()
         self._set_watchers()
-        return self._panel_grid
+        return self.__panel_grid
 
 
 class ParamUtils(param.Parameterized):
@@ -284,9 +277,24 @@ class ParamPlotBase(ParamUtils):
     fraction = param.Boolean(default=False)
     log1p = param.Boolean(default=False)
     unique = param.Boolean(default=False)
+    height = param.Integer(default=500)
+    width = param.Integer(default=600)
 
     def __init__(self, plot_options=None, **params):
-        super().__init__(**params)
+        #
+        self.__log_lines = []
+        #
+        super().__init__(
+            # height=plot_options.pop("height", 500),
+            # width=plot_options.pop("width", 600),
+            **params,
+        )
+        self._debug_pane = pn.pane.Str(
+            "",
+            height=50,
+            sizing_mode="stretch_width",
+            styles=PlotWidgets.DEBUG_STYLES,
+        )
         self._init_plot_options(plot_options)
         self._init_cmap = self.cmap = self.plot_options.pop("cmap", None)
 
@@ -295,14 +303,45 @@ class ParamPlotBase(ParamUtils):
         Update the plot options based on the plot `kind`
         """
         self.plot_options = getattr(PlotOptions, self.kind.upper()).copy()
+        if plot_options is not None:
+            self.plot_options.update(plot_options)
         if self.kind == "histogram":
             self.legend_options = {
-                "legend_opts": self.plot_options.pop("legend_opts")
+                "legend_opts": self.plot_options.pop("legend_opts"),
+                "legend_position": self.plot_options.pop(
+                    "legend_position", "top_right"
+                ),
+                "legend_offset": self.plot_options.pop("legend_offset", (0, 0)),
+                "legend_cols": self.plot_options.pop("legend_cols", 1),
             }
         else:
             self.legend_options = None
-        if plot_options is not None:
-            self.plot_options.update(plot_options)
+
+    def _log(self, *msg):
+        """
+        Send log messages to the debug pane.
+
+        Args:
+            msg: The message(s) to log. Can be a single entry or a tuple.
+        """
+        _max_log_lines = 20
+        # Convert and flatten tuple into a single string
+        if isinstance(msg, tuple):
+            msg = "\n".join(str(m) for m in msg)
+        else:
+            msg = str(msg)
+
+        # Split into lines
+        new_lines = msg.splitlines()
+
+        # If new message exceeds limit, display it fully
+        if len(new_lines) > _max_log_lines:
+            self.__log_lines = new_lines
+        else:
+            self.__log_lines.extend(new_lines)
+            self.__log_lines = self.__log_lines[-_max_log_lines:]
+
+        self._debug_pane.object = "\n".join(self.__log_lines)
 
     def _get_lims(self, x, y):
         return (
@@ -333,47 +372,53 @@ class ParamPlotBase(ParamUtils):
         #
         return x, y
 
-    def _update_cmap(
+    def _get_discrete_cmap(self, uns, colorby, categories):
+        """
+        Get a discrete colormap for the given column, using the uns dict
+        """
+        color_key = f"{colorby}_colors"
+        categories = list(map(str, categories))
+        #
+        if (
+            uns
+            and color_key in uns
+            and all(key in uns[color_key] for key in categories)
+        ):
+            colors = uns[color_key]
+            if isinstance(colors, dict):
+                return colors
+            return dict(zip(categories, colors))
+        colors = [
+            rgb2hex(color)
+            for color in get_cmap("tab20", lut=len(categories)).colors
+        ]
+        if uns:
+            uns[color_key] = colors
+        return dict(zip(categories, colors))
+
+    def _get_cmap(
         self,
         column,
         use_init: bool = True,
         default_categorical: bool = True,
         uns: Mapping[str, Any] = MappingProxyType({}),
+        colorby=None,
+        categories=None,
     ):
         """
         Check or create a colormapping in the table for a column.
         """
         if self._init_cmap is not None and use_init:
-            self.cmap = self._init_cmap
-        elif column is None and default_categorical:
-            self.cmap = "Set1"
-        elif (column is None and not default_categorical) or isinstance(
-            column, (ArrayView, np.ndarray)
-        ):
-            self.cmap = "magma_r"
-        elif column.nunique() == 2:
-            self.cmap = "RdBu"
-        elif _is_discrete(column, 20):
-            #
-            column = _series_to_category(column)
-            color_key = f"{column.name}_colors"
-            cats = column.cat.categories
-            #
-            if color_key in uns:
-                colors = uns[color_key]
-                if isinstance(colors, dict):
-                    self.cmap = colors
-                else:
-                    self.cmap = dict(zip(cats, colors))
-            else:
-                colors = [
-                    rgb2hex(color)
-                    for color in get_cmap("tab20", lut=len(cats)).colors
-                ]
-                uns[color_key] = colors
-                self.cmap = dict(zip(cats, colors))
-        else:
-            self.cmap = "magma_r"
+            return self._init_cmap
+        if column is None and default_categorical:
+            return "Set1"
+        if column is None and not default_categorical:
+            return "magma"
+        if categories and len(categories) == 2:
+            return "RdBu"
+        if categories:
+            return self._get_discrete_cmap(uns, colorby, categories)
+        return "magma"
 
     def _empty_plot_df(
         self,
@@ -390,19 +435,23 @@ class ParamPlotBase(ParamUtils):
             [[0, colorby, groupby]], columns=[values, color, group]
         )
 
-    def _get_colors_from_cmap(self, color_groups=None):
+    def _get_colors_from_cmap(self, cmap, color_groups):
         """
         Return a colors list from a dictionary color map or a cmap name.
         """
-        if isinstance(self.cmap, dict):
-            return [self.cmap[color] for color in sorted(color_groups)]
+        if isinstance(cmap, dict):
+            return [
+                cmap.get(color, "#000000") for color in sorted(color_groups)
+            ]
         #
-        colors_list = [
-            rgb2hex(color)
-            for color in get_cmap(self.cmap, lut=len(color_groups)).colors
-        ]
+        cmap = get_cmap(cmap, lut=len(color_groups))
         #
-        return colors_list  # dict(zip(color_groups, colors_list))
+        if isinstance(cmap, LinearSegmentedColormap):
+            return [
+                rgb2hex(color)
+                for color in cmap(np.linspace(0, 1, len(color_groups)))
+            ]
+        return [rgb2hex(color) for color in cmap.colors]
 
 
 _docstring.interpd.update(PlotDocs.BASIC)
@@ -470,14 +519,26 @@ class HVSDataPlotBase(ParamPlotBase):
         """Returns the AnnData object for the currently selected table."""
         return self.sdata[self.table_name]
 
-    @property
-    def adata_element(self):
+    def adata_element(self, adata: Optional[AnnData] = None):
         """
         The adata element to use for the plot depending on basis (obs / var).
 
         This is var for "var_columns" basis and obs for all other bases.
         """
-        return self.adata.var if self.basis == "var_columns" else self.adata.obs
+        return (
+            self._get_adata(adata).var
+            if self.basis == "var_columns"
+            else self._get_adata(adata).obs
+        )
+
+    @property
+    def adata_element_id(self):
+        """
+        The adata element to use for the plot depending on basis (obs / var).
+
+        This is var for "var_columns" basis and obs for all other bases.
+        """
+        return "var" if self.basis == "var_columns" else "obs"
 
     @property
     def layer_options(self) -> list[str]:
@@ -494,10 +555,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
         These are referenced later when updating the options for the plot.
         """
-        return {
-            "obs": self.adata.obs.nunique(),
-            "var": self.adata.var.nunique(),
-        }
+        return self.adata.uns["data_nunique"]
 
     @property
     def var_column_options(self) -> list[str]:
@@ -569,6 +627,7 @@ class HVSDataPlotBase(ParamPlotBase):
         self.column.param.watch(self._sync_column_value, "value")
 
     def _on_table_name_change(self):
+        set_adata_nunique(self.adata)
         self._update_param("layer", self.layer_options)
         self._update_param("var_column", self.var_column_options)
 
@@ -617,13 +676,13 @@ class HVSDataPlotBase(ParamPlotBase):
             return self.adata
         return adata
 
-    def _get_obs_data(self, column=None, adata: Optional[AnnData] = None):
+    def _get_obs_data(self, column=None, adata: Optional[AnnData] = None, **_):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
         return self._get_adata(adata).obs.loc[:, column]
 
-    def _layer(self, adata: Optional[AnnData] = None):
+    def _layer(self, adata: Optional[AnnData] = None, **_):
         #
         adata = self._get_adata(adata)
         #
@@ -648,6 +707,7 @@ class HVSDataPlotBase(ParamPlotBase):
         self,
         column: Optional[Union[list[str], str]] = None,
         adata: Optional[AnnData] = None,
+        **_,
     ):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
@@ -666,7 +726,9 @@ class HVSDataPlotBase(ParamPlotBase):
                 adata = adata[:, column]
         return self._layer(adata)
 
-    def _get_var_columns_data(self, column, adata: Optional[AnnData] = None):
+    def _get_var_columns_data(
+        self, column, adata: Optional[AnnData] = None, **_
+    ):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
@@ -708,7 +770,9 @@ class HVSDataPlotBase(ParamPlotBase):
             else:
                 raise ValueError(f"{column} is not valid")
         if element in ("var", "var_columns", "obs"):
-            return getattr(self, f"_get_{element}_data")(column=column)
+            return getattr(self, f"_get_{element}_data")(
+                column=column, **kwargs
+            )
         return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
 
     def _get_grouping_options(self, grouping_col, default_categorical=True):
@@ -727,7 +791,7 @@ class HVSDataPlotBase(ParamPlotBase):
             not default_categorical and not _is_discrete(col_data, 20)
         ):
             return []
-        return col_data.unique().tolist()
+        return list(map(str, col_data.unique().tolist()))
 
     def _get_updated_opts(self, param_name, new_opts):
         """
@@ -753,6 +817,4 @@ class HVSDataPlotBase(ParamPlotBase):
             )
         self.param[param_name].objects = group_opts
         #
-        self.param.update(
-            **{param_name: self._get_updated_opts(param_name, group_opts)}
-        )
+        self.param.update(**{param_name: group_opts})

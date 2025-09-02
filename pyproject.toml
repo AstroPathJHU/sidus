@@ -27,7 +27,7 @@ dependencies = [
     "shapely>=2.0",
     "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
     "spatialdata>0.2.5",
-    "spatialdata_io<0.2.0",
+    "spatialdata_io>0.1.7",
 ]
 
 [project.optional-dependencies]

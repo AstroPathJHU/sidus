@@ -8,6 +8,7 @@ from pathlib import Path
 import dask.dataframe as dd
 from geopandas import GeoDataFrame
 from pandas import DataFrame, read_csv
+from pyarrow.parquet import read_table as pq_read_table
 from spatialdata import SpatialData
 from spatialdata.models import (
     ShapesModel,
@@ -31,9 +32,11 @@ from ...shared._constants import (
     SpatialDataCONST,
     SIDUSCONST,
 )
+from ...logging import sidus_logger
 from ...shared._docs import _docstring
 from ...tools._utils import _column_to_category
 from ...tools.sdata_utils.helpers import sidus_element_label
+
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = [
@@ -52,10 +55,7 @@ CELLS_METADATA_COLS = [
     "sampleid",
     "hpfid",
     "cellid",
-    "entirecellarea",
-    "phenotype",
     "exprphenotype",
-    "file",
     "region",
 ]
 
@@ -127,7 +127,7 @@ class MergeConfig(PathUtils):
         for _, (target, coex) in coex_targets.iterrows():
             # Find the target corresponding to the coexpression status
             target_b = self.merge_config_data.loc[
-                self.merge_config_data[AstroPathCONST.OPAL] == coex,
+                self.merge_config_data[AstroPathCONST.OPAL] == str(int(coex)),
                 AstroPathCONST.TARGET,
             ].values[0]
 
@@ -197,6 +197,24 @@ class MergeConfig(PathUtils):
             axis=1,
         ).tolist()
 
+    def _database_expression_columns(self) -> list[str]:
+        """
+        get the expression columns specified to use by the file
+        """
+        filtered_merge_config_data = self._target_merge_config()
+
+        def merge_and_clean(compartment, opal):
+            merged = f"c{compartment}{opal}"
+            cleaned = "".join(e for e in merged if e.isalnum())
+            return cleaned.lower()
+
+        return filtered_merge_config_data.apply(
+            lambda row: merge_and_clean(
+                row[AstroPathCONST.COMPARTMENT], row[AstroPathCONST.OPAL]
+            ),
+            axis=1,
+        ).tolist()
+
     def extract_merge_config_elements(self) -> dict:
         """
         extract the expr and ptype mappings and expression columns
@@ -205,6 +223,7 @@ class MergeConfig(PathUtils):
             "expr_bitvalues": self._get_expression_bit_mapping(),
             "ptype_values": self._get_ptype_mappings(),
             "expr_cols": self._get_expression_columns(),
+            "db_expr_cols": self._database_expression_columns(),
             "batchid": self.merge_config_data["batchid"].iloc[0],
             "targets": self._target_merge_config()["target"].tolist(),
         }
@@ -255,7 +274,7 @@ class AstroSample(PathUtils):
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
             in the ``spatialdata_attrs`` (Defaults to "merged)".
-        merge_config_path: The path to a merge config file.W
+        merge_config_path: The path to a merge config file.
         **kwargs: keyword arguments for the :class:`.AstroPathMxFSpatialPaths`.
 
     %(path_io_note)s
@@ -337,8 +356,39 @@ class AstroSample(PathUtils):
         )
         sdata[image_label] = read_multiscale_image(self.paths.image)
 
+    def _post_processs_cells_boundaries(
+        self, sdata, geoms_df: DataFrame, geometry_id: str
+    ) -> GeoDataFrame:
+        #
+        sidus_logger.debug("update cellid")
+        geoms_df["cellid"] = geoms_df["cellid"].astype(str).astype(object)
+        geoms_df = geoms_df.set_index("cellid").sort_index()
+        #
+        sidus_logger.debug("to wkt")
+        geoms_df = GeoDataFrame(
+            geoms_df.drop(columns=geometry_id),
+            geometry=from_wkt(geoms_df[geometry_id]),
+        )
+        #
+        sidus_logger.debug("column to cat")
+        _column_to_category(geoms_df, "sampleid")
+        shape_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
+        )
+        sidus_logger.debug("shapes parser")
+        sdata[shape_label] = ShapesModel.parse(
+            geoms_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
+        )
+
     def _load_cells_boundaries(self, sdata):
         """load the astropath cell geoms if the path is not ``None``"""
+        if self.paths.cells_boundaries is not None and "parquet" in str(
+            self.paths.cells_boundaries
+        ):
+            geoms_df = pq_read_table(self.paths.cells_boundaries).to_pandas()
+            self._post_processs_cells_boundaries(sdata, geoms_df, "geom")
+            return
+
         if None in (self.paths.fields, self.paths.cells_boundaries):
             return
         #
@@ -359,21 +409,15 @@ class AstroSample(PathUtils):
         )
         #
         geoms_df = geoms_ddf.compute()
-        geoms_df["cellid"] = geoms_df["cellid"].astype(object)
-        geoms_df = geoms_df.set_index("cellid").sort_index()
         #
-        geoms_df = GeoDataFrame(
-            geoms_df.drop(columns="poly"), geometry=from_wkt(geoms_df["poly"])
-        )
-        _column_to_category(geoms_df, "sampleid")
-        shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
-        )
-        sdata[shape_label] = ShapesModel.parse(
-            geoms_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
-        )
+        self._post_processs_cells_boundaries(sdata, geoms_df, "poly")
 
-    def _update_cell_expression_cols(self, expr_ddf):
+    def _load_from_results_tables(self):
+        #
+        expr_ddf = dd.read_csv(
+            f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
+        )
+        #
         expr_ddf["file"] = (
             expr_ddf["SlideID"]
             + "_["
@@ -401,11 +445,14 @@ class AstroSample(PathUtils):
         #
         return expr_df
 
-    def _load_cell_points(self, sdata, expr_df):
-        pos_cols = ["cellxpos", "cellypos", "hpfid"]
-        cols_to_drop = [col for col in expr_df.columns if col not in pos_cols]
+    def _load_cell_points(self, sdata, expr_df, pos_cols):
+        #
+        pos = pos_cols + ["hpfid", "cellid"]
+        cols_to_drop = [col for col in expr_df.columns if col not in pos]
         positions = expr_df.drop(columns=cols_to_drop)
-        positions.columns = ["x", "y", "hpfid"]
+        positions = positions.rename(
+            columns=dict(zip(pos, ["x", "y", "hpfid", "cellid"]))
+        )
         points_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, True
         )
@@ -422,28 +469,37 @@ class AstroSample(PathUtils):
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
         """
-        if None in (
+        if None not in (
+            self.paths.cells_table,
+            self.merge_elements,
+        ) and "parquet" in str(self.paths.cells_table):
+            expr_df = pq_read_table(self.paths.cells_table).to_pandas()
+            expr_df["cellid"] = expr_df["cellid"].astype(str).astype(object)
+            pos_cols = ["px", "py"]
+            metadata_cols = ["ptype", "tdist", "rdist"]
+            expr_keys = self.merge_elements["db_expr_cols"]
+        elif None not in (
             self.paths.cells_table,
             self.paths.fields,
             self.merge_elements,
         ):
+            expr_df = self._load_from_results_tables()
+            pos_cols = ["cellxpos", "cellypos"]
+            metadata_cols = ["entirecellarea", "phenotype", "file"]
+            expr_keys = self.merge_elements["expr_cols"]
+        else:
             return
         #
-        expr_ddf = dd.read_csv(
-            f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
-        )
-        expr_df = self._update_cell_expression_cols(expr_ddf)
-        #
-        points_label = self._load_cell_points(sdata, expr_df)
+        points_label = self._load_cell_points(sdata, expr_df, pos_cols)
         expr_df["region"] = points_label
         _column_to_category(expr_df, "region")
         #
         add_table_from_dataframe(
             sdata,
             expr_df,
-            expression_ids=self.merge_elements["expr_cols"],
-            metadata_ids=CELLS_METADATA_COLS,
-            coordinate_ids=["cellxpos", "cellypos"],
+            expression_ids=expr_keys,
+            metadata_ids=CELLS_METADATA_COLS + metadata_cols,
+            coordinate_ids=pos_cols,
             datatype_key=self._datatype_key,
             modality_key=MODALITYCONST.VECTRA_MODALITY_ID,
             merged_key=self._merged_key,
@@ -482,11 +538,21 @@ class AstroSample(PathUtils):
         """
         load the astropath data into a spatial data object
         """
+        sidus_logger.debug(
+            "START - loading AstroPath data for sample %s", self.paths.sampleid
+        )
         sdata = SpatialData()
+        sidus_logger.debug("Loading image data")
         self._load_astropath_image(sdata)
+        sidus_logger.debug("Loading cells boundaries")
         self._load_cells_boundaries(sdata)
+        sidus_logger.debug("Loading cells table and positions")
         self._load_cells_table(sdata)
+        sidus_logger.debug("Loading cells annotations")
         self._load_annotations(sdata)
+        sidus_logger.debug(
+            "END - loading AstroPath data for sample %s", self.paths.sampleid
+        )
         return sdata
 
 

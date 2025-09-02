@@ -38,28 +38,19 @@ class FindHVGScanpy(TablesUtil):
         "log1p": sc.pp.log1p,
         "find_hvg": sc.pp.highly_variable_genes,
     }
-
-    def _normalize_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("inplace", True)
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        kwargs.setdefault("exclude_highly_expressed", False)
-        #
-        return kwargs
-
-    def _log1p_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        #
-        return kwargs
-
-    def _find_hvg_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        kwargs.setdefault("flavor", "seurat")
-        kwargs.setdefault("n_top_genes", 2000)
-        #
-        return kwargs
+    defaults = {
+        "normalize": {
+            "inplace": True,
+            "layer": "<layer_name>",
+            "exclude_highly_expressed": False,
+        },
+        "log1p": {"layer": "<layer_name>"},
+        "find_hvg": {
+            "flavor": "seurat_v3",
+            "n_top_genes": 2000,
+            "layer": "counts",
+        },
+    }
 
     def basic_scanpy(
         self,
@@ -85,6 +76,12 @@ class FindHVGScanpy(TablesUtil):
         table_names = self._get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
+            adata = self.dtview.table(c_table_name)
+            if "counts" not in adata.layers:
+                adata.layers["counts"] = adata.X.copy()
+            else:
+                adata.X = adata.layers["counts"].copy()
+            #
             self._apply_method_to_tables_from_dict(
                 self.sc_hvg, "normalize", normalize, c_table_name
             )
@@ -101,9 +98,9 @@ def basic_scanpy(
     *args,
     on_project: Optional[bool] = True,
     on_samples: Optional[bool] = True,
-    normalize: Mapping[str, Any] = MappingProxyType({}),
-    log1p: Mapping[str, Any] = MappingProxyType({}),
-    find_hvg: Mapping[str, Any] = MappingProxyType({}),
+    normalize: Mapping[str, Any] = True,
+    log1p: Mapping[str, Any] = True,
+    find_hvg: Mapping[str, Any] = True,
     **kwargs,
 ):
     """

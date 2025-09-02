@@ -36,7 +36,5 @@ def test_concat_samples(datafiles):
     spatialproject = io.load_project(
         project_path=datafiles, datatypes="rna", modality="visium"
     )
-    spatialproject = tl.sdata_utils.concat_tables(
-        spatialproject, datatype="rna"
-    )
+    tl.sdata_utils.concat_tables(spatialproject, datatype="rna")
     assert len(spatialproject.tables) == 3

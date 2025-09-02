@@ -26,6 +26,8 @@ from .helpers import lookup_element, get_sidus_keys, DataTypeView
 from ...shared._docs import _docstring
 from .._utils import _get_std_title
 from .._math import get_transformed_aabb
+from ...logging.exceptions import CoordinateSystemError, ColumnInputError
+from ...logging import WARN
 
 
 @_docstring.interpd
@@ -37,6 +39,8 @@ class TablesUtil:
         %(DataTypeView:args)s
         **kwargs: Keyword arguments for :class:`.DataTypeView`.
     """
+
+    defaults = {}
 
     def __init__(self, *args, **kwargs):
         self.dtview: DataTypeView = DataTypeView(*args, **kwargs)
@@ -100,18 +104,22 @@ class TablesUtil:
     def _apply_method_to_tables_from_dict(
         self, method_dictionary, method_id, method_kwargs, table_name
     ):
-        if isinstance(method_kwargs, bool):
-            if method_kwargs:
-                method_kwargs = {}
-            else:
-                return
         #
-        if getattr(self, f"_{method_id}_set_defaults", None):
-            method_kwargs = getattr(self, f"_{method_id}_set_defaults")(
-                **method_kwargs
-            )
-        else:
-            method_kwargs = dict(method_kwargs)
+        if not method_kwargs:
+            return
+        if isinstance(method_kwargs, bool):
+            method_kwargs = {}
+        #
+        method_kwargs = dict(method_kwargs)
+        if method_id in self.defaults:
+            method_kwargs = {**self.defaults[method_id], **method_kwargs}
+        for key, value in method_kwargs.items():
+            if (
+                isinstance(value, str)
+                and value.startswith("<")
+                and value.endswith(">")
+            ):
+                method_kwargs[key] = getattr(self.dtview, value[1:-1])
         #
         method_dictionary[method_id](
             self.dtview.table(table_name), **method_kwargs
@@ -133,7 +141,145 @@ class TablesUtil:
         return False
 
 
-class ImageHandler:
+class CoordinateSystems:
+    """
+    A class to handle coordinate systems in a SpatialData instance.
+
+    Args:
+        sdata: A SpatialData instance containing coordinate systems.
+    """
+
+    def __init__(
+        self, sdata=None, element_id=None, coordinate_system=None, bb=None
+    ):
+        self.sdata = sdata
+        self.__element_id = self.__validate_element_id(
+            element_id, coordinate_system
+        )
+        self.coordinate_system = coordinate_system
+        self.bb = bb
+        self.__scaled_bb = None
+
+    @property
+    def element(self):
+        """element for the image"""
+        if not isinstance(self.__element_id, str):
+            return self.__element_id
+        return self.sdata[self.__element_id]
+
+    @property
+    def coordinate_systems_names(self):
+        """
+        List of coordinate systems in the SpatialData instance or element.
+
+        If element is None, it will return the list of coordinate systems
+        in the SpatialData instance. If the element does not have any
+        coordinate systems, it will return an empty list.
+        """
+
+        if self.element is None:
+            if self.sdata is None:
+                return []
+            return self.sdata.coordinate_systems
+        return list(get_transformation(self.element, get_all=True).keys())
+
+    @property
+    def coordinate_system(self):
+        """
+        Coordinate system for the element
+
+        If None, it will be set to "global" if it exists in the
+        SpatialData instance, or to the first coordinate system in
+        the list of coordinate systems.
+        """
+        return self.__coordinate_system
+
+    @coordinate_system.setter
+    def coordinate_system(self, coordinate_system):
+        if coordinate_system is not None:
+            if coordinate_system not in self.coordinate_systems_names:
+                raise CoordinateSystemError(
+                    coordinate_system, self.__element_id
+                )
+            self.__coordinate_system = coordinate_system
+        else:
+            if len(self.coordinate_systems_names) == 0:
+                self.__coordinate_system = None
+            elif "global" in self.coordinate_systems_names:
+                self.__coordinate_system = "global"
+            else:
+                self.__coordinate_system = self.coordinate_systems_names[0]
+
+    @property
+    def bb(self):
+        """the bounding box (xmin, ymin, xmax, ymax)"""
+        return self.__bb
+
+    @bb.setter
+    def bb(self, bb):
+        #
+        if self.element is None:
+            self.__bb = bb
+            return
+        #
+        if bb is None:
+            shape = get_extent(self.element, self.coordinate_system)
+            bb_x = shape["x"]
+            bb_y = shape["y"]
+            bb = [bb_x[0], bb_y[0], bb_x[1], bb_y[1]]
+        #
+        self.__bb = bb
+
+    @property
+    def scaled_bb(self):
+        """the scaled bounding box (xmin, ymin, xmax, ymax)"""
+        if self.__scaled_bb is None:
+            self.__scaled_bb = self.scale_bb()
+        return self.__scaled_bb
+
+    def __validate_element_id(self, element_id, coordinate_system):
+        if element_id is None or isinstance(element_id, (DataTree, str)):
+            return element_id
+        if (
+            not hasattr(element_id, "attrs")
+            or "transform" not in element_id.attrs
+        ):
+            tform_id = (
+                "global" if coordinate_system is None else coordinate_system
+            )
+            element_id.attrs["transform"] = {tform_id: Identity()}
+        return element_id
+
+    def get_element(self, element=None):
+        """get the element"""
+        if element is None:
+            return self.element
+        return element
+
+    def transform(self, element=None):
+        """the transform for the shape"""
+        element = self.get_element(element)
+        if element is None:
+            return Identity()
+        return get_transformation(element, self.coordinate_system)
+
+    def scale_bb(self, transform=None, element=None):
+        """scale the bounding box (xmin, ymin, xmax, ymax) to a transform"""
+        element = self.get_element(element)
+        #
+        if element is None:
+            return self.bb
+        #
+        if transform is None:
+            transform = self.transform(element)
+        #
+        return get_transformed_aabb(
+            transform.inverse().to_affine_matrix(("x", "y"), ("x", "y")),
+            self.bb,
+        )
+
+
+class ImageHandler(CoordinateSystems):
     """
     Handle the image when needed, mainly used by plotting methods.
     """
@@ -141,107 +287,28 @@ class ImageHandler:
     def __init__(
         self,
         img: Union[DataArray, DataTree] = None,
-        bb: Union[tuple[int], list[int]] = None,
         scale: Optional[int] = None,
-        coordinate_system: Optional[str] = None,
-        invert_y: bool = False,
         h: Optional[int] = 3,
         w: Optional[int] = 3,
         dpi: Optional[int] = 300,
+        **kwargs: Any,
     ):
-        self._img = img
-        if self._img is None:
-            self.coordinate_system = coordinate_system
-            self.bb = bb
-        else:
-            self.coordinate_system = coordinate_system
-            self._get_base_transforms()
-            self._scale = "init"
-            self.viewport_params = {"h": h, "w": w, "dpi": dpi}
-            self.bb = bb
-            self._scale = scale
-            self.image = self._get_scale()
-            self._invert_y = invert_y
+        super().__init__(element_id=img, **kwargs)
+        self._get_base_transforms()
+        self._h, self._w, self._dpi = h, w, dpi
+        self._scale = self._get_scale(scale)
 
-    @classmethod
-    def no_image(
-        cls,
-        bb: Union[tuple[int], list[int]] = None,
-        coordinate_system: Optional[str] = None,
-    ):
-        """Build an instance without a reference to an image."""
-        return cls(img=None, bb=bb, coordinate_system=coordinate_system)
-
-    @property
-    def transform(self):
-        """The transformation to the base resolution from image"""
-        return get_transformation(self.image, self.coordinate_system)
-
-    @property
-    def coordinate_system(self):
-        """coordinate system for the image"""
-        return self.__coordinate_system
-
-    @coordinate_system.setter
-    def coordinate_system(self, coordinate_system):
-        if coordinate_system is not None or self._img is None:
-            self.__coordinate_system = coordinate_system
-            return
-        self.__coordinate_system = next(
-            iter(get_transformation(self._img, get_all=True))
-        )
-
-    @property
-    def viewport_params(self) -> dict:
-        """a dictionary of height, width, dpi for the viewport"""
-        return self.__viewport_params
-
-    @viewport_params.setter
-    def viewport_params(self, params):
-        self.__viewport_params = {
-            "h": params["h"],
-            "w": params["w"],
-            "dpi": params["dpi"],
-        }
+    def _get_base_transforms(self):
+        """ """
+        self.base_transforms = {}
         #
-        self.image = self._get_scale()
-
-    @property
-    def bb(self):
-        """the bounding box for the image (xmin, ymin, xmax, ymax)"""
-        return self.__bb
-
-    @bb.setter
-    def bb(self, bb):
-        #
-        if self._img is None:
-            self.__bb = bb
+        if not isinstance(self.element, DataTree):
             return
         #
-        if bb is None:
-            shape = get_extent(self._img, self.coordinate_system)
-            bb_x = shape["x"]
-            bb_y = shape["y"]
-            bb = [bb_x[0], bb_y[0], bb_x[1], bb_y[1]]
-        #
-        self.__bb = bb
-        self.image = self._get_scale()
-
-    @property
-    def image(self):
-        """the xarray image referenced at the selected scale before cropping"""
-        return self.__image
-
-    @image.setter
-    def image(self, scale):
-        #
-        if scale == "init":
-            return
-        #
-        if isinstance(self._img, DataArray):
-            self.__image = self._img
-        else:  # for data tree - needs generalizing
-            self.__image = self._img[scale]["image"]
+        for _scale in self.element.groups[1:]:
+            self.base_transforms[_scale] = get_transformation(
+                self.element[_scale].image, self.coordinate_system
+            )
 
     def level_from_bb_and_axes(self) -> int:
         """
@@ -249,16 +316,13 @@ class ImageHandler:
 
         The viewport size, found by the hxw and dpi, best size around 1024x1024
         """
-        h = self.viewport_params.get("h")
-        w = self.viewport_params.get("w")
-        dpi = self.viewport_params.get("dpi")
         #
-        viewport_size = ((h * dpi), (w * dpi))
+        viewport_size = ((self._h * self._dpi), (self._w * self._dpi))
         scale = None
         #
         for scale, transform in self.base_transforms.items():
             # extent in scaled units
-            bb = get_transformed_aabb(transform, self.bb)
+            bb = self.scale_bb(transform)
             extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
             #
             if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
@@ -266,58 +330,50 @@ class ImageHandler:
         #
         return scale
 
-    def _get_base_transforms(self):
-        """ """
-        self.base_transforms = {}
-        #
-        if isinstance(self._img, DataArray):
-            return
-        #
-        for _scale in self._img.groups[1:]:
-            self.base_transforms[_scale] = (
-                get_transformation(
-                    self._img[_scale].image, self.coordinate_system
-                )
-                .inverse()
-                .to_affine_matrix(("x", "y"), ("x", "y"))
-            )
-
     def _get_scale(self, scale=None):
-        if self._scale == "init":
-            return self._scale
-        if isinstance(self._img, DataArray):
-            return None
-        scale = (
-            self.level_from_bb_and_axes()
-            if self._scale is None
-            else self._scale
-        )
-        return f"scale{scale}" if isinstance(scale, int) else scale
+        if isinstance(self.element, DataTree):
+            scale = self.level_from_bb_and_axes() if scale is None else scale
+            return f"scale{scale}" if isinstance(scale, int) else scale
+        return None
 
-    def _update_bb_for_level(self):
-        #
-        bb = self.bb
-        #
-        if self._invert_y:
-            bb[1] = self.image["y"].max().data - self.bb[3]
-            bb[3] = self.image["y"].max().data - self.bb[1]
-        #
-        bb = get_transformed_aabb(
-            self.transform.inverse().to_affine_matrix(("x", "y"), ("x", "y")),
-            bb,
-        )
-        #
-        return [bb[0], bb[2]], [bb[1], bb[3]]
+    @property
+    def image_at_scale(self):
+        """
+        Get the image at the selected scale
+        """
+        if self._scale is None:
+            return self.element
+        return self.element[self._scale]["image"]
 
-    def crop_image(self):
+    @property
+    def scaled_transform(self):
+        """
+        Get the transform at the selected scale
+
+        Args:
+            scale: The scale to get the transform for. If None, it will be
+                determined automatically based on the bounding box and
+                viewport size.
+
+        Returns:
+            The transform at the selected scale.
+        """
+        if self.base_transforms and self._scale:
+            return self.base_transforms[self._scale]
+        return self.transform()
+
+    @property
+    def cropped_image(self):
         """
         Crop an image from a :class:`~spatialdata.SpatialData` dask image.
 
         Returns:
             The xarray cropped image
         """
-        bb_x, bb_y = self._update_bb_for_level()
-        return self.image[:, bb_y[0] : bb_y[1], bb_x[0] : bb_x[1]]
+        # get scale
+        # get image at scale
+        bb = self.scale_bb(self.scaled_transform)
+        return self.image_at_scale[:, bb[1] : bb[3], bb[0] : bb[2]]
 
 
 class TablesHandler:
@@ -354,17 +410,10 @@ class TablesHandler:
                 return column.split(":")
             return column
         if isinstance(column, Mapping):
-            column_warning = " ".join(
-                (
-                    "`column` input as a mapping is deprecated and will be"
-                    "removed in a future version. Use `groups` instead for",
-                    "filtering.",
-                )
-            )
-            warnings.warn(column_warning, DeprecationWarning)
+            warnings.warn(WARN.COLUMN_DEPRECATION, DeprecationWarning)
             self.groups.update(column)
             return next(iter(column))
-        raise ValueError("`column` must be a string or a mapping.")
+        raise ColumnInputError(column)
 
     def __validate_input_table_name(self, table_name) -> list[str]:
         """
@@ -488,7 +537,7 @@ class TablesHandler:
         return np.ravel(x)
 
 
-class ShapesHandler:
+class ShapesHandler(CoordinateSystems):
     """
     Handle the shapes when needed, mainly used by plotting methods.
     """
@@ -508,69 +557,26 @@ class ShapesHandler:
         layer=None,
     ):
         #
-        self.sdata = sdata
-        self.coordinate_system = coordinate_system
-        self._get_elements_in_coordinate_system()
+        # self._get_elements_in_coordinate_system()
         self._sampleid = sampleid
-        self._shapes = self.__parse_element_input(element_id)
+        self._shapes = self.__parse_element_input(sdata, element_id)
+        super().__init__(
+            sdata=sdata,
+            element_id=next(iter(self._shapes.values())),
+            coordinate_system=coordinate_system,
+            bb=bb,
+        )
         #
         self._shape_filter = dict(groups)
         self.__parse_column_input(column, table_name)
-        self.transform = self._ganno
-        self.bb = bb
         self.cmin = cmin
+        self._elements_in_coordinate_system = {}
         #
         self.var_index = var_index
         self.layer = layer
 
-    @property
-    def coordinate_system(self):
-        """the coordinate system for the shape"""
-        return self.__coordinate_system
-
-    @coordinate_system.setter
-    def coordinate_system(self, value):
-        self.__coordinate_system = value if value else "global"
-
-    @property
-    def transform(self):
-        """the transform for the shape"""
-        return self.__transform
-
-    @transform.setter
-    def transform(self, shape_key):
-        if shape_key is None:
-            shape_key = next(iter(self._shapes))
-        if not hasattr(shape_key, "attrs"):
-            self.__transform = Identity()
-        else:
-            # should check that all shape keys have the coordinate system
-            self.__transform = get_transformation(
-                self.sdata[shape_key], self.coordinate_system
-            )
-
-    @property
-    def bb(self):
-        """the bounding box for the shape"""
-        return self.__bb
-
-    @bb.setter
-    def bb(self, value):
-        #
-        if value:
-            self.__bb = get_transformed_aabb(
-                self.transform.inverse().to_affine_matrix(
-                    ("x", "y"), ("x", "y")
-                ),
-                value,
-            )
-        else:
-            self.__bb = value
-
     def _get_elements_in_coordinate_system(self) -> None:
         """Get the elements in the specified coordinate system."""
-        self._elements_in_coordinate_system = {}
-        #
         if len(self.sdata.shapes) == 0:
             return
         for (
@@ -590,11 +596,11 @@ class ShapesHandler:
                 f"'{self.coordinate_system}' to plot. "
             )
 
-    def _find_shapes_element_id(self, shapes_element_id: str):
+    def _find_shapes_element_id(self, sdata, shapes_element_id: str):
         """Find the shapes element ID in the spatial data."""
-        if shapes_element_id not in self.sdata:
+        if shapes_element_id not in sdata:
             shape_keys = lookup_element(
-                self._elements_in_coordinate_system,
+                sdata.shapes,
                 shapes_element_id,
                 sampleid=self._sampleid,
             )
@@ -618,6 +624,7 @@ class ShapesHandler:
 
     def __parse_element_input(
         self,
+        sdata,
         shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]],
     ):
         """
@@ -636,15 +643,15 @@ class ShapesHandler:
                     "shapes_element_id or sampleid input must be provided"
                 )
             shapes_element_id = lookup_element(
-                self._elements_in_coordinate_system, sampleid=self._sampleid
+                sdata.shapes, sampleid=self._sampleid
             )
         shapes = {}
         for i, shape in enumerate(shapes_element_id):
             if isinstance(shape, GeoDataFrame):
                 shapes[i] = shape
             else:
-                shape_keys = self._find_shapes_element_id(shape)
-                shapes[shape_keys] = self.sdata[shape_keys]
+                shape_keys = self._find_shapes_element_id(sdata, shape)
+                shapes[shape_keys] = sdata[shape_keys]
         #
         if len(shapes) == 0:
             raise ValueError(
@@ -920,8 +927,8 @@ class ShapesHandler:
         else:
             ganno = self._shapes[self._ganno].reset_index(drop=False)
         #
-        if self.bb is not None:
-            bbox = box(*self.bb)
+        if self.scaled_bb is not None:
+            bbox = box(*self.scaled_bb)
             ganno = ganno.loc[ganno.intersects(bbox)]
         #
         ganno_columns = set(self._shape_filter.keys()) & set(ganno.columns)

@@ -8,6 +8,7 @@ from typing import Union, Optional
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
+from numpy import ndarray
 from pandas import DataFrame, concat
 from spatialdata import SpatialData
 from spatialdata.models import TableModel
@@ -184,7 +185,7 @@ def lookup_element(
         search_str = DCONST.LABEL_SPACER.join(
             (
                 f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-                f")?{sampleid}",
+                f")?{sampleid}_",
             )
         )
     else:
@@ -515,10 +516,14 @@ def _merge_vars(
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
 
+# pylint: disable = inconsistent-return-statements
 def concat_tables(
     sdata: SpatialData,
-    datatype: str,
+    datatype: str = None,
+    sampleids: Optional[list[str]] = None,
+    table_name: Optional[str] = None,
     vars_to_keep: Optional[list[str]] = None,
+    inplace: bool = True,
     **concat_kwargs,
 ):
     """
@@ -539,8 +544,28 @@ def concat_tables(
     sdata_types = AttrsHandler(sdata)
     adatas = []
     #
-    for sid in sdata_types.table_datatypes[datatype]:
+    if sampleids is None:
+        if datatype is None or datatype not in sdata_types.table_datatypes:
+            raise ValueError(
+                "Must provide either `sampleids` or `datatype` to merge tables"
+                " and `datatype` must be in sdata_types.table_datatypes"
+            )
+        sampleids = sdata_types.datatype_samples[datatype]
+    else:
+        sampleids = [str(sample) for sample in sampleids]
+    #
+    for sid in sampleids:
+        if sid not in sdata.tables:
+            sid = lookup_element(sdata.tables, sampleid=sid)
+            if len(sid) != 1:
+                raise ValueError(
+                    f"sampleid {sid} not found in sdata tables"
+                    " or is ambiguous"
+                )
+            sid = sid[0]
+        #
         adatas.append(sdata[sid])
+        #
         if vars_to_keep is not None:
             vars_to_keep = _merge_vars(
                 vars_to_keep,
@@ -566,8 +591,13 @@ def concat_tables(
     adata.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = list(
         adata.obs[region_key].cat.categories
     )
-    sdata.tables[adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]] = adata
-    return sdata
+    if table_name is None:
+        table_name = adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+    #
+    if inplace:
+        sdata.tables[table_name] = adata
+    else:
+        return adata
 
 
 def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
@@ -587,3 +617,43 @@ def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
         else:
             numeric.append(col)
     return numeric, categorical
+
+
+def set_adata_nunique(adata: AnnData, unique_key: str = "data_nunique") -> None:
+    """
+    Set the nunique for obs and var in adata.
+
+    This is used to speed up the plotting methods.
+    """
+    if unique_key not in adata.uns:
+        adata.uns[unique_key] = {
+            "obs": adata.obs.nunique(),
+            "var": adata.var.nunique(),
+        }
+    #
+    if len(adata.uns[unique_key]["obs"]) != len(adata.obs.columns):
+        adata.uns[unique_key]["obs"] = adata.obs.nunique()
+    if len(adata.uns[unique_key]["var"]) != len(adata.var.columns):
+        adata.uns[unique_key]["var"] = adata.var.nunique()
+
+
+def _get_adata_rep(adata: AnnData, use_rep: str = "X") -> ndarray:
+    """
+    Get the representation of the AnnData object as a numpy array.
+
+    Args:
+        adata: AnnData object to get the representation from.
+        use_rep: The representation to use. "X", or key in "obsm"
+            / "layers").
+
+    Returns:
+        Numpy array representation of the AnnData object.
+    """
+    if use_rep == "X":
+        return adata.X
+    if use_rep in adata.obsm:
+        return adata.obsm[use_rep]
+    if use_rep in adata.layers:
+        return adata.layers[use_rep]
+
+    raise ValueError(f"'{use_rep}' not found in .obsm or .layers of adata.")
