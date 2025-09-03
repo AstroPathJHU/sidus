@@ -25,6 +25,7 @@ dependencies = [
     "orjson",
     "pyarrow<21.0.0",
     "scanpy",
+    "scikit-misc",
     "shapely>=2.0",
     "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
     "spatialdata>0.2.5",
