@@ -57,3 +57,22 @@ def test_load_visium_init_project_path(datafiles):
         modality="visium",
     )
     assert len(spatialproject.tables) == 3
+
+
+def test_load_visium_annotations(sampleid_pt15, datafiles):
+    """
+    Load visium sample as a single sample or as a project
+    """
+    #
+    sample_path = datafiles / sampleid_pt15
+    cell_annotations_path = (
+        datafiles / sampleid_pt15 / "spatial_rna" / "PathAnns.csv"
+    )
+    spatialobj = io.load_visium(
+        sampleid_pt15, sample_path, cell_annotations=cell_annotations_path
+    )
+    #
+    assert (
+        "pathology_annotations"
+        in spatialobj[f"{sampleid_pt15}_rna"].obs.columns
+    )

@@ -29,11 +29,11 @@ is similar to the |bids| model.”
 |        :material-outlined:`grid_on;2em;sd-text-primary` ``matrix``: 'matrix.mtx' *
 |        :material-outlined:`perm_media;2em;sd-text-primary` ``spaceranger_spatial``: 'spatial' *
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_3'
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`image_path`: 'wsi*.zar' *
-|      :material-outlined:`perm_media;2em;sd-text-primary` :term:`annotations_path`: 'im3/ScanN'
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_boundaries_path`: 'geom/inform' *
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`image`: 'wsi*.zar' *
+|      :material-outlined:`perm_media;2em;sd-text-primary` :term:`annotations`: 'im3/ScanN'
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_boundaries`: 'geom/inform' *
 |        :material-outlined:`perm_media;2em;sd-text-primary` ``cell_geom_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cellGeomLoad.csv'
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_table_path`: 'inform_data/Phenotyped/Results/Tables' *
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`cells_table`: 'inform_data/Phenotyped/Results/Tables' *
 |        :material-outlined:`article;2em;sd-text-primary` ``cell_expression_csvs``: ':term:`sampleid`\_[XXXXX,YYYYY]_cleaned_phenotype_table.csv'
 
 .. _spatial_project_input_paths:
@@ -149,21 +149,21 @@ Visium specific :term:`sample` Level Terms
 
 .. glossary::
 
-    image_path
+    image
         The full path to the :term:`sample` whole slide image zarr directory for an
         |astropath| :term:`sample`. By default the path is built by searching for
         ":term:`sampleid`/wsi/.*zarr". The folder should have a whole slide image
         zarr pyramid.
 
-    annotations_path
+    annotations
         This is not yet in use.
 
-    cells_boundaries_path
+    cells_boundaries
         The full path to the :term:`sample` cell geoms folder. By default the path is
         built as ":attr:`~.SampleSpatialPaths.sample`/geom". The folder should
         have cell polygons files for each hpf.
 
-    cells_table_path
+    cells_table
         The full path to the :term:`sample` cell inform data output folder. By default
         the path is built as
         ":term:`sampleid`/inform_data/Phenotyped/Results/

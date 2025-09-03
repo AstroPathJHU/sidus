@@ -76,7 +76,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         spatial_rna: Optional[Union[Path, str]] = None,
         counts_file: Optional[Union[Path, str]] = None,
         spatial_rna_id: Optional[str] = None,
-        annotations: Optional[Union[Path, str]] = None,
+        cell_annotations: Optional[Union[Path, str]] = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
@@ -84,7 +84,11 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         self.spatial_rna = spatial_rna
         self.counts_file = counts_file
         self.spatial_rna_id = spatial_rna_id
-        self.annotations = annotations
+        self.cell_annotations = self._validate_element_args(
+            cell_annotations,
+            VisiumCONST.CELL_ANNOTATIONS,
+            append_to_method=self.__append_spatial_rna_path,
+        )
         self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
 
     @property
@@ -215,23 +219,6 @@ class VisiumSpatialPaths(SampleSpatialPaths):
                 self.__counts_file = sr_file[0]
         else:
             self.__counts_file = VisiumCONST.FILTERED_COUNTS_SPEC
-
-    @property
-    def annotations(self) -> Path:
-        """
-        The full path to the sample annotations or list of annotations files.
-        """
-        return self._annotations
-
-    @annotations.setter
-    def annotations(self, value: Union[bool, Path, str]):
-        if not value and isinstance(value, bool):
-            self._annotations = None
-        elif value and not isinstance(value, bool):
-            self._annotations = Path(value)
-        else:
-            anno_path = self.__append_spatial_rna_path("*_Anns.csv")
-            self._annotations = self._search_on_path(anno_path)
 
     def __append_spatial_rna_path(self, value: Union[Path, str]) -> Path:
         """

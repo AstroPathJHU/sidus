@@ -147,6 +147,14 @@ class CoordinateSystems:
 
     Args:
         sdata: A SpatialData instance containing coordinate systems.
+        element_id: The element to get the coordinate systems for. If None,
+            it will use the SpatialData instance.
+        coordinate_system: The coordinate system to use. If None, it will be
+            set to "global" if it exists in the SpatialData instance, or to the
+            first coordinate system in the list of coordinate systems.
+        bb: The bounding box to use (xmin, ymin, xmax, ymax). If None, it will
+            be set to the extent of the element in the specified coordinate
+            system.
     """
 
     def __init__(
@@ -256,26 +264,31 @@ class CoordinateSystems:
             return self.element
         return element
 
-    def transform(self, element=None):
-        """the transform for the shape"""
+    def transform_to_cs(self, element=None):
+        """
+        The transform for the element to the current stored coordinate system.
+
+        Args:
+            element: The element to get the transform for. If None, it will
+                use the element_id provided during initialization.
+        """
         element = self.get_element(element)
         if element is None:
             return Identity()
         return get_transformation(element, self.coordinate_system)
 
-    def scale_bb(self, transform=None, element=None):
+    def scale_bb(self, transform=None, element=None, bb=None):
         """scale the bounding box (xmin, ymin, xmax, ymax) to a transform"""
+        bb = bb if bb else self.bb
+        #
+        if bb is None:
+            return None
         element = self.get_element(element)
         #
-        if element is None:
-            return self.bb
-        #
-        if transform is None:
-            transform = self.transform(element)
+        transform = transform if transform else self.transform_to_cs(element)
         #
         return get_transformed_aabb(
-            transform.inverse().to_affine_matrix(("x", "y"), ("x", "y")),
-            self.bb,
+            transform.inverse().to_affine_matrix(("x", "y"), ("x", "y")), bb
         )
 
 
@@ -346,7 +359,7 @@ class ImageHandler(CoordinateSystems):
         return self.element[self._scale]["image"]
 
     @property
-    def scaled_transform(self):
+    def scaled_transform_to_cs(self):
         """
         Get the transform at the selected scale
 
@@ -360,7 +373,7 @@ class ImageHandler(CoordinateSystems):
         """
         if self.base_transforms and self._scale:
             return self.base_transforms[self._scale]
-        return self.transform()
+        return self.transform_to_cs()
 
     @property
     def cropped_image(self):
@@ -372,7 +385,7 @@ class ImageHandler(CoordinateSystems):
         """
         # get scale
         # get image at scale
-        bb = self.scale_bb(self.scaled_transform)
+        bb = self.scale_bb(self.scaled_transform_to_cs)
         return self.image_at_scale[:, bb[1] : bb[3], bb[0] : bb[2]]
 
 

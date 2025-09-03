@@ -175,13 +175,13 @@ class VisiumSample(PathUtils):
         self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 
-    def _add_annotations(self, sdata):
+    def _add_cell_annotations(self, sdata):
         """
         Read the visium annotations file and add them to the object in obs.
         """
-        if self.paths.annotations is None:
+        if self.paths.cell_annotations is None:
             return
-        annos = read_csv(self.paths.annotations)
+        annos = read_csv(self.paths.cell_annotations)
         table = sdata[SDCONST.TABLE_ID]
         #
         common_mask = annos["Barcode"].isin(table.obs.index)
@@ -229,7 +229,7 @@ class VisiumSample(PathUtils):
         #
         if self._use_multiscale:
             self._update_image_element_to_multiscale(sdata, spots_label)
-        self._add_annotations(sdata)
+        self._add_cell_annotations(sdata)
         # sidus keys
         return update_sidus_attrs(
             sdata,

@@ -8,6 +8,7 @@ import re
 from .samplerefs import SampleSpatialPaths
 from ...shared._constants import AstroPathCONST
 from ...shared._docs import _docstring
+from ...logging.exceptions import InvalidAstroPathSampleIDError
 
 
 @_docstring.interpd
@@ -77,9 +78,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             self.sample = self.sample.with_name(str(slideid))
         #
         if not self.sampleid.isdigit():
-            raise ValueError(
-                "sampleid must be convertable to integer for AstroPath loading"
-            )
+            raise InvalidAstroPathSampleIDError(self.sampleid)
         #
         self.image = self._validate_element_args(image, *AstroPathCONST.IMAGE)
         self.annotations = self._validate_element_args(

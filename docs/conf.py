@@ -32,13 +32,14 @@ version = release.split("+")[0]
 #
 nitpicky = True
 nitpick_ignore = [
-    ("py:class", "anndata._core.aligned_mapping.AxisArrays"),
-    ("py:class", "anndata._core.aligned_mapping.AxisArraysView"),
+    # ("py:class", "anndata._core.aligned_mapping.AxisArrays"),
+    # ("py:class", "anndata._core.aligned_mapping.AxisArraysView"),
     ("py:class", "datashader.reductions.Reduction"),
     ("py:class", "dataclasses.InitVar"),
     ("py:class", "numpy.random.RandomState"),
-    ("py:class", "datatree.DataTree"),
+    # ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
+    ("py:class", "pandas.core.series.Series"),
 ]
 #
 extensions = [

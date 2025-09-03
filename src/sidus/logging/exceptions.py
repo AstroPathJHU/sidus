@@ -3,6 +3,66 @@
 from .sidus_logging import sidus_logger
 
 
+class InvalidInputPathError(TypeError):
+    """
+    Raised when an invalid input path is passed
+    """
+
+    INVALID_INPUT_PATH = (
+        "Invalid input path: %s of type %s. "
+        "Input must be a boolean, Path or str."
+    )
+
+    def __init__(self, path):
+        sidus_logger.error(self.INVALID_INPUT_PATH, path, type(path))
+        super().__init__(self.INVALID_INPUT_PATH % (path, type(path)))
+
+
+class MissingLowResImageError(ValueError):
+    """
+    Raised when a low res image is missing for multiscale Visium
+    """
+
+    MISSING_LOWRES_IMAGE = (
+        "low resolution image is required for multiscale, "
+        "but missing for sampleid: %s"
+    )
+
+    def __init__(self, sampleid):
+        sidus_logger.error(self.MISSING_LOWRES_IMAGE, sampleid)
+        super().__init__(self.MISSING_LOWRES_IMAGE % sampleid)
+
+
+class MissingHighResImageError(ValueError):
+    """
+    Raised when a high res image is missing for multiscale Visium
+    """
+
+    MISSING_HIRES_IMAGE = (
+        "high resolution image is required for multiscale, "
+        "but missing for sampleid: %s"
+    )
+
+    def __init__(self, sampleid):
+        sidus_logger.error(self.MISSING_HIRES_IMAGE, sampleid)
+        super().__init__(self.MISSING_HIRES_IMAGE % sampleid)
+
+
+class InvalidAstroPathSampleIDError(ValueError):
+    """
+    Raised when an invalid sampleid is passed
+    """
+
+    INVALID_SAMPLEID = (
+        "Invalid sampleid: %s. SampleID must be convertable to integer "
+        "for AstroPath loading"
+    )
+
+    def __init__(self, sampleid):
+        sidus_logger.error(self.INVALID_SAMPLEID, sampleid)
+        super().__init__(self.INVALID_SAMPLEID % sampleid)
+
+
 class RNAAnalysisInputError(Exception):
     """
     Either gene_sets or use_default_set must be passed and not both
@@ -52,48 +112,3 @@ class ColumnInputError(TypeError):
     def __init__(self, col_type):
         sidus_logger.error(self.COLUMN_INPUT_ERROR, type(col_type))
         super().__init__(self.COLUMN_INPUT_ERROR % type(col_type))
-
-
-class MissingLowResImageError(ValueError):
-    """
-    Raised when a low res image is missing for multiscale Visium
-    """
-
-    MISSING_LOWRES_IMAGE = (
-        "low resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
-    )
-
-    def __init__(self, sampleid):
-        sidus_logger.error(self.MISSING_LOWRES_IMAGE, sampleid)
-        super().__init__(self.MISSING_LOWRES_IMAGE % sampleid)
-
-
-class MissingHighResImageError(ValueError):
-    """
-    Raised when a high res image is missing for multiscale Visium
-    """
-
-    MISSING_HIRES_IMAGE = (
-        "high resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
-    )
-
-    def __init__(self, sampleid):
-        sidus_logger.error(self.MISSING_HIRES_IMAGE, sampleid)
-        super().__init__(self.MISSING_HIRES_IMAGE % sampleid)
-
-
-class InvalidInputPathError(TypeError):
-    """
-    Raised when an invalid input path is passed
-    """
-
-    INVALID_INPUT_PATH = (
-        "Invalid input path: %s of type %s. "
-        "Input must be a boolean, Path or str."
-    )
-
-    def __init__(self, path):
-        sidus_logger.error(self.INVALID_INPUT_PATH, path, type(path))
-        super().__init__(self.INVALID_INPUT_PATH % (path, type(path)))

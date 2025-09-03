@@ -8,9 +8,16 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 # pylint: disable=import-outside-toplevel
 # pylint: disable=super-init-not-called
 
-from importlib import import_module
 import inspect
+from importlib import import_module
+from pathlib import Path
+import pkgutil
+from types import GetSetDescriptorType, MemberDescriptorType
+from typing import MethodDescriptorType, MethodWrapperType
 import re
+
+import nbformat as nbf
+from sphinx.util.typing import stringify_annotation
 
 
 def recursive_subclasses(cls):
@@ -227,3 +234,104 @@ class _KwdocSubstitution:
 
 
 interpd = _KwdocSubstitution()
+
+
+NON_WRITABLE_TYPES = (
+    GetSetDescriptorType,
+    MemberDescriptorType,
+    MethodDescriptorType,
+    MethodWrapperType,
+)
+MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch"]
+INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
+
+
+def get_modules_and_classes(pkg):
+    """
+    Get all modules and classes in a package.
+    """
+
+    modules = list(pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."))
+    #
+    pkg_classes = []
+    #
+    for module in modules:
+        mod = import_module(module.name)
+        classes = inspect.getmembers(mod, inspect.isclass)
+        pkg_classes.extend(
+            c for c in classes if c[1].__module__.startswith(pkg.__name__)
+        )
+    #
+    return modules, pkg_classes
+
+
+# pylint: disable=unused-argument
+def sphinx_elements_to_skip(app, what, name, obj, skip, options):
+    """
+    Skip private and inherited elements from the docs autoapi.
+    """
+    if what == "package" and (
+        any(module in name for module in MODULES_TO_SKIP)
+    ):
+        print(f"Skipping module {name}")
+        return True
+    if what in INHERITED_ELEMENTS_TO_SKIP and obj.inherited:
+        if "._" in name or name.endswith("with_traceback"):
+            return True
+    return skip
+
+
+def update_arg_line(obj, line_content, arg_name):
+    """
+    For the first line of an argument add typing definitions and format.
+    """
+    line_content = line_content[len(f"{arg_name}:") :]
+    # type string
+    annotations = {}
+    if hasattr(obj, "__annotations__"):
+        annotations = obj.__annotations__
+    if (
+        len(annotations) == 0
+        and hasattr(obj, "__init__")
+        and hasattr(obj.__init__, "__annotations__")
+    ):
+        annotations = obj.__init__.__annotations__
+    #
+    if arg_name in annotations:
+        #
+        arg_type = annotations[arg_name]
+        #
+        if not inspect.isclass(arg_type) and hasattr(arg_type, "type"):
+            arg_type = arg_type.type
+        #
+        typestring = stringify_annotation(arg_type, "smart")
+        typestring = f":type {arg_name}: {typestring}\n"
+    else:
+        typestring = ""
+    #
+    arg_name = arg_name.replace("*", "\\*")
+    #
+    return f"{typestring}:param {arg_name}:{line_content}"
+
+
+def preprocess_notebooks(app):
+    """Add raw_mimetype to raw cells in notebooks for myst_nb."""
+    srcdir = Path(app.srcdir)
+    notebooks = srcdir.rglob("*.ipynb")  # Recursively find notebooks
+
+    for ipath in notebooks:
+        ntbk = nbf.read(ipath, nbf.NO_CONVERT)
+        edited = False
+
+        for cell in ntbk.cells:
+            if cell.get("cell_type") != "raw":
+                continue
+            metadata = cell.setdefault("metadata", {})
+            if "raw_mimetype" not in metadata:
+                cellid = cell.get("id", "<no-id>")
+                print(f"Adding raw_mimetype to {ipath} cell {cellid}")
+                metadata["raw_mimetype"] = "text/restructuredtext"
+                edited = True
+
+        if edited:
+            nbf.write(ntbk, ipath)

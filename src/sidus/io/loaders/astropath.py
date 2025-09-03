@@ -64,10 +64,8 @@ class MergeConfig(PathUtils):
     MergeConfig files.
 
     Args:
-        %(AstroPathProjectPaths:args)s
-        **kwargs: keyword arguments for the :class:`.AstroPathProjectPaths`.
-
-    %(path_io_note)s
+        batchid: A batchid for a set of samples.
+        merge_config: The path to a merge config file.
     """
 
     def __init__(self, merge_config_path: Union[Path, str, bool], batchid):

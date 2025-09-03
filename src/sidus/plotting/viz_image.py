@@ -183,7 +183,7 @@ class ShowImage(VizBase):
             )
             #
             trans = mtransforms.Affine2D(
-                matrix=self._img.scaled_transform.to_affine_matrix(
+                matrix=self._img.scaled_transform_to_cs.to_affine_matrix(
                     ("x", "y"), ("x", "y")
                 )
             )

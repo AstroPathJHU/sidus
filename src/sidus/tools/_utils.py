@@ -7,7 +7,6 @@ from typing import Optional, Union, Any
 from pathlib import Path
 from random import uniform
 
-
 import dask.array as da
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
 from matplotlib.pyplot import get_cmap

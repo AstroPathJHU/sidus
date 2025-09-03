@@ -682,7 +682,7 @@ class ShowShapes(ShowImage):
                 geom_kwargs,
                 shape_key,
                 self.ax,
-                self.__shapes.transform(),
+                self.__shapes.transform_to_cs(),
                 self.__shapes.scaled_bb,
             ).plot_geoms()
         else:
@@ -691,7 +691,7 @@ class ShowShapes(ShowImage):
                 geom_kwargs,
                 shape_key,
                 self.ax,
-                self.__shapes.transform(),
+                self.__shapes.transform_to_cs(),
                 self.__shapes.bb,
             ).plot_datashader()
 

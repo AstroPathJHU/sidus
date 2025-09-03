@@ -54,6 +54,8 @@ class VisiumCONST:
     TISSUE_HIRES_IMAGE_SPEC = "tissue_hires_image.png"
     TISSUE_LOWRES_IMAGE_SPEC = "tissue_lowres_image.png"
     SPATIAL_EXTEN = "-1"
+    #
+    CELL_ANNOTATIONS = "*_Anns.csv"
 
 
 @dataclass

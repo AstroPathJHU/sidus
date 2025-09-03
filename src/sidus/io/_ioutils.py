@@ -10,7 +10,9 @@ from anndata import AnnData
 from geopandas import GeoDataFrame
 from numpy import nan
 from packaging.version import parse
-from pandas import DataFrame, CategoricalDtype, read_csv, concat
+
+# from pandas import DataFrame, CategoricalDtype, read_csv, concat
+import pandas as pd
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
 from spatialdata.models import (
@@ -43,7 +45,7 @@ def _readtsv(path, **kwargs):
     """
     Uses pandas to read a tsv file and return a pandas df
     """
-    return read_csv(path, sep="\t", **kwargs)
+    return pd.read_csv(path, sep="\t", **kwargs)
 
 
 def _writetsv(data, path, index=False, **kwargs):
@@ -138,7 +140,7 @@ class PathUtils:
 
 
 def __get_spatial_keys_from_dataframe(
-    data: DataFrame,
+    data: pd.DataFrame,
     sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
     region_id: str = TableModel.REGION_KEY,
     label: Optional[str] = None,
@@ -154,14 +156,14 @@ def __get_spatial_keys_from_dataframe(
             element (Defaults to "sampleid_X_mIF").
 
     Returns:
-        tuple: Updated dataframe and unique regions
+        Updated dataframe and unique regions
     """
     if not is_string_dtype(data[sample_id]):
         data[sample_id] = data[sample_id].astype(str)
     data[sample_id] = data[sample_id].astype("category")
     #
     if "ptype" in data.columns and not isinstance(
-        data["ptype"], CategoricalDtype
+        data["ptype"], pd.CategoricalDtype
     ):
         data["ptype"] = data["ptype"].astype(int)
         data["ptype"] = data["ptype"].astype("category")
@@ -185,7 +187,7 @@ def __get_spatial_keys_from_dataframe(
 # pylint: disable=too-many-branches
 def add_table_from_dataframe(
     sdata: SpatialData,
-    cells: DataFrame,
+    cells: pd.DataFrame,
     expression_ids: list[str],
     metadata_ids: list[str] = None,
     sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
@@ -246,7 +248,7 @@ def add_table_from_dataframe(
     adata = AnnData(
         X=cells[expression_ids].to_numpy(),
         obs={"obs_names": cells[instance_id].astype(str)},
-        var=DataFrame(index=expression_ids),
+        var=pd.DataFrame(index=expression_ids),
         obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
     )
     cells.index = cells.index.astype(str)
@@ -344,7 +346,7 @@ def add_shape(
         anno = sdata.shapes[label].copy()
         del sdata.shapes[label]
         sdata.shapes[label] = ShapesModel.parse(
-            concat([anno, shape]).reset_index(drop=True),
+            pd.concat([anno, shape]).reset_index(drop=True),
             **kwargs,
         )
     else:
