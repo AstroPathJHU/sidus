@@ -1,15 +1,8 @@
 """tests for path methods"""
 
-from pathlib import Path
-
-import pytest
-
 from sidus import io
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_visium(sampleid_pt15, sampleid_pt19, datafiles):
     """
     Load visium sample as a single sample or as a project
@@ -31,7 +24,6 @@ def test_load_visium(sampleid_pt15, sampleid_pt19, datafiles):
     assert spatialproject[sample_name].obs["spot_id"].dtype == int
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_visium_init_project_path(datafiles):
     """
     Test initialization of project with various input arguments.

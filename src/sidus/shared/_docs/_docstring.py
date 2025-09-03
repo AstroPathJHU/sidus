@@ -156,12 +156,6 @@ SUB_PATH_IO_NOTE = """
     as properties but not arguments (most of the :spaceranger:`\\ ` files),
     only file names should be provided.
 
-.. note::
-
-    When *paths* are stored as variables we drop the *_path* part of the
-    input argument variable for simplicity because the paths are typically
-    stored in a ``paths`` attribute in classes that use them.
-
 .. seealso::
 
     :ref:`data_structure_diagram_doc`:

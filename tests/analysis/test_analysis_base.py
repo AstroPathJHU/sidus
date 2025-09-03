@@ -1,16 +1,9 @@
 """tests for summarize_ir methods"""
 
-from pathlib import Path
-
-import pytest
-
 from sidus import io
 from sidus import analysis as al
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_vars_in_sets(datafiles):
     """
     Test initialization of spatial sample and check some of the properties.
@@ -26,7 +19,6 @@ def test_vars_in_sets(datafiles):
     assert len(sp["merged_rna"].obs_keys()) == 16
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_score_vars(datafiles):
     """
     Test initialization of spatial sample and check some of the properties.

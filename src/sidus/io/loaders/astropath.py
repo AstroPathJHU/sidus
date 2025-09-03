@@ -22,10 +22,7 @@ from .._ioutils import (
     add_table_from_dataframe,
     read_multiscale_image,
 )
-from ..paths.astropathrefs import (
-    AstroPathMxFSpatialPaths,
-    AstroPathProjectPaths,
-)
+from ..paths.astropathrefs import AstroPathMxFSpatialPaths
 from ...shared._constants import (
     AstroPathCONST,
     MODALITYCONST,
@@ -73,10 +70,9 @@ class MergeConfig(PathUtils):
     %(path_io_note)s
     """
 
-    def __init__(self, *args, **kwargs):
-        self.paths: AstroPathProjectPaths = AstroPathProjectPaths(
-            *args, **kwargs
-        )
+    def __init__(self, merge_config_path: Union[Path, str, bool], batchid):
+        self.merge_config = merge_config_path
+        self.batchid = batchid
         """
         A dataclass to hold applicable paths for loading the data.
         """
@@ -88,7 +84,7 @@ class MergeConfig(PathUtils):
         The data from a merge config file read into a dataframe
         """
         if self.__merge_config_data is None:
-            _data = read_csv(self.paths.merge_config)
+            _data = read_csv(self.merge_config)
             _data.columns = map(str.lower, _data.columns)
             self.__merge_config_data = _data
         #
@@ -283,9 +279,8 @@ class AstroSample(PathUtils):
     def __init__(
         self,
         *args,
-        datatype_key: Optional[str] = MODALITYCONST.MIF_DATATYPE,
+        datatype: Optional[str] = None,
         merged_key: Optional[str] = MODALITYCONST.MIF_MERGED_KEY,
-        merge_config_path: Optional[Union[Path, str]] = None,
         **kwargs,
     ):
         self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(
@@ -294,39 +289,28 @@ class AstroSample(PathUtils):
         """
         A dataclass to hold applicable paths for loading the data.
         """
-        self.merge_elements = merge_config_path
-        self._datatype_key = datatype_key
+        self.merge_elements = self._get_merge_elements()
+        self._datatype_key = (
+            datatype if datatype else MODALITYCONST.MIF_DATATYPE
+        )
         self._merged_key = merged_key
         self.__fields = None
 
-    @property
-    def merge_elements(self) -> dict:
-        """
-        A dictionary of expr and ptype mappings and expression columns.
-        """
-        return self.__merge_elements
-
-    @merge_elements.setter
-    def merge_elements(self, value: Union[bool, Path, str]):
+    def _get_merge_elements(self):
         #
-        if None in (self.paths.fields, self.paths.cells_table):
-            self.__merge_elements = None
-            return
+        if None in (
+            self.paths.fields,
+            self.paths.cells_table,
+            self.paths.merge_config,
+        ):
+            return None
         #
-        if value is None:
-            merge_config = MergeConfig(
-                project_path=f"{self.paths.sample}/..",
-                batchid=self.paths.batchid,
-            )
-        else:
-            merge_config = MergeConfig(
-                merge_config_path=value, batchid=self.paths.batchid
-            )
+        merge_config = MergeConfig(
+            merge_config_path=self.paths.merge_config,
+            batchid=self.paths.batchid,
+        )
         #
-        if merge_config.paths.merge_config is None:
-            self.__merge_elements = None
-        else:
-            self.__merge_elements = merge_config.extract_merge_config_elements()
+        return merge_config.extract_merge_config_elements()
 
     @property
     def fields(self):

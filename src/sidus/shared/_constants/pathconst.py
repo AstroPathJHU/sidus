@@ -92,6 +92,24 @@ class XeniumCONST:
 class AstroPathCONST:
     """Constants for AstroPath spatial paths used in the code."""
 
+    ANNOTATIONS = "dbload/*_regions.csv"
+    ANNOTATIONS_METADATA = "dbload/*_annotations.csv"
+    FIELDS = "dbload/*_fields.csv"
+    IMAGE = ["*zarr", "wsi/*zarr"]
+    CELLS_TABLE = [
+        "cells.parquet",
+        "wsi/cells.parquet",
+        "inform_data/Phenotyped/Results/Tables",
+    ]
+    CELLS_BOUNDARIES = [
+        "cells_boundaries.parquet",
+        "wsi/cells_boundaries.parquet",
+        "geom/inform",
+    ]
+    IM3_FOLDER = "im3"
+    BATCHID_TXT_CANDIDATES = ["BatchID.txt", "batchid.txt"]
+    MERGE_CONFIG = "../Batch/MergeConfig"
+
     EXPR_BITMAP = {
         "DAPI": 0,
         "480": 2,

@@ -14,33 +14,6 @@ class LOGDEFS:
 
 
 @dataclass
-class EXCEPT:  # pylint: disable=too-few-public-methods
-    """Error messages"""
-
-    STD_SAMPLE_ERROR = "sampleid: %s"
-    STD_IMAGE_ERROR = "sampleid: %s"
-    RNA_ANALYSIS_NO_GENES = (
-        "either gene_sets or use_default_set must be passed and not both"
-    )
-    COORDINATE_SYSTEM = (
-        "Coordinate system %s not found in SpatialData instance."
-    )
-    COORDINATE_SYSTEM_ELEMENT = (
-        "Coordinate system %s not found in "
-        "SpatialData instance, element: %s."
-    )
-    COLUMN_INPUT_ERROR = "`column` must be a string or a mapping, not %s."
-    MISSING_LOWRES_IMAGE = (
-        "low resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
-    )
-    MISSING_HIRES_IMAGE = (
-        "high resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
-    )
-
-
-@dataclass
 class WARN:
     """warning messages"""
 

@@ -1,18 +1,12 @@
 # pylint: disable=protected-access
 """tests for plotting the metrics as scatter plots"""
 
-from pathlib import Path
-
-import pytest
 
 from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_scatter_class_basic_build(sampleid_pt15, datafiles):
     """
     test the basic building of the ScatterPlot class
@@ -28,7 +22,6 @@ def test_scatter_class_basic_build(sampleid_pt15, datafiles):
     assert spl._get_cmap_sp() == "magma"
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_scatter_class_init_colorby_discrete_obs_column(
     sampleid_pt15, datafiles
 ):
@@ -49,7 +42,6 @@ def test_scatter_class_init_colorby_discrete_obs_column(
     assert len(spl._get_cmap_sp(df)) == 4
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_scatter_class_init_colorby_continuous_obs_column(
     sampleid_pt15, datafiles
 ):
@@ -67,7 +59,6 @@ def test_scatter_class_init_colorby_continuous_obs_column(
     assert spl._get_cmap_sp(df) == "magma"
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_scatter_class_init_var_columns(sampleid_pt15, datafiles):
     """
     test the basic building
@@ -82,7 +73,6 @@ def test_scatter_class_init_var_columns(sampleid_pt15, datafiles):
     assert spl._get_cmap_sp(df) == "magma"
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_scatter_class_init_colorby_var_column(sampleid_pt15, datafiles):
     """
     test the basic building of the ScatterPlot class with colorby and var_column

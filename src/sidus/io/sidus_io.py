@@ -21,6 +21,48 @@ LOADERS_MAPPING = {
     "visium": load_visium,
     "xenium": load_xenium,
 }
+LOADERS_ALLOWED_KWARGS = {
+    "astropath": [
+        "image",
+        "annotations",
+        "annotations_metadata",
+        "fields",
+        "cells_table",
+        "cells_boundaries",
+        "slideid",
+        "batchid",
+        "merge_config",
+        "datatype",
+        "merged_key",
+    ],
+    "visium": [
+        "use_multiscale",
+        "spatial_rna",
+        "counts_file",
+        "spatial_rna_id",
+        "annotations",
+        "spatial_io_kwargs",
+        "datatype",
+        "merged_key",
+    ],
+    "xenium": [
+        "spatial_rna",
+        "cells_boundaries",
+        "nucleus_boundaries",
+        "cells_labels",
+        "nucleus_labels",
+        "transcripts",
+        "morphology_focus",
+        "aligned_images",
+        "cells_table",
+        "imread_kwargs",
+        "image_models_kwargs",
+        "labels_models_kwargs",
+        "create_image_backing",
+        "datatype",
+        "merged_key",
+    ],
+}
 
 
 @_docstring.interpd
@@ -38,6 +80,7 @@ class BaseProject:
     """
 
     OPERATION_MAPPING = {}
+    OPERATION_ALLOWED_KWARGS = {}
 
     def __init__(
         self,
@@ -63,11 +106,18 @@ class BaseProject:
         sidus_logger.debug(
             "kwargs: %s", {**input_args, **self.paths.project_kwargs}
         )
+        if self.OPERATION_ALLOWED_KWARGS:
+            subset_args = {
+                k: v
+                for k, v in {**input_args, **self.paths.project_kwargs}.items()
+                if k in self.OPERATION_ALLOWED_KWARGS[self.operation_key]
+            }
+        else:
+            subset_args = {**input_args, **self.paths.project_kwargs}
         return self.OPERATION_MAPPING[self.operation_key](
             sampleid=sampleid,
             sample_path=self.paths.append_project_path(sampleid),
-            **input_args,
-            **self.paths.project_kwargs,
+            **subset_args,
         )
 
     def _process_samples_from_list(self, sampleids, **input_args):
@@ -163,6 +213,7 @@ class LoadProject(BaseProject):
     """
 
     OPERATION_MAPPING = LOADERS_MAPPING
+    OPERATION_ALLOWED_KWARGS = LOADERS_ALLOWED_KWARGS
 
     def __init__(
         self,

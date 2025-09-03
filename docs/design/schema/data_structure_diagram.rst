@@ -21,7 +21,7 @@ is similar to the |bids| model.”
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_0'
 |    :material-outlined:`folder;2em;sd-text-primary` :term:`sampleid`: 'sampleid_1'
 |    :material-outlined:`folder_open;2em;sd-text-primary` :term:`sampleid`: 'sampleid_2'   
-|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`spatial_rna_path`: 'spatial_rna' *
+|      :material-outlined:`folder_open;2em;sd-text-primary` :term:`spatial_rna`: 'spatial_rna' *
 |        :material-outlined:`article;2em;sd-text-primary` ``barcodes``: 'barcodes.tsv' *
 |        :material-outlined:`article;2em;sd-text-primary` ``features``: 'features.tsv' *
 |        :material-outlined:`perm_media;2em;sd-text-primary` ``filtered_features``: 'filtered_features_bc_matrix.h5' *
@@ -138,8 +138,8 @@ Visium specific :term:`sample` Level Terms
 
 .. glossary::
 
-    spatial_rna_path
-        The :term:`spatial_rna_path` is the path for the :spaceranger:`\ `
+    spatial_rna
+        The :term:`spatial_rna` is the path for the :spaceranger:`\ `
         output of a :term:`sample`. By default path is built by appending
         'spatial_rna' to the :term:`sample_path`. To modify the default location, pass a
         fully qualified path to this argument when building a :term:`sample`.

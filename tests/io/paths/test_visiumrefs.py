@@ -1,15 +1,10 @@
 """visisum tests"""
 
 from pathlib import Path
-import pytest
 
 from sidus.io.paths import VisiumSpatialPaths
 
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../../data"
-
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 class TestVisiumSpatialPaths:
     """Test VisiumSpatialPaths init and updating."""
 
@@ -35,7 +30,7 @@ class TestVisiumSpatialPaths:
         # with spatial_rna_path
         sample_path = datafiles / sampleid_pt15
         s = VisiumSpatialPaths(
-            sampleid_pt15, sample_path, spatial_rna_path="spatial_rna_2"
+            sampleid_pt15, sample_path, spatial_rna="spatial_rna_2"
         )
         assert s.sampleid == sampleid_pt15
         assert s.sample == Path(sample_path)

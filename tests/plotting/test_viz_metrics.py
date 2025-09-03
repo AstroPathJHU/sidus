@@ -1,19 +1,13 @@
 # pylint: disable=protected-access
 """tests for plotting the metrics"""
 
-from pathlib import Path
-
-import pytest
 import holoviews as hv
 
 from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_dynamic_metrics_plot_no_input(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the metrics
@@ -23,7 +17,6 @@ def test_dynamic_metrics_plot_no_input(sampleid_pt15, datafiles):
     assert plot is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_dynamic_metrics_plot_sampleid_column_input(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the metrics
@@ -37,7 +30,6 @@ def test_dynamic_metrics_plot_sampleid_column_input(sampleid_pt15, datafiles):
     assert plot is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_dynamic_metrics_plot_extra_options(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the metrics
@@ -56,7 +48,6 @@ def test_dynamic_metrics_plot_extra_options(sampleid_pt15, datafiles):
     assert plot is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_dynamic_metrics_plot_bar_and_init_columns_colorby(
     sampleid_pt15, datafiles
 ):
@@ -78,7 +69,6 @@ def test_dynamic_metrics_plot_bar_and_init_columns_colorby(
     assert plot is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_violin_layout_metrics_plot(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the metrics
@@ -100,7 +90,6 @@ def test_violin_layout_metrics_plot(sampleid_pt15, datafiles):
     assert plot is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hist_layout_metrics_plot(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the metrics

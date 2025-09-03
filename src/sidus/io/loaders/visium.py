@@ -66,7 +66,7 @@ class VisiumSample(PathUtils):
 
     .. warning::
 
-        From the :term:`spatial_rna_path` the directory structure must follow
+        From the :term:`spatial_rna` the directory structure must follow
         the standard :spaceranger:`\\ `. This is because the read functions are
         derived from :spatialdata_io:`\\ ` which relies on all files being in
         the same directory. The ``counts_file`` to use for the RNA data can be
@@ -76,13 +76,24 @@ class VisiumSample(PathUtils):
     %(path_io_note)s
     """
 
-    def __init__(self, *args, use_multiscale: Optional[bool] = True, **kwargs):
+    def __init__(
+        self,
+        *args,
+        use_multiscale: Optional[bool] = True,
+        datatype: str = MODALITYCONST.RNA_DATATYPE,
+        merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        **kwargs,
+    ):
         super().__init__()
         self.paths: VisiumSpatialPaths = VisiumSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
         """
         self._use_multiscale = use_multiscale
+        self._datatype_key = (
+            datatype if datatype else MODALITYCONST.RNA_DATATYPE
+        )
+        self._merged_key = merged_key
 
     def _update_spot_index_to_string(self, sdata: SpatialData):
         #
@@ -178,11 +189,7 @@ class VisiumSample(PathUtils):
             annos.loc[common_mask, "Barcode"], "pathology_annotations"
         ] = annos.loc[common_mask, "Anns"].values
 
-    def load_visium(
-        self,
-        datatype_key: str = MODALITYCONST.RNA_DATATYPE,
-        merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
-    ) -> SpatialData:
+    def load_visium(self) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.
 
         Uses :func:`spatialdata_io.visium` to load the data.
@@ -227,9 +234,9 @@ class VisiumSample(PathUtils):
         return update_sidus_attrs(
             sdata,
             table_key=SDCONST.TABLE_ID,
-            datatype_key=datatype_key,
+            datatype_key=self._datatype_key,
             modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-            merged_key=merged_key,
+            merged_key=self._merged_key,
             sampleid=self.paths.sampleid,
         )
 
@@ -264,5 +271,5 @@ def load_visium(
     # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
     #    return VisiumIRSample(*args, **kwargs).spatial
     if datatype == MODALITYCONST.RNA_DATATYPE:
-        return VisiumSample(*args, **kwargs).load_visium()
+        return VisiumSample(*args, datatype=datatype, **kwargs).load_visium()
     raise ValueError(f"{datatype} not valid")

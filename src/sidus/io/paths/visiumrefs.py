@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, InitVar, field
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Union, Optional
 from pathlib import Path
@@ -24,14 +24,14 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     with default locations defined relative to the input argument
     :term:`sample_path` and :term:`sampleid`.The code assumes that the RNA data
     is in a 'spatial_rna' subdirectory of the :term:`sample_path`. This
-    location can be modified by the :term:`spatial_rna_path` argument.
+    location can be modified by the :term:`spatial_rna` argument.
 
     Args:
         %(SampleSpatialPaths:args)s
-        spatial_rna_path: The path to the spatial rna data
+        spatial_rna: The path to the spatial rna data
             folder. The folder should have the :spaceranger:`\\ ` data.
             This defaults to ":term:`sample_path`/spatial_rna",
-            see :term:`spatial_rna_path` for more details.
+            see :term:`spatial_rna` for more details.
         counts_file: Which file in the spatial directory to use as the
             count file when building the :class:`~anndata.AnnData` or
             :class:`~spatialdata.SpatialData`. Typically either
@@ -43,14 +43,13 @@ class VisiumSpatialPaths(SampleSpatialPaths):
             ``'raw_feature_bc_matrix'`` , ``'matrix'`` ; the code
             will append the proper default extension. *Note*: The path passed
             must be relative to the spatial path.
-        spatial_rna_ir: The fastq file name for the rna data.
         spatial_io_kwargs: keyword arguments passed to
             :func:`spatialdata_io.visium`.
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
 
     .. warning::
 
-        From the :term:`spatial_rna_path` the directory structure must follow
+        From the :term:`spatial_rna` the directory structure must follow
         the standard :spaceranger:`\\ `. This is because the read functions are
         derived from :spatialdata_io:`\\ ` which relies on all files being in
         the same directory. The ``counts_file`` to use for the RNA data can be
@@ -60,12 +59,10 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     %(path_io_note)s
     """
 
-    spatial_rna_path: InitVar[Optional[Union[Path, str]]]
-    spatial_rna: Path
+    spatial_rna: Optional[Union[Path, str]]
     counts_file: Optional[Union[Path, str]]
     spatial_rna_id: Optional[str]
-    annotations_path: InitVar[Optional[Union[Path, str]]]
-    annotations: Path
+    annotations: Optional[Union[Path, str]]
     spatial_io_kwargs: Mapping[str, Any] = field(
         default_factory=MappingProxyType({})
     )
@@ -76,18 +73,18 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        spatial_rna_path: Optional[Union[Path, str]] = None,
+        spatial_rna: Optional[Union[Path, str]] = None,
         counts_file: Optional[Union[Path, str]] = None,
         spatial_rna_id: Optional[str] = None,
-        annotations_path: Optional[Union[Path, str]] = None,
+        annotations: Optional[Union[Path, str]] = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
-        self.spatial_rna = spatial_rna_path
+        self.spatial_rna = spatial_rna
         self.counts_file = counts_file
         self.spatial_rna_id = spatial_rna_id
-        self.annotations = annotations_path
+        self.annotations = annotations
         self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
 
     @property
@@ -98,8 +95,8 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         By default the path is built as
         ":attr:`~.SampleSpatialPaths.sample`/spatial_rna". The
         folder should have the :spaceranger:`\\ ` data. Use the input
-        variable ``spatial_rna_path`` to modify the value, see
-        :term:`spatial_rna_path` for more details.
+        variable ``spatial_rna`` to modify the value, see
+        :term:`spatial_rna` for more details.
         """
         return self._spatial_rna
 

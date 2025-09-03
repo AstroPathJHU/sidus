@@ -1,15 +1,8 @@
 """tests for path methods"""
 
-from pathlib import Path
-
-import pytest
-
 from sidus import io
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_load_astropath(sampleid_astropath, datafiles):
     """
     Load an astropath sample
@@ -18,7 +11,7 @@ def test_load_astropath(sampleid_astropath, datafiles):
     # as this is what has to happen when loading as a project
     sample_path = datafiles / "1"
     spatialobj = io.load_astropath(
-        1, sample_path, slideid=sampleid_astropath, image_path=False
+        1, sample_path, slideid=sampleid_astropath, image=False
     )
     #
     assert len(spatialobj.tables) == 0
@@ -27,7 +20,7 @@ def test_load_astropath(sampleid_astropath, datafiles):
     # also test when the path already has the slideid
     sample_path = datafiles / sampleid_astropath
     spatialobj = io.load_astropath(
-        1, sample_path, slideid=sampleid_astropath, image_path=False
+        1, sample_path, slideid=sampleid_astropath, image=False
     )
     #
     assert len(spatialobj.shapes) == 1
@@ -36,9 +29,9 @@ def test_load_astropath(sampleid_astropath, datafiles):
         1,
         sample_path,
         slideid=sampleid_astropath,
-        image_path=False,
-        cells_table_path=True,
-        cells_boundaries_path=True,
+        image=False,
+        cells_table=True,
+        cells_boundaries=True,
     )
     #
     assert len(spatialobj.tables) == 1

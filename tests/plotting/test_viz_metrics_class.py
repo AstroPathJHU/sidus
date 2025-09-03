@@ -1,18 +1,11 @@
 # pylint: disable=protected-access
 """tests for plotting the metrics plot class"""
 
-from pathlib import Path
-
-import pytest
-
 from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_basic_build(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -28,7 +21,6 @@ def test_metricsplot_basic_build(sampleid_pt15, datafiles):
     assert plot_base.column.value[0] is not None
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_obs_basis_input(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -51,7 +43,6 @@ def test_metricsplot_obs_basis_input(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_var_basis_input(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -69,7 +60,6 @@ def test_metricsplot_var_basis_input(sampleid_pt15, datafiles):
     ]
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_var_columns_basis_input(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -91,7 +81,6 @@ def test_metricsplot_var_columns_basis_input(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_var_column_input(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -108,7 +97,6 @@ def test_metricsplot_var_column_input(sampleid_pt15, datafiles):
     assert plot_base._get_data_df().shape == (2112, 3)
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_colorby_columns_revert(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -130,7 +118,6 @@ def test_metricsplot_colorby_columns_revert(sampleid_pt15, datafiles):
     assert plot_base.column.value == ["array_row"]
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_basis_change(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -149,7 +136,6 @@ def test_metricsplot_basis_change(sampleid_pt15, datafiles):
     assert len(plot_base.column.options) == 6
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_basis_change_multiple_columns(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -170,7 +156,6 @@ def test_metricsplot_basis_change_multiple_columns(sampleid_pt15, datafiles):
     assert plot_base.column_value == ["total_counts"]
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_basis_change_colorby(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -188,7 +173,6 @@ def test_metricsplot_basis_change_colorby(sampleid_pt15, datafiles):
     assert plot_base.colorby == "None"
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_basis_change_groupby(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -207,7 +191,6 @@ def test_metricsplot_basis_change_groupby(sampleid_pt15, datafiles):
     assert plot_base.groupby == "None"
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_var_column_changes(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -247,7 +230,6 @@ def test_metricsplot_var_column_changes(sampleid_pt15, datafiles):
     assert plot_base.column_value == ["ENSG00000243485"]
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_metricsplot_table_name_change_colorby(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class

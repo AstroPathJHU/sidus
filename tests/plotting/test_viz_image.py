@@ -1,7 +1,5 @@
 """tests for plotting the images"""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 import pytest
 
@@ -9,10 +7,7 @@ from sidus import io
 from sidus import plotting as pl
 from .._helpers_tests import load_rna_sdata
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_visium_image_plot(sampleid_pt15, datafiles):
     """
     Load visium sample as a single sample or as a project
@@ -46,7 +41,6 @@ def test_visium_image_plot(sampleid_pt15, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_sdata_image_plot(sampleid_pt15, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
@@ -66,7 +60,6 @@ def test_basic_sdata_image_plot(sampleid_pt15, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_show_image_input_errors(sampleid_pt15, datafiles):
     """test that input errors are raised correctly"""
     #

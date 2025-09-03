@@ -1,16 +1,9 @@
 """tests for the external cluster expressions modules"""
 
-from pathlib import Path
-
-import pytest
-
 from sidus import io
 from sidus import externals as ext
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_sc_qc_metrics(datafiles):
     """
     Test initialization of spatial sample and check some of the properties.
@@ -23,7 +16,6 @@ def test_basic_sc_qc_metrics(datafiles):
     assert len(sp["pt19_rna"].obs_keys()) == 10
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_preprocess(datafiles):
     """
     Test initialization of spatial sample and check some of the properties.
@@ -40,7 +32,6 @@ def test_basic_preprocess(datafiles):
     assert len(sp["pt19_rna"].var_names) == 36473
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_sc_leiden(datafiles):
     """
     Test initialization of spatial sample and check some of the properties.
