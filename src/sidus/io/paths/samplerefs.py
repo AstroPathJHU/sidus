@@ -53,7 +53,7 @@ class SampleSpatialPaths(PathUtils):
         sampleid: str,
         sample_path: Union[Path, str],
         modality: str = None,
-        # **_,
+        **_,
     ):
         self.sampleid = str(sampleid)
         self.sample = Path(sample_path)

@@ -39,7 +39,6 @@ LOADERS_ALLOWED_KWARGS = {
         "use_multiscale",
         "spatial_rna",
         "counts_file",
-        "spatial_rna_id",
         "annotations",
         "spatial_io_kwargs",
         "datatype",

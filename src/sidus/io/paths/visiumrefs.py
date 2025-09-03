@@ -61,7 +61,6 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     spatial_rna: Optional[Union[Path, str]]
     counts_file: Optional[Union[Path, str]]
-    spatial_rna_id: Optional[str]
     annotations: Optional[Union[Path, str]]
     spatial_io_kwargs: Mapping[str, Any] = field(
         default_factory=MappingProxyType({})
@@ -75,7 +74,6 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         *args,
         spatial_rna: Optional[Union[Path, str]] = None,
         counts_file: Optional[Union[Path, str]] = None,
-        spatial_rna_id: Optional[str] = None,
         cell_annotations: Optional[Union[Path, str]] = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
@@ -83,7 +81,6 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         super().__init__(*args, **kwargs)
         self.spatial_rna = spatial_rna
         self.counts_file = counts_file
-        self.spatial_rna_id = spatial_rna_id
         self.cell_annotations = self._validate_element_args(
             cell_annotations,
             VisiumCONST.CELL_ANNOTATIONS,

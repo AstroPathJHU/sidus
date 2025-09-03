@@ -346,7 +346,12 @@ class ImageHandler(CoordinateSystems):
     def _get_scale(self, scale=None):
         if isinstance(self.element, DataTree):
             scale = self.level_from_bb_and_axes() if scale is None else scale
-            return f"scale{scale}" if isinstance(scale, int) else scale
+            scale = f"scale{scale}" if isinstance(scale, int) else scale
+            if scale not in self.element.groups:
+                scale = f"/{scale}"
+            if scale not in self.element.groups:
+                raise ValueError(f"scale {scale} not found in image")
+            return scale
         return None
 
     @property
@@ -372,7 +377,7 @@ class ImageHandler(CoordinateSystems):
             The transform at the selected scale.
         """
         if self.base_transforms and self._scale:
-            return self.base_transforms[self._scale]
+            return self.base_transforms.get(self._scale)
         return self.transform_to_cs()
 
     @property
