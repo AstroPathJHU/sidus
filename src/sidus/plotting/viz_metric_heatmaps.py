@@ -12,6 +12,7 @@ from .hv_base import HVSDataPlotBase, HVRenderBase
 from .hv_utils import CategorySegments, CategoryLabels, Dendrogram
 from ..shared._constants import HeatmapWidgets, PCAHeatmapWidgets
 from ..tools._utils import _column_to_category, StratifiedSampler
+from ..tools.sdata_utils.helpers import _select_adata_elements_by_nunique
 
 
 class HeatmapBase(HVSDataPlotBase, HVRenderBase):
@@ -319,9 +320,9 @@ class CompositeHeatmap(HeatmapBase):
         """
         Returns the groupby options for the heatmap.
         """
-        return ["None"] + self._adata_nunique["obs"].index[
-            (self._adata_nunique["obs"] < 50) & (self._adata_nunique["obs"] > 1)
-        ].tolist()
+        return ["None"] + _select_adata_elements_by_nunique(
+            self.adata, "obs", 1, 50
+        )
 
     @property
     def rank_opts(self):

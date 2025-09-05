@@ -16,7 +16,10 @@ from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
 from ..tools._utils import _is_discrete
-from ..tools.sdata_utils.helpers import set_adata_nunique
+from ..tools.sdata_utils.helpers import (
+    set_adata_nunique,
+    _select_adata_elements_by_nunique,
+)
 from ..shared._constants import PlotOptions, PlotDocs, PlotWidgets
 from ..shared._docs import _docstring
 
@@ -636,9 +639,9 @@ class HVSDataPlotBase(ParamPlotBase):
         obs_cols_numeric = self.adata.obs.select_dtypes(
             include=np.number
         ).columns
-        obs_cols_nunique = self.adata.obs.columns[
-            self._adata_nunique["obs"] > 5
-        ]
+        obs_cols_nunique = _select_adata_elements_by_nunique(
+            self.adata, "obs", 5
+        )
         return list(set(obs_cols_numeric) & set(obs_cols_nunique))
 
     def _update_var_column_options(self):

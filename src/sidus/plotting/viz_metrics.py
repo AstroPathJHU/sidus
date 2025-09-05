@@ -26,6 +26,7 @@ from ..tools._utils import (
     StratifiedSampler,
     zero_padded_dataframe,
 )
+from ..tools.sdata_utils.helpers import _select_adata_elements_by_nunique
 
 
 class MetricsPlotBase(HVSDataPlotBase):
@@ -111,14 +112,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         Used to get the grouping categories for colorby or groupby.
         """
         elem = "var" if self.basis == "var_columns" else "obs"
-        gopts = (
-            self._adata_nunique[elem]
-            .index[
-                (self._adata_nunique[elem] < 100)
-                & (self._adata_nunique[elem] > 1)
-            ]
-            .tolist()
-        )
+        gopts = _select_adata_elements_by_nunique(self.adata, elem, 1, 100)
         if with_columns:
             return ["None", "columns"] + gopts
         return ["None"] + gopts
@@ -187,9 +181,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             unique_colors = sorted(self.colorby_groups)
             colorby_id = self.colorby
         #
-        color_cycle = hv.Cycle(self._get_colors_from_cmap(cmap, unique_colors))
-        #
-        return unique_colors, colorby_id, color_cycle
+        return unique_colors, colorby_id, cmap
 
     def _get_column_dim(self, bounds=None):
         dim = hv.Dimension("values", label=self._column_name())
@@ -209,7 +201,9 @@ class MetricsPlotBase(HVSDataPlotBase):
             label=_get_std_title(c_color),
         )
 
-    def _render_histogram_overlay(self, df, unique_colors, colorby_id, c_cycle):
+    def _render_histogram_overlay(self, df, unique_colors, colorby_id, cmap):
+        #
+        c_cycle = hv.Cycle(self._get_colors_from_cmap(cmap, unique_colors))
         #
         _step_size, bounds = get_histogram_parameters(
             df["values"].values, self.step_size
@@ -233,13 +227,11 @@ class MetricsPlotBase(HVSDataPlotBase):
 
     def _render_histogram(self, df):
         #
-        unique_colors, colorby_id, color_cycle = self._handle_histogram_colors(
-            df
-        )
+        unique_colors, colorby_id, cmap = self._handle_histogram_colors(df)
         #
         if self.groupby == "None":
             return self._render_histogram_overlay(
-                df, unique_colors, colorby_id, color_cycle
+                df, unique_colors, colorby_id, cmap
             )
         #
         layouts = []
@@ -248,8 +240,9 @@ class MetricsPlotBase(HVSDataPlotBase):
         for group in sorted(self.groupby_groups):
             group_id = f"{self.groupby}: {str(group)} - "
             group_df = df.loc[df["group"] == group]
+            unique_colors = sorted(group_df["color"].unique())
             overlay = self._render_histogram_overlay(
-                group_df, unique_colors, colorby_id, color_cycle
+                group_df, unique_colors, colorby_id, cmap
             )
             layouts.append(overlay.relabel(group_id))
         #
