@@ -121,3 +121,10 @@ def get_transformed_aabb(
     transformed = corners @ affine.T  # shape: (4, 2)
     xs, ys = transformed[:, 0], transformed[:, 1]
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+
+
+def relative_error(x, y):
+    """
+    Compute the relative error between two arrays.
+    """
+    return np.abs(x - y) / np.maximum(np.abs(x), 1e-10)

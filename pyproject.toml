@@ -21,13 +21,16 @@ dependencies = [
     "bokeh",
     "geoviews",
     "holoviews",
+    "nbformat", 
     "orjson",
     "pyarrow<21.0.0",
     "scanpy",
+    "scikit-misc",
     "shapely>=2.0",
     "spaGCN @ git+https://github.com/beng1290/SpaGCN.git@master",
     "spatialdata>0.2.5",
-    "spatialdata_io<0.2.0",
+    "spatialdata_io>0.1.7",
+    "sphinx",
 ]
 
 [project.optional-dependencies]
@@ -38,7 +41,6 @@ docs = [
     "pandoc",
     "py2puml",
     "pydata-sphinx-theme",
-    "sphinx",
     "sphinxcontrib-plantuml",
     "sphinx-autoapi>=3.2",
     "sphinx-autodoc-typehints",

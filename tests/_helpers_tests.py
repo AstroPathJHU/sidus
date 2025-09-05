@@ -39,9 +39,9 @@ def load_astropath_plotting_sdata(sid, dfiles):
         1,
         sample_path,
         slideid=sid,
-        image_path=True,
-        cells_table_path=True,
-        cells_boundaries_path=True,
+        image=True,
+        cells_table=True,
+        cells_boundaries=True,
     )
     return spatialobj
 

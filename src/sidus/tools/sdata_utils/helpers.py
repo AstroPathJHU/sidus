@@ -8,6 +8,7 @@ from typing import Union, Optional
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
+from numpy import ndarray
 from pandas import DataFrame, concat
 from spatialdata import SpatialData
 from spatialdata.models import TableModel
@@ -184,7 +185,7 @@ def lookup_element(
         search_str = DCONST.LABEL_SPACER.join(
             (
                 f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-                f")?{sampleid}",
+                f")?{sampleid}_",
             )
         )
     else:
@@ -515,10 +516,14 @@ def _merge_vars(
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
 
+# pylint: disable = inconsistent-return-statements
 def concat_tables(
     sdata: SpatialData,
-    datatype: str,
+    datatype: str = None,
+    sampleids: Optional[list[str]] = None,
+    table_name: Optional[str] = None,
     vars_to_keep: Optional[list[str]] = None,
+    inplace: bool = True,
     **concat_kwargs,
 ):
     """
@@ -539,8 +544,28 @@ def concat_tables(
     sdata_types = AttrsHandler(sdata)
     adatas = []
     #
-    for sid in sdata_types.table_datatypes[datatype]:
+    if sampleids is None:
+        if datatype is None or datatype not in sdata_types.table_datatypes:
+            raise ValueError(
+                "Must provide either `sampleids` or `datatype` to merge tables"
+                " and `datatype` must be in sdata_types.table_datatypes"
+            )
+        sampleids = sdata_types.datatype_samples[datatype]
+    else:
+        sampleids = [str(sample) for sample in sampleids]
+    #
+    for sid in sampleids:
+        if sid not in sdata.tables:
+            sid = lookup_element(sdata.tables, sampleid=sid)
+            if len(sid) != 1:
+                raise ValueError(
+                    f"sampleid {sid} not found in sdata tables"
+                    " or is ambiguous"
+                )
+            sid = sid[0]
+        #
         adatas.append(sdata[sid])
+        #
         if vars_to_keep is not None:
             vars_to_keep = _merge_vars(
                 vars_to_keep,
@@ -566,8 +591,13 @@ def concat_tables(
     adata.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = list(
         adata.obs[region_key].cat.categories
     )
-    sdata.tables[adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]] = adata
-    return sdata
+    if table_name is None:
+        table_name = adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+    #
+    if inplace:
+        sdata.tables[table_name] = adata
+    else:
+        return adata
 
 
 def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
@@ -587,3 +617,129 @@ def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
         else:
             numeric.append(col)
     return numeric, categorical
+
+
+def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
+    """
+    Get the unique values for a specific element in obs and var.
+
+    Args:
+        adata: AnnData object to get the unique values from.
+        element: The element to get unique values for. Can be "obs" or "var".
+
+    Returns:
+        A dictionary with unique indices and values for the specified element.
+    """
+    if element == "obs":
+        unique = adata.obs.nunique()
+    elif element == "var":
+        unique = adata.var.nunique()
+    else:
+        raise ValueError(f"Unknown element: {element}")
+
+    return {"inds": unique.index.to_numpy(), "vals": unique.to_numpy()}
+
+
+def set_adata_nunique(adata: AnnData, unique_key: str = "data_nunique") -> None:
+    """
+    Set the nunique for obs and var in adata.
+
+    This is used to speed up the plotting methods.
+    """
+    if unique_key not in adata.uns:
+        adata.uns[unique_key] = {}
+    #
+    if "obs" not in adata.uns[unique_key] or len(
+        adata.uns[unique_key]["obs"]["inds"]
+    ) != len(adata.obs.columns):
+        adata.uns[unique_key]["obs"] = _unique_adata_obs_var(adata, "obs")
+    if "var" not in adata.uns[unique_key] or len(
+        adata.uns[unique_key]["var"]["inds"]
+    ) != len(adata.var.columns):
+        adata.uns[unique_key]["var"] = _unique_adata_obs_var(adata, "var")
+
+
+def _select_adata_elements_by_nunique(
+    adata: AnnData,
+    element: str,
+    min_nunique: int = None,
+    max_nunique: int = None,
+    unique_key: str = "data_nunique",
+) -> AnnData:
+    """
+    Select elements in obs or var by their nunique values.
+
+    Args:
+        adata: AnnData object to select elements from.
+        element: The element to select from. Can be "obs" or "var".
+        min_nunique: Minimum nunique value to select.
+        max_nunique: Maximum nunique value to select.
+        unique_key: The key in adata.uns to store the nunique values.
+
+    Returns:
+        The filtered AnnData object.
+    """
+
+    if unique_key not in adata.uns:
+        set_adata_nunique(adata, unique_key=unique_key)
+    #
+    unique_elements = adata.uns[unique_key][element]
+    #
+    if max_nunique is not None and min_nunique is not None:
+        return unique_elements["inds"][
+            (unique_elements["vals"] < max_nunique)
+            & (unique_elements["vals"] > min_nunique)
+        ].tolist()
+    #
+    if min_nunique is not None:
+        return unique_elements["inds"][
+            unique_elements["vals"] > min_nunique
+        ].tolist()
+    #
+    if max_nunique is not None:
+        return unique_elements["inds"][
+            unique_elements["vals"] < max_nunique
+        ].tolist()
+    #
+    return unique_elements["inds"].tolist()
+
+
+def _get_adata_rep(adata: AnnData, use_rep: str = "X") -> ndarray:
+    """
+    Get the representation of the AnnData object as a numpy array.
+
+    Args:
+        adata: AnnData object to get the representation from.
+        use_rep: The representation to use. "X", or key in "obsm"
+            / "layers").
+
+    Returns:
+        Numpy array representation of the AnnData object.
+    """
+    if use_rep == "X":
+        return adata.X
+    if use_rep in adata.obsm:
+        return adata.obsm[use_rep]
+    if use_rep in adata.layers:
+        return adata.layers[use_rep]
+
+    raise ValueError(f"'{use_rep}' not found in .obsm or .layers of adata.")
+
+
+def _set_rand_state(sdata, table_name, random_state=0) -> None:
+    """
+    Set the random state for all keys in use of anndata.
+
+    used to override the random state class generator.
+
+    Args:
+        sdata: The spatial data object.
+        table_name: The table name to set the random state for.
+        random_state: The random state to set.
+    """
+    for key1 in sdata[table_name].uns:
+        for key2 in sdata[table_name].uns[key1]:
+            if "params" != key2:
+                continue
+            if "random_state" in sdata[table_name].uns[key1][key2]:
+                sdata[table_name].uns[key1][key2]["random_state"] = random_state

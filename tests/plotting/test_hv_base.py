@@ -2,8 +2,6 @@
 tests for base classes for plotting
 """
 
-from pathlib import Path
-
 import pytest
 from spatialdata import SpatialData
 
@@ -11,10 +9,7 @@ from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hvsdataplotbase_basic_build(sampleid_pt15, datafiles):
     """
     test the basic building of the HVSDataPlotBase class
@@ -31,7 +26,6 @@ def test_hvsdataplotbase_basic_build(sampleid_pt15, datafiles):
         pl.hv_base.HVSDataPlotBase(SpatialData())
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hvsdataplotbase_column(sampleid_pt15, datafiles):
     """
     test the column attribute of HVSDataPlotBase
@@ -62,7 +56,6 @@ def test_hvsdataplotbase_column(sampleid_pt15, datafiles):
     assert plot_base.column_value == plot_base.column.value
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hvsdataplotbase_column_inputs(sampleid_pt15, datafiles):
     """
     different column value inputs
@@ -99,7 +92,6 @@ def test_hvsdataplotbase_column_inputs(sampleid_pt15, datafiles):
         plot_base = pl.hv_base.HVSDataPlotBase(sample, column=123)
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hvsdataplotbase_grouping_inputs(sampleid_pt15, datafiles):
     """
     different groupby value inputs
@@ -115,16 +107,17 @@ def test_hvsdataplotbase_grouping_inputs(sampleid_pt15, datafiles):
     assert plot_base.groupby_groups == ["All", "CD3E", "CD8"]
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_hvsdataplotbase_update_column_options(sampleid_pt15, datafiles):
     """
     test the _update_obs_column_options method
     """
     sample = preprocessed_sample(sampleid_pt15, datafiles)
     plot_base = pl.hv_base.HVSDataPlotBase(sample)
+    # pylint: disable=protected-access
+    plot_base._on_table_name_change()
     #
     # update obs column options
-    # pylint: disable=protected-access
+    #
     assert all(
         x in plot_base._update_obs_column_options()
         for x in [
@@ -168,4 +161,10 @@ def test_hvsdataplotbase_update_column_options(sampleid_pt15, datafiles):
     )
     #
     # get grouping options
-    assert plot_base._get_grouping_options("spot_id")[:5] == [0, 1, 2, 3, 4]
+    assert plot_base._get_grouping_options("spot_id")[:5] == [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+    ]

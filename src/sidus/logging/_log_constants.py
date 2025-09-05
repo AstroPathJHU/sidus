@@ -14,20 +14,6 @@ class LOGDEFS:
 
 
 @dataclass
-class EXCEPT:  # pylint: disable=too-few-public-methods
-    """Error messages"""
-
-    STD_SAMPLE_ERROR = "sampleid: %s"
-    STD_IMAGE_ERROR = "sampleid: %s"
-    RNA_ANALYSIS_NO_GENES = " ".join(
-        (
-            "either gene_sets or use_default_set",
-            "must be passed and not both",
-        )
-    )
-
-
-@dataclass
 class WARN:
     """warning messages"""
 
@@ -37,3 +23,8 @@ class WARN:
     )
     #
     DEPRCATION = "'%s' is deprecated use '%s' instead."
+    COLUMN_DEPRECATION = (
+        "`column` input as a mapping is deprecated and will be"
+        "removed in a future version. Use `groups` instead for"
+        "filtering."
+    )

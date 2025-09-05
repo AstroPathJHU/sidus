@@ -1,8 +1,7 @@
 """tests for plotting the shapes"""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
+from geopandas import GeoDataFrame
 import pytest
 
 from sidus import io
@@ -10,19 +9,17 @@ from sidus import plotting as pl
 
 from .._helpers_tests import load_rna_sdata, load_astropath_plotting_sdata
 
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
-
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_geopandas_shape_plot(sampleid_pt15, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
     #
-    assert pl.ShowShapes(shapes_element_id=sdata["pt15"]).show() is None
+    gdf = GeoDataFrame(sdata["pt15"])
+    assert pl.ShowShapes(shapes_element_id=gdf).show() is None
     # with cmap
     assert (
         pl.ShowShapes(
-            shapes_element_id=sdata["pt15"],
+            shapes_element_id=gdf,
             shapes_kwargs={"cmap": "viridis"},
         ).show()
         is None
@@ -30,7 +27,7 @@ def test_geopandas_shape_plot(sampleid_pt15, datafiles):
     # datashader
     assert (
         pl.ShowShapes(
-            shapes_element_id=sdata["pt15"],
+            shapes_element_id=gdf,
             shapes_kwargs={"as_datashader": True},
         ).show()
         is None
@@ -38,14 +35,13 @@ def test_geopandas_shape_plot(sampleid_pt15, datafiles):
     # datashader with cmap
     with pytest.raises(ValueError, match=r"The span of ds.agg.*"):
         pl.ShowShapes(
-            shapes_element_id=sdata["pt15"],
+            shapes_element_id=gdf,
             shapes_kwargs={"cmap": "viridis", "as_datashader": True},
         ).show()
     #
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_visium_shape_plot(sampleid_pt15, datafiles):
     """
     Load visium sample and plot the shapes
@@ -86,7 +82,6 @@ def test_visium_shape_plot(sampleid_pt15, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
@@ -111,7 +106,6 @@ def test_basic_sdata_shape_plot(sampleid_pt15, datafiles):
     print("test_basic_sdata_shape_plot passed")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
@@ -122,7 +116,6 @@ def test_astropath_shape_plot(sampleid_astropath, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_column(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
@@ -178,7 +171,6 @@ def test_astropath_shape_plot_column(sampleid_astropath, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_groups(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
@@ -206,7 +198,6 @@ def test_astropath_shape_plot_groups(sampleid_astropath, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_astropath_shape_plot_annotations(sampleid_astropath, datafiles):
     """test that a basic sdata object with a non-multiscale image plots"""
     spatialobj = load_astropath_plotting_sdata(sampleid_astropath, datafiles)
@@ -226,7 +217,6 @@ def test_astropath_shape_plot_annotations(sampleid_astropath, datafiles):
     plt.close("all")
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_show_shapes_input_errors(sampleid_pt15, datafiles):
     """test that input errors are raised correctly"""
     #

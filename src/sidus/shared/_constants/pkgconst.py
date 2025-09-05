@@ -85,6 +85,10 @@ class SIDUSCONST:
     """
     Label used to identify a sample's cell x,y point data.
     """
+    CELLS_TABLE = f"{CELLS_LABEL}_table"
+    """
+    Label used to identify a sample's cell x,y point data.
+    """
 
 
 @dataclass

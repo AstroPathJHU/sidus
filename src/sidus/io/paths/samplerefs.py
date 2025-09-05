@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .._ioutils import PathUtils
 from ...shared._docs import _docstring
+from ...logging.exceptions import InvalidInputPathError
 
 
 @_docstring.interpd
@@ -77,3 +78,40 @@ class SampleSpatialPaths(PathUtils):
     def _search_on_path(self, value):
         _files = glob(str(value))
         return None if len(_files) == 0 else Path(_files[0])
+
+    def _validate_element_args(
+        self,
+        value: Union[bool, Path, str],
+        *defaults: str,
+        append_to_method=None,
+    ) -> Union[Path, None]:
+        """
+        Validate the input args for elements.
+
+        This allows passing a path, string or a boolean value to element
+        input args. By default arguments are typically set to ``None`` or
+        ``False``. When set to ``False``, the element will be skipped.  When
+        set to a string or :class:`~pathlib.Path` the value will be used as
+        the literal path to the element. When set to ``None`` or ``True`` the
+        element path will be searched for using the default paths provided.
+        """
+        if not value and isinstance(value, bool):
+            return None
+        #
+        if isinstance(value, (Path, str)):
+            return Path(value)
+        #
+        if append_to_method is None:
+            append_to_method = self._append_sample_path
+        #
+        if value is None or (value and isinstance(value, bool)):
+            for idx, default in enumerate(defaults):
+                if idx > 1 and value is None:
+                    return None
+                element_path = append_to_method(default)
+                _valid = self._search_on_path(element_path)
+                if _valid:
+                    return _valid
+            return None
+        #
+        raise InvalidInputPathError(value)

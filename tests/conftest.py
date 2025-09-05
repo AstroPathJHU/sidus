@@ -4,6 +4,8 @@
 
 import dask
 import pytest
+import shutil
+from pathlib import Path
 
 
 @pytest.fixture
@@ -35,3 +37,23 @@ def use_sync_dask_scheduler():
     """Force Dask to use the synchronous scheduler during tests."""
     with dask.config.set(scheduler="synchronous"):
         yield
+
+
+DATA_DIR = Path(__file__).parent / "data"
+
+
+@pytest.fixture(scope="session")
+def datafiles(tmp_path_factory, request):
+    """
+    Copy the data files to a temporary directory for testing.
+    """
+    dst = tmp_path_factory.mktemp("data")
+    shutil.copytree(DATA_DIR, dst, dirs_exist_ok=True)
+
+    #
+    def cleanup():
+        shutil.rmtree(dst, ignore_errors=True)
+
+    request.addfinalizer(cleanup)
+    #
+    return dst

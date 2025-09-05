@@ -29,7 +29,15 @@ from ...shared._constants import (
     SpatialDataCONST as SDCONST,
 )
 from ...shared._docs import _docstring
-from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
+from ...tools.sdata_utils.helpers import (
+    lookup_element,
+    update_sidus_attrs,
+    sidus_element_label,
+)
+from ...logging.exceptions import (
+    MissingLowResImageError,
+    MissingHighResImageError,
+)
 
 
 @_docstring.interpd
@@ -58,7 +66,7 @@ class VisiumSample(PathUtils):
 
     .. warning::
 
-        From the :term:`spatial_rna_path` the directory structure must follow
+        From the :term:`spatial_rna` the directory structure must follow
         the standard :spaceranger:`\\ `. This is because the read functions are
         derived from :spatialdata_io:`\\ ` which relies on all files being in
         the same directory. The ``counts_file`` to use for the RNA data can be
@@ -68,13 +76,24 @@ class VisiumSample(PathUtils):
     %(path_io_note)s
     """
 
-    def __init__(self, *args, use_multiscale: Optional[bool] = True, **kwargs):
+    def __init__(
+        self,
+        *args,
+        use_multiscale: Optional[bool] = True,
+        datatype: str = MODALITYCONST.RNA_DATATYPE,
+        merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        **kwargs,
+    ):
         super().__init__()
         self.paths: VisiumSpatialPaths = VisiumSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
         """
         self._use_multiscale = use_multiscale
+        self._datatype_key = (
+            datatype if datatype else MODALITYCONST.RNA_DATATYPE
+        )
+        self._merged_key = merged_key
 
     def _update_spot_index_to_string(self, sdata: SpatialData):
         #
@@ -84,9 +103,22 @@ class VisiumSample(PathUtils):
         sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
-    def _get_image_labels(self, spots_label):
-        lowres_label = sidus_element_label(spots_label, SDCONST.LOWRES_IMAGE)
-        hires_label = sidus_element_label(spots_label, SDCONST.HIRES_IMAGE)
+    def _get_image_labels(self, sdata):
+        #
+        lowres_label = lookup_element(
+            sdata.images, SDCONST.LOWRES_IMAGE, self.paths.sampleid
+        )
+        if len(lowres_label) == 0:
+            raise MissingLowResImageError(self.paths.sampleid)
+        lowres_label = lowres_label[0]
+        #
+        hires_label = lookup_element(
+            sdata.images, SDCONST.HIRES_IMAGE, self.paths.sampleid
+        )
+        if len(hires_label) == 0:
+            raise MissingHighResImageError(self.paths.sampleid)
+        hires_label = hires_label[0]
+        #
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES
         )
@@ -96,15 +128,19 @@ class VisiumSample(PathUtils):
         self, sdata, transforms, spots_label, hires_label, lowres_label
     ):
         #
-        tform_low = transforms[SDCONST.LOWRES_CS].inverse()
-        tform_hi = transforms[SDCONST.HIRES_CS].inverse()
+        tform_low_id = [k for k in transforms if SDCONST.LOWRES_CS in k]
+        tform_low = transforms[tform_low_id[0]].inverse()
+        tform_hi_id = [k for k in transforms if SDCONST.HIRES_CS in k]
+        tform_hi = transforms[tform_hi_id[0]].inverse()
         tform_low.scale = tform_low.scale / tform_hi.scale
+        if SDCONST.GLOBAL_CS in transforms:
+            base_tform = SDCONST.GLOBAL_CS
+        else:
+            base_tform = spots_label
         #
-        tforms_lowres = {SDCONST.GLOBAL_CS: Sequence([tform_low, tform_hi])}
-        tforms_hires = {SDCONST.GLOBAL_CS: tform_hi}
-        tforms_spots = {
-            SDCONST.GLOBAL_CS: transforms[SDCONST.GLOBAL_CS],
-        }
+        tforms_lowres = {base_tform: Sequence([tform_low, tform_hi])}
+        tforms_hires = {base_tform: tform_hi}
+        tforms_spots = {base_tform: transforms[base_tform]}
         #
         set_transformation(
             sdata[lowres_label], transformation=tforms_lowres, set_all=True
@@ -135,17 +171,17 @@ class VisiumSample(PathUtils):
         self, sdata: SpatialData, spots_label: str
     ):
         transforms = get_transformation(sdata[spots_label], get_all=True)
-        lowres, hires, image = self._get_image_labels(spots_label)
+        lowres, hires, image = self._get_image_labels(sdata)
         self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 
-    def _add_annotations(self, sdata):
+    def _add_cell_annotations(self, sdata):
         """
         Read the visium annotations file and add them to the object in obs.
         """
-        if self.paths.annotations is None:
+        if self.paths.cell_annotations is None:
             return
-        annos = read_csv(self.paths.annotations)
+        annos = read_csv(self.paths.cell_annotations)
         table = sdata[SDCONST.TABLE_ID]
         #
         common_mask = annos["Barcode"].isin(table.obs.index)
@@ -153,11 +189,7 @@ class VisiumSample(PathUtils):
             annos.loc[common_mask, "Barcode"], "pathology_annotations"
         ] = annos.loc[common_mask, "Anns"].values
 
-    def load_visium(
-        self,
-        datatype_key: str = MODALITYCONST.RNA_DATATYPE,
-        merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
-    ) -> SpatialData:
+    def load_visium(self) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.
 
         Uses :func:`spatialdata_io.visium` to load the data.
@@ -197,14 +229,14 @@ class VisiumSample(PathUtils):
         #
         if self._use_multiscale:
             self._update_image_element_to_multiscale(sdata, spots_label)
-        self._add_annotations(sdata)
+        self._add_cell_annotations(sdata)
         # sidus keys
         return update_sidus_attrs(
             sdata,
             table_key=SDCONST.TABLE_ID,
-            datatype_key=datatype_key,
+            datatype_key=self._datatype_key,
             modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-            merged_key=merged_key,
+            merged_key=self._merged_key,
             sampleid=self.paths.sampleid,
         )
 
@@ -239,5 +271,5 @@ def load_visium(
     # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
     #    return VisiumIRSample(*args, **kwargs).spatial
     if datatype == MODALITYCONST.RNA_DATATYPE:
-        return VisiumSample(*args, **kwargs).load_visium()
+        return VisiumSample(*args, datatype=datatype, **kwargs).load_visium()
     raise ValueError(f"{datatype} not valid")

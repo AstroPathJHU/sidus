@@ -3,7 +3,6 @@
 tests for plotting heatmaps in sidus
 """
 
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,8 +10,6 @@ import pytest
 from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
-
-FIXTURE_DIR = Path(__file__).parent.resolve() / "../data"
 
 
 def check_indices_list(
@@ -41,7 +38,6 @@ def check_indices_dict(indices, n_vals, expected_length, expected_categories):
     assert n_vals == expected_length
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_base(sampleid_pt15, datafiles):
     """Test heatmap class initialization with base parameters."""
     sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -65,7 +61,6 @@ def test_heatmap_class_init_base(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby(sampleid_pt15, datafiles):
     """Test heatmap class initialization with groupby parameter."""
     sample = preprocessed_sample(
@@ -83,7 +78,6 @@ def test_heatmap_class_init_groupby(sampleid_pt15, datafiles):
     check_indices_dict(obs_indices, hpl.n_obs, 500, cats)
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_groups(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with groupby and groupby_groups.
@@ -102,7 +96,6 @@ def test_heatmap_class_init_groupby_groups(sampleid_pt15, datafiles):
     check_indices_dict(obs_indices, hpl.n_obs, 500, ["Cat", "Dog"])
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_var_names(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with var_names and groupby.
@@ -132,7 +125,6 @@ def test_heatmap_class_init_groupby_var_names(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_var_names_group(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with var_names and groupby.
@@ -162,7 +154,6 @@ def test_heatmap_class_init_groupby_var_names_group(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_var_names_groups(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with var_names and groupby.
@@ -191,7 +182,6 @@ def test_heatmap_class_init_groupby_var_names_groups(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_groups_var_groups(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with groupby_groups and var_groups.
@@ -213,7 +203,6 @@ def test_heatmap_class_init_groupby_groups_var_groups(sampleid_pt15, datafiles):
     check_indices_dict(obs_indices, hpl.n_obs, 500, ["Cat", "Dog"])
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_var_names_var_group(
     sampleid_pt15, datafiles
 ):
@@ -241,7 +230,6 @@ def test_heatmap_class_init_groupby_var_names_var_group(
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_var_names_errors(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with var_names and bad var_groups.
@@ -275,7 +263,6 @@ def test_heatmap_class_init_var_names_errors(sampleid_pt15, datafiles):
         ).render_graph()
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_groupby_var_groups_errors(sampleid_pt15, datafiles):
     """
     Test heatmap initialization errors for groupby_groups and var_groups.
@@ -298,7 +285,6 @@ def test_heatmap_class_init_groupby_var_groups_errors(sampleid_pt15, datafiles):
         )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_var_by(sampleid_pt15, datafiles):
     """Test heatmap class initialization with rank_var_by parameter."""
     sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -315,7 +301,6 @@ def test_heatmap_class_init_rank_var_by(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_var_by_var_column(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with rank_var_by and var_column.
@@ -340,7 +325,6 @@ def test_heatmap_class_init_rank_var_by_var_column(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_var_by_groupby(sampleid_pt15, datafiles):
     """Test heatmap class initialization with rank_var_by parameter."""
     sample = preprocessed_sample(
@@ -365,7 +349,6 @@ def test_heatmap_class_init_rank_var_by_groupby(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_var_by_errors(sampleid_pt15, datafiles):
     """Test heatmap class initialization errors with rank_var_by parameter."""
     sample = preprocessed_sample(
@@ -385,7 +368,6 @@ def test_heatmap_class_init_rank_var_by_errors(sampleid_pt15, datafiles):
         )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_key(sampleid_pt15, datafiles):
     """Test heatmap class initialization with rank_key parameter."""
     sample = preprocessed_sample(
@@ -433,7 +415,6 @@ def test_heatmap_class_init_rank_key(sampleid_pt15, datafiles):
         )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_dendrogram_key(sampleid_pt15, datafiles):
     """Test heatmap class initialization with dendrogram_key parameter."""
     sample = preprocessed_sample(
@@ -500,7 +481,6 @@ def test_heatmap_class_init_dendrogram_key(sampleid_pt15, datafiles):
         )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_obs_by(sampleid_pt15, datafiles):
     """Test heatmap class initialization with rank_obs_by parameter."""
     sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -524,7 +504,6 @@ def test_heatmap_class_init_rank_obs_by(sampleid_pt15, datafiles):
     )
 
 
-@pytest.mark.datafiles(FIXTURE_DIR)
 def test_heatmap_class_init_rank_obs_by_groupby(sampleid_pt15, datafiles):
     """
     Test heatmap class initialization with rank_obs_by and groupby parameter.

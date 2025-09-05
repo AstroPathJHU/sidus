@@ -238,7 +238,7 @@ class XeniumSample(PathUtils):
         store = zarr.ZipStore(
             self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC
         )
-        zgroup = zarr.open(store, mode="r")
+        zgroup = zarr.open(store)  # , mode="r")
         # this is in version greater than 2.0.0
         x = zgroup["cell_summary"]
         adata.obs[XeniumCONST.Z_LEVEL] = x[
@@ -324,7 +324,9 @@ class XeniumSample(PathUtils):
             ),
         )
         #
-        coords = df.loc[:, ["vertex_x", "vertex_y"]].values
+        coords = np.ascontiguousarray(
+            df.loc[:, ["vertex_x", "vertex_y"]].values
+        )
         out = from_ragged_array(
             GeometryType.POLYGON, coords=coords, offsets=offsets
         )

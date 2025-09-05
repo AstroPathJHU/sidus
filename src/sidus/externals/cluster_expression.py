@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any, Union, Optional
 from pathlib import Path
 
-import pandas
+from pandas import read_csv as pd_read_csv
 import scanpy as sc
 
 from ..shared._docs import _docstring
@@ -36,29 +36,16 @@ class ClusterExprScanpy(TablesUtil):
         "umap": sc.tl.umap,
         "leiden": sc.tl.leiden,
     }
-
-    def _scale_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        #
-        return kwargs
-
-    def _pca_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        #
-        return kwargs
-
-    def _leiden_set_defaults(self, **kwargs):
-        """
-        default leiden clustering settings
-        """
-        kwargs.setdefault("flavor", "igraph")
-        kwargs.setdefault("directed", False)
-        kwargs.setdefault("n_iterations", 2)
-        kwargs.setdefault("random_state", SIDUSRAND)
-        #
-        return kwargs
+    defaults = {
+        "scale": {"layer": "<layer_name>"},
+        "pca": {"layer": "<layer_name>"},
+        "leiden": {
+            "flavor": "igraph",
+            "directed": False,
+            "n_iterations": 2,
+            "random_state": SIDUSRAND,
+        },
+    }
 
     def cluster_leiden(
         self,
@@ -105,7 +92,7 @@ class ClusterExprScanpy(TablesUtil):
         self, table_name: str, clusters_filename: Union[str, Path]
     ):
         """Imports the cluster file and appends it to the provided table"""
-        clusters = pandas.read_csv(clusters_filename)
+        clusters = pd_read_csv(clusters_filename)
         clusters_formatted = clusters.set_index("index").drop(
             columns="Unnamed: 0"
         )
@@ -119,10 +106,10 @@ def cluster_leiden(
     on_project: Optional[bool] = True,
     on_samples: Optional[bool] = True,
     scale: Union[bool, Mapping[str, Any]] = False,
-    pca: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-    neighbors: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-    umap: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-    leiden: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
+    pca: Union[bool, Mapping[str, Any]] = True,
+    neighbors: Union[bool, Mapping[str, Any]] = True,
+    umap: Union[bool, Mapping[str, Any]] = True,
+    leiden: Union[bool, Mapping[str, Any]] = True,
     **kwargs,
 ):
     """
@@ -151,6 +138,52 @@ def cluster_leiden(
 
 
 @_docstring.interpd
+def apply_umap(
+    *args,
+    on_project: Optional[bool] = True,
+    on_samples: Optional[bool] = True,
+    umap: Union[bool, Mapping[str, Any]] = True,
+    **kwargs,
+):
+    """
+    Preprocess the data by running qc metrics and filter cells/genes.
+
+    Args:
+        %(TablesUtil:args)s
+        %(on_project)s
+        %(on_samples)s
+        umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
+        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+    """
+    ClusterExprScanpy(*args, **kwargs).cluster_leiden(
+        on_project=on_project, on_samples=on_samples, umap=umap
+    )
+
+
+@_docstring.interpd
+def apply_leiden(
+    *args,
+    on_project: Optional[bool] = True,
+    on_samples: Optional[bool] = True,
+    leiden: Union[bool, Mapping[str, Any]] = True,
+    **kwargs,
+):
+    """
+    Preprocess the data by running qc metrics and filter cells/genes.
+
+    Args:
+        %(TablesUtil:args)s
+        %(on_project)s
+        %(on_samples)s
+        leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
+        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+    """
+    ClusterExprScanpy(*args, **kwargs).cluster_leiden(
+        on_project=on_project, on_samples=on_samples, leiden=leiden
+    )
+
+
+@_docstring.interpd
 class RankAndDendrogramScanpy(TablesUtil):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
@@ -168,23 +201,17 @@ class RankAndDendrogramScanpy(TablesUtil):
         "rank_genes_groups": sc.tl.rank_genes_groups,
         "dendrogram": sc.tl.dendrogram,
     }
+    defaults = {
+        "rank_genes_groups": {
+            "layer": "<layer_name>",
+            "groupby": "leiden",
+            "method": "wilcoxon",
+            "mask_var": "highly_variable",
+        },
+        "dendrogram": {"groupby": "leiden"},
+    }
 
-    def _rank_genes_groups_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("layer", self.dtview.layer_name)
-        kwargs.setdefault("groupby", "leiden")
-        kwargs.setdefault("method", "wilcoxon")
-        kwargs.setdefault("mask_var", "highly_variable")
-        #
-        return kwargs
-
-    def _dendrogram_set_defaults(self, **kwargs) -> dict:
-        #
-        kwargs.setdefault("groupby", "leiden")
-        #
-        return kwargs
-
-    def cluster_leiden(
+    def rank_genes_groups(
         self,
         on_project: Optional[bool] = True,
         on_samples: Optional[bool] = True,
@@ -226,8 +253,8 @@ def rank_groups_and_get_dendrogram(
     *args,
     on_project: Optional[bool] = True,
     on_samples: Optional[bool] = True,
-    rank_genes_groups: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-    dendrogram: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
+    rank_genes_groups: Union[bool, Mapping[str, Any]] = True,
+    dendrogram: Union[bool, Mapping[str, Any]] = True,
     **kwargs,
 ):
     """
@@ -243,7 +270,7 @@ def rank_groups_and_get_dendrogram(
             :func:`scanpy.tl.dendrogram`.
         **kwargs: Keyword arguments for :class:`.TablesUtil`.
     """
-    RankAndDendrogramScanpy(*args, **kwargs).cluster_leiden(
+    RankAndDendrogramScanpy(*args, **kwargs).rank_genes_groups(
         on_project=on_project,
         on_samples=on_samples,
         rank_genes_groups=rank_genes_groups,

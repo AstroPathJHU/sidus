@@ -96,18 +96,16 @@ class ShowImage(VizBase):
             ctransform_kwargs=ctransform_kwargs,
         )
         #
-        if not self.__imvisible:
-            self._img = ImageHandler.no_image(bb, coordinate_system)
-        else:
-            self._img = ImageHandler(
-                img=self.sdata[image_element_id],
-                bb=bb,
-                scale=scale,
-                coordinate_system=coordinate_system,
-                h=self._fig_kwargs["figsize"][0],
-                w=self._fig_kwargs["figsize"][1],
-                dpi=self._fig_kwargs["dpi"],
-            )
+        img = self.sdata[image_element_id] if self.__imvisible else None
+        self._img = ImageHandler(
+            img=img,
+            bb=bb,
+            scale=scale,
+            coordinate_system=coordinate_system,
+            h=self._fig_kwargs["figsize"][0],
+            w=self._fig_kwargs["figsize"][1],
+            dpi=self._fig_kwargs["dpi"],
+        )
 
     def __imshow_defaults(self, imshow_kwargs, kwargs):
         #
@@ -180,11 +178,12 @@ class ShowImage(VizBase):
         #
         if self.__imvisible:
             #
-            cropped_image = self._img.crop_image()
-            extent = get_extent(cropped_image, self._img.coordinate_system)
+            extent = get_extent(
+                self._img.cropped_image, self._img.coordinate_system
+            )
             #
             trans = mtransforms.Affine2D(
-                matrix=self._img.transform.to_affine_matrix(
+                matrix=self._img.scaled_transform_to_cs.to_affine_matrix(
                     ("x", "y"), ("x", "y")
                 )
             )
@@ -192,7 +191,7 @@ class ShowImage(VizBase):
             # I might be able to set all of this at once in matplotlib
             # I also might be able to use matplotlib to do the
             # color transformations
-            self._color_transform.image = self._img.crop_image()
+            self._color_transform.image = self._img.cropped_image
             rgb_image = self._color_transform.get_display_image()
             #
             im = self.ax.imshow(rgb_image.compute(), **self.__imshow_kwargs)

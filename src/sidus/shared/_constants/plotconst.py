@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+import numpy as np
 import panel as pn
 
 
@@ -23,7 +24,6 @@ class PlotOptions:
             "label_standoff": 3,
             "spacing": 1,
             "margin": 1,
-            "nrows": 2,
             "padding": 0,
         }
     }
@@ -40,6 +40,7 @@ class PlotOptions:
     SCATTER = BASE.copy()
     SCATTER.update(COLORBAR.copy())
     SCATTER.update(CATEGORICAL_LEGEND.copy())
+    SCATTER.update({"legend_offset": (10, 100), "legend_position": "right"})
     #
     DYNAMIC_SCATTER = BASE.copy()
     # SCATTER.update({"width": 400, "height": 400})
@@ -90,8 +91,14 @@ class PlotOptions:
         "show_legend": False,
         # "line_cap": "square",
         "line_dash": "solid",
+        "line_width": 20,
     }
     CATEGORY_LABELS = {"text_font_size": "10pt", "text_color": "black"}
+    BAR_AGGERGATE_OPTIONS = {
+        "mean": np.mean,
+        "median": np.median,
+        "sum": np.sum,
+    }
 
 
 @dataclass
@@ -220,6 +227,12 @@ class PlotWidgets:
         "max_height": 90,
         "height_policy": "fixed",
         # "align": "center",
+    }
+    DEBUG_STYLES = {
+        "background": "#332E2E",
+        "padding": "20px",
+        "border": "1px solid black",
+        "box-shadow": "5px 5px 5px #bcbcbc",
     }
 
 
