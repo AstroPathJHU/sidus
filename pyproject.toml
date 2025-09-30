@@ -19,7 +19,7 @@ readme = "README.md"
 dependencies = [
     "awkward",
     "bokeh",
-    "cv2",
+    "opencv-python",
     "geoviews",
     "holoviews",
     "nbformat", 
