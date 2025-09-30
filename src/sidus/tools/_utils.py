@@ -152,10 +152,10 @@ def _as_2d(arr: Union[int, float, list, tuple, np.ndarray]) -> np.ndarray:
     """
     arr = np.asarray(arr)
     if arr.ndim == 0:
-        arr = np.array([arr, arr])
-    elif arr.size == 1:
-        arr = np.repeat(arr, 2)
-    return arr.astype(int)
+        return np.array([arr, arr])
+    if arr.size == 1:
+        return np.repeat(arr, 2)
+    return arr
 
 
 class RUtils:

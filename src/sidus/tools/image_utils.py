@@ -108,7 +108,7 @@ def get_image_mask(image_like, threshold=0.5, kernel_size=10):
     return cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, kernel)
 
 
-def rescale_image(image, input_scale, output_scale, is_prob=False):
+def rescale_image(image, input_scale, output_scale, is_mask=True):
     """
     Scale an image to a desired output scale.
 
@@ -116,19 +116,22 @@ def rescale_image(image, input_scale, output_scale, is_prob=False):
         image: A 2D numpy array representing the low-resolution image.
         input_scale: The scale of the input image.
         output_scale: The desired scale of the output image.
-        is_prob: A boolean indicating if the mask contains probabilities
-            (float values between 0 and 1) or binary values (0 and 1).
-            Default is False.
+        is_mask: A boolean indicating if the image is a mask (binary values)
+            or a regular image. Default is True.
     """
     sy, sx = _parse_rescale_factors(input_scale, output_scale)
     #
     new_w = int(round(image.shape[1] * sx))
     new_h = int(round(image.shape[0] * sy))
     #
-    interp = cv2.INTER_LINEAR if is_prob else cv2.INTER_NEAREST
+    if is_mask:
+        interp = cv2.INTER_NEAREST
+    else:
+        interp = cv2.INTER_LINEAR
+    #
     m = cv2.resize(image, (new_w, new_h), interpolation=interp)
     #
-    return m if is_prob else (m > 0).astype(image.dtype)
+    return (m > 0).astype(image.dtype) if is_mask else m
 
 
 class ImageWeights:
@@ -485,9 +488,9 @@ class Overlap2DMesh:
         shape,
         mask=None,
         blocksize=None,
-        overlap=0.1,
-        coverage_on: str = "core",
-        min_coverage=0.1,
+        overlap=0.2,
+        coverage_on: str = "overlap",
+        min_coverage=0.2,
     ):
         #
         sidus_logger.debug("building Overlap2DMesh")
@@ -500,7 +503,7 @@ class Overlap2DMesh:
         #
         if blocksize is None:
             blocksize = np.minimum(1024, self._shape)
-        self._blocksize = _as_2d(blocksize)
+        self._blocksize = _as_2d(blocksize).astype(int)
         #
         self._overlap = self._overlap_to_pixels(overlap)
         self._get_tile_indices()

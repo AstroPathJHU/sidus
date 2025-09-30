@@ -17,9 +17,9 @@ from .image_utils import (
 )
 
 
-class DelayedOutputTiles:
+class DelayedOutputTileData:
     """
-    Create delayed output specs for tiles
+    Create delayed output specs for tiles.
 
     Args:
         cores: tuple of core stops and starts
@@ -39,17 +39,27 @@ class DelayedOutputTiles:
 
     def __init__(
         self,
-        core_regions: tuple[np.ndarray, np.ndarray],
-        local_regions: tuple[np.ndarray, np.ndarray],
-        nyx: tuple[int, int],
+        core_regions: tuple[np.ndarray, np.ndarray] = None,
+        local_regions: tuple[np.ndarray, np.ndarray] = None,
+        nyx: tuple[int, int] = None,
         sizes=None,
         dtypes=float,
         background=0,
     ):
-        self._core_stops, self._core_starts = core_regions
-        self._local_stops, self._local_starts = local_regions
+        if core_regions is None:
+            self._core_starts = np.array([0, 0], dtype=np.int32)
+            self._core_stops = np.array([1, 1], dtype=np.int32)
+            self._local_starts = np.array([0, 0], dtype=np.int32)
+            self._local_stops = np.array([1, 1], dtype=np.int32)
+            nyx = (1, 1)
+        else:
+            self._core_stops, self._core_starts = core_regions
+            self._local_stops, self._local_starts = local_regions
         self._parse_sizes(sizes, tuple(nyx))
-        self.ndouts = len(self._sizes)
+        self.ndouts: int = len(self._sizes)
+        """
+        Number of outputs per tile (length of sizes).
+        """
         self._dtypes = self._normalize_inits(dtypes, "dtypes")
         self._background = self._normalize_inits(background, "background")
 
@@ -268,11 +278,11 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         shape=None,
         sizes=None,
         dtypes=float,
-        blocksize=None,
-        overlap=0.1,
-        coverage_on="core",
-        min_coverage=0.1,
         default_background=0,
+        blocksize=None,
+        overlap=0.2,
+        coverage_on="overlap",
+        min_coverage=0.2,
         **kwargs,
     ):
         self.func = func
@@ -305,35 +315,20 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         if dtypes is None or default_background is None:
             raise ValueError("dtypes and default_background cannot be None.")
         #
-        self.set_sizes(sizes, dtypes=dtypes, background=default_background)
-
+        self.set_dims(sizes, dtypes=dtypes, background=default_background)
         self._call_cache = {}
         self._image_cache = {}
 
-    @property
-    def sizes(self):
+    def set_dims(self, sizes, dtypes=None, background=None) -> None:
         """
-        DelayedOutputTiles instance describing per-tile output properties
-
-        Describes per-tile output sizes, dtypes, and background values.
-        Use :meth:`~.DelayedTiles.set_sizes()` to update.
-        """
-        return self.__sizes
-
-    @sizes.setter
-    def sizes(self, _):
-        raise AttributeError("sizes is read-only; use set_sizes() to update.")
-
-    def set_sizes(self, sizes, dtypes=None, background=None):
-        """
-        Update the DelayedOutputTiles instance describing per-tile output
+        Update the DelayedOutputTileData instance describing per-tile output
 
         Describes per-tile output sizes, dtypes, and background values.
 
         Args:
             sizes: None, ndarray (ny, nx, 2), or list/tuple of
                 str or arrays specifying per-tile output sizes.
-                If None, use core size. If str, must be one of:
+                If None, use core size. If str, must be one of
                     'core' (default), 'overlap', 'downsampled_core',
                     'downsampled_overlap'.
             dtypes: Dtype(s) for outputs. If a single dtype is given for
@@ -351,7 +346,7 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         if background is not None:
             self._default_background = background
         #
-        self.__sizes = DelayedOutputTiles(
+        self.dims: DelayedOutputTileData = DelayedOutputTileData(
             (self._core_stops, self._core_starts),
             (self._local_stops, self._local_starts),
             (self.ny, self.nx),
@@ -436,9 +431,9 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
 
     def _bkg_delayed(self, iy, ix, out_index):
         #
-        shape = self.sizes.get_size(out_index, iy, ix)
-        dtype = self.sizes.get_dtype(out_index)
-        bkg = self.sizes.get_background(out_index)
+        shape = self.dims.get_size(out_index, iy, ix)
+        dtype = self.dims.get_dtype(out_index)
+        bkg = self.dims.get_background(out_index)
         #
         if bkg != 0:
             return delayed(np.full)(tuple(shape), bkg, dtype=dtype)
@@ -455,7 +450,7 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         #
         d = self._call_cache[key]
         #
-        if self.sizes.ndouts == 1:
+        if self.dims.ndouts == 1:
             return d
         #
         return delayed(operator.getitem)(d, out_index)
@@ -465,16 +460,16 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         Iterate per-tile *vector-like* outputs (fixed shape in out_spec).
         Skips tiles that were filtered out by coverage.
         """
-        if out_index < 0 or out_index >= self.sizes.ndouts:
+        if out_index < 0 or out_index >= self.dims.ndouts:
             raise ValueError(
                 f"out_index {out_index} is out of range for "
-                f"{self.sizes.ndouts} outputs."
+                f"{self.dims.ndouts} outputs."
             )
-        dtype = self.sizes.get_dtype(out_index)
+        dtype = self.dims.get_dtype(out_index)
         for iy, ix in self.keep_idx:  # only kept tiles
             elem = self._delayed_call(iy, ix, out_index)
             yield da.from_delayed(
-                elem, shape=self.sizes.get_size(out_index, iy, ix), dtype=dtype
+                elem, shape=self.dims.get_size(out_index, iy, ix), dtype=dtype
             )
 
     def _to_image(self, out_index):
@@ -482,13 +477,13 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         Reconstruct a single *image-like* output by da.block over tiles.
         If multiple 'tile' specs exist, specify `out_index` to choose one.
         """
-        dtype = self.sizes.get_dtype(out_index)
+        dtype = self.dims.get_dtype(out_index)
         tile_grid = []
         for iy in range(self.ny):
             row = []
             for ix in range(self.nx):
                 #
-                size = self.sizes.get_size(out_index, iy, ix)
+                size = self.dims.get_size(out_index, iy, ix)
                 elem = self._delayed_call(iy, ix, out_index)
                 tile_da = da.from_delayed(elem, shape=size, dtype=dtype)
                 #
@@ -529,22 +524,22 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         Also checks that indices are in range.
         """
         if out_index is None:
-            return range(self.sizes.ndouts)
+            return range(self.dims.ndouts)
         #
         if isinstance(out_index, int):
-            if out_index < 0 or out_index >= self.sizes.ndouts:
+            if out_index < 0 or out_index >= self.dims.ndouts:
                 raise ValueError(
                     f"out_index {out_index} is out of "
-                    f"range for {self.sizes.ndouts} outputs."
+                    f"range for {self.dims.ndouts} outputs."
                 )
             return [out_index]
         #
         if isinstance(out_index, (list, tuple)):
             for k in out_index:
-                if not isinstance(k, int) or k < 0 or k >= self.sizes.ndouts:
+                if not isinstance(k, int) or k < 0 or k >= self.dims.ndouts:
                     raise ValueError(
                         f"out_index {k} is out of range for "
-                        f"{self.sizes.ndouts} outputs."
+                        f"{self.dims.ndouts} outputs."
                     )
             return list(out_index)
         #
@@ -562,7 +557,7 @@ class DelayedTiles(Overlap2DMesh, DelayedUtils):
         outs = []
         #
         for idxs in out_index:
-            op = self.sizes.get_size_type(idxs)
+            op = self.dims.get_size_type(idxs)
             outs.append(self._to_vectors(out_index=idxs, axis=0, operation=op))
         #
         return self._return_clean(outs)
