@@ -150,26 +150,26 @@ class ImageWeights:
     def __parse_border(self, border):
         if border is None:
             b = (np.array(self.shape) / 2).astype(int)
-            return np.concatenate((b, b))
+            return np.stack([b, b], axis=-1).flatten()
         #
         if isinstance(border, float):
             b = np.maximum(1, (np.array(self.shape) * border).astype(int))
-            return np.concatenate((b, b))
+            return np.stack([b, b], axis=-1).flatten()
         #
         if isinstance(border, (list, tuple, np.ndarray)):
             border = np.array(border)
             if border.size == 2:
-                return np.concatenate((border, border)).astype(int)
+                return np.stack([border, border], axis=-1).flatten()
             if border.size != 4:
                 raise ValueError(
-                    "border must be a float or a list/tuple of "
-                    "two or four elements."
+                    "Border must be None, a number less than or equal to 1,"
+                    f"or a list/tuple of two or four elements. Got {border}"
                 )
             return border.astype(int)
         #
         raise ValueError(
-            "border must be None, a float, or a list/tuple of "
-            "two or four elements."
+            "Border must be None, a number less than or equal to 1,"
+            f"or a list/tuple of two or four elements. Got {border}"
         )
 
     def __call__(self, method="raised-cosine"):
@@ -491,6 +491,8 @@ class Overlap2DMesh:
     ):
         #
         sidus_logger.debug("building Overlap2DMesh")
+        if shape == "on_mask" and mask is not None:
+            shape = mask_bbox(mask)
         self._origin, self._shape = _parse_region(shape)
         sidus_logger.debug(
             "  full image region: %s, %s", self._origin, self._shape
