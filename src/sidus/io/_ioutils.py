@@ -362,7 +362,9 @@ def _add_image_scale(image_path, level, scale_name):
     :class:`~spatialdata.models.Image2DModel` object, which can be added to a
     :class:`~spatialdata.SpatialData` object.
     """
-    xdata = open_zarr(image_path, group=scale_name)
+    xdata = open_zarr(
+        image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
+    )
     #
     _scale = pow(2, level)
     im_scale = {"x": _scale, "y": _scale}
@@ -375,11 +377,16 @@ def _add_image_scale(image_path, level, scale_name):
             [Scale([_scale, _scale], axes=("x", "y")), Identity()]
         )
     #
+    c_coords = xdata.coords["c"].values.tolist()
+    #
     im = Image2DModel.parse(
         xdata["image"].transpose("c", "y", "x"),
         scale=im_scale,
         transformations={SDCONST.GLOBAL_CS: transform},
+        c_coords=c_coords,
     )
+    im.attrs["source_path"] = str(image_path)
+    im.attrs["group"] = scale_name
     return im.to_dataset(name="image", promote_attrs=True)
 
 
@@ -406,4 +413,6 @@ def read_multiscale_image(
         data_objects[scale_name] = _add_image_scale(
             image_path, level, scale_name
         )
-    return compute_coordinates(DataTree.from_dict(data_objects))
+    img = compute_coordinates(DataTree.from_dict(data_objects))
+    img.attrs["source_path"] = str(image_path)
+    return img
