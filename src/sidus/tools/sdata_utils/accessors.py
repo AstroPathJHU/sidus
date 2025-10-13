@@ -99,7 +99,13 @@ class TablesUtil:
         """
         table_names = self._get_tables_to_iter(on_project, on_samples)
         for c_table_name in table_names:
-            func(c_table_name, *args, **kwargs)
+            try:
+                func(c_table_name, *args, **kwargs)
+            except Exception as e:  # pylint: disable=broad-except
+                raise RuntimeError(
+                    f"Error applying function {func} to table "
+                    f"{c_table_name}: {e}"
+                ) from e
 
     def _apply_method_to_tables_from_dict(
         self, method_dictionary, method_id, method_kwargs, table_name

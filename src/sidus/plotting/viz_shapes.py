@@ -16,10 +16,10 @@ from matplotlib.colors import Colormap
 import numpy as np
 from pandas import CategoricalDtype
 
+from ..tools._colors import validate_cmap
 from ..tools._utils import (
     _is_discrete,
     _column_to_category,
-    validate_cmap,
     _update_dict_with_defaults,
 )
 from ..tools.spatial import (

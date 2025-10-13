@@ -11,7 +11,7 @@ from spatialdata import get_extent
 
 from ..tools.sdata_utils.helpers import lookup_element
 from ..tools.sdata_utils.accessors import ImageHandler
-from ..tools._utils import ColorTransform
+from ..tools._colors import ColorTransform
 from .viz_base import VizBase
 from ..shared._docs import _docstring
 
