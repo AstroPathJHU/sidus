@@ -12,8 +12,8 @@ def test_basic_sc_qc_metrics(datafiles):
     sp = io.load_project(project_path=datafiles, modality="visium")
     ext.sc_qc_metrics(sp)
     # make sure it does fail if already run
-    assert len(sp["pt15_rna"].obs_keys()) == 10
-    assert len(sp["pt19_rna"].obs_keys()) == 10
+    assert len(sp["pt15_rna"].obs.columns.tolist()) == 10
+    assert len(sp["pt19_rna"].obs.columns.tolist()) == 10
 
 
 def test_basic_preprocess(datafiles):
@@ -25,10 +25,10 @@ def test_basic_preprocess(datafiles):
     #
     ext.preprocess(sp, on_project=False)
     #
-    assert len(sp["pt15_rna"].obs_keys()) == 10
+    assert len(sp["pt15_rna"].obs.columns.tolist()) == 10
     assert len(sp["pt19_rna"].var_names) == 36473
     #
-    assert len(sp["pt15_rna"].obs_keys()) == 10
+    assert len(sp["pt15_rna"].obs.columns.tolist()) == 10
     assert len(sp["pt19_rna"].var_names) == 36473
 
 
@@ -44,8 +44,8 @@ def test_basic_sc_leiden(datafiles):
     ext.rank_groups_and_get_dendrogram(sample)
     # ext.spagcn(sample)
     #
-    assert len(sample["pt15_rna"].obs_keys()) == 11
-    assert len(sample["pt19_rna"].obs_keys()) == 11
+    assert len(sample["pt15_rna"].obs.columns.tolist()) == 11
+    assert len(sample["pt19_rna"].obs.columns.tolist()) == 11
     #
     new_keys = [
         "hvg",

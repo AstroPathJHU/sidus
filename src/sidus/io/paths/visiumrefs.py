@@ -60,6 +60,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     """
 
     spatial_rna: Optional[Union[Path, str]]
+    """
+    Path to the spatial rna data, see :term:`spatial_rna` for more details.
+    """
     counts_file: Optional[Union[Path, str]]
     annotations: Optional[Union[Path, str]]
     spatial_io_kwargs: Mapping[str, Any] = field(

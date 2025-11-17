@@ -19,10 +19,10 @@ def test_basic_spagcn(datafiles):
     ext.cluster_leiden(sample)
     # tl.spagcn(sample)
     #
-    assert len(sample["pt15_rna"].obs_keys()) == 11
-    assert len(sample["pt19_rna"].obs_keys()) == 11
+    assert len(sample["pt15_rna"].obs.columns.tolist()) == 11
+    assert len(sample["pt19_rna"].obs.columns.tolist()) == 11
     #
     # new_keys = ["pred", "refined_pred"]
     #
-    # assert set(new_keys).issubset(sample["pt15_rna"].obs_keys())
-    # assert set(new_keys).issubset(sample["pt19_rna"].obs_keys())
+    # assert set(new_keys).issubset(sample["pt15_rna"].obs.columns.tolist())
+    # assert set(new_keys).issubset(sample["pt19_rna"].obs.columns.tolist())
