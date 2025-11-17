@@ -33,6 +33,8 @@ class HVRenderBase(param.Parameterized):
     for rendering as single graphs, layouts, or Panel objects.
     """
 
+    height = param.Integer(default=500)
+    width = param.Integer(default=600)
     _nrenders: int = param.Integer(default=0, doc="Number of renders.")
     __abstract = True
 
@@ -40,16 +42,16 @@ class HVRenderBase(param.Parameterized):
         self,
         dynamic: bool = True,
         debug: bool = False,
-        height: int = 500,
-        width: int = 600,
+        # height: int = 500,
+        # width: int = 600,
         **params,
     ):
         #
         self._dynamic: bool = dynamic
         self._debug: bool = debug
         #
-        self.height = height
-        self.width = width
+        # self.height = height
+        # self.width = width
         self._debug_pane = pn.pane.Str("")
         self.__panel_grid = pn.GridSpec()
         self.watchers = []
@@ -287,8 +289,6 @@ class ParamPlotBase(ParamUtils):
     fraction = param.Boolean(default=False)
     log1p = param.Boolean(default=False)
     unique = param.Boolean(default=False)
-    height = param.Integer(default=500)
-    width = param.Integer(default=600)
 
     def __init__(self, plot_options=None, **params):
         #
