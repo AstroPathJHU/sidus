@@ -222,10 +222,12 @@ def test_show_shapes_input_errors(sampleid_pt15, datafiles):
     #
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
     #
-    with pytest.raises(ValueError, match=r"shapes_element_id.*"):
+    with pytest.raises(
+        ValueError, match=r"Either 'element label' or 'sampleid'.*"
+    ):
         pl.ShowShapes(sdata=sdata).show()
     #
-    with pytest.raises(ValueError, match=r"shapes_element_id:.*"):
+    with pytest.raises(ValueError, match=r"Could not find any matching.*"):
         pl.ShowShapes(sdata=sdata, shapes_element_id="thing").show()
     #
     with pytest.raises(TypeError, match=r"sdata must be.*"):
@@ -239,7 +241,9 @@ def test_show_shapes_input_errors(sampleid_pt15, datafiles):
             column="things",
         ).show()
     #
-    with pytest.raises(ValueError, match=r"table could not be found with.*"):
+    with pytest.raises(
+        ValueError, match=r"Either 'element label' or 'sampleid' must be.*"
+    ):
         pl.ShowShapes(
             sdata=sdata, shapes_element_id="pt15", column="things"
         ).show()

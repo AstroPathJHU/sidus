@@ -79,17 +79,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
-        self.spatial_rna = spatial_rna
-        self.counts_file = counts_file
-        self.cell_annotations = self._validate_element_args(
-            cell_annotations,
-            VisiumCONST.CELL_ANNOTATIONS,
-            append_to_method=self.__append_spatial_rna_path,
+        self.spatial_rna = self._validate_element_args(
+            spatial_rna, *VisiumCONST.SPATIAL_RNA_SPEC, use_dirname=True
         )
-        self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
-
-    @property
-    def spatial_rna(self) -> Path:
         """
         The full path to the spatial rna data folder (i.e. spaceranger output).
 
@@ -99,17 +91,19 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         variable ``spatial_rna`` to modify the value, see
         :term:`spatial_rna` for more details.
         """
-        return self._spatial_rna
-
-    @spatial_rna.setter
-    def spatial_rna(self, value: Union[Path, str]):
+        self.counts_file = counts_file
+        if (
+            not isinstance(cell_annotations, (Path, str))
+            and self.spatial_rna is None
+        ):
+            cell_annotations = False
         #
-        if value is not None:
-            self._spatial_rna = Path(value)
-        else:
-            self._spatial_rna = self._append_sample_path(
-                VisiumCONST.SPATIAL_RNA_SPEC
-            )
+        self.cell_annotations = self._validate_element_args(
+            cell_annotations,
+            VisiumCONST.CELL_ANNOTATIONS,
+            append_to_method=self.__append_spatial_rna_path,
+        )
+        self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
 
     @property
     def spaceranger_spatial(self) -> Path:

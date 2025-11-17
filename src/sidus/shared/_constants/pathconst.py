@@ -19,6 +19,8 @@ class PCONST:
     SAMPLES_ID = "sampleid"
     SAMPLES_RNA_ID = "spatial_rna_id"
     STATIC_SAMPLE_ID = f"<{SAMPLES_ID}>"
+    #
+    H5AD_FILE = "adata.h5ad"
 
 
 @dataclass
@@ -26,7 +28,10 @@ class VisiumCONST:
     """Constants for visium spatial paths used in the code."""
 
     # spatial rna paths
-    SPATIAL_RNA_SPEC = "spatial_rna"
+    SPATIAL_RNA_SPEC = [
+        f"spatial_rna/{VisiumKeys.FILTERED_COUNTS_FILE}",
+        VisiumKeys.FILTERED_COUNTS_FILE,
+    ]
     SPATIAL_SPEC = "spatial"
     SPATIAL_PATH_SCANPY_VARNAME = "path"
     SPATIAL_COUNT_FILE = "count_file"

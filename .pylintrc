@@ -566,7 +566,8 @@ generated-members=cv2.morphologyEx,
                   cv2.integral,
                   cv2.MORPH_CLOSE,
                   cv2.INTER_LINEAR,
-                  cv2.INTER_NEAREST
+                  cv2.INTER_NEAREST,
+                  cv2.fillPoly
 
 # Tells whether to warn about missing members when the owner of the attribute
 # is inferred to be None.

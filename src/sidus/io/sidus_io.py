@@ -36,6 +36,7 @@ LOADERS_ALLOWED_KWARGS = {
         "merged_key",
     ],
     "visium": [
+        "h5ad_file",
         "use_multiscale",
         "spatial_rna",
         "counts_file",

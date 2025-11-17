@@ -7,6 +7,7 @@ import logging
 from typing import Optional
 import warnings
 
+from anndata.io import read_h5ad
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
@@ -175,14 +176,14 @@ class VisiumSample(PathUtils):
         self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 
-    def _add_cell_annotations(self, sdata):
+    def _add_cell_annotations(self, sdata, table_name: str = SDCONST.TABLE_ID):
         """
         Read the visium annotations file and add them to the object in obs.
         """
         if self.paths.cell_annotations is None:
             return
         annos = read_csv(self.paths.cell_annotations)
-        table = sdata[SDCONST.TABLE_ID]
+        table = sdata[table_name]
         #
         common_mask = annos["Barcode"].isin(table.obs.index)
         table.obs.loc[
@@ -229,6 +230,11 @@ class VisiumSample(PathUtils):
         #
         if self._use_multiscale:
             self._update_image_element_to_multiscale(sdata, spots_label)
+        #
+        if self.paths.h5ad_file is not None:
+            del sdata.tables[SDCONST.TABLE_ID]
+            sdata[SDCONST.TABLE_ID] = read_h5ad(self.paths.h5ad_file)
+        #
         self._add_cell_annotations(sdata)
         # sidus keys
         return update_sidus_attrs(

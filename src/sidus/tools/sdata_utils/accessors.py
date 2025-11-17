@@ -446,17 +446,8 @@ class TablesHandler:
         The table name can be passed with or without the
         sampleid.
         """
-        if table_name is None:
-            return lookup_element(self.sdata.tables, sampleid=self._sampleid)
         #
-        if table_name in self.sdata.tables:
-            return [table_name]
-        #
-        tables = lookup_element(
-            self.sdata.tables,
-            table_name,
-            self._sampleid,
-        )
+        tables = lookup_element(self.sdata.tables, table_name, self._sampleid)
         #
         if len(tables) == 0:
             raise ValueError(f"table name input not found {table_name}")
@@ -620,32 +611,6 @@ class ShapesHandler(CoordinateSystems):
                 f"'{self.coordinate_system}' to plot. "
             )
 
-    def _find_shapes_element_id(self, sdata, shapes_element_id: str):
-        """Find the shapes element ID in the spatial data."""
-        if shapes_element_id not in sdata:
-            shape_keys = lookup_element(
-                sdata.shapes,
-                shapes_element_id,
-                sampleid=self._sampleid,
-            )
-        else:
-            shape_keys = [shapes_element_id]
-        #
-        if len(shape_keys) > 1:
-            raise ValueError(
-                f"shapes_element_id: {shapes_element_id} corresponds to"
-                f"multiple shapes: {shape_keys}. Please specify a single"
-                "shape element ID."
-            )
-        #
-        if len(shape_keys) == 0:
-            raise ValueError(
-                f"shapes_element_id: {shapes_element_id} not found in the "
-                "spatial data."
-            )
-        #
-        return shape_keys[0]
-
     def __parse_element_input(
         self,
         sdata,
@@ -655,27 +620,21 @@ class ShapesHandler(CoordinateSystems):
         Retrieve and consolidate the shapes for plotting.
         """
         #
-        if shapes_element_id is not None and not isinstance(
-            shapes_element_id, list
-        ):
-            shapes_element_id = [shapes_element_id]
+        shapes_element_id = (
+            [shapes_element_id]
+            if not isinstance(shapes_element_id, (tuple, list))
+            else shapes_element_id
+        )
         #
-        if shapes_element_id is None:
-            #
-            if self._sampleid is None:
-                raise ValueError(
-                    "shapes_element_id or sampleid input must be provided"
-                )
-            shapes_element_id = lookup_element(
-                sdata.shapes, sampleid=self._sampleid
-            )
         shapes = {}
         for i, shape in enumerate(shapes_element_id):
             if isinstance(shape, GeoDataFrame):
                 shapes[i] = shape
             else:
-                shape_keys = self._find_shapes_element_id(sdata, shape)
-                shapes[shape_keys] = sdata[shape_keys]
+                shape_key = lookup_element(
+                    sdata.shapes, shape, sampleid=self._sampleid, expected_n=1
+                )[0]
+                shapes[shape_key] = sdata[shape_key]
         #
         if len(shapes) == 0:
             raise ValueError(
