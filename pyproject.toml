@@ -43,7 +43,6 @@ docs = [
     "pandoc",
     "py2puml",
     "pydata-sphinx-theme",
-    "sphinxcontrib-plantuml",
     "sphinx-autoapi>=3.2",
     "sphinx-autodoc-typehints",
     "sphinx-design",
