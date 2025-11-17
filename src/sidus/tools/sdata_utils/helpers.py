@@ -3,20 +3,27 @@ Helpers for interacting with :class:`~spatialdata.SpatialData`.
 """
 
 from collections import defaultdict
+import logging
 from re import compile as re_compile
 from typing import Union, Optional
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
+from geopandas import GeoDataFrame
 from numpy import ndarray
 from pandas import DataFrame, concat
 from spatialdata import SpatialData
-from spatialdata.models import TableModel
+from spatialdata.models import TableModel, get_table_keys
 
 from ...logging import LOGDEFS
-from ...shared._constants import DCONST, AnndataCONST, SIDUSCONST
+from ...shared._constants import (
+    DCONST,
+    AnndataCONST,
+    SIDUSCONST,
+    SpatialDataCONST as SDCONST,
+)
 from ...shared._docs import _docstring
-from .._utils import _column_to_category
+from .._utils import _column_to_category, SIDUSRAND
 
 
 def sidus_element_label(
@@ -132,6 +139,9 @@ def update_sidus_attrs(
             ):
                 sdata[table_key].obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
     #
+    if attrs[SIDUSCONST.SAMPLEID_KEY] not in sdata[table_key].obs.columns:
+        sdata[table_key].obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = table_key
+    #
     sdata[table_key].uns[SIDUSCONST.ATTRS_KEY] = attrs
     _column_to_category(sdata[table_key].obs, attrs[SIDUSCONST.SAMPLEID_KEY])
     #
@@ -140,8 +150,10 @@ def update_sidus_attrs(
 
 def lookup_element(
     element,
-    label: Optional[str] = "",
+    label: Optional[str] = None,
     sampleid: Optional[Union[str, int]] = None,
+    exclusive_label: bool = False,
+    expected_n: Optional[int] = None,
 ) -> list:
     """
     Lookup an ``element`` for a ``sampleid`` with a ``label``.
@@ -181,21 +193,78 @@ def lookup_element(
     Returns:
         A list of all matching keys.
     """
+    element_name = type(element).__name__
+
+    #
+    def _ok(output):
+        if expected_n is None:
+            return output
+        if len(output) == 0:
+            raise ValueError(
+                f"Could not find any matching elements for"
+                f" (label: {label}, sampleid: {sampleid}) in {element_name}"
+            )
+        if len(output) != expected_n:
+            raise ValueError(
+                f"Expected {expected_n} elements, but found"
+                f" {len(output)} elements: {output}"
+                f" (label: {label}, sampleid: {sampleid}) in {element_name}"
+            )
+        return output
+
+    if not isinstance(element, list):
+        element = list(element.keys())
+    #
+    if label is not None and not isinstance(label, str):
+        raise TypeError(
+            f"lookup element label must be a string, got {type(label)}"
+        )
+    #
+    if sampleid is not None and not isinstance(sampleid, (str, int)):
+        raise TypeError(
+            f"lookup sampleid must be a string or int, got {type(sampleid)}"
+        )
+    #
+    if label and sampleid and f"{sampleid}_" not in label:
+        preferred = DCONST.LABEL_SPACER.join([f"{sampleid}", label])
+        if preferred in element:
+            return _ok([preferred])
+    #
+    if label is not None and label in element:
+        return _ok([label])
+    #
+    if label is None and sampleid is None:
+        raise ValueError(
+            f"Either 'element label' or 'sampleid' must be provided"
+            f" for lookup in {element_name}."
+        )
+    #
     if sampleid is not None:
-        search_str = DCONST.LABEL_SPACER.join(
+        sample_search_str = DCONST.LABEL_SPACER.join(
             (
                 f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-                f")?{sampleid}_",
+                f")?{sampleid}{DCONST.LABEL_SPACER}",
             )
         )
     else:
-        search_str = ""
-    if label != "":
-        search_str = f".*{DCONST.LABEL_SPACER}".join((search_str, f"{label}$"))
+        sample_search_str = ""
     #
-    if not isinstance(element, list):
-        element = list(element.keys())
-    return list(filter(re_compile(search_str).match, element))
+    if label is not None:
+        search_str = f".*{DCONST.LABEL_SPACER}".join(
+            (sample_search_str, f"{label}$")
+        )
+    else:
+        search_str = sample_search_str
+    #
+    matched_elements = list(filter(re_compile(search_str).match, element))
+    #
+    if matched_elements or exclusive_label:
+        return _ok(matched_elements)
+    #
+    if sampleid is not None:
+        return _ok(list(filter(re_compile(sample_search_str).match, element)))
+    #
+    return _ok([])
 
 
 def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
@@ -253,6 +322,29 @@ class AttrsHandler:
 
     def __init__(self, sdata: SpatialData):
         #
+        if isinstance(sdata, AnnData):
+            sdata_log = logging.getLogger(LOGDEFS.SPATIAL_DATA_LOGGER)
+            sdata_init_level = sdata_log.level
+            sdata_log.setLevel(logging.ERROR)
+            #
+            with warnings.catch_warnings():
+                warnings.simplefilter(LOGDEFS.IGNORE)
+                sdata = SpatialData(tables={"table": sdata})
+            #
+            sdata_log.setLevel(sdata_init_level)
+            #
+            update_sidus_attrs(
+                sdata,
+                SDCONST.TABLE_ID,
+                datatype_key="unknown",
+                modality_key="unknown",
+            )
+        #
+        if not isinstance(sdata, SpatialData):
+            raise TypeError(
+                "sdata must be an instance of spatialdata.SpatialData"
+                " or anndata.AnnData"
+            )
         self.sdata: SpatialData = sdata
         self.__get_table_groups()
 
@@ -556,13 +648,7 @@ def concat_tables(
     #
     for sid in sampleids:
         if sid not in sdata.tables:
-            sid = lookup_element(sdata.tables, sampleid=sid)
-            if len(sid) != 1:
-                raise ValueError(
-                    f"sampleid {sid} not found in sdata tables"
-                    " or is ambiguous"
-                )
-            sid = sid[0]
+            sid = lookup_element(sdata.tables, sampleid=sid, expected_n=1)[0]
         #
         adatas.append(sdata[sid])
         #
@@ -593,6 +679,9 @@ def concat_tables(
     )
     if table_name is None:
         table_name = adata.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MERGED_KEY]
+    #
+    if "data_nunique" in adata.uns:
+        del adata.uns["data_nunique"]
     #
     if inplace:
         sdata.tables[table_name] = adata
@@ -726,7 +815,9 @@ def _get_adata_rep(adata: AnnData, use_rep: str = "X") -> ndarray:
     raise ValueError(f"'{use_rep}' not found in .obsm or .layers of adata.")
 
 
-def _set_rand_state(sdata, table_name, random_state=0) -> None:
+def _set_rand_state(
+    sdata: Union[SpatialData, AnnData], table_name: str = None
+) -> None:
     """
     Set the random state for all keys in use of anndata.
 
@@ -735,11 +826,51 @@ def _set_rand_state(sdata, table_name, random_state=0) -> None:
     Args:
         sdata: The spatial data object.
         table_name: The table name to set the random state for.
-        random_state: The random state to set.
     """
-    for key1 in sdata[table_name].uns:
-        for key2 in sdata[table_name].uns[key1]:
+    if table_name is None:
+        adata = sdata
+    else:
+        adata = sdata[table_name]
+    #
+    for key1 in adata.uns:
+        for key2 in adata.uns[key1]:
             if "params" != key2:
                 continue
-            if "random_state" in sdata[table_name].uns[key1][key2]:
-                sdata[table_name].uns[key1][key2]["random_state"] = random_state
+            if (
+                "random_state" in adata.uns[key1][key2]
+                and adata.uns[key1][key2]["random_state"] == SIDUSRAND
+            ):
+                state = adata.uns[key1][key2]["random_state"].get_state()
+                # pylint: disable=no-member
+                adata.uns[key1][key2]["random_state"] = {
+                    "type": "numpy.random.RandomState",
+                    "algorithm": state[0],
+                    "integer_keys": state[1],
+                    "pos": state[2],
+                    "has_gauss": state[3],
+                    "cached_gauss": state[4],
+                }
+
+
+def _get_regions_in_table(
+    table: AnnData, ganno: GeoDataFrame, instance_key: str = None
+) -> GeoDataFrame:
+    """
+    Get the regions present in a table based on region key.
+
+    Args:
+        table: The AnnData table to get regions from.
+        ganno: The GeoDataFrame with region annotations.
+
+    Returns:
+        A GeoDataFrame with regions present in the table.
+    """
+    if instance_key is None:
+        _, _, instance_key = get_table_keys(table)
+    #
+    if instance_key == ganno.index.name:
+        common_mask = ganno.index.isin(table.obs.loc[:, instance_key])
+    else:
+        common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
+    #
+    return ganno.loc[common_mask, :]

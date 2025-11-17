@@ -33,6 +33,8 @@ class HVRenderBase(param.Parameterized):
     for rendering as single graphs, layouts, or Panel objects.
     """
 
+    height = param.Integer(default=500)
+    width = param.Integer(default=600)
     _nrenders: int = param.Integer(default=0, doc="Number of renders.")
     __abstract = True
 
@@ -40,16 +42,16 @@ class HVRenderBase(param.Parameterized):
         self,
         dynamic: bool = True,
         debug: bool = False,
-        height: int = 500,
-        width: int = 600,
+        # height: int = 500,
+        # width: int = 600,
         **params,
     ):
         #
         self._dynamic: bool = dynamic
         self._debug: bool = debug
         #
-        self.height = height
-        self.width = width
+        # self.height = height
+        # self.width = width
         self._debug_pane = pn.pane.Str("")
         self.__panel_grid = pn.GridSpec()
         self.watchers = []
@@ -96,7 +98,13 @@ class HVRenderBase(param.Parameterized):
         """
 
     def _widget_param(
-        self, widgets, show_name=False, margin=10, align="center", **kwargs
+        self,
+        widgets,
+        show_name=False,
+        margin=10,
+        sizing_mode="scale_both",
+        align="center",
+        **kwargs,
     ):
         """
         Create a Panel parameter widget with specified formatting.
@@ -107,6 +115,7 @@ class HVRenderBase(param.Parameterized):
             widgets=widgets,
             show_name=show_name,
             margin=margin,
+            sizing_mode=sizing_mode,
             align=align,
             **kwargs,
         )
@@ -136,11 +145,11 @@ class HVRenderBase(param.Parameterized):
             max_height=450,
             design=pn.theme.Material,
         )
-        #
+        # widgets panel
         self.__panel_grid[:, 0:2] = pn.Card(
-            self.widgets, align="center", hide_header=True
+            self.widgets, align="center", hide_header=True, collapsible=True
         )
-        #
+        # graph panel
         if self._debug:
             dpane = ncols - 2
             self.__panel_grid[:, dpane:] = self._debug_pane
@@ -280,8 +289,6 @@ class ParamPlotBase(ParamUtils):
     fraction = param.Boolean(default=False)
     log1p = param.Boolean(default=False)
     unique = param.Boolean(default=False)
-    height = param.Integer(default=500)
-    width = param.Integer(default=600)
 
     def __init__(self, plot_options=None, **params):
         #
@@ -634,6 +641,29 @@ class HVSDataPlotBase(ParamPlotBase):
         self._update_param("layer", self.layer_options)
         self._update_param("var_column", self.var_column_options)
 
+    def _update_column_options(self, column_options=None):
+        """
+        Update available columns for selection.
+        """
+        if column_options is None:
+            column_options = getattr(
+                self, f"_update_{self.basis}_column_options"
+            )()
+        #
+        self.column.options = column_options
+        #
+        # panel checks this part when setting options
+        # but it doesn't seem to trigger in headless mode
+        #
+        valid_options = [c for c in self.column_value if c in column_options]
+        #
+        if len(valid_options) == 0:
+            self.column.value = [column_options[0]]
+        elif len(valid_options) == 1 or self.colorby == "columns":
+            self.column.value = valid_options
+        else:
+            self.column.value = [valid_options[0]]
+
     def _update_obs_column_options(self) -> list[str]:
         """on obs basis options"""
         obs_cols_numeric = self.adata.obs.select_dtypes(
@@ -819,5 +849,7 @@ class HVSDataPlotBase(ParamPlotBase):
                 getattr(self, which), **kwargs
             )
         self.param[param_name].objects = group_opts
+        #
+        group_opts = self._get_updated_opts(param_name, group_opts)
         #
         self.param.update(**{param_name: group_opts})

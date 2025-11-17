@@ -99,10 +99,6 @@ recursive=no
 # source root.
 source-roots='src/.'
 
-# When enabled, pylint would attempt to guess common misconfiguration and emit
-# user-friendly hints instead of false-positive error messages.
-suggestion-mode=yes
-
 # Allow loading of arbitrary C extensions. Extensions are imported into the
 # active Python interpreter and may run arbitrary code.
 unsafe-load-any-extension=y
@@ -566,7 +562,8 @@ generated-members=cv2.morphologyEx,
                   cv2.integral,
                   cv2.MORPH_CLOSE,
                   cv2.INTER_LINEAR,
-                  cv2.INTER_NEAREST
+                  cv2.INTER_NEAREST,
+                  cv2.fillPoly
 
 # Tells whether to warn about missing members when the owner of the attribute
 # is inferred to be None.

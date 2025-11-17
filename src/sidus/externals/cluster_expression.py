@@ -11,8 +11,9 @@ from pandas import read_csv as pd_read_csv
 import scanpy as sc
 
 from ..shared._docs import _docstring
-from ..tools.sdata_utils.accessors import TablesUtil
 from ..tools._utils import SIDUSRAND
+from ..tools.sdata_utils.accessors import TablesUtil
+from ..tools.sdata_utils.helpers import _set_rand_state
 
 
 @_docstring.interpd
@@ -87,6 +88,7 @@ class ClusterExprScanpy(TablesUtil):
             self._apply_method_to_tables_from_dict(
                 self.sc_cluster, "leiden", leiden, c_table_name
             )
+            _set_rand_state(self.dtview.table(c_table_name))
 
     def import_clusters(
         self, table_name: str, clusters_filename: Union[str, Path]
@@ -165,6 +167,10 @@ def apply_leiden(
     *args,
     on_project: Optional[bool] = True,
     on_samples: Optional[bool] = True,
+    scale: Union[bool, Mapping[str, Any]] = False,
+    pca: Union[bool, Mapping[str, Any]] = False,
+    neighbors: Union[bool, Mapping[str, Any]] = False,
+    umap: Union[bool, Mapping[str, Any]] = False,
     leiden: Union[bool, Mapping[str, Any]] = True,
     **kwargs,
 ):
@@ -179,7 +185,13 @@ def apply_leiden(
         **kwargs: Keyword arguments for :class:`.TablesUtil`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
-        on_project=on_project, on_samples=on_samples, leiden=leiden
+        on_project=on_project,
+        on_samples=on_samples,
+        leiden=leiden,
+        scale=scale,
+        pca=pca,
+        neighbors=neighbors,
+        umap=umap,
     )
 
 

@@ -21,6 +21,21 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.10", "3.11"]
     steps:
+    - name: Free up disk space (Linux only)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "Disk before cleanup:"
+        df -h
+    
+        sudo rm -rf /usr/share/dotnet
+        sudo rm -rf /usr/local/lib/android
+        sudo rm -rf /opt/ghc
+        sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+        sudo rm -rf /usr/local/share/powershell
+        
+        echo "Disk after cleanup:"
+        df -h
     - name: Checkout code
       uses: actions/checkout@v4
     - id: setup-r
@@ -36,4 +51,6 @@ jobs:
         pip install --pre rpy2
         pip install .["test"]
     - name: run pytest
-      run: pytest tests -W ignore::DeprecationWarning
+      run: |
+        set MPLBACKEND=Agg
+        pytest tests -W ignore::DeprecationWarning

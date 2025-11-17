@@ -128,3 +128,97 @@ def relative_error(x, y):
     Compute the relative error between two arrays.
     """
     return np.abs(x - y) / np.maximum(np.abs(x), 1e-10)
+
+
+def _average_degree(adj, bandwidth):
+    """
+    Compute the average degree of the kernelized adjacency matrix.
+
+    Args:
+        adj: Adjacency matrix.
+        bandwidth: Bandwidth parameter for the kernel.
+    """
+    k = np.exp(-0.5 * (adj / bandwidth) ** 2)
+    return k.sum(1).mean() - 1.0
+
+
+def choose_bandwidth(
+    adj, k_target, b_lo=1e-6, b_hi=None, tol=1e-2, max_iter=60
+):
+    """
+    Choose bandwidth parameter b to achieve target average degree k_target.
+
+    Args:
+        adj: Adjacency matrix.
+        k_target: Target average degree.
+        b_lo: Lower bound for b.
+        b_hi: Upper bound for b. If None, set to (norm(adj) / n).
+        tol: Tolerance for convergence.
+        max_iter: Maximum number of iterations.
+
+    Returns:
+        Chosen bandwidth parameter b.
+    """
+    # Auto-bracket
+    lo = float(b_lo)
+    hi = (
+        (np.linalg.norm(adj) / max(1, adj.shape[0]))
+        if b_hi is None
+        else float(b_hi)
+    )
+
+    # Guard against zero hi
+    if hi <= lo:
+        hi = lo * 2.0
+
+    flo = _average_degree(adj, lo)
+    fhi = _average_degree(adj, hi)
+
+    # Expand hi until bracketed or overflow
+    expand = 0
+    while fhi < k_target and expand < 60 and np.isfinite(hi):
+        hi *= 2.0
+        fhi = _average_degree(adj, hi)
+        expand += 1
+
+    # If still not bracketed, give up
+    if flo > k_target + tol or fhi < k_target - tol:
+        raise ValueError(
+            "Could not bracket target value with given l_lo and l_hi."
+        )
+
+    # Endpoint hits
+    if abs(flo - k_target) <= tol:
+        return lo
+    if abs(fhi - k_target) <= tol:
+        return hi
+
+    # Bisection
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        fm = _average_degree(adj, mid)
+        if abs(fm - k_target) <= tol:
+            return mid
+        if fm < k_target:
+            lo, flo = mid, fm
+        else:
+            hi, fhi = mid, fm
+
+    return 0.5 * (lo + hi)
+
+
+def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
+    """
+    z: (N, D) features
+    labels: (N,) ints (need not be contiguous)
+    returns: (K, D) means ordered by np.unique(labels)
+    """
+    labels = np.asarray(labels)
+    uniq, lab = np.unique(labels, return_inverse=True)
+    k, d = uniq.size, z.shape[1]
+
+    sums = np.zeros((k, d), dtype=z.dtype)
+    np.add.at(sums, lab, z)
+    counts = np.bincount(lab, minlength=k).astype(z.dtype)
+
+    return sums / counts[:, None]

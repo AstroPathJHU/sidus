@@ -56,6 +56,9 @@ def _parse_bounds(bounds):
 
 
 def _slices_from_bbox(bbox, extended=False):
+    """
+    Get numpy slices from bounding box.
+    """
     #
     y0, y1, x0, x1 = _parse_bounds(bbox)
     #
@@ -289,11 +292,15 @@ def compute_coverage(s, starts, stops) -> np.ndarray:
 
 def _parse_region(region):
     """
+    Parse region specification into (origin_yx, shape_yx).
+
     Accepts:
       - int or length-1: N -> origin=(0,0), shape=(N,N)
       - length-2: (H,W) -> origin=(0,0), shape=(H,W)
       - length-4: (y0,x0,y1,x1) -> origin=(y0,x0), shape=(y1-y0, x1-x0)
-    Returns: (origin_yx, shape_yx) as int arrays of length 2.
+
+    Returns:
+        (origin_yx, shape_yx) as int arrays of length 2.
     """
     arr = np.asarray(region)
     if arr.ndim == 0 or arr.size == 1:

@@ -12,11 +12,11 @@ def test_vars_in_sets(datafiles):
         project_path=datafiles, modality="visium", merge_tables=True
     )
     al.count_vars(sp, var_sets={"CD3E": ["CD3E"]})
-    assert len(sp["merged_rna"].obs_keys()) == 7
+    assert len(sp["merged_rna"].obs.columns.tolist()) == 7
     al.count_vars(sp, var_sets="t_cells")
-    assert len(sp["merged_rna"].obs_keys()) == 11
+    assert len(sp["merged_rna"].obs.columns.tolist()) == 11
     al.count_vars(sp, var_sets="b_cells")
-    assert len(sp["merged_rna"].obs_keys()) == 16
+    assert len(sp["merged_rna"].obs.columns.tolist()) == 16
 
 
 def test_score_vars(datafiles):
@@ -28,4 +28,4 @@ def test_score_vars(datafiles):
     )
     al.score_vars(sp, var_sets="t_cells")
     al.score_vars(sp, var_sets="b_cells")
-    assert len(sp["merged_rna"].obs_keys()) == 16
+    assert len(sp["merged_rna"].obs.columns.tolist()) == 16

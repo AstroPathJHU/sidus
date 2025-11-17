@@ -87,26 +87,6 @@ class MetricsPlotBase(HVSDataPlotBase):
         The label for the column to be plotted.
         """
 
-    def _update_column_options(self):
-        """
-        Update available columns for selection.
-        """
-        column_options = getattr(self, f"_update_{self.basis}_column_options")()
-        #
-        self.column.options = column_options
-        #
-        # panel checks this part when setting options
-        # but it doesn't seem to trigger in headless mode
-        #
-        valid_options = [c for c in self.column_value if c in column_options]
-        #
-        if len(valid_options) == 0:
-            self.column.value = [column_options[0]]
-        elif len(valid_options) == 1 or self.colorby == "columns":
-            self.column.value = valid_options
-        else:
-            self.column.value = [valid_options[0]]
-
     def _default_grouping_categories(self, with_columns=False):
         """
         Used to get the grouping categories for colorby or groupby.
@@ -348,6 +328,15 @@ class MetricsPlotBase(HVSDataPlotBase):
             )
         self.column.value = column
 
+    def _render_layout(self, column, table_name):
+        #
+        self._validate_column_inputs(column)
+        #
+        if len(self.table_names) > 1:
+            table_label = f" {_get_std_title(table_name)}\n"
+            return self.render_graph().relabel(table_label)
+        return self.render_graph()
+
     def render_layout(self):
         """
         render a layout with multiple columns or groups
@@ -368,12 +357,10 @@ class MetricsPlotBase(HVSDataPlotBase):
                 self._on_table_name_change()
             if isinstance(self.columns, list):
                 for column in self.columns:
-                    self._validate_column_inputs(column)
-                    layouts.append(self.render_graph())
+                    layouts.append(self._render_layout(column, table_name))
             elif isinstance(self.columns, dict):
                 for self.column_id, column in self.columns.items():
-                    self._validate_column_inputs(column)
-                    layouts.append(self.render_graph())
+                    layouts.append(self._render_layout(column, table_name))
         #
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 

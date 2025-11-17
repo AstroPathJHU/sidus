@@ -14,7 +14,6 @@ from .cluster_expression import (
     apply_leiden,
     apply_umap,
 )
-from .cluster_spatial import spagcn
 
 
 __all__ = (
@@ -26,5 +25,4 @@ __all__ = (
     "rank_groups_and_get_dendrogram",
     "apply_leiden",
     "apply_umap",
-    "spagcn",
 )

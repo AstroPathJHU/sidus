@@ -7,6 +7,8 @@ from .sdata_utils.helpers import update_sidus_attrs
 from .sdata_utils.expose import crop_xarray_image
 
 from . import spatial
+from . import cluster
+from .cluster.spagcn import spagcn
 
 __all__ = (
     "spatial",
@@ -14,5 +16,7 @@ __all__ = (
     "crop_xarray_image",
     "update_sidus_attrs",
     "sdata_utils",
+    "cluster",
     "DelayedTiles",
+    "spagcn",
 )

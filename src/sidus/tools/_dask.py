@@ -230,14 +230,15 @@ class DelayedUtils:
 
 class DelayedTiles(Overlap2DMesh, DelayedUtils):
     """
-    Apply a function over overlapping tiles, with support for:
+    Apply a function over overlapping tiles.
+
+    Includes support for:
       - per-tile vector outputs (aggregated across tiles), and/or
       - per-tile image-tile outputs (reconstructed to full image),
       - tuple outputs mixing both kinds in one call (run once per tile).
 
     The function signature is:
-        func(img, tile, **kwargs) ->
-            ndarray or tuple(ndarray, ...)
+        func(img, tile, **kwargs) -> ndarray or tuple(ndarray, ...)
 
     Args:
         func: Function applied to each tile. Must return either a single

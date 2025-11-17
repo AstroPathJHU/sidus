@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass, InitVar
 from glob import glob
-from typing import Union
+from typing import Union, Optional
 from pathlib import Path
 
 from .._ioutils import PathUtils
+from ...shared._constants import PCONST
 from ...shared._docs import _docstring
 from ...logging.exceptions import InvalidInputPathError
 
@@ -48,16 +49,22 @@ class SampleSpatialPaths(PathUtils):
     """
     sample_path: InitVar[Union[Path, str]]
 
+    h5ad_file: Optional[Union[Path, str]]
+
     def __init__(
         self,
         sampleid: str,
         sample_path: Union[Path, str],
         modality: str = None,
+        h5ad_file: Optional[Union[Path, str]] = False,
         **_,
     ):
         self.sampleid = str(sampleid)
         self.sample = Path(sample_path)
         self._modality = modality
+        self.h5ad_file = self._validate_element_args(
+            h5ad_file, PCONST.H5AD_FILE
+        )
 
     def _append_sample_path(
         self, *value: Union[Path, str, list, tuple]
@@ -75,15 +82,20 @@ class SampleSpatialPaths(PathUtils):
             value = [self._modality] + list(value)
         return self._path_join(self.sample, value)
 
-    def _search_on_path(self, value):
+    def _search_on_path(
+        self, value, use_dirname: bool = False
+    ) -> Optional[Path]:
         _files = glob(str(value))
-        return None if len(_files) == 0 else Path(_files[0])
+        if len(_files) == 0:
+            return None
+        return Path(_files[0]) if not use_dirname else Path(_files[0]).parent
 
     def _validate_element_args(
         self,
         value: Union[bool, Path, str],
         *defaults: str,
         append_to_method=None,
+        use_dirname: bool = False,
     ) -> Union[Path, None]:
         """
         Validate the input args for elements.
@@ -109,7 +121,9 @@ class SampleSpatialPaths(PathUtils):
                 if idx > 1 and value is None:
                     return None
                 element_path = append_to_method(default)
-                _valid = self._search_on_path(element_path)
+                _valid = self._search_on_path(
+                    element_path, use_dirname=use_dirname
+                )
                 if _valid:
                     return _valid
             return None

@@ -193,7 +193,19 @@ class PlotDocs:
 class PlotWidgets:
     """define the widgets for the plotting"""
 
-    SELECTOR = {"type": pn.widgets.Select, "width": 125, "align": "center"}
+    SELECTOR = {
+        "type": pn.widgets.Select,
+        "align": "center",
+        "sizing_mode": "scale_both",
+    }
+    AUTOCOMPLETE = {
+        "type": pn.widgets.AutocompleteInput,
+        # "width": 125,
+        "align": "center",
+        "case_sensitive": False,
+        "sizing_mode": "scale_both",
+    }
+
     MULTI_SELECT = {
         "type": pn.widgets.MultiSelect,
         "size": 2,
@@ -219,14 +231,10 @@ class PlotWidgets:
         "option_limit": 5,
         "search_option_limit": 5,
         "placeholder": "Select...",
-        "width": 275,
-        "min_width": 200,
         "max_width": 300,
-        "height": 90,
-        "min_height": 90,
-        "max_height": 90,
-        "height_policy": "fixed",
-        # "align": "center",
+        "max_height": 100,
+        "sizing_mode": "scale_both",
+        "align": "center",
     }
     DEBUG_STYLES = {
         "background": "#332E2E",

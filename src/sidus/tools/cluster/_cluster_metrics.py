@@ -13,11 +13,11 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import calinski_harabasz_score
 
 
-from ..externals.cluster_expression import apply_leiden
-from ..logging import sidus_logger
-from .sdata_utils.accessors import TablesUtil
-from .sdata_utils.helpers import _get_adata_rep
-from ..shared._docs import _docstring
+from ...externals.cluster_expression import apply_leiden
+from ...logging import sidus_logger
+from ..sdata_utils.accessors import TablesUtil
+from ..sdata_utils.helpers import _get_adata_rep
+from ...shared._docs import _docstring
 
 
 def compute_igraph_modularity(adata, labels, graph=None):

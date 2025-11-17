@@ -2,10 +2,11 @@
 For spatial tools and stuff.
 """
 
+import cv2
 import numpy as np
-from shapely import unary_union
+from shapely import unary_union, get_coordinates
 from shapely.affinity import affine_transform, translate
-from spatialdata.transformations.transformations import Identity
+from spatialdata.transformations import BaseTransformation, Identity
 
 from .sdata_utils.accessors import ShapesHandler
 from ..io._ioutils import add_shape
@@ -107,26 +108,57 @@ def _is_point(geom_data) -> bool:
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
-def _transform_geoms(geom_data, transform):
+def _validate_transform(transform, inverse=False) -> np.ndarray:
+    """
+    Validates the transformation matrix.
+
+    Args:
+        transform: The transformation matrix to validate.
+        inverse: Whether to validate the inverse transformation.
+
+    Returns:
+        The validated transformation matrix.
+    """
+    if isinstance(transform, BaseTransformation):
+        if inverse:
+            transform = transform.inverse()
+        return transform.to_affine_matrix(("x", "y"), ("x", "y"))
+    #
+    if not isinstance(transform, np.ndarray) and transform.shape != (3, 3):
+        raise ValueError("Transform must be a numpy array and a 3x3 matrix.")
+    #
+    if inverse:
+        return np.linalg.inv(transform)
+    #
+    return transform
+
+
+def _transform_geoms(geom_data, transform, inverse=False, inplace=True):
     """
     Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
     the bounds.
     """
-    if not isinstance(transform, Identity):
-        #
-        transform = (
-            transform[0:2, 0:2].flatten().tolist() + transform[0:2, 2].tolist()
-        )
-        #
-        geom_data["geometry"] = geom_data["geometry"].apply(
-            lambda geom: affine_transform(geom, transform)
-        )
+    if isinstance(transform, Identity):
+        return geom_data
+    #
+    if not inplace:
+        geom_data = geom_data.copy()
+    #
+    transform = _validate_transform(transform, inverse=inverse)
+    #
+    transform = (
+        transform[0:2, 0:2].flatten().tolist() + transform[0:2, 2].tolist()
+    )
+    #
+    geom_data["geometry"] = geom_data["geometry"].apply(
+        lambda geom: affine_transform(geom, transform)
+    )
     return geom_data
 
 
-def _translate_geoms(geom_data, bb):
+def _translate_geoms(geom_data, bb, inplace=True):
     """
     Applies an affine transformation from the :class:`.ShapesHandler`.
 
@@ -134,17 +166,21 @@ def _translate_geoms(geom_data, bb):
     the bounds.
     """
     if bb is not None:
+        if not inplace:
+            geom_data = geom_data.copy()
         geom_data["geometry"] = geom_data["geometry"].apply(
             lambda geom: translate(geom, xoff=-bb[0], yoff=-bb[1])
         )
     return geom_data
 
 
-def _geom_to_point(geom_data):
+def _geom_to_point(geom_data, inplace=True):
     """
     Converts the geometry column to points.
     """
     if not _is_point(geom_data):
+        if not inplace:
+            geom_data = geom_data.copy()
         geom_data["geometry"] = geom_data["geometry"].centroid
     return geom_data
 
@@ -206,3 +242,40 @@ def scale_bbox(bbox, input_scale, output_scale):
     max_yx = scale_coordinates(bbox[2:], input_scale, output_scale)
     #
     return (*min_yx, *max_yx)
+
+
+def label_matrix_from_points(gdf, transformation=None, buffer=50, size=None):
+    """
+    Create a label matrix from point geometries in a GeoDataFrame.
+
+    Args:
+        gdf: GeoDataFrame containing point geometries.
+        transformation: Transformation to apply to geometries.
+        buffer: Buffer distance to create polygons around points.
+
+    Returns:
+        Label matrix where each pixel is labeled according to the point
+        geometries.
+    """
+    gdf = gdf.copy()
+    #
+    if _is_point(gdf) and buffer is not None:
+        gdf["geometry"] = gdf["geometry"].buffer(buffer)
+    #
+    if transformation is not None:
+        _transform_geoms(gdf, transformation, inverse=True)
+    #
+    if size is None:
+        _, _, maxx, maxy = gdf.total_bounds  # (minx, miny, maxx, maxy)
+        size = (int(maxy) + 1, int(maxx) + 1)
+    # Compute grid size
+    img_mask = np.zeros(size, dtype=int)
+    label_values = gdf.index.to_numpy(dtype=int)
+    #
+    for i, polygon in enumerate(gdf.geometry):
+        coordinates = np.round(get_coordinates(polygon)).astype(np.int64)
+        img_mask = cv2.fillPoly(
+            img_mask, np.array([coordinates]), color=int(label_values[i] + 1)
+        )
+    #
+    return img_mask
