@@ -631,10 +631,11 @@ class ShapesHandler(CoordinateSystems):
             if isinstance(shape, GeoDataFrame):
                 shapes[i] = shape
             else:
-                shape_key = lookup_element(
-                    sdata.shapes, shape, sampleid=self._sampleid, expected_n=1
-                )[0]
-                shapes[shape_key] = sdata[shape_key]
+                shape_keys = lookup_element(
+                    sdata.shapes, shape, sampleid=self._sampleid
+                )
+                for shape_key in shape_keys:
+                    shapes[shape_key] = sdata[shape_key]
         #
         if len(shapes) == 0:
             raise ValueError(

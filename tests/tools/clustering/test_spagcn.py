@@ -23,5 +23,5 @@ def test_basic_spagcn(datafiles):
     #
     new_keys = ["pred", "refined_pred"]
     #
-    assert set(new_keys).issubset(sample["pt15_rna"].uns.keys())
-    assert set(new_keys).issubset(sample["pt19_rna"].uns.keys())
+    assert set(new_keys).issubset(sample["pt15_rna"].obs_keys())
+    assert set(new_keys).issubset(sample["pt19_rna"].obs_keys())

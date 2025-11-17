@@ -227,7 +227,9 @@ def test_show_shapes_input_errors(sampleid_pt15, datafiles):
     ):
         pl.ShowShapes(sdata=sdata).show()
     #
-    with pytest.raises(ValueError, match=r"Could not find any matching.*"):
+    with pytest.raises(
+        ValueError, match=r"no shapes found to plot for shapes_element_id.*"
+    ):
         pl.ShowShapes(sdata=sdata, shapes_element_id="thing").show()
     #
     with pytest.raises(TypeError, match=r"sdata must be.*"):
