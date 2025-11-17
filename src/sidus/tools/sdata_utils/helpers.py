@@ -329,7 +329,7 @@ class AttrsHandler:
             #
             with warnings.catch_warnings():
                 warnings.simplefilter(LOGDEFS.IGNORE)
-                sdata = SpatialData(tables=sdata)
+                sdata = SpatialData(tables={"table": sdata})
             #
             sdata_log.setLevel(sdata_init_level)
             #
