@@ -21,6 +21,10 @@ jobs:
         os: [ubuntu-latest, windows-latest] #, macos-latest]
         python-version: ["3.10", "3.11"]
     steps:
+    - name: Show disk usage
+      run: |
+        df -h
+        du -sh . || true
     - name: Checkout code
       uses: actions/checkout@v4
     - id: setup-r
