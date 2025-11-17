@@ -40,6 +40,8 @@ nitpick_ignore = [
     # ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
     ("py:class", "pandas.core.series.Series"),
+    ("py:class", "Parameterized"),
+    ("py:class", "Parameters"),
 ]
 #
 extensions = [
