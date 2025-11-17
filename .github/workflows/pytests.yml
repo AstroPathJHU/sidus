@@ -18,10 +18,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest] #, windows-latest] #, macos-latest]
+        os: [ubuntu-latest, windows-latest] #, macos-latest]
         python-version: ["3.10", "3.11"]
     steps:
-    - name: Free up disk space
+    - name: Free up disk space (Linux only)
+      if: runner.os == 'Linux'
+      shell: bash
       run: |
         echo "Disk before cleanup:"
         df -h
@@ -31,11 +33,9 @@ jobs:
         sudo rm -rf /opt/ghc
         sudo rm -rf /opt/hostedtoolcache/CodeQL || true
         sudo rm -rf /usr/local/share/powershell
-        sudo rm -rf /usr/lib/jvm || true
-    
+        
         echo "Disk after cleanup:"
         df -h
-
     - name: Checkout code
       uses: actions/checkout@v4
     - id: setup-r
