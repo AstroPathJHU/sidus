@@ -51,4 +51,6 @@ jobs:
         pip install --pre rpy2
         pip install .["test"]
     - name: run pytest
-      run: pytest tests -W ignore::DeprecationWarning
+      run: |
+        set MPLBACKEND=Agg
+        pytest tests -W ignore::DeprecationWarning
