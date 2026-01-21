@@ -15,7 +15,6 @@ from .cluster_expression import (
     apply_umap,
 )
 
-
 __all__ = (
     "preprocess",
     "sc_qc_metrics",
