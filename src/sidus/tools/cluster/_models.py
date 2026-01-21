@@ -9,25 +9,24 @@ import anndata
 import numpy as np
 from sklearn.cluster import KMeans
 import torch
+from torch import nn, optim, no_grad, sparse as torch_sparse
 
 from .._math import cluster_means
 from ...externals.cluster_expression import apply_leiden
 
 
-class GraphConvolution1L(torch.nn.Module):
+class GraphConvolution1L(nn.Module):
     """
     Simple GCN layer, similar to https://arxiv.org/abs/1609.02907
     """
 
     def __init__(self, in_features, out_features, bias=True):
         super().__init__()
-        self.weight = torch.nn.parameter.Parameter(
+        self.weight = nn.parameter.Parameter(
             torch.empty(in_features, out_features)
         )
         self.bias = (
-            torch.nn.parameter.Parameter(torch.empty(out_features))
-            if bias
-            else None
+            nn.parameter.Parameter(torch.empty(out_features)) if bias else None
         )
         self.reset_parameters()
 
@@ -39,7 +38,7 @@ class GraphConvolution1L(torch.nn.Module):
         Does this based on the size of the input features.
         """
         stdv = 1.0 / math.sqrt(self.weight.size(1))
-        with torch.no_grad():
+        with no_grad():
             self.weight.uniform_(-stdv, stdv)
             if self.bias is not None:
                 self.bias.uniform_(-stdv, stdv)
@@ -58,7 +57,7 @@ class GraphConvolution1L(torch.nn.Module):
         support = x @ self.weight  # (N, Fout)
         if a_hat.is_sparse:
             # pylint: disable=E1102
-            z = torch.sparse.mm(a_hat, support)  # (N, Fout)
+            z = torch_sparse.mm(a_hat, support)  # (N, Fout)
         else:
             z = a_hat.mm(support)
         if self.bias is not None:
@@ -73,7 +72,7 @@ def _row_l2(x, eps=1e-12):
     return x / (x.norm(p=2, dim=1, keepdim=True) + eps)
 
 
-class GCDEC1L(torch.nn.Module):
+class GCDEC1L(nn.Module):
     """
     1-layer GCN encoder + DEC.
 
@@ -102,12 +101,12 @@ class GCDEC1L(torch.nn.Module):
         super().__init__()
         self.gc = GraphConvolution1L(n_features, n_hidden)
         self.skip = (
-            torch.nn.Linear(n_features, n_hidden, bias=False)
+            nn.Linear(n_features, n_hidden, bias=False)
             if use_residual
             else None
         )
         self.row_l2 = row_l2
-        self.mu = torch.nn.Parameter(
+        self.mu = nn.Parameter(
             torch.empty(1, n_hidden), requires_grad=update_mu
         )  # cluster centers
         self.alpha = float(alpha)
@@ -121,7 +120,7 @@ class GCDEC1L(torch.nn.Module):
         cluster centers.
         """
         # self.gc.reset_parameters()
-        torch.nn.init.xavier_uniform_(self.mu)
+        nn.init.xavier_uniform_(self.mu)
 
     def encode(self, x, a_hat):
         """
@@ -234,7 +233,7 @@ class DECTrainer:
             else:
                 self._p.mul_(self.cfg.ema_p).add_(p_new * (1 - self.cfg.ema_p))
 
-    @torch.no_grad()
+    @no_grad()
     def init_centers(self, x, a_hat):
         """
         Initialize cluster centers using KMeans on the encoded features.
@@ -277,11 +276,11 @@ class DECTrainer:
         Select optimizer based on configuration.
         """
         if self.cfg.optimizer_name == "sgd":
-            return torch.optim.SGD(
+            return optim.SGD(
                 self.model.parameters(), lr=self.cfg.lr, momentum=0.9
             )
         if self.cfg.optimizer_name == "adam":
-            return torch.optim.Adam(
+            return optim.Adam(
                 self.model.parameters(),
                 lr=self.cfg.lr,
                 weight_decay=self.cfg.weight_decay,
@@ -337,13 +336,13 @@ class DECTrainer:
             loss = self.kld(self._p, q)
             loss.backward()
             if self.cfg.grad_clip:
-                torch.nn.utils.clip_grad_norm_(
+                nn.utils.clip_grad_norm_(
                     self.model.parameters(), self.cfg.grad_clip
                 )
             optimizer.step()
             # sch.step()
             # EMA centers
-            with torch.no_grad():
+            with no_grad():
                 self.mu_ema.mul_(self.cfg.ema_mu).add_(
                     self.model.mu * (1 - self.cfg.ema_mu)
                 )
@@ -367,7 +366,7 @@ class DECTrainer:
             q: Soft assignments.
             y: Hard cluster assignments.
         """
-        with torch.no_grad():
+        with no_grad():
             z, q = self.model(x, a_hat)
             y = torch.argmax(q, 1)
         return z.cpu().numpy(), q.cpu().numpy(), y.cpu().numpy()

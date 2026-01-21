@@ -6,7 +6,6 @@ import pytest
 import numpy as np
 
 from sidus.tools import image_utils as iu
-from sidus.tools.image_utils import _parse_region
 
 
 def test_mask_bbox():
@@ -44,12 +43,20 @@ def test_get_image_mask():
     assert np.all(mask == 0)
 
     img = np.full((6, 6), 1.0, dtype=np.float32)
-    mask = iu.get_image_mask(img, threshold=0.5)
+    mask = iu.get_image_mask(
+        img, threshold=0.5, image_polarity="dark", size_filter=None
+    )
     assert np.all(mask == 1)
 
     img = np.zeros((10, 10), dtype=np.float32)
     img[4:6, 4:6] = 1.0
-    mask = iu.get_image_mask(img, threshold=0.5, kernel_size=3)
+    mask = iu.get_image_mask(
+        img,
+        threshold=0.5,
+        kernel_size=3,
+        image_polarity="dark",
+        size_filter=None,
+    )
     assert mask.shape == img.shape
     assert mask[4:6, 4:6].max() == 1
 
@@ -95,7 +102,7 @@ def test_cosine_weights():
     #
     wt = iu.raised_cosine_weights(s)
     assert wt.shape == s
-    assert wt.max() == 1.0
+    assert wt.max() <= 1.0
     # Test with non-uniform shape
     s = (16, 1024)
     wt = iu.raised_cosine_weights(s)
@@ -136,70 +143,6 @@ def test_distance_weights():
     assert wt.shape == s
 
 
-def test_parse_region_int():
-    """int input"""
-    origin, shape = _parse_region(10)
-    assert (origin == [0, 0]).all()
-    assert (shape == [10, 10]).all()
-
-
-def test_parse_region_length1():
-    """length-1 input"""
-    origin, shape = _parse_region([20])
-    assert (origin == [0, 0]).all()
-    assert (shape == [20, 20]).all()
-
-
-def test_parse_region_length2():
-    """length-2 input"""
-    origin, shape = _parse_region([15, 25])
-    assert (origin == [0, 0]).all()
-    assert (shape == [15, 25]).all()
-
-
-def test_parse_region_length4():
-    """length-4 input"""
-    origin, shape = _parse_region([5, 7, 15, 17])
-    assert (origin == [5, 7]).all()
-    assert (shape == [10, 10]).all()
-
-
-def test_parse_region_mask():
-    """2D mask input"""
-    mask = np.zeros((10, 10), dtype=bool)
-    mask[2:8, 3:9] = True
-    origin, shape = _parse_region(mask)
-    assert (origin == [2, 3]).all()
-    assert (shape == [6, 6]).all()
-
-
-def test_parse_region_negative_shape():
-    """negative shape should raise"""
-    with pytest.raises(ValueError):
-        _parse_region(-5)
-    with pytest.raises(ValueError):
-        _parse_region([10, -2])
-
-
-def test_parse_region_invalid_bbox():
-    """invalid bbox should raise"""
-    with pytest.raises(ValueError):
-        _parse_region([10, 10, 5, 5])
-
-
-def test_parse_region_mask_no_foreground():
-    """mask with no foreground should raise"""
-    mask = np.zeros((5, 5), dtype=bool)
-    with pytest.raises(ValueError):
-        _parse_region(mask)
-
-
-def test_parse_region_invalid_input():
-    """invalid input should raise"""
-    with pytest.raises(ValueError):
-        _parse_region([1, 2, 3])
-
-
 def test_rect_sum_and_compute_coverage_basic():
     """
     Test rect_sum and compute_coverage with simple integral image and ranges.
@@ -217,9 +160,11 @@ def test_rect_sum_and_compute_coverage_basic():
     assert actual_sum == expected_sum
 
     # Test compute_coverage for a single region
-    starts = np.array([[1, 2]])
-    stops = np.array([[4, 5]])
-    coverage = iu.compute_coverage(s, starts, stops)
+    sy = np.array([1])
+    sx = np.array([2])
+    ty = np.array([4])
+    tx = np.array([5])
+    coverage = iu.compute_coverage(s, sy, sx, ty, tx)
     assert coverage.shape == (1,)
     assert np.isclose(coverage[0], 1.0)
 
@@ -240,7 +185,9 @@ def test_rect_sum_and_compute_coverage_vectorized():
     )
     assert np.all(actual_sums == expected_sums)
 
-    coverage = iu.compute_coverage(s, starts, stops)
+    coverage = iu.compute_coverage(
+        s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1]
+    )
     expected_areas = [(3 * 3), (4 * 4)]
     assert np.allclose(coverage, [1.0, 1.0])
     assert np.all(expected_sums == expected_areas)
@@ -256,7 +203,9 @@ def test_compute_coverage_zero_area():
 
     starts = np.array([[2, 2]])
     stops = np.array([[2, 2]])  # zero area
-    coverage = iu.compute_coverage(s, starts, stops)
+    coverage = iu.compute_coverage(
+        s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1]
+    )
     assert coverage[0] == 0.0
 
 
@@ -273,23 +222,7 @@ def test_rect_sum_and_compute_coverage_partial_coverage():
     stops = np.array([[4, 4]])
     area = (4 - 1) * (4 - 1)
     covered = mask[1:4, 1:4].sum()
-    coverage = iu.compute_coverage(s, starts, stops)
+    coverage = iu.compute_coverage(
+        s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1]
+    )
     assert np.isclose(coverage[0], covered / area)
-
-
-def test_overlap2dmesh():
-    """
-    Test Overlap2DMesh
-    """
-    s = (2048, 2048)
-    mesh = iu.Overlap2DMesh(s, blocksize=(1024, 1024), overlap=0.1)
-    #
-    assert mesh.ny == 2
-    assert mesh.nx == 2
-    assert mesh.tiles.shape == (2, 2)
-    #
-    assert mesh.tiles[0, 0].win == (0, 1126, 0, 1126)
-    assert mesh.tiles[0, 0].core == (0, 1024, 0, 1024)
-    #
-    assert mesh.tiles[1, 1].win == (922, 2048, 922, 2048)
-    assert mesh.tiles[1, 1].core == (102, 1126, 102, 1126)

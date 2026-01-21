@@ -1,6 +1,5 @@
 """Helper functions for handling data"""
 
-from ._dask import DelayedTiles
 from . import image_utils
 from . import sdata_utils
 from .sdata_utils.helpers import update_sidus_attrs
@@ -17,6 +16,5 @@ __all__ = (
     "update_sidus_attrs",
     "sdata_utils",
     "cluster",
-    "DelayedTiles",
     "spagcn",
 )

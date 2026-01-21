@@ -17,11 +17,7 @@ warnings.filterwarnings(
 )
 warnings.filterwarnings(
     "ignore",
-    message="Importing read_text from `anndata` is deprecated.",
-)
-warnings.filterwarnings(
-    "ignore",
-    message=".*ignoring keyword argument 'read_only'.*",
+    message=".*pkg_resources is deprecated as an API.*",
 )
 
 

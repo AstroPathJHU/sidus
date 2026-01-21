@@ -307,14 +307,10 @@ class ImageHandler(CoordinateSystems):
         self,
         img: Union[DataArray, DataTree] = None,
         scale: Optional[int] = None,
-        h: Optional[int] = 3,
-        w: Optional[int] = 3,
-        dpi: Optional[int] = 300,
         **kwargs: Any,
     ):
         super().__init__(element_id=img, **kwargs)
         self._get_base_transforms()
-        self._h, self._w, self._dpi = h, w, dpi
         self._scale = self._get_scale(scale)
 
     def _get_base_transforms(self):
@@ -329,35 +325,18 @@ class ImageHandler(CoordinateSystems):
                 self.element[_scale].image, self.coordinate_system
             )
 
-    def level_from_bb_and_axes(self) -> int:
-        """
-        Get the best resolution provided a bounding box and viewport size
-
-        The viewport size, found by the hxw and dpi, best size around 1024x1024
-        """
-        #
-        viewport_size = ((self._h * self._dpi), (self._w * self._dpi))
-        scale = None
-        #
-        for scale, transform in self.base_transforms.items():
-            # extent in scaled units
-            bb = self.scale_bb(transform)
-            extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
-            #
-            if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
-                return scale
-        #
-        return scale
-
     def _get_scale(self, scale=None):
+        if scale is None:
+            return None
         if isinstance(self.element, DataTree):
-            scale = self.level_from_bb_and_axes() if scale is None else scale
-            scale = f"scale{scale}" if isinstance(scale, int) else scale
-            if scale not in self.element.groups:
-                scale = f"/{scale}"
-            if scale not in self.element.groups:
+            x_str = str(scale)
+            if x_str not in self.element.groups:
+                x_str = "/scale" + str(scale)
+            if x_str not in self.element.groups:
+                x_str = "scale" + str(scale)
+            if x_str not in self.element.groups:
                 raise ValueError(f"scale {scale} not found in image")
-            return scale
+            return x_str
         return None
 
     @property
@@ -398,6 +377,48 @@ class ImageHandler(CoordinateSystems):
         # get image at scale
         bb = self.scale_bb(self.scaled_transform_to_cs)
         return self.image_at_scale[:, bb[1] : bb[3], bb[0] : bb[2]]
+
+
+class ImagePlotHandler(ImageHandler):
+    """
+    Handle the image when needed, mainly used by plotting methods.
+    """
+
+    def __init__(
+        self,
+        img: Union[DataArray, DataTree] = None,
+        scale: Optional[int] = None,
+        h: Optional[int] = 3,
+        w: Optional[int] = 3,
+        dpi: Optional[int] = 300,
+        **kwargs: Any,
+    ):
+        super().__init__(img=img, scale=scale, **kwargs)
+        #
+        self._h, self._w, self._dpi = h, w, dpi
+        if scale is None:
+            scale = self.level_from_bb_and_axes()
+            self._scale = self._get_scale(scale)
+
+    def level_from_bb_and_axes(self) -> int:
+        """
+        Get the best resolution provided a bounding box and viewport size
+
+        The viewport size, found by the hxw and dpi, best size around 1024x1024
+        """
+        #
+        viewport_size = ((self._h * self._dpi), (self._w * self._dpi))
+        scale = None
+        #
+        for scale, transform in self.base_transforms.items():
+            # extent in scaled units
+            bb = self.scale_bb(transform)
+            extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
+            #
+            if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
+                return scale
+        #
+        return scale
 
 
 class TablesHandler:
@@ -723,10 +744,10 @@ class ShapesHandler(CoordinateSystems):
         #
         if len(self._shape_filter) > 0:
             for c_name, filter_values in self._shape_filter.items():
-                if isinstance(filter_values, str):
-                    filter_strings = filter_values
-                else:
+                if isinstance(filter_values, (list, tuple)):
                     filter_strings = ",".join([str(v) for v in filter_values])
+                else:
+                    filter_strings = str(filter_values)
                 plot_name.append(f"{c_name}: {filter_strings}")
         #
         if len(plot_name) == 0:
@@ -795,13 +816,7 @@ class ShapesHandler(CoordinateSystems):
         #
         return table
 
-    def __handle_obsm_groups_filter(self, table_groups, table):
-        obsm_groups = {
-            group: table_groups[group] for group in table_groups if ":" in group
-        }
-        #
-        if len(obsm_groups) == 0:
-            return table
+    def __handle_obsm_groups_filter(self, table_groups, obsm_groups, table):
         #
         obsm_conditions = []
         #
@@ -809,18 +824,23 @@ class ShapesHandler(CoordinateSystems):
             #
             obsm_field = self._get_awkward_field_from_iter(table, obsm_group)
             #
-            obsm_conditions.append(
-                self.__evaluate_obsm_condition(obsm_field, value)
-            )
+            cond = self.__evaluate_obsm_condition(obsm_field, value)
+            cond = ak.fill_none(cond, False)
+            #
+            obsm_conditions.append(cond)
         #
         obsm_mask = ak.prod(obsm_conditions, axis=0) == 1
-        #
-        if ":" in self.column or self.column is None:
+        # filters observations based on obsm conditions
+        if self.column is None or ":" not in self.column:
             return table[np.array(ak.any(obsm_mask, axis=1))]
         #
         obsm_field = self._get_awkward_field_from_iter(table, self.column)
         #
         if self.column in table_groups:
+            # this is basically a category trigger workaround and done since
+            # we don't apply any numeric filtering (only category filtering)
+            # its also used in the case when obsm is not filtered. should
+            # update to check if its categorical
             obsm_field = ak.firsts(obsm_field[obsm_mask])
         else:
             obsm_field = ak.sum(obsm_field[obsm_mask], axis=1)
@@ -834,9 +854,23 @@ class ShapesHandler(CoordinateSystems):
             for group in table_groups
             if ":" not in group
         }
+        obsm_groups = {
+            group: table_groups[group] for group in table_groups if ":" in group
+        }
         #
         table = self._table_utils.handle_groups_filter(normal_groups)
-        return self.__handle_obsm_groups_filter(table_groups, table)
+        #
+        if len(obsm_groups) != 0:
+            return self.__handle_obsm_groups_filter(
+                table_groups, obsm_groups, table
+            )
+        #
+        if self.column is not None and ":" in self.column:
+            obsm_field = self._get_awkward_field_from_iter(table, self.column)
+            obsm_field = ak.sum(obsm_field, axis=1)
+            return self.__get_obsm_column_data(table, obsm_field)
+        #
+        return table
 
     def _get_column_data(self, table: AnnData, ganno: GeoDataFrame):
         """
@@ -939,10 +973,7 @@ class ShapesHandler(CoordinateSystems):
         #
         table = self._get_table_data(table_groups)
         #
-        if self.column is not None and ":" in self.column:
-            obsm_field = self._get_awkward_field_from_iter(table, self.column)
-            obsm_field = ak.firsts(obsm_field)
-            table = self.__get_obsm_column_data(table, obsm_field)
+
         #
         ganno = self._get_column_data(table, ganno)
         #

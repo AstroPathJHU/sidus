@@ -235,10 +235,11 @@ class XeniumSample(PathUtils):
                 )
                 return
             return
-        store = zarr.ZipStore(
-            self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC
+        store = zarr.storage.ZipStore(
+            self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC,
+            read_only=True,
         )
-        zgroup = zarr.open(store)  # , mode="r")
+        zgroup = zarr.open(store, mode="r")
         # this is in version greater than 2.0.0
         x = zgroup["cell_summary"]
         adata.obs[XeniumCONST.Z_LEVEL] = x[
@@ -279,7 +280,7 @@ class XeniumSample(PathUtils):
         target = self._get_table_target()
         self.specs["region"] = sidus_element_label(self.paths.sampleid, target)
         table = _get_tables_and_circles(
-            self.paths.spatial_rna, False, self.specs
+            self.paths.spatial_rna, False, self.specs, False
         )
         #
         self._get_cell_metadata(table)
