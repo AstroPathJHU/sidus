@@ -1,5 +1,6 @@
 # <p align="center"><img src='./docs/_figs/sidus_logo_wide.png' alt="sidus (Scalable Interface for Data and Universal Spatial-Omics)" /></p>
 
+[![Format and Lint](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml/badge.svg)](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml)
 
 [![python](https://img.shields.io/badge/Python-3.10-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 [![python](https://img.shields.io/badge/Python-3.11-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
