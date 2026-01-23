@@ -7,6 +7,7 @@ from typing import Optional, Union
 from pathlib import Path
 
 from anndata import AnnData
+import dask
 from geopandas import GeoDataFrame
 from numpy import nan
 from packaging.version import parse
@@ -27,6 +28,7 @@ from spatialdata.transformations.transformations import (
 )
 from spatialdata.transformations._utils import compute_coordinates
 from xarray import DataArray, open_zarr, DataTree
+import zarr
 
 from ..shared._constants import (
     AstroPathCONST,
@@ -353,7 +355,32 @@ def add_shape(
         sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)
 
 
-def _add_image_scale(image_path, level, scale_name):
+def _get_data_from_ome_image(image_path, level):
+    """
+    Get data and c_coords from a single OME image scale.
+    """
+    darr = dask.array.from_zarr(image_path, component=str(level))
+    xdata = DataArray(darr, dims=("c", "y", "x"), name="image")
+    #
+    z = zarr.open(image_path)
+    c_coords = [c["label"] for c in z.attrs["omero"]["channels"]]
+    #
+    return xdata, c_coords
+
+
+def _get_data_from_image(image_path, scale_name):
+    """
+    Get data and c_coords from a single image scale.
+    """
+    xdata = open_zarr(
+        image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
+    )
+    #
+    c_coords = xdata.coords["c"].values.tolist()
+    return xdata["image"].transpose("c", "y", "x"), c_coords
+
+
+def _add_image_scale(image_path, level, scale_name, is_ome):
     """
     Add a single image scale to the :class:`~xarray.DataTree`.
 
@@ -362,9 +389,10 @@ def _add_image_scale(image_path, level, scale_name):
     :class:`~spatialdata.models.Image2DModel` object, which can be added to a
     :class:`~spatialdata.SpatialData` object.
     """
-    xdata = open_zarr(
-        image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
-    )
+    if is_ome:
+        xdata, c_coords = _get_data_from_ome_image(image_path, level)
+    else:
+        xdata, c_coords = _get_data_from_image(image_path, scale_name)
     #
     _scale = pow(2, level)
     im_scale = {"x": _scale, "y": _scale}
@@ -377,10 +405,8 @@ def _add_image_scale(image_path, level, scale_name):
             [Scale([_scale, _scale], axes=("x", "y")), Identity()]
         )
     #
-    c_coords = xdata.coords["c"].values.tolist()
-    #
     im = Image2DModel.parse(
-        xdata["image"].transpose("c", "y", "x"),
+        xdata,
         scale=im_scale,
         transformations={SDCONST.GLOBAL_CS: transform},
         c_coords=c_coords,
@@ -390,10 +416,7 @@ def _add_image_scale(image_path, level, scale_name):
     return im.to_dataset(name="image", promote_attrs=True)
 
 
-def read_multiscale_image(
-    image_path: Union[Path, str],
-    n_scales: int = 9,
-):
+def read_multiscale_image(image_path: Union[Path, str]) -> DataTree:
     """
     Read a multiscale :class:`~xarray.DataTree` from a zarr store.
 
@@ -407,11 +430,14 @@ def read_multiscale_image(
         image_path: The path to the image file.
         n_scales: The number of scales to generate from the image.
     """
+    z = zarr.open(image_path, mode="r")
+    is_ome = "multiscales" in z.attrs
+    #
     data_objects = {}
-    for level in range(0, n_scales + 1):
-        scale_name = f"scale{level}"
-        data_objects[scale_name] = _add_image_scale(
-            image_path, level, scale_name
+    for level, scale_name in enumerate(z.keys()):
+        scale_id = scale_name if "scale" in scale_name else f"scale{level}"
+        data_objects[scale_id] = _add_image_scale(
+            image_path, level, scale_name, is_ome
         )
     img = compute_coordinates(DataTree.from_dict(data_objects))
     img.attrs["source_path"] = str(image_path)

@@ -34,7 +34,6 @@ from ...shared._docs import _docstring
 from ...tools._utils import _column_to_category
 from ...tools.sdata_utils.helpers import sidus_element_label
 
-
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = [
     "sampleid",

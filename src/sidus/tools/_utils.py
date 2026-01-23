@@ -143,17 +143,17 @@ def _update_dict_with_defaults(
     return default_dict
 
 
-def _as_2d(arr: Union[int, float, list, tuple, np.ndarray]) -> np.ndarray:
+def _as_2d(
+    arr: Union[int, float, list, tuple, np.ndarray], dtype=None
+) -> np.ndarray:
     """
     Broadcast scalar/1D to 2D-length int array.
 
     Args:
         arr: Input array to be converted to 2D-length integer array.
     """
-    arr = np.asarray(arr)
-    if arr.ndim == 0:
-        return np.array([arr, arr])
-    if arr.size == 1:
+    arr = np.asarray(arr, dtype=dtype)
+    if arr.ndim == 0 or arr.size == 1:
         return np.repeat(arr, 2)
     return arr
 

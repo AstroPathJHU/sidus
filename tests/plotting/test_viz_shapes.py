@@ -1,5 +1,13 @@
+# pylint: skip-file
+# flake8: noqa
+
 """tests for plotting the shapes"""
 
+import matplotlib
+
+matplotlib.use("Agg")
+
+# pylint: disable=C0413
 import matplotlib.pyplot as plt
 from geopandas import GeoDataFrame
 import pytest

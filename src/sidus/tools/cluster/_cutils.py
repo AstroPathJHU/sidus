@@ -5,7 +5,7 @@ clustering utilities
 import random
 
 import numpy as np
-import torch
+from torch import manual_seed as torch_manual_seed
 
 
 def _set_rand_seeds(seed=100):
@@ -14,5 +14,5 @@ def _set_rand_seeds(seed=100):
     """
     r_seed = t_seed = seed
     random.seed(r_seed)
-    torch.manual_seed(t_seed)
+    torch_manual_seed(t_seed)
     np.random.seed(seed)

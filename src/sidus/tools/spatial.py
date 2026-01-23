@@ -3,8 +3,10 @@ For spatial tools and stuff.
 """
 
 import cv2
+import imantics
 import numpy as np
-from shapely import unary_union, get_coordinates
+import geopandas as gpd
+from shapely import unary_union, get_coordinates, geometry, buffer
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
@@ -191,9 +193,11 @@ def _parse_rescale_factors(input_scale, output_scale):
 
     Args:
         input_scale: The scale of the input data. Can be a single float or a
-            tuple of two floats representing (y_scale, x_scale).
+            tuple of two floats representing (y_scale, x_scale). Sometimes
+            called spacing.
         output_scale: The desired scale of the output data. Can be a single
             float or a tuple of two floats representing (y_scale, x_scale).
+            Sometimes called spacing.
 
     Returns:
         A numpy array of shape (2,) representing the scale factors for y and x
@@ -244,14 +248,16 @@ def scale_bbox(bbox, input_scale, output_scale):
     return (*min_yx, *max_yx)
 
 
-def label_matrix_from_points(gdf, transformation=None, buffer=50, size=None):
+def label_matrix_from_points(
+    gdf, transformation=None, buffer_size=None, size=None
+):
     """
     Create a label matrix from point geometries in a GeoDataFrame.
 
     Args:
         gdf: GeoDataFrame containing point geometries.
         transformation: Transformation to apply to geometries.
-        buffer: Buffer distance to create polygons around points.
+        buffer_size: Buffer distance to create polygons around points.
 
     Returns:
         Label matrix where each pixel is labeled according to the point
@@ -259,8 +265,11 @@ def label_matrix_from_points(gdf, transformation=None, buffer=50, size=None):
     """
     gdf = gdf.copy()
     #
-    if _is_point(gdf) and buffer is not None:
-        gdf["geometry"] = gdf["geometry"].buffer(buffer)
+    if _is_point(gdf):
+        if buffer_size is None and "radius" in gdf.columns:
+            gdf["geometry"] = gdf["geometry"].buffer(gdf["radius"])
+        elif buffer_size is not None:
+            gdf["geometry"] = gdf["geometry"].buffer(buffer_size)
     #
     if transformation is not None:
         _transform_geoms(gdf, transformation, inverse=True)
@@ -279,3 +288,23 @@ def label_matrix_from_points(gdf, transformation=None, buffer=50, size=None):
         )
     #
     return img_mask
+
+
+def mask_to_geom(input_mask):
+    """
+    Convert an image mask (0s, and 1s) to a geopandas dataframe.
+    """
+    #
+    polygons = imantics.Mask(input_mask).polygons()
+    #
+    points = []
+    for poly_set in polygons.points:
+        if np.shape(poly_set)[0] > 4:
+            #
+            poly = {"type": "Polygon", "coordinates": [poly_set.tolist()]}
+            #
+            points.append(geometry.shape(poly))
+    #
+    geo = unary_union(buffer(points, 0))
+    #
+    return gpd.GeoDataFrame(index=[0], geometry=[geo])

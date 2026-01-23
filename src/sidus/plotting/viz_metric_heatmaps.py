@@ -74,12 +74,10 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         """
         Custom formatter for the heatmap ticks.
         """
-        return CustomJSTickFormatter(
-            code="""
+        return CustomJSTickFormatter(code="""
             var parts = tick.split('-');
             return parts.length > 1 ? parts.slice(1).join('-') : tick;
-        """
-        )
+        """)
 
     def _rank_options(self, element):
         """

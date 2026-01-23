@@ -10,7 +10,7 @@ import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
 
 from ..tools.sdata_utils.helpers import lookup_element
-from ..tools.sdata_utils.accessors import ImageHandler
+from ..tools.sdata_utils.accessors import ImagePlotHandler
 from ..tools._colors import ColorTransform
 from .viz_base import VizBase
 from ..shared._docs import _docstring
@@ -97,7 +97,7 @@ class ShowImage(VizBase):
         )
         #
         img = self.sdata[image_element_id] if self.__imvisible else None
-        self._img = ImageHandler(
+        self._img = ImagePlotHandler(
             img=img,
             bb=bb,
             scale=scale,

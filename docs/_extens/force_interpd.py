@@ -40,6 +40,7 @@ def should_process(what, obj, name):
         isinstance(obj, sdocs.NON_WRITABLE_TYPES)
         or obj.__doc__ is None
         or "doc" in getattr(obj, "__name__", "")
+        or (hasattr(obj, "__self__") and what == "method")
         or (name.startswith("__") and name.endswith("__"))
     ):
         return False

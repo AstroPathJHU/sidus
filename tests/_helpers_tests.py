@@ -2,6 +2,7 @@
 
 """my conftest"""
 
+import awkward as ak
 import numpy as np
 from spatialdata_io import visium as visum_rna_io
 from warnings import catch_warnings, simplefilter
@@ -52,6 +53,7 @@ def preprocessed_sample(
     dummy_categories=False,
     dummy_copy=False,
     rank_groups=False,
+    awkward_array=False,
 ):
     """
     Load and preprocess the visium sample
@@ -61,6 +63,7 @@ def preprocessed_sample(
     ext.preprocess(sample)
     #
     sample_name = f"{sampleid}_rna"
+    rng = np.random.default_rng(seed=42)
     #
     if dummy_copy:
         sample["dummy"] = sample[sample_name].copy()
@@ -69,14 +72,28 @@ def preprocessed_sample(
         cat_1 = ["Cat", "Dog", "Hamster", "Rabbit"]
         cat_2 = ["A", "B"]
         #
-        _sample_1 = np.random.choice(cat_1, len(sample[sample_name].obs.index))
-        _sample_2 = np.random.choice(cat_2, len(sample[sample_name].obs.index))
+        _sample_1 = rng.choice(cat_1, len(sample[sample_name].obs.index))
+        _sample_2 = rng.choice(cat_2, len(sample[sample_name].obs.index))
         #
         sample[sample_name].obs["cat_1"] = _sample_1
         sample[sample_name].obs["cat_2"] = _sample_2
+    #
     if rank_groups:
         ext.basic_scanpy(sample)
         ext.cluster_leiden(sample)
         ext.rank_groups_and_get_dendrogram(sample)
+    #
+    if awkward_array:
+        cat_1 = ["A", "B", "C", "D"]
+        _sample_1 = rng.choice(cat_1, len(sample[sample_name].obs.index))
+        _sample_2 = rng.integers(
+            low=0, high=100, size=len(sample[sample_name].obs.index)
+        )
+        result = [
+            [{"locus": _sample_1[i], "umi_count": _sample_2[i]}]
+            for i, _ in enumerate(sample[sample_name].obs.index)
+        ]
+        sample[sample_name].obsm["airr"] = ak.Array(result)
+
     #
     return sample

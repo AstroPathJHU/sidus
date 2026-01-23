@@ -101,9 +101,10 @@ class HVRenderBase(param.Parameterized):
         self,
         widgets,
         show_name=False,
-        margin=10,
+        margin=5,
         sizing_mode="scale_both",
         align="center",
+        max_height=75,
         **kwargs,
     ):
         """
@@ -117,13 +118,15 @@ class HVRenderBase(param.Parameterized):
             margin=margin,
             sizing_mode=sizing_mode,
             align=align,
+            max_height=max_height,
             **kwargs,
         )
 
-    def _build_widgets_row(self, *widget_groups):
+    def _build_widgets_row(self, *widget_groups, **kwargs):
+        kwargs.setdefault("max_height", 100 * len(widget_groups))
         return pn.Row(
             *[
-                self._widget_param(widgets, margin=2)
+                self._widget_param(widgets, margin=2, **kwargs)
                 for widgets in widget_groups
                 if widgets
             ]

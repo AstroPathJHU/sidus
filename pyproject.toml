@@ -4,7 +4,7 @@ requires = ["hatchling", "hatch-vcs"]
 
 [project]
 name = "sidus"
-description = "things"
+description = "Scalable Interface for Data and Universal Spatial-Omics"
 authors = [
     {name = "Benjamin Green"},
 ]
@@ -12,7 +12,7 @@ maintainers = [
     {name = "Benjamin Green", email = "bgreen42@jh.edu"},
 ]
 dynamic = ["version"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 license = {file = "LICENSE"}
 readme = "README.md"
@@ -23,6 +23,7 @@ dependencies = [
     "geoviews",
     "holoviews",
     "igraph",
+    "imantics",
     "nbformat", 
     "orjson",
     "pyarrow<21.0.0",
@@ -93,10 +94,8 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
-    'ignore:Importing read_text from `anndata` is deprecated.', # spatialdata io
     'ignore:pkg_resources is deprecated as an API.', # xarray_schema
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
     'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
-    'ignore:This package has been superseded by the `leidenalg`', # scanpy
-    "ignore: 'mode' parameter is deprecated and will be.", # matplotlib
+    'ignore:functools.partial will be a method descriptor in future' # spatialdatas 
 ]
