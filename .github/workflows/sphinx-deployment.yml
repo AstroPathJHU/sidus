@@ -1,6 +1,5 @@
-name: Deploy Sphinx documentation to Pages
+name: Sphinx Deployment
 
-# Runs on pushes targeting the default branch
 on:
   push:
     branches: [main]

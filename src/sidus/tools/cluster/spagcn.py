@@ -58,7 +58,7 @@ class SpaGCNTrainConfig:
     verbose: bool = False
 
 
-class SpaGCN(DECTrainer):
+class SpaGCNModel(DECTrainer):
     """
     SpaGCN model trainer
     """
@@ -91,7 +91,7 @@ def _tune_resolution(
 
     #
     def run_at(r):
-        clf = SpaGCN(
+        clf = SpaGCNModel(
             n_features=embed.shape[1],
             n_hidden=embed.shape[1],
             resolution=r,
@@ -265,7 +265,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
         _set_rand_seeds()
         tuned_res = _tune_resolution(x, adj, n_clusters)
         #
-        clf = SpaGCN(
+        clf = SpaGCNModel(
             n_features=x.shape[1], n_hidden=x.shape[1], resolution=tuned_res
         )
         _, _, y_pred = clf.fit_predict(

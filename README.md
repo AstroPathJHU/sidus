@@ -1,8 +1,12 @@
 # <p align="center"><img src='./docs/_figs/sidus_logo_wide.png' alt="sidus (Scalable Interface for Data and Universal Spatial-Omics)" /></p>
 
+[![Format and Lint](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml/badge.svg)](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml)
+[![Tests](https://github.com/AstroPathJHU/sidus/actions/workflows/pytests.yml/badge.svg)](https://github.com/AstroPathJHU/sidus/actions/workflows/pytests.yml)
+[![Sphinx Deployment](https://github.com/AstroPathJHU/sidus/actions/workflows/sphinx-deployment.yml/badge.svg)](https://github.com/AstroPathJHU/sidus/actions/workflows/sphinx-deployment.yml)
 
-[![python](https://img.shields.io/badge/Python-3.10-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 [![python](https://img.shields.io/badge/Python-3.11-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
+[![python](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
+[![python](https://img.shields.io/badge/Python-3.13-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 <br>
 <br>
 *sidus* is a package for spatial data visualization and analysis. The full documentation for the package can be found
