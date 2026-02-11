@@ -400,15 +400,12 @@ class AstroSample(PathUtils):
         expr_ddf = dd.read_csv(
             f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
         )
-        slideid = expr_ddf["SlideID"].astype("string")
-        fx = expr_ddf["fx"].astype(int).astype("string")
-        fy = expr_ddf["fy"].astype(int).astype("string")
+        slideid = expr_ddf["SlideID"]
+        fx = expr_ddf["fx"].astype(int).astype(str)
+        fy = expr_ddf["fy"].astype(int).astype(str)
         #
         expr_ddf["file"] = slideid + "_[" + fx + "," + fy + "].im3"
-        expr_ddf["file"] = expr_ddf["file"].astype("string")
-        #
-        fields = self.fields
-        fields["file"] = fields["file"].astype("string")
+        sidus_logger.info(expr_ddf.head())
         #
         expr_ddf = expr_ddf.merge(self.fields, on="file", how="left")
         expr_ddf = expr_ddf.rename(
