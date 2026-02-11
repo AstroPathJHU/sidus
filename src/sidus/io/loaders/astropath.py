@@ -405,9 +405,12 @@ class AstroSample(PathUtils):
         fy = expr_ddf["fy"].astype(int).astype(str)
         #
         expr_ddf["file"] = slideid + "_[" + fx + "," + fy + "].im3"
-        sidus_logger.info(expr_ddf.head())
+        expr_ddf["file"] = expr_ddf["file"].astype("string[pyarrow]")
         #
-        expr_ddf = expr_ddf.merge(self.fields, on="file", how="left")
+        fields = self.fields
+        fields["file"] = fields["file"].astype("string[pyarrow]")
+        #
+        expr_ddf = expr_ddf.merge(fields, on="file", how="left")
         expr_ddf = expr_ddf.rename(
             columns={col: col.lower() for col in expr_ddf.columns}
         )
