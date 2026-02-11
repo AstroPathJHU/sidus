@@ -22,7 +22,12 @@ from spatialdata.transformations.transformations import Identity
 from xarray import DataTree
 from xarray.core.dataarray import DataArray
 
-from .helpers import lookup_element, get_sidus_keys, DataTypeView
+from .helpers import (
+    lookup_element,
+    get_sidus_keys,
+    DataTypeView,
+    _find_image_scale,
+)
 from ...shared._docs import _docstring
 from .._utils import _get_std_title
 from .._math import get_transformed_aabb
@@ -311,7 +316,7 @@ class ImageHandler(CoordinateSystems):
     ):
         super().__init__(element_id=img, **kwargs)
         self._get_base_transforms()
-        self._scale = self._get_scale(scale)
+        self._scale = _find_image_scale(self.element, scale)
 
     def _get_base_transforms(self):
         """ """
@@ -324,20 +329,6 @@ class ImageHandler(CoordinateSystems):
             self.base_transforms[_scale] = get_transformation(
                 self.element[_scale].image, self.coordinate_system
             )
-
-    def _get_scale(self, scale=None):
-        if scale is None:
-            return None
-        if isinstance(self.element, DataTree):
-            x_str = str(scale)
-            if x_str not in self.element.groups:
-                x_str = "/scale" + str(scale)
-            if x_str not in self.element.groups:
-                x_str = "scale" + str(scale)
-            if x_str not in self.element.groups:
-                raise ValueError(f"scale {scale} not found in image")
-            return x_str
-        return None
 
     @property
     def image_at_scale(self):
@@ -398,7 +389,7 @@ class ImagePlotHandler(ImageHandler):
         self._h, self._w, self._dpi = h, w, dpi
         if scale is None:
             scale = self.level_from_bb_and_axes()
-            self._scale = self._get_scale(scale)
+            self._scale = _find_image_scale(self.element, scale)
 
     def level_from_bb_and_axes(self) -> int:
         """

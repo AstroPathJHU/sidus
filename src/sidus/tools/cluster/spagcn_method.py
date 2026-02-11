@@ -201,7 +201,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
         x = gdf.geometry.y.to_numpy()
         #
         label_matrix = label_matrix_from_points(
-            shapes, tform, size=image_data.shape[0:2]
+            shapes, tform, size=image_data.shape[:2]
         )
         #
         adj = self._label_to_adjacency(label_matrix, image_data, x, y)

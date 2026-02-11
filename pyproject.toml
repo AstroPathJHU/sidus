@@ -97,5 +97,5 @@ filterwarnings = [
     'ignore:pkg_resources is deprecated as an API.', # xarray_schema
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
     'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
-    'ignore:functools.partial will be a method descriptor in future' # spatialdatas 
+    'ignore:functools.partial will be a method descriptor in future' # spatialdata 
 ]

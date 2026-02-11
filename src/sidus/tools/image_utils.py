@@ -275,7 +275,7 @@ def get_image_mask(
             else:
                 mask = image_like > threshold
     #
-    if kernel_size is None:
+    if not kernel_size:
         return mask.astype(np.uint8)
     #
     kernel = np.ones((kernel_size, kernel_size), np.uint8)
