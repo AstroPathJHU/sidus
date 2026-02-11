@@ -410,7 +410,11 @@ class AstroSample(PathUtils):
             + "].im3"
         )
         expr_ddf["file"] = expr_ddf["file"].astype(str)
-        expr_ddf = expr_ddf.merge(self.fields, on="file", how="left")
+        #
+        fields = self.fields
+        fields["file"] = fields["file"].astype(str)
+        #
+        expr_ddf = expr_ddf.merge(fields, on="file", how="left")
         expr_ddf = expr_ddf.rename(
             columns={col: col.lower() for col in expr_ddf.columns}
         )
