@@ -373,12 +373,14 @@ class AstroSample(PathUtils):
         if None in (self.paths.fields, self.paths.cells_boundaries):
             return
         #
+        fields = self.fields
+        fields["field"] = fields["n"].astype(int)
+        fields = fields.drop(columns=["n"])
+        #
         geoms_ddf = dd.read_csv(
             f"{str(self.paths.cells_boundaries)}/*.csv", assume_missing=True
         )
-        fields = self.fields
-        fields["field"] = fields["n"]
-        fields = fields.drop(columns=["n"])
+        geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
         #
         geoms_ddf["cellid"] = geoms_ddf["hpfid"] + geoms_ddf["n"].astype(
