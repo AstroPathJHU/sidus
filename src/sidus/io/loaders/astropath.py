@@ -402,7 +402,7 @@ class AstroSample(PathUtils):
         )
         #
         expr_ddf["file"] = (
-            expr_ddf["SlideID"]
+            expr_ddf["SlideID"].astype(str)
             + "_["
             + expr_ddf["fx"].astype(int).astype(str)
             + ","
@@ -413,11 +413,15 @@ class AstroSample(PathUtils):
         expr_ddf = expr_ddf.rename(
             columns={col: col.lower() for col in expr_ddf.columns}
         )
-        expr_ddf["cellxpos"] = expr_ddf["cellxpos"] + expr_ddf["px"]
-        expr_ddf["cellypos"] = expr_ddf["cellypos"] + expr_ddf["py"]
-        expr_ddf["cellid"] = expr_ddf["hpfid"] + expr_ddf["cellid"].astype(
-            int
-        ).astype(str).str.zfill(5)
+        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf[
+            "px"
+        ].astype(float)
+        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf[
+            "py"
+        ].astype(float)
+        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf[
+            "cellid"
+        ].astype(int).astype(str).str.zfill(5)
         # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
             filter_primary_area, meta=expr_ddf._meta
