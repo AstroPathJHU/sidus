@@ -383,9 +383,9 @@ class AstroSample(PathUtils):
         geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
         #
-        geoms_ddf["cellid"] = geoms_ddf["hpfid"] + geoms_ddf["n"].astype(
-            int
-        ).astype(str).str.zfill(5)
+        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf[
+            "n"
+        ].astype(int).astype(str).str.zfill(5)
         geoms_ddf = geoms_ddf.map_partitions(
             filter_primary_area_geoms,
             meta={col: "object" for col in GEOM_COLS_TO_KEEP},
