@@ -400,15 +400,11 @@ class AstroSample(PathUtils):
         expr_ddf = dd.read_csv(
             f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
         )
+        slideid = expr_ddf["SlideID"].astype(str)
+        fx = expr_ddf["fx"].astype(int).astype(str)
+        fy = expr_ddf["fy"].astype(int).astype(str)
         #
-        expr_ddf["file"] = (
-            expr_ddf["SlideID"].astype(str)
-            + "_["
-            + expr_ddf["fx"].astype(int).astype(str)
-            + ","
-            + expr_ddf["fy"].astype(int).astype(str)
-            + "].im3"
-        )
+        expr_ddf["file"] = slideid + "_[" + fx + "," + fy + "].im3"
         expr_ddf["file"] = expr_ddf["file"].astype(str)
         #
         fields = self.fields
