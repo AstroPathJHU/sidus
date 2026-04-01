@@ -228,19 +228,17 @@ class OMEZarrImageReader(ImageReaderBase):
                 f"Expected exactly one root node, found {len(image_node_list)}"
             )
         #
-        loaded_node = image_node_list[0].load(Multiscales)
+        node = image_node_list[0].load(Multiscales).node
         #
         offset = (
             0.5
             if _get_astropath_image_version(self._image_path) == "1.0"
             else None
         )
-        omero_metadata = loaded_node.node.metadata.get("channel_names", None)
-        scale_transforms = loaded_node.node.metadata.get(
-            "coordinateTransformations", None
-        )
+        omero_metadata = node.metadata.get("channel_names", None)
+        scale_transforms = node.metadata.get("coordinateTransformations", None)
         #
-        axes = loaded_node.node.metadata.get("axes")
+        axes = node.metadata["axes"]
         dims = [axis["name"] for axis in axes]
         axis_units = {
             axis["name"]: axis.get("unit", None)
@@ -248,8 +246,8 @@ class OMEZarrImageReader(ImageReaderBase):
             if axis["type"] == "space"
         }
         #
-        data_objects = {}
-        for i, scale_data in enumerate(loaded_node.node.data):
+        data_sets = {}
+        for i, scale_data in enumerate(node.data):
             transform = (
                 scale_transforms[i]
                 if scale_transforms is not None
@@ -258,7 +256,7 @@ class OMEZarrImageReader(ImageReaderBase):
             scale, translation = _parse_ngff_transforms(
                 transform, axes, offset=offset
             )
-            data_objects[f"scale{i}"] = Dataset(
+            data_sets[f"scale{i}"] = Dataset(
                 {
                     "image": to_spatial_image(
                         scale_data,
@@ -271,7 +269,7 @@ class OMEZarrImageReader(ImageReaderBase):
                 }
             )
         #
-        return DataTree.from_dict(data_objects)
+        return DataTree.from_dict(data_sets)
 
 
 IMAGE_READER_REGISTRY = {

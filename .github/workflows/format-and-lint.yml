@@ -33,4 +33,4 @@ jobs:
     - name: Check code with flake8
       run: flake8 .
     - name: Lint code with pylint
-      run: pylint --rcfile=.pylintrc src/
+      run: pylint src/

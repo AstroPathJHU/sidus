@@ -1,7 +1,4 @@
 {
-    "pylint.args": [
-        "--rcfile=${workspaceFolder}/.pylintrc"
-    ],
     "pylint.importStrategy": "fromEnvironment",
     "flake8.args": [
         "--config=${workspaceFolder}/.flake8"
