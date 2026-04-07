@@ -278,7 +278,7 @@ def label_matrix_from_points(
         _, _, maxx, maxy = gdf.total_bounds  # (minx, miny, maxx, maxy)
         size = (int(maxy) + 1, int(maxx) + 1)
     # Compute grid size
-    img_mask = np.zeros(size, dtype=int)
+    img_mask = np.zeros(size, dtype=np.int32)
     label_values = gdf.index.to_numpy(dtype=int)
     #
     for i, polygon in enumerate(gdf.geometry):

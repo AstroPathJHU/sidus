@@ -226,6 +226,7 @@ def get_image_mask(
     size_filter=50,
     ostu_fall_back=False,
     image_polarity=None,
+    expansion=1,
 ):
     """
     Create a binary mask from an image.
@@ -253,44 +254,49 @@ def get_image_mask(
     image_polarity = _get_image_polarity(
         img_gray, image_polarity=image_polarity
     )
+
     #
+    def _ostu_fall_back(img_gray, image_polarity):
+        if ostu_fall_back:
+            return _ostu_threshold(img_gray, image_polarity)
+        if image_polarity == "bright":
+            return np.ones_like(image_like, dtype=np.uint8)
+        return np.zeros_like(image_like, dtype=np.uint8)
+
     if isinstance(threshold, str) and threshold.lower() == "otsu":
         mask = _ostu_threshold(img_gray, image_polarity)
-    #
-    else:
-        if image_polarity == "bright":
-            if img_gray.min() >= threshold:
-                if ostu_fall_back:
-                    mask = _ostu_threshold(img_gray, image_polarity)
-                else:
-                    return np.zeros_like(image_like, dtype=np.uint8)
-            else:
-                mask = img_gray < threshold
+    elif image_polarity == "bright":
+        if img_gray.min() >= threshold:
+            mask = _ostu_fall_back(img_gray, image_polarity)
         else:
-            if image_like.max() <= threshold:
-                if ostu_fall_back:
-                    mask = _ostu_threshold(img_gray, image_polarity)
-                else:
-                    return np.zeros_like(image_like, dtype=np.uint8)
-            else:
-                mask = image_like > threshold
+            mask = img_gray < threshold
+    else:
+        if image_like.max() <= threshold:
+            mask = _ostu_fall_back(img_gray, image_polarity)
+        else:
+            mask = image_like > threshold
     #
-    if kernel_size is None:
-        return mask.astype(np.uint8)
+    mask = mask.astype(np.uint8)
+    #
+    if not kernel_size:
+        return mask
     #
     kernel = np.ones((kernel_size, kernel_size), np.uint8)
-    filled_holes = cv2.morphologyEx(
-        mask.astype(np.uint8), cv2.MORPH_CLOSE, kernel
-    )
     #
-    if size_filter is None:
+    if expansion not in (None, 0):
+        expansion_kernel = np.ones((expansion, expansion), np.uint8)
+        mask = cv2.dilate(mask, expansion_kernel, iterations=1)
+    #
+    filled_holes = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    #
+    if size_filter in (None, 0):
         return filled_holes
     # shrink
     e = cv2.erode(np.uint8(filled_holes), kernel, iterations=1)
     # filter
-    im_filt = imsize_filter(e, size_filter)
+    filter_image = imsize_filter(e, size_filter)
     # grow back
-    return cv2.dilate(im_filt, kernel, iterations=1)
+    return cv2.dilate(filter_image, kernel, iterations=1)
 
 
 def rescale_image(

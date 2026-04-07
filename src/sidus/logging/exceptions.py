@@ -1,4 +1,4 @@
-"""circuss log exceptions"""
+"""sidus logging exceptions"""
 
 from .sidus_logging import sidus_logger
 

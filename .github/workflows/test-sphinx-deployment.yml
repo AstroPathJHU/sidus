@@ -1,9 +1,9 @@
-name: Test Deploy Sphinx documentation to Pages
+name: Test Sphinx Deployment
 
-# Runs on pushes targeting the default branch
 on:
-  push:
-    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 # Cancel any in-progress job or run
 # https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#concurrency

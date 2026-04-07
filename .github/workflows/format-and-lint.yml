@@ -1,8 +1,9 @@
 name: Format and Lint
 
 on:
-  push:
-    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 # Cancel any in-progress job or run
 # https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#concurrency
@@ -32,4 +33,4 @@ jobs:
     - name: Check code with flake8
       run: flake8 .
     - name: Lint code with pylint
-      run: pylint --rcfile=.pylintrc src/
+      run: pylint src/

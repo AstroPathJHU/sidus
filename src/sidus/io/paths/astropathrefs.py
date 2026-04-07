@@ -58,6 +58,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     slideid: Optional[str]
     batchid: Optional[Union[int, str]]
     merge_config: Optional[Union[Path, str]]
+    ihc_image: Optional[Union[Path, str, bool]]
+    he_image: Optional[Union[Path, str, bool]]
 
     def __init__(
         self,
@@ -71,6 +73,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         slideid: Optional[str] = None,
         batchid: Optional[Union[int, str]] = None,
         merge_config: Optional[Union[Path, str]] = None,
+        ihc_image: Optional[Union[Path, str, bool]] = None,
+        he_image: Optional[Union[Path, str, bool]] = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -81,6 +85,12 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             raise InvalidAstroPathSampleIDError(self.sampleid)
         #
         self.image = self._validate_element_args(image, *AstroPathCONST.IMAGE)
+        self.ihc_image = self._validate_element_args(
+            ihc_image, AstroPathCONST.IHC_IMAGE
+        )
+        self.he_image = self._validate_element_args(
+            he_image, AstroPathCONST.HE_IMAGE
+        )
         self.annotations = self._validate_element_args(
             annotations, AstroPathCONST.ANNOTATIONS
         )

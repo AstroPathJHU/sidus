@@ -1,7 +1,4 @@
 {
-    "pylint.args": [
-        "--rcfile=${workspaceFolder}/.pylintrc"
-    ],
     "pylint.importStrategy": "fromEnvironment",
     "flake8.args": [
         "--config=${workspaceFolder}/.flake8"
@@ -25,4 +22,9 @@
     "terminal.integrated.shellIntegration.enabled": false,
     "python-envs.defaultEnvManager": "ms-python.python:conda",
     "python-envs.defaultPackageManager": "ms-python.python:conda",
+    "python.testing.pytestArgs": [
+        "tests"
+    ],
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true,
 }

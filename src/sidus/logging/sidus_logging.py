@@ -53,4 +53,4 @@ def init_log(log_level):
     _set_log_formatting()
 
 
-init_log(logging.ERROR)
+init_log(logging.INFO)

@@ -32,12 +32,9 @@ version = release.split("+")[0]
 #
 nitpicky = True
 nitpick_ignore = [
-    # ("py:class", "anndata._core.aligned_mapping.AxisArrays"),
-    # ("py:class", "anndata._core.aligned_mapping.AxisArraysView"),
     ("py:class", "datashader.reductions.Reduction"),
     ("py:class", "dataclasses.InitVar"),
     ("py:class", "numpy.random.RandomState"),
-    # ("py:class", "datatree.DataTree"),
     ("py:class", "pandas.core.frame.DataFrame"),
     ("py:class", "pandas.core.series.Series"),
     ("py:class", "Parameterized"),
@@ -55,7 +52,6 @@ extensions = [
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.extlinks",
     "sphinx.ext.todo",
-    # "sphinxcontrib.plantuml",
 ]
 autosummary_generate = False  # sphinx.ext.autosummary
 templates_path = ["_templates"]
@@ -81,6 +77,7 @@ intersphinx_mapping = dict(
         "https://spatialdata.scverse.org/projects/io/en/stable",
         None,
     ),
+    torch=("https://pytorch.org/docs/stable", None),
     xarray=("https://docs.xarray.dev/en/stable", None),
 )
 #

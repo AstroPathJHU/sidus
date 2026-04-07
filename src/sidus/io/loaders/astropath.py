@@ -20,8 +20,8 @@ from shapely import from_wkt
 from .._ioutils import (
     PathUtils,
     add_table_from_dataframe,
-    read_multiscale_image,
 )
+from .._image_readers import _read_as_spatial_data_image
 from ..paths.astropathrefs import AstroPathMxFSpatialPaths
 from ...shared._constants import (
     AstroPathCONST,
@@ -327,15 +327,51 @@ class AstroSample(PathUtils):
             self.__fields = fields.drop(columns=cols_to_drop)
         return self.__fields
 
+    @property
+    def _sample_coordinate_system(self):
+        name = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
+        return {
+            name: SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS[
+                SpatialDataCONST.GLOBAL_CS
+            ]
+        }
+
     def _load_astropath_image(self, sdata):
         """load the astropath image if the path is not ``None``"""
         if self.paths.image is None:
             return
         #
+        cs = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
         )
-        sdata[image_label] = read_multiscale_image(self.paths.image)
+        sdata[image_label] = _read_as_spatial_data_image(self.paths.image, cs)
+
+    def _load_ihc_image(self, sdata):
+        """load the astropath ihc image if the path is not ``None``"""
+        if self.paths.ihc_image is None:
+            return
+        #
+        cs = sidus_element_label(self.paths.sampleid, "ihc", sample_label=True)
+        ihc_image_label = sidus_element_label(
+            self.paths.sampleid, f"{SIDUSCONST.IMAGES}_ihc", sample_label=True
+        )
+        sdata[ihc_image_label] = _read_as_spatial_data_image(
+            self.paths.ihc_image, cs
+        )
+
+    def _load_he_image(self, sdata):
+        """load the astropath he image if the path is not ``None``"""
+        if self.paths.he_image is None:
+            return
+        #
+        cs = sidus_element_label(self.paths.sampleid, "he", sample_label=True)
+        he_image_label = sidus_element_label(
+            self.paths.sampleid, f"{SIDUSCONST.IMAGES}_he", sample_label=True
+        )
+        sdata[he_image_label] = _read_as_spatial_data_image(
+            self.paths.he_image, cs
+        )
 
     def _post_processs_cells_boundaries(
         self, sdata, geoms_df: DataFrame, geometry_id: str
@@ -358,7 +394,7 @@ class AstroSample(PathUtils):
         )
         sidus_logger.debug("shapes parser")
         sdata[shape_label] = ShapesModel.parse(
-            geoms_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
+            geoms_df, transformations=self._sample_coordinate_system
         )
 
     def _load_cells_boundaries(self, sdata):
@@ -373,17 +409,19 @@ class AstroSample(PathUtils):
         if None in (self.paths.fields, self.paths.cells_boundaries):
             return
         #
+        fields = self.fields
+        fields["field"] = fields["n"].astype(int)
+        fields = fields.drop(columns=["n"])
+        #
         geoms_ddf = dd.read_csv(
             f"{str(self.paths.cells_boundaries)}/*.csv", assume_missing=True
         )
-        fields = self.fields
-        fields["field"] = fields["n"]
-        fields = fields.drop(columns=["n"])
+        geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
         #
-        geoms_ddf["cellid"] = geoms_ddf["hpfid"] + geoms_ddf["n"].astype(
-            int
-        ).astype(str).str.zfill(5)
+        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf[
+            "n"
+        ].astype(int).astype(str).str.zfill(5)
         geoms_ddf = geoms_ddf.map_partitions(
             filter_primary_area_geoms,
             meta={col: "object" for col in GEOM_COLS_TO_KEEP},
@@ -398,24 +436,29 @@ class AstroSample(PathUtils):
         expr_ddf = dd.read_csv(
             f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
         )
+        slideid = expr_ddf["SlideID"].astype(str)
+        fx = expr_ddf["fx"].astype(int).astype(str)
+        fy = expr_ddf["fy"].astype(int).astype(str)
         #
-        expr_ddf["file"] = (
-            expr_ddf["SlideID"]
-            + "_["
-            + expr_ddf["fx"].astype(int).astype(str)
-            + ","
-            + expr_ddf["fy"].astype(int).astype(str)
-            + "].im3"
-        )
-        expr_ddf = expr_ddf.merge(self.fields, on="file", how="left")
+        expr_ddf["file"] = slideid + "_[" + fx + "," + fy + "].im3"
+        expr_ddf["file"] = expr_ddf["file"].astype("string[pyarrow]")
+        #
+        fields = self.fields
+        fields["file"] = fields["file"].astype("string[pyarrow]")
+        #
+        expr_ddf = expr_ddf.merge(fields, on="file", how="left")
         expr_ddf = expr_ddf.rename(
             columns={col: col.lower() for col in expr_ddf.columns}
         )
-        expr_ddf["cellxpos"] = expr_ddf["cellxpos"] + expr_ddf["px"]
-        expr_ddf["cellypos"] = expr_ddf["cellypos"] + expr_ddf["py"]
-        expr_ddf["cellid"] = expr_ddf["hpfid"] + expr_ddf["cellid"].astype(
-            int
-        ).astype(str).str.zfill(5)
+        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf[
+            "px"
+        ].astype(float)
+        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf[
+            "py"
+        ].astype(float)
+        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf[
+            "cellid"
+        ].astype(int).astype(str).str.zfill(5)
         # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
             filter_primary_area, meta=expr_ddf._meta
@@ -439,7 +482,7 @@ class AstroSample(PathUtils):
         )
         sdata[points_label] = PointsModel.parse(
             positions,
-            transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS,
+            transformations=self._sample_coordinate_system,
         )
         return points_label
 
@@ -512,7 +555,7 @@ class AstroSample(PathUtils):
             self.paths.sampleid, SIDUSCONST.ANNOTATIONS, True
         )
         sdata[shape_label] = ShapesModel.parse(
-            annos_df, transformations=SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS
+            annos_df, transformations=self._sample_coordinate_system
         )
 
     def load_astropath(self):
@@ -525,6 +568,8 @@ class AstroSample(PathUtils):
         sdata = SpatialData()
         sidus_logger.debug("Loading image data")
         self._load_astropath_image(sdata)
+        self._load_ihc_image(sdata)
+        self._load_he_image(sdata)
         sidus_logger.debug("Loading cells boundaries")
         self._load_cells_boundaries(sdata)
         sidus_logger.debug("Loading cells table and positions")
@@ -534,6 +579,7 @@ class AstroSample(PathUtils):
         sidus_logger.debug(
             "END - loading AstroPath data for sample %s", self.paths.sampleid
         )
+        #
         return sdata
 
 

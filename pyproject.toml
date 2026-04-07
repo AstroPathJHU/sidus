@@ -12,7 +12,7 @@ maintainers = [
     {name = "Benjamin Green", email = "bgreen42@jh.edu"},
 ]
 dynamic = ["version"]
-requires-python = ">=3.11"
+requires-python = ">=3.11.1, <3.14"
 
 license = {file = "LICENSE"}
 readme = "README.md"
@@ -97,5 +97,44 @@ filterwarnings = [
     'ignore:pkg_resources is deprecated as an API.', # xarray_schema
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
     'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
-    'ignore:functools.partial will be a method descriptor in future' # spatialdatas 
+    'ignore:functools.partial will be a method descriptor in future' # spatialdata 
+]
+log_cli = true
+log_cli_level = "INFO"
+log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)s)"
+log_cli_date_format = "%Y-%m-%d %H:%M:%S"
+
+[tool.pylint.main]
+extension-pkg-allow-list = [
+    "cv2",
+    "torch"
+]
+extension-pkg-whitelist = [
+    "cv2",
+    "torch"
+]
+source-roots = 'src/.'
+unsafe-load-any-extension = true
+
+[tool.pylint.design]
+# exclude-too-few-public-methods = '*'
+max-args = 15 # 5
+max-attributes = 25 # 7
+max-locals = 20 # pipeline functions in image_masking
+max-parents = 25 # 7
+max-public-methods = 35 # 20
+max-returns = 7 # 6
+min-public-methods = 0 # 2
+max-positional-arguments = 15
+
+[tool.pylint.format]
+max-line-length = 85
+
+[tool.pylint.similarities]
+min-similarity-lines = 10 # 4
+
+[tool.pylint.typecheck]
+generated-members = [
+    'cv2.*',
+    'torch.*'
 ]

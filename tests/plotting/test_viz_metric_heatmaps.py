@@ -3,7 +3,6 @@
 tests for plotting heatmaps in sidus
 """
 
-
 import numpy as np
 import pytest
 

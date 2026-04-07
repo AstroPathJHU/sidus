@@ -103,6 +103,8 @@ class AstroPathCONST:
     ANNOTATIONS_METADATA = "dbload/*_annotations.csv"
     FIELDS = "dbload/*_fields.csv"
     IMAGE = ["*zarr", "wsi/*zarr"]
+    IHC_IMAGE = "IHC/*.ndpi"
+    HE_IMAGE = "HE/*.ndpi"
     CELLS_TABLE = [
         "cells.parquet",
         "wsi/cells.parquet",

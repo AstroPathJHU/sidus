@@ -14,6 +14,7 @@ from numpy import ndarray
 from pandas import DataFrame, concat
 from spatialdata import SpatialData
 from spatialdata.models import TableModel, get_table_keys
+from xarray import DataArray, DataTree
 
 from ...logging import LOGDEFS
 from ...shared._constants import (
@@ -874,3 +875,35 @@ def _get_regions_in_table(
         common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
     #
     return ganno.loc[common_mask, :]
+
+
+def _find_image_scale(
+    image: Union[DataTree, DataArray, list, tuple],
+    scale: Union[str, int] = None,
+) -> str:
+    """
+    Helper function to find a scale in multiscale image groups.
+
+    Args:
+        image: The image (DataArray or DataTree) to find the scale in.
+            If DataArray, it will return None. Can also be a list of scales.
+        scale: The scale to find. If None, it will return None.
+    """
+    if scale is None or not isinstance(image, (DataTree, list, tuple)):
+        return None
+    #
+    if isinstance(image, (list, tuple)):
+        groups = image
+    else:
+        groups = image.groups
+    #
+    x_str = str(scale)
+    if x_str not in groups:
+        x_str = "/scale" + str(scale)
+    if x_str not in groups:
+        x_str = "scale" + str(scale)
+    if x_str not in groups:
+        raise ValueError(
+            f"scale {scale} not found in scales. Possible scales: {groups}"
+        )
+    return x_str

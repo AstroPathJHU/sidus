@@ -1,7 +1,6 @@
 # pylint: disable=protected-access
 """tests for plotting the metrics as scatter plots"""
 
-
 from sidus import plotting as pl
 
 from .._helpers_tests import preprocessed_sample
