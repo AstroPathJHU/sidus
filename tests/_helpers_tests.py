@@ -3,14 +3,161 @@
 """my conftest"""
 
 import awkward as ak
+import dask.array as da
 import numpy as np
+from multiscale_spatial_image import to_multiscale
 from spatialdata_io import visium as visum_rna_io
+from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
+from xarray import DataTree
+import zarr
 
 from sidus.tools import update_sidus_attrs
 from sidus import io
 from sidus import externals as ext
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
+from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
+
+
+def _save_multiscales(multiscale_data: DataTree, root, dimension_names):
+    #
+    for i, scale_data in enumerate(multiscale_data):
+        #
+        scale_image = multiscale_data[scale_data].image.data
+        #
+        z = root.create_array(
+            name=str(i),
+            shape=scale_image.shape,
+            dtype=np.float32,
+            overwrite=True,
+            dimension_names=dimension_names,
+        )
+        #
+        da.store(scale_image, z, lock=True, compute=True)
+
+
+def _get_channel_metadata(labels):
+    #
+    channels_metadata = []
+    #
+    for label in labels:
+        channels_metadata.append({"label": label})
+    #
+    return channels_metadata
+
+
+def _get_scale_transforms(multiscale_data):
+    #
+    scale_transforms = []
+    #
+    for scale in range(len(multiscale_data)):
+        #
+        scale_value = 2.0 ** int(scale)
+        scale_transform = [1.0, scale_value, scale_value]
+        #
+        translation_value = 0.5 * (2.0 ** int(scale) - 1)
+        translation_transform = [0.0, translation_value, translation_value]
+        #
+        transform = {
+            "path": str(scale),
+            "coordinateTransformations": [
+                {
+                    "type": "scale",
+                    "scale": scale_transform,
+                },
+                {
+                    "type": "translation",
+                    "translation": translation_transform,
+                },
+            ],
+        }
+        #
+        scale_transforms.append(transform)
+    #
+    return scale_transforms
+
+
+def _get_ome_metadata(labels, multiscale_data, ome_axes):
+    #
+    channels_metadata = _get_channel_metadata(labels)
+    scale_transforms = _get_scale_transforms(multiscale_data)
+    #
+    return {
+        "omero": {"channels": channels_metadata},
+        "version": "0.5",
+        "multiscales": [
+            {
+                "name": "/",
+                "type": "local_mean",
+                "axes": ome_axes,
+                "datasets": scale_transforms,
+                "coordinateTransformations": [
+                    {
+                        "type": "scale",
+                        "scale": [1.0, 0.5, 0.5],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def create_ome_zarr(tmp_path):
+    """create a synthetic ome-zarr dataset for testing."""
+    labels = ["DAPI", "FITC", "Cy3", "Cy5"]
+    scale_factors = [2, 2]
+    #
+    ome_axes = [
+        {"name": "c", "type": "channel"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
+    dimension_names = [_["name"] for _ in ome_axes]
+    #
+    n_channels = len(labels)
+    data = SyntheticTissueImageGenerator(
+        n_regions=3, n_channels=n_channels
+    ).image
+    #
+    spatial_data = to_spatial_image(data, dims=dimension_names, c_coords=labels)
+    multiscale_data = to_multiscale(spatial_data, scale_factors=scale_factors)
+    ome_metadata = _get_ome_metadata(labels, multiscale_data, ome_axes)
+    #
+    test_store = tmp_path / "test_ome_image.zarr"
+    root = zarr.open_group(test_store, mode="w")
+    #
+    _save_multiscales(multiscale_data, root, dimension_names)
+    #
+    root.attrs["ome"] = ome_metadata
+    root.attrs["AstroPath"] = {"ImageVersion": "1.0"}
+    #
+    return test_store
+
+
+def create_xarray_zarr(
+    tmp_path, transpose_dims=False, multiscale=False, scale=None
+):
+    """
+    Create a synthetic image and save it as an xarray DataArray in Zarr format.
+    """
+    img_gen = SyntheticTissueImageGenerator(
+        n_regions=3, channel_regions=[0, [1], [1, 3], 2]
+    )
+    #
+    if transpose_dims:
+        img = np.moveaxis(img_gen.image, 0, -1)
+        img = to_spatial_image(img, dims=["y", "x", "c"], scale=scale)
+    else:
+        img = to_spatial_image(img_gen.image, dims=["c", "y", "x"], scale=scale)
+    #
+    test_store = tmp_path / "test_image.zarr"
+    #
+    if multiscale:
+        img = to_multiscale(img, [2, 2])
+    #
+    img.to_zarr(test_store, mode="w", consolidated=False)
+    #
+    return test_store
 
 
 def load_rna_sdata(sampleid, files):

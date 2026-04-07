@@ -254,9 +254,10 @@ class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
         for c in range(self.n_channels):
             img[c] = self._render_channel(c)
         # Add noise
-        img += self.rng.normal(0, self.noise_std, size=img.shape).astype(
-            np.float32
-        )
+        if self.noise_std > 0:
+            img += self.rng.normal(0, self.noise_std, size=img.shape).astype(
+                np.float32
+            )
         # Zero outside tissue and clip
         img *= self.tissue_mask[None, ...]
         img = np.clip(img, 0, 1)

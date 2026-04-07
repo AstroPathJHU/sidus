@@ -53,9 +53,10 @@ def test_generate_synthetic_tissue_image():
         edge_buffer=20,
         n_channels=4,
         channel_regions=[0, 1, [1, 3], 2],
+        noise_std=0,
     )
     #
-    assert image_generator.image.shape == (512, 512, 4)
+    assert image_generator.image.shape == (4, 512, 512)
     assert image_generator.tissue_mask.shape == (512, 512)
     assert image_generator.region_mask.shape == (512, 512)
     # first layer should have signal in all tissue mask pixels
