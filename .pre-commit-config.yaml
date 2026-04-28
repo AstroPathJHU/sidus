@@ -15,3 +15,4 @@ repos:
         entry: pylint
         language: system
         types: [python]
+        stages: [pre-push]

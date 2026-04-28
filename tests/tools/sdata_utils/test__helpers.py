@@ -12,6 +12,9 @@ from sidus.tools.sdata_utils._helpers import (
 
 from ..._helpers_tests import load_rna_sdata, preprocessed_sample
 
+# pylint: disable=protected-access
+# pylint: disable=no-value-for-parameter
+
 
 @pytest.mark.parametrize("sampleid", [None, "pt15", "nonexistent"])
 @pytest.mark.parametrize("table_name", [None, "pt15_rna", "nonexistent"])

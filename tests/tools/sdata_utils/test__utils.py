@@ -15,9 +15,6 @@ from sidus.shared._constants import SIDUSCONST
 
 from ..._helpers_tests import load_rna_sdata, preprocessed_sample
 
-# pylint: disable=protected-access
-# pylint: disable=no-value-for-parameter
-
 
 def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(datafiles):
     """Passing a SpatialData without a table_key should raise."""
