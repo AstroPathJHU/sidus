@@ -13,8 +13,8 @@ from shapely.geometry import box
 from spatialdata.models import get_table_keys
 
 from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._accessors import AnnotatedElementHandler
 from sidus.tools.sdata_utils._tables import TablesFilter
-from sidus.tools.sdata_utils._helpers import AnnotatedElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
 

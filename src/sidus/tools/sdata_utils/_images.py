@@ -11,7 +11,7 @@ from xarray import DataTree
 from xarray.core.dataarray import DataArray
 
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._helpers import ElementHandler
+from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
 ImageElementType = Union[str, DataArray, DataTree]

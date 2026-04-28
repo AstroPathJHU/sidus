@@ -145,7 +145,7 @@ class _KwdocLoader(dict):
 
 class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids = [
-        "sidus.tools.sdata_utils._helpers.ElementHandler",
+        "sidus.tools.sdata_utils._accessors.ElementHandler",
         "sidus.io._utils.PathUtils",
         "sidus.plotting.viz_base.VizBase",
         "sidus.plotting.hv_base.HVSDataPlotBase",

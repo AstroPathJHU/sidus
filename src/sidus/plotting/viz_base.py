@@ -13,7 +13,7 @@ from matplotlib import font_manager
 import matplotlib.pyplot as plt
 
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._helpers import ElementTypes, ElementHandler
+from sidus.tools.sdata_utils._accessors import ElementTypes, ElementHandler
 
 
 @_docstring.interpd

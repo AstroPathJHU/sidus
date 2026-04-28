@@ -5,7 +5,7 @@ from spatialdata.transformations import set_transformation, Identity
 
 from sidus import io
 from sidus.logging.exceptions import ElementLookupError
-from sidus.tools.sdata_utils._helpers import (
+from sidus.tools.sdata_utils._accessors import (
     ElementHandler,
     AnnotatedElementHandler,
 )

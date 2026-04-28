@@ -18,7 +18,7 @@ from spatialdata.models import get_table_keys
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND
-from sidus.tools.sdata_utils._helpers import ElementHandler
+from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import (
     get_sidus_keys,
     lookup_element,
