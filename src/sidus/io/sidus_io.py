@@ -9,12 +9,12 @@ from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
-from .loaders import load_visium, load_astropath, load_xenium
-from ..logging import sidus_logger
-from ..tools.sdata_utils.helpers import AttrsHandler, concat_tables
-from ..shared._constants import PCONST
-from ..shared._docs import _docstring
-from .paths.projectrefs import ProjectSpatialPaths
+from sidus.io.loaders import load_visium, load_astropath, load_xenium
+from sidus.io.paths.projectrefs import ProjectSpatialPaths
+from sidus.logging import sidus_logger
+from sidus.shared._constants import PCONST
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._utils import _get_table_groups, concat_tables
 
 LOADERS_MAPPING = {
     "astropath": load_astropath,
@@ -280,7 +280,8 @@ class LoadProject(BaseProject):
         sdatas = self._process_samples()
         sdata = sd_concat(sdatas)
         if self.merge_tables:
-            for dtype in AttrsHandler(sdata).table_datatypes.keys():
+            _, table_datatypes, _ = _get_table_groups(sdata)
+            for dtype in table_datatypes.keys():
                 concat_tables(sdata, dtype)
         return sdata
 

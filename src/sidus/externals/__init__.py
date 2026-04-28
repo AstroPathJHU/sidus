@@ -6,9 +6,9 @@ Three pipelines exist, one for basic workflow in `scanpy`, one using
 to import a file with the clustering data.
 """
 
-from .scanpy_preprocessing import preprocess, sc_qc_metrics
-from .find_hvg import basic_scanpy, sctransform
-from .cluster_expression import (
+from sidus.externals.scanpy_preprocessing import preprocess, sc_qc_metrics
+from sidus.externals.find_hvg import basic_scanpy, sctransform
+from sidus.externals.cluster_expression import (
     cluster_leiden,
     rank_groups_and_get_dendrogram,
     apply_leiden,

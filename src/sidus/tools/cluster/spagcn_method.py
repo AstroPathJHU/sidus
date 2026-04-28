@@ -19,18 +19,19 @@ import pandas as pd
 import torch
 from xarray import DataTree
 
-from ._cutils import _set_rand_seeds
-from .._math import choose_bandwidth
-from ._models import GCDEC1L, DECTrainer
-from ...shared._constants import DCONST
-from ...shared._docs import _docstring
-from ..sdata_utils.accessors import TablesUtil
-from ..sdata_utils.helpers import (
+
+from sidus.shared._constants import DCONST
+from sidus.shared._docs import _docstring
+from sidus.tools._math import choose_bandwidth
+from sidus.tools.cluster._cutils import _set_rand_seeds
+from sidus.tools.cluster._models import GCDEC1L, DECTrainer
+from sidus.tools.sdata_utils._tables import (
+    TablesHandler,
     _get_adata_rep,
-    lookup_element,
     _get_regions_in_table,
 )
-from ..spatial import label_matrix_from_points, _transform_geoms
+from sidus.tools.sdata_utils._utils import lookup_element
+from sidus.tools.spatial import label_matrix_from_points, _transform_geoms
 
 
 @dataclass
@@ -120,7 +121,7 @@ def _tune_resolution(
 
 
 @_docstring.interpd
-class ClusterSpatialSpaGCN(TablesUtil):
+class ClusterSpatialSpaGCN(TablesHandler):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
 
@@ -131,15 +132,15 @@ class ClusterSpatialSpaGCN(TablesUtil):
 
     def _find_image(self, table_name: str, image_element_id=None):
         image = lookup_element(
-            self.dtview.sdata.images,
+            self.sdata.images,
             image_element_id,
             sampleid=table_name.rsplit(DCONST.LABEL_SPACER, 1)[0],
-            expected_n=1,
+            expected=1,
         )
         return image[0]
 
     def _get_transformation(self, image_id, shapes_id):
-        tforms = get_transformation(self.dtview.sdata[image_id], get_all=True)
+        tforms = get_transformation(self.sdata[image_id], get_all=True)
         #
         if shapes_id in tforms:
             return tforms[shapes_id]
@@ -152,17 +153,17 @@ class ClusterSpatialSpaGCN(TablesUtil):
 
     def _find_shapes(self, table_name: str, image_id):
         # shapes = lookup_element(
-        #    self.dtview.sdata.shapes,
+        #    self.sdata.shapes,
         #    shapes_element_id,
         #    sampleid=table_name.rsplit(DCONST.LABEL_SPACER, 1)[0],
         #    expected_n=1,
         # )[0]
         #
-        table = self.dtview.table(table_name)
+        table = self.table(table_name)
         region, _, instance_key = get_table_keys(table)
         tform = self._get_transformation(image_id, region)
         #
-        shapes = self.dtview.sdata.shapes[region]
+        shapes = self.sdata.shapes[region]
         #
         return _get_regions_in_table(table, shapes, instance_key), tform
 
@@ -188,14 +189,16 @@ class ClusterSpatialSpaGCN(TablesUtil):
 
     def _get_adjacency(self, image_id, shapes, tform):
         #
-        image = self.dtview.sdata[image_id]
+        image = self.sdata[image_id]
         #
         if isinstance(image, DataTree):
             image = image["scale0"]
         #
         image_data = image["image"].transpose("y", "x", "c").data.compute()
         #
-        gdf = _transform_geoms(shapes, tform, inverse=True, inplace=False)
+        gdf = _transform_geoms(
+            shapes, transform=tform, inverse=True, inplace=False
+        )
         #
         y = gdf.geometry.x.to_numpy()
         x = gdf.geometry.y.to_numpy()
@@ -212,7 +215,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
         return np.exp(-1 * (adj**2) / (2 * (bandwidth**2))), px
 
     def _get_rep(self, table_name, use_rep):
-        adata = self.dtview.table(table_name)
+        adata = self.table(table_name)
         return _get_adata_rep(adata, use_rep)
 
     def _refine_spagcn(self, labels, px):
@@ -243,7 +246,7 @@ class ClusterSpatialSpaGCN(TablesUtil):
 
     def _store_results(self, table_name, y_pred, px):
         #
-        adata = self.dtview.table(table_name)
+        adata = self.table(table_name)
         adata.obs["pred"] = y_pred
         adata.obs["pred"] = adata.obs["pred"].astype("category")
         #
@@ -316,11 +319,11 @@ def spagcn(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         n_clusters: Number of clusters to converge on (Defaults to 7).
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     ClusterSpatialSpaGCN(*args, **kwargs).spagcn(
         on_project=on_project,

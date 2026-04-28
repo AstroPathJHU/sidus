@@ -243,7 +243,9 @@ def test_show_shapes_input_errors(sampleid_pt15, datafiles):
     with pytest.raises(TypeError, match=r"sdata must be.*"):
         pl.ShowShapes(sdata=sdata["pt15"]).show()
     #
-    with pytest.raises(ValueError, match=r"table name input.*"):
+    with pytest.raises(
+        ValueError, match=r"No tables found matching sampleid.*"
+    ):
         pl.ShowShapes(
             sdata=sdata,
             shapes_element_id="pt15",

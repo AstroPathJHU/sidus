@@ -20,24 +20,24 @@ from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
 from xarray import DataTree
 
-from .._ioutils import PathUtils
-from ...logging import LOGDEFS
-from ..paths.visiumrefs import VisiumSpatialPaths
-from ...shared._constants import (
+from sidus.io._utils import PathUtils
+from sidus.io.paths.visiumrefs import VisiumSpatialPaths
+from sidus.logging import LOGDEFS
+from sidus.logging.exceptions import (
+    MissingLowResImageError,
+    MissingHighResImageError,
+)
+from sidus.shared._constants import (
     VisiumCONST,
     MODALITYCONST,
     SIDUSCONST,
     SpatialDataCONST as SDCONST,
 )
-from ...shared._docs import _docstring
-from ...tools.sdata_utils.helpers import (
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._utils import (
     lookup_element,
     update_sidus_attrs,
     sidus_element_label,
-)
-from ...logging.exceptions import (
-    MissingLowResImageError,
-    MissingHighResImageError,
 )
 
 

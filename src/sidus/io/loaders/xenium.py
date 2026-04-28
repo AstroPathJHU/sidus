@@ -27,15 +27,18 @@ from spatialdata_io.readers.xenium import (
 
 import zarr
 
-from .._ioutils import PathUtils
-from ..paths.xeniumrefs import XeniumSpatialPaths
-from ...shared._constants import (
+from sidus.io._utils import PathUtils
+from sidus.io.paths.xeniumrefs import XeniumSpatialPaths
+from sidus.shared._constants import (
     XeniumCONST,
     MODALITYCONST,
     SpatialDataCONST as SDCONST,
 )
-from ...shared._docs import _docstring
-from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._utils import (
+    update_sidus_attrs,
+    sidus_element_label,
+)
 
 
 @_docstring.interpd

@@ -11,8 +11,8 @@ from sklearn.cluster import KMeans
 import torch
 from torch import nn, optim, no_grad, sparse as torch_sparse
 
-from .._math import cluster_means
-from ...externals.cluster_expression import apply_leiden
+from sidus.externals.cluster_expression import apply_leiden
+from sidus.tools._math import cluster_means
 
 
 class GraphConvolution1L(nn.Module):

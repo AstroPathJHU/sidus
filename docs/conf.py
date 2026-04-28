@@ -63,12 +63,13 @@ intersphinx_mapping = dict(
         "./_extens/astropath_objects.inv",
     ),
     anndata=("https://anndata.readthedocs.io/en/stable", None),
+    dask=("https://docs.dask.org/en/stable", None),
     datashader=("https://datashader.org", None),
     geopandas=("https://geopandas.org/en/stable", None),
     matplotlib=("https://matplotlib.org/stable", None),
     numpy=("https://numpy.org/doc/stable/", None),
     pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
-    param=("https://param.holoviz.org", None),
+    param=("https://param.holoviz.org/en/docs/latest", None),
     python=("https://docs.python.org/3", None),
     scanpy=("https://scanpy.readthedocs.io/en/stable", None),
     sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
@@ -77,7 +78,7 @@ intersphinx_mapping = dict(
         "https://spatialdata.scverse.org/projects/io/en/stable",
         None,
     ),
-    torch=("https://pytorch.org/docs/stable", None),
+    torch=("https://docs.pytorch.org/docs/stable", None),
     xarray=("https://docs.xarray.dev/en/stable", None),
 )
 #

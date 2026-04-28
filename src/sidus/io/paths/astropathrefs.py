@@ -5,10 +5,10 @@ from typing import Union, Optional
 from pathlib import Path
 import re
 
-from .samplerefs import SampleSpatialPaths
-from ...shared._constants import AstroPathCONST
-from ...shared._docs import _docstring
-from ...logging.exceptions import InvalidAstroPathSampleIDError
+from sidus.io.paths.samplerefs import SampleSpatialPaths
+from sidus.logging.exceptions import InvalidAstroPathSampleIDError
+from sidus.shared._constants import AstroPathCONST
+from sidus.shared._docs import _docstring
 
 
 @_docstring.interpd

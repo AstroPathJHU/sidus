@@ -10,21 +10,21 @@ from anndata import AnnData
 import numpy as np
 import scanpy as sc
 
-from ..logging.exceptions import RNAAnalysisInputError
-from ..shared._constants import GENESETCONST, DCONST
-from ..shared._docs import _docstring
-from ..tools._utils import _get_std_label
-from ..tools.sdata_utils.accessors import TablesUtil
+from sidus.logging.exceptions import RNAAnalysisInputError
+from sidus.shared._constants import GENESETCONST, DCONST
+from sidus.shared._docs import _docstring
+from sidus.tools._utils import _get_std_label
+from sidus.tools.sdata_utils._tables import TablesHandler
 
 
 @_docstring.interpd
-class GetMetrics(TablesUtil):
+class GetMetrics(TablesHandler):
     """
     Base class for gathering metrics for analysis.
 
     Args:
-        %(TablesUtil:args)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        %(TablesHandler:args)s
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
     @staticmethod
@@ -69,7 +69,7 @@ class GetMetrics(TablesUtil):
             kwargs["score_name"] = _get_std_label(
                 var_set_id, DCONST.SCORE_EXTEN
             )
-            adata = self.dtview.table(table_name)
+            adata = self.table(table_name)
             sc.tl.score_genes(adata, var_ids, **kwargs)
 
     def score_vars(
@@ -99,7 +99,7 @@ class GetMetrics(TablesUtil):
         """
         var_sets = self.validate_var_sets(var_sets)
         #
-        kwargs.setdefault("layer", self.dtview.layer_name)
+        kwargs.setdefault("layer", self.layer_name)
         #
         self._apply_method_to_tables(
             self._score_vars, on_project, on_samples, var_sets, **kwargs
@@ -129,7 +129,7 @@ class GetMetrics(TablesUtil):
                 converted to lower case and spaces replaced with "_" and
                 appended with "_counts".
         """
-        adata = self.dtview.table(table_name)
+        adata = self.table(table_name)
         for var_set_id, var_ids in var_sets.items():
             count_name = _get_std_label(var_set_id, DCONST.COUNTS_EXTEN)
             adata.obs[count_name] = self._index_and_count_vars(adata, var_ids)
@@ -170,7 +170,7 @@ def score_vars(
     Counts a mapping of var sets iterating on the datatype tables.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
@@ -178,7 +178,7 @@ def score_vars(
             appended with "_score".
         %(on_project)s
         %(on_samples)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     GetMetrics(*args, **kwargs).score_vars(
         var_sets=var_sets,
@@ -203,7 +203,7 @@ def count_vars(
     :func:`scanpy.tl.score_genes`.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
@@ -211,7 +211,7 @@ def count_vars(
             appended with "_score".
         %(on_project)s
         %(on_samples)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     GetMetrics(*args, **kwargs).count_vars(
         var_sets=var_sets,

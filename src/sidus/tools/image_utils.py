@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
-from .spatial import _parse_rescale_factors
+from sidus.tools.spatial import _parse_rescale_factors
 
 
 def _parse_image_shape(image):

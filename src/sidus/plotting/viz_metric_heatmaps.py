@@ -8,16 +8,21 @@ import numpy as np
 import panel as pn
 import param
 
-from .hv_base import HVSDataPlotBase, HVRenderBase
-from .hv_utils import CategorySegments, CategoryLabels, Dendrogram
-from ..shared._constants import HeatmapWidgets, PCAHeatmapWidgets
-from ..tools._utils import _column_to_category, StratifiedSampler
-from ..tools.sdata_utils.helpers import _select_adata_elements_by_nunique
+from sidus.plotting.hv_base import HVSDataPlotBase, HVRenderBase
+from sidus.plotting.hv_utils import CategorySegments, CategoryLabels, Dendrogram
+from sidus.shared._constants import HeatmapWidgets, PCAHeatmapWidgets
+from sidus.shared._docs import _docstring
+from sidus.tools._utils import _column_to_category, StratifiedSampler
+from sidus.tools.sdata_utils._tables import _select_adata_elements_by_nunique
 
 
+@_docstring.interpd
 class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     """
     base class for heatmapping
+
+    Args:
+        %(HVSDataPlotBase:args)s
     """
 
     kind = param.Selector(default="heatmap", objects=["heatmap"])
@@ -284,16 +289,18 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 
 
+@_docstring.interpd
 class CompositeHeatmap(HeatmapBase):
     """
     Class for plotting composite heatmap with segments, labels, and dendrograms.
 
-    if self.dendrogram_key is not None:
-            return self.adata.uns[self.dendrogram_key]["categories_ordered"]
-
+    Args:
+        %(HeatmapBase:args)s
     """
 
-    rank_key = param.Selector(default=None, objects=[])
+    rank_key = param.Selector(
+        default=None, objects=[], doc="Key for ranking variables in adata.uns."
+    )
     dendrogram_key = param.Selector(
         default=None,
         doc="Key for the dendrogram data in the adata.uns.",
@@ -377,7 +384,6 @@ class CompositeHeatmap(HeatmapBase):
         """
         Validates the rank key input parameters.
         """
-        #
         if self.rank_key == "None":
             return
         # Get the variable groups from the rank key
@@ -412,7 +418,6 @@ class CompositeHeatmap(HeatmapBase):
 
     def _validate_var_names_input(self):
         """Validates the var_names input parameters."""
-        #
         if (
             self.var_groups != ["All"]
             and self.var_names[0] is not None
@@ -590,7 +595,9 @@ class CompositeHeatmap(HeatmapBase):
         return self.groupby
 
     def _category_segments(self, sopts, adata_element="var"):
-        #
+        """
+        Create category segments based on the provided indices and groupby keys
+        """
         return CategorySegments(
             indices=self._indices[adata_element],
             invert_axes=self.invert_axes,
@@ -603,7 +610,9 @@ class CompositeHeatmap(HeatmapBase):
         ).render_segments()
 
     def _category_labels(self, adata_element="var"):
-        #
+        """
+        Create cat labels based on the provided indices and groupby keys
+        """
         return CategoryLabels(
             indices=self._indices[adata_element],
             invert_axes=self.invert_axes,
@@ -614,6 +623,9 @@ class CompositeHeatmap(HeatmapBase):
         ).render_labels()
 
     def _dendrograms(self, adata_element="var"):
+        """
+        create dendrograms based on the provided dendrogram key and indices
+        """
         return Dendrogram(
             dendrogram_data=self.adata.uns[self.dendrogram_key],
             indices=self._indices[adata_element],
@@ -626,7 +638,6 @@ class CompositeHeatmap(HeatmapBase):
         """
         collect the data and render the heatmap with category labels.
         """
-        #
         hmap = self._render_heatmap()
         #
         segments, labels = [], []
@@ -667,7 +678,6 @@ class CompositeHeatmap(HeatmapBase):
         """
         collect the data and render the heatmap with dendrograms.
         """
-        #
         group_hmap = self._render_heatmap_with_categories()
         #
         group_hmap.opts(hv.opts.HeatMap(colorbar_position="left"))
@@ -707,7 +717,6 @@ class CompositeHeatmap(HeatmapBase):
         """
         collect the data and render the heatmap when any settings change.
         """
-        #
         self._indices = {
             "var": self._select_var_indices(),
             "obs": self._select_obs_indices(),
@@ -724,9 +733,13 @@ class CompositeHeatmap(HeatmapBase):
         return self._render_heatmap_with_dendrograms()
 
 
+@_docstring.interpd
 class PCAHeatmap(HeatmapBase):
     """
     Class for plotting the PCA Heatmap as a HoloViews panel.
+
+    Args:
+        %(HeatmapBase:args)s
     """
 
     dimension = param.Integer(default=0, bounds=(0, 49))
@@ -763,7 +776,6 @@ class PCAHeatmap(HeatmapBase):
         """
         Update ``dimension`` options based on the selected ``table_name``.
         """
-        #
         if "PCs" not in self.adata.varm:
             raise ValueError(
                 f"table {self.table_name} does not have a 'PCs' field in varsm"
@@ -780,7 +792,6 @@ class PCAHeatmap(HeatmapBase):
         """
         collect the data and render the heatmap when any settings change.
         """
-        #
         sorted_var_indices = np.argsort(
             self.adata.varm["PCs"][:, self.dimension]
         )

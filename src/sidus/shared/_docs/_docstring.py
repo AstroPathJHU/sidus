@@ -145,11 +145,11 @@ class _KwdocLoader(dict):
 
 class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids = [
-        "sidus.tools.sdata_utils.helpers.AttrsHandler",
-        "sidus.tools.sdata_utils.accessors.TablesUtil",
-        "sidus.io._ioutils.PathUtils",
+        "sidus.tools.sdata_utils._helpers.ElementHandler",
+        "sidus.io._utils.PathUtils",
         "sidus.plotting.viz_base.VizBase",
         "sidus.plotting.hv_base.HVSDataPlotBase",
+        "sidus.tools.apply_transforms.ApplyTransformsBase",
     ]
 
 
@@ -181,6 +181,40 @@ ON_PROJECT = """on_project: Perform only on the :term:`merged_key` of the
 :term:`datatype_key` group."""
 ON_SAMPLES = """on_samples: Perform only on the separate sample tables defined
 by having the same :term:`datatype_key`."""
+ELEMENT_SAMPLEID = """sampleid: A specific sampleid to use. This will be used
+to find elements as a prefix with or without a prepending "sampleid\\_"."""
+ELEMENT_COORDINATE_SYSTEM = """coordinate_system: The coordinate system to use,
+elements are first filtered by the coordinate system if provided. If None,
+elements are returned regardless of coordinate system."""
+ELEMENT_IMAGES_ID = """images_element_id: The "images" element label or label
+suffix to use."""
+ELEMENT_LABELS_ID = """labels_element_id: The "labels" element label or label
+suffix to use."""
+ELEMENT_SHAPES_ID = """shapes_element_id: The "shapes" element label or label
+suffix to use."""
+ELEMENT_POINTS_ID = """points_element_id: The "points" element label or label
+suffix to use."""
+ELEMENT_TABLE_NAME = """table_name: The "tables" element label or label
+suffix to use."""
+ELEMENT_COLUMN = """column: The column name in the table to search for. The
+column is expected to be in the "tables" selected if provided."""
+ELEMENT_VAR_COLUMN = """var_column: The var column name in the table to search
+for. This is a column in the var `AnnData` property of the table, when
+provided the column parameter should specify the indexes of the var table in
+the `var_column`. If provided this column must be present the var table."""
+ELEMENT_GROUPS = """groups: A mapping (or list of mappings) of group names to
+values to search for in the table. Each mapping should be of the form
+``{group_name: group_value}`` where group_value is used to filter the
+table for the specified group_name. The group_name should be a
+column in the table specified by the column parameter. If multiple
+groups are provided, they will be combined with an AND operation."""
+ANNOTATED_ELEMENT_COLUMN = """column: The column name in the table to search
+for. The column is expected to be in the "tables" selected. Can also be a list
+or mapping (or list of) of columns to dictionaries specifying kwargs
+for the table search."""
+SET_TABLE_ANNO_TARGET = """set_table_annotation_target: If True, set the
+annotation target of the table according to the SpatialData specification
+for tables annotating a SpatialElement."""
 
 
 class _KwdocSubstitution:
@@ -206,6 +240,18 @@ class _KwdocSubstitution:
         self.params["path_io_note"] = SUB_PATH_IO_NOTE
         self.params["on_project"] = ON_PROJECT
         self.params["on_samples"] = ON_SAMPLES
+        self.params["element_sampleid"] = ELEMENT_SAMPLEID
+        self.params["element_coordinate_system"] = ELEMENT_COORDINATE_SYSTEM
+        self.params["element_images_id"] = ELEMENT_IMAGES_ID
+        self.params["element_labels_id"] = ELEMENT_LABELS_ID
+        self.params["element_shapes_id"] = ELEMENT_SHAPES_ID
+        self.params["element_points_id"] = ELEMENT_POINTS_ID
+        self.params["element_table_name"] = ELEMENT_TABLE_NAME
+        self.params["element_column"] = ELEMENT_COLUMN
+        self.params["element_var_column"] = ELEMENT_VAR_COLUMN
+        self.params["element_groups"] = ELEMENT_GROUPS
+        self.params["annotated_element_column"] = ANNOTATED_ELEMENT_COLUMN
+        self.params["set_table_annotation_target"] = SET_TABLE_ANNO_TARGET
 
     def __call__(self, obj):
         #

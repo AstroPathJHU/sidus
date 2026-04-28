@@ -18,7 +18,23 @@ from pandas import DataFrame, CategoricalDtype, Series, concat
 from pandas.api.types import is_string_dtype
 from xarray import DataArray
 
-from ..shared._constants import DCONST
+from sidus.shared._constants import DCONST
+
+
+def _join_list(*args, sep: str = DCONST.LABEL_SPACER):
+    """Join a list of strings with a separator."""
+    return sep.join(str(arg) for arg in args if arg is not None)
+
+
+def _as_list(value, allow_none: bool = False):
+    """Normalize input to a list, preserving None as an empty list."""
+    if value is None:
+        if allow_none:
+            return [None]
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
 
 
 def _get_std_label(label_id: str, label_exten: str):
@@ -83,7 +99,7 @@ def _is_discrete(
     # Check if the column is of integer type or has few unique values
     # relative to the length
 
-    # A column is considered discrete if it's categorical, integer,
+    # A column is considered discrete if it's categorical, string,
     # or has a small number of unique values
     #
     if isinstance(series, DataFrame):

@@ -10,12 +10,12 @@ from pandas import Series
 import scanpy as sc
 from spatialdata import SpatialData
 
-from ..tools.sdata_utils.accessors import TablesUtil
-from ..shared._constants import DCONST
-from ..shared._docs import _docstring
+from sidus.shared._constants import DCONST
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._tables import TablesHandler
 
 
-class PreProcessScanpy(TablesUtil):
+class PreProcessScanpy(TablesHandler):
     """
     Basic preprocessing done by scanpy (filter genes/cells and run qc metrics).
     """
@@ -38,7 +38,7 @@ class PreProcessScanpy(TablesUtil):
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
         #
-        sc.pp.calculate_qc_metrics(self.dtview.table(table_name), **kwargs)
+        sc.pp.calculate_qc_metrics(self.table(table_name), **kwargs)
 
     def sc_qc_metrics(
         self,
@@ -77,11 +77,11 @@ class PreProcessScanpy(TablesUtil):
                 are ``inplace=True``, ``log1p=True``, and for immune
                 receptor data ``percent_top=None``.
         """
-        if DCONST.TOTAL_COUNTS not in self.dtview.table(table_name).var.columns:
+        if DCONST.TOTAL_COUNTS not in self.table(table_name).var.columns:
             self._sc_qc_metrics(table_name, **kwargs)
 
     def _qc_housekeeping_genes(self, table_name: str):
-        adata = self.dtview.sdata[table_name]
+        adata = self.sdata[table_name]
         #
         adata.var["mt"] = adata.var_names.str.startswith("MT-")
         adata.var["ribo"] = adata.var_names.str.contains("^RP[SL]")
@@ -94,7 +94,7 @@ class PreProcessScanpy(TablesUtil):
         filter_ribo: Optional[bool] = True,
         filter_hb: Optional[bool] = True,
     ):
-        adata = self.dtview.sdata[table_name]
+        adata = self.sdata[table_name]
         #
         _filt = Series(False, index=adata.var.index)
         #
@@ -106,8 +106,8 @@ class PreProcessScanpy(TablesUtil):
             _filt = _filt | adata.var_names.str.contains("^HB[^P]")
         #
         if _filt.any():
-            del self.dtview.sdata[table_name]
-            self.dtview.sdata[table_name] = adata[:, ~_filt].copy()
+            del self.sdata[table_name]
+            self.sdata[table_name] = adata[:, ~_filt].copy()
 
     def _preprocess(
         self,
@@ -141,14 +141,10 @@ class PreProcessScanpy(TablesUtil):
         if filter_genes_kwargs:
             filter_genes_kwargs = dict(filter_genes_kwargs)
             filter_genes_kwargs.setdefault("min_cells", 1)
-            sc.pp.filter_genes(
-                self.dtview.table(table_name), **filter_genes_kwargs
-            )
+            sc.pp.filter_genes(self.table(table_name), **filter_genes_kwargs)
         #
         if filter_cells_kwargs:
-            sc.pp.filter_cells(
-                self.dtview.table(table_name), **filter_cells_kwargs
-            )
+            sc.pp.filter_cells(self.table(table_name), **filter_cells_kwargs)
 
     def preprocess(
         self,
@@ -183,7 +179,7 @@ def preprocess(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         qc_metrics_kwargs: Keyword argument mapping for
@@ -192,7 +188,7 @@ def preprocess(
             :func:`scanpy.pp.filter_genes`.
         filter_cells_kwargs: Keyword argument mapping for
             :func:`scanpy.pp.filter_cells`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     PreProcessScanpy(*args, **kwargs).preprocess(
         on_project=on_project,
@@ -219,7 +215,7 @@ def sc_qc_metrics(
     setting some default values.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         kwargs: keyword arguments passed to

@@ -9,7 +9,7 @@ from matplotlib.pyplot import get_cmap
 import numpy as np
 from pandas import DataFrame
 
-from ..shared._constants import DCONST, MIFDEFCONST
+from sidus.shared._constants import DCONST, MIFDEFCONST
 
 
 def _hexcolor_df_to_cmap(
@@ -194,14 +194,14 @@ class ColorMaps:
 
         # categorical color_key in datashader does not use callable colormaps
         if self._column is not None:
-            data_length = len(self._data_df[self._column].unique())
+            data_length = self._data_df[self._column].nunique()
         else:
             data_length = len(self._data_df.index)
         #
         if data_length > len(self.cmap.colors):
-            self.cmap = self.cmap.resampled(data_length)
-        #
-        self.cmap = list(self.cmap.colors[:data_length])
+            self.cmap = list(self.cmap.resampled(data_length).colors[:, :3])
+        else:
+            self.cmap = list(self.cmap.colors[:data_length])
 
     def _validate_rgb_values(self, color):
         #

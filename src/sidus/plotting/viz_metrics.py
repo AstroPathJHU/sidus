@@ -11,22 +11,22 @@ from pandas import DataFrame, Series
 import panel as pn
 import param
 
-from .hv_base import HVRenderBase, HVSDataPlotBase
-from ..shared._constants import (
+from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
+from sidus.shared._constants import (
     PlotDocs,
     PlotOptions,
     MetricWidgets,
     ScatterWidgets,
 )
-from ..shared._docs import _docstring
-from ..tools._math import get_histogram, get_histogram_parameters
-from ..tools._utils import (
+from sidus.shared._docs import _docstring
+from sidus.tools._math import get_histogram, get_histogram_parameters
+from sidus.tools._utils import (
     _is_discrete,
     _get_std_title,
     StratifiedSampler,
     zero_padded_dataframe,
 )
-from ..tools.sdata_utils.helpers import _select_adata_elements_by_nunique
+from sidus.tools.sdata_utils._tables import _select_adata_elements_by_nunique
 
 
 class MetricsPlotBase(HVSDataPlotBase):
@@ -371,7 +371,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
     Class for plotting metrics from a spatialdata table as a HoloViews panel.
 
     Args:
-        %(MetricsPlotBase:args)s
+        %(HVSDataPlotBase:args)s
         column: %(COLUMN)s
         groupby: %(GROUPBY)s
         basis: %(BASIS)s
@@ -918,9 +918,13 @@ class ScatterPlotBase(HVSDataPlotBase):
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 
 
+@_docstring.interpd
 class ScatterPlot(ScatterPlotBase, HVRenderBase):
     """
     Class for plotting scatter plots as a HoloViews panel.
+
+    Args:
+        %(HVSDataPlotBase:args)s
     """
 
     @property

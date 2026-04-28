@@ -88,6 +88,24 @@ Technology Focus
    technology_focus/visium
    technology_focus/astropath
 
+Spatial
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. grid:: 1 2 3 3
+   :gutter: 2
+
+   .. grid-item-card::
+      :link: spatial/spatial_clustering
+      :link-type: doc
+      :text-align: center
+
+      Perform spatial clustering
+
+.. toctree::
+   :hidden:
+   :caption: Spatial
+
+   spatial/spatial_clustering
+
 Help Building & Adding to Documentation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 .. grid:: 1 2 3 3

@@ -20,7 +20,7 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from ._ioutils import _ngff_transform_from_xarray, _parse_ngff_transforms
+from sidus.io._utils import _ngff_transform_from_xarray, _parse_ngff_transforms
 
 
 class ImageType(str, Enum):
@@ -30,6 +30,16 @@ class ImageType(str, Enum):
     DATATREE = "datatree"
     OMEZARR = "ome_zarr"
     NDPI = "ndpi"
+
+
+ImageInputTypes = Union[
+    Path,
+    str,
+    DataArray,
+    DataTree,
+    da.Array,
+    np.ndarray,
+]
 
 
 class ImageReaderBase:
@@ -338,7 +348,12 @@ class NDPIImageReader(ImageReaderBase):
         return self._to_data_tree(data, ngff_transforms=ngff_transforms)
 
 
-def _get_astropath_image_version(store):
+def _get_astropath_image_version(store) -> str:
+    """
+    Gets the AstroPath ImageVersion from the zarr store.
+
+    Will return '0.0' if not found.
+    """
     z = zarr.open(store, mode="r")
     astropath_version = z.attrs.get("AstroPath", {})
     return astropath_version.get("ImageVersion", "0.0")
@@ -523,6 +538,9 @@ def read_image(image_path: Union[str, Path]) -> DataArray:
 
 
 def _read_as_spatial_data_image(image_path: Union[str, Path], prefix=None):
+    """
+    Internal function to read images and convert them to SpatialData format.
+    """
     #
     image = read_image(image_path)
     #

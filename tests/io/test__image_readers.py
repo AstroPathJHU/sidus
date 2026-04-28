@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from xarray import DataTree
 
-from sidus.io._image_readers import ImageReader, read_image
+from sidus.io._images import ImageReader, read_image
 
 from .._helpers_tests import create_ome_zarr, create_xarray_zarr
 

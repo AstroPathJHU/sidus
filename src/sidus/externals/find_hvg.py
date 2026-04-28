@@ -14,14 +14,14 @@ import numpy as np
 import scanpy as sc
 from spatialdata import SpatialData
 
-from ..shared._constants import DCONST
-from ..shared._docs import _docstring
-from ..tools.sdata_utils.accessors import TablesUtil
-from ..tools._utils import RUtils
+from sidus.shared._constants import DCONST
+from sidus.shared._docs import _docstring
+from sidus.tools._utils import RUtils
+from sidus.tools.sdata_utils._tables import TablesHandler
 
 
 @_docstring.interpd
-class FindHVGScanpy(TablesUtil):
+class FindHVGScanpy(TablesHandler):
     """
     `scanpy` method to normalize data and find hvg iterating on samples.
 
@@ -29,8 +29,8 @@ class FindHVGScanpy(TablesUtil):
     steps from `scanpy`.
 
     Args:
-        %(TablesUtil:args)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        %(TablesHandler:args)s
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
     sc_hvg = {
@@ -76,7 +76,7 @@ class FindHVGScanpy(TablesUtil):
         table_names = self._get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
-            adata = self.dtview.table(c_table_name)
+            adata = self.table(c_table_name)
             if "counts" not in adata.layers:
                 adata.layers["counts"] = adata.X.copy()
             else:
@@ -110,7 +110,7 @@ def basic_scanpy(
     steps from `scanpy`.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         normalize: Keyword argument mapping for
@@ -119,7 +119,7 @@ def basic_scanpy(
             :func:`scanpy.pp.log1p`.
         find_hvg: Keyword argument mapping for
             :func:`scanpy.pp.highly_variable_genes`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     FindHVGScanpy(*args, **kwargs).basic_scanpy(
         on_project=on_project,
@@ -131,7 +131,7 @@ def basic_scanpy(
 
 
 @_docstring.interpd
-class FindHVGSCTransform(TablesUtil):
+class FindHVGSCTransform(TablesHandler):
     """
     `SCTransform` method to normalize data and find hvg iterating on samples.
 
@@ -139,7 +139,7 @@ class FindHVGSCTransform(TablesUtil):
     up R and checks for `Seurat` installation on `init`.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         use_x: Put `SCTransform` scaled.data into :attr:`~anndata.AnnData.X`
             and store the data in :attr:`~anndata.AnnData.X` with a new
             :attr:`~anndata.AnnData.layers` indicated by this variable
@@ -161,7 +161,7 @@ class FindHVGSCTransform(TablesUtil):
             "C:/Program Files/R").
         r_version: The version of R to run, by default the highest version
             of R installed on the computer will be used.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
 
     .. seealso:
 
@@ -328,8 +328,8 @@ class FindHVGSCTransform(TablesUtil):
 
     def _sctransform(self, table_name: str, **kwargs):
         #
-        layer = self.dtview.layer(table_name=table_name)
-        adata = self.dtview.table(table_name)
+        layer = self.layer_name  # self.layer(table_name=table_name)
+        adata = self.table(table_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = layer.copy()
@@ -347,11 +347,11 @@ class FindHVGSCTransform(TablesUtil):
         self._add_sct_features(adata, var_features)
         #
         if self._key_added == "":
-            del self.dtview.sdata[table_name]
-            self.dtview.sdata[table_name] = adata
+            del self.sdata[table_name]
+            self.sdata[table_name] = adata
         else:
             new_table_key = f"{table_name}_{self._key_added[:-1]}"
-            self.dtview.sdata[new_table_key] = adata
+            self.sdata[new_table_key] = adata
 
     def sctransform(
         self,

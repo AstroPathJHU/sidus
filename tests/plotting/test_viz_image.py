@@ -66,13 +66,13 @@ def test_show_image_input_errors(sampleid_pt15, datafiles):
     sdata = load_rna_sdata(sampleid_pt15, datafiles)
     #
     with pytest.raises(ValueError, match=r"could not find.*"):
-        pl.ShowImage(sdata=sdata, image_element_id="things").show()
+        pl.ShowImage(sdata=sdata, image_element_id="things")
     #
     with pytest.raises(ValueError, match=r"image element to plot could not.*"):
-        pl.ShowImage(sdata=sdata, sampleid="thing").show()
+        pl.ShowImage(sdata=sdata, sampleid="thing")
     #
     with pytest.raises(ValueError, match=r"More than one image.*"):
-        pl.ShowImage(sdata=sdata).show()
+        pl.ShowImage(sdata=sdata)
     #
     with pytest.raises(ValueError, match="no image element in sdata to plot"):
-        pl.ShowImage().show()
+        pl.ShowImage()

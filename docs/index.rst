@@ -12,14 +12,14 @@
 
 =========================================================
 
-.. image:: https://img.shields.io/badge/Python-3.10-3776AB?style=plastic&logo=python&logoColor=ffdd54
-   :target: https://www.python.org
-   :alt: Python 3.10
-
-
-.. image:: https://img.shields.io/badge/Python-3.11-3776AB?style=plastic&logo=python&logoColor=ffdd54
-   :target: https://www.python.org
+.. image:: https://img.shields.io/badge/Python-3.11-3776AB?style=flat&logo=python&logoColor=ffdd54
    :alt: Python 3.11
+
+.. image:: https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=ffdd54
+   :alt: Python 3.12
+
+.. image:: https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=ffdd54
+   :alt: Python 3.13
 
 -------------------------------------------------------------------------------
 

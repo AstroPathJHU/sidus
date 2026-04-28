@@ -1,13 +1,12 @@
 """Helper functions for handling data"""
 
-from . import image_utils
-from . import sdata_utils
-from .sdata_utils.helpers import update_sidus_attrs
-from .sdata_utils.expose import crop_xarray_image
+from sidus.tools import image_utils, sdata_utils
+from sidus.tools.sdata_utils.expose import crop_xarray_image
+from sidus.tools.sdata_utils._utils import update_sidus_attrs
 
-from . import spatial
-from . import cluster
-from .cluster.spagcn_method import spagcn
+from sidus.tools import spatial
+from sidus.tools import cluster
+from sidus.tools.cluster.spagcn_method import spagcn
 
 __all__ = (
     "spatial",

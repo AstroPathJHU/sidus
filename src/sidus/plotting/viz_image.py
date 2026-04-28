@@ -8,12 +8,14 @@ from typing import Optional, Any, Union
 
 import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
+from spatialdata.transformations import get_transformation
+from xarray import DataArray, DataTree
 
-from ..tools.sdata_utils.helpers import lookup_element
-from ..tools.sdata_utils.accessors import ImagePlotHandler
-from ..tools._colors import ColorTransform
-from .viz_base import VizBase
-from ..shared._docs import _docstring
+from sidus.plotting.viz_base import VizBase
+from sidus.shared._docs import _docstring
+from sidus.tools._colors import ColorTransform
+from sidus.tools.sdata_utils._images import ImageHandler
+from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
 @_docstring.interpd
@@ -21,19 +23,17 @@ class ShowImage(VizBase):
     """
     Class to hold image visualization methods.
 
-    This is essentially a soft wrapper for :func:`matplotlib.pyplot.imshow`,
-    but modified to render a color transformation of a multi-layer image into
-    rgb and changes some default settings.
+    Filters a :class:`~spatialdata.SpatialData` selecting a desired images
+    using a combination of the ``sampleid``, ``image_element_id``, and
+    ``coordinate_system`` parameters, then plots them with the ``show`` method
+    after creation. Applies a color transformation for multi-channel images and
+    automatic selection of ``scale`` for multi-scale images based on the
+    viewport size (h, w, and dpi).
 
-    Is used by :class:`.ShowShapes` to be able to handle the image and
-    the geometries for a ``sampleid`` uniformly.
+    For plotting images and geometries similarly see :class:`.ShowShapes`.
 
     Args:
         %(VizBase:args)s
-        sampleid: The sampleid to plot, if empty we try to infer
-            the sampleid from the ``spatial`` input. If the
-            ``sampleid`` is ambigous an error is thrown with a
-            request for a ``sampleid`` input.
         image_element_id: In the case of more than one ``rgb`` image
             for a ``sampleid`` or if plotting a different image use
             ``image_element_id`` to identify the element to plot.
@@ -50,9 +50,6 @@ class ShowImage(VizBase):
             :class:`.ShowShapes`.
         scale: Specify a scale to use. Defaults to None and auto generates the
             best scale to use based on viewport size.
-        coordinate_system: The coordinate system to render in, uses the
-            base image coordinate system by default. If no image then it will
-            use the 'global' coordinate system.
         bb: The bounding box to plot (xmin, ymin, xmax, ymax).
         imshow_kwargs: A mapping of keyword arguments to supply to
             :func:`matplotlib.pyplot.imshow`.
@@ -63,7 +60,7 @@ class ShowImage(VizBase):
         :func:`matplotlib.pyplot.imshow`:
             - For details related to the ``imshow_kwargs``
         :class:`.ShowShapes`
-            - For additional details on plotting elements.
+            - For additional details on plotting images with geometries.
     """
 
     PLOT_PARENT = "IMAGE"
@@ -71,43 +68,40 @@ class ShowImage(VizBase):
     def __init__(
         self,
         *args,
-        sampleid=None,
-        image_element_id: Optional[str] = None,
+        images_element_id: Optional[
+            Union[str, list[str], DataArray, DataTree]
+        ] = None,
         cmap=None,
         ctransform="asinh",
         ctransform_kwargs: Mapping[str, Any] = MappingProxyType({}),
         imvisible: Optional[bool] = True,
         scale: Optional[int] = None,
-        coordinate_system: Optional[str] = None,
         bb: Optional[Union[tuple[int], list[int]]] = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
         #
-        kwargs = self.__imshow_defaults(imshow_kwargs, kwargs)
-        super().__init__(*args, **kwargs)
+        kwargs = self._imshow_defaults(imshow_kwargs, kwargs)
+        super().__init__(*args, images_element_id=images_element_id, **kwargs)
         #
-        self._sampleid = str(sampleid) if sampleid else sampleid
-        image_element_id = self._lookup_image_element_id(image_element_id)
-        self.__imvisible = imvisible if image_element_id else False
+        self._imvisible = imvisible if self.ehandler.edata.images else False
         self._color_transform = ColorTransform(
             cmap=cmap,
             ctransform=ctransform,
             ctransform_kwargs=ctransform_kwargs,
         )
         #
-        img = self.sdata[image_element_id] if self.__imvisible else None
-        self._img = ImagePlotHandler(
-            img=img,
+        image_data = self.ehandler.edata if self._imvisible else None
+        self._images = ImageHandler(
+            image_data,
+            sampleid=self.ehandler.sampleid,
+            element_id=images_element_id,
             bb=bb,
             scale=scale,
-            coordinate_system=coordinate_system,
-            h=self._fig_kwargs["figsize"][0],
-            w=self._fig_kwargs["figsize"][1],
-            dpi=self._fig_kwargs["dpi"],
+            coordinate_system=self.coordinate_system,
         )
 
-    def __imshow_defaults(self, imshow_kwargs, kwargs):
+    def _imshow_defaults(self, imshow_kwargs, kwargs):
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("axes_visible", False)
@@ -120,54 +114,69 @@ class ShowImage(VizBase):
         # imshow_kwargs.setdefault("yincrease", None)
         # imshow_kwargs.setdefault("interpolation", "antialiased")
         #
-        self.__imshow_kwargs = imshow_kwargs
+        self._imshow_kwargs = imshow_kwargs
         #
         return kwargs
 
-    def _lookup_image_element_id(self, image_element_id):
+    def _level_from_bb_and_axes(self, element_id: Optional[str] = None) -> int:
+        """
+        Get the best resolution provided a bounding box and viewport size
+
+        The viewport size, found by the hxw and dpi, best size around 1024x1024
+        """
         #
-        # if image element id is provided validate it
-        # otherwise check for the default element name
+        h = self._fig_kwargs["figsize"][0]
+        w = self._fig_kwargs["figsize"][1]
+        dpi = self._fig_kwargs["dpi"]
         #
-        image_elements = self.sdata.images
+        viewport_size = ((h * dpi), (w * dpi))
+        scale = None
         #
-        if image_element_id is not None:
-            if image_element_id in self.sdata:
-                image_element_id = [image_element_id]
-            else:
-                raise ValueError(
-                    f"could not find image_element_id: '{image_element_id}' in"
-                    " sdata"
-                )
-        elif self._sampleid is not None:
-            image_element_id = lookup_element(
-                image_elements, "image", self._sampleid
+        element = self._images.get_element(element_id=element_id)
+        #
+        for scale in element.groups:
+            if scale == "/":
+                continue
+            bb = _get_scaled_bb(
+                element[scale].image, self._images.bb, self.coordinate_system
             )
-            if len(image_element_id) == 0:
-                image_element_id = lookup_element(
-                    image_elements, "", self._sampleid
-                )
-            if len(image_element_id) == 0:
-                if self.PLOT_PARENT == "IMAGE":
-                    raise ValueError(
-                        "image element to plot could not be found for"
-                        f" sampleid: {self._sampleid}"
-                    )
-                return None
-            # warning for elif len(image_element_id) > 1?
-        elif len(image_elements) == 1 and self.PLOT_PARENT == "IMAGE":
-            image_element_id = list(image_elements.keys())
-        elif self.PLOT_PARENT == "IMAGE" and len(image_elements) > 1:
-            raise ValueError(
-                "More than one image in sdata, please provide an"
-                " image_element_id or sampleid input."
-            )
-        elif self.PLOT_PARENT == "IMAGE" and len(image_elements) == 0:
-            raise ValueError("no image element in sdata to plot")
-        else:
-            return None
+            extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
+            #
+            if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
+                return scale
         #
-        return image_element_id[0]
+        return scale
+
+    def _show_single_image(
+        self, element_id: str, element: Union[DataArray, DataTree]
+    ):
+        """
+        Show a single image element
+        """
+        scale = self._images.scale
+        if scale is None and isinstance(element, DataTree):
+            scale = self._level_from_bb_and_axes(element_id=element_id)
+        extent = get_extent(
+            self._images.cropped_image(element_id, scale),
+            self.coordinate_system,
+        )
+        image_at_scale = self._images.image_at_scale(element_id, scale)
+        transform = get_transformation(image_at_scale, self.coordinate_system)
+        #
+        trans = mtransforms.Affine2D(
+            matrix=transform.to_affine_matrix(("x", "y"), ("x", "y"))
+        )
+        trans_data = trans + self.ax.transData
+        self._color_transform.image = self._images.cropped_image(
+            element_id, scale
+        )
+        rgb_image = self._color_transform.get_display_image()
+        #
+        im = self.ax.imshow(rgb_image.compute(), **self._imshow_kwargs)
+        # fix coordinates
+        im.set_transform(trans_data)
+        self.ax.set_xlim(extent["x"])
+        self.ax.set_ylim(extent["y"][1], extent["y"][0])
 
     def show(self):
         """
@@ -176,33 +185,14 @@ class ShowImage(VizBase):
         #
         super().show()
         #
-        if self.__imvisible:
+        if self._imvisible:
             #
-            extent = get_extent(
-                self._img.cropped_image, self._img.coordinate_system
-            )
-            #
-            trans = mtransforms.Affine2D(
-                matrix=self._img.scaled_transform_to_cs.to_affine_matrix(
-                    ("x", "y"), ("x", "y")
-                )
-            )
-            trans_data = trans + self.ax.transData
-            # I might be able to set all of this at once in matplotlib
-            # I also might be able to use matplotlib to do the
-            # color transformations
-            self._color_transform.image = self._img.cropped_image
-            rgb_image = self._color_transform.get_display_image()
-            #
-            im = self.ax.imshow(rgb_image.compute(), **self.__imshow_kwargs)
-            # fix coordinates
-            im.set_transform(trans_data)
-            self.ax.set_xlim(extent["x"])
-            self.ax.set_ylim(extent["y"][1], extent["y"][0])
+            for element_id, element in self._images.elements.items():
+                self._show_single_image(element_id, element)
             # xarray.plot.imshow(
             #    self._img,
             #    ax=self.ax,
-            #    **self.__imshow_kwargs,
+            #    **self._imshow_kwargs,
             # )
             #
             self.ax.set(**self._axes_kwargs)

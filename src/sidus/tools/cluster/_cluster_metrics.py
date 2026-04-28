@@ -13,11 +13,10 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import calinski_harabasz_score
 
 
-from ...externals.cluster_expression import apply_leiden
-from ...logging import sidus_logger
-from ..sdata_utils.accessors import TablesUtil
-from ..sdata_utils.helpers import _get_adata_rep
-from ...shared._docs import _docstring
+from sidus.externals.cluster_expression import apply_leiden
+from sidus.logging import sidus_logger
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._tables import TablesHandler, _get_adata_rep
 
 
 def compute_igraph_modularity(adata, labels, graph=None):
@@ -64,13 +63,13 @@ def compute_igraph_modularity(adata, labels, graph=None):
 
 
 @_docstring.interpd
-class ClusterEval(TablesUtil):
+class ClusterEval(TablesHandler):
     """
     class for evaluating clustering results.
 
     Args:
-        %(TablesUtil:args)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        %(TablesHandler:args)s
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
     def __init__(
@@ -118,7 +117,7 @@ class ClusterEval(TablesUtil):
 
     def _leiden_clustering(self, c_table_name, param):
         apply_leiden(
-            self.dtview.sdata,
+            self.sdata,
             table_name=c_table_name,
             leiden={
                 "resolution": param,
@@ -127,11 +126,11 @@ class ClusterEval(TablesUtil):
                 **self._leiden_kwargs,
             },
         )
-        adata = self.dtview.table(table_name=c_table_name)
+        adata = self.table(table_name=c_table_name)
         return adata.obs[self.cluster_key(param)].astype(str).to_numpy()
 
     def _kmeans_clustering(self, c_table_name, param):
-        adata = self.dtview.table(table_name=c_table_name)
+        adata = self.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
         labels = kmeans.fit_predict(
             _get_adata_rep(adata, self._use_rep)
@@ -143,7 +142,7 @@ class ClusterEval(TablesUtil):
         """
         Calculate clustering metrics for the given labels.
         """
-        adata = self.dtview.table(table_name=c_table_name)
+        adata = self.table(table_name=c_table_name)
         n_clusters = len(np.unique(labels))
         sidus_logger.debug("Number of clusters: %d", n_clusters)
         if n_clusters < 2:

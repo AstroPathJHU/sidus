@@ -7,11 +7,11 @@ from types import MappingProxyType
 from typing import Any, Union, Optional
 from pathlib import Path
 
-from .samplerefs import SampleSpatialPaths
-from ...shared._constants import VisiumCONST
-from ...shared._docs import _docstring
-from ...logging import sidus_logger
-from ...logging._log_constants import WARN
+from sidus.io.paths.samplerefs import SampleSpatialPaths
+from sidus.logging import sidus_logger
+from sidus.logging._log_constants import WARN
+from sidus.shared._constants import VisiumCONST
+from sidus.shared._docs import _docstring
 
 
 @_docstring.interpd

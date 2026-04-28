@@ -15,13 +15,13 @@ import param
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from ..tools._utils import _is_discrete
-from ..tools.sdata_utils.helpers import (
+from sidus.shared._constants import PlotOptions, PlotDocs, PlotWidgets
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._tables import (
     set_adata_nunique,
     _select_adata_elements_by_nunique,
 )
-from ..shared._constants import PlotOptions, PlotDocs, PlotWidgets
-from ..shared._docs import _docstring
+from sidus.tools._utils import _is_discrete
 
 
 class HVRenderBase(param.Parameterized):

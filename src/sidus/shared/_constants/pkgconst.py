@@ -37,6 +37,19 @@ class DCONST:
     TOTAL_COUNTS = "total_counts"
     SCORE_EXTEN = "score"
     COUNTS_EXTEN = "counts"
+    #
+    DISPLACEMENT_INTERP = {
+        "order": 1,
+        "mode": "nearest",
+        "cval": 0.0,
+        "prefilter": True,
+    }
+    IMAGE_INTERP = {
+        "order": 1,
+        "mode": "constant",
+        "cval": 0.0,
+        "prefilter": True,
+    }
 
 
 @dataclass
@@ -57,6 +70,12 @@ class SIDUSCONST:
     """
     Label used to identify a sample's data.
     """
+    #
+    SIDUS_KEYS = [DATATYPE_KEY, MODALITY_KEY, MERGED_KEY, SAMPLEID_KEY]
+    DEFAULT_SIDUS_KEYS = [None, None, MERGED_KEY_ID, SAMPLE_LABEL]
+    #
+    SIDUS_DEFAULT_ATTRS_LIST = [SIDUS_KEYS, DEFAULT_SIDUS_KEYS]
+    #
     ANNOTATIONS = "annotations"
     """
     Label used to identify a sample's annotations.

@@ -5,7 +5,7 @@ logging class for the package
 import logging
 import warnings
 
-from ._log_constants import LOGDEFS
+from sidus.logging._log_constants import LOGDEFS
 
 # these messages are coming from spatialdata_io and we are ignoring it
 # because it is not something we can control / maintain thus it just

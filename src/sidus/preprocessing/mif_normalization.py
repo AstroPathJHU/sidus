@@ -9,8 +9,8 @@ import pandas as pd
 import scanpy as sc
 from sklearn.preprocessing import StandardScaler
 
-from ..logging import sidus_logger
-from ..tools._math import relative_error
+from sidus.logging import sidus_logger
+from sidus.tools._math import relative_error
 
 
 def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):

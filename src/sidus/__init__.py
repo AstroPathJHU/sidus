@@ -1,12 +1,12 @@
 """data visualization and stuff"""
 
-from . import analysis
-from . import io
-from . import logging
-from . import plotting
-from . import shared
-from . import tools
-from . import externals
+from sidus import analysis
+from sidus import io
+from sidus import logging
+from sidus import plotting
+from sidus import shared
+from sidus import tools
+from sidus import externals
 
 __all__ = (
     "analysis",

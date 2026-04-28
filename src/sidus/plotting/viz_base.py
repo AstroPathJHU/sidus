@@ -5,29 +5,33 @@ basic class for graphing and visualizing things
 from collections.abc import Mapping
 from math import ceil
 from types import MappingProxyType
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 
 from cycler import cycler
-from geopandas import GeoDataFrame
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
-from spatialdata import SpatialData
+
+from sidus.shared._docs import _docstring
+from sidus.tools.sdata_utils._helpers import ElementTypes, ElementHandler
 
 
+@_docstring.interpd
 class VizBase:
     """
     class to hold visualization methods
 
     Args:
-        sdata: A :class:`~spatialdata.SpatialData` object which has
-            the *sidus* keys added.
+        data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
+            :class:`~anndata.AnnData` instance containing elements.
+        %(element_sampleid)s
+        %(element_coordinate_system)s
         ax: the axis to display on
-        axes_visible: whether or not to turn of the axis (Default: True)
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
             Note, will currently only be applied if the figure already has
             a legend definition.
+        axes_visible: whether or not to turn of the axis (Default: True)
         fontsize: A fontsize, all fonts in the figure will be relative to this
             fontsize. Set to ``None`` to turn off font handling.
         **kwargs: A mapping of keyword arguments passed to ``plt.axes``
@@ -35,34 +39,59 @@ class VizBase:
 
     def __init__(
         self,
-        sdata: Optional[SpatialData] = None,
+        data: Optional[ElementTypes] = None,
+        sampleid: Optional[Union[str, int]] = None,
+        coordinate_system: Optional[str] = None,
         ax=None,
-        axes_visible: Optional[bool] = True,
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        fontsize: Optional[int] = 8,
+        axes_visible: Optional[bool] = True,
+        fontsize: Optional[int] = 6,
         **kwargs,
     ):
         #
-        if sdata is not None and not isinstance(sdata, SpatialData):
-            if isinstance(sdata, GeoDataFrame):
-                raise TypeError(
-                    "sdata must be an instance of spatialdata.SpatialData, "
-                    "use shapes_element_id for GeoDataFrame input."
-                )
-            raise TypeError(
-                "sdata must be an instance of spatialdata.SpatialData"
-            )
-        self.sdata = sdata if sdata is not None else SpatialData()
+        self.ehandler, kwargs = self._get_element_handler(
+            data, sampleid, coordinate_system, **kwargs
+        )
         #
-        self.__fig_defaults(fig_kwargs)
-        self.__axes_visible = axes_visible
+        self._fig_defaults(fig_kwargs)
+        self._axes_visible = axes_visible
         self.ax = ax
         self.fig = None
         self._legend_kwargs = dict(legend_kwargs)
-        self.__axes_defaults(**kwargs)
-        self.__set_fontsize_dict(fontsize)
+        self._axes_defaults(**kwargs)
+        self._set_fontsize_dict(fontsize)
         #
+
+    @property
+    def coordinate_system(self) -> str:
+        """
+        The validated coordinate system for elements to plot.
+        """
+        return self.ehandler.coordinate_system
+
+    def _get_element_handler(
+        self,
+        data: ElementTypes,
+        sampleid: Union[str, int],
+        coordinate_system: str,
+        **kwargs,
+    ):
+        """
+        get the elements to plot based on the kwargs and the sdata
+        """
+        element_kwargs = {}
+        for element in ["images", "labels", "shapes", "points"]:
+            label = f"{element}_element_id"
+            element_kwargs[label] = kwargs.pop(label, None)
+        #
+        ehandler = ElementHandler(
+            data=data,
+            sampleid=sampleid,
+            coordinate_system=coordinate_system,
+            **element_kwargs,
+        )
+        return ehandler, kwargs
 
     @staticmethod
     def _init_default_kwd_dict(
@@ -76,7 +105,7 @@ class VizBase:
         #
         return {}
 
-    def __fig_defaults(self, fig_kwargs):
+    def _fig_defaults(self, fig_kwargs):
         #
         fig_kwargs = dict(fig_kwargs)
         fig_kwargs.setdefault("layout", "constrained")
@@ -85,7 +114,7 @@ class VizBase:
         #
         self._fig_kwargs = fig_kwargs
 
-    def __axes_defaults(self, **axes_kwargs):
+    def _axes_defaults(self, **axes_kwargs):
         #
         self._axes_kwargs = dict(axes_kwargs)
         #
@@ -118,7 +147,7 @@ class VizBase:
         )
         #
 
-    def __set_fontsize_dict(self, fontsize):
+    def _set_fontsize_dict(self, fontsize):
         #
         fontsize_dict = {}
         #
@@ -199,7 +228,7 @@ class VizBase:
         #
         self._handle_tick_fonts("y", max_def=ymax_def)
 
-    def __create_fig(self):
+    def _create_fig(self):
         """
         create a figure if it does not exist
         """
@@ -209,14 +238,14 @@ class VizBase:
             self.fig = plt.figure(**self._fig_kwargs)
             self.ax = plt.axes()
 
-        if not self.__axes_visible:
+        if not self._axes_visible:
             self.ax.axis("off")
 
     def show(self):
         """
         show the figure
         """
-        self.__create_fig()
+        self._create_fig()
 
     def add_arial(self):
         """
@@ -238,12 +267,22 @@ class VizBase:
 class SubPlots:
     """
     Class to create subplots and apply formatting.
+
+    Args:
+        *args: A variable number of plot objects to display as subplots. Each
+            plot object should have a ``show`` method that displays the plot
+            on its axis.
+        columns: The number of columns to use for the subplots (Default: 2).
+        set_aspect: Whether to set the aspect ratio of the subplots to "equal"
+            (Default: True).
+        **kwargs: A mapping of keyword arguments passed to ``plt.figure`` for
+            figure creation.
     """
 
     def __init__(self, *args, columns=2, set_aspect=True, **kwargs):
         #
         rows = ceil(len(args) / columns)
-        self.fig = plt.figure(**self.__fig_defaults(kwargs))
+        self.fig = plt.figure(**self._fig_defaults(kwargs))
         self.axs = []
         #
         for i, pl in enumerate(args):
@@ -257,7 +296,7 @@ class SubPlots:
             for ax in self.axs:
                 ax.set_aspect("equal", adjustable="box")
 
-    def __fig_defaults(self, fig_kwargs):
+    def _fig_defaults(self, fig_kwargs):
         #
         fig_kwargs = dict(fig_kwargs)
         fig_kwargs.setdefault("layout", "constrained")

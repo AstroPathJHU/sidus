@@ -1,10 +1,13 @@
 """circuss warnings"""
 
-import warnings
+from contextlib import contextmanager
 import functools
+import logging
+import warnings
 
-from .sidus_logging import sidus_logger
-from ._log_constants import WARN
+
+from sidus.logging.sidus_logging import sidus_logger
+from sidus.logging._log_constants import LOGDEFS, WARN
 
 
 def deprecated_function(new_function, _logger=sidus_logger):
@@ -69,3 +72,21 @@ def deprecated_arg_name(aliases, _logger=sidus_logger):
         return wrapper
 
     return decorator
+
+
+@contextmanager
+def _suppress_spatialdata_warnings(
+    logger_name: str = LOGDEFS.SPATIAL_DATA_LOGGER,
+    level=logging.ERROR,
+    warning_action=LOGDEFS.IGNORE,
+):
+    """Context manager to suppress warnings from SpatialData logger."""
+    logger = logging.getLogger(logger_name)
+    old_level = logger.level
+    logger.setLevel(level)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter(warning_action)
+            yield
+    finally:
+        logger.setLevel(old_level)

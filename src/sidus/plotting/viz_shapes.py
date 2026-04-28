@@ -16,22 +16,24 @@ from matplotlib.colors import Colormap
 import numpy as np
 from pandas import CategoricalDtype
 
-from ..tools._colors import validate_cmap
-from ..tools._utils import (
-    _is_discrete,
-    _column_to_category,
-    _update_dict_with_defaults,
-)
-from ..tools.spatial import (
+from sidus.plotting.viz_image import ShowImage
+from sidus.shared._constants import ShowShapesOptions
+from sidus.shared._docs import _docstring
+from sidus.tools._colors import validate_cmap
+from sidus.tools.spatial import (
     _is_point,
     _transform_geoms,
     _translate_geoms,
     _geom_to_point,
 )
-from ..tools.sdata_utils.accessors import ShapesHandler
-from .viz_image import ShowImage
-from ..shared._constants import ShowShapesOptions
-from ..shared._docs import _docstring
+from sidus.tools._utils import (
+    _is_discrete,
+    _column_to_category,
+    _update_dict_with_defaults,
+    _get_std_title,
+)
+from sidus.tools.sdata_utils._shapes import ShapesHandler
+from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
 class ShowShapesBase:
@@ -57,14 +59,14 @@ class ShowShapesBase:
         geom_kwargs: dict[str, Any],
         shape_key: str,
         ax,
-        transform,
+        coordinate_system,
         bb: tuple[float, float, float, float] = None,
     ):
         self._geom_data: GeoDataFrame = geom_data
         self._geom_kwargs: dict[str, Any] = geom_kwargs
         self._shape_key: str = shape_key
-        self._transform = transform
-        self._bb = bb
+        self._coordinate_system = coordinate_system
+        self._bb = _get_scaled_bb(geom_data, bb, self._coordinate_system)
         self.ax = ax
 
     def _handle_color_defaults(self, backend, categorical=True) -> None:
@@ -99,7 +101,7 @@ class ShowGeomShapes(ShowShapesBase):
         if not self._geom_kwargs.get("column"):
             # no column provided, use default discrete legend
             self._handle_color_defaults("geopandas", categorical=False)
-            return ShowShapesOptions.CONTINOUS_GEO_LEGEND
+            return ShowShapesOptions.CONTINOUS_GEO_LEGEND.copy()
         #
         column_data = self._geom_data[self._geom_kwargs["column"]]
         #
@@ -119,10 +121,10 @@ class ShowGeomShapes(ShowShapesBase):
         ):
             _column_to_category(self._geom_data, self._geom_kwargs["column"])
             self._handle_color_defaults("geopandas")
-            return ShowShapesOptions.DISCRETE_GEO_LEGEND
+            return ShowShapesOptions.DISCRETE_GEO_LEGEND.copy()
         #
         self._handle_color_defaults("geopandas", categorical=False)
-        return ShowShapesOptions.CONTINOUS_GEO_LEGEND
+        return ShowShapesOptions.CONTINOUS_GEO_LEGEND.copy()
 
     def _legend_defaults(self):
         #
@@ -157,14 +159,18 @@ class ShowGeomShapes(ShowShapesBase):
         Sets up defaults for the cells
         """
         if not _is_point(self._geom_data):
-            defaults = ShowShapesOptions.GEOM_CELLS_POLY
+            defaults = ShowShapesOptions.GEOM_CELLS_POLY.copy()
         else:
-            defaults = ShowShapesOptions.GEOM_CELLS_POINTS
+            defaults = ShowShapesOptions.GEOM_CELLS_POINTS.copy()
             if "radius" in self._geom_data.columns:
                 self._geom_kwargs.setdefault(
                     "markersize",
                     self._geom_data["radius"]
-                    / self._geom_kwargs.pop("markerscaling", 1),
+                    * self._geom_kwargs.pop("markerscaling", 1),
+                )
+            else:
+                self._geom_kwargs.setdefault(
+                    "markersize", 5 * self._geom_kwargs.pop("markerscaling", 1)
                 )
         #
         self._set_geom_kwarg_defaults(defaults)
@@ -174,7 +180,9 @@ class ShowGeomShapes(ShowShapesBase):
         Sets up defaults for shapes that are not cells or annotations.
         """
         if _is_point(self._geom_data):
-            self._set_geom_kwarg_defaults(ShowShapesOptions.GEOM_CELLS_POINTS)
+            self._set_geom_kwarg_defaults(
+                ShowShapesOptions.GEOM_CELLS_POINTS.copy()
+            )
             if "radius" in self._geom_data.columns:
                 self._geom_data["geometry"] = self._geom_data[
                     "geometry"
@@ -187,7 +195,7 @@ class ShowGeomShapes(ShowShapesBase):
         """
         Sets up defaults for shapes that are not cells or annotations.
         """
-        self._set_geom_kwarg_defaults(ShowShapesOptions.GEOM_SHAPES)
+        self._set_geom_kwarg_defaults(ShowShapesOptions.GEOM_SHAPES.copy())
 
     def _annos_defaults(self) -> dict:
         """
@@ -265,8 +273,7 @@ class ShowGeomShapes(ShowShapesBase):
         self._geom_data = _translate_geoms(self._geom_data, self._bb)
         # scale the geometry if needed
         self._geom_data = _transform_geoms(
-            self._geom_data,
-            self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+            self._geom_data, self._coordinate_system
         )
         # set legend defaults
         self._legend_defaults()
@@ -329,7 +336,6 @@ class ShowDatashaderShapes(ShowShapesBase):
         agg = canvas.points(
             self._geom_data, geometry="geometry", agg=agg_function
         )
-
         if "spread" in self._geom_kwargs:
             s_args = _update_dict_with_defaults(
                 self._geom_kwargs, ShowShapesOptions.DATASHADE_SPREAD.copy()
@@ -342,6 +348,10 @@ class ShowDatashaderShapes(ShowShapesBase):
             agg = tf.dynspread(agg, *ds_args.values())
         # Apply shading
         shade_args = _update_dict_with_defaults(self._geom_kwargs, shade_args)
+        #
+        if shade_args["alpha"] < 1.0:
+            shade_args["alpha"] = int(shade_args["alpha"] * 255)
+
         #
         if "cmap" in self._geom_kwargs:
             cmap = self._geom_kwargs["cmap"]
@@ -358,7 +368,6 @@ class ShowDatashaderShapes(ShowShapesBase):
                     )
             shade_args["cmap"] = cmap
             shade_args["color_key"] = cmap
-
         #
         shaded = tf.shade(agg, **shade_args)
         img = shaded.to_pil()
@@ -433,8 +442,7 @@ class ShowDatashaderShapes(ShowShapesBase):
         """
         #
         self._geom_data = _transform_geoms(
-            self._geom_data,
-            self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+            self._geom_data, self._coordinate_system
         )
         canvas_size = self._compute_canvas_size()
         #
@@ -463,15 +471,16 @@ class ShowDatashaderShapes(ShowShapesBase):
 @_docstring.interpd
 class ShowShapes(ShowImage):
     """
-    Class for plotting the shapes over the images.
+    Class for plotting the shapes with or without the images.
 
-    This class overlays geometric shapes stored in `shapes` elements onto
-    images for visualization. It supports filtering, coloring, and
+    This class overlays geometric shapes stored in ``shapes`` elements
+    of a :class:`~spatialdata.SpatialData` instance, optionally over
+    ``images`` elements for visualization. It supports filtering, coloring, and
     customization through various inputs and plotting configurations.
 
-    By default, all geometries for the provided `sampleid` are concatenated
-    and plotted. Specific elements can be targeted using `shapes_element_id`.
-    Additionally, a `column` can be specified for coloring the geometries,
+    By default, all geometries for the provided ``sampleid`` are concatenated
+    and plotted. Specific elements can be targeted using ``shapes_element_id``.
+    Additionally, a ``column`` can be specified for coloring the geometries,
     with optional filtering.
 
     Features:
@@ -481,8 +490,6 @@ class ShowShapes(ShowImage):
         - Support for large datasets via Datashader (geometries > 5000). To
           force plotting as a geometry specify `"as_geometry": True` to
           `shapes_kwargs`.
-        - Customizable coloring and alpha transparency for geometries.
-        - Defaults tailored for points, boundaries, and annotations.
         - For non "Point" geometries, if no "edgecolor" is provided then
           boundaries are replotted for clarity with an "alpha" of 0.7 and
           "lw" from ``shapes_kwargs``.
@@ -491,22 +498,46 @@ class ShowShapes(ShowImage):
         %(ShowImage:args)s
         shapes_element_id: Specifies the element or list of elements in
             :attr:`~spatialdata.SpatialData.shapes` to plot. If ``None``, all
-            shapes for the given `sampleid` are plotted. Can also accept a
+            shapes for the given ``sampleid`` are plotted. Can also accept a
             :class:`~geopandas.GeoDataFrame`.
-        column: Column name for coloring geometries. Can also be a mapping
-            where keys are column names and values are a single or
-            list/tuple of value(s) to filter the column on. Defaults to None.
-            Valid columns are a column in the ``shapes`` element, a column in
-            the ``obs`` field of a ``table`` element, or a row index in the
-            ``var`` field of a ``table`` element. In theory multiple mappings
-            could be passed, however only a single filter has been tested.
-        table_name: Name of the table used for lookups when `column` is
-            provided. Defaults to None and a lookup is attemtped.
-        shapes_kwargs: Keyword arguments for customizing shapes' plot styles,
-            passed to :meth:`geopandas.GeoDataFrame.plot` or datashader.
-            Defaults to an empty mapping. To specify arguments
-            separately for cells pass a "cells_kwargs" mapping to the
-            variable (will use the regular mapping if not provided).
+        column: Column name for coloring geometries, should be
+            a column(s) in the :attr:`~spatialdata.SpatialData.shapes`
+            element(s) or in a related :attr:`~spatialdata.SpatialData.tables`
+            element. Valid elements are "obs", "var" (with "vals" or
+            "var_column"), "obsm" (use ":" to separate awkward array fields
+            for indexing).  A ``list`` can be passed for multiple ``shapes``
+            elements. Can also be a mapping where keys are column names and
+            values are keyword arguments for accessing the table. Accepted
+            keys include "table_name" (specifies a ``tables`` to use), "layer"
+            (specifies a ``layer`` or ``obsm`` representation to use for the
+            data), "var_column" (specifies the a column in ``var`` to search
+            for the ``column`` key(s)). e.g.
+            ``{"phenotype": {"table_name": "sample_1", "layer": "leiden"}}``
+        groups: A mapping specifying column names to values for filtering
+            ``shapes`` before plotting. Use a list of mappings for multiple
+            ``shapes``, each mapping is combined as a single filter. The keys
+            should be column names in :attr:`~spatialdata.SpatialData.shapes`
+            element(s) or in a related :attr:`~spatialdata.SpatialData.tables`
+            element. Only "obs" categorical groups are currently supported.
+            Values should
+            be the values to filter on or keyword arguments for accessing the
+            table (similar to ``column`` above). In this case use either "vals"
+            or the column name as the key for the values to filter on. e.g.
+            ``{"phenotype": {"table_name": "sample_1", "vals": "CD8"}}`` or
+            ``{"phenotype": {"table_name": "sample_1", "phenotype": "CD8"}}``.
+        shapes_kwargs: Keyword arguments for customizing ``shapes`` plotting.
+            These are passed to :meth:`geopandas.GeoDataFrame.plot` or
+            datashader.  Arguments can be specified separately to sub-mappings
+            for  ``shapes`` with the following special columns (mapping keys);
+            "cell_id" or "cellid" ("cells_kwargs"), "spot_id" ("spots_kwargs"),
+            and "lname" ("annos_kwargs"). Reverts to the base mapping if not
+            provided. Additional keywords include "as_geometry" (bool),
+            "as_datashader" (bool), "categorical" (bool), "cmap"
+            (see details below), arguments for datashader spread and dynspread
+            should be passed prefixed with the respective function name
+            (e.g. "spread" or "dynspread"), and "markerscaling" for scaling
+            "cells" when plotting as points. See the tutorials linked below for
+            examples.
         **kwargs: Keyword arguments for :class:`.ShowImage`.
 
     .. seealso::
@@ -516,26 +547,26 @@ class ShowShapes(ShowImage):
         :class:`.ShowImage`
             - For additional details on plotting image elements.
 
-    Color Logic:
-        - By default each geometery is randomly colored.
-        - A ``color`` argument is passed to ``shapes_kwargs``, revert to
-          :meth:`geopandas.GeoDataFrame.plot` behavior (note that this
-          overides other coloring mechanisms and cannot be used with a
-          ``column`` argument).
-        - A ``column`` argument is passed, use provided ``cmap`` and
-          "tab10" by default.
-        - A ``cmap`` can be passed to ``shapes_kwargs`` as:
-            - a list of colors
-            - a valid color map
-            - the name of a valid ``matplotlib``
-            - a mapping with keys for ``column`` categories and values
-              specifying the colors
-            - a :class:`~pandas.DataFrame` with a color column and a column
-              the same name as ``column`` input for the categories.
+    .. note::
+
+        The ``shapes`` colors are based on the ``column`` input. By default
+        ``shapes`` with the column "lname" are colored by that column,
+        otherwise ``shapes`` are colored randomly. Passing a ``color`` to
+        ``shapes_kwargs`` overrides the use of the ``column`` input, reflecting
+        the default  :meth:`geopandas.GeoDataFrame.plot` behavior. When
+        using the ``color`` argument ensure that the column is present in the
+        ``shapes`` element to plot.
+
+    Colormaps can be passed as a ``cmap`` to ``shapes_kwargs`` as:
+        - a list of colors
+        - a valid color map
+        - the name of a valid ``matplotlib`` colormap
+        - a mapping with keys for ``column`` categories and values
+            specifying the colors
+        - a :class:`~pandas.DataFrame` with a color column and a column
+            the same name as ``column`` input for the categories.
 
     Cell Defaults:
-        - Can be supplied separately as a ``cells_kwargs`` mapping to
-          ``shapes_kwargs``, otherwise just uses the ``shapes_kwargs``.
         - For points the following are set; alpha to 0.75, edgecolor to "none",
           lw to 0.25, radius to use radius column
         - For boundaries the following are set; alpha to 0.25 and lw to 0.45
@@ -552,101 +583,104 @@ class ShowShapes(ShowImage):
         *args,
         shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         column: Union[str, Mapping[str, Any]] = None,
-        cmin: Optional[float] = None,
         groups: Mapping[str, Any] = MappingProxyType({}),
-        table_name: Optional[str] = None,
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, shapes_element_id=shapes_element_id, **kwargs)
         #
-        self.__shapes_kwargs = dict(shapes_kwargs)
-        self._get_shapes(shapes_element_id, column, groups, cmin, table_name)
-        self.__axes_defaults()
-        self.__sort_shapes()
+        self._shapes_kwargs = dict(shapes_kwargs)
+        self._get_shapes(shapes_element_id, column, groups)
+        self._axes_shape_defaults()
 
-    def _get_shapes(self, shapes_element_id, column, groups, cmin, table_name):
+    def _get_shapes(self, shapes_element_id, column, groups):
         #
-        if column is None and "column" in self.__shapes_kwargs:
-            column = self.__shapes_kwargs.get("column")
+        if column is None and "column" in self._shapes_kwargs:
+            column = self._shapes_kwargs.get("column")
         #
-        self.__shapes = ShapesHandler(
-            self.sdata,
-            sampleid=self._sampleid,
-            bb=self._img.bb,
-            coordinate_system=self._img.coordinate_system,
+        self._shapes = ShapesHandler(
+            self.ehandler.edata,
+            sampleid=self.ehandler.sampleid,
             element_id=shapes_element_id,
+            bb=self._images.bb,
+            coordinate_system=self.coordinate_system,
             column=column,
             groups=groups,
-            cmin=cmin,
-            table_name=table_name,
         )
         #
-        self._shapes_data = self.__shapes.get_shapes()
+        self._shapes_data = self._shapes.get_shapes()
 
-    def __axes_defaults(self):
+    def _get_filter_label(self, filter_dict):
+        #
+        column, column_values = next(iter(filter_dict.items()))
+        sub_values = column_values.get("vals", column_values.get(column))
+        #
+        if sub_values is None:
+            return str(column)
+        #
+        if isinstance(sub_values, (list, tuple)):
+            values_str = ", ".join(map(str, sub_values))
+        else:
+            values_str = str(sub_values)
+        #
+        return f"{column}: {values_str}"
+
+    def _axes_shape_defaults(self, **_):
         """ """
         # if self.PLOT_PARENT == "RATIOHEATMAP":
         #    return
         #
-        title = None
-        if self._sampleid is not None:
-            title = f"Sample ID: {self._sampleid}"
+        plot_name = []
         #
-        shape_label = self.__shapes.shape_label()
-        if shape_label is not None:
-            if title is not None:
-                title = "\n".join((title, shape_label))
-            else:
-                title = shape_label
+        for ganno_id, filter_dict in self._shapes.element_filters.items():
+            #
+            column = filter_dict.get("column")
+            groups = filter_dict.get("groups")
+            #
+            ganno_label = _get_std_title(ganno_id)
+            #
+            if column and next(iter(column.keys())) is not None:
+                column_label = _get_std_title(self._get_filter_label(column))
+                ganno_label += f" -\n color by: {column_label}"
+            #
+            if groups:
+                ganno_label += "; filtered on: "
+                filter_labels = []
+                for group_key, group_val in groups.items():
+                    filter_labels.append(
+                        self._get_filter_label({group_key: group_val})
+                    )
+                ganno_label += _get_std_title("; ".join(filter_labels))
+            #
+            plot_name.append(ganno_label)
+        #
+        if not plot_name and self.ehandler.sampleid is not None:
+            plot_name.append(f"Sample ID: {self.ehandler.sampleid}")
+        #
+        if plot_name:
+            title = "\n".join(plot_name)
+        else:
+            title = None
         self._axes_kwargs.setdefault("title", title)
 
-    def __sort_shapes(self):
+    def _get_shape_key(self, ganno: GeoDataFrame) -> str:
         """
         Separates cells and annotation geometries.
 
         Cell geometeries are identified by having a "cellid" column and
         annotations by having a "lname" column.
         """
-        self._annos_data = None
-        self._cells_data = None
-        self._spots_data = None
-        #
-        if self._shapes_data is None:
-            return
-        #
-        isnull_cols = []
-        #
-        if "lname" in self._shapes_data.columns:
-            self._annos_data = self._shapes_data[
-                self._shapes_data["lname"].notna()
-            ].copy()
-            isnull_cols.append("lname")
-        #
-        if "cellid" in self._shapes_data.columns:
-            self._cells_data = self._shapes_data[
-                self._shapes_data["cellid"].notna()
-            ].copy()
-            isnull_cols.append("cellid")
-        #
-        if "cell_id" in self._shapes_data.columns:
-            self._cells_data = self._shapes_data[
-                self._shapes_data["cell_id"].notna()
-            ].copy()
-            isnull_cols.append("cell_id")
-        #
-        if "spot_id" in self._shapes_data.columns:
-            self._spots_data = self._shapes_data[
-                self._shapes_data["spot_id"].notna()
-            ].copy()
-            isnull_cols.append("spot_id")
-        #
-        self._shapes_data = self._shapes_data[
-            self._shapes_data[isnull_cols].isna().all(axis=1)
-        ].copy()
-        #
+        if "lname" in ganno.columns:
+            return ganno[ganno["lname"].notna()].copy(), "annos"
+        if "cellid" in ganno.columns:
+            return ganno[ganno["cellid"].notna()].copy(), "cells"
+        if "cell_id" in ganno.columns:
+            return ganno[ganno["cell_id"].notna()].copy(), "cells"
+        if "spot_id" in ganno.columns:
+            return ganno[ganno["spot_id"].notna()].copy(), "spots"
+        return ganno.copy(), "shapes"
 
-    def _plot_shape(self, geom_data: GeoDataFrame, shape_key: str) -> None:
+    def _plot_shape(self, ganno_id: str, geom_data: GeoDataFrame) -> None:
         """
         Plot a single geometry dataset.
 
@@ -657,18 +691,28 @@ class ShowShapes(ShowImage):
         if geom_data is None or geom_data.empty:
             return
         #
-        geom_kwargs = self.__shapes_kwargs.pop(
-            f"{shape_key}_kwargs", deepcopy(self.__shapes_kwargs)
+        geom_data, shape_key = self._get_shape_key(geom_data)
+        #
+        geom_kwargs = self._shapes_kwargs.pop(
+            f"{shape_key}_kwargs", deepcopy(self._shapes_kwargs)
         )
+        #
+        column = None
+        column_filter = self._shapes.element_filters[ganno_id]["column"]
+        #
+        if column_filter:
+            column = next(iter(column_filter.keys()))
+            if column in ("cellid", "cell_id", "spot_id"):
+                column = None
         #
         if (
             shape_key == "annos"
             and "color" not in geom_kwargs
-            and self.__shapes.column is None
+            and column is None
         ):
             geom_kwargs.setdefault("column", "lname")
         #
-        geom_kwargs.setdefault("column", self.__shapes.column)
+        geom_kwargs.setdefault("column", column)
         # if column check if all values are null and return if so
         if geom_kwargs.get("column") is not None:
             if geom_data[geom_kwargs["column"]].isnull().all():
@@ -678,21 +722,21 @@ class ShowShapes(ShowImage):
             geom_kwargs.pop("as_geometry", False) or len(geom_data) <= 10000
         ):
             ShowGeomShapes(
-                geom_data,
-                geom_kwargs,
-                shape_key,
-                self.ax,
-                self.__shapes.transform_to_cs(),
-                self.__shapes.scaled_bb,
+                geom_data=geom_data,
+                geom_kwargs=geom_kwargs,
+                shape_key=shape_key,
+                ax=self.ax,
+                coordinate_system=self.coordinate_system,
+                bb=self._shapes.bb,
             ).plot_geoms()
         else:
             ShowDatashaderShapes(
-                geom_data,
-                geom_kwargs,
-                shape_key,
-                self.ax,
-                self.__shapes.transform_to_cs(),
-                self.__shapes.bb,
+                geom_data=geom_data,
+                geom_kwargs=geom_kwargs,
+                shape_key=shape_key,
+                ax=self.ax,
+                coordinate_system=self.coordinate_system,
+                bb=self._shapes.bb,
             ).plot_datashader()
 
     def show(self):
@@ -702,8 +746,8 @@ class ShowShapes(ShowImage):
         Plots shapes, cells, and annotations using the specified configurations.
         """
         super().show()
-        for key in ["cells", "spots", "shapes", "annos"]:
-            self._plot_shape(getattr(self, f"_{key}_data", None), key)
+        for ganno_id, ganno in self._shapes_data.items():
+            self._plot_shape(ganno_id, ganno)
         #
         self.ax.set(**self._axes_kwargs)
         self._handle_fonts()

@@ -10,14 +10,13 @@ from pathlib import Path
 from pandas import read_csv as pd_read_csv
 import scanpy as sc
 
-from ..shared._docs import _docstring
-from ..tools._utils import SIDUSRAND
-from ..tools.sdata_utils.accessors import TablesUtil
-from ..tools.sdata_utils.helpers import _set_rand_state
+from sidus.shared._docs import _docstring
+from sidus.tools._utils import SIDUSRAND
+from sidus.tools.sdata_utils._tables import TablesHandler
 
 
 @_docstring.interpd
-class ClusterExprScanpy(TablesUtil):
+class ClusterExprScanpy(TablesHandler):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
 
@@ -26,8 +25,8 @@ class ClusterExprScanpy(TablesUtil):
     to import a file with the clustering data.
 
     Args:
-        %(TablesUtil:args)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        %(TablesHandler:args)s
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
     sc_cluster = {
@@ -88,7 +87,7 @@ class ClusterExprScanpy(TablesUtil):
             self._apply_method_to_tables_from_dict(
                 self.sc_cluster, "leiden", leiden, c_table_name
             )
-            _set_rand_state(self.dtview.table(c_table_name))
+            self.set_valid_random_state(c_table_name)
 
     def import_clusters(
         self, table_name: str, clusters_filename: Union[str, Path]
@@ -98,7 +97,7 @@ class ClusterExprScanpy(TablesUtil):
         clusters_formatted = clusters.set_index("index").drop(
             columns="Unnamed: 0"
         )
-        adata = self.dtview.table(table_name)
+        adata = self.table(table_name)
         adata.obs = adata.obs.join(clusters_formatted)
 
 
@@ -118,7 +117,7 @@ def cluster_leiden(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         scale: Keyword argument mapping for :func:`scanpy.pp.scale`.
@@ -126,7 +125,7 @@ def cluster_leiden(
         neighbors: Keyword argument mapping for :func:`scanpy.pp.neighbors`.
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -151,11 +150,11 @@ def apply_umap(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project, on_samples=on_samples, umap=umap
@@ -178,11 +177,11 @@ def apply_leiden(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -196,7 +195,7 @@ def apply_leiden(
 
 
 @_docstring.interpd
-class RankAndDendrogramScanpy(TablesUtil):
+class RankAndDendrogramScanpy(TablesHandler):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
 
@@ -205,8 +204,8 @@ class RankAndDendrogramScanpy(TablesUtil):
     to import a file with the clustering data.
 
     Args:
-        %(TablesUtil:args)s
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        %(TablesHandler:args)s
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
     sc_rank_and_dendrogram = {
@@ -273,14 +272,14 @@ def rank_groups_and_get_dendrogram(
     rank groups and get dendrogram.
 
     Args:
-        %(TablesUtil:args)s
+        %(TablesHandler:args)s
         %(on_project)s
         %(on_samples)s
         rank_genes_groups: Keyword argument mapping for
                 :func:`scanpy.tl.rank_genes_groups`.
         dendrogram: Keyword argument mapping for
             :func:`scanpy.tl.dendrogram`.
-        **kwargs: Keyword arguments for :class:`.TablesUtil`.
+        **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
     RankAndDendrogramScanpy(*args, **kwargs).rank_genes_groups(
         on_project=on_project,

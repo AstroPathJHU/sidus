@@ -14,8 +14,8 @@ import holoviews as hv
 import numpy as np
 import param
 
-from .hv_base import ParamPlotBase
-from ..shared._constants import PlotDocs
+from sidus.plotting.hv_base import ParamPlotBase
+from sidus.shared._constants import PlotDocs
 
 
 class ObsVarElementBase(ParamPlotBase):

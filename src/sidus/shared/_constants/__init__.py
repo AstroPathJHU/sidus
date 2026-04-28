@@ -2,16 +2,21 @@
 constants for different operations
 """
 
-from .defaultconst import MIFDEFCONST
-from .pkgconst import (
+from sidus.shared._constants.defaultconst import MIFDEFCONST
+from sidus.shared._constants.pkgconst import (
     AnndataCONST,
     DCONST,
     MODALITYCONST,
     SIDUSCONST,
     SpatialDataCONST,
 )
-from .pathconst import AstroPathCONST, PCONST, VisiumCONST, XeniumCONST
-from .plotconst import (
+from sidus.shared._constants.pathconst import (
+    AstroPathCONST,
+    PCONST,
+    VisiumCONST,
+    XeniumCONST,
+)
+from sidus.shared._constants.plotconst import (
     PlotOptions,
     PlotDocs,
     PlotWidgets,
@@ -21,7 +26,7 @@ from .plotconst import (
     PCAHeatmapWidgets,
     ShowShapesOptions,
 )
-from .rnaconst import RNADCONST, GENESETCONST
+from sidus.shared._constants.rnaconst import RNADCONST, GENESETCONST
 
 __all__ = (
     "MIFDEFCONST",

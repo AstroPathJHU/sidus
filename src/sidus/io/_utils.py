@@ -30,14 +30,14 @@ from spatialdata.transformations._utils import compute_coordinates
 from xarray import DataArray, open_zarr, DataTree
 import zarr
 
-from ..shared._constants import (
+from sidus.shared._constants import (
     AstroPathCONST,
     MODALITYCONST,
     SpatialDataCONST as SDCONST,
     SIDUSCONST,
 )
-from ..tools._utils import _column_to_category, ImageProperties
-from ..tools.sdata_utils.helpers import (
+from sidus.tools._utils import _column_to_category, ImageProperties
+from sidus.tools.sdata_utils._utils import (
     update_sidus_attrs,
     sidus_element_label,
 )

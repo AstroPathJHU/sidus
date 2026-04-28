@@ -2,7 +2,7 @@
 Expose some of the elements from the module.
 """
 
-from .accessors import ImageHandler
+from sidus.tools.sdata_utils._images import ImageHandler
 
 
 def crop_xarray_image(*args, **kwargs):
@@ -20,9 +20,6 @@ def crop_xarray_image(*args, **kwargs):
         scale: Specify a scale to use. Defaults to None and auto generates the
             best scale to use based on viewport size and optimal image size
             of 1024x1024.
-        h: The height of the view port (defaults to 3)
-        w: The width of the view port (defaults to 3)
-        dpi: The dpi of the view port (defaults to 300)
 
     Returns:
         A Dask array of the image cropped to the bounding box.

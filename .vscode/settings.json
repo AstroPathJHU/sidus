@@ -20,8 +20,6 @@
         "comments": "#5C9148" // Change this to your preferred colour for single-line comments
     },
     "terminal.integrated.shellIntegration.enabled": false,
-    "python-envs.defaultEnvManager": "ms-python.python:conda",
-    "python-envs.defaultPackageManager": "ms-python.python:conda",
     "python.testing.pytestArgs": [
         "tests"
     ],

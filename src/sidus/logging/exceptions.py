@@ -1,6 +1,6 @@
 """sidus logging exceptions"""
 
-from .sidus_logging import sidus_logger
+from sidus.logging.sidus_logging import sidus_logger
 
 
 class InvalidInputPathError(TypeError):
@@ -112,3 +112,64 @@ class ColumnInputError(TypeError):
     def __init__(self, col_type):
         sidus_logger.error(self.COLUMN_INPUT_ERROR, type(col_type))
         super().__init__(self.COLUMN_INPUT_ERROR % type(col_type))
+
+
+class ElementLookupError(TypeError):
+    """
+    Raised when an invalid column type is passed in ShapesHandler
+
+    ShapesHandler is primarily used in plotting functions.
+    """
+
+    ELEMENT_LOOKUP_MISSING = (
+        "No %s found for requested ids: %s, sampleid: %s, and coordinate "
+        "system: %s."
+    )
+
+    ELEMENT_LOOKUP_MISSING_TABLES = (
+        "No %s found for requested ids: %s, sampleid: %s, column: %s, "
+        "var_column: %s, and coordinate system: %s."
+    )
+
+    def __init__(
+        self,
+        element_type,
+        requested_ids,
+        sampleid,
+        coordinate_system,
+        column,
+        var_column,
+    ):
+        if element_type != "tables":
+            sidus_logger.error(
+                self.ELEMENT_LOOKUP_MISSING,
+                element_type,
+                requested_ids,
+                sampleid,
+                coordinate_system,
+            )
+            super().__init__(
+                self.ELEMENT_LOOKUP_MISSING
+                % (element_type, requested_ids, sampleid, coordinate_system)
+            )
+        else:
+            sidus_logger.error(
+                self.ELEMENT_LOOKUP_MISSING_TABLES,
+                element_type,
+                requested_ids,
+                sampleid,
+                column,
+                var_column,
+                coordinate_system,
+            )
+            super().__init__(
+                self.ELEMENT_LOOKUP_MISSING_TABLES
+                % (
+                    element_type,
+                    requested_ids,
+                    sampleid,
+                    column,
+                    var_column,
+                    coordinate_system,
+                )
+            )

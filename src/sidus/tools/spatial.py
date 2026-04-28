@@ -2,6 +2,8 @@
 For spatial tools and stuff.
 """
 
+from typing import Optional, Union
+
 import cv2
 import imantics
 import numpy as np
@@ -10,9 +12,10 @@ from shapely import unary_union, get_coordinates, geometry, buffer
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
-from .sdata_utils.accessors import ShapesHandler
-from ..io._ioutils import add_shape
-from ._utils import _as_2d
+from sidus.io._utils import add_shape
+from sidus.tools._utils import _as_2d
+from sidus.tools.sdata_utils._shapes import ShapesHandler
+from sidus.tools.sdata_utils._utils import _validate_transform
 
 
 def join_geoms_on_category(
@@ -20,7 +23,6 @@ def join_geoms_on_category(
     sampleid=None,
     element_id=None,
     column=None,
-    table_name=None,
     label=None,
     filter_islands=False,
 ):
@@ -41,8 +43,8 @@ def join_geoms_on_category(
         sampleid=sampleid,
         element_id=element_id,
         column=column,
-        table_name=table_name,
     ).get_shapes()
+    shape_w_col = next(iter(shape_w_col.values()))
     radius = shape_w_col.radius.iloc[0]
     # merge regions with the same spot next to it, then clean up each group.
     shape_w_col["geometry"] = shape_w_col["geometry"].buffer(radius * 1.5)
@@ -110,45 +112,35 @@ def _is_point(geom_data) -> bool:
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
-def _validate_transform(transform, inverse=False) -> np.ndarray:
-    """
-    Validates the transformation matrix.
-
-    Args:
-        transform: The transformation matrix to validate.
-        inverse: Whether to validate the inverse transformation.
-
-    Returns:
-        The validated transformation matrix.
-    """
-    if isinstance(transform, BaseTransformation):
-        if inverse:
-            transform = transform.inverse()
-        return transform.to_affine_matrix(("x", "y"), ("x", "y"))
-    #
-    if not isinstance(transform, np.ndarray) and transform.shape != (3, 3):
-        raise ValueError("Transform must be a numpy array and a 3x3 matrix.")
-    #
-    if inverse:
-        return np.linalg.inv(transform)
-    #
-    return transform
-
-
-def _transform_geoms(geom_data, transform, inverse=False, inplace=True):
+def _transform_geoms(
+    geom_data: gpd.GeoDataFrame,
+    coordinate_system: Optional[str] = None,
+    transform: Optional[Union[BaseTransformation, np.ndarray]] = None,
+    inverse: bool = False,
+    inplace: bool = True,
+):
     """
     Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
     the bounds.
     """
+    #
     if isinstance(transform, Identity):
+        return geom_data
+    #
+    transform = _validate_transform(
+        geom_data,
+        coordinate_system=coordinate_system,
+        transform=transform,
+        inverse=inverse,
+    )
+    #
+    if np.equal(transform, np.eye(3)).all():
         return geom_data
     #
     if not inplace:
         geom_data = geom_data.copy()
-    #
-    transform = _validate_transform(transform, inverse=inverse)
     #
     transform = (
         transform[0:2, 0:2].flatten().tolist() + transform[0:2, 2].tolist()
@@ -272,7 +264,7 @@ def label_matrix_from_points(
             gdf["geometry"] = gdf["geometry"].buffer(buffer_size)
     #
     if transformation is not None:
-        _transform_geoms(gdf, transformation, inverse=True)
+        _transform_geoms(gdf, transform=transformation, inverse=True)
     #
     if size is None:
         _, _, maxx, maxy = gdf.total_bounds  # (minx, miny, maxx, maxy)

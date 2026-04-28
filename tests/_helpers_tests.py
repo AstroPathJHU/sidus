@@ -12,10 +12,10 @@ from warnings import catch_warnings, simplefilter
 from xarray import DataTree
 import zarr
 
-from sidus.tools import update_sidus_attrs
-from sidus import io
 from sidus import externals as ext
+from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
+from sidus.tools import update_sidus_attrs
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
 
@@ -160,15 +160,18 @@ def create_xarray_zarr(
     return test_store
 
 
-def load_rna_sdata(sampleid, files):
+def load_rna_sdata(sampleid, datafiles, with_attrs=True):
     """A spatial data object for pt15"""
-    sample_path = files / sampleid
+    sample_path = datafiles / sampleid
     #
     with catch_warnings():
         simplefilter("ignore")
         sdata = visum_rna_io(
             path=sample_path / "spatial_rna", dataset_id=sampleid
         )
+    #
+    if not with_attrs:
+        return sdata
     #
     return update_sidus_attrs(
         sdata,
@@ -180,13 +183,13 @@ def load_rna_sdata(sampleid, files):
     )
 
 
-def load_astropath_plotting_sdata(sid, dfiles):
+def load_astropath_plotting_sdata(sampleid, datafiles):
     """Load astropath sdata object"""
-    sample_path = dfiles / sid
+    sample_path = datafiles / sampleid
     spatialobj = io.load_astropath(
         1,
         sample_path,
-        slideid=sid,
+        slideid=sampleid,
         image=True,
         cells_table=True,
         cells_boundaries=True,
