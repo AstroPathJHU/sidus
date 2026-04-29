@@ -96,15 +96,31 @@ class ImageProperties:
         """
         Create ImageProperties from spatial image.
 
+        order of properties is determined by the order of
+        dimensions in the image.
+
         Args:
             image: The spatial image.
         """
-        origin = (image.y.values[0], image.x.values[0])
-        spacing = (image.y.values[1] - origin[0], image.x.values[1] - origin[1])
         #
-        if np.allclose(np.array(origin), np.array([0.0, 0.0])):
-            origin = (0.5, 0.5)
-        return cls(spacing, origin)
+        dims = [d for d in image.dims if d != "c"]
+        #
+        origin = [image[i].values[0] for i in dims]
+        spacing = [
+            (
+                image[i].values[1] - image[i].values[0]
+                if len(image[i].values) > 1
+                else 1.0
+            )
+            for i in dims
+        ]
+        #
+        ndim = image.ndim - 1
+        #
+        if np.allclose(np.array(origin), np.array([0.0] * ndim)):
+            origin = [0.5] * ndim
+        #
+        return cls(spacing, origin, ndim=ndim)
 
     @property
     def spacing(self) -> np.ndarray:
