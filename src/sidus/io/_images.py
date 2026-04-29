@@ -20,11 +20,9 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from sidus.io._transforms import (
-    DEFAULT_COORDINATE_SYSTEM,
-    _ngff_transform_from_xarray,
-    _parse_ngff_transforms,
-)
+from sidus.tools.sdata_utils._images import ImageProperties
+
+DEFAULT_COORDINATE_SYSTEM = "intrinsic"
 
 
 class ImageType(str, Enum):
@@ -46,6 +44,157 @@ ImageInputTypes = Union[
 ]
 
 
+def _parse_transform_to_spatial_axes(
+    transform: Mapping,
+    transform_type: str,
+    axes: list[Mapping],
+    spatial_axes: list[Mapping],
+):
+    """
+    Parse the spatial axes from a transformation definition.
+
+    Removes non-spatial parameters from the transformation
+    definition uses the input coordinate systems spatial axis ordering.
+    Allows for transformations to be defined with parameters for all axes,
+    but only the spatial parameters will be used.
+    """
+    #
+    xform = transform.get(transform_type)
+    if transform_type in ("scale", "translation"):
+        #
+        if len(spatial_axes) == len(xform):
+            return xform
+        #
+        if len(axes) == len(xform):
+            return [
+                t for axis, t in zip(axes, xform) if axis["type"] == "space"
+            ]
+    #
+    if transform_type in ("rotation", "affine"):
+        # probably a path input
+        if xform is None:
+            return None
+        #
+        if len(spatial_axes) == len(xform[0]):
+            return xform[0]
+        #
+        if len(axes) == len(xform[0]):
+            return [
+                [
+                    t
+                    for axis, t in zip(axes, transform_row)
+                    if axis["type"] == "space"
+                ]
+                for transform_row in xform
+            ]
+        #
+    raise ValueError(
+        f"Could not resolve transformation: {transform} from axes {axes}. ",
+        "Expected a parameter for each spatial axis or all axes.",
+    )
+
+
+def _validate_transform_dict(
+    image: Optional[DataArray] = None,
+    transform: Optional[dict] = None,
+    input_name: Optional[str] = "intrinsic",
+    output_name: Optional[str] = "global",
+    axes: Optional[list] = None,
+) -> dict:
+    """
+    Get the default coordinate system for the image.
+
+    Args:
+        image: The image for which to get the coordinate system.
+
+    Returns:
+        A dictionary representing the default coordinate system.
+    """
+    if axes is None:
+        if image is None:
+            raise ValueError(
+                "Must provide either an image or axes to validate the "
+                "transform."
+            )
+        axes = ImageProperties.from_spatial_image(image).axes
+    #
+    spatial_axes = [axis for axis in axes if axis.get("type") == "space"]
+    if not spatial_axes:
+        spatial_axes = [axis for axis in axes if axis.get("name") != "c"]
+    #
+    if transform is None:
+        transform = {"type": "identity"}
+    #
+    transform_type = transform["type"]
+    #
+    if transform_type in ("scale", "translation", "rotation", "affine"):
+        transform[transform_type] = _parse_transform_to_spatial_axes(
+            transform, transform_type, axes, spatial_axes
+        )
+    elif transform_type == "sequence":
+        #
+        updated_transforms = []
+        for t in transform["transformations"]:
+            _type = t["type"]
+            if _type in ("scale", "translation", "rotation", "affine"):
+                t[_type] = _parse_transform_to_spatial_axes(
+                    t, _type, axes, spatial_axes
+                )
+            updated_transforms.append(t)
+        #
+        transform["transformations"] = updated_transforms
+    #
+    if "input" not in transform or isinstance(transform["input"], str):
+        transform["input"] = {"name": input_name, "axes": spatial_axes}
+    if "output" not in transform or isinstance(transform["output"], str):
+        transform["output"] = {"name": output_name, "axes": spatial_axes}
+    #
+    return transform
+
+
+def _transform_from_xarray(image: DataArray) -> dict:
+    """
+    Get the OME transformation from spatial image.
+
+    Args:
+        image: The spatial image.
+    """
+    properties = ImageProperties.from_spatial_image(image)
+    prop_dict = properties.as_dict
+    #
+    transformations = []
+    #
+    if prop_dict["spacing"] != [1.0] * properties.ndim:
+        transform = {
+            "type": "scale",
+            "scale": [properties.spacing[i] for i in range(properties.ndim)],
+        }
+        transformations.append(transform)
+    #
+    if prop_dict["origin"] != [0.5] * properties.ndim:
+        transform = {
+            "type": "translation",
+            "translation": [
+                properties.origin[i] for i in range(properties.ndim)
+            ],
+        }
+        transformations.append(transform)
+    #
+    if not transformations:
+        transformations = {"type": "identity"}
+    elif len(transformations) > 1:
+        transformations = {
+            "type": "sequence",
+            "transformations": transformations,
+        }
+    else:
+        transformations = transformations[0]
+    #
+    return _validate_transform_dict(
+        axes=properties.axes, transform=transformations, output_name="physical"
+    )
+
+
 class ImageReaderBase:
     """
     Base class for image reading operations.
@@ -64,23 +213,6 @@ class ImageReaderBase:
     @abstractmethod
     def read(self, **kwargs):
         """Read the image and return as a DataArray."""
-
-    @staticmethod
-    def _default_coordinate_system(image: Optional[DataArray] = None) -> dict:
-        """A default coordinate system for images."""
-        axes = [
-            {"name": "y", "type": "space", "unit": "micrometer"},
-            {"name": "x", "type": "space", "unit": "micrometer"},
-        ]
-        if image is not None and image.ndim >= 4:
-            axes.insert(0, {"name": "z", "type": "space", "unit": "micrometer"})
-        #
-        return {
-            DEFAULT_COORDINATE_SYSTEM: {
-                "name": DEFAULT_COORDINATE_SYSTEM,
-                "axes": axes,
-            }
-        }
 
     @staticmethod
     def _validate_image_dims(
@@ -167,7 +299,7 @@ class ImageReaderBase:
         return image.assign_coords({"y": y_coords, "x": x_coords})
 
     def _to_data_tree(
-        self, xarrays: Union[list[DataArray], Mapping], ngff_transforms: Mapping
+        self, xarrays: Union[list[DataArray], Mapping], transforms: Mapping
     ):
         """
         Convert a list of xarrays to a datatree, and add transformations.
@@ -194,7 +326,7 @@ class ImageReaderBase:
         #
         data_tree = DataTree.from_dict(data_sets)
         #
-        data_tree["scale0"].image.attrs["ngff_transforms"] = ngff_transforms
+        data_tree["scale0"].image.attrs["transform_dict"] = transforms
         #
         return data_tree
 
@@ -238,21 +370,23 @@ class DataArrayImageReader(ImageReaderBase):
         #
         return self._parse_xarray(image)
 
-    def _get_ngff_transform(self, image: DataArray) -> dict:
+    def _get_transform(self, image: DataArray) -> dict:
         """
-        get ngff transformation from the xarray coords
+        get ome transformation from the xarray coords
         """
-        ngff_transform = [_ngff_transform_from_xarray(image)]
-        coordinate_system = self._default_coordinate_system(image)
+        transforms = [
+            _transform_from_xarray(image),
+            _validate_transform_dict(image),
+        ]
         #
-        return _parse_ngff_transforms(ngff_transform, coordinate_system)
+        return transforms
 
     def read(self, **kwargs) -> DataArray:
         """
         Read the image and return as a DataArray.
         """
         image = self._read_to_dataarray(**kwargs)
-        image.attrs["ngff_transforms"] = self._get_ngff_transform(image)
+        image.attrs["transform_dict"] = self._get_transform(image)
         return self._compute_coordinates(image)
 
 
@@ -294,9 +428,9 @@ class DataTreeImageReader(DataArrayImageReader):
         """
         data = self._read_to_dataarrays()
         #
-        ngff_transforms = self._get_ngff_transform(data[0])
+        transforms = self._get_transform(data[0])
         #
-        return self._to_data_tree(data, ngff_transforms=ngff_transforms)
+        return self._to_data_tree(data, transforms=transforms)
 
 
 class NDPIImageReader(ImageReaderBase):
@@ -340,7 +474,7 @@ class NDPIImageReader(ImageReaderBase):
         #
         return data
 
-    def _get_ngff_transforms(self) -> list[dict]:
+    def _get_transform(self, image: DataArray) -> list[dict]:
         # get level 0 tags to compute scale
         with tifffile.TiffFile(self._image_path) as ndpi_tiff:
             tags = ndpi_tiff.series[0].levels[0].pages[0].tags
@@ -358,20 +492,23 @@ class NDPIImageReader(ImageReaderBase):
             if cf is not None:
                 scale = cf / scale
         #
-        transform = [{"type": "scale", "scale": scale.tolist()}]
-        #
-        coordinate_system = self._default_coordinate_system()
-        #
-        return _parse_ngff_transforms(transform, coordinate_system)
+        return [
+            _validate_transform_dict(
+                image,
+                transform={"type": "scale", "scale": scale.tolist()},
+                output_name="physical",
+            ),
+            _validate_transform_dict(image),
+        ]
 
     def read(self, target_scales=10, method=None, **_) -> DataTree:
         #
         data = self._ndpi_to_spatial_images()
-        ngff_transforms = self._get_ngff_transforms()
+        _transforms = self._get_transform(data[0])
         #
         num_scales = len(data)
         if num_scales >= target_scales:
-            return self._to_data_tree(data, ngff_transforms=ngff_transforms)
+            return self._to_data_tree(data, transforms=_transforms)
         #
         last_scale = data[-1]
         sf = np.repeat(2, (target_scales - num_scales)).tolist()
@@ -382,7 +519,7 @@ class NDPIImageReader(ImageReaderBase):
         for scale_data in list(extra_scales.values())[1:]:
             data.append(scale_data.image)
         #
-        return self._to_data_tree(data, ngff_transforms=ngff_transforms)
+        return self._to_data_tree(data, transforms=_transforms)
 
 
 def _get_astropath_image_version(store) -> str:
@@ -416,6 +553,8 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         self._loaded_node = image_node_list[0].load(Multiscales)
         self._node = self._loaded_node.node
+        self._multiscale_attrs = self._get_multiscale_attrs()
+        self.coordinate_systems = self._get_coordinate_systems()
 
     def _get_multiscale_attrs(self) -> list[dict, dict]:
         #
@@ -428,30 +567,169 @@ class OMEZarrImageReader(ImageReaderBase):
                 "Expected exactly one multiscale definition, "
                 f"found {len(multiscale_attrs)}"
             )
-        #
-        transforms = multiscale_attrs[0].get("coordinateTransformations", {})
-        coordinate_systems = multiscale_attrs[0].get("coordinateSystems", {})
-        #
-        if coordinate_systems:
-            coordinate_systems = {cs["name"]: cs for cs in coordinate_systems}
+        return multiscale_attrs
+
+    def _get_coordinate_systems(self) -> dict:
+        coordinate_systems = self._multiscale_attrs[0].get(
+            "coordinateSystems", []
+        )
+        coordinate_systems = {cs["name"]: cs for cs in coordinate_systems}
+        default_coordinate_system = coordinate_systems.get(
+            DEFAULT_COORDINATE_SYSTEM
+        )
         #
         axes = self._node.metadata.get("axes", None)
         #
-        if axes is not None:
-            if DEFAULT_COORDINATE_SYSTEM in coordinate_systems:
-                if (
-                    coordinate_systems[DEFAULT_COORDINATE_SYSTEM]["axes"]
-                    != axes
-                ):
-                    raise ValueError(
-                        "Axes defined in coordinate systems do not match "
-                        "axes defined in metadata. This is likely an error in "
-                        "the zarr store."
-                    )
-            else:
-                coordinate_systems = {DEFAULT_COORDINATE_SYSTEM: {"axes": axes}}
+        if axes is None and default_coordinate_system is None:
+            raise ValueError(
+                "No axes defined in metadata or coordinate systems. This is "
+                "likely an error in the zarr store."
+            )
+        if axes is not None and default_coordinate_system is not None:
+            if default_coordinate_system["axes"] != axes:
+                raise ValueError(
+                    "Axes defined in coordinate systems do not match "
+                    "axes defined in metadata. This is likely an error in "
+                    "the zarr store."
+                )
+        elif axes is not None and default_coordinate_system is None:
+            coordinate_systems[DEFAULT_COORDINATE_SYSTEM] = {
+                "name": DEFAULT_COORDINATE_SYSTEM,
+                "axes": axes,
+            }
+        return coordinate_systems
+
+    def _get_coordinate_system_axes(
+        self,
+        name: Optional[str] = None,
+        spatial: bool = False,
+        fallback: bool = False,
+    ) -> list[dict]:
+        """
+        Get the axes for a coordinate system by name.
+
+        By default, the intrinsic coordinate system is used if no name is
+        provided. ``Fallback`` can be used to use the intrinsic coordinate
+        system if the specified coordinate system is not found.
+        """
+        name = name or DEFAULT_COORDINATE_SYSTEM
+        if isinstance(name, str):
+            coordinate_system = self.coordinate_systems.get(name, {})
+        else:
+            coordinate_system = name
         #
-        return transforms, coordinate_systems
+        axes = coordinate_system.get("axes", [])
+        #
+        if not axes and fallback:
+            coordinate_system = self.coordinate_systems.get(
+                DEFAULT_COORDINATE_SYSTEM, {}
+            )
+            axes = coordinate_system.get("axes", [])
+        #
+        if not axes:
+            raise ValueError(
+                f"Could not find axes for coordinate system {name} in "
+                "provided coordinate systems. Please ensure the coordinate "
+                "system is defined with axes or provide a default definition."
+            )
+        #
+        if spatial:
+            return [axis for axis in axes if axis["type"] == "space"]
+        #
+        return axes
+
+    def _get_transforms(self) -> dict:
+        #
+        transforms = self._multiscale_attrs[0].get(
+            "coordinateTransformations", []
+        )
+        if len(transforms) == 1:
+            axes = self._get_coordinate_system_axes("physical", fallback=True)
+            transforms = [
+                _validate_transform_dict(
+                    axes=axes, transform=transforms[0], output_name="physical"
+                )
+            ]
+        #
+        new_transforms = []
+        #
+        for transform in transforms:
+            #
+            if "input" not in transform or "output" not in transform:
+                raise ValueError(
+                    "Each transform must have 'input' and 'output' "
+                    "coordinate systems defined."
+                )
+            #
+            input_axes = self._get_coordinate_system_axes(transform["input"])
+            output_axes = self._get_coordinate_system_axes(transform["output"])
+            #
+            input_name = transform["input"]
+            if not isinstance(input_name, str):
+                input_name = input_name["name"]
+            output_name = transform["output"]
+            if not isinstance(output_name, str):
+                output_name = output_name["name"]
+            #
+            if len(input_axes) != len(output_axes):
+                raise ValueError(
+                    "Input and output coordinate systems for a transform must "
+                    "have the same number of axes. Found "
+                    f"{len(input_axes)} input axes and {len(output_axes)} "
+                    f"output axes for transform with input "
+                    f"{transform['input']} and output {transform['output']}."
+                )
+            #
+            new_transforms.append(
+                _validate_transform_dict(
+                    axes=input_axes,
+                    transform=transform,
+                    input_name=input_name,
+                    output_name=output_name,
+                )
+            )
+        #
+        return new_transforms
+
+    def _validate_output_coordinate_systems(
+        self, transforms: list[dict]
+    ) -> list[dict]:
+        """
+        Validate the output coordinate systems across all transformations.
+
+        Ensures only one transformation with the 'physical' output
+        coordinate system (taken to specify the physical coordinate
+        system). All other output coordinate systems must be unique.
+
+        This is necessary because the output coordinate systems are used
+        to define the coordinate system names.
+        """
+        output_cs = [t["output"]["name"] for t in transforms]
+        #
+        if output_cs.count("physical") > 1:
+            raise ValueError(
+                "Multiple transformations have the 'physical' output "
+                "coordinate system defined. This may be a result of "
+                "multiple transformations missing output coordinate system "
+                "definitions. Only one output coordinate transformation can "
+                "have a missing definition, which is taken "
+                "to specify the physical coordinate system."
+            )
+        #
+        if len(set(output_cs)) != len(output_cs):
+            raise ValueError(
+                "output coordinate systems must be unique across "
+                f"transformations, found duplicates in {output_cs}."
+            )
+        #
+        if "global" not in output_cs:
+            spatial_axes = self._get_coordinate_system_axes(spatial=True)
+            global_transform = _validate_transform_dict(
+                axes=spatial_axes, output_name="global"
+            )
+            transforms.append(global_transform)
+        #
+        return transforms
 
     def read(self, **_) -> DataTree:
         """
@@ -468,10 +746,10 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         omero_metadata = self._node.metadata.get("channel_names", None)
         #
-        transforms, coordinate_systems = self._get_multiscale_attrs()
-        ngff_transforms = _parse_ngff_transforms(transforms, coordinate_systems)
+        transforms = self._get_transforms()
+        transforms = self._validate_output_coordinate_systems(transforms)
         #
-        axes = coordinate_systems[DEFAULT_COORDINATE_SYSTEM]["axes"]
+        axes = self._get_coordinate_system_axes()
         dims = [axis["name"] for axis in axes]
         axis_units = {
             axis["name"]: axis.get("unit", None)
@@ -487,7 +765,7 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         data = [to_spatial_image(sc_data, **kw) for sc_data in self._node.data]
         #
-        return self._to_data_tree(data, ngff_transforms=ngff_transforms)
+        return self._to_data_tree(data, transforms=transforms)
 
 
 IMAGE_READER_REGISTRY = {
@@ -606,13 +884,13 @@ def _read_as_spatial_data_image(image_path: ImageInputTypes, prefix=None):
     image = read_image(image_path)
     #
     if isinstance(image, DataTree):
-        ngff_dict = image["scale0"].image.attrs["ngff_transforms"]
+        ome_dict = image["scale0"].image.attrs["transform_dict"]
     else:
-        ngff_dict = image.attrs["ngff_transforms"]
+        ome_dict = image.attrs["transform_dict"]
     # need to first check for displacement fields in any transformations
     # and store those separately since SpatialData does not yet support
     # displacement fields
-    tforms = _get_transformations_from_ngff_dict(ngff_dict)
+    tforms = _get_transformations_from_ngff_dict(ome_dict)
     #
     if prefix is not None:
         new_tforms = {}

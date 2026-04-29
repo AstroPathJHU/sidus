@@ -2,9 +2,9 @@
 
 import numpy as np
 import pytest
-from spatial_image import to_spatial_image
 
 from sidus.tools.sdata_utils._images import ImageProperties
+from ..._helpers_tests import test_spatial_image
 
 
 @pytest.mark.parametrize(
@@ -17,16 +17,9 @@ from sidus.tools.sdata_utils._images import ImageProperties
 )
 def test_imageproperties(ndim, dims):
     """Test ImageProperties."""
-    # c, y, x
-    shape = (3, 512, 512)
-    # add extra dimensions if needed
-    shape = shape + (1,) * (ndim - 3)
-    image = np.random.rand(*shape).astype(np.float32)
+    image = test_spatial_image(ndim=ndim, dims=dims)
     #
-    assert image.shape == shape
     assert image.ndim == ndim
-    #
-    image = to_spatial_image(image, dims=dims)
     #
     props = ImageProperties.from_spatial_image(image)
     #

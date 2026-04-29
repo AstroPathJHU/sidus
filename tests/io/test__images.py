@@ -30,22 +30,27 @@ def test_infer_image_type(tmp_path, image_type):
 
 def _coordinate_system_assertions(image, sf):
     #
-    assert "ngff_transforms" in image.attrs
-    assert isinstance(image.attrs["ngff_transforms"], list)
-    assert len(image.attrs["ngff_transforms"]) == 2
+    assert "transform_dict" in image.attrs
+    assert isinstance(image.attrs["transform_dict"], list)
+    assert len(image.attrs["transform_dict"]) == 2
     #
     if sf:
-        assert image.attrs["ngff_transforms"][0]["type"] == "scale"
-        assert image.attrs["ngff_transforms"][0]["scale"] == sf
+        assert image.attrs["transform_dict"][0]["type"] == "scale"
+        assert image.attrs["transform_dict"][0]["scale"] == sf
     else:
-        assert image.attrs["ngff_transforms"][0]["type"] == "identity"
+        assert image.attrs["transform_dict"][0]["type"] == "identity"
     #
-    assert image.attrs["ngff_transforms"][0]["input"]["name"] == "intrinsic"
-    assert image.attrs["ngff_transforms"][0]["output"]["name"] == "physical"
+    assert image.attrs["transform_dict"][0]["output"]["name"] == "physical"
     #
-    assert image.attrs["ngff_transforms"][1]["type"] == "identity"
-    assert image.attrs["ngff_transforms"][1]["input"]["name"] == "intrinsic"
-    assert image.attrs["ngff_transforms"][1]["output"]["name"] == "global"
+    assert image.attrs["transform_dict"][1]["type"] == "identity"
+    assert image.attrs["transform_dict"][1]["output"]["name"] == "global"
+    #
+    for t in image.attrs["transform_dict"]:
+        t["input"]["name"] = "intrinsic"
+        input_axes = t["input"]["axes"]
+        assert [axis["name"] for axis in input_axes] == ["y", "x"]
+        output_axes = t["output"]["axes"]
+        assert [axis["name"] for axis in output_axes] == ["y", "x"]
 
 
 @pytest.mark.parametrize("transpose", [False, True])

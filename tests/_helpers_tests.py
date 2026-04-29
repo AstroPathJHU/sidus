@@ -9,7 +9,7 @@ from multiscale_spatial_image import to_multiscale
 from spatialdata_io import visium as visum_rna_io
 from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
-from xarray import DataTree
+from xarray import DataTree, DataArray
 import zarr
 
 from sidus import externals as ext
@@ -46,18 +46,22 @@ def _get_channel_metadata(labels):
     return channels_metadata
 
 
-def _get_scale_transforms(multiscale_data):
+def _get_scale_transforms(multiscale_data, dims):
     #
     scale_transforms = []
     #
     for scale in range(len(multiscale_data)):
         #
         scale_value = 2.0 ** int(scale)
-        scale_transform = [1.0, scale_value, scale_value]
+        scale_transform = [
+            scale_value if d in ("y", "x") else 1.0 for d in dims
+        ]
         #
         translation_value = 0.5 * (2.0 ** int(scale) - 1)
-        translation_transform = [0.0, translation_value, translation_value]
-        #
+        translation_transform = [
+            translation_value if d in ("y", "x") else 0.0 for d in dims
+        ]
+
         transform = {
             "path": str(scale),
             "coordinateTransformations": [
@@ -77,10 +81,11 @@ def _get_scale_transforms(multiscale_data):
     return scale_transforms
 
 
-def _get_ome_metadata(labels, multiscale_data, ome_axes):
+def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
     #
     channels_metadata = _get_channel_metadata(labels)
-    scale_transforms = _get_scale_transforms(multiscale_data)
+    scale_transforms = _get_scale_transforms(multiscale_data, dims)
+    scale = [0.5 if d in ("y", "x") else 1.0 for d in dims]
     #
     return {
         "omero": {"channels": channels_metadata},
@@ -94,7 +99,7 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes):
                 "coordinateTransformations": [
                     {
                         "type": "scale",
-                        "scale": [1.0, 0.5, 0.5],
+                        "scale": scale,
                     },
                 ],
             }
@@ -102,26 +107,50 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes):
     }
 
 
-def create_ome_zarr(tmp_path):
+def test_spatial_image(shape=None, n_channels=3, ndim=3, **kwargs) -> DataArray:
+    """create a test spatial image"""
+    if n_channels < 0:
+        raise ValueError("n_channels must be non-negative")
+    if ndim < 3:
+        raise ValueError("ndim must be at least 3")
+    if shape is None:
+        shape = (512, 512)
+    shape = (n_channels, *shape)
+    # add extra dimensions if needed
+    shape = shape + (1,) * (ndim - 3)
+    image = np.random.rand(*shape).astype(np.float32)
+    return to_spatial_image(image, **kwargs)
+
+
+def create_ome_zarr(tmp_path, ndim=3):
     """create a synthetic ome-zarr dataset for testing."""
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
     #
-    ome_axes = [
-        {"name": "c", "type": "channel"},
-        {"name": "y", "type": "space", "unit": "micrometer"},
-        {"name": "x", "type": "space", "unit": "micrometer"},
-    ]
+    if ndim == 3:
+        ome_axes = [
+            {"name": "c", "type": "channel"},
+            {"name": "y", "type": "space", "unit": "micrometer"},
+            {"name": "x", "type": "space", "unit": "micrometer"},
+        ]
+    else:
+        ome_axes = [
+            {"name": "c", "type": "channel"},
+            {"name": "y", "type": "space", "unit": "micrometer"},
+            {"name": "x", "type": "space", "unit": "micrometer"},
+            {"name": "z", "type": "space", "unit": "micrometer"},
+        ]
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
-    data = SyntheticTissueImageGenerator(
-        n_regions=3, n_channels=n_channels
-    ).image
+    data = test_spatial_image(
+        shape=(512, 512), n_channels=n_channels, ndim=ndim, dims=dimension_names
+    )
     #
-    spatial_data = to_spatial_image(data, dims=dimension_names, c_coords=labels)
-    multiscale_data = to_multiscale(spatial_data, scale_factors=scale_factors)
-    ome_metadata = _get_ome_metadata(labels, multiscale_data, ome_axes)
+    multiscale_data = to_multiscale(data, scale_factors=scale_factors)
+    ome_metadata = _get_ome_metadata(
+        labels, multiscale_data, ome_axes, dimension_names
+    )
     #
     test_store = tmp_path / "test_ome_image.zarr"
     root = zarr.open_group(test_store, mode="w")

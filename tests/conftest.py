@@ -3,12 +3,12 @@
 
 """my conftest"""
 
-import dask
-import pytest
 import shutil
 from pathlib import Path
 
+import dask
 import pandas as pd
+import pytest
 
 
 @pytest.fixture

@@ -191,6 +191,25 @@ class ImageProperties:
             # affine[i, self.ndim] = self.origin[i]
         return affine
 
+    @property
+    def axes(self) -> list[str]:
+        """
+        Get the axes names for the image properties.
+        """
+        axes = [{"name": "c", "type": "channel"}]
+        #
+        if self.ndim == 3:
+            axes.append({"name": "z", "type": "space", "unit": "micrometer"})
+
+        axes.extend(
+            [
+                {"name": "y", "type": "space", "unit": "micrometer"},
+                {"name": "x", "type": "space", "unit": "micrometer"},
+            ]
+        )
+        #
+        return axes
+
     def __parse_input_to_array(
         self, value, default, element_name, dtype=np.float64
     ):
