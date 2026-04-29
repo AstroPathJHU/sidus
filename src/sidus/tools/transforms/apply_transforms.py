@@ -13,13 +13,14 @@ from xarray import DataArray
 from sidus.io._images import read_image, ImageInputTypes
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
+from sidus.tools._utils import _as_2d
+from sidus.tools.sdata_utils._images import ImageProperties
 from sidus.tools.transforms._types import (
     transform,
     TransformType,
     TransformInputTypes,
     TransformBase,
 )
-from sidus.tools._utils import ImageProperties, _as_2d
 
 
 class ApplyTransformsBase:

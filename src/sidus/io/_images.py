@@ -20,7 +20,11 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from sidus.io._utils import _ngff_transform_from_xarray, _parse_ngff_transforms
+from sidus.io._transforms import (
+    DEFAULT_COORDINATE_SYSTEM,
+    _ngff_transform_from_xarray,
+    _parse_ngff_transforms,
+)
 
 
 class ImageType(str, Enum):
@@ -49,7 +53,7 @@ class ImageReaderBase:
 
     _type: ImageType = None
 
-    def __init__(self, image_path: Union[str, Path]):
+    def __init__(self, image_path: ImageInputTypes):
         self._image_path = image_path
 
     @property
@@ -60,6 +64,23 @@ class ImageReaderBase:
     @abstractmethod
     def read(self, **kwargs):
         """Read the image and return as a DataArray."""
+
+    @staticmethod
+    def _default_coordinate_system(image: Optional[DataArray] = None) -> dict:
+        """A default coordinate system for images."""
+        axes = [
+            {"name": "y", "type": "space", "unit": "micrometer"},
+            {"name": "x", "type": "space", "unit": "micrometer"},
+        ]
+        if image is not None and image.ndim >= 4:
+            axes.insert(0, {"name": "z", "type": "space", "unit": "micrometer"})
+        #
+        return {
+            DEFAULT_COORDINATE_SYSTEM: {
+                "name": DEFAULT_COORDINATE_SYSTEM,
+                "axes": axes,
+            }
+        }
 
     @staticmethod
     def _validate_image_dims(
@@ -77,10 +98,10 @@ class ImageReaderBase:
                 attempt to infer the channel dimension as the smallest
                 dimension.
         """
-        if image.ndim < 2 or image.ndim > 3:
+        if image.ndim < 2 or image.ndim > 4:
             raise ValueError(
-                "Unsupported image shape. Must be 2D or 3D with "
-                f"channel dimension. Got shape {image.shape}."
+                "Unsupported image shape. Must be 2D or 3D with channel "
+                f"dimension or 4D with z dimension. Got shape {image.shape}."
             )
         #
         if image.ndim == 2:
@@ -88,10 +109,15 @@ class ImageReaderBase:
         #
         if isinstance(image, DataArray):
             #
-            if image.dims == ("c", "y", "x"):
-                return image
+            if image.ndim == 3:
+                if image.dims == ("c", "y", "x"):
+                    return image
+                return image.transpose("c", "y", "x")
             #
-            return image.transpose("c", "y", "x")
+            if image.ndim == 4:
+                if image.dims == ("c", "z", "y", "x"):
+                    return image
+                return image.transpose("c", "z", "y", "x")
         #
         if not isinstance(image, (np.ndarray, da.Array)):
             raise ValueError(
@@ -125,7 +151,7 @@ class ImageReaderBase:
                 for computing coordinates.
         """
         img_shape = image.shape[-2:]
-        # default to 0.5 based coordinates if True
+        # default to 0.5 based coordinates
         y_coords = (np.arange(img_shape[0]) + 0.5).astype(np.float64)
         x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
         # if a tuple was passed, use it as the original shape and compute
@@ -141,9 +167,7 @@ class ImageReaderBase:
         return image.assign_coords({"y": y_coords, "x": x_coords})
 
     def _to_data_tree(
-        self,
-        xarrays: Union[list[DataArray], Mapping],
-        ngff_transforms: Optional[Mapping] = None,
+        self, xarrays: Union[list[DataArray], Mapping], ngff_transforms: Mapping
     ):
         """
         Convert a list of xarrays to a datatree, and add transformations.
@@ -170,8 +194,7 @@ class ImageReaderBase:
         #
         data_tree = DataTree.from_dict(data_sets)
         #
-        if ngff_transforms is not None:
-            data_tree["scale0"].image.attrs["ngff_transforms"] = ngff_transforms
+        data_tree["scale0"].image.attrs["ngff_transforms"] = ngff_transforms
         #
         return data_tree
 
@@ -183,18 +206,9 @@ class DataArrayImageReader(ImageReaderBase):
 
     _type = ImageType.DATAARRAY
 
-    def _read_xarray(self, group: Optional[str] = None, **_) -> DataArray:
-        """
-        Read the image and return as a DataArray.
-        """
-        #
-        image = open_zarr(
-            self._image_path,
-            consolidated=False,
-            group=group,
-            chunks={"y": 2048, "x": 2048, "c": -1},
-        )
-        #
+    def _parse_xarray(self, image: Union[DataArray, Dataset]) -> DataArray:
+        """parse an xarray object to get the image dataarray"""
+
         if isinstance(image, Dataset):
             image = image["image"]
         #
@@ -207,24 +221,37 @@ class DataArrayImageReader(ImageReaderBase):
         #
         return self._validate_image_dims(image)
 
+    def _read_to_dataarray(self, group: Optional[str] = None, **_) -> DataArray:
+        """
+        Read the image and return as a DataArray.
+        """
+        #
+        if isinstance(self._image_path, (str, Path)):
+            image = open_zarr(
+                self._image_path,
+                consolidated=False,
+                group=group,
+                chunks={"y": 2048, "x": 2048, "c": -1},
+            )
+        else:
+            image = self._image_path
+        #
+        return self._parse_xarray(image)
+
     def _get_ngff_transform(self, image: DataArray) -> dict:
         """
         get ngff transformation from the xarray coords
         """
         ngff_transform = [_ngff_transform_from_xarray(image)]
+        coordinate_system = self._default_coordinate_system(image)
         #
-        axes = [
-            {"name": "y", "type": "space", "unit": "micrometer"},
-            {"name": "x", "type": "space", "unit": "micrometer"},
-        ]
-        #
-        return _parse_ngff_transforms(ngff_transform, axes)
+        return _parse_ngff_transforms(ngff_transform, coordinate_system)
 
     def read(self, **kwargs) -> DataArray:
         """
         Read the image and return as a DataArray.
         """
-        image = self._read_xarray(**kwargs)
+        image = self._read_to_dataarray(**kwargs)
         image.attrs["ngff_transforms"] = self._get_ngff_transform(image)
         return self._compute_coordinates(image)
 
@@ -236,10 +263,17 @@ class DataTreeImageReader(DataArrayImageReader):
 
     _type = ImageType.DATATREE
 
-    def read(self, **_) -> DataTree:
+    def _read_to_dataarrays(self) -> list[DataArray]:
         """
-        Read the image and return as a DataTree.
+        Read the image and return as a list of xarrays.
         """
+        #
+        if isinstance(self._image_path, DataTree):
+            return [
+                self._parse_xarray(self._image_path[scale].image)
+                for scale in self._image_path.groups
+            ]
+        #
         z = zarr.open(self._image_path, mode="r")
         #
         scales = [k for k in z.group_keys() if k.startswith("scale")]
@@ -252,7 +286,13 @@ class DataTreeImageReader(DataArrayImageReader):
         #
         scales = sorted(scales, key=lambda x: int(x.replace("scale", "")))
         #
-        data = [self._read_xarray(group=scale) for scale in scales]
+        return [self._read_to_dataarray(group=scale) for scale in scales]
+
+    def read(self, **_) -> DataTree:
+        """
+        Read the image and return as a DataTree.
+        """
+        data = self._read_to_dataarrays()
         #
         ngff_transforms = self._get_ngff_transform(data[0])
         #
@@ -320,12 +360,9 @@ class NDPIImageReader(ImageReaderBase):
         #
         transform = [{"type": "scale", "scale": scale.tolist()}]
         #
-        axes = [
-            {"name": "y", "type": "space", "unit": "micrometer"},
-            {"name": "x", "type": "space", "unit": "micrometer"},
-        ]
+        coordinate_system = self._default_coordinate_system()
         #
-        return _parse_ngff_transforms(transform, axes)
+        return _parse_ngff_transforms(transform, coordinate_system)
 
     def read(self, target_scales=10, method=None, **_) -> DataTree:
         #
@@ -380,7 +417,7 @@ class OMEZarrImageReader(ImageReaderBase):
         self._loaded_node = image_node_list[0].load(Multiscales)
         self._node = self._loaded_node.node
 
-    def _get_ngff_transforms(self, axes) -> Optional[list[dict]]:
+    def _get_multiscale_attrs(self) -> list[dict, dict]:
         #
         multiscale_attrs = self._loaded_node.zarr.root_attrs.get(
             "multiscales", None
@@ -392,10 +429,29 @@ class OMEZarrImageReader(ImageReaderBase):
                 f"found {len(multiscale_attrs)}"
             )
         #
-        transforms = multiscale_attrs[0].get("coordinateTransformations")
-        coordinate_systems = multiscale_attrs[0].get("coordinateSystems", None)
+        transforms = multiscale_attrs[0].get("coordinateTransformations", {})
+        coordinate_systems = multiscale_attrs[0].get("coordinateSystems", {})
         #
-        return _parse_ngff_transforms(transforms, axes, coordinate_systems)
+        if coordinate_systems:
+            coordinate_systems = {cs["name"]: cs for cs in coordinate_systems}
+        #
+        axes = self._node.metadata.get("axes", None)
+        #
+        if axes is not None:
+            if DEFAULT_COORDINATE_SYSTEM in coordinate_systems:
+                if (
+                    coordinate_systems[DEFAULT_COORDINATE_SYSTEM]["axes"]
+                    != axes
+                ):
+                    raise ValueError(
+                        "Axes defined in coordinate systems do not match "
+                        "axes defined in metadata. This is likely an error in "
+                        "the zarr store."
+                    )
+            else:
+                coordinate_systems = {DEFAULT_COORDINATE_SYSTEM: {"axes": axes}}
+        #
+        return transforms, coordinate_systems
 
     def read(self, **_) -> DataTree:
         """
@@ -411,10 +467,11 @@ class OMEZarrImageReader(ImageReaderBase):
             )
         #
         omero_metadata = self._node.metadata.get("channel_names", None)
-        # scale_transforms = self._node.metadata.get(
-        #   "coordinateTransformations", None)
         #
-        axes = self._node.metadata["axes"]
+        transforms, coordinate_systems = self._get_multiscale_attrs()
+        ngff_transforms = _parse_ngff_transforms(transforms, coordinate_systems)
+        #
+        axes = coordinate_systems[DEFAULT_COORDINATE_SYSTEM]["axes"]
         dims = [axis["name"] for axis in axes]
         axis_units = {
             axis["name"]: axis.get("unit", None)
@@ -427,8 +484,6 @@ class OMEZarrImageReader(ImageReaderBase):
             "c_coords": omero_metadata,
             "axis_units": axis_units,
         }
-        #
-        ngff_transforms = self._get_ngff_transforms(axes)
         #
         data = [to_spatial_image(sc_data, **kw) for sc_data in self._node.data]
         #
@@ -449,7 +504,7 @@ class ImageReader:
     """
 
     @classmethod
-    def create(cls, image_path: Union[str, Path]) -> ImageReaderBase:
+    def create(cls, image_path: ImageInputTypes) -> ImageReaderBase:
         """
         Create an image reader based on the type of the input image.
         """
@@ -490,7 +545,13 @@ class ImageReader:
             "on GitHub with a reproducible example."
         )
 
-    def _infer_image_type(self, image_path: Union[str, Path]) -> str:
+    def _infer_image_type(self, image_path: ImageInputTypes) -> str:
+        #
+        if isinstance(image_path, (DataArray, Dataset)):
+            return ImageType.DATAARRAY
+        #
+        if isinstance(image_path, DataTree):
+            return ImageType.DATATREE
         #
         if not isinstance(image_path, (str, Path)):
             raise TypeError(
@@ -524,20 +585,20 @@ class ImageReader:
         return reader_class
 
 
-def read_image(image_path: Union[str, Path]) -> DataArray:
+def read_image(image_path: ImageInputTypes) -> Union[DataArray, DataTree]:
     """
-    Read an image from the given path and return as a DataArray.
+    Read an image from the given path and return as a DataArray or DataTree.
 
     Args:
         image_path: The path to the image.
 
     Returns:
-        The read image as a DataArray.
+        The read image as a DataArray or DataTree.
     """
     return ImageReader.create(image_path).read()
 
 
-def _read_as_spatial_data_image(image_path: Union[str, Path], prefix=None):
+def _read_as_spatial_data_image(image_path: ImageInputTypes, prefix=None):
     """
     Internal function to read images and convert them to SpatialData format.
     """
@@ -548,7 +609,9 @@ def _read_as_spatial_data_image(image_path: Union[str, Path], prefix=None):
         ngff_dict = image["scale0"].image.attrs["ngff_transforms"]
     else:
         ngff_dict = image.attrs["ngff_transforms"]
-    #
+    # need to first check for displacement fields in any transformations
+    # and store those separately since SpatialData does not yet support
+    # displacement fields
     tforms = _get_transformations_from_ngff_dict(ngff_dict)
     #
     if prefix is not None:

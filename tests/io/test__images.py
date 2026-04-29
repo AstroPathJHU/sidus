@@ -32,12 +32,20 @@ def _coordinate_system_assertions(image, sf):
     #
     assert "ngff_transforms" in image.attrs
     assert isinstance(image.attrs["ngff_transforms"], list)
+    assert len(image.attrs["ngff_transforms"]) == 2
     #
     if sf:
         assert image.attrs["ngff_transforms"][0]["type"] == "scale"
         assert image.attrs["ngff_transforms"][0]["scale"] == sf
     else:
         assert image.attrs["ngff_transforms"][0]["type"] == "identity"
+    #
+    assert image.attrs["ngff_transforms"][0]["input"]["name"] == "intrinsic"
+    assert image.attrs["ngff_transforms"][0]["output"]["name"] == "physical"
+    #
+    assert image.attrs["ngff_transforms"][1]["type"] == "identity"
+    assert image.attrs["ngff_transforms"][1]["input"]["name"] == "intrinsic"
+    assert image.attrs["ngff_transforms"][1]["output"]["name"] == "global"
 
 
 @pytest.mark.parametrize("transpose", [False, True])

@@ -7,14 +7,193 @@ format from SpatialData instances.
 
 from typing import Any, Optional, Union
 
-from xarray import DataTree
-from xarray.core.dataarray import DataArray
+import numpy as np
+from xarray import DataTree, DataArray
 
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
 ImageElementType = Union[str, DataArray, DataTree]
+
+
+class ImageProperties:
+    """
+    Class to hold image properties.
+
+    Args:
+        spacing: The spacing of the image (tuple of two floats).
+        origin: The origin of the image.
+        direction: The direction of the image (2x2 matrix).
+        ndim: The number of dimensions (default is 2).
+    """
+
+    def __init__(self, spacing=None, origin=None, direction=None, ndim=2):
+        self.ndim = ndim
+        self.spacing = spacing
+        self.origin = origin
+        self.direction = direction
+
+    def __repr__(self):
+        return (
+            "ImageProperties(\n"
+            f"  ndim={self.ndim},\n"
+            f"  spacing={self.spacing},\n"
+            f"  origin={self.origin},\n"
+            f"  direction={self.direction}\n)"
+        )
+
+    @classmethod
+    def from_affine(cls, affine, zooms=None, ndim=2, origin=None):
+        """
+        Create ImageProperties from an affine matrix.
+
+        Args:
+            affine: The affine matrix.
+            zooms: Optional zooms to verify spacing against.
+            ndim: The number of dimensions (default is 2).
+        """
+        _affine = affine[:3, :3]
+        spacing = np.array([np.linalg.norm(_affine[:, i]) for i in range(3)])
+        spacing = np.where(spacing > 0, spacing, 1.0).tolist()
+        #
+        if zooms is not None:
+            for i in range(3):
+                if not np.isclose(spacing[i], zooms[i]):
+                    raise ValueError(
+                        f"Extracted spacing {spacing[i]} does not "
+                        f"match header zooms {zooms[i]} along dimension {i}"
+                    )
+        #
+        direction = _affine / np.array(spacing)[:, np.newaxis]
+        #
+        if origin is None:
+            if affine.shape == (3, 3):
+                origin = np.zeros(3).tolist()
+            else:
+                origin = affine[:3, 3].tolist()
+        #
+        return cls(spacing, origin, direction, ndim)
+
+    @classmethod
+    def from_ras_affine(cls, affine, zooms=None, ndim=2):
+        """
+        Create ImageProperties from a RAS affine matrix.
+
+        First, convert an index, RAS affine to index, LPS
+        Done by left-multiplying diag([-1,-1,1,1]).
+
+        Args:
+            affine: The RAS affine matrix.
+            zooms: Optional zooms to verify spacing against.
+            ndim: The number of dimensions (default is 2).
+        """
+        lps_affine = np.diag([-1.0, -1.0, 1.0, 1.0]) @ affine
+        return cls.from_affine(lps_affine, zooms, ndim)
+
+    @classmethod
+    def from_spatial_image(cls, image: DataArray):
+        """
+        Create ImageProperties from spatial image.
+
+        Args:
+            image: The spatial image.
+        """
+        origin = (image.y.values[0], image.x.values[0])
+        spacing = (image.y.values[1] - origin[0], image.x.values[1] - origin[1])
+        #
+        if np.allclose(np.array(origin), np.array([0.0, 0.0])):
+            origin = (0.5, 0.5)
+        return cls(spacing, origin)
+
+    @property
+    def spacing(self) -> np.ndarray:
+        """Get the spacing of the image."""
+        return self.__spacing
+
+    @spacing.setter
+    def spacing(self, value):
+        self.__spacing = self.__parse_input_to_array(
+            value, default=[1.0] * self.ndim, element_name="Spacing"
+        )
+
+    @property
+    def origin(self) -> np.ndarray:
+        """Get the origin of the image."""
+        return self.__origin
+
+    @origin.setter
+    def origin(self, value):
+        self.__origin = self.__parse_input_to_array(
+            value, default=[0.0] * self.ndim, element_name="Origin"
+        )
+
+    @property
+    def direction(self) -> np.ndarray:
+        """Get the direction of the image."""
+        return self.__direction
+
+    @direction.setter
+    def direction(self, value):
+        if value is None:
+            value = np.eye(self.ndim)
+        #
+        if isinstance(value, (list, tuple)):
+            value = np.array(value)
+        #
+        if (
+            not isinstance(value, np.ndarray)
+            or value.shape[0] < self.ndim
+            or value.shape[1] < self.ndim
+        ):
+            raise ValueError(
+                "Direction must be None, a numpy array, list, or tuple with "
+                "shape at least (ndim, ndim)."
+            )
+        self.__direction = value[: self.ndim, : self.ndim]
+
+    @property
+    def as_dict(self) -> dict:
+        """
+        Get the image properties as a dictionary.
+        """
+        return {
+            "spacing": self.spacing.tolist(),
+            "origin": self.origin.tolist(),
+            "direction": self.direction.tolist(),
+        }
+
+    @property
+    def affine(self) -> np.ndarray:
+        """
+        Get the affine matrix from the image properties.
+        """
+        affine = np.eye(self.ndim + 1)
+        for i in range(self.ndim + 1):
+            for j in range(self.ndim + 1):
+                affine[i, j] = self.direction[i][j] * self.spacing[j]
+            # affine[i, self.ndim] = self.origin[i]
+        return affine
+
+    def __parse_input_to_array(
+        self, value, default, element_name, dtype=np.float64
+    ):
+        """
+        Parse input value to a list of length ndim.
+        """
+        if value is None:
+            return default
+        #
+        if (
+            not isinstance(value, (tuple, list, np.ndarray))
+            or len(value) < self.ndim
+        ):
+            raise ValueError(
+                f"{element_name} must be None, a numpy array, list, or tuple "
+                f"of at least ndim ({self.ndim}) elements."
+            )
+        #
+        return np.asarray(value, dtype=dtype)[: self.ndim]
 
 
 def _validate_image_scale(

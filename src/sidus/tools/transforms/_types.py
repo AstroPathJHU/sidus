@@ -115,7 +115,14 @@ class AffineTransform(TransformBase):
     """
 
     _affine: np.ndarray
-    """3x3 affine transformation matrix."""
+    """
+    The affine parameters.
+
+    Stored either as a 3x3 affine transformation matrix or
+    as a tuple of (a, t, center) with a as the
+    2x2 linear part of the affine transform, t as the translation,
+    and center as the center of rotation.
+    """
 
     def __init__(
         self,
@@ -159,12 +166,11 @@ class AffineTransform(TransformBase):
         Returns:
             2D affine transformation matrix.
         """
-        affine_transform = self.transform
         #
-        if isinstance(affine_transform, np.ndarray):
-            return affine_transform
+        if isinstance(self.transform, np.ndarray):
+            return self.transform
         # Extract the parameters and reshape them into a 3x3 matrix
-        a, t, center = affine_transform
+        a, t, center = self.transform
         b = t + center - a @ center
         #
         x = np.eye(3, dtype=np.float64)
@@ -191,7 +197,8 @@ class AffineTransform(TransformBase):
         # Force positive scales on the diagonal of R
         # (avoid reflections / sign flips)
         d = np.sign(np.diag(r))
-        d[np.abs(np.diag(r)) < eps] = 1.0  # don't flip near-zero
+        # don't flip near-zero
+        d[np.abs(np.diag(r)) < eps] = 1.0
         d = np.diag(d)
 
         return q @ d  # flip columns of Q as needed
@@ -291,10 +298,13 @@ class AffineTransform(TransformBase):
         if isinstance(x, (str, Path)):
             p = Path(x)
             suf = "".join(p.suffixes).lower()
+            #
             if suf.endswith(".npy"):
                 return self._coerce_affine(np.load(str(p)))
+            #
             if not suf.endswith(".mat"):
                 raise ValueError(f"Expected .mat or .npy for affine; got: {p}")
+            #
             x = self._from_mat(str(p))
 
         if isinstance(x, da.Array):
