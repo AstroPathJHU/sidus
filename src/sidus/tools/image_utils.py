@@ -6,7 +6,68 @@ import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
-from sidus.tools.spatial import _parse_rescale_factors
+from sidus.tools._utils import _as_2d
+
+
+def _parse_rescale_factors(input_scale, output_scale):
+    """
+    Parse input and output scales to compute scale factors.
+
+    Args:
+        input_scale: The scale of the input data. Can be a single float or a
+            tuple of two floats representing (y_scale, x_scale). Sometimes
+            called spacing.
+        output_scale: The desired scale of the output data. Can be a single
+            float or a tuple of two floats representing (y_scale, x_scale).
+            Sometimes called spacing.
+
+    Returns:
+        A numpy array of shape (2,) representing the scale factors for y and x
+        dimensions.
+    """
+    output_scale = _as_2d(output_scale)
+    input_scale = _as_2d(input_scale)
+    scale_factor = input_scale / output_scale
+    return scale_factor
+
+
+def scale_coordinates(coords, input_scale, output_scale):
+    """
+    Scale coordinates from input scale to output scale.
+
+    Args:
+        coords: A numpy array of shape (N, 2) representing the coordinates to
+            be scaled.
+        input_scale: The scale of the input coordinates.
+        output_scale: The desired scale of the output coordinates.
+
+    Returns:
+        A numpy array of shape (N, 2) representing the scaled coordinates.
+    """
+    scale_factor = _parse_rescale_factors(input_scale, output_scale)
+    #
+    coords = np.asarray(coords, dtype=np.float32)
+    return (coords * scale_factor).astype(coords.dtype)
+
+
+def scale_bbox(bbox, input_scale, output_scale):
+    """
+    Scale bounding box from input scale to output scale.
+
+    Args:
+        bbox: A tuple (y0, x0, y1, x1) representing the bounding box to be
+            scaled.
+        input_scale: The scale of the input bounding box.
+        output_scale: The desired scale of the output bounding box.
+
+    Returns:
+        A tuple (y0, x0, y1, x1) representing the scaled bounding box.
+    """
+    #
+    min_yx = scale_coordinates(bbox[:2], input_scale, output_scale)
+    max_yx = scale_coordinates(bbox[2:], input_scale, output_scale)
+    #
+    return (*min_yx, *max_yx)
 
 
 def _parse_image_shape(image):

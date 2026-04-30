@@ -24,16 +24,12 @@ Importantly, standardizing the naming convention of elements and using the
 be conviently applied across multiple :term:`sample`\\s in a :term:`project`.
 """
 
-from sidus.io._utils import add_image, add_shape, add_table_from_dataframe
 from sidus.io.loaders.astropath import load_astropath
 from sidus.io.loaders.visium import load_visium
 from sidus.io.loaders.xenium import load_xenium
 from sidus.io.sidus_io import load_project
 
 __all__ = (
-    "add_image",
-    "add_shape",
-    "add_table_from_dataframe",
     "load_visium",
     "load_astropath",
     "load_xenium",

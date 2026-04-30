@@ -9,10 +9,17 @@ from typing import Union, Optional
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
+from geopandas import GeoDataFrame
 import numpy as np
-from pandas import DataFrame
+import pandas as pd
+from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData, get_extent
-from spatialdata.models import TableModel, SpatialElement
+from spatialdata.models import (
+    ShapesModel,
+    Image2DModel,
+    TableModel,
+    SpatialElement,
+)
 from spatialdata.transformations import (
     get_transformation,
     Identity,
@@ -22,10 +29,18 @@ from spatialdata.transformations._utils import (
     _get_transformations,
     _set_transformations,
 )
+from xarray import DataArray
 
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import CoordinateSystemError
-from sidus.shared._constants import AnndataCONST, DCONST, SIDUSCONST
+from sidus.shared._constants import (
+    AnndataCONST,
+    DCONST,
+    SIDUSCONST,
+    AstroPathCONST,
+    MODALITYCONST,
+    SpatialDataCONST as SDCONST,
+)
 from sidus.tools._math import get_transformed_aabb
 from sidus.tools._utils import _join_list, _as_list, _column_to_category
 
@@ -591,12 +606,12 @@ def _get_table_value_keys(
 
 
 def _merge_vars(
-    df1: DataFrame,
-    df2: DataFrame,
+    df1: pd.DataFrame,
+    df2: pd.DataFrame,
     suffix: str = None,
     how: str = DCONST.OUTER_JOIN,
     on: list[str] = None,
-) -> DataFrame:
+) -> pd.DataFrame:
     """
     merge list of data frames on clone name
 
@@ -733,3 +748,217 @@ def _get_scaled_bb(
     if isinstance(transform, Identity):
         return bb
     return get_transformed_aabb(transform, bb)
+
+
+def __get_spatial_keys_from_dataframe(
+    data: pd.DataFrame,
+    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
+    region_id: str = TableModel.REGION_KEY,
+    label: Optional[str] = None,
+):
+    """
+    Convert columns to correct types and find distinct regions.
+
+    Args:
+        data: A pandas DataFrame to get the keys from
+        sampleid: The sampleid column (Defaults to "sampleid").
+        instance_id: The instance key column (Defaults to "cellid").
+        label: The label for the element which will be used for the
+            element (Defaults to "sampleid_X_mIF").
+
+    Returns:
+        Updated dataframe and unique regions
+    """
+    if not is_string_dtype(data[sample_id]):
+        data[sample_id] = data[sample_id].astype(str)
+    data[sample_id] = data[sample_id].astype("category")
+    #
+    if "ptype" in data.columns and not isinstance(
+        data["ptype"], pd.CategoricalDtype
+    ):
+        data["ptype"] = data["ptype"].astype(int)
+        data["ptype"] = data["ptype"].astype("category")
+    # sample_keys
+    samples = list(data[sample_id].unique())
+    #
+    if label is None:
+        label = sidus_element_label(
+            samples[0], MODALITYCONST.MIF_DATATYPE, True
+        )
+    #
+    if region_id not in data.columns:
+        raise ValueError("add region_id to data")
+    _column_to_category(data, region_id)
+    regions = list(data[region_id].unique())
+    #
+    return data, regions, label, samples
+
+
+# pylint: disable=too-many-positional-arguments
+# pylint: disable=too-many-branches
+def add_table_from_dataframe(
+    sdata: SpatialData,
+    cells: pd.DataFrame,
+    expression_ids: list[str],
+    metadata_ids: list[str] = None,
+    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
+    region_id: Optional[str] = TableModel.REGION_KEY,
+    instance_id: Optional[str] = AstroPathCONST.CELLID,
+    coordinate_ids: Optional[list[str]] = None,
+    label: Optional[str] = None,
+    datatype_key: Optional[str] = "misc",
+    modality_key: Optional[str] = "misc",
+    merged_key: Optional[str] = None,
+    uns: Optional[dict] = None,
+):
+    """
+    Add a :class:`~pandas.DataFrame` to the tables element.
+
+    The input is converted to a :class:`~anndata.AnnData` which
+    is subsequently added to the :class:`~spatialdata.SpatialData`
+    :attr:`~spatialdata.SpatialData.tables` with
+    :meth:`spatialdata.models.TableModel.parse`.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        cells: A :class:`~pandas.DataFrame` to add to the instance.
+        expression_ids: A list of expression columns to use for the
+            `var` elements of :class:`~anndata.AnnData`.
+        sample_id: The sampleid column (Defaults to "sampleid").
+        region_key: The region_key column (Defaults to "region")
+            and is added filled with "sampleid_X_cells_boundaries"
+            if not already present.
+        instance_id: The column to use for the
+            :class:`~spatialdata.SpatialData` instance key (Defaults
+            to 'cellid').
+        coordinate_ids: A list of coordinate columns to use
+            (Defaults to 'px', 'py').
+        label: The label for the element which will be used for the
+            element (Defaults to "sampleid_X_mIF").
+        datatype_key: for :term:`sidus attributes` (Defaults to "misc")
+        modality_key: for :term:`sidus attributes` (Defaults to "misc")
+        merged_key: for :term:`sidus attributes` (Defaults to "merged")
+    """
+    #
+    cells.columns = map(str.lower, cells.columns)
+    cells, regions, label, sampleids = __get_spatial_keys_from_dataframe(
+        cells, sample_id, region_id, label
+    )
+    #
+    if coordinate_ids is None:
+        coordinate_ids = SIDUSCONST.CELLS_POSITIONS
+    #
+    metadata_ids = list(cells.columns) if metadata_ids is None else metadata_ids
+    metadata_ids = [
+        col
+        for col in metadata_ids
+        if col not in expression_ids + coordinate_ids and col in cells.columns
+    ]
+    #
+    adata = AnnData(
+        X=cells[expression_ids].to_numpy(),
+        obs={"obs_names": cells[instance_id].astype(str)},
+        var=pd.DataFrame(index=expression_ids),
+        obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
+    )
+    cells.index = cells.index.astype(str)
+    adata.obs = cells.loc[:, metadata_ids]
+    sdata[label] = TableModel.parse(
+        adata,
+        instance_key=instance_id,
+        region=regions,
+        region_key=region_id,
+    )
+    if uns is not None:
+        sdata[label].uns["astropath_keys"] = uns
+    #
+    update_sidus_attrs(
+        sdata,
+        table_key=label,
+        datatype_key=datatype_key,
+        modality_key=modality_key,
+        merged_key=merged_key,
+        sampleid=sampleids,
+    )
+
+
+def add_image(sdata: SpatialData, image, label: str, **kwargs):
+    """
+    Add an image to the `sdata` setting default coordinate systems and dims.
+
+    This is useful for adding altered images to the object.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        image: The image to add.
+        label: The label to use for the image in the
+            :class:`~spatialdata.SpatialData`.
+        **kwargs: Keyword arguments passed to
+            :meth:`spatialdata.models.Image2DModel.parse`.
+    """
+    #
+    kwargs = dict(kwargs)
+    kwargs.setdefault(
+        "transformations",
+        {
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
+        },
+    )
+    if not isinstance(image, DataArray):
+        kwargs.setdefault("dims", SDCONST.DEF_IMAGE_DIMS)
+    #
+    sdata.images[label] = Image2DModel.parse(image, **kwargs)
+
+
+def add_shape(
+    sdata: SpatialData,
+    shape: GeoDataFrame,
+    label: str,
+    append: bool = False,
+    **kwargs,
+):
+    """
+    Add shapes with default coordinate systems.
+
+    Runs :meth:`spatialdata.models.ShapesModel.parse` and assigns
+    the shape to the :class:`~spatialdata.SpatialData` with the specified
+    `label`. By default this will also add the 'global' and 'scale0'
+    as
+    :class:`~spatialdata.transformations.Identity`
+    transformations for the shape.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        shape: The :class:`~geopandas.GeoDataFrame` data to parse (see
+            :meth:`spatialdata.models.ShapesModel.parse` for details
+            on input).
+        label: The label to use for the geometry in the
+            :class:`~spatialdata.SpatialData`.
+        append: Logical switch to append if an element already exists
+            with the provided `label`.
+        **kwargs: Keyword arguments passed to
+            :meth:`spatialdata.models.ShapesModel.parse`.
+    """
+    kwargs = dict(kwargs)
+    kwargs.setdefault(
+        "transformations",
+        {
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
+        },
+    )
+    # if AstroPathCONST.CELLID in shape.columns:
+    #    shape[AstroPathCONST.CELLID] = shape[AstroPathCONST.CELLID].astype(str)
+    if append and label in sdata.shapes:
+        anno = sdata.shapes[label].copy()
+        del sdata.shapes[label]
+        sdata.shapes[label] = ShapesModel.parse(
+            pd.concat([anno, shape]).reset_index(drop=True),
+            **kwargs,
+        )
+    else:
+        sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)

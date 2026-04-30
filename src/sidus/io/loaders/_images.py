@@ -13,8 +13,6 @@ import numpy as np
 from multiscale_spatial_image import to_multiscale
 from ome_zarr.io import ZarrLocation
 from ome_zarr.reader import Multiscales, Reader
-from spatialdata._io._utils import _get_transformations_from_ngff_dict
-from spatialdata.transformations._utils import _set_transformations
 from spatial_image import to_spatial_image
 import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
@@ -63,6 +61,18 @@ class ImageReaderBase:
     def type(self) -> ImageType:
         """Image type."""
         return self._type
+
+    def _validate_transform_dict(self, *args, **kwargs) -> dict:
+        """
+        Validate the transform dict for the image.
+
+        The wrapper is necessary to pass the ``reference_path``
+        argument to the validation function, which is needed
+        to resolve relative paths in transformations.
+        """
+        return validate_transform_dict(
+            *args, reference_path=self._image_path, **kwargs
+        )
 
     @abstractmethod
     def read(self, **kwargs):
@@ -145,12 +155,12 @@ class DataArrayImageReader(ImageReaderBase):
         get ome transformation from the xarray coords
         """
         transforms = [
-            validate_transform_dict(
+            self._validate_transform_dict(
                 image,
                 transform=_transform_from_xarray(image),
                 output_name="physical",
             ),
-            validate_transform_dict(image),
+            self._validate_transform_dict(image),
         ]
         #
         return transforms
@@ -267,12 +277,12 @@ class NDPIImageReader(ImageReaderBase):
                 scale = cf / scale
         #
         return [
-            validate_transform_dict(
+            self._validate_transform_dict(
                 image,
                 transform={"type": "scale", "scale": scale.tolist()},
                 output_name="physical",
             ),
-            validate_transform_dict(image),
+            self._validate_transform_dict(image),
         ]
 
     def read(self, target_scales=10, method=None, **_) -> DataTree:
@@ -446,7 +456,9 @@ class OMEZarrImageReader(ImageReaderBase):
                 )
             #
             new_transforms.append(
-                validate_transform_dict(axes=input_axes, transform=transform)
+                self._validate_transform_dict(
+                    axes=input_axes, transform=transform
+                )
             )
         #
         return new_transforms
@@ -484,7 +496,7 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         if "global" not in output_cs:
             spatial_axes = self._get_coordinate_system_axes(spatial=True)
-            global_transform = validate_transform_dict(
+            global_transform = self._validate_transform_dict(
                 axes=spatial_axes, output_name="global"
             )
             transforms.append(global_transform)
@@ -634,34 +646,3 @@ def read_image(image_path: ImageInputTypes) -> Union[DataArray, DataTree]:
         The read image as a DataArray or DataTree.
     """
     return ImageReader.create(image_path).read()
-
-
-def _read_as_spatial_data_image(image_path: ImageInputTypes, prefix=None):
-    """
-    Internal function to read images and convert them to SpatialData format.
-    """
-    #
-    image = read_image(image_path)
-    #
-    if isinstance(image, DataTree):
-        ome_dict = image["scale0"].image.attrs["transform_dict"]
-    else:
-        ome_dict = image.attrs["transform_dict"]
-    # need to first check for displacement fields in any transformations
-    # and store those separately since SpatialData does not yet support
-    # displacement fields
-    tforms = _get_transformations_from_ngff_dict(ome_dict)
-    #
-    if prefix is not None:
-        new_tforms = {}
-        for name, tform in tforms.items():
-            if name == "global":
-                new_name = prefix
-            else:
-                new_name = f"{prefix}_{name}"
-            new_tforms[new_name] = tform
-        tforms = new_tforms
-    #
-    _set_transformations(image, tforms)
-    #
-    return image

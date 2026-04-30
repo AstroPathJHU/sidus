@@ -1,0 +1,38 @@
+"""utilities unique for loading the data"""
+
+from spatialdata._io._utils import _get_transformations_from_ngff_dict
+from spatialdata.transformations._utils import _set_transformations
+from xarray import DataTree
+
+from sidus.io.loaders._images import ImageInputTypes, read_image
+
+
+def _read_as_spatial_data_image(image_path: ImageInputTypes, prefix=None):
+    """
+    Internal function to read images and convert them to SpatialData format.
+    """
+    #
+    image = read_image(image_path)
+    #
+    if isinstance(image, DataTree):
+        ome_dict = image["scale0"].image.attrs["transform_dict"]
+    else:
+        ome_dict = image.attrs["transform_dict"]
+    # need to first check for displacement fields in any transformations
+    # and store those separately since SpatialData does not yet support
+    # displacement fields
+    tforms = _get_transformations_from_ngff_dict(ome_dict)
+    #
+    if prefix is not None:
+        new_tforms = {}
+        for name, tform in tforms.items():
+            if name == "global":
+                new_name = prefix
+            else:
+                new_name = f"{prefix}_{name}"
+            new_tforms[new_name] = tform
+        tforms = new_tforms
+    #
+    _set_transformations(image, tforms)
+    #
+    return image

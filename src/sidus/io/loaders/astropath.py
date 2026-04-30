@@ -17,11 +17,8 @@ from spatialdata.models import (
 from shapely import from_wkt
 
 
-from sidus.io._utils import (
-    PathUtils,
-    add_table_from_dataframe,
-)
-from sidus.io._images import _read_as_spatial_data_image
+from sidus.io._utils import PathUtils
+from sidus.io.loaders._utils import _read_as_spatial_data_image
 from sidus.io.paths.astropathrefs import AstroPathMxFSpatialPaths
 from sidus.shared._constants import (
     AstroPathCONST,
@@ -32,7 +29,10 @@ from sidus.shared._constants import (
 from sidus.logging import sidus_logger
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _column_to_category
-from sidus.tools.sdata_utils._utils import sidus_element_label
+from sidus.tools.sdata_utils._utils import (
+    sidus_element_label,
+    add_table_from_dataframe,
+)
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = [

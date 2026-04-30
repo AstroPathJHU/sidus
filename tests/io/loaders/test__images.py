@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from xarray import DataTree
 
-from sidus.io._images import ImageReader, read_image
+from sidus.io.loaders._images import ImageReader, read_image
 
-from .._helpers_tests import create_ome_zarr, create_xarray_zarr
+from ..._helpers_tests import create_ome_zarr, create_xarray_zarr
 
 
 @pytest.mark.parametrize("image_type", ["dataarray", "datatree", "ome_zarr"])

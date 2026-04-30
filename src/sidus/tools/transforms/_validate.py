@@ -561,6 +561,8 @@ def _normalize_transform(
     #
     if path is not None:
         resolved = _resolve_path(path, reference_path)
+        if transform_type == "rotation":
+            raise NotImplementedError("Rotation from path not yet supported.")
         if transform_type in {"rotation", "affine"}:
             input_transform = parse_transform(resolved)
             input_transform = input_transform.affine_matrix.tolist()
@@ -570,6 +572,12 @@ def _normalize_transform(
     if input_transform is not None:
         output_transform[transform_type] = _normalize_transform_parameters(
             input_transform, transform_type, axes
+        )
+    #
+    if path is None and input_transform is None:
+        raise ValueError(
+            f"Transform of type {transform_type} must have either inline "
+            "parameters or a path to parameters."
         )
     #
     return output_transform

@@ -1,6 +1,7 @@
 """Patch SpatialData to add support for displacement field transforms."""
 
 from typing import Any, Self
+from pathlib import Path
 
 import spatialdata
 from spatialdata.models._utils import ValidAxis_t
@@ -17,12 +18,32 @@ from spatialdata.transformations import BaseTransformation
 from xarray import DataArray
 
 
+from sidus.io.loaders._images import read_image
+
+
+def _read_displacement_field(path: str | Path) -> DataArray:
+    """reads the displacement field from the given path and validates it."""
+    x = read_image(path)
+    #
+    if len(x.shape) != 3:
+        raise ValueError(
+            f"Displacement field must be 2D with components; got {x.shape}"
+        )
+    #
+    if x.shape[0] != 2:
+        raise ValueError(
+            f"Displacement field first axis must be 2 (x,y); got {x.shape}"
+        )
+    #
+    return x
+
+
 class NgffDisplacements(NgffBaseTransformation):
     """Displacement field transform."""
 
     def __init__(
         self,
-        path: str,
+        path: str | Path | None = None,
         interpolation: str | None = None,
         input_coordinate_system: NgffCoordinateSystem | None = None,
         output_coordinate_system: NgffCoordinateSystem | None = None,
@@ -42,12 +63,12 @@ class NgffDisplacements(NgffBaseTransformation):
         """
         super().__init__(input_coordinate_system, output_coordinate_system)
         #
-        self.path = path
+        self.path = Path(path)
         self.interpolation = interpolation
 
     def _repr_transformation_description(self, indent: int = 0) -> str:
         s = ""
-        s += f"{self._indent(indent)}path: {self.path}\n"
+        s += f"{self._indent(indent)}path: {str(self.path)}\n"
         s += f"{self._indent(indent)}interpolation: {self.interpolation}\n"
         return s
 
@@ -61,7 +82,7 @@ class NgffDisplacements(NgffBaseTransformation):
     def to_dict(self) -> Transformation_t:
         d = {
             "type": "displacements",
-            "path": self.path,
+            "path": str(self.path),
             "interpolation": self.interpolation,
         }
         self._update_dict_with_input_output_cs(d)
@@ -92,29 +113,42 @@ class Displacements(BaseTransformation):
 
     def __init__(
         self,
-        path: str,
+        path: str | Path | None = None,
         displacements: ArrayLike | None = None,
         interpolation: str | None = None,
     ) -> None:
+        #
+        if path is None and displacements is None:
+            raise ValueError("Must provide either a path or displacements.")
         self.path = path
-        self.interpolation = interpolation
         self._displacements = displacements
-        # the displacement axes should be determined from the file
-        # self.axes = axes
-        # assert len(self.displacements.shape)=1 == len(self.axes)
+        #
+        self.interpolation = interpolation
+        self.axes = None
 
     @property
-    def displacements(self):
+    def displacements(self) -> DataArray:
         """Displacement field values.
 
-        The shape of the displacements should be (N, n axes).
+        The shape of the displacements should be (2, n spatial axes).
         """
         if self._displacements is None:
-            raise NotImplementedError(
-                "Loading the displacements is not implemented. "
-                "Please load the displacements from the file first."
-            )
+            self.displacements = None
         return self._displacements
+
+    @displacements.setter
+    def displacements(self, value: DataArray | str | Path) -> None:
+        path = value or self.path
+        if path is None:
+            raise ValueError("Must provide either a path or displacements.")
+        #
+        if isinstance(path, (str, Path)):
+            self.path = Path(path)
+            self._displacements = _read_displacement_field(path)
+        else:
+            self._displacements = value
+        #
+        self.axes = tuple(self._displacements.dims)
 
     def to_affine_matrix(
         self,
@@ -152,6 +186,8 @@ class Displacements(BaseTransformation):
         unit: str | None = None,
         output_coordinate_system_name: str | None = None,
     ) -> NgffBaseTransformation:
+        if self.path is None:
+            raise ValueError("Must provide a path to convert to NGFF.")
         input_cs = self._get_default_coordinate_system(
             axes=input_axes, unit=unit
         )

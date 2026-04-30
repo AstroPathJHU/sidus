@@ -7,10 +7,6 @@ import warnings
 
 from sidus.logging._log_constants import LOGDEFS
 
-# Patch SpatialData to add support for displacement field transforms.
-# pylint: disable=unused-import
-from sidus.shared import _spatialdata_patch  # noqa: F401
-
 # these messages are coming from spatialdata_io and we are ignoring it
 # because it is not something we can control / maintain thus it just
 # causes confusion
