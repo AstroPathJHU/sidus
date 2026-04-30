@@ -2,78 +2,15 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 from spatialdata._io._utils import _get_transformations_from_ngff_dict
 
 from sidus.tools.transforms._validate import (
-    _subset_matrix_to_spatial_axes,
     _normalize_transform_parameters,
     _normalize_transform,
     validate_transform_dict,
 )
-
-
-class TestSubsetMatrixToSpatialAxes:
-    """Tests for _subset_matrix_to_spatial_axes function."""
-
-    @pytest.mark.parametrize(
-        "matrix,expected",
-        [
-            (
-                [[1, 2], [3, 4]],
-                [[1, 2], [3, 4]],
-            ),
-            (
-                [[1, 2, 0.5], [3, 4, 0.5]],
-                [[1, 2, 0.5], [3, 4, 0.5]],
-            ),
-        ],
-    )
-    def test_already_spatial_sized(self, matrix, expected, axes2d):
-        """Test matrix already spatial-sized."""
-        result = _subset_matrix_to_spatial_axes(matrix, axes2d)
-        assert result == expected
-
-    def test_full_axis_rotation(self, axes2d):
-        """Test full-axis rotation matrix subset."""
-        matrix = [
-            [1, 2, 3],
-            [4, 5, 6],
-            [7, 8, 9],
-        ]
-        result = _subset_matrix_to_spatial_axes(matrix, axes2d)
-        assert result == [
-            [5, 6],
-            [8, 9],
-        ]
-
-    def test_full_axis_affine(self, axes2d):
-        """Test full-axis affine matrix subset."""
-        matrix = [
-            [1, 2, 3, 0.5],
-            [4, 5, 6, 0.5],
-            [7, 8, 9, 0.5],
-        ]
-        result = _subset_matrix_to_spatial_axes(matrix, axes2d)
-        assert result == [
-            [5, 6, 0.5],
-            [8, 9, 0.5],
-        ]
-
-    @pytest.mark.parametrize(
-        "matrix",
-        [
-            [[1, 2], [3, 4], [5, 6]],
-            [],
-        ],
-    )
-    def test_invalid_matrix_shape(self, matrix, axes2d):
-        """Test invalid matrix shape raises ValueError."""
-        matrix = [[1, 2], [3, 4], [5, 6]]
-        with pytest.raises(
-            ValueError, match="Could not resolve matrix-valued transformation"
-        ):
-            _subset_matrix_to_spatial_axes(matrix, axes2d)
 
 
 class TestNormalizeTransformParameters:
@@ -96,6 +33,16 @@ class TestNormalizeTransformParameters:
                 [1.5, 2.5],
                 "translation",
                 [1.5, 2.5],
+            ),
+            (
+                [[1, 2], [3, 4]],
+                "rotation",
+                [[1, 2], [3, 4]],
+            ),
+            (
+                [[1, 2, 0.5], [3, 4, 0.5]],
+                "affine",
+                [[1, 2, 0.5], [3, 4, 0.5]],
             ),
         ],
     )
@@ -129,6 +76,21 @@ class TestNormalizeTransformParameters:
         ]
         result = _normalize_transform_parameters(transform, "affine", axes2d)
         assert result == [[1, 0, 0.5], [0, 1, 0.5]]
+
+    @pytest.mark.parametrize(
+        "matrix",
+        [
+            [[1, 2], [3, 4], [5, 6]],
+            [],
+        ],
+    )
+    def test_invalid_matrix_shape(self, matrix, axes2d):
+        """Test invalid matrix shape raises ValueError."""
+        matrix = [[1, 2], [3, 4], [5, 6]]
+        with pytest.raises(
+            ValueError, match="Could not resolve matrix-valued transformation"
+        ):
+            _normalize_transform_parameters(matrix, "rotation", axes2d)
 
 
 class TestNormalizeTransform:
@@ -250,5 +212,43 @@ class TestValidateTransformDict:
         )
         assert list(result["input"]["axes"]) == axes2d[1:]
         assert list(result["output"]["axes"]) == axes2d[1:]
+        ngff_result = _get_transformations_from_ngff_dict([result])
+        assert ngff_result is not None
+
+
+class TestAffineTransformFromPath:
+    """Tests for affine transform creation from path."""
+
+    def write_minimal_itk_affine_mat(self, path: Path, affine) -> None:
+        """Write a minimal ITK-style affine matrix file for testing."""
+        # Identity + translation (tx(i)=3, ty(j)=-2), center (0,0)
+        # a = affine[:2, :2]
+        # t = affine[:2, 2]  # b = t when center = 0
+
+        np.save(path, affine)
+
+    def test_affine_transform_from_path(self, tmp_path: Path, axes2d):
+        """Test affine transform creation from path."""
+        p = tmp_path / "affine.npy"
+        affine = np.array([[1, 0, 3], [0, 1, -2], [0, 0, 1]])
+        self.write_minimal_itk_affine_mat(p, affine)
+        #
+        transform = {
+            "type": "affine",
+            "path": "affine.npy",
+            "input": "intrinsic",
+            "output": "global",
+        }
+        result = validate_transform_dict(
+            axes=axes2d, transform=transform, reference_path=tmp_path
+        )
+        assert result["type"] == "affine"
+        assert result["input"]["name"] == "intrinsic"
+        assert result["output"]["name"] == "global"
+        assert "path" not in result
+        assert "affine" in result
+        #
+        assert result["affine"] == [[1, 0, 3], [0, 1, -2]]
+        #
         ngff_result = _get_transformations_from_ngff_dict([result])
         assert ngff_result is not None

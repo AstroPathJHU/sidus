@@ -474,48 +474,6 @@ def parse_transform(
     return TransformFromPath.create(x, transform_path=transform_path, **kwargs)
 
 
-def _subset_matrix_to_spatial_axes(
-    matrix: Sequence[Sequence], axes: Sequence[Mapping]
-) -> list[list]:
-    """
-    Keep matrix parameters if already spatial-sized, otherwise subset from
-    full image-axis order.
-
-    Supports:
-      - rotation-like n x n matrices
-      - affine-like n x (n + 1) matrices
-    """
-    matrix = [list(row) for row in matrix]
-    keep = _spatial_indices(axes)
-    #
-    n_spatial = len(keep)
-    n_all = len(axes)
-
-    n_rows = len(matrix)
-    n_cols = len(matrix[0]) if matrix else 0
-
-    # Already spatial-sized.
-    if (n_rows, n_cols) in {
-        (n_spatial, n_spatial),
-        (n_spatial, n_spatial + 1),
-    }:
-        return matrix
-
-    # Full-axis rotation: n x n -> spatial x spatial.
-    if (n_rows, n_cols) == (n_all, n_all):
-        return [[matrix[i][j] for j in keep] for i in keep]
-
-    # Full-axis affine: n x (n + 1) -> spatial x (spatial + 1).
-    if (n_rows, n_cols) == (n_all, n_all + 1):
-        return [[matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep]
-
-    raise ValueError(
-        "Could not resolve matrix-valued transformation. "
-        f"Transform={matrix!r}. Expected spatial or full-axis matrix; "
-        f"got shape ({n_rows}, {n_cols})."
-    )
-
-
 def _normalize_transform_parameters(
     xform: list, transform_type: str, axes: Sequence[Mapping]
 ) -> MutableMapping:
@@ -523,6 +481,8 @@ def _normalize_transform_parameters(
     Drop non-spatial parameters from inline vector/matrix transforms.
     Path-valued transforms are handled elsewhere.
     """
+    if transform_type not in {"scale", "translation", "rotation", "affine"}:
+        return xform
     #
     if transform_type in {"scale", "translation"}:
         idx = _spatial_indices(axes)
@@ -538,10 +498,39 @@ def _normalize_transform_parameters(
             f"for spatial axes or {len(axes)} for all axes; got {len(xform)}."
         )
 
-    if transform_type in {"rotation", "affine"}:
-        return _subset_matrix_to_spatial_axes(xform, axes)
+    matrix = [list(row) for row in xform]
+    keep = _spatial_indices(axes)
+    #
+    n_spatial = len(keep)
+    n_all = len(axes)
 
-    return xform
+    dims = (len(matrix), len(matrix[0]) if matrix else 0)
+
+    # Full-axis rotation: n x n -> spatial x spatial.
+    if transform_type == "rotation":
+        if dims == (n_spatial, n_spatial):
+            return matrix
+        if dims == (n_all, n_all):
+            return [[matrix[i][j] for j in keep] for i in keep]
+    #
+    if transform_type == "affine":
+        if dims == (n_spatial, n_spatial + 1):
+            return matrix
+        # homogeneous full-axis affine: (n_spatial + 1) x (n_spatial + 1) ->
+        # spatial x (spatial + 1).
+        if dims == (n_spatial + 1, n_spatial + 1):
+            return matrix[:n_spatial]
+        # Full-axis affine: n x (n + 1) -> spatial x (spatial + 1).
+        if dims == (n_all, n_all + 1):
+            return [
+                [matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep
+            ]
+
+    raise ValueError(
+        "Could not resolve matrix-valued transformation. "
+        f"Transform={matrix!r}. Expected spatial or full-axis matrix; "
+        f"got shape {dims}."
+    )
 
 
 def _normalize_transform(
@@ -574,6 +563,7 @@ def _normalize_transform(
         resolved = _resolve_path(path, reference_path)
         if transform_type in {"rotation", "affine"}:
             input_transform = parse_transform(resolved)
+            input_transform = input_transform.affine_matrix.tolist()
         else:
             output_transform["path"] = resolved
     #
