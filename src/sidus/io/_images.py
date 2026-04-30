@@ -20,7 +20,12 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from sidus.tools.sdata_utils._images import ImageProperties
+from sidus.tools.sdata_utils._images import (
+    _compute_coordinates,
+    _validate_image_dims,
+)
+from sidus.tools.transforms._utils import _transform_from_xarray
+from sidus.tools.transforms._validate import validate_transform_dict
 
 DEFAULT_COORDINATE_SYSTEM = "intrinsic"
 
@@ -44,157 +49,6 @@ ImageInputTypes = Union[
 ]
 
 
-def _parse_transform_to_spatial_axes(
-    transform: Mapping,
-    transform_type: str,
-    axes: list[Mapping],
-    spatial_axes: list[Mapping],
-):
-    """
-    Parse the spatial axes from a transformation definition.
-
-    Removes non-spatial parameters from the transformation
-    definition uses the input coordinate systems spatial axis ordering.
-    Allows for transformations to be defined with parameters for all axes,
-    but only the spatial parameters will be used.
-    """
-    #
-    xform = transform.get(transform_type)
-    if transform_type in ("scale", "translation"):
-        #
-        if len(spatial_axes) == len(xform):
-            return xform
-        #
-        if len(axes) == len(xform):
-            return [
-                t for axis, t in zip(axes, xform) if axis["type"] == "space"
-            ]
-    #
-    if transform_type in ("rotation", "affine"):
-        # probably a path input
-        if xform is None:
-            return None
-        #
-        if len(spatial_axes) == len(xform[0]):
-            return xform[0]
-        #
-        if len(axes) == len(xform[0]):
-            return [
-                [
-                    t
-                    for axis, t in zip(axes, transform_row)
-                    if axis["type"] == "space"
-                ]
-                for transform_row in xform
-            ]
-        #
-    raise ValueError(
-        f"Could not resolve transformation: {transform} from axes {axes}. ",
-        "Expected a parameter for each spatial axis or all axes.",
-    )
-
-
-def _validate_transform_dict(
-    image: Optional[DataArray] = None,
-    transform: Optional[dict] = None,
-    input_name: Optional[str] = "intrinsic",
-    output_name: Optional[str] = "global",
-    axes: Optional[list] = None,
-) -> dict:
-    """
-    Get the default coordinate system for the image.
-
-    Args:
-        image: The image for which to get the coordinate system.
-
-    Returns:
-        A dictionary representing the default coordinate system.
-    """
-    if axes is None:
-        if image is None:
-            raise ValueError(
-                "Must provide either an image or axes to validate the "
-                "transform."
-            )
-        axes = ImageProperties.from_spatial_image(image).axes
-    #
-    spatial_axes = [axis for axis in axes if axis.get("type") == "space"]
-    if not spatial_axes:
-        spatial_axes = [axis for axis in axes if axis.get("name") != "c"]
-    #
-    if transform is None:
-        transform = {"type": "identity"}
-    #
-    transform_type = transform["type"]
-    #
-    if transform_type in ("scale", "translation", "rotation", "affine"):
-        transform[transform_type] = _parse_transform_to_spatial_axes(
-            transform, transform_type, axes, spatial_axes
-        )
-    elif transform_type == "sequence":
-        #
-        updated_transforms = []
-        for t in transform["transformations"]:
-            _type = t["type"]
-            if _type in ("scale", "translation", "rotation", "affine"):
-                t[_type] = _parse_transform_to_spatial_axes(
-                    t, _type, axes, spatial_axes
-                )
-            updated_transforms.append(t)
-        #
-        transform["transformations"] = updated_transforms
-    #
-    if "input" not in transform or isinstance(transform["input"], str):
-        transform["input"] = {"name": input_name, "axes": spatial_axes}
-    if "output" not in transform or isinstance(transform["output"], str):
-        transform["output"] = {"name": output_name, "axes": spatial_axes}
-    #
-    return transform
-
-
-def _transform_from_xarray(image: DataArray) -> dict:
-    """
-    Get the OME transformation from spatial image.
-
-    Args:
-        image: The spatial image.
-    """
-    properties = ImageProperties.from_spatial_image(image)
-    prop_dict = properties.as_dict
-    #
-    transformations = []
-    #
-    if prop_dict["spacing"] != [1.0] * properties.ndim:
-        transform = {
-            "type": "scale",
-            "scale": [properties.spacing[i] for i in range(properties.ndim)],
-        }
-        transformations.append(transform)
-    #
-    if prop_dict["origin"] != [0.5] * properties.ndim:
-        transform = {
-            "type": "translation",
-            "translation": [
-                properties.origin[i] for i in range(properties.ndim)
-            ],
-        }
-        transformations.append(transform)
-    #
-    if not transformations:
-        transformations = {"type": "identity"}
-    elif len(transformations) > 1:
-        transformations = {
-            "type": "sequence",
-            "transformations": transformations,
-        }
-    else:
-        transformations = transformations[0]
-    #
-    return _validate_transform_dict(
-        axes=properties.axes, transform=transformations, output_name="physical"
-    )
-
-
 class ImageReaderBase:
     """
     Base class for image reading operations.
@@ -213,90 +67,6 @@ class ImageReaderBase:
     @abstractmethod
     def read(self, **kwargs):
         """Read the image and return as a DataArray."""
-
-    @staticmethod
-    def _validate_image_dims(
-        image: Union[np.ndarray, da.Array, DataArray],
-        input_dims: Optional[list] = None,
-    ) -> DataArray:
-        """
-        Check for the correct number of and the channel dimension is first.
-
-        If the channel dimension is not first, move it to the front.
-
-        Args:
-            image: The image to check.
-            input_dims: The expected dimensions of the image. If None, will
-                attempt to infer the channel dimension as the smallest
-                dimension.
-        """
-        if image.ndim < 2 or image.ndim > 4:
-            raise ValueError(
-                "Unsupported image shape. Must be 2D or 3D with channel "
-                f"dimension or 4D with z dimension. Got shape {image.shape}."
-            )
-        #
-        if image.ndim == 2:
-            return image
-        #
-        if isinstance(image, DataArray):
-            #
-            if image.ndim == 3:
-                if image.dims == ("c", "y", "x"):
-                    return image
-                return image.transpose("c", "y", "x")
-            #
-            if image.ndim == 4:
-                if image.dims == ("c", "z", "y", "x"):
-                    return image
-                return image.transpose("c", "z", "y", "x")
-        #
-        if not isinstance(image, (np.ndarray, da.Array)):
-            raise ValueError(
-                f"Unsupported image type {type(image)}. Expected a numpy "
-                "array, dask array, or xarray DataArray."
-            )
-        #
-        if input_dims is None:
-            channel_axis = np.argmin(np.array(image.shape))
-        else:
-            channel_axis = input_dims.index("c")
-        #
-        if channel_axis == 0:
-            return image
-        #
-        if isinstance(image, da.Array):
-            return da.moveaxis(image, channel_axis, 0)
-        #
-        return np.moveaxis(image, channel_axis, 0)
-
-    @staticmethod
-    def _compute_coordinates(
-        image: DataArray, reference_shape: Optional[tuple] = None
-    ) -> DataArray:
-        """
-        Compute coordinates for the image based on its shape and a reference.
-
-        Args:
-            image: The image to compute coordinates for.
-            reference_shape: An optional shape to use as a reference
-                for computing coordinates.
-        """
-        img_shape = image.shape[-2:]
-        # default to 0.5 based coordinates
-        y_coords = (np.arange(img_shape[0]) + 0.5).astype(np.float64)
-        x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
-        # if a tuple was passed, use it as the original shape and compute
-        # spacing then recompute coordinates
-        if reference_shape is not None and len(reference_shape) == 2:
-            spacing = (
-                reference_shape[0] / img_shape[0],
-                reference_shape[1] / img_shape[1],
-            )
-            y_coords *= spacing[0]
-            x_coords *= spacing[1]
-        #
-        return image.assign_coords({"y": y_coords, "x": x_coords})
 
     def _to_data_tree(
         self, xarrays: Union[list[DataArray], Mapping], transforms: Mapping
@@ -320,7 +90,7 @@ class ImageReaderBase:
         #
         for i, arr in enumerate(xarrays):
             scale_name = f"scale{i}"
-            data_sets[scale_name] = self._compute_coordinates(
+            data_sets[scale_name] = _compute_coordinates(
                 arr, reference_shape=ref_shape
             ).to_dataset(name="image")
         #
@@ -351,7 +121,7 @@ class DataArrayImageReader(ImageReaderBase):
                 "please report this issue."
             )
         #
-        return self._validate_image_dims(image)
+        return _validate_image_dims(image)
 
     def _read_to_dataarray(self, group: Optional[str] = None, **_) -> DataArray:
         """
@@ -375,8 +145,12 @@ class DataArrayImageReader(ImageReaderBase):
         get ome transformation from the xarray coords
         """
         transforms = [
-            _transform_from_xarray(image),
-            _validate_transform_dict(image),
+            validate_transform_dict(
+                image,
+                transform=_transform_from_xarray(image),
+                output_name="physical",
+            ),
+            validate_transform_dict(image),
         ]
         #
         return transforms
@@ -387,7 +161,7 @@ class DataArrayImageReader(ImageReaderBase):
         """
         image = self._read_to_dataarray(**kwargs)
         image.attrs["transform_dict"] = self._get_transform(image)
-        return self._compute_coordinates(image)
+        return _compute_coordinates(image)
 
 
 class DataTreeImageReader(DataArrayImageReader):
@@ -493,12 +267,12 @@ class NDPIImageReader(ImageReaderBase):
                 scale = cf / scale
         #
         return [
-            _validate_transform_dict(
+            validate_transform_dict(
                 image,
                 transform={"type": "scale", "scale": scale.tolist()},
                 output_name="physical",
             ),
-            _validate_transform_dict(image),
+            validate_transform_dict(image),
         ]
 
     def read(self, target_scales=10, method=None, **_) -> DataTree:
@@ -644,12 +418,9 @@ class OMEZarrImageReader(ImageReaderBase):
             "coordinateTransformations", []
         )
         if len(transforms) == 1:
-            axes = self._get_coordinate_system_axes("physical", fallback=True)
-            transforms = [
-                _validate_transform_dict(
-                    axes=axes, transform=transforms[0], output_name="physical"
-                )
-            ]
+            transforms = transforms[0]
+            transforms.setdefault("input", DEFAULT_COORDINATE_SYSTEM)
+            transforms.setdefault("output", "physical")
         #
         new_transforms = []
         #
@@ -662,31 +433,20 @@ class OMEZarrImageReader(ImageReaderBase):
                 )
             #
             input_axes = self._get_coordinate_system_axes(transform["input"])
-            output_axes = self._get_coordinate_system_axes(transform["output"])
-            #
-            input_name = transform["input"]
-            if not isinstance(input_name, str):
-                input_name = input_name["name"]
-            output_name = transform["output"]
-            if not isinstance(output_name, str):
-                output_name = output_name["name"]
+            output_axes = self._get_coordinate_system_axes(
+                transform["output"], fallback=transform["output"] == "physical"
+            )
             #
             if len(input_axes) != len(output_axes):
                 raise ValueError(
                     "Input and output coordinate systems for a transform must "
                     "have the same number of axes. Found "
                     f"{len(input_axes)} input axes and {len(output_axes)} "
-                    f"output axes for transform with input "
-                    f"{transform['input']} and output {transform['output']}."
+                    f"output axes for transform {transform}."
                 )
             #
             new_transforms.append(
-                _validate_transform_dict(
-                    axes=input_axes,
-                    transform=transform,
-                    input_name=input_name,
-                    output_name=output_name,
-                )
+                validate_transform_dict(axes=input_axes, transform=transform)
             )
         #
         return new_transforms
@@ -724,7 +484,7 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         if "global" not in output_cs:
             spatial_axes = self._get_coordinate_system_axes(spatial=True)
-            global_transform = _validate_transform_dict(
+            global_transform = validate_transform_dict(
                 axes=spatial_axes, output_name="global"
             )
             transforms.append(global_transform)

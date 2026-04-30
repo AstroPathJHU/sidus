@@ -55,7 +55,7 @@ class NgffDisplacements(NgffBaseTransformation):
     def _from_dict(cls, d: Transformation_t) -> Self:
         return cls(
             path=d["path"],
-            interpolation=d["interpolation"],
+            interpolation=d.get("interpolation"),
         )
 
     def to_dict(self) -> Transformation_t:
@@ -93,13 +93,28 @@ class Displacements(BaseTransformation):
     def __init__(
         self,
         path: str,
+        displacements: ArrayLike | None = None,
         interpolation: str | None = None,
     ) -> None:
         self.path = path
         self.interpolation = interpolation
+        self._displacements = displacements
         # the displacement axes should be determined from the file
         # self.axes = axes
         # assert len(self.displacements.shape)=1 == len(self.axes)
+
+    @property
+    def displacements(self):
+        """Displacement field values.
+
+        The shape of the displacements should be (N, n axes).
+        """
+        if self._displacements is None:
+            raise NotImplementedError(
+                "Loading the displacements is not implemented. "
+                "Please load the displacements from the file first."
+            )
+        return self._displacements
 
     def to_affine_matrix(
         self,

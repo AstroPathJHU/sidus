@@ -3,11 +3,12 @@ Docstring for sidus.shared.transform_types
 """
 
 from abc import abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Optional, Union
+from typing import MutableMapping, Optional, Sequence, Union
 
 import dask.array as da
 import numpy as np
@@ -15,27 +16,30 @@ from scipy.io.matlab import matfile_version
 from scipy.io import loadmat
 from xarray import DataArray
 
-from sidus.io._images import read_image
+from sidus.io._utils import _resolve_path
+from sidus.tools.sdata_utils._images import ImageProperties
+from sidus.tools.transforms._utils import _get_spatial_axes, _spatial_indices
 
 
-class TransformType(str, Enum):
+class TransformFromPathType(str, Enum):
     """Types of transforms supported."""
 
-    AFFINE = "AffineTransform"
-    DISPLACEMENT = "DisplacementFieldTransform"
-    COMPOSITE = "CompositeTransform"
+    AFFINE = "Affine"
+    ROATATION = "Rotation"
+    DISPLACEMENT = "DisplacementField"
+    COORDINATES = "Coordinates"
 
 
 @dataclass(init=False)
-class TransformBase:
+class TransformFromPathBase:
     """
-    Base class for transforms.
+    Base class for handling transforms from paths.
 
     Args:
         transform_path: Optional path to use for writing transforms.
     """
 
-    _type: TransformType
+    _type: TransformFromPathType
     _transform_path: Optional[Union[str, Path]]
     """
     Path to original transform, if any.
@@ -52,7 +56,7 @@ class TransformBase:
         )
 
     @property
-    def type(self) -> TransformType:
+    def type(self) -> TransformFromPathType:
         """Transform type."""
         return self._type
 
@@ -98,14 +102,14 @@ TransformInputTypes = Union[
     Path,
     np.ndarray,
     da.Array,
-    TransformBase,
+    TransformFromPathBase,
     list,
     tuple[np.ndarray, np.ndarray, np.ndarray],
 ]
 
 
 @dataclass(init=False)
-class AffineTransform(TransformBase):
+class AffineFromPath(TransformFromPathBase):
     """
     Supports 2D affine transforms as 3x3 numpy arrays.
 
@@ -138,7 +142,7 @@ class AffineTransform(TransformBase):
         **_,
     ):
         super().__init__(transform_path=transform_path)
-        self._type = TransformType.AFFINE
+        self._type = TransformFromPathType.AFFINE
         self._deshear = deshear
         if isinstance(x, str) and x.lower() == "identity":
             a = np.eye(2, dtype=np.float64)
@@ -316,119 +320,13 @@ class AffineTransform(TransformBase):
         raise TypeError(f"Cannot parse affine from: {type(x)!r}")
 
 
-@dataclass(init=False)
-class DisplacementFieldTransform(TransformBase):
-    """
-    Supports 2D vector fields.
-
-    Accepted shapes (component axis first or last):
-      2D: (2,H,W) or (H,W,2)
-
-    Internally we store:
-      - dask array
-
-    Args:
-        x: Displacement field as numpy/dask array or path to
-            .nii/.nii.gz/.npy/.zarr file.
-        transform_path: Optional path to use for writing transforms.
-    """
-
-    _displacement_field: DataArray
-
-    def __init__(
-        self,
-        x: Union[str, Path, np.ndarray, da.Array],
-        transform_path: Optional[Union[str, Path]] = None,
-        **kwargs,
-    ):
-        super().__init__(transform_path=transform_path)
-        self._type = TransformType.DISPLACEMENT
-        self._displacement_field = self._parse_displacement_field(x, **kwargs)
-        if isinstance(x, (str, Path)):
-            self._transform_path = Path(x)
-
-    @property
-    def transform(self) -> DataArray:
-        return self._displacement_field
-
-    def _parse_displacement_field(
-        self,
-        x: Union[str, Path, np.ndarray, da.Array],
-        **kwargs,
-    ) -> DataArray:
-        #
-        x = read_image(x, **kwargs)
-        #
-        if len(x.shape) != 3:
-            raise ValueError(
-                f"Displacement field must be 2D with components; got {x.shape}"
-            )
-        #
-        if x.shape[0] != 2:
-            raise ValueError(
-                f"Displacement field first axis must be 2 (x,y); got {x.shape}"
-            )
-        #
-        return x
-
-
-@dataclass(init=False)
-class CompositeTransform(TransformBase):
-    """
-    A class for handling composite transforms (affine + displacement).
-
-    Args:
-        x: List of transforms to compose.
-        transform_path: Optional path to use for writing transforms.
-            Should be a directory the files will be written with
-            "<transform_type><index>.<suffix>" naming.
-    """
-
-    def __init__(
-        self,
-        x: TransformInputTypes,
-        transform_path: Optional[Union[str, Path]] = None,
-        **_,
-    ):
-        super().__init__(transform_path=transform_path)
-        self._type = TransformType.COMPOSITE
-        self._transforms = self._parse_transforms(x)
-        self.transform_path = transform_path
-
-    @property
-    def transform(self) -> list[TransformBase]:
-        return self._transforms
-
-    def _parse_transforms(self, x: TransformInputTypes) -> list[TransformBase]:
-        """
-        Parse a list of transforms into TransformBase instances.
-        """
-        if isinstance(x, TransformBase) and x.type == TransformType.COMPOSITE:
-            x = x.transform
-        #
-        x = [x] if not isinstance(x, list) else x
-        #
-        return [transform(t) for t in x]
-
-    def _update_transform_path(self, path: Optional[Union[str, Path]]):
-        """Update the transform path."""
-        if path is None:
-            return
-        #
-        super()._update_transform_path(path)
-        #
-        for i, t in enumerate(self._transforms):
-            t.transform_path = Path(str(self._transform_path) + f"_{i}")
-
-
 TRANSFORM_REGISTRY = {
-    TransformType.AFFINE: AffineTransform,
-    TransformType.DISPLACEMENT: DisplacementFieldTransform,
-    TransformType.COMPOSITE: CompositeTransform,
+    TransformFromPathType.AFFINE: AffineFromPath,
+    # TransformFromPathType.DISPLACEMENT: DisplacementFieldFromPath,
 }
 
 
-class TransformFactory:
+class TransformFromPath:
     """
     Factory class for handling transforms.
     """
@@ -440,35 +338,31 @@ class TransformFactory:
         cls,
         x: TransformInputTypes,
         transform_path: Optional[Union[str, Path]] = None,
-        override: Optional[TransformType] = None,
+        transform_type: Optional[TransformFromPathType] = None,
         **kwargs,
-    ) -> TransformBase:
+    ) -> TransformFromPathBase:
         """
-        Create a TransformBase instance from input.
+        Create a TransformFromPathBase instance from input.
         Args:
             x: Input transform (path, array, etc).
             transform_path: Optional path to use for writing transforms.
 
         Returns:
-            An instance of a TransformBase subclass.
+            An instance of a TransformFromPathBase subclass.
         """
         #
         instance = cls()
         #
         x = x[0] if isinstance(x, list) and len(x) == 1 else x
         #
-        if isinstance(x, TransformBase):
+        if isinstance(x, TransformFromPathBase):
             #
-            if override is not None:
+            if transform_type is not None:
                 #
-                if x.type != override:
-                    if override == TransformType.COMPOSITE:
-                        return CompositeTransform(
-                            x, transform_path=transform_path, **kwargs
-                        )
+                if x.type != transform_type:
                     raise ValueError(
-                        f"Transform type override {override} does not match "
-                        f"input transform type {x.type}"
+                        f"Transform type override {transform_type} does not "
+                        f"match input transform type {x.type}"
                     )
             #
             if transform_path is not None:
@@ -476,21 +370,23 @@ class TransformFactory:
             #
             return x
         #
-        inferred = instance._infer_transform_type(x, override=override)
+        inferred = instance._infer_transform_type(
+            x, input_transform_type=transform_type
+        )
         transform_class = instance.get_transform(inferred)
         #
         return transform_class(x, transform_path=transform_path, **kwargs)
 
     @staticmethod
-    def _transform_type_from_shape(shape: tuple[int]) -> TransformType:
+    def _transform_type_from_shape(shape: tuple[int]) -> TransformFromPathType:
         """Infer transform type from array shape."""
         if shape == (3, 3):
-            return TransformType.AFFINE
-        return TransformType.DISPLACEMENT
+            return TransformFromPathType.AFFINE
+        return TransformFromPathType.DISPLACEMENT
 
     def get_transform(
-        self, transform_type: TransformType
-    ) -> type[TransformBase]:
+        self, transform_type: TransformFromPathType
+    ) -> type[TransformFromPathBase]:
         """
         Get the transform class for a given transform type.
 
@@ -507,18 +403,18 @@ class TransformFactory:
 
     def _transform_type_from_path(
         self, path: Union[str, Path]
-    ) -> TransformType:
+    ) -> TransformFromPathType:
         """Infer transform type from file path."""
         p = Path(path)
         suf = "".join(p.suffixes).lower()
         if suf.endswith(".mat"):
-            return TransformType.AFFINE
+            return TransformFromPathType.AFFINE
         if (
             suf.endswith((".nii", ".nii.gz"))
             or suf.endswith(".zarr")
             or p.is_dir()
         ):
-            return TransformType.DISPLACEMENT
+            return TransformFromPathType.DISPLACEMENT
         if suf.endswith(".npy"):
             # ambiguous; need to load to check shape
             arr = np.load(str(p), mmap_mode="r")
@@ -530,38 +426,37 @@ class TransformFactory:
     def _infer_transform_type(
         self,
         x: TransformInputTypes,
-        override: Optional[TransformType] = None,
-    ) -> TransformType:
+        input_transform_type: Optional[TransformFromPathType] = None,
+    ) -> TransformFromPathType:
         """Infer transform type from input."""
-        if override is not None:
-            return override
-
+        if input_transform_type is not None:
+            return input_transform_type
         if isinstance(x, str) and x.lower() == "identity":
             x = np.eye(3, dtype=np.float64)
 
-        if isinstance(x, list):
-            return TransformType.COMPOSITE
+        # if isinstance(x, list):
+        #    return TransformFromPathType.COMPOSITE
 
         if isinstance(x, (str, Path)):
             return self._transform_type_from_path(x)
 
         if isinstance(x, tuple):
-            return TransformType.AFFINE
+            return TransformFromPathType.AFFINE
 
         if isinstance(x, (da.Array, np.ndarray)):
             return self._transform_type_from_shape(tuple(x.shape))
 
         if isinstance(x, DataArray):
-            return TransformType.DISPLACEMENT
+            return TransformFromPathType.DISPLACEMENT
 
         raise TypeError(f"Unsupported transform input type: {type(x)!r}")
 
 
-def transform(
+def parse_transform(
     x: TransformInputTypes,
     transform_path: Optional[Union[str, Path]] = None,
     **kwargs,
-) -> TransformBase:
+) -> TransformFromPathBase:
     """
     Factory function for handling transforms.
 
@@ -574,6 +469,170 @@ def transform(
             any arguments supported by :func:`~.read_image`.
 
     Returns:
-        An instance of a TransformBase subclass.
+        An instance of a TransformFromPathBase subclass.
     """
-    return TransformFactory.create(x, transform_path=transform_path, **kwargs)
+    return TransformFromPath.create(x, transform_path=transform_path, **kwargs)
+
+
+def _subset_matrix_to_spatial_axes(
+    matrix: Sequence[Sequence], axes: Sequence[Mapping]
+) -> list[list]:
+    """
+    Keep matrix parameters if already spatial-sized, otherwise subset from
+    full image-axis order.
+
+    Supports:
+      - rotation-like n x n matrices
+      - affine-like n x (n + 1) matrices
+    """
+    matrix = [list(row) for row in matrix]
+    keep = _spatial_indices(axes)
+    #
+    n_spatial = len(keep)
+    n_all = len(axes)
+
+    n_rows = len(matrix)
+    n_cols = len(matrix[0]) if matrix else 0
+
+    # Already spatial-sized.
+    if (n_rows, n_cols) in {
+        (n_spatial, n_spatial),
+        (n_spatial, n_spatial + 1),
+    }:
+        return matrix
+
+    # Full-axis rotation: n x n -> spatial x spatial.
+    if (n_rows, n_cols) == (n_all, n_all):
+        return [[matrix[i][j] for j in keep] for i in keep]
+
+    # Full-axis affine: n x (n + 1) -> spatial x (spatial + 1).
+    if (n_rows, n_cols) == (n_all, n_all + 1):
+        return [[matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep]
+
+    raise ValueError(
+        "Could not resolve matrix-valued transformation. "
+        f"Transform={matrix!r}. Expected spatial or full-axis matrix; "
+        f"got shape ({n_rows}, {n_cols})."
+    )
+
+
+def _normalize_transform_parameters(
+    xform: list, transform_type: str, axes: Sequence[Mapping]
+) -> MutableMapping:
+    """
+    Drop non-spatial parameters from inline vector/matrix transforms.
+    Path-valued transforms are handled elsewhere.
+    """
+    #
+    if transform_type in {"scale", "translation"}:
+        idx = _spatial_indices(axes)
+        if len(xform) == len(idx):
+            return list(xform)
+
+        if len(xform) == len(axes):
+            return [xform[i] for i in idx]
+
+        raise ValueError(
+            "Could not resolve vector-valued transformation. "
+            f"Expected length {len(idx)} "
+            f"for spatial axes or {len(axes)} for all axes; got {len(xform)}."
+        )
+
+    if transform_type in {"rotation", "affine"}:
+        return _subset_matrix_to_spatial_axes(xform, axes)
+
+    return xform
+
+
+def _normalize_transform(
+    transform: Mapping,
+    axes: Sequence[Mapping],
+    reference_path: Optional[str | Path] = None,
+) -> dict:
+    #
+    transform_type = transform.get("type")
+    output_transform = {"type": transform_type}
+    #
+    if transform_type == "identity":
+        return output_transform
+
+    if transform_type == "sequence":
+        output_transform["transformations"] = [
+            _normalize_transform(
+                t,
+                axes=axes,
+                reference_path=reference_path,
+            )
+            for t in transform.get("transformations", [])
+        ]
+        return output_transform
+    #
+    path = transform.get("path")
+    input_transform = transform.get(transform_type)
+    #
+    if path is not None:
+        resolved = _resolve_path(path, reference_path)
+        if transform_type in {"rotation", "affine"}:
+            input_transform = parse_transform(resolved)
+        else:
+            output_transform["path"] = resolved
+    #
+    if input_transform is not None:
+        output_transform[transform_type] = _normalize_transform_parameters(
+            input_transform, transform_type, axes
+        )
+    #
+    return output_transform
+
+
+def validate_transform_dict(
+    image: Optional[DataArray] = None,
+    axes: Optional[list[Mapping]] = None,
+    transform: Optional[Mapping] = None,
+    input_name: str = "intrinsic",
+    output_name: str = "global",
+    reference_path: Optional[str | Path] = None,
+) -> dict:
+    """
+    Normalize an NGFF-ish transform dictionary into a SpatialData-compatible
+    transform dictionary.
+
+    Parameters
+    ----------
+    image
+        Image used to infer axes if `axes` is not provided.
+    axes
+        Full image axes from OME-Zarr metadata.
+    transform
+        Single transform dictionary. If None, identity is used.
+    input_name, output_name
+        Defaults used when the transform does not define input/output.
+    reference_path
+        Zarr group/store path used to resolve relative transform paths.
+
+    Returns
+    -------
+    dict
+        SpatialData-compatible transform dictionary.
+    """
+    if axes is None:
+        if image is None:
+            raise ValueError("Must provide either `image` or `axes`.")
+        axes = ImageProperties.from_spatial_image(image).axes
+
+    if transform is None:
+        transform = {"type": "identity"}
+
+    output = _normalize_transform(
+        transform, axes=axes, reference_path=reference_path
+    )
+    #
+    input_name = transform.get("input", input_name)
+    output_name = transform.get("output", output_name)
+    #
+    spatial_axes = _get_spatial_axes(axes)
+    #
+    output["input"] = {"name": input_name, "axes": spatial_axes}
+    output["output"] = {"name": output_name, "axes": spatial_axes}
+    #
+    return output

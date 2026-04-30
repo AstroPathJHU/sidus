@@ -3,8 +3,10 @@ Utilities for data input and output
 """
 
 from dataclasses import dataclass
+import os
 from typing import Optional, Union
 from pathlib import Path
+from urllib.parse import urlparse
 
 from anndata import AnnData
 import dask
@@ -53,6 +55,43 @@ def _readtsv(path, **kwargs):
 def _writetsv(data, path, index=False, **kwargs):
     """write a pandas dataframe to a tsv file"""
     data.to_csv(path, sep="\t", index=index, **kwargs)
+
+
+def _is_url(path: str) -> bool:
+    parsed = urlparse(path)
+    return bool(parsed.scheme and parsed.netloc)
+
+
+def _is_absolute_path(path: str) -> bool:
+    return _is_url(path) or os.path.isabs(path)
+
+
+def _resolve_path(
+    path: str, reference_path: Optional[str | Path] = None
+) -> str:
+    """
+    Resolve a path with an optional reference path.
+
+    Absolute filesystem paths and URLs are returned unchanged.
+    Relative paths are interpreted relative to `reference_path`.
+
+    `reference_path` should usually be the zarr group/store path whose
+    metadata contained the transform.
+    """
+    path = str(path)
+
+    if _is_absolute_path(path):
+        return path
+
+    if reference_path is None:
+        return path
+
+    reference_path = str(reference_path)
+
+    if _is_url(reference_path):
+        return reference_path.rstrip("/") + "/" + path.lstrip("/")
+
+    return str(Path(reference_path) / path)
 
 
 @dataclass

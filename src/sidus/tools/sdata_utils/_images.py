@@ -7,6 +7,7 @@ format from SpatialData instances.
 
 from typing import Any, Optional, Union
 
+import dask.array as da
 import numpy as np
 from xarray import DataTree, DataArray
 
@@ -15,6 +16,128 @@ from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
 ImageElementType = Union[str, DataArray, DataTree]
+
+
+def _compute_coordinates(
+    image: DataArray, reference_shape: Optional[tuple] = None
+) -> DataArray:
+    """
+    Compute coordinates for the image based on its shape and a reference.
+
+    Args:
+        image: The image to compute coordinates for.
+        reference_shape: An optional shape to use as a reference
+            for computing coordinates.
+    """
+    img_shape = image.shape[-2:]
+    # default to 0.5 based coordinates
+    y_coords = (np.arange(img_shape[0]) + 0.5).astype(np.float64)
+    x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
+    # if a tuple was passed, use it as the original shape and compute
+    # spacing then recompute coordinates
+    if reference_shape is not None and len(reference_shape) == 2:
+        spacing = (
+            reference_shape[0] / img_shape[0],
+            reference_shape[1] / img_shape[1],
+        )
+        y_coords *= spacing[0]
+        x_coords *= spacing[1]
+    #
+    return image.assign_coords({"y": y_coords, "x": x_coords})
+
+
+def _validate_image_dims(
+    image: Union[np.ndarray, da.Array, DataArray],
+    input_dims: Optional[list] = None,
+) -> DataArray:
+    """
+    Check for the correct number of and the channel dimension is first.
+
+    If the channel dimension is not first, move it to the front.
+
+    Args:
+        image: The image to check.
+        input_dims: The expected dimensions of the image. If None, will
+            attempt to infer the channel dimension as the smallest
+            dimension.
+    """
+    if image.ndim < 2 or image.ndim > 4:
+        raise ValueError(
+            "Unsupported image shape. Must be 2D or 3D with channel "
+            f"dimension or 4D with z dimension. Got shape {image.shape}."
+        )
+    #
+    if image.ndim == 2:
+        return image
+    #
+    if isinstance(image, DataArray):
+        #
+        if image.ndim == 3:
+            if image.dims == ("c", "y", "x"):
+                return image
+            return image.transpose("c", "y", "x")
+        #
+        if image.ndim == 4:
+            if image.dims == ("c", "z", "y", "x"):
+                return image
+            return image.transpose("c", "z", "y", "x")
+    #
+    if not isinstance(image, (np.ndarray, da.Array)):
+        raise ValueError(
+            f"Unsupported image type {type(image)}. Expected a numpy "
+            "array, dask array, or xarray DataArray."
+        )
+    #
+    if input_dims is None:
+        channel_axis = np.argmin(np.array(image.shape))
+    else:
+        channel_axis = input_dims.index("c")
+    #
+    if channel_axis == 0:
+        return image
+    #
+    if isinstance(image, da.Array):
+        return da.moveaxis(image, channel_axis, 0)
+    #
+    return np.moveaxis(image, channel_axis, 0)
+
+
+def _validate_image_scale(
+    image: Union[DataTree, DataArray, list, tuple],
+    scale: Union[str, int] = None,
+) -> str:
+    """
+    Helper function to find a scale in multiscale image groups.
+
+    Args:
+        image: The image (DataArray or DataTree) to find the scale in.
+            If DataArray, it will return None. Can also be a list of scales.
+        scale: The scale to find. If None, it will return None.
+    """
+    if scale is None or not isinstance(image, (DataTree, list, tuple)):
+        return None
+    #
+    if scale is None:
+        raise ValueError(
+            "Scale must be provided for multiscale images. "
+            f"image has scales: {list(image.groups)}"
+        )
+    #
+    if isinstance(image, (list, tuple)):
+        groups = image
+    else:
+        groups = image.groups
+    #
+    x_str = str(scale)
+    if x_str not in groups:
+        x_str = "/scale" + str(scale)
+    if x_str not in groups:
+        x_str = "scale" + str(scale)
+    if x_str not in groups:
+        raise ValueError(
+            f"scale {scale} not found in scales. Possible scales: {groups}"
+        )
+    return x_str
 
 
 class ImageProperties:
@@ -229,44 +352,6 @@ class ImageProperties:
             )
         #
         return np.asarray(value, dtype=dtype)[: self.ndim]
-
-
-def _validate_image_scale(
-    image: Union[DataTree, DataArray, list, tuple],
-    scale: Union[str, int] = None,
-) -> str:
-    """
-    Helper function to find a scale in multiscale image groups.
-
-    Args:
-        image: The image (DataArray or DataTree) to find the scale in.
-            If DataArray, it will return None. Can also be a list of scales.
-        scale: The scale to find. If None, it will return None.
-    """
-    if scale is None or not isinstance(image, (DataTree, list, tuple)):
-        return None
-    #
-    if scale is None:
-        raise ValueError(
-            "Scale must be provided for multiscale images. "
-            f"image has scales: {list(image.groups)}"
-        )
-    #
-    if isinstance(image, (list, tuple)):
-        groups = image
-    else:
-        groups = image.groups
-    #
-    x_str = str(scale)
-    if x_str not in groups:
-        x_str = "/scale" + str(scale)
-    if x_str not in groups:
-        x_str = "scale" + str(scale)
-    if x_str not in groups:
-        raise ValueError(
-            f"scale {scale} not found in scales. Possible scales: {groups}"
-        )
-    return x_str
 
 
 @_docstring.interpd

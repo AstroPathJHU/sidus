@@ -7,8 +7,10 @@ import shutil
 from pathlib import Path
 
 import dask
+import numpy as np
 import pandas as pd
 import pytest
+from xarray import DataArray
 
 
 @pytest.fixture
@@ -105,3 +107,58 @@ def datafiles(tmp_path_factory, request):
 
     request.addfinalizer(cleanup)
     return dst
+
+
+@pytest.fixture
+def mock_image_properties_axes(mocker):
+    axes = [
+        {"name": "c", "type": "channel"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
+
+    patch = mocker.patch(
+        "sidus.tools.sdata_utils._images.ImageProperties.from_spatial_image",
+        return_value=mocker.Mock(axes=axes),
+    )
+
+    return axes
+
+
+@pytest.fixture
+def image_cyx():
+    data = np.zeros((3, 64, 128), dtype=np.uint16)
+
+    return DataArray(
+        data,
+        dims=("c", "y", "x"),
+        coords={
+            "c": ["DAPI", "CD3", "CD8"],
+            "y": np.arange(64),
+            "x": np.arange(128),
+        },
+        attrs={
+            "scale": {"y": 0.5, "x": 0.5},
+            "unit": "micrometer",
+        },
+        name="image",
+    )
+
+
+@pytest.fixture
+def axes2d():
+    return [
+        {"name": "c", "type": "channel"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
+
+
+@pytest.fixture
+def axes3d():
+    return [
+        {"name": "c", "type": "channel"},
+        {"name": "z", "type": "space", "unit": "micrometer"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
