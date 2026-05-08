@@ -332,6 +332,7 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
 
 def _get_table_groups(
     sdata: SpatialData,
+    elements: list[str] = None,
 ) -> tuple[defaultdict, defaultdict, defaultdict]:
     """
     Fill the attributes from :attr:`~spatialdata.SpatialData.tables`.
@@ -351,10 +352,20 @@ def _get_table_groups(
     #
     if isinstance(sdata, SpatialData):
         tables = sdata.tables
-    else:
+    elif isinstance(sdata, Mapping):
         tables = sdata
+    else:
+        raise ValueError(
+            f"Input must be a SpatialData instance or a mapping of tables, got "
+            f"{type(sdata)}"
+        )
+    #
+    if elements is None:
+        elements = list(tables.keys())
     #
     for table_key, table in tables.items():
+        if table_key not in elements:
+            continue
         keys = get_sidus_keys(table)
         table_groups[keys[1]].append(table_key)
         if table_key in table_groups:
@@ -542,7 +553,9 @@ def _validate_transform(
     return transform
 
 
-def __get_table_value_key(table: AnnData, column: str, var_column: str) -> str:
+def __get_table_value_key(
+    table: AnnData, column: str, var_column: str, required: bool = True
+) -> str:
     """
     Determine where a requested value is stored in an AnnData table.
     """
@@ -555,7 +568,10 @@ def __get_table_value_key(table: AnnData, column: str, var_column: str) -> str:
     if var_column is not None and var_column in table.var.columns:
         if column in table.var[var_column].values:
             return "var"
-        raise ValueError(f"Column '{column}' not found in '{var_column}'")
+        if required:
+            raise ValueError(
+                f"Column '{column}' not found in obs or var[{var_column}]."
+            )
     if column in table.var.index:
         return "var"
     if column in table.var.columns:
@@ -566,18 +582,21 @@ def __get_table_value_key(table: AnnData, column: str, var_column: str) -> str:
         prefix = column.split(":", 1)[0]
         if prefix in table.obsm:
             return "obsm_awkward"
-    raise ValueError(
-        f"Column '{column}' & var column '{var_column}' not found in any "
-        "valid location in tables. Please check that the names are correct "
-        "and that the column is in the obs, var, var columns, obsm, or obsm "
-        "with a ':' separator for awkward arrays."
-    )
+    if required:
+        raise ValueError(
+            f"Column '{column}' & var column '{var_column}' not found in any "
+            "valid location in tables. Please check that the names are "
+            "correct and that the column is in the obs, var, var columns, "
+            "obsm, or obsm with a ':' separator for awkward arrays."
+        )
+    return None
 
 
 def _get_table_value_keys(
     table: AnnData,
     column: Union[str, list],
     var_column: Optional[Union[str, list]] = None,
+    required: bool = True,
 ) -> list[str]:
     """
     Determine where requested values are stored in an AnnData table.
@@ -600,7 +619,9 @@ def _get_table_value_keys(
     column_keys = []
     #
     for i, col in enumerate(column):
-        column_keys.append(__get_table_value_key(table, col, var_column[i]))
+        column_key = __get_table_value_key(table, col, var_column[i], required)
+        if column_key is not None:
+            column_keys.append(column_key)
     #
     return column_keys
 

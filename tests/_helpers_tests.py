@@ -9,6 +9,8 @@ import dask.array as da
 import numpy as np
 from multiscale_spatial_image import to_multiscale
 import pyarrow.parquet as pq
+from spatialdata.transformations._utils import _set_transformations
+from spatialdata.transformations.transformations import Affine
 from spatialdata_io import visium as visum_rna_io
 from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
@@ -121,7 +123,9 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
     }
 
 
-def test_spatial_image(shape=None, n_channels=3, ndim=3, **kwargs) -> DataArray:
+def _test_spatial_image(
+    shape=None, n_channels=3, ndim=3, **kwargs
+) -> DataArray:
     """create a test spatial image"""
     if n_channels < 0:
         raise ValueError("n_channels must be non-negative")
@@ -148,7 +152,7 @@ def create_ome_zarr(tmp_path, ndim=3):
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
-    data = test_spatial_image(
+    data = _test_spatial_image(
         shape=(512, 512), n_channels=n_channels, ndim=ndim, dims=dimension_names
     )
     #
@@ -172,7 +176,7 @@ def create_displacement_zarr(zarr_path):
     """
     Create a synthetic OME-ZARR dataset with displacement fields for testing.
     """
-    field = test_spatial_image(n_channels=2, ndim=3)
+    field = _test_spatial_image(n_channels=2, ndim=3)
     field = da.transpose(field, (1, 2, 0))  # (y, x, d)
 
     root = zarr.open_group(str(zarr_path), mode="w")
@@ -219,7 +223,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
-    data = test_spatial_image(
+    data = _test_spatial_image(
         shape=(512, 512), n_channels=n_channels, ndim=ndim, dims=dimension_names
     )
     #
@@ -229,7 +233,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     )
     #
     # Create displacement field array
-    displacement_field = test_spatial_image(n_channels=2, ndim=3)
+    displacement_field = _test_spatial_image(n_channels=2, ndim=3)
     displacement_field_transposed = da.transpose(
         displacement_field, (1, 2, 0)
     )  # (y, x, d)
@@ -483,3 +487,24 @@ def preprocessed_sample(
 
     #
     return sample
+
+
+def _translated_cs(
+    image: DataArray,
+    *,
+    cs: str = "out",
+    tx: float = 10.0,
+    ty: float = -5.0,
+):
+    """Attach a simple 2D translation transform for a coordinate system."""
+    m = np.array(
+        [
+            [1.0, 0.0, tx],
+            [0.0, 1.0, ty],
+            [0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
+    _set_transformations(image, {cs: t})
+    return image

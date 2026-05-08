@@ -107,19 +107,30 @@ class ElementHandler:
             table_name,
         )
         # these should be shallow copies (no mem dup)
-        elements = {}
+        self.selected_elements = {}
         for element in list(self._MODEL_TO_ELEMENT_TYPE.values()):
-            elements[element] = self.parse_elements(
+            self.selected_elements[element] = self.parse_elements(
                 element,
                 element_ids[element],
                 column=column,
                 var_column=var_column,
             )
         # we may create invalid table selections
-        with _suppress_spatialdata_warnings():
-            self.edata = SpatialData(**elements)
+        # with _suppress_spatialdata_warnings():
+        #    self.edata = SpatialData(**elements)
         #
         self.validate_coordinate_system_consistency()
+
+    @property
+    def elements(self):
+        """
+        Get of (element_key, element) tuples for selected elements.
+        """
+        if self.element_type is None:
+            return [
+                x for sub in list(self.selected_elements.values()) for x in sub
+            ]
+        return self.selected_elements[self.element_type]
 
     def _parse_input_data(
         self,
@@ -161,7 +172,9 @@ class ElementHandler:
                     self.input_coordinate_system, filter_tables=False
                 )
         #
-        if data is None or isinstance(data, SpatialData):
+        if data is None:
+            data = SpatialData()
+        if isinstance(data, SpatialData):
             return data, element_ids
         #
         _validate_transform_attrs(data, self.input_coordinate_system)
@@ -170,7 +183,7 @@ class ElementHandler:
         for model_type, element_type in self._MODEL_TO_ELEMENT_TYPE.items():
             if model == model_type:
                 element_ids[element_type] = [data]
-                return None, element_ids
+                return SpatialData(), element_ids
         #
         supported_elements = ", ".join(
             list(self._MODEL_TO_ELEMENT_TYPE.values())
@@ -181,13 +194,17 @@ class ElementHandler:
             f"are: {supported_elements}. Got {type(data)}."
         )
 
-    def _valid_element_keys(self, element_type):
+    def _valid_element_keys(self, element_type, requested_ids):
         """
         Validate that the lookup is valid for the given element.
         """
-        if self.sdata is None:
+        possible_elements = list(getattr(self.sdata, element_type).keys())
+        #
+        if not possible_elements:
+            if requested_ids is not None:
+                return requested_ids
             return []
-        return getattr(self.sdata, element_type)
+        return possible_elements
 
     def _safe_lookup_element(self, keys, element_id, fallback_label=None):
         """
@@ -203,8 +220,10 @@ class ElementHandler:
             )
         if self.sampleid is not None:
             return lookup_element(keys, fallback_label, sampleid=self.sampleid)
+        if fallback_label is not None:
+            return lookup_element(keys, fallback_label)
         if self._fallback_all:
-            return list(keys.keys())
+            return list(keys)
         return []
 
     def _is_direct_element(self, element_type: str, value: Any) -> bool:
@@ -221,7 +240,7 @@ class ElementHandler:
             return isinstance(value, (DataArray, DataTree))
         if element_type == "points":
             _validate_transform_attrs(value, self.input_coordinate_system)
-            return isinstance(get_model(value), PointsModel)
+            return get_model(value) == PointsModel
         raise ValueError(f"Unsupported element type: {element_type}")
 
     def parse_elements(
@@ -234,12 +253,12 @@ class ElementHandler:
         """
         Generic parser for one element group.
         """
-        elements = {}
+        elements = []
 
         if self.element_type not in [element_type, None]:
             return elements
 
-        valid_keys = self._valid_element_keys(element_type)
+        valid_keys = self._valid_element_keys(element_type, requested_ids)
         #
         if self.element_type == element_type and len(valid_keys) == 0:
             raise ElementLookupError(
@@ -259,23 +278,25 @@ class ElementHandler:
                     _validate_transform_attrs(
                         item, self.input_coordinate_system
                     )
-                elements[f"{element_type}_{i}"] = item
+                self.sdata[f"{element_type}_{i}"] = item
+                elements.append(f"{element_type}_{i}")
                 continue
-
             matched_keys = self._safe_lookup_element(
                 valid_keys, item, self._DEFAULT_SAMPLE_LABELS[element_type]
             )
-
+            #
             for key in matched_keys:
                 obj = self.sdata[key]
 
                 if element_type == "tables" and (
                     column is not None or var_column is not None
                 ):
-                    if not _get_table_value_keys(obj, column, var_column):
+                    if not _get_table_value_keys(
+                        obj, column, var_column, required=False
+                    ):
                         continue
 
-                elements[key] = obj
+                elements.append(key)
 
         if self.element_type == element_type and len(elements) == 0:
             raise ElementLookupError(
@@ -301,11 +322,18 @@ class ElementHandler:
             if coordinate_system is not None
             else self.input_coordinate_system
         )
-        if coordinate_system is False:
+        #
+        elements = [
+            e for e in self.elements if get_model(self.sdata[e]) != TableModel
+        ]
+        #
+        if coordinate_system is False or len(elements) == 0:
             cs = None
         else:
             cs = _validate_coordinate_system_consistency(
-                self.edata, coordinate_system=coordinate_system
+                self.sdata,
+                elements=elements,
+                coordinate_system=coordinate_system,
             )
         self.coordinate_system = cs[0] if isinstance(cs, list) else cs
 
@@ -353,24 +381,14 @@ class AnnotatedElementHandler(ElementHandler):
         )
         #
         self.element_filters = defaultdict(dict)
-        for element_key, element in self.elements.items():
+        for element_key in self.elements:
+            element = self.sdata[element_key]
             self.element_filters[element_key] = {
                 "column": {element.index.names[0]: {}},
                 "groups": {},
             }
 
         self._parse_filter_input(column, groups)
-
-    @property
-    def elements(self):
-        """
-        Get of (element_key, element) tuples for selected elements.
-        """
-        if self.element_type == "shapes":
-            return self.edata.shapes
-        if self.element_type == "points":
-            return self.edata.points
-        raise ValueError(f"Unsupported element type: {self.element_type}")
 
     def _normalize_single_spec_mapping(
         self,
@@ -484,11 +502,13 @@ class AnnotatedElementHandler(ElementHandler):
         region_keys = []
         instance_keys = []
 
-        for c_table_name, table in tables_elements.items():
+        for c_table_name in tables_elements:
+            table = self.sdata[c_table_name]
             regions, region_key, instance_key = get_table_keys(table)
 
             instance_matches = []
-            for e_key, element in self.elements.items():
+            for e_key in self.elements:
+                element = self.sdata[e_key]
                 if (
                     instance_key in element.columns
                     or instance_key in element.index.names
@@ -568,7 +588,7 @@ class AnnotatedElementHandler(ElementHandler):
             column=target_columns,
             var_column=var_column,
             fallback_all=True,
-        ).edata.tables
+        ).selected_elements["tables"]
 
         region_keys, instance_keys = self._get_candidate_annotation_targets(
             tables_elements
@@ -607,7 +627,8 @@ class AnnotatedElementHandler(ElementHandler):
         """
         matched = []
         key_set = set(keys)
-        for element_key, element in self.elements.items():
+        for element_key in self.elements:
+            element = self.sdata[element_key]
             element_columns = set(element.columns)
             element_idx_names = {
                 x for x in element.index.names if x is not None

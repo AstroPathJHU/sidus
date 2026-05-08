@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from sidus.tools.sdata_utils._images import ImageProperties
-from ..._helpers_tests import test_spatial_image
+from ..._helpers_tests import _test_spatial_image
 
 
 @pytest.mark.parametrize(
@@ -17,7 +17,7 @@ from ..._helpers_tests import test_spatial_image
 )
 def test_imageproperties(ndim, dims):
     """Test ImageProperties."""
-    image = test_spatial_image(ndim=ndim, dims=dims)
+    image = _test_spatial_image(ndim=ndim, dims=dims)
     #
     assert image.ndim == ndim
     #

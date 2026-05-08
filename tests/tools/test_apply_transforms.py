@@ -1,3 +1,4 @@
+# pylint: disable=protected-access
 """Tests for SpatialData-oriented apply transforms entrypoint."""
 
 import dask.array as da
@@ -11,36 +12,15 @@ from sidus.tools.apply_transforms import (
     apply_transforms_to_image,
 )
 
-# pylint: disable=protected-access
+from .._helpers_tests import _translated_cs
 
 
 class TestApplyTransformsToImage:
     """Tests for `apply_transforms_to_image`."""
 
-    @staticmethod
-    def _translated_cs(
-        image: DataArray,
-        *,
-        cs: str = "out",
-        tx: float = 10.0,
-        ty: float = -5.0,
-    ):
-        """Attach a simple 2D translation transform for a coordinate system."""
-        m = np.array(
-            [
-                [1.0, 0.0, tx],
-                [0.0, 1.0, ty],
-                [0.0, 0.0, 1.0],
-            ],
-            dtype=np.float64,
-        )
-        t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
-        _set_transformations(image, {cs: t})
-        return image
-
     def test_apply_affine_returns_lazy_dask(self, image_cyx):
         """Applying a simple affine should be lazy and compute cleanly."""
-        img = self._translated_cs(image_cyx, cs="out", tx=3.0, ty=2.0)
+        img = _translated_cs(image_cyx, cs="out", tx=3.0, ty=2.0)
         out = apply_transforms_to_image(img, coordinate_system="out")
 
         assert isinstance(out, DataArray)
@@ -53,7 +33,7 @@ class TestApplyTransformsToImage:
 
     def test_multiscale_transforms_all_levels_lazily(self, image_cyx):
         """Multiscale images should retain laziness across all scales."""
-        img0 = self._translated_cs(image_cyx, cs="out", tx=1.0, ty=0.0)
+        img0 = _translated_cs(image_cyx, cs="out", tx=1.0, ty=0.0)
         img1 = DataArray(
             da.zeros((3, 32, 64), dtype=np.uint16),
             dims=("c", "y", "x"),

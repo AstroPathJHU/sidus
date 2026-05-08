@@ -84,21 +84,27 @@ class ShowImage(VizBase):
         kwargs = self._imshow_defaults(imshow_kwargs, kwargs)
         super().__init__(*args, images_element_id=images_element_id, **kwargs)
         #
-        self._imvisible = imvisible if self.ehandler.edata.images else False
+        self._imvisible = (
+            imvisible
+            if self.ehandler.selected_elements["images"]
+            or self.PLOT_PARENT == "IMAGE"
+            else False
+        )
         self._color_transform = ColorTransform(
             cmap=cmap,
             ctransform=ctransform,
             ctransform_kwargs=ctransform_kwargs,
         )
         #
-        image_data = self.ehandler.edata if self._imvisible else None
+        # image_data = self.ehandler.elements if self._imvisible else None
         self._images = ImageHandler(
-            image_data,
+            self.ehandler.sdata,
             sampleid=self.ehandler.sampleid,
-            element_id=images_element_id,
+            element_id=self.ehandler.selected_elements["images"],
             bb=bb,
             scale=scale,
             coordinate_system=self.coordinate_system,
+            element_type="images" if self._imvisible else None,
         )
 
     def _imshow_defaults(self, imshow_kwargs, kwargs):
@@ -147,12 +153,11 @@ class ShowImage(VizBase):
         #
         return scale
 
-    def _show_single_image(
-        self, element_id: str, element: Union[DataArray, DataTree]
-    ):
+    def _show_single_image(self, element_id: str):
         """
         Show a single image element
         """
+        element = self._images.get_element(element_id=element_id)
         scale = self._images.scale
         if scale is None and isinstance(element, DataTree):
             scale = self._level_from_bb_and_axes(element_id=element_id)
@@ -185,10 +190,10 @@ class ShowImage(VizBase):
         #
         super().show()
         #
-        if self._imvisible:
+        if self._imvisible or self.PLOT_PARENT == "IMAGE":
             #
-            for element_id, element in self._images.elements.items():
-                self._show_single_image(element_id, element)
+            for element_id in self._images.elements:
+                self._show_single_image(element_id)
             # xarray.plot.imshow(
             #    self._img,
             #    ax=self.ax,

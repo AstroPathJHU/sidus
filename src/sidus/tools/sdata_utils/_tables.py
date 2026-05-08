@@ -39,7 +39,7 @@ class TablesHandler(ElementHandler):
     can reference a single table instead of the entire group.
 
     Args:
-        sdata: The :class:`~spatialdata.SpatialData` instance or an
+        data: The :class:`~spatialdata.SpatialData` instance or an
             :class:`~anndata.AnnData` instance containing the table of
             interest.
         %(element_sampleid)s
@@ -58,7 +58,7 @@ class TablesHandler(ElementHandler):
 
     def __init__(
         self,
-        sdata: Union[SpatialData, AnnData],
+        data: Union[SpatialData, AnnData],
         sampleid: Optional[Union[str, int]] = None,
         table_name: Optional[Union[str, AnnData]] = None,
         column: Optional[Union[str, list[str]]] = None,
@@ -69,13 +69,14 @@ class TablesHandler(ElementHandler):
     ):
         #
         super().__init__(
-            data=sdata,
+            data=data,
             element_type="tables",
             sampleid=sampleid,
             table_name=table_name,
             column=column,
             var_column=var_column,
             fallback_all=True,
+            coordinate_system=False,
         )
         #
         self.table_name: str = table_name
@@ -92,7 +93,9 @@ class TablesHandler(ElementHandler):
         self.var_column = var_column
         self.layer_name = layer
         #
-        self.sidus_key_groups = _get_table_groups(self.edata.tables)
+        self.sidus_key_groups = _get_table_groups(
+            self.sdata.tables, elements=self.elements
+        )
         #
         key_table_name = self._find_table_for_keys_inference(dtype)
         if key_table_name is not None:
@@ -185,7 +188,7 @@ class TablesHandler(ElementHandler):
                 the `project_table_name` :term:`datatype_key`.
         """
         # allow for lookup here (see tablehandler)
-        tables = list(self.edata.tables.keys())
+        tables = self.elements
         #
         if len(tables) == 1:
             self.table_name = tables[0]
@@ -242,7 +245,7 @@ class TablesHandler(ElementHandler):
                 table_name = self.table_keys[0]
         #
         return lookup_element(
-            self.sdata.tables, table_name, sampleid, expected=True
+            self.elements, table_name, sampleid, expected=True
         )
 
     def table(

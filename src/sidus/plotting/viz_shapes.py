@@ -590,18 +590,18 @@ class ShowShapes(ShowImage):
         super().__init__(*args, shapes_element_id=shapes_element_id, **kwargs)
         #
         self._shapes_kwargs = dict(shapes_kwargs)
-        self._get_shapes(shapes_element_id, column, groups)
+        self._get_shapes(column, groups)
         self._axes_shape_defaults()
 
-    def _get_shapes(self, shapes_element_id, column, groups):
+    def _get_shapes(self, column, groups):
         #
         if column is None and "column" in self._shapes_kwargs:
             column = self._shapes_kwargs.get("column")
         #
         self._shapes = ShapesHandler(
-            self.ehandler.edata,
+            self.ehandler.sdata,
             sampleid=self.ehandler.sampleid,
-            element_id=shapes_element_id,
+            element_id=self.ehandler.selected_elements["shapes"],
             bb=self._images.bb,
             coordinate_system=self.coordinate_system,
             column=column,

@@ -68,13 +68,12 @@ class SyntheticDataGenerator:
             return param
         #
         if len(param) == 1:
-            param = param * n
+            return param * n
         #
         raise ValueError(
             f"Length of {name} must match levels or be equal to one. "
             f"Expected {n}, got {len(param)}."
         )
-        #
 
 
 class SyntheticTissueMaskGenerator(SyntheticDataGenerator):

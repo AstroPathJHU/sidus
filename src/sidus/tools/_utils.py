@@ -27,7 +27,7 @@ def _join_list(*args, sep: str = DCONST.LABEL_SPACER):
 
 def _as_list(value, allow_none: bool = False):
     """Normalize input to a list, preserving None as an empty list."""
-    if value is None:
+    if value is None or len(value) == 0:
         if allow_none:
             return [None]
         return []

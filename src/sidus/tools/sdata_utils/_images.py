@@ -381,22 +381,13 @@ class ImageHandler(ElementHandler):
         scale: Optional[Union[str, int]] = None,
         **kwargs: Any,
     ):
-        super().__init__(*args, images_element_id=element_id, **kwargs)
+        super().__init__(
+            *args, images_element_id=element_id, fallback_all=True, **kwargs
+        )
         #
         self.element_type = "images"
         self.bb = bb
         self.scale = scale
-
-    @property
-    def elements(self):
-        """
-        Get of (element_key, element) tuples for selected elements.
-        """
-        if self.element_type == "images":
-            return self.edata.images
-        if self.element_type == "labels":
-            return self.edata.labels
-        raise ValueError(f"Unsupported element type: {self.element_type}")
 
     @property
     def bb(self):
@@ -411,7 +402,7 @@ class ImageHandler(ElementHandler):
             return
         #
         if bb is None:
-            element = next(iter(self.elements.values()))
+            element = self.sdata[self.elements[0]]
             bb = _bb_from_extent(element, self.coordinate_system)
         #
         self.__bb = bb
@@ -424,18 +415,18 @@ class ImageHandler(ElementHandler):
             return element_id
         if element_id is None:
             if len(self.elements) == 1:
-                return list(self.elements.values())[0]
+                return self.sdata[self.elements[0]]
             raise ValueError(
                 "Multiple elements found. Please specify an element_id. "
-                f"Available elements: {list(self.elements.keys())}"
+                f"Available elements: {self.elements}"
             )
         if isinstance(element_id, str):
             if element_id not in self.elements:
                 raise ValueError(
                     f"Element id {element_id} not found. Available elements: "
-                    f"{list(self.elements.keys())}"
+                    f"{self.elements}"
                 )
-            return self.elements[element_id]
+            return self.sdata[element_id]
         raise ValueError(f"Unsupported element id type: {type(element_id)}")
 
     def get_scale(

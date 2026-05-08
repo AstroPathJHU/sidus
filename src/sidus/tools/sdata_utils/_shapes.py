@@ -147,8 +147,11 @@ class ShapesHandler(AnnotatedElementHandler):
         Get the shapes for the given element filters.
         """
         shapes = {}
+        elements = {
+            element_id: self.sdata[element_id] for element_id in self.elements
+        }
         for ganno_id, ganno in sorted(
-            self.elements.items(), key=lambda item: len(item[1].index)
+            elements.items(), key=lambda item: len(item[1].index)
         ):
             #
             ganno = ganno.reset_index(drop=False)
