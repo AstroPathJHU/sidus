@@ -18,6 +18,7 @@ from ..._helpers_tests import (
     load_rna_sdata,
     preprocessed_sample,
     create_astropath_sample,
+    parametrize_with_names,
 )
 
 # pylint: disable=protected-access
@@ -27,10 +28,8 @@ from ..._helpers_tests import (
 class TestElementHandler:
     """Tests for `ElementHandler`."""
 
-    @pytest.mark.parametrize("element_type", (None, "images"))
-    def test_elementhandler_direct_xarray_image(
-        self, sampleid_pt15, datafiles, element_type
-    ):
+    @parametrize_with_names("element_type", (None, "images"))
+    def test_direct_xarray_image(self, sampleid_pt15, datafiles, element_type):
         """`data` can be an xarray image element (DataArray/DataTree)."""
         sdata = load_rna_sdata(sampleid_pt15, datafiles)
         image = next(iter(sdata.images.values()))
@@ -42,8 +41,8 @@ class TestElementHandler:
         assert es.sdata.images["images_0"] is image
         assert es.elements == ["images_0"]
 
-    @pytest.mark.parametrize("element_type", (None, "shapes"))
-    def test_elementhandler_direct_geodataframe_shapes(
+    @parametrize_with_names("element_type", (None, "shapes"))
+    def test_direct_geodataframe_shapes(
         self, sampleid_pt15, datafiles, element_type
     ):
         """`data` can be a GeoDataFrame shapes element."""
@@ -56,10 +55,8 @@ class TestElementHandler:
         assert es.sdata.shapes["shapes_0"] is shapes
         assert es.elements == ["shapes_0"]
 
-    @pytest.mark.parametrize("element_type", (None, "tables"))
-    def test_elementhandler_direct_anndata_table(
-        self, sampleid_pt15, datafiles, element_type
-    ):
+    @parametrize_with_names("element_type", (None, "tables"))
+    def test_direct_anndata_table(self, sampleid_pt15, datafiles, element_type):
         """`data` can be an AnnData table element."""
         sdata = preprocessed_sample(sampleid_pt15, datafiles)
         table = next(iter(sdata.tables.values()))
@@ -70,10 +67,8 @@ class TestElementHandler:
         assert es.sdata.tables["tables_0"] is table
         assert es.elements == ["tables_0"]
 
-    @pytest.mark.parametrize("element_type", (None, "points"))
-    def test_elementhandler_direct_dask_dataframe_points(
-        self, tmp_path, element_type
-    ):
+    @parametrize_with_names("element_type", (None, "points"))
+    def test_direct_dask_dataframe_points(self, tmp_path, element_type):
         """`data` can be a points element backed by dask.dataframe."""
 
         sample_path = create_astropath_sample(
@@ -91,19 +86,88 @@ class TestElementHandler:
         assert es.sdata.points["points_0"] is points
         assert es.elements == ["points_0"]
 
-    @pytest.mark.parametrize("sampleid", [None, "pt15", "nonexistent"])
-    @pytest.mark.parametrize("table_name", [None, "pt15_rna", "nonexistent"])
-    @pytest.mark.parametrize(
-        "column",
-        [None, "nonexistent_column", "total_counts"],
+    @parametrize_with_names("sampleid", [None, "pt15", "nonexistent"])
+    @parametrize_with_names("table_name", [None, "pt15_rna"])
+    @parametrize_with_names(
+        "column", [None, "nonexistent_column", "total_counts"]
     )
-    @pytest.mark.parametrize("element_type", ["tables", None])
-    def test_elementhandler_tables(
+    def test_tables_element_type_tables(
         self,
         sampleid_pt15,
         datafiles,
         sampleid,
         table_name,
+        column,
+    ):
+        """ElementHandler should find table names with sampleid/table_name."""
+        sdata = preprocessed_sample(sampleid_pt15, datafiles, dummy_copy=True)
+        kwargs = {
+            "data": sdata,
+            "element_type": "tables",
+            "sampleid": sampleid,
+            "table_name": table_name,
+            "column": column,
+        }
+        #
+        if (
+            table_name is None and sampleid in (None, "nonexistent")
+        ) or column == "nonexistent_column":
+            with pytest.raises(
+                ElementLookupError, match=r"No tables found for requested ids.*"
+            ):
+                ElementHandler(**kwargs)
+        else:
+            es = ElementHandler(**kwargs)
+            elements = es.selected_elements["tables"]
+            assert elements == es.elements
+            assert len(elements) == 1
+            assert "pt15_rna" in elements
+
+    @parametrize_with_names("sampleid", [None, "pt15", "nonexistent"])
+    @parametrize_with_names("table_name", [None, "pt15_rna"])
+    @parametrize_with_names(
+        "column", [None, "nonexistent_column", "total_counts"]
+    )
+    def test_tables_element_type_none(
+        self,
+        sampleid_pt15,
+        datafiles,
+        sampleid,
+        table_name,
+        column,
+    ):
+        """ElementHandler should find table names with sampleid/table_name."""
+        sdata = preprocessed_sample(sampleid_pt15, datafiles, dummy_copy=True)
+        kwargs = {
+            "data": sdata,
+            "element_type": None,
+            "sampleid": sampleid,
+            "table_name": table_name,
+            "column": column,
+        }
+        #
+        es = ElementHandler(**kwargs)
+        elements = es.selected_elements["tables"]
+        n_elements = len(elements)
+        #
+        if (
+            table_name is None and sampleid in (None, "nonexistent")
+        ) or column == "nonexistent_column":
+            assert n_elements == 0
+        else:
+            assert n_elements == 1
+            assert "pt15_rna" in elements
+
+    @parametrize_with_names("sampleid", [None, "pt15", "nonexistent"])
+    @parametrize_with_names(
+        "column", [None, "nonexistent_column", "total_counts"]
+    )
+    @parametrize_with_names("element_type", ["tables", None])
+    def test_tables_input_table_name_error(
+        self,
+        sampleid_pt15,
+        datafiles,
+        sampleid,
         column,
         element_type,
     ):
@@ -113,48 +177,20 @@ class TestElementHandler:
             "data": sdata,
             "element_type": element_type,
             "sampleid": sampleid,
-            "table_name": table_name,
+            "table_name": "nonexistent",
             "column": column,
         }
-        if table_name == "nonexistent":
-            with pytest.raises(
-                ValueError, match=r"Could not find any matching elements for"
-            ):
-                ElementHandler(**kwargs)
-        elif (
-            element_type is None
-            and sampleid == "pt15"
-            and column in (None, "total_counts")
+        with pytest.raises(
+            ValueError, match=r"Could not find any matching elements for"
         ):
-            es = ElementHandler(**kwargs)
-            assert len(es.elements) == 3
-            assert "pt15_rna" in es.elements
-        elif (table_name == "pt15_rna" or sampleid == "pt15") and column in (
-            None,
-            "total_counts",
-        ):
-            es = ElementHandler(**kwargs)
-            assert len(es.elements) == 1
-            assert "pt15_rna" in es.elements
-        elif element_type is None and sampleid in (None, "nonexistent"):
-            es = ElementHandler(**kwargs)
-            assert len(es.elements) == 0
-        elif element_type is None:
-            es = ElementHandler(**kwargs)
-            assert len(es.elements) == 2
-        else:
-            with pytest.raises(
-                ElementLookupError,
-                match=r"No tables found for requested ids.*",
-            ):
-                ElementHandler(**kwargs)
+            ElementHandler(**kwargs)
 
-    @pytest.mark.parametrize("sampleid", [None, "pt15", "nonexistent"])
-    @pytest.mark.parametrize(
+    @parametrize_with_names("sampleid", [None, "pt15", "nonexistent"])
+    @parametrize_with_names(
         "images_element_id",
         [None, "pt15_hires_image", "hires_image", "nonexistent"],
     )
-    def test_elementhandler_images(
+    def test_images(
         self, sampleid_pt15, datafiles, sampleid, images_element_id
     ):
         """Requesting images for a non-existent sampleid should raise."""
@@ -174,7 +210,7 @@ class TestElementHandler:
                 match=r"Could not find any matching elements for.*",
             ):
                 ElementHandler(**kwargs)
-        elif images_element_id is None and sampleid in (None, "nonexistent"):
+        elif images_element_id is None and sampleid == "nonexistent":
             with pytest.raises(
                 ElementLookupError,
                 match=r"No images found for requested ids.*",
@@ -190,7 +226,7 @@ class TestElementHandler:
             assert list(es.elements)[0] == "pt15_hires_image"
             assert list(es.elements)[1] == "pt15_lowres_image"
 
-    def test_elementhandler_shapes(self, datafiles):
+    def test_shapes(self, datafiles):
         """Providing a list of shape ids returns a mapping of those keys."""
         spatialproject = io.load_project(
             project_path=datafiles, datatypes="rna", modality="visium"
@@ -303,8 +339,8 @@ class TestAnnotatedElementHandlerInternals:
 class TestAnnotatedElementHandlerShapes:
     """Tests for `AnnotatedElementHandler` shape annotation behavior."""
 
-    @pytest.mark.parametrize("table_name", [None, "pt15_rna", "nonexistent"])
-    @pytest.mark.parametrize(
+    @parametrize_with_names("table_name", [None, "pt15_rna", "nonexistent"])
+    @parametrize_with_names(
         "column", [None, "total_counts", "nonexistent_column"]
     )
     def test_annotatedelementhandler_shapes(

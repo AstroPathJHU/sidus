@@ -9,6 +9,7 @@ import dask.array as da
 import numpy as np
 from multiscale_spatial_image import to_multiscale
 import pyarrow.parquet as pq
+import pytest
 from spatialdata.transformations._utils import _set_transformations
 from spatialdata.transformations.transformations import Affine
 from spatialdata_io import visium as visum_rna_io
@@ -508,3 +509,23 @@ def _translated_cs(
     t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
     _set_transformations(image, {cs: t})
     return image
+
+
+def parametrize_with_names(argnames, argvalues, **kwargs):
+    # Split names into a list (e.g., "val,val2" -> ["val", "val2"])
+    names = [name.strip() for name in argnames.split(",")]
+
+    # Calculate total number of individual values we expect to process
+    # for the ID function (rows * columns)
+    names_consumable = names * len(argvalues)
+
+    def idfn(value):
+        # Pop the first name off the list to match the current value
+        argname = names_consumable.pop(0)
+        return f"{argname}:{value}"
+
+    # Only apply our custom ID function if the user didn't provide one
+    if "ids" not in kwargs:
+        kwargs["ids"] = idfn
+
+    return pytest.mark.parametrize(argnames, argvalues, **kwargs)
