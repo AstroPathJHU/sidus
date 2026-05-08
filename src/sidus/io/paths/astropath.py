@@ -1,11 +1,11 @@
 """Reference paths for the spatial rna data."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, InitVar
 from typing import Union, Optional
 from pathlib import Path
 import re
 
-from sidus.io.paths.samplerefs import SampleSpatialPaths
+from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging.exceptions import InvalidAstroPathSampleIDError
 from sidus.shared._constants import AstroPathCONST
 from sidus.shared._docs import _docstring
@@ -50,12 +50,11 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     """
 
     image: Optional[Union[Path, str, bool]]
-    annotations: Optional[Union[Path, str, bool]]
-    annotations_metadata: Optional[Union[Path, str, bool]]
-    fields: Optional[Union[Path, str, bool]]
+    dbload: Optional[Union[Path, str, bool]]
     cells_table: Optional[Union[Path, str, bool]]
     cells_boundaries: Optional[Union[Path, str, bool]]
-    slideid: Optional[str]
+    nucleus_boundaries: Optional[Union[Path, str, bool]]
+    slideid: InitVar[Optional[str]]
     batchid: Optional[Union[int, str]]
     merge_config: Optional[Union[Path, str]]
     ihc_image: Optional[Union[Path, str, bool]]
@@ -65,11 +64,10 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         self,
         *args,
         image: Optional[Union[Path, str, bool]] = True,
-        annotations: Optional[Union[Path, str, bool]] = True,
-        annotations_metadata: Optional[Union[Path, str, bool]] = True,
-        fields: Optional[Union[Path, str, bool]] = True,
+        dbload: Optional[Union[Path, str, bool]] = True,
         cells_table: Optional[Union[Path, str, bool]] = None,
         cells_boundaries: Optional[Union[Path, str, bool]] = None,
+        nucleus_boundaries: Optional[Union[Path, str, bool]] = None,
         slideid: Optional[str] = None,
         batchid: Optional[Union[int, str]] = None,
         merge_config: Optional[Union[Path, str]] = None,
@@ -91,18 +89,15 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         self.he_image = self._validate_element_args(
             he_image, AstroPathCONST.HE_IMAGE
         )
-        self.annotations = self._validate_element_args(
-            annotations, AstroPathCONST.ANNOTATIONS
-        )
-        self.annotations_metadata = self._validate_element_args(
-            annotations_metadata, AstroPathCONST.ANNOTATIONS_METADATA
-        )
-        self.fields = self._validate_element_args(fields, AstroPathCONST.FIELDS)
+        self.dbload = self._validate_element_args(dbload, AstroPathCONST.DBLOAD)
         self.cells_table = self._validate_element_args(
             cells_table, *AstroPathCONST.CELLS_TABLE
         )
         self.cells_boundaries = self._validate_element_args(
             cells_boundaries, *AstroPathCONST.CELLS_BOUNDARIES
+        )
+        self.nucleus_boundaries = self._validate_element_args(
+            nucleus_boundaries, *AstroPathCONST.NUCLEUS_BOUNDARIES
         )
         self.batchid = batchid
         mc_default = (
@@ -142,15 +137,55 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         ]
 
         # Sort by N descending
-        scan_dirs.sort(reverse=True)
+        scan_dirs.sort(reverse=False, key=lambda x: x[0])
         # Get the highest N
         if len(scan_dirs) == 0:
             return None
         # Check each for batch.txt
-        #
         for _, scan_path in scan_dirs:
             for candidate in AstroPathCONST.BATCHID_TXT_CANDIDATES:
                 batch_file = scan_path / candidate
                 if batch_file.exists():
-                    return batch_file.read_text()
+                    # Normalize the batch id read from file: strip whitespace,
+                    # prefer digit groups if present, and skip empty files.
+                    content = batch_file.read_text().strip()
+                    if content == "":
+                        continue
+                    m = re.search(r"\d+", content)
+                    return m.group(0) if m else content
         return None
+
+    @property
+    def annotations(self) -> Optional[Path]:
+        """
+        Annotations file path (e.g. *_regions.csv in dbload folder).
+
+        Searches the dbload folder for the matching file.
+        """
+        if self.dbload is None:
+            return None
+        return self._search_on_path(self.dbload / AstroPathCONST.ANNOTATIONS)
+
+    @property
+    def annotations_metadata(self) -> Optional[Path]:
+        """
+        Annotations metadata file path (e.g. *_annotations.csv in dbload).
+
+        Searches the dbload folder for the matching file.
+        """
+        if self.dbload is None:
+            return None
+        return self._search_on_path(
+            self.dbload / AstroPathCONST.ANNOTATIONS_METADATA
+        )
+
+    @property
+    def fields(self) -> Optional[Path]:
+        """
+        Fields file path (e.g. *_fields.csv in dbload folder).
+
+        Searches the dbload folder for the matching file.
+        """
+        if self.dbload is None:
+            return None
+        return self._search_on_path(self.dbload / AstroPathCONST.FIELDS)

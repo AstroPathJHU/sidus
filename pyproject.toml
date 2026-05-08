@@ -25,6 +25,7 @@ dependencies = [
     "igraph",
     "imantics",
     "nbformat", 
+    "nibabel",
     "orjson",
     "pyarrow<21.0.0",
     "scanpy",

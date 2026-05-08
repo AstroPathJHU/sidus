@@ -18,8 +18,8 @@ from shapely import from_wkt
 
 
 from sidus.io._utils import PathUtils
-from sidus.io.loaders._utils import _read_as_spatial_data_image
-from sidus.io.paths.astropathrefs import AstroPathMxFSpatialPaths
+from sidus.io.loaders._utils import _read_as_spatialdata_image
+from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.shared._constants import (
     AstroPathCONST,
     MODALITYCONST,
@@ -345,7 +345,7 @@ class AstroSample(PathUtils):
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
         )
-        sdata[image_label] = _read_as_spatial_data_image(self.paths.image, cs)
+        sdata[image_label] = _read_as_spatialdata_image(self.paths.image, cs)
 
     def _load_ihc_image(self, sdata):
         """load the astropath ihc image if the path is not ``None``"""
@@ -356,7 +356,7 @@ class AstroSample(PathUtils):
         ihc_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_ihc", sample_label=True
         )
-        sdata[ihc_image_label] = _read_as_spatial_data_image(
+        sdata[ihc_image_label] = _read_as_spatialdata_image(
             self.paths.ihc_image, cs
         )
 
@@ -369,7 +369,7 @@ class AstroSample(PathUtils):
         he_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_he", sample_label=True
         )
-        sdata[he_image_label] = _read_as_spatial_data_image(
+        sdata[he_image_label] = _read_as_spatialdata_image(
             self.paths.he_image, cs
         )
 
@@ -493,10 +493,9 @@ class AstroSample(PathUtils):
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
         """
-        if None not in (
-            self.paths.cells_table,
-            self.merge_elements,
-        ) and "parquet" in str(self.paths.cells_table):
+        if self.merge_elements is not None and "parquet" in str(
+            self.paths.cells_table
+        ):
             expr_df = pq_read_table(self.paths.cells_table).to_pandas()
             expr_df["cellid"] = expr_df["cellid"].astype(str).astype(object)
             pos_cols = ["px", "py"]

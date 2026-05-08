@@ -99,9 +99,10 @@ class XeniumCONST:
 class AstroPathCONST:
     """Constants for AstroPath spatial paths used in the code."""
 
-    ANNOTATIONS = "dbload/*_regions.csv"
-    ANNOTATIONS_METADATA = "dbload/*_annotations.csv"
-    FIELDS = "dbload/*_fields.csv"
+    DBLOAD = "dbload"
+    ANNOTATIONS = "*_regions.csv"
+    ANNOTATIONS_METADATA = "*_annotations.csv"
+    FIELDS = "*_fields.csv"
     IMAGE = ["*zarr", "wsi/*zarr"]
     IHC_IMAGE = "IHC/*.ndpi"
     HE_IMAGE = "HE/*.ndpi"
@@ -113,6 +114,11 @@ class AstroPathCONST:
     CELLS_BOUNDARIES = [
         "cells_boundaries.parquet",
         "wsi/cells_boundaries.parquet",
+        "geom/inform",
+    ]
+    NUCLEUS_BOUNDARIES = [
+        "nucleus_boundaries.parquet",
+        "wsi/nucleus_boundaries.parquet",
         "geom/inform",
     ]
     IM3_FOLDER = "im3"

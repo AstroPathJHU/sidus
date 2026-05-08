@@ -10,7 +10,7 @@ from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
 from sidus.io.loaders import load_visium, load_astropath, load_xenium
-from sidus.io.paths.projectrefs import ProjectSpatialPaths
+from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import PCONST
 from sidus.shared._docs import _docstring
@@ -24,11 +24,10 @@ LOADERS_MAPPING = {
 LOADERS_ALLOWED_KWARGS = {
     "astropath": [
         "image",
-        "annotations",
-        "annotations_metadata",
-        "fields",
+        "dbload",
         "cells_table",
         "cells_boundaries",
+        "nucleus_boundaries",
         "slideid",
         "batchid",
         "merge_config",

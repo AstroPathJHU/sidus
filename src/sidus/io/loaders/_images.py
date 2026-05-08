@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 import dask.array as da
+import nibabel as nib
 import numpy as np
 from multiscale_spatial_image import to_multiscale
 from ome_zarr.io import ZarrLocation
@@ -19,11 +20,15 @@ from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
 from sidus.tools.sdata_utils._images import (
+    ImageProperties,
     _compute_coordinates,
     _validate_image_dims,
 )
-from sidus.tools.transforms._utils import _transform_from_xarray
-from sidus.tools.transforms._validate import validate_transform_dict
+
+from sidus.io.loaders._transforms import (
+    validate_transform_dict,
+    _transform_from_xarray,
+)
 
 DEFAULT_COORDINATE_SYSTEM = "intrinsic"
 
@@ -34,7 +39,9 @@ class ImageType(str, Enum):
     DATAARRAY = "dataarray"
     DATATREE = "datatree"
     OMEZARR = "ome_zarr"
+    DISPLACEMENTS = "displacements"
     NDPI = "ndpi"
+    NIFTI = "nifti"
 
 
 ImageInputTypes = Union[
@@ -140,7 +147,7 @@ class DataArrayImageReader(ImageReaderBase):
         #
         if isinstance(self._image_path, (str, Path)):
             image = open_zarr(
-                self._image_path,
+                Path(self._image_path),
                 consolidated=False,
                 group=group,
                 chunks={"y": 2048, "x": 2048, "c": -1},
@@ -192,7 +199,7 @@ class DataTreeImageReader(DataArrayImageReader):
                 for scale in self._image_path.groups
             ]
         #
-        z = zarr.open(self._image_path, mode="r")
+        z = zarr.open(Path(self._image_path), mode="r")
         #
         scales = [k for k in z.group_keys() if k.startswith("scale")]
         #
@@ -217,9 +224,66 @@ class DataTreeImageReader(DataArrayImageReader):
         return self._to_data_tree(data, transforms=transforms)
 
 
+class NIFTIImageReader(ImageReaderBase):
+    """
+    Image reader for nifti images.
+    """
+
+    _type = ImageType.NIFTI
+
+    def _to_spatial_image(
+        self, image: Union[da.Array, np.ndarray]
+    ) -> DataArray:
+        properties = ImageProperties.from_ras_affine(
+            image.affine, zooms=image.header.get_zooms()
+        )
+        #
+        image = _validate_image_dims(image, input_dims=("y", "x", "c"))
+        #
+        scale = dict(zip(["y", "x"], properties.spacing))
+        origin = dict(zip(["y", "x"], properties.origin))
+        #
+        if image.ndim == 2:
+            dims = ("y", "x")
+        else:
+            dims = ("c", "y", "x")
+        #
+        image = to_spatial_image(
+            image, dims=dims, scale=scale, translation=origin
+        )
+        #
+        image.attrs["transform_dict"] = [self._validate_transform_dict(image)]
+        #
+        return image
+
+    def _from_nifti(self, filepath: str) -> DataArray:
+        #
+        nib_image = nib.load(filepath)
+        ndim = nib_image.ndim
+        #
+        if ndim not in (3, 5):
+            raise ValueError("Conversion only supported for 3D, or 5D images")
+        #
+        image = da.from_array(
+            nib_image.get_fdata(caching="unchanged", dtype=np.float64),
+            chunks="auto",
+        )
+        #
+        if ndim == 5:
+            image = da.squeeze(image)
+        #
+        return self._to_spatial_image(image)
+
+    def read(self, **_) -> DataArray:
+        """
+        Read the image and return as a DataArray.
+        """
+        return self._from_nifti(str(self._image_path))
+
+
 class NDPIImageReader(ImageReaderBase):
     """
-    Image reader for zarr stores following the NDP specification.
+    Image reader for ndpi images.
     """
 
     XRESOLUTION_TAG = "XResolution"
@@ -239,7 +303,7 @@ class NDPIImageReader(ImageReaderBase):
         dims = ["c", "y", "x"]
         data = []
         #
-        with tifffile.TiffFile(self._image_path) as ndpi_tiff:
+        with tifffile.TiffFile(str(self._image_path)) as ndpi_tiff:
             #
             for i, level in enumerate(ndpi_tiff.series[0].levels):
                 #
@@ -250,7 +314,7 @@ class NDPIImageReader(ImageReaderBase):
                     )
                 #
                 store = tifffile.imread(
-                    self._image_path, aszarr=True, series=0, level=i
+                    str(self._image_path), aszarr=True, series=0, level=i
                 )
                 scale_data = da.moveaxis(da.from_zarr(store), 2, 0)
                 #
@@ -260,7 +324,7 @@ class NDPIImageReader(ImageReaderBase):
 
     def _get_transform(self, image: DataArray) -> list[dict]:
         # get level 0 tags to compute scale
-        with tifffile.TiffFile(self._image_path) as ndpi_tiff:
+        with tifffile.TiffFile(str(self._image_path)) as ndpi_tiff:
             tags = ndpi_tiff.series[0].levels[0].pages[0].tags
         #
         scale = np.array(
@@ -327,7 +391,7 @@ class OMEZarrImageReader(ImageReaderBase):
     def __init__(self, image_path: Union[str, Path]):
         super().__init__(image_path)
         #
-        image_loc = ZarrLocation(self._image_path)
+        image_loc = ZarrLocation(Path(self._image_path))
         image_node_list = list(Reader(image_loc)())
         #
         if len(image_node_list) != 1:
@@ -428,9 +492,10 @@ class OMEZarrImageReader(ImageReaderBase):
             "coordinateTransformations", []
         )
         if len(transforms) == 1:
-            transforms = transforms[0]
-            transforms.setdefault("input", DEFAULT_COORDINATE_SYSTEM)
-            transforms.setdefault("output", "physical")
+            transform = transforms[0]
+            transform.setdefault("input", DEFAULT_COORDINATE_SYSTEM)
+            transform.setdefault("output", "physical")
+            transforms = [transform]
         #
         new_transforms = []
         #
@@ -503,11 +568,26 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         return transforms
 
+    def _get_image_data(self) -> list[DataArray]:
+        #
+        labels = self._node.metadata.get("channel_names", None)
+        #
+        axes = self._get_coordinate_system_axes()
+        dims = [axis["name"] for axis in axes]
+        units = {
+            axis["name"]: axis.get("unit", None)
+            for axis in axes
+            if axis["type"] == "space"
+        }
+        #
+        kw = {"dims": dims, "c_coords": labels, "axis_units": units}
+        #
+        return [to_spatial_image(sc_data, **kw) for sc_data in self._node.data]
+
     def read(self, **_) -> DataTree:
         """
         Read the image and return as a DataTree.
         """
-        #
         if _get_astropath_image_version(self._image_path) != "1.0":
             raise ValueError(
                 "Unsupported AstroPath ImageVersion. Expected '1.0', got "
@@ -516,35 +596,162 @@ class OMEZarrImageReader(ImageReaderBase):
                 "image which is not yet implemented)."
             )
         #
-        omero_metadata = self._node.metadata.get("channel_names", None)
-        #
         transforms = self._get_transforms()
         transforms = self._validate_output_coordinate_systems(transforms)
         #
-        axes = self._get_coordinate_system_axes()
-        dims = [axis["name"] for axis in axes]
-        axis_units = {
-            axis["name"]: axis.get("unit", None)
-            for axis in axes
-            if axis["type"] == "space"
-        }
-        #
-        kw = {
-            "dims": dims,
-            "c_coords": omero_metadata,
-            "axis_units": axis_units,
-        }
-        #
-        data = [to_spatial_image(sc_data, **kw) for sc_data in self._node.data]
+        data = self._get_image_data()
         #
         return self._to_data_tree(data, transforms=transforms)
+
+
+class OMEZarrDisplacementFieldReader(ImageReaderBase):
+    """
+    Reader for OME-Zarr displacement-field stores.
+
+    Returns a DataArray with dims such as ("y", "x", "d").
+    """
+
+    _type = ImageType.DISPLACEMENTS
+
+    def __init__(self, image_path: Union[str, Path]):
+        super().__init__(image_path)
+        #
+        array = zarr.open(Path(self._image_path), mode="r")
+        self.attrs = array.attrs.get("ome")
+
+    def _get_coordinate_system(self) -> tuple[str, list[dict]]:
+        #
+        coordinate_systems = self.attrs.get("coordinateSystems", [])
+        if not coordinate_systems:
+            raise ValueError(
+                "No coordinate transformations found in attributes. This is "
+                "required to define the coordinate system for a displacement "
+                "field store."
+            )
+        if len(coordinate_systems) > 1:
+            raise ValueError(
+                "Multiple coordinate transformations found in attributes. "
+                "This is not currently supported for displacement field "
+                "images."
+            )
+        #
+        coordinate_system = coordinate_systems[0]
+        # replace the displacement axis with name = 'c' and type = 'channel'
+        for axis in coordinate_system["axes"]:
+            if axis.get("type") == "displacement":
+                axis["name"] = "c"
+                axis["type"] = "channel"
+        #
+        displacement_axes = [
+            axis
+            for axis in coordinate_system["axes"]
+            if axis.get("type") == "channel"
+        ]
+        #
+        if len(displacement_axes) != 1:
+            raise ValueError(
+                "Expected exactly one displacement axis. "
+                f"Found {len(displacement_axes)}."
+            )
+        return coordinate_system
+
+    def _get_transform_to_coordinate_system(self) -> list:
+        #
+        transforms = self.attrs.get("coordinateTransformations", [])
+        #
+        if len(transforms) > 1:
+            raise ValueError(
+                "Multiple coordinate transformations found in attributes. "
+                "This is not currently supported for displacement field "
+                "images."
+            )
+        #
+        if not transforms:
+            return [{}]
+        #
+        transform = transforms[0]
+        #
+        if transform.get("type") != "sequence":
+            return [transform] if transform else []
+        #
+        return (
+            transform.get("transformations")
+            or transform.get("transformation")
+            or []
+        )
+
+    def _get_scale_translation(
+        self, transform: dict, spatial_axes: list[dict]
+    ) -> tuple[list[float], list[float]]:
+        #
+        ndim = len(spatial_axes)
+        #
+        scale = [1.0] * ndim
+        translation = [0.5] * ndim
+        #
+        for step in transform:
+            if step.get("type") == "scale":
+                scale = list(step["scale"])
+            elif step.get("type") == "translation":
+                translation = list(step["translation"])
+
+        if len(scale) != ndim or len(translation) != ndim:
+            raise ValueError(
+                "Scale and translation must have one value per spatial axis."
+            )
+        #
+        translation = [t + 0.5 for t in translation]
+        spatial_axes_names = [axis["name"] for axis in spatial_axes]
+        #
+        spacing = dict(zip(spatial_axes_names, scale))
+        origin = dict(zip(spatial_axes_names, translation))
+
+        return spacing, origin
+
+    def read(self, **_) -> DataArray:
+        #
+        data = da.from_zarr(Path(self._image_path))
+        #
+        coordinate_system = self._get_coordinate_system()
+        #
+        dims = [axis["name"] for axis in coordinate_system["axes"]]
+        spatial_axes = [
+            axis
+            for axis in coordinate_system["axes"]
+            if axis.get("type") == "space"
+        ]
+        #
+        if data.ndim != len(dims):
+            raise ValueError(
+                f"Data has {data.ndim} dimensions but metadata defines "
+                f"{len(dims)} axes: {dims}."
+            )
+        #
+        data = _validate_image_dims(data, input_dims=dims)
+        #
+        transform = self._get_transform_to_coordinate_system()
+        spacing, origin = self._get_scale_translation(
+            transform, spatial_axes=spatial_axes
+        )
+        #
+        data = to_spatial_image(
+            data, dims=("c", "y", "x"), scale=spacing, translation=origin
+        )
+        #
+        data.attrs["transform_dict"] = [
+            self._validate_transform_dict(data),
+        ]
+        #
+        return data
 
 
 IMAGE_READER_REGISTRY = {
     ImageType.DATAARRAY: DataArrayImageReader,
     ImageType.DATATREE: DataTreeImageReader,
+    ImageType.NIFTI: NIFTIImageReader,
     ImageType.NDPI: NDPIImageReader,
     ImageType.OMEZARR: OMEZarrImageReader,
+    ImageType.DISPLACEMENTS: OMEZarrDisplacementFieldReader,
 }
 
 
@@ -607,12 +814,20 @@ class ImageReader:
             raise TypeError(
                 f"Expected a string or Path, got {type(image_path)}"
             )
+        suf = "".join(Path(image_path).suffixes).lower()
         #
-        if str(image_path).endswith(".ndpi"):
+        if suf.endswith((".nii", ".nii.gz")):
+            return ImageType.NIFTI
+        #
+        if suf.endswith(".ndpi"):
             return ImageType.NDPI
         #
-        if str(image_path).endswith(".zarr"):
+        if suf.endswith(".zarr"):
             return self._infer_zarr_type(image_path)
+        # look for zarr.json file to indicate displacements zarr
+        if (Path(image_path) / "zarr.json").is_file():
+            return ImageType.DISPLACEMENTS
+
         #
         raise ValueError(
             f"Unsupported image path: {image_path}. "

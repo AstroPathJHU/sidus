@@ -1,0 +1,174 @@
+# pylint: skip-file
+
+"""
+functions to generate test data for tests
+"""
+
+import pandas as pd
+import pyarrow as pa
+
+
+class AxesTestData:
+    """Class to generate synthetic axes data for testing."""
+
+    AXES2D = [
+        {"name": "c", "type": "channel"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
+
+    AXES3D = [
+        {"name": "c", "type": "channel"},
+        {"name": "z", "type": "space", "unit": "micrometer"},
+        {"name": "y", "type": "space", "unit": "micrometer"},
+        {"name": "x", "type": "space", "unit": "micrometer"},
+    ]
+
+
+class AstroPathTestData:
+    """Class to generate synthetic AstroPath data for testing."""
+
+    # fmt: off
+    # flake8: noqa
+
+    MERGECONFIG = pd.DataFrame(
+        
+        [
+            ["16", "10", "1", "1", "DAPI", "DNA", "Nucleus", "NA", "NA", "0", "0", "0", "NA", "0000FF"],
+            ["16", "10", "1", "2", "520", "PDL1", "EntireCell", "Expression", "540,570,620,690", "1", "0", "2", "NA", "7BC043"],
+            ["16", "10", "1", "3", "540", "FoxP3", "Nucleus", "Lineage", "570", "1", "1", "1", "NA", "F4E76F"],
+            ["16", "10", "1", "4", "570", "CD8", "Membrane", "Lineage", "540", "1", "1", "1", "Immune", "EE4035"],
+            ["16", "10", "1", "5", "620", "Tumor", "EntireCell", "Lineage", "NA", "3", "3", "1", "Tumor", "F37736"],
+            ["16", "10", "1", "6", "650", "PD1", "Membrane", "Expression", "540,570", "1", "0", "1", "NA", "5EC1F5"],
+            ["16", "10", "1", "7", "690", "CD163", "Membrane", "Lineage", "NA", "2", "2", "1", "NA", "B361B4"],
+            ["16", "10", "1", "8", "780", "ATPase/CD44/CD45", "Membrane", "Lineage", "NA", "1", "4", "1", "membrane", "FFFFFF"],
+            ["16", "10", "1", "9", "AF", "NA", "Nucleus", "NA", "NA", "0", "0", "0", "NA", "000000"]
+        ],
+        columns=[
+            "Project", "Cohort", "BatchID", "layer", "Opal", "Target", "Compartment", "TargetType", "CoexpressionStatus", "SegmentationStatus", "SegmentationHierarchy", "NumberofSegmentations", "ImageQA", "Colors"
+        ]
+    )
+
+    ANNOTATIONS =  pd.DataFrame(
+        [
+            ["0", "1", "tissue", "FFFF00", "1", "poly"],
+            ["0", "2", "disease", "00FF00", "1", "poly"],
+            ["0", "3", "artifact", "FF0000", "0", "poly"],
+        ],
+        columns=["sampleid", "layer", "name", "color", "visible", "poly"],
+    )
+
+    FIELDS = pd.DataFrame(
+        [
+            ["1","1000","2000","500","400","1250","2200","1638673174","test_[1250,2200].im3", "10000", "20000", "1", "1500", "2400", "0.145", "0.001", "0.123", "1250", "1750", "2200", "2600", "1", "1"],
+            ["2","1500","2000","500","400","1750","2200","1638673214","test_[1750,2200].im3", "11000", "20000", "1", "2000", "2400", "0.146", "0.001", "0.125", "1750", "2250", "2200", "2600", "2", "1"],
+        ],
+        columns=[
+            "n", "x", "y", "w", "h", "cx", "cy", "t", "file", "ix", "iy", "gc", "px", "py", "cov_x_x", "cov_x_y", "cov_y_y", "mx1", "mx2", "my1", "my2", "gx", "gy"
+        ]
+    )
+
+    REGIONS = pd.DataFrame(
+        [
+            ["101", "0", "1", "1", "0", "Polygon", "4", "POLYGON ((1000 1000,2000 1000,2000 2000,1000 2000,1000 1000))"],
+            ["102", "0", "1", "2", "0", "Polygon", "4", "POLYGON ((2000 1000,3000 1000,3000 2000,2000 2000,2000 1000))"]
+        ],
+        columns=[
+            "regionid", "sampleid", "layer", "rid", "isNeg", "type", "nvert", "poly"
+        ]
+    )
+
+    CELLS = pa.table(
+        {
+            "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
+            "sampleid": pa.array([1, 1, 1, 1, 1], type=pa.int64()),
+            "hpfid": pa.array([100, 100, 100, 200, 200], type=pa.int64()),
+            "px": pa.array(
+                [1250.5, 1350.7, 1450.2, 1750.1, 1850.3], type=pa.float64()
+            ),
+            "py": pa.array(
+                [2200.4, 2300.8, 2400.1, 2200.5, 2300.2], type=pa.float64()
+            ),
+            "centirecell520": pa.array([1, 0, 1, 0, 1], type=pa.float64()),
+            "cnucleus540": pa.array([0, 1, 0, 1, 0], type=pa.float64()),
+            "cmembrane570": pa.array([1, 1, 0, 0, 1], type=pa.float64()),
+            "centirecell620": pa.array([0, 1, 1, 0, 0], type=pa.float64()),
+            "cmembrane650": pa.array([1, 0, 1, 0, 1], type=pa.float64()),
+            "cmembrane690": pa.array([0, 1, 0, 1, 0], type=pa.float64()),
+            "cmembrane780": pa.array([1, 0, 0, 1, 0], type=pa.float64()),
+            "ptype": pa.array([1, 1, 2, 1, 2], type=pa.int64()),
+            "exprPhenotype": pa.array([10, 11, 12, 10, 11], type=pa.int64()),
+            "tdist": pa.array([5.1, 4.2, 6.3, 3.4, 7.5], type=pa.float64()),
+            "region": pa.array(
+                ["region_1", "region_1", "region_2", "region_1", "region_2"],
+                type=pa.string(),
+            ),
+        }
+    )
+    #
+    BOUNDARIES = pa.table(
+        {
+            "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
+            "hpfid": pa.array([100, 100, 100, 200, 200], type=pa.int64()),
+            "geom": pa.array(
+                [
+                    "POLYGON ((1000 1000, 1100 1000, 1100 1100, 1000 1100, 1000 1000))",
+                    "POLYGON ((1200 1000, 1300 1000, 1300 1100, 1200 1100, 1200 1000))",
+                    "POLYGON ((1400 1000, 1500 1000, 1500 1100, 1400 1100, 1400 1000))",
+                    "POLYGON ((1700 2000, 1800 2000, 1800 2100, 1700 2100, 1700 2000))",
+                    "POLYGON ((1900 2000, 2000 2000, 2000 2100, 1900 2100, 1900 2000))",
+                ],
+                type=pa.string(),
+            ),
+        }
+    )
+    #
+    NUCLEUS_BOUNDARIES = pa.table(
+        {
+            "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
+            "hpfid": pa.array([100, 100, 100, 200, 200], type=pa.int64()),
+            "geom": pa.array(
+                [
+                    "POLYGON ((1010 1010, 1090 1010, 1090 1090, 1010 1090, 1010 1010))",
+                    "POLYGON ((1210 1010, 1290 1010, 1290 1090, 1210 1090, 1210 1010))",
+                    "POLYGON ((1410 1010, 1490 1010, 1490 1090, 1410 1090, 1410 1010))",
+                    "POLYGON ((1710 2010, 1790 2010, 1790 2090, 1710 2090, 1710 2010))",
+                    "POLYGON ((1910 2010, 1990 2010, 1990 2090, 1910 2090, 1910 2010))",
+                ],
+                type=pa.string(),
+            ),
+        }
+    )
+
+
+class DisplacementFieldTestData:
+    """Class to generate synthetic OME-ZARR metadata for testing displacement fields."""
+
+    OME_METADATA = {
+        "coordinateSystems": [
+            {
+                "name": "global",
+                "axes": [
+                    {"name": "y", "type": "space", "unit": "micrometer"},
+                    {"name": "x", "type": "space", "unit": "micrometer"},
+                    {"name": "d", "type": "displacement"},
+                ],
+            }
+        ],
+        "coordinateTransformations": [
+            {
+                "type": "sequence",
+                "output": "global",
+                "transformations": [
+                    {
+                        "type": "scale",
+                        "scale": [4.0, 4.0],
+                    },
+                    {
+                        "type": "translation",
+                        "translation": [1.5, 1.5],
+                    },
+                ],
+            }
+        ],
+    }

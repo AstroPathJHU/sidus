@@ -28,7 +28,7 @@ from spatialdata_io.readers.xenium import (
 import zarr
 
 from sidus.io._utils import PathUtils
-from sidus.io.paths.xeniumrefs import XeniumSpatialPaths
+from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.shared._constants import (
     XeniumCONST,
     MODALITYCONST,

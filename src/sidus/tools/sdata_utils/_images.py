@@ -227,8 +227,8 @@ class ImageProperties:
         """
         #
         dims = [d for d in image.dims if d != "c"]
-        #
         origin = [image[i].values[0] for i in dims]
+        #
         spacing = [
             (
                 image[i].values[1] - image[i].values[0]

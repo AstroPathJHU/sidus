@@ -106,3 +106,9 @@ Thumbs.db
 ~$*.pptx
 
 
+# Agent specific files #
+########################
+AGENTS.md
+\.roo
+\.agents
+

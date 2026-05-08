@@ -21,7 +21,7 @@ from spatialdata_io import visium as visum_rna_io
 from xarray import DataTree
 
 from sidus.io._utils import PathUtils
-from sidus.io.paths.visiumrefs import VisiumSpatialPaths
+from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import (
     MissingLowResImageError,

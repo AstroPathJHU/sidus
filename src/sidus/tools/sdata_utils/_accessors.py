@@ -168,7 +168,7 @@ class ElementHandler:
         model = get_model(data)
         #
         for model_type, element_type in self._MODEL_TO_ELEMENT_TYPE.items():
-            if isinstance(model, model_type):
+            if model == model_type:
                 element_ids[element_type] = [data]
                 return None, element_ids
         #

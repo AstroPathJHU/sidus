@@ -106,26 +106,32 @@ class SampleSpatialPaths(PathUtils):
         set to a string or :class:`~pathlib.Path` the value will be used as
         the literal path to the element. When set to ``None`` or ``True`` the
         element path will be searched for using the default paths provided.
+
+        Behavior details:
+        - If the value is ``None``, the method will search only the first
+          two provided defaults and return the first match (or ``None``).
+        - If the value is ``True``, the method will search all provided
+          defaults and return the first match (or ``None``).
         """
-        if not value and isinstance(value, bool):
-            return None
-        #
-        if isinstance(value, (Path, str)):
+        if isinstance(value, bool):
+            if value is False:
+                return None
+            search_all = True
+        elif value is None:
+            search_all = False
+        elif isinstance(value, (Path, str)):
             return Path(value)
-        #
+        else:
+            raise InvalidInputPathError(value)
+
         if append_to_method is None:
             append_to_method = self._append_sample_path
-        #
-        if value is None or (value and isinstance(value, bool)):
-            for idx, default in enumerate(defaults):
-                if idx > 1 and value is None:
-                    return None
-                element_path = append_to_method(default)
-                _valid = self._search_on_path(
-                    element_path, use_dirname=use_dirname
-                )
-                if _valid:
-                    return _valid
-            return None
-        #
-        raise InvalidInputPathError(value)
+
+        for idx, default in enumerate(defaults):
+            if not search_all and idx > 1:
+                return None
+            element_path = append_to_method(default)
+            _valid = self._search_on_path(element_path, use_dirname=use_dirname)
+            if _valid:
+                return _valid
+        return None

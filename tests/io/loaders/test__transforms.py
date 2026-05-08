@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from spatialdata._io._utils import _get_transformations_from_ngff_dict
 
-from sidus.tools.transforms._validate import (
+from sidus.io.loaders._transforms import (
     _normalize_transform_parameters,
     _normalize_transform,
     validate_transform_dict,
@@ -112,13 +112,13 @@ class TestNormalizeTransform:
     )
     def test_normalize_transform_types(self, transform, axes2d):
         """Test normalization of various transform types."""
-        result = _normalize_transform(transform, axes2d)
+        result = _normalize_transform(transform=transform, axes=axes2d)
         assert result["type"] == transform["type"]
 
     def test_inline_transform(self, axes2d):
         """Test inline transform with parameters."""
         transform = {"type": "scale", "scale": [2.0, 1.0]}
-        result = _normalize_transform(transform, axes2d)
+        result = _normalize_transform(transform=transform, axes=axes2d)
         assert result["type"] == "scale"
         assert result["scale"] == [2.0, 1.0]
 
@@ -212,6 +212,112 @@ class TestValidateTransformDict:
         )
         assert list(result["input"]["axes"]) == axes2d[1:]
         assert list(result["output"]["axes"]) == axes2d[1:]
+        ngff_result = _get_transformations_from_ngff_dict([result])
+        assert ngff_result is not None
+
+
+class TestBijectionValidation:
+    """Tests for bijection transform validation."""
+
+    def test_bijection_with_affine_transforms(self, axes2d):
+        """Test bijection validation with affine forward and inverse."""
+        transform = {
+            "type": "bijection",
+            "forward": {
+                "type": "affine",
+                "affine": [[2.0, 0.0, 1.0], [0.0, 2.0, -1.0]],
+            },
+            "inverse": {
+                "type": "affine",
+                "affine": [[0.5, 0.0, -0.5], [0.0, 0.5, 0.5]],
+            },
+            "input": "source",
+            "output": "target",
+        }
+        result = validate_transform_dict(axes=axes2d, transform=transform)
+
+        assert result["type"] == "bijection"
+        assert result["input"]["name"] == "source"
+        assert result["output"]["name"] == "target"
+        assert result["forward"]["type"] == "affine"
+        assert result["inverse"]["type"] == "affine"
+        #
+        ngff_result = _get_transformations_from_ngff_dict([result])
+        assert ngff_result is not None
+
+    def test_bijection_with_identity_transforms(self, axes2d):
+        """Test bijection validation with identity forward and inverse."""
+        transform = {
+            "type": "bijection",
+            "forward": {"type": "identity"},
+            "inverse": {"type": "identity"},
+        }
+        result = validate_transform_dict(axes=axes2d, transform=transform)
+
+        assert result["type"] == "bijection"
+        assert result["forward"]["type"] == "identity"
+        assert result["inverse"]["type"] == "identity"
+        #
+        ngff_result = _get_transformations_from_ngff_dict([result])
+        assert ngff_result is not None
+
+    def test_bijection_forward_sequence_inverse_affine(self, axes2d):
+        """Test bijection with sequence forward and affine inverse."""
+        transform = {
+            "type": "bijection",
+            "forward": {
+                "type": "sequence",
+                "transformations": [
+                    {"type": "scale", "scale": [2.0, 2.0]},
+                    {"type": "identity"},
+                ],
+            },
+            "inverse": {
+                "type": "affine",
+                "affine": [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0]],
+            },
+        }
+        result = validate_transform_dict(axes=axes2d, transform=transform)
+
+        assert result["type"] == "bijection"
+        assert result["forward"]["type"] == "sequence"
+        assert len(result["forward"]["transformations"]) == 2
+        assert result["inverse"]["type"] == "affine"
+        #
+        ngff_result = _get_transformations_from_ngff_dict([result])
+        assert ngff_result is not None
+
+    def test_bijection_both_sequences(self, axes2d):
+        """Test bijection with both forward and inverse as sequences."""
+        transform = {
+            "type": "bijection",
+            "forward": {
+                "type": "sequence",
+                "transformations": [
+                    {"type": "scale", "scale": [2.0, 2.0]},
+                    {"type": "translation", "translation": [1.0, -1.0]},
+                ],
+            },
+            "inverse": {
+                "type": "sequence",
+                "transformations": [
+                    {"type": "translation", "translation": [-1.0, 1.0]},
+                    {"type": "scale", "scale": [0.5, 0.5]},
+                ],
+            },
+        }
+        result = validate_transform_dict(axes=axes2d, transform=transform)
+
+        assert result["type"] == "bijection"
+        assert result["forward"]["type"] == "sequence"
+        assert result["inverse"]["type"] == "sequence"
+        #
+        assert result["input"]["name"] == "intrinsic"
+        assert result["output"]["name"] == "global"
+        #
+        assert len(result["forward"]["transformations"]) == 2
+        assert len(result["inverse"]["transformations"]) == 2
+        #
         ngff_result = _get_transformations_from_ngff_dict([result])
         assert ngff_result is not None
 

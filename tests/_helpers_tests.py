@@ -2,10 +2,13 @@
 
 """my conftest"""
 
+from pathlib import Path
+
 import awkward as ak
 import dask.array as da
 import numpy as np
 from multiscale_spatial_image import to_multiscale
+import pyarrow.parquet as pq
 from spatialdata_io import visium as visum_rna_io
 from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
@@ -17,6 +20,17 @@ from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
 from sidus.tools import update_sidus_attrs
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
+
+from ._data import AstroPathTestData, AxesTestData, DisplacementFieldTestData
+
+
+def create_mergeconfig_file(data_path):
+    """A mergeconfig file for testing."""
+    mergeconfig = AstroPathTestData.MERGECONFIG
+    #
+    batch_path = data_path / "Batch" / "MergeConfig_01.csv"
+    batch_path.parent.mkdir(parents=True, exist_ok=True)
+    mergeconfig.to_csv(batch_path, index=False)
 
 
 def _save_multiscales(multiscale_data: DataTree, root, dimension_names):
@@ -128,18 +142,9 @@ def create_ome_zarr(tmp_path, ndim=3):
     scale_factors = [2, 2]
     #
     if ndim == 3:
-        ome_axes = [
-            {"name": "c", "type": "channel"},
-            {"name": "y", "type": "space", "unit": "micrometer"},
-            {"name": "x", "type": "space", "unit": "micrometer"},
-        ]
+        ome_axes = AxesTestData.AXES2D
     else:
-        ome_axes = [
-            {"name": "c", "type": "channel"},
-            {"name": "y", "type": "space", "unit": "micrometer"},
-            {"name": "x", "type": "space", "unit": "micrometer"},
-            {"name": "z", "type": "space", "unit": "micrometer"},
-        ]
+        ome_axes = AxesTestData.AXES3D
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
@@ -156,6 +161,143 @@ def create_ome_zarr(tmp_path, ndim=3):
     root = zarr.open_group(test_store, mode="w")
     #
     _save_multiscales(multiscale_data, root, dimension_names)
+    #
+    root.attrs["ome"] = ome_metadata
+    root.attrs["AstroPath"] = {"ImageVersion": "1.0"}
+    #
+    return test_store
+
+
+def create_displacement_zarr(zarr_path):
+    """
+    Create a synthetic OME-ZARR dataset with displacement fields for testing.
+    """
+    field = test_spatial_image(n_channels=2, ndim=3)
+    field = da.transpose(field, (1, 2, 0))  # (y, x, d)
+
+    root = zarr.open_group(str(zarr_path), mode="w")
+    #
+    z = root.create_array(
+        name=str("displacements"),
+        shape=field.shape,
+        dtype=np.float32,
+        overwrite=True,
+    )
+    #
+    da.store(field, z, lock=True, compute=True)
+
+    z.attrs["ome"] = DisplacementFieldTestData.OME_METADATA
+    return Path(zarr_path) / "displacements"
+
+
+def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
+    """Create an OME-ZARR dataset with a bijection transform.
+
+    The transform is a sequence of displacement followed by affine for forward,
+    and affine followed by displacement for inverse, following the structure
+    of DisplacementFieldTestData metadata.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Path where the zarr file will be created.
+    ndim : int, optional
+        Number of dimensions (default 3, meaning 2D spatial + channel).
+
+    Returns
+    -------
+    Path
+        Path to the created OME-ZARR store.
+    """
+    labels = ["DAPI", "FITC", "Cy3", "Cy5"]
+    scale_factors = [2, 2]
+    #
+    if ndim == 3:
+        ome_axes = AxesTestData.AXES2D
+    else:
+        ome_axes = AxesTestData.AXES3D
+    dimension_names = [_["name"] for _ in ome_axes]
+    #
+    n_channels = len(labels)
+    data = test_spatial_image(
+        shape=(512, 512), n_channels=n_channels, ndim=ndim, dims=dimension_names
+    )
+    #
+    multiscale_data = to_multiscale(data, scale_factors=scale_factors)
+    ome_metadata = _get_ome_metadata(
+        labels, multiscale_data, ome_axes, dimension_names
+    )
+    #
+    # Create displacement field array
+    displacement_field = test_spatial_image(n_channels=2, ndim=3)
+    displacement_field_transposed = da.transpose(
+        displacement_field, (1, 2, 0)
+    )  # (y, x, d)
+    #
+    # Define bijection transform with forward and inverse sequences
+    bijection_transform = {
+        "type": "bijection",
+        "forward": {
+            "type": "sequence",
+            "transformations": [
+                {
+                    "type": "displacements",
+                    "path": "displacements",
+                    "input": "intrinsic",
+                    "output": "deformed",
+                },
+                {
+                    "type": "affine",
+                    "affine": [
+                        [1.5, 0.0, 10.0],
+                        [0.0, 1.5, 10.0],
+                    ],
+                    "input": "deformed",
+                    "output": "global",
+                },
+            ],
+        },
+        "inverse": {
+            "type": "sequence",
+            "transformations": [
+                {
+                    "type": "affine",
+                    "affine": [
+                        [1.5, 0.0, 10.0],
+                        [0.0, 1.5, 10.0],
+                    ],
+                    "input": "global",
+                    "output": "deformed",
+                },
+                {
+                    "type": "displacements",
+                    "path": "displacements",
+                    "input": "deformed",
+                    "output": "intrinsic",
+                },
+            ],
+        },
+    }
+    #
+    # Add bijection transform to OME metadata
+    if "multiscales" in ome_metadata and len(ome_metadata["multiscales"]) > 0:
+        ome_metadata["multiscales"][0]["coordinateTransformations"] = [
+            bijection_transform
+        ]
+    #
+    test_store = tmp_path / "test_ome_bijection.zarr"
+    root = zarr.open_group(test_store, mode="w")
+    #
+    _save_multiscales(multiscale_data, root, dimension_names)
+    #
+    # Create displacement field array in the zarr store
+    disp_array = root.create_array(
+        name="displacements",
+        shape=displacement_field_transposed.shape,
+        dtype=np.float32,
+        overwrite=True,
+    )
+    da.store(displacement_field_transposed, disp_array, lock=True, compute=True)
     #
     root.attrs["ome"] = ome_metadata
     root.attrs["AstroPath"] = {"ImageVersion": "1.0"}
@@ -187,6 +329,71 @@ def create_xarray_zarr(
     img.to_zarr(test_store, mode="w", consolidated=False)
     #
     return test_store
+
+
+def create_astropath_sample(
+    tmp_path,
+    sampleid,
+    cells=False,
+    dbload=False,
+    batchid=True,
+    mergeconfig=True,
+):
+    """Create a complete synthetic AstroPath sample with realistic structure.
+
+    Creates:
+        - image.zarr directory
+        - dbload/ folder with annotations, fields, regions CSVs
+        - cells.parquet and cells_boundaries.parquet with realistic data
+        - nuclei_boundaries.parquet
+        - im3/Scan3/ structure with batchid.txt
+        - Batch/ folder with MergeConfig_01.csv
+
+    Returns:
+        Path: The root sample directory path.
+    """
+
+    sample_root = Path(tmp_path) / sampleid
+    sample_root.mkdir()
+
+    # Image
+    # (sample_root / "image.zarr").mkdir()
+    dbload = sample_root / "dbload"
+    dbload.mkdir()
+    AstroPathTestData.REGIONS.to_csv(
+        dbload / f"{sampleid}_regions.csv", index=False
+    )
+
+    if dbload:
+        # DBload folder with CSV files
+        AstroPathTestData.FIELDS.to_csv(
+            dbload / f"{sampleid}_fields.csv", index=False
+        )
+        AstroPathTestData.ANNOTATIONS.to_csv(
+            dbload / f"{sampleid}_annotations.csv", index=False
+        )
+
+    #
+    if cells:
+        pq.write_table(AstroPathTestData.CELLS, sample_root / "cells.parquet")
+        pq.write_table(
+            AstroPathTestData.BOUNDARIES,
+            sample_root / "cells_boundaries.parquet",
+        )
+        pq.write_table(
+            AstroPathTestData.NUCLEUS_BOUNDARIES,
+            sample_root / "nuclei_boundaries.parquet",
+        )
+    if batchid:
+        # im3/Scan3 structure
+        scan = sample_root / "im3" / "Scan3"
+        scan.mkdir(parents=True)
+        (scan / "batchid.txt").write_text("1")
+    #
+    if mergeconfig:
+        # Batch MergeConfig
+        create_mergeconfig_file(tmp_path)
+    return sample_root
 
 
 def load_rna_sdata(sampleid, datafiles, with_attrs=True):

@@ -5,69 +5,9 @@ Image processing utilities.
 import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from xarray import DataTree
 
 from sidus.tools._utils import _as_2d
-
-
-def _parse_rescale_factors(input_scale, output_scale):
-    """
-    Parse input and output scales to compute scale factors.
-
-    Args:
-        input_scale: The scale of the input data. Can be a single float or a
-            tuple of two floats representing (y_scale, x_scale). Sometimes
-            called spacing.
-        output_scale: The desired scale of the output data. Can be a single
-            float or a tuple of two floats representing (y_scale, x_scale).
-            Sometimes called spacing.
-
-    Returns:
-        A numpy array of shape (2,) representing the scale factors for y and x
-        dimensions.
-    """
-    output_scale = _as_2d(output_scale)
-    input_scale = _as_2d(input_scale)
-    scale_factor = input_scale / output_scale
-    return scale_factor
-
-
-def scale_coordinates(coords, input_scale, output_scale):
-    """
-    Scale coordinates from input scale to output scale.
-
-    Args:
-        coords: A numpy array of shape (N, 2) representing the coordinates to
-            be scaled.
-        input_scale: The scale of the input coordinates.
-        output_scale: The desired scale of the output coordinates.
-
-    Returns:
-        A numpy array of shape (N, 2) representing the scaled coordinates.
-    """
-    scale_factor = _parse_rescale_factors(input_scale, output_scale)
-    #
-    coords = np.asarray(coords, dtype=np.float32)
-    return (coords * scale_factor).astype(coords.dtype)
-
-
-def scale_bbox(bbox, input_scale, output_scale):
-    """
-    Scale bounding box from input scale to output scale.
-
-    Args:
-        bbox: A tuple (y0, x0, y1, x1) representing the bounding box to be
-            scaled.
-        input_scale: The scale of the input bounding box.
-        output_scale: The desired scale of the output bounding box.
-
-    Returns:
-        A tuple (y0, x0, y1, x1) representing the scaled bounding box.
-    """
-    #
-    min_yx = scale_coordinates(bbox[:2], input_scale, output_scale)
-    max_yx = scale_coordinates(bbox[2:], input_scale, output_scale)
-    #
-    return (*min_yx, *max_yx)
 
 
 def _parse_image_shape(image):
@@ -77,6 +17,20 @@ def _parse_image_shape(image):
     if isinstance(image, (list, tuple)) and len(image) == 2:
         return tuple(image)
     return image.shape[:2]
+
+
+def _get_scale_from_shape(scales, shapes, shape) -> str:
+    """Get the appropriate scale for a given shape."""
+    #
+    scale = scales[-1]
+    if len(scales) == 1:
+        return scale
+    #
+    for ind, s in enumerate(scales):
+        if max(shapes[ind]) < shape:
+            return s
+    #
+    return scale
 
 
 def _parse_bounds(bounds):
@@ -90,18 +44,6 @@ def _parse_bounds(bounds):
     else:
         y0, y1, x0, x1 = bounds
     return y0, y1, x0, x1
-
-
-def _slices_from_bbox(bbox, extended=False):
-    """
-    Get numpy slices from bounding box.
-    """
-    #
-    y0, y1, x0, x1 = _parse_bounds(bbox)
-    #
-    if extended:
-        return np.s_[y0:y1, x0:x1, :]
-    return np.s_[y0:y1, x0:x1]
 
 
 def mask_bbox(mask: np.ndarray):
@@ -358,6 +300,60 @@ def get_image_mask(
     filter_image = imsize_filter(e, size_filter)
     # grow back
     return cv2.dilate(filter_image, kernel, iterations=1)
+
+
+def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
+    """Get binary mask from xarray DataTree image structure."""
+    if isinstance(mask, bool):
+        if not mask:
+            return None
+    elif mask is not None:
+        return mask
+    #
+    if not isinstance(image, DataTree):
+        image_to_mask = image
+    else:
+        if scale is None:
+            scales = image.groups[1:]
+            scale = scales[-1]
+            for s in scales:
+                if max(image[s]["y"].shape + image[s]["x"].shape) < 4_000:
+                    scale = s
+                    break
+        #
+        image_to_mask = image[scale].image
+    #
+    if image_to_mask.ndim > 2:
+        if channel is None:
+            channel = 0
+        image_to_mask = image_to_mask.isel(c=channel)
+    #
+    if mask is None and max(image_to_mask.shape) > 4_000:
+        return None
+    #
+    return get_image_mask(image_to_mask.values, **kwargs)
+
+
+def _parse_rescale_factors(input_scale, output_scale):
+    """
+    Parse input and output scales to compute scale factors.
+
+    Args:
+        input_scale: The scale of the input data. Can be a single float or a
+            tuple of two floats representing (y_scale, x_scale). Sometimes
+            called spacing.
+        output_scale: The desired scale of the output data. Can be a single
+            float or a tuple of two floats representing (y_scale, x_scale).
+            Sometimes called spacing.
+
+    Returns:
+        A numpy array of shape (2,) representing the scale factors for y and x
+        dimensions.
+    """
+    output_scale = _as_2d(output_scale)
+    input_scale = _as_2d(input_scale)
+    scale_factor = input_scale / output_scale
+    return scale_factor
 
 
 def rescale_image(

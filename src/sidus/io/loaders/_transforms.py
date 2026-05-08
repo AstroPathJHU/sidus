@@ -18,7 +18,6 @@ from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
 from sidus.tools.sdata_utils._images import ImageProperties
-from sidus.tools.transforms._utils import _get_spatial_axes, _spatial_indices
 
 
 class TransformFromPathType(str, Enum):
@@ -452,7 +451,7 @@ class TransformFromPath:
         raise TypeError(f"Unsupported transform input type: {type(x)!r}")
 
 
-def parse_transform(
+def parse_transform_path(
     x: TransformInputTypes,
     transform_path: Optional[Union[str, Path]] = None,
     **kwargs,
@@ -472,6 +471,43 @@ def parse_transform(
         An instance of a TransformFromPathBase subclass.
     """
     return TransformFromPath.create(x, transform_path=transform_path, **kwargs)
+
+
+def _get_spatial_axes(
+    axes: Sequence[Mapping], use_spatial_axes: bool = True
+) -> list[Mapping]:
+    #
+    if not use_spatial_axes:
+        return list(axes)
+    # first check if it's a list of mappings
+    if not isinstance(axes, list):
+        axes = list(axes)
+    #
+    axes = [
+        axis if isinstance(axis, Mapping) else {"name": str(axis)}
+        for axis in axes
+    ]
+    #
+    spatial_axes = [axis for axis in axes if axis.get("type") == "space"]
+    #
+    if not spatial_axes:
+        spatial_axes = [axis for axis in axes if axis.get("name") != "c"]
+    #
+    if not spatial_axes:
+        return axes
+    #
+    return spatial_axes
+
+
+def _spatial_indices(
+    axes: Sequence[Mapping], spatial_axes: Sequence[Mapping] = None
+) -> list[int]:
+    if spatial_axes is None:
+        spatial_axes = _get_spatial_axes(axes)
+    spatial_names = {axis.get("name") for axis in spatial_axes}
+    return [
+        i for i, axis in enumerate(axes) if axis.get("name") in spatial_names
+    ]
 
 
 def _normalize_transform_parameters(
@@ -534,13 +570,22 @@ def _normalize_transform_parameters(
 
 
 def _normalize_transform(
-    transform: Mapping,
     axes: Sequence[Mapping],
+    transform: Mapping,
+    input_name: str = "intrinsic",
+    output_name: str = "global",
     reference_path: Optional[str | Path] = None,
 ) -> dict:
     #
     transform_type = transform.get("type")
+    #
+    input_name = transform.get("input", input_name)
+    output_name = transform.get("output", output_name)
+    spatial_axes = _get_spatial_axes(axes)
+    #
     output_transform = {"type": transform_type}
+    output_transform["input"] = {"name": input_name, "axes": spatial_axes}
+    output_transform["output"] = {"name": output_name, "axes": spatial_axes}
     #
     if transform_type == "identity":
         return output_transform
@@ -548,13 +593,33 @@ def _normalize_transform(
     if transform_type == "sequence":
         output_transform["transformations"] = [
             _normalize_transform(
-                t,
                 axes=axes,
+                transform=t,
+                input_name=input_name,
+                output_name=output_name,
                 reference_path=reference_path,
             )
             for t in transform.get("transformations", [])
         ]
         return output_transform
+
+    if transform_type == "bijection":
+        output_transform["forward"] = _normalize_transform(
+            axes=axes,
+            transform=transform.get("forward", {}),
+            input_name=input_name,
+            output_name=output_name,
+            reference_path=reference_path,
+        )
+        output_transform["inverse"] = _normalize_transform(
+            axes=axes,
+            transform=transform.get("inverse", {}),
+            input_name=output_name,
+            output_name=input_name,
+            reference_path=reference_path,
+        )
+        return output_transform
+
     #
     path = transform.get("path")
     input_transform = transform.get(transform_type)
@@ -564,7 +629,7 @@ def _normalize_transform(
         if transform_type == "rotation":
             raise NotImplementedError("Rotation from path not yet supported.")
         if transform_type in {"rotation", "affine"}:
-            input_transform = parse_transform(resolved)
+            input_transform = parse_transform_path(resolved)
             input_transform = input_transform.affine_matrix.tolist()
         else:
             output_transform["path"] = resolved
@@ -622,15 +687,50 @@ def validate_transform_dict(
         transform = {"type": "identity"}
 
     output = _normalize_transform(
-        transform, axes=axes, reference_path=reference_path
+        axes=axes,
+        transform=transform,
+        input_name=input_name,
+        output_name=output_name,
+        reference_path=reference_path,
     )
-    #
-    input_name = transform.get("input", input_name)
-    output_name = transform.get("output", output_name)
-    #
-    spatial_axes = _get_spatial_axes(axes)
-    #
-    output["input"] = {"name": input_name, "axes": spatial_axes}
-    output["output"] = {"name": output_name, "axes": spatial_axes}
+
     #
     return output
+
+
+def _transform_from_xarray(image: DataArray) -> dict:
+    """
+    Get the transformation from a spatial image.
+
+    Args:
+        image: The spatial image.
+    """
+    properties = ImageProperties.from_spatial_image(image)
+    prop_dict = properties.as_dict
+    #
+    transformations = []
+    #
+    if prop_dict["spacing"] != [1.0] * properties.ndim:
+        transform = {
+            "type": "scale",
+            "scale": [properties.spacing[i] for i in range(properties.ndim)],
+        }
+        transformations.append(transform)
+    #
+    if prop_dict["origin"] != [0.5] * properties.ndim:
+        transform = {
+            "type": "translation",
+            "translation": [
+                properties.origin[i] for i in range(properties.ndim)
+            ],
+        }
+        transformations.append(transform)
+    #
+    if not transformations:
+        return {"type": "identity"}
+    if len(transformations) > 1:
+        return {
+            "type": "sequence",
+            "transformations": transformations,
+        }
+    return transformations[0]
