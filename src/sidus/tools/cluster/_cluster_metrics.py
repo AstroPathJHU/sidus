@@ -12,18 +12,18 @@ from pandas import DataFrame
 from sklearn.cluster import KMeans
 from sklearn.metrics import calinski_harabasz_score
 
-
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.logging import sidus_logger
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._tables import TablesHandler, _get_adata_rep
 
 
-def compute_igraph_modularity(adata, labels, graph=None):
+def compute_igraph_modularity(adata, labels, graph=None) -> Any:
     """
     Compute the modularity of a graph using igraph.
 
     If graph is None, it will use the connectivities from the AnnData object.
+
     Args:
         adata: AnnData object containing the graph data.
         labels: Array-like of labels for the nodes in the graph.
@@ -227,7 +227,7 @@ def evaluate_clustering(
         method: 'leiden' or 'kmeans'.
         param_list:  Resolutions (Leiden) or n_clusters (KMeans).
         use_rep: Key from .obsm to use for distance-based metrics.
-        cluster_prefix: Prefix for storing cluster labels in .obs.
+        cluster_prefix: Prefix for storing cluster labels in obs.
     """
     return ClusterEval(
         *args,

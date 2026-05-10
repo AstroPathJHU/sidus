@@ -39,6 +39,27 @@ nitpick_ignore = [
     ("py:class", "pandas.core.series.Series"),
     ("py:class", "Parameterized"),
     ("py:class", "Parameters"),
+    (
+        "py:class",
+        "spatialdata.transformations.ngff.ngff_transformations.NgffAffine",
+    ),
+    (
+        "py:class",
+        "spatialdata.transformations.ngff.ngff_transformations."
+        "NgffBaseTransformation",
+    ),
+    (
+        "py:class",
+        "spatialdata.transformations.ngff.ngff_coordinate_system."
+        "NgffCoordinateSystem",
+    ),
+    (
+        "py:func",
+        "spatialdata_io._get_tables_and_circles",
+    ),
+    ("py:class", "Ellipsis"),
+    ("py:class", "awkward.highlevel.Array"),
+    ("py:class", "numpy.typing.NDArray"),
 ]
 #
 extensions = [
@@ -58,11 +79,12 @@ templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = dict(
+    anndata=("https://anndata.readthedocs.io/en/stable", None),
     astropathdb=(
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",
     ),
-    anndata=("https://anndata.readthedocs.io/en/stable", None),
+    awkward=("https://awkward-array.org/doc/main", None),
     dask=("https://docs.dask.org/en/stable", None),
     datashader=("https://datashader.org", None),
     geopandas=("https://geopandas.org/en/stable", None),
@@ -72,6 +94,7 @@ intersphinx_mapping = dict(
     param=("https://param.holoviz.org/en/docs/latest", None),
     python=("https://docs.python.org/3", None),
     scanpy=("https://scanpy.readthedocs.io/en/stable", None),
+    scipy=("https://docs.scipy.org/doc/scipy", None),
     sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
     spatialdata=("https://spatialdata.scverse.org/en/stable", None),
     spatialdata_io=(

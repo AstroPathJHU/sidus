@@ -251,7 +251,9 @@ class CategoryLabels(ObsVarElementBase):
 
 
 class Dendrogram(ObsVarElementBase):
-    """basic class for building a dendrogram"""
+    """
+    Basic class for building a dendrogram
+    """
 
     kind = param.Selector(default="dendrogram", objects=["dendrogram"])
     dendrogram_data = param.Dict(

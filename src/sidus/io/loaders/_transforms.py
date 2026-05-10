@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import MutableMapping, Optional, Sequence, Union
+from typing import MutableMapping, Optional, Sequence, TypeAlias, Union
 
 import dask.array as da
 import numpy as np
@@ -96,7 +96,7 @@ class TransformFromPathBase:
         )
 
 
-TransformInputTypes = Union[
+TransformInputTypes: TypeAlias = Union[
     str,
     Path,
     np.ndarray,
@@ -333,18 +333,21 @@ class TransformFromPath:
     _transform_types = TRANSFORM_REGISTRY
 
     @classmethod
-    def create(
+    def create_transform(
         cls,
         x: TransformInputTypes,
-        transform_path: Optional[Union[str, Path]] = None,
+        transform_path: Optional[str | Path] = None,
         transform_type: Optional[TransformFromPathType] = None,
         **kwargs,
     ) -> TransformFromPathBase:
         """
         Create a TransformFromPathBase instance from input.
+
         Args:
             x: Input transform (path, array, etc).
             transform_path: Optional path to use for writing transforms.
+            transform_type: Optional override for transform type inference.
+            **kwargs: Additional arguments passed to transform constructors.
 
         Returns:
             An instance of a TransformFromPathBase subclass.
@@ -385,7 +388,7 @@ class TransformFromPath:
 
     def get_transform(
         self, transform_type: TransformFromPathType
-    ) -> type[TransformFromPathBase]:
+    ) -> TransformFromPathBase:
         """
         Get the transform class for a given transform type.
 
@@ -427,7 +430,14 @@ class TransformFromPath:
         x: TransformInputTypes,
         input_transform_type: Optional[TransformFromPathType] = None,
     ) -> TransformFromPathType:
-        """Infer transform type from input."""
+        """
+        Infer transform type from input.
+
+        Args:
+            x: Input transform (path, array, etc).
+            input_transform_type: Optional override for transform type
+                inference.
+        """
         if input_transform_type is not None:
             return input_transform_type
         if isinstance(x, str) and x.lower() == "identity":
@@ -470,13 +480,15 @@ def parse_transform_path(
     Returns:
         An instance of a TransformFromPathBase subclass.
     """
-    return TransformFromPath.create(x, transform_path=transform_path, **kwargs)
+    return TransformFromPath.create_transform(
+        x, transform_path=transform_path, **kwargs
+    )
 
 
 def _get_spatial_axes(
     axes: Sequence[Mapping], use_spatial_axes: bool = True
 ) -> list[Mapping]:
-    #
+    """Get spatial axes from a list of axis metadata."""
     if not use_spatial_axes:
         return list(axes)
     # first check if it's a list of mappings
@@ -502,6 +514,7 @@ def _get_spatial_axes(
 def _spatial_indices(
     axes: Sequence[Mapping], spatial_axes: Sequence[Mapping] = None
 ) -> list[int]:
+    """Get indices of spatial axes from a list of axis metadata."""
     if spatial_axes is None:
         spatial_axes = _get_spatial_axes(axes)
     spatial_names = {axis.get("name") for axis in spatial_axes}
@@ -576,7 +589,7 @@ def _normalize_transform(
     output_name: str = "global",
     reference_path: Optional[str | Path] = None,
 ) -> dict:
-    #
+    """Normalize a transform dictionary."""
     transform_type = transform.get("type")
     #
     input_name = transform.get("input", input_name)

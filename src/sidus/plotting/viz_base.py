@@ -7,7 +7,6 @@ from math import ceil
 from types import MappingProxyType
 from typing import Any, Optional, Union
 
-
 from cycler import cycler
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
@@ -78,7 +77,14 @@ class VizBase:
         **kwargs,
     ):
         """
-        get the elements to plot based on the kwargs and the sdata
+        get the elements to plot based on the kwargs and the sdata.
+
+        Args:
+            data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
+                :class:`~anndata.AnnData` instance containing elements.
+            sampleid: The sample ID for the elements to plot.
+            coordinate_system: The coordinate system for the elements to plot.
+            **kwargs: Additional keyword arguments for element selection.
         """
         element_kwargs = {}
         for element in ["images", "labels", "shapes", "points"]:

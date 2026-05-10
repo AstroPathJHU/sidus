@@ -3,7 +3,7 @@ Helpers for interacting with :class:`~spatialdata.SpatialData`.
 """
 
 from collections import defaultdict
-from typing import Union, Optional, Any, Mapping
+from typing import Union, Optional, Any, Mapping, TypeAlias
 
 from anndata import AnnData
 from geopandas import GeoDataFrame
@@ -31,7 +31,7 @@ from sidus.tools.sdata_utils._utils import (
     _get_table_value_keys,
 )
 
-ElementTypes = Union[SpatialData, SpatialElement, AnnData]
+ElementTypes: TypeAlias = Union[SpatialData, SpatialElement, AnnData]
 
 
 @_docstring.interpd

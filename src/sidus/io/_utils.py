@@ -11,7 +11,6 @@ from urllib.parse import urlparse
 import dask
 from numpy import nan
 from packaging.version import parse
-
 import pandas as pd
 from spatialdata.models import Image2DModel
 from spatialdata.transformations.transformations import (
@@ -39,11 +38,13 @@ def _writetsv(data, path, index=False, **kwargs):
 
 
 def _is_url(path: str) -> bool:
+    """Check if a path is a URL."""
     parsed = urlparse(path)
     return bool(parsed.scheme and parsed.netloc)
 
 
 def _is_absolute_path(path: str) -> bool:
+    """Check if a path is an absolute filesystem path or a URL."""
     return _is_url(path) or os.path.isabs(path)
 
 

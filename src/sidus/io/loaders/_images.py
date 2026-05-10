@@ -6,7 +6,7 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Optional, Union
+from typing import TypeAlias, Optional, Union
 
 import dask.array as da
 import nibabel as nib
@@ -44,7 +44,7 @@ class ImageType(str, Enum):
     NIFTI = "nifti"
 
 
-ImageInputTypes = Union[
+ImageInputTypes: TypeAlias = Union[
     Path,
     str,
     DataArray,
@@ -57,9 +57,14 @@ ImageInputTypes = Union[
 class ImageReaderBase:
     """
     Base class for image reading operations.
+
+    Args:
+        image_path: The path to the image, which can be a string, Path,
+            DataArray, or DataTree.
     """
 
     _type: ImageType = None
+    """The type of image this reader reads."""
 
     def __init__(self, image_path: ImageInputTypes):
         self._image_path = image_path
@@ -121,11 +126,18 @@ class ImageReaderBase:
 class DataArrayImageReader(ImageReaderBase):
     """
     Image reader for zarr stores following the xarray DataArray specification.
+
+    Args:
+        image_path: The path to the image, which can be a string, Path,
+            DataArray, or Dataset.
     """
 
     _type = ImageType.DATAARRAY
 
-    def _parse_xarray(self, image: Union[DataArray, Dataset]) -> DataArray:
+    def __init__(self, image_path: str | Path | DataArray | Dataset):
+        super().__init__(image_path)
+
+    def _parse_xarray(self, image: DataArray | Dataset) -> DataArray:
         """parse an xarray object to get the image dataarray"""
 
         if isinstance(image, Dataset):
@@ -184,9 +196,16 @@ class DataArrayImageReader(ImageReaderBase):
 class DataTreeImageReader(DataArrayImageReader):
     """
     Image reader for zarr stores following the xarray DataTree specification.
+
+    Args:
+        image_path: The path to the image, which can be a string, Path,
+            or DataTree.
     """
 
     _type = ImageType.DATATREE
+
+    def __init__(self, image_path: Union[DataTree, str, Path]):
+        super().__init__(image_path)
 
     def _read_to_dataarrays(self) -> list[DataArray]:
         """
@@ -227,9 +246,15 @@ class DataTreeImageReader(DataArrayImageReader):
 class NIFTIImageReader(ImageReaderBase):
     """
     Image reader for nifti images.
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
     """
 
     _type = ImageType.NIFTI
+
+    def __init__(self, image_path: Union[str, Path]):
+        super().__init__(image_path)
 
     def _to_spatial_image(
         self, image: Union[da.Array, np.ndarray]
@@ -284,6 +309,9 @@ class NIFTIImageReader(ImageReaderBase):
 class NDPIImageReader(ImageReaderBase):
     """
     Image reader for ndpi images.
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
     """
 
     XRESOLUTION_TAG = "XResolution"
@@ -297,6 +325,9 @@ class NDPIImageReader(ImageReaderBase):
     }
 
     _type = ImageType.NDPI
+
+    def __init__(self, image_path: Union[str, Path]):
+        super().__init__(image_path)
 
     def _ndpi_to_spatial_images(self):
         #
@@ -384,6 +415,9 @@ def _get_astropath_image_version(store) -> str:
 class OMEZarrImageReader(ImageReaderBase):
     """
     Image reader for OME-Zarr stores.
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
     """
 
     _type = ImageType.OMEZARR
@@ -609,6 +643,9 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
     Reader for OME-Zarr displacement-field stores.
 
     Returns a DataArray with dims such as ("y", "x", "d").
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
     """
 
     _type = ImageType.DISPLACEMENTS
@@ -764,6 +801,10 @@ class ImageReader:
     def create(cls, image_path: ImageInputTypes) -> ImageReaderBase:
         """
         Create an image reader based on the type of the input image.
+
+        Args:
+            image_path: The path to the image, which can be a string, Path,
+                DataArray, or DataTree.
         """
         instance = cls()
         #
@@ -803,6 +844,13 @@ class ImageReader:
         )
 
     def _infer_image_type(self, image_path: ImageInputTypes) -> str:
+        """
+        Infer the type of the input image based on its type and structure.
+
+        Args:
+            image_path: The path to the image, which can be a string, Path,
+                DataArray, or DataTree.
+        """
         #
         if isinstance(image_path, (DataArray, Dataset)):
             return ImageType.DATAARRAY
@@ -834,7 +882,7 @@ class ImageReader:
             "Expected a path to a .zarr store or .ndpi file."
         )
 
-    def get_image_reader(self, reader_type: str) -> type[ImageReaderBase]:
+    def get_image_reader(self, reader_type: str) -> ImageReaderBase:
         """
         Get the appropriate image reader class based on the inferred type.
 

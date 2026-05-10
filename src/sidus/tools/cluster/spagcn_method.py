@@ -9,7 +9,6 @@ the Sidus framework and to use current best practices.
 from dataclasses import dataclass
 from typing import Optional
 
-
 import numpy as np
 from scipy.spatial.distance import cdist
 from skimage import measure
@@ -18,7 +17,6 @@ from spatialdata.transformations import get_transformation
 import pandas as pd
 import torch
 from xarray import DataTree
-
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring

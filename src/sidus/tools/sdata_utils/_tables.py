@@ -590,7 +590,7 @@ class TablesFilter(TablesHandler):
         **_,
     ):
         """
-        See method :meth:`~.TablesHandler._get_data`
+        See method :meth:`~.TablesFilter.get_data`
         """
         if common_mask is not None:
             return self.table(table).obs.loc[common_mask, column]
@@ -606,7 +606,7 @@ class TablesFilter(TablesHandler):
         **_,
     ):
         """
-        See method :meth:`~.TablesHandler._get_data`
+        See method :meth:`~.TablesFilter.get_data`
         """
         table = self.table(table)
         idx = None
@@ -630,7 +630,7 @@ class TablesFilter(TablesHandler):
         **_,
     ):
         """
-        See method :meth:`~.TablesHandler.get_data`
+        See method :meth:`~.TablesFilter.get_data`
         """
         return self.layer(
             table, common_mask=common_mask, idx=column, layer=layer
@@ -668,7 +668,20 @@ class TablesFilter(TablesHandler):
         **_,
     ):
         """
-        See method :meth:`~.TablesHandler.get_data`
+        See method :meth:`~.TablesFilter.get_data`
+
+        Args:
+            column: The column to get the data from. If the column is in the
+                format "obsm_field:group1:group2", will look for the
+                corresponding groups in the obsm field and return the
+                corresponding data.
+            table: The table to get the data from. If None, will use the
+                default table for the accessor.
+            common_mask: A boolean mask to apply to the obs of the table to
+                filter the data. This is applied before any obsm group filters.
+            awk_mask: A boolean mask to apply to the obsm field after applying
+                any obsm group filters. This is used to further filter the data
+                based on conditions in the obsm field.
         """
         table = self.table(table)
         obsm_field = self._get_awkward_field_from_iter(column, table)

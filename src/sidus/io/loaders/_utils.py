@@ -12,6 +12,11 @@ from sidus.io.loaders._transforms import validate_transform_dict
 def _read_as_spatialdata_image(image_path: ImageInputTypes, prefix=None):
     """
     Internal function to read images and convert them to SpatialData format.
+
+    Args:
+        image_path: The path to the image, which can be a string, Path,
+            DataArray, or DataTree.
+        prefix: Optional prefix to add to transformation names.
     """
     #
     image = read_image(image_path)

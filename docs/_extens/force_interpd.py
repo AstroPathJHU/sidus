@@ -6,62 +6,96 @@ force substitutions for interpreted docstrings
 
 from __future__ import annotations
 
-from importlib import import_module
-from warnings import warn
-
+import inspect
 from sphinx.util.docstrings import prepare_docstring
 
 from sidus.shared._docs import _docstring as sdocs
 import sidus
 
-MODULES, CLASSES = sdocs.get_modules_and_classes(sidus)
+MODULES, CLASSES, FUNCTIONS, METHODS = sdocs.get_package_index(sidus)
+AMBIGUOUS_NAMES_CACHE = set()
 
 
-def find_attr(name):
-    """Find an attribute by name in the loaded modules and classes."""
-    for module in MODULES:
-        mod = import_module(module.name)
-        if hasattr(mod, name):
-            return getattr(mod, name)
-    for class_ in CLASSES:
-        if hasattr(class_[1], name):
-            return getattr(class_[1], name)
-    return None
+def should_process(what: str, name: str):
+    """Find a package object by fully qualified or short name."""
 
-
-def should_process(what, obj, name):
-    #
-    if what not in ("class", "function", "method"):
+    if what == "class":
+        all_objects = CLASSES
+    elif what == "function":
+        all_objects = FUNCTIONS
+    elif what == "method":
+        all_objects = METHODS
+    else:
         return False
-    #
-    obj = find_attr(name)
 
-    if (
-        isinstance(obj, sdocs.NON_WRITABLE_TYPES)
-        or obj.__doc__ is None
-        or "doc" in getattr(obj, "__name__", "")
-        or (hasattr(obj, "__self__") and what == "method")
-        or (name.startswith("__") and name.endswith("__"))
-    ):
+    # Prefer exact fully qualified lookup.
+    if name in all_objects:
+        return all_objects[name]
+
+    # Fall back to short-name lookup.
+    matches = []
+
+    for qualname, obj in all_objects.items():
+        if qualname.endswith("." + name):
+            matches.append(obj)
+
+    # check if any returned None and return bool instead of None
+    if any(match is None for match in matches):
         return False
-    return obj
+
+    if not matches:
+        return None
+
+    if len(matches) == 1:
+        return matches[0]
+    #
+    options = set(
+        [
+            f"{obj.__module__}.{getattr(obj, '__qualname__', name)}"
+            for obj in matches
+        ]
+    )
+    #
+    if len(options) > 1 and name not in AMBIGUOUS_NAMES_CACHE:
+        AMBIGUOUS_NAMES_CACHE.add(name)
+        kwds = {"what": what, "name": name}
+        sdocs._docs_logger(
+            "Ambiguous object name, will use first match. "
+            f"matches: {options}.",
+            **kwds,
+        )
+    #
+    return should_process(what, list(options)[0])
 
 
 def process_args_docstring(app, what, name, obj, options, lines):
     """Process the docstring to replace arg sections."""
     #
-    obj = should_process(what, obj, name)
+    if obj is not None:
+        raise ValueError(
+            f"Expected obj to be None, got {str(obj)} - ({type(obj)})"
+        )
+    obj = should_process(what, name)
     #
     if not obj:
         return
     #
+    kwds = {"what": what, "name": name, "obj": obj}
+    #
     try:
-        obj = sdocs.interpd(obj)
+        if not (
+            inspect.getattr_static(obj, "__self__", None) is not None
+            and what == "method"
+        ):
+            obj = sdocs.interpd(obj)
     except Exception as e:
-        warn(f"Error processing docstring for {str(obj)}: {e}")
-        return
+        sdocs._docs_logger(
+            f"Error processing docstring for {obj}: {e}", _type="error", **kwds
+        )
+        raise ValueError(f"Error processing docstring for {obj}: {e}") from e
     #
     lines[:] = prepare_docstring(obj.__doc__)
+    annotations = sdocs._get_type_annotations(obj)
     #
     is_args_section = False
     lines_to_remove = []
@@ -103,7 +137,9 @@ def process_args_docstring(app, what, name, obj, options, lines):
                 lines_to_remove.append(idx)
                 continue
             arg_names.append(arg_name)
-            lines[idx] = sdocs.update_arg_line(obj, line_content, arg_name)
+            lines[idx] = sdocs.update_arg_line(
+                annotations, line_content, arg_name, kwds
+            )
         else:
             lines[idx] = f"    {line_content}"
         #

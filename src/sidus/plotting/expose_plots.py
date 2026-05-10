@@ -12,7 +12,6 @@ import holoviews as hv
 from spatialdata import SpatialData
 import panel as pn
 
-
 from sidus.plotting.viz_metrics import MetricsPlot, ScatterPlot
 from sidus.plotting.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
 from sidus.shared._docs import _docstring

@@ -108,10 +108,10 @@ class SampleSpatialPaths(PathUtils):
         element path will be searched for using the default paths provided.
 
         Behavior details:
-        - If the value is ``None``, the method will search only the first
-          two provided defaults and return the first match (or ``None``).
-        - If the value is ``True``, the method will search all provided
-          defaults and return the first match (or ``None``).
+            - If the value is ``None``, the method will search only the first
+              two provided defaults and return the first match (or ``None``).
+            - If the value is ``True``, the method will search all provided
+              defaults and return the first match (or ``None``).
         """
         if isinstance(value, bool):
             if value is False:

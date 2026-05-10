@@ -23,6 +23,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     Args:
         %(HVSDataPlotBase:args)s
+        **kwargs: Additional keyword arguments for the heatmap.
     """
 
     kind = param.Selector(default="heatmap", objects=["heatmap"])
@@ -292,10 +293,11 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 @_docstring.interpd
 class CompositeHeatmap(HeatmapBase):
     """
-    Class for plotting composite heatmap with segments, labels, and dendrograms.
+    Class for plotting heatmap with segments, labels, and dendrograms.
 
     Args:
         %(HeatmapBase:args)s
+        **kwargs: Additional keyword arguments for the heatmap.
     """
 
     rank_key = param.Selector(
@@ -529,7 +531,7 @@ class CompositeHeatmap(HeatmapBase):
         self._on_groupby_groups_change()
 
     def _select_var_indices_rank_key(self):
-        # if rank key is passed then get top n names for each group
+        """if rank key is passed then get top n names for each group"""
         n_vals = int(np.floor(self.n_var / len(self.var_groups)))
         #
         return {
@@ -538,7 +540,7 @@ class CompositeHeatmap(HeatmapBase):
         }
 
     def _select_var_indices_groupby(self):
-        # by default get top n in each group
+        """by default get top n in each group"""
         var_names = {}
         n_vals = int(np.floor(self.n_var / len(self.var_groups)))
         #
@@ -556,6 +558,7 @@ class CompositeHeatmap(HeatmapBase):
         return var_names
 
     def _select_var_indices(self):
+        """Select variable indices based on the provided parameters."""
         if self.rank_key != "None":
             return self._select_var_indices_rank_key()
         if self.var_names[0] not in (None, "None"):
@@ -567,6 +570,7 @@ class CompositeHeatmap(HeatmapBase):
         return self._select_var_indices_top_n()
 
     def _select_obs_indices(self):
+        """Select observation indices based on the provided parameters."""
         if self.groupby != "None":
             if self.rank_obs_by != "None":
                 obs_cols = [self.rank_obs_by, self.groupby]

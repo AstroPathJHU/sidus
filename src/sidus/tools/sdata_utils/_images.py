@@ -5,7 +5,7 @@ Most methods access images from the xarray.DataTree and xarray.DataArray
 format from SpatialData instances.
 """
 
-from typing import Any, Optional, Union
+from typing import Any, Optional, TypeAlias, Union
 
 import dask.array as da
 import numpy as np
@@ -15,7 +15,7 @@ from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
-ImageElementType = Union[str, DataArray, DataTree]
+ImageElementType: TypeAlias = Union[str, DataArray, DataTree]
 
 
 def _compute_coordinates(
@@ -410,7 +410,15 @@ class ImageHandler(ElementHandler):
     def get_element(
         self, element_id: Optional[ImageElementType] = None
     ) -> Optional[Union[DataArray, DataTree]]:
-        """get the element to use for the image"""
+        """
+        Get the image element to use
+
+        Args:
+            element_id: The element id to use. If None, will use the first
+                element if only one is available, otherwise will raise an
+                error. Can also be a DataArray or DataTree, in which case
+                it will be returned directly.
+        """
         if isinstance(element_id, (DataTree, DataArray)):
             return element_id
         if element_id is None:
@@ -434,7 +442,17 @@ class ImageHandler(ElementHandler):
         element_id: Optional[ImageElementType] = None,
         scale: Optional[Union[str, int]] = None,
     ) -> Optional[str]:
-        """the scale to use for the image from the datatree"""
+        """
+        Get the scale to use for the image from the datatree
+
+        Args:
+            element_id: The element id to use. If None, will use the first
+                element if only one is available, otherwise will raise an
+                error. Can also be a DataArray or DataTree, in which case
+                it will be returned directly.
+            scale: The scale to use. If None, will use the default scale if
+                available, otherwise will raise an error.
+        """
         element = self.get_element(element_id)
         scale = scale if scale is not None else self.scale
         return _validate_image_scale(element, scale)
@@ -446,6 +464,14 @@ class ImageHandler(ElementHandler):
     ) -> DataArray:
         """
         Get the full size image at the selected scale
+
+        Args:
+            element_id: The element id to use. If None, will use the first
+                element if only one is available, otherwise will raise an
+                error. Can also be a DataArray or DataTree, in which case
+                it will be returned directly.
+            scale: The scale to use. If None, will use the default scale if
+                available, otherwise will raise an error.
         """
         element = self.get_element(element_id)
         scale = self.get_scale(element, scale)
@@ -458,6 +484,14 @@ class ImageHandler(ElementHandler):
     ) -> DataArray:
         """
         Crop the image to the bounding box and return the cropped image.
+
+        Args:
+            element_id: The element id to use. If None, will use the first
+                element if only one is available, otherwise will raise an
+                error. Can also be a DataArray or DataTree, in which case
+                it will be returned directly.
+            scale: The scale to use. If None, will use the default scale if
+                available, otherwise will raise an error.
         """
         element = self.image_at_scale(element_id, scale)
         #

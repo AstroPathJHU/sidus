@@ -8,6 +8,8 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 # pylint: disable=import-outside-toplevel
 # pylint: disable=super-init-not-called
 
+from collections import OrderedDict
+from dataclasses import InitVar
 import inspect
 from importlib import import_module
 from pathlib import Path
@@ -16,8 +18,10 @@ from types import GetSetDescriptorType, MemberDescriptorType
 from typing import MethodDescriptorType, MethodWrapperType
 import re
 
+
 import nbformat as nbf
 from sphinx.util.typing import stringify_annotation
+from sphinx.util import logging
 
 
 def recursive_subclasses(cls):
@@ -33,14 +37,18 @@ def recursive_subclasses(cls):
         yield from recursive_subclasses(subcls)
 
 
-def _get_type_annotations(obj):
+def _get_type_annotations(obj) -> dict:
     """
     Gets the type annotations for an object.
-
     """
-    return getattr(obj, "__annotations__", {}) or getattr(
-        obj.__init__, "__annotations__", {}
-    )
+    # return getattr(obj, "__annotations__", {}) or getattr(
+    #    obj.__init__, "__annotations__", {}
+    # )
+    annotations = {}
+    if inspect.getattr_static(obj, "__init__", None) is not None:
+        annotations = getattr(obj.__init__, "__annotations__", {}).copy()
+    annotations.update(getattr(obj, "__annotations__", {}).copy())
+    return annotations
 
 
 class _KwdocLoader(dict):
@@ -292,23 +300,116 @@ MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch"]
 INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
 
 
-def get_modules_and_classes(pkg):
+def _validate_doc_obj(obj, name, cls=None):
     """
-    Get all modules and classes in a package.
-    """
+    Check if the object is a valid type for docstring processing
 
-    modules = list(pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."))
+    Returns the fully qualified name and object if valid,
+    otherwise returns the name and None.
+    """
+    if cls is None:
+        key = f"{obj.__module__}.{obj.__qualname__}"
+    else:
+        key = f"{cls.__module__}.{cls.__qualname__}.{name}"
+    # skip if it's a non-writable type, has no docstring, is a docstring itself,
+    # is an inherited method, or is a dunder method
+    if (
+        isinstance(obj, NON_WRITABLE_TYPES)
+        or obj.__doc__ is None
+        or "doc" in getattr(obj, "__name__", "")
+        or (name.startswith("__") and name.endswith("__"))
+    ):
+        return key, None
+    return key, obj
+
+
+def get_package_index(pkg):
+    """
+    Get all modules, classes, methods, and functions in a package.
+    """
+    pkg_modules = OrderedDict()
+    pkg_classes = OrderedDict()
+    pkg_methods = OrderedDict()
+    pkg_functions = OrderedDict()
     #
-    pkg_classes = []
+    for module_info in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
+        #
+        pkg_modules[module_info.name] = module_info
+        #
+        mod = import_module(module_info.name)
+        #
+        for name, _obj in inspect.getmembers(mod, inspect.isclass):
+            class_mod = getattr(_obj, "__module__", "")
+            #
+            if not (
+                class_mod == pkg.__name__
+                or class_mod.startswith(pkg.__name__ + ".")
+            ):
+                continue
+            #
+            key, obj = _validate_doc_obj(_obj, name)
+            pkg_classes[key] = obj
+
+        #
+        for name, obj in inspect.getmembers(mod, inspect.isfunction):
+            func_mod = getattr(obj, "__module__", "")
+            if not (
+                func_mod == pkg.__name__
+                or func_mod.startswith(pkg.__name__ + ".")
+            ):
+                continue
+            key, obj = _validate_doc_obj(obj, name)
+            pkg_functions[key] = obj
     #
-    for module in modules:
-        mod = import_module(module.name)
-        classes = inspect.getmembers(mod, inspect.isclass)
-        pkg_classes.extend(
-            c for c in classes if c[1].__module__.startswith(pkg.__name__)
+    for cls in pkg_classes.values():
+        if cls is None:
+            continue
+        for name, obj in inspect.getmembers(cls):
+            if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
+                continue
+            key, obj = _validate_doc_obj(obj, name, cls)
+            pkg_methods[key] = obj
+    #
+    return pkg_modules, pkg_classes, pkg_functions, pkg_methods
+
+
+def _docs_logger(
+    msg, _type="warning", what=None, name=None, obj=None, raise_exception=False
+):
+    """Get a logger for the docs."""
+
+    # we don't want to import the sidus logger to avoid circular imports
+    # but we need to log things for docstrings, so we will use the root
+    # logger and set the level to INFO, this way we can use the logger without
+    # worrying about circular imports and we can still see the logs if needed
+
+    logger = logging.getLogger(__name__)
+    prefix = "[SIDUS DOCS]:"
+    #
+    qualname = getattr(obj, "__qualname__", None)
+    obj = qualname if qualname else obj
+    #
+    additional_info = []
+    for n, val in zip(["what", "name", "obj"], [what, name, obj]):
+        if val is not None:
+            additional_info.append(f"{n}={str(val)}")
+    #
+    if additional_info:
+        msg = msg + " " + ", ".join(additional_info)
+    #
+    if _type.lower() == "info":
+        logger.info("%s %s", prefix, msg)
+    elif _type.lower() == "warning":
+        logger.warning("%s %s", prefix, msg)
+    elif _type.lower() == "error":
+        logger.error("%s %s", prefix, msg)
+        if raise_exception:
+            raise ValueError(msg)
+    else:
+        logger.error(
+            "%s Invalid log type: %s - message: %s", prefix, _type, msg
         )
-    #
-    return modules, pkg_classes
+        raise ValueError(f"Invalid log type: {_type}")
 
 
 # pylint: disable=unused-argument
@@ -316,10 +417,11 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):
     """
     Skip private and inherited elements from the docs autoapi.
     """
+    #
     if what == "package" and (
         any(module in name for module in MODULES_TO_SKIP)
     ):
-        print(f"Skipping module {name}")
+        _docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
     if what in INHERITED_ELEMENTS_TO_SKIP and obj.inherited:
         if "._" in name or name.endswith("with_traceback"):
@@ -327,30 +429,24 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):
     return skip
 
 
-def update_arg_line(obj, line_content, arg_name):
+def update_arg_line(annotations, line_content, arg_name, kwds):
     """
     For the first line of an argument add typing definitions and format.
     """
     line_content = line_content[len(f"{arg_name}:") :]
-    # type string
-    annotations = {}
-    if hasattr(obj, "__annotations__"):
-        annotations = obj.__annotations__
-    if (
-        len(annotations) == 0
-        and hasattr(obj, "__init__")
-        and hasattr(obj.__init__, "__annotations__")
-    ):
-        annotations = obj.__init__.__annotations__
     #
     if arg_name in annotations:
         #
         arg_type = annotations[arg_name]
         #
-        if not inspect.isclass(arg_type) and hasattr(arg_type, "type"):
+        if isinstance(arg_type, InitVar):
             arg_type = arg_type.type
         #
-        typestring = stringify_annotation(arg_type, "smart")
+        if isinstance(arg_type, str):
+            typestring = arg_type
+        else:
+            typestring = stringify_annotation(arg_type, "smart")
+        #
         typestring = f":type {arg_name}: {typestring}\n"
     else:
         typestring = ""
@@ -375,7 +471,9 @@ def preprocess_notebooks(app):
             metadata = cell.setdefault("metadata", {})
             if "raw_mimetype" not in metadata:
                 cellid = cell.get("id", "<no-id>")
-                print(f"Adding raw_mimetype to {ipath} cell {cellid}")
+                _docs_logger(
+                    f"Adding raw_mimetype to {ipath} cell {cellid}", "info"
+                )
                 metadata["raw_mimetype"] = "text/restructuredtext"
                 edited = True
 

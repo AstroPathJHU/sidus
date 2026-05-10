@@ -338,13 +338,10 @@ def _get_table_groups(
     Fill the attributes from :attr:`~spatialdata.SpatialData.tables`.
 
     Returns:
-        - table_groups: A dictionary with keys for the
-            :term:`merged_key` of each `table`, values indicate the
-            corresponding  `table`. This key is used when concatenating tables.
-        - table_datatypes: A dictionary with keys for each :term:`datatype_key`
-            in the `tables` and values indicating the corresponding tables.
-        - datatype_samples: A dictionary with keys for each
-            :term:`datatype_key` values indicating the corresponding samples.
+        tuple: dictionaries with keys for each :term:`merged_key`,
+            :term:`datatype_key`, and :term:`sampleid_key` found
+            in the tables and values indicating the corresponding tables
+            or samples.
     """
     table_groups = defaultdict(list)
     table_datatypes = defaultdict(list)
@@ -520,6 +517,9 @@ def _validate_transform(
     Validates the transformation matrix.
 
     Args:
+        element: The element to validate the transformation for.
+        coordinate_system: The coordinate system to validate the transformation
+            for.
         transform: The transformation matrix to validate.
         inverse: Whether to validate the inverse transformation.
 
@@ -618,10 +618,23 @@ def _get_table_value_keys(
     #
     column_keys = []
     #
+    if all(col is None for col in column) and all(
+        vc is None for vc in var_column
+    ):
+        return column_keys
+    #
     for i, col in enumerate(column):
         column_key = __get_table_value_key(table, col, var_column[i], required)
         if column_key is not None:
             column_keys.append(column_key)
+    #
+    if len(column_keys) != len(column):
+        if not required:
+            return []
+        raise ValueError(
+            f"Could not find all columns in any valid location in tables. "
+            f"Checked for columns: {column} with var_columns: {var_column}."
+        )
     #
     return column_keys
 
@@ -738,6 +751,10 @@ def concat_tables(
 def _bb_from_extent(element: SpatialElement, coordinate_system: str) -> list:
     """
     Get the bounding box (xmin, ymin, xmax, ymax) from the extent of an element
+
+    Args:
+        element: The element to get the bounding box for.
+        coordinate_system: The coordinate system to get the bounding box in.
     """
     coordinate_system = _validate_coordinate_system(element, coordinate_system)
     shape = get_extent(element, coordinate_system)

@@ -8,6 +8,7 @@ from typing import Any, Optional, Union
 
 from anndata import AnnData
 import numpy as np
+from numpy.typing import NDArray
 import scanpy as sc
 
 from sidus.logging.exceptions import RNAAnalysisInputError
@@ -108,8 +109,18 @@ class GetMetrics(TablesHandler):
     @staticmethod
     def _index_and_count_vars(
         adata: AnnData, var_names: Union[str, list]
-    ) -> np.ndarray:
-        """Do a summation on the `var_name` columns"""
+    ) -> NDArray[np.floating[Any]]:
+        """
+        Do a summation on the `var_name` columns
+
+        Args:
+            adata: The AnnData to perform the counting on.
+            var_names: The var names to count. Can be a single var name or a
+                list of var names.
+
+        Returns:
+            A numpy array of the counts for each observation.
+        """
         var_names = [var_names] if isinstance(var_names, str) else var_names
         idx = adata.var.index.get_indexer(var_names)
         return np.ravel(np.sum(adata.X[:, idx], axis=1))

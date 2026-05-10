@@ -4,22 +4,20 @@ from typing import Any, Self
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 
 # from scipy.ndimage import map_coordinates
 import spatialdata
 from spatialdata.models._utils import ValidAxis_t
-from spatialdata._types import ArrayLike
 from spatialdata.transformations.ngff.ngff_coordinate_system import (
     NgffCoordinateSystem,
 )
 from spatialdata.transformations.ngff.ngff_transformations import (
-    Transformation_t,
     NgffBaseTransformation,
     NgffAffine,
 )
 from spatialdata.transformations import BaseTransformation
 from xarray import DataArray
-
 
 from sidus.io.loaders._images import read_image
 
@@ -53,16 +51,15 @@ class NgffDisplacements(NgffBaseTransformation):
     ) -> None:
         """
         Init the NgffAffine object.
-        Parameters
-        ----------
-        path
-            Path to the displacement field.
-        interpolation
-            Interpolation method to be used after applying the transform.
-        input_coordinate_system
-            Input coordinate system of the transformation.
-        output_coordinate_system
-            Output coordinate system of the transformation.
+
+        Args:
+            path: Path to the displacement field.
+            interpolation: Interpolation method to be used after
+                applying the transform.
+            input_coordinate_system: Input coordinate system of the
+                transformation.
+            output_coordinate_system: Output coordinate system of the
+                transformation.
         """
         super().__init__(input_coordinate_system, output_coordinate_system)
         #
@@ -76,13 +73,13 @@ class NgffDisplacements(NgffBaseTransformation):
         return s
 
     @classmethod
-    def _from_dict(cls, d: Transformation_t) -> Self:
+    def _from_dict(cls, d: dict[str, Any]) -> Self:
         return cls(
             path=d["path"],
             interpolation=d.get("interpolation"),
         )
 
-    def to_dict(self) -> Transformation_t:
+    def to_dict(self) -> dict[str, Any]:
         d = {
             "type": "displacements",
             "path": str(self.path),
@@ -102,7 +99,16 @@ class NgffDisplacements(NgffBaseTransformation):
             )
         return input_axes, output_axes
 
-    def transform_points(self, points: ArrayLike) -> ArrayLike:
+    def transform_points(
+        self, points: NDArray[np.floating[Any]]
+    ) -> NDArray[np.floating[Any]]:
+        """
+        Apply the displacement field transformation to the given points.
+
+        Args:
+            points: A numpy array of shape (n_points, n_dims) representing the
+                coordinates of the points to be transformed.
+        """
         raise NotImplementedError(
             "Transforming using a displacement field not yet implemented"
         )
@@ -112,7 +118,17 @@ class NgffDisplacements(NgffBaseTransformation):
 
 
 class NgffBijection(NgffBaseTransformation):
-    """Class for holding bijection transformations."""
+    """
+    Class for holding bijection transformations.
+
+    Args:
+        forward: The forward transformation.
+        inverse: The inverse transformation.
+        input_coordinate_system: Input coordinate system of the
+            transformation.
+        output_coordinate_system: Output coordinate system of the
+            transformation.
+    """
 
     def __init__(
         self,
@@ -144,10 +160,10 @@ class NgffBijection(NgffBaseTransformation):
         return s
 
     @classmethod
-    def _from_dict(cls, d: Transformation_t) -> Self:
+    def _from_dict(cls, d: dict[str, Any]) -> Self:
         return cls(forward=d["forward"], inverse=d["inverse"])
 
-    def to_dict(self) -> Transformation_t:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "type": "bijection",
             "forward": self.forward.to_dict(),
@@ -162,7 +178,9 @@ class NgffBijection(NgffBaseTransformation):
             )
         return input_axes, output_axes
 
-    def transform_points(self, points: ArrayLike) -> ArrayLike:
+    def transform_points(
+        self, points: NDArray[np.floating[Any]]
+    ) -> NDArray[np.floating[Any]]:
         return self.forward.transform_points(points)
 
     def to_affine(self) -> NgffAffine:
@@ -173,12 +191,21 @@ class NgffBijection(NgffBaseTransformation):
 
 
 class Displacements(BaseTransformation):
-    """Class for holding the displacement field transformations."""
+    """
+    Class for holding the displacement field transformations.
+
+    Args:
+        path: Path to the displacement field file.
+        displacements: The displacement field values as a DataArray. Should
+            have shape (2, n spatial axes).
+        interpolation: Interpolation method to be used after applying the
+            transform.
+    """
 
     def __init__(
         self,
         path: str | Path | None = None,
-        displacements: ArrayLike | None = None,
+        displacements: NDArray[np.floating[Any]] | None = None,
         interpolation: str | None = None,
     ) -> None:
         #
@@ -218,7 +245,7 @@ class Displacements(BaseTransformation):
         self,
         input_axes: tuple[ValidAxis_t, ...],
         output_axes: tuple[ValidAxis_t, ...],
-    ) -> ArrayLike:
+    ) -> NDArray[np.floating[Any]]:
         raise NotImplementedError
 
     def inverse(self) -> BaseTransformation:
@@ -395,7 +422,7 @@ class Bijection(BaseTransformation):
         self,
         input_axes: tuple[ValidAxis_t, ...],
         output_axes: tuple[ValidAxis_t, ...],
-    ) -> ArrayLike:
+    ) -> NDArray[np.floating[Any]]:
         raise NotImplementedError
 
     def _transform_coordinates(self, data: DataArray) -> DataArray:
