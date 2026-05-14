@@ -1,6 +1,6 @@
 """utilies or common elements used primarily by tools module"""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from itertools import product
 import os
 from typing import Optional, Union, Any
@@ -18,6 +18,13 @@ from pandas import DataFrame, CategoricalDtype, Series, concat
 from pandas.api.types import is_string_dtype
 
 from sidus.shared._constants import DCONST
+
+
+def _is_seq(value: Any) -> bool:
+    """Return True for list-like values, excluding strings and mappings."""
+    return isinstance(value, Sequence) and not isinstance(
+        value, (str, bytes, Mapping)
+    )
 
 
 def _join_list(*args, sep: str = DCONST.LABEL_SPACER):

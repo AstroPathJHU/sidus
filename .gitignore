@@ -88,6 +88,7 @@ _version.py
 # Logs and databases #
 ######################
 *.log
+*.txt
 *.sql
 *.sqlite
 
@@ -111,4 +112,5 @@ Thumbs.db
 AGENTS.md
 \.roo
 \.agents
+\.clinerules
 

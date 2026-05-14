@@ -4,14 +4,19 @@
 
 from pathlib import Path
 
+from anndata import AnnData
 import awkward as ak
 import dask.array as da
+import geopandas as gpd
+from shapely.geometry import Polygon
 import numpy as np
 from multiscale_spatial_image import to_multiscale
+import pandas as pd
 import pyarrow.parquet as pq
 import pytest
+from spatialdata import SpatialData
 from spatialdata.transformations._utils import _set_transformations
-from spatialdata.transformations.transformations import Affine
+from spatialdata.transformations.transformations import Affine, Identity
 from spatialdata_io import visium as visum_rna_io
 from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
@@ -529,3 +534,87 @@ def parametrize_with_names(argnames, argvalues, **kwargs):
         kwargs["ids"] = idfn
 
     return pytest.mark.parametrize(argnames, argvalues, **kwargs)
+
+
+def _test_polygons() -> gpd.GeoDataFrame:
+    records = [
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_1",
+            "phenotype": "CD8",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+        },
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_2",
+            "phenotype": "Treg",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(1.5, 0), (2.5, 0), (2.5, 1), (1.5, 1)]),
+        },
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_3",
+            "phenotype": "Tumor",
+            "immune": False,
+            "region": "stroma",
+            "geometry": Polygon([(3, 0), (4, 0), (4, 1), (3, 1)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_1",
+            "phenotype": "CD8",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(0, 2), (1, 2), (1, 3), (0, 3)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_2",
+            "phenotype": "Macrophage",
+            "immune": True,
+            "region": "stroma",
+            "geometry": Polygon([(1.5, 2), (2.5, 2), (2.5, 3), (1.5, 3)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_3",
+            "phenotype": "Tumor",
+            "immune": False,
+            "region": "tumor",
+            "geometry": Polygon([(3, 2), (4, 2), (4, 3), (3, 3)]),
+        },
+    ]
+
+    gdf = gpd.GeoDataFrame(records, geometry="geometry")
+    gdf.attrs = {"transform": {"global": Identity()}}
+    #
+    return gdf
+
+
+def _dummy_sdata(image, sampleid="test", dtype="rna", obs_cols="total_counts"):
+    """
+    Helper to create a dummy SpatialData with one table, image, shapes.
+    """
+    table = AnnData(np.zeros((3, 1)))
+    table.obs[obs_cols] = pd.Categorical([10, 20, 5])
+    table.obs["cell_id"] = [f"S2_cell_{i}" for i in range(3)]
+    table.obs["sampleid"] = pd.Categorical(["test_shapes"] * 3)
+    table.uns["spatialdata_attrs"] = {
+        "instance_key": "cell_id",
+        "region_key": "sampleid",
+        "region": ["test_shapes"],
+    }
+    #
+    sdata = SpatialData.init_from_elements(
+        {
+            f"{sampleid}_hires_image": image,
+            f"{sampleid}_lowres_image": image,
+            f"{sampleid}_{dtype}": table,
+            "dummy": table,
+            f"{sampleid}_shapes": _test_polygons(),
+        },
+    )
+    return sdata

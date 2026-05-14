@@ -1,7 +1,7 @@
 """
 Create docstrings for inherited classes kwargs
 
-Logic is from matplotlib\\:
+Substitution logic is from matplotlib\\:
 https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 """
 
@@ -185,44 +185,106 @@ SUB_PATH_IO_NOTE = """
           readers.
 """
 
-ON_PROJECT = """on_project: Perform only on the :term:`merged_key` of the
-:term:`datatype_key` group."""
-ON_SAMPLES = """on_samples: Perform only on the separate sample tables defined
-by having the same :term:`datatype_key`."""
-ELEMENT_SAMPLEID = """sampleid: A specific sampleid to use. This will be used
-to find elements as a prefix with or without a prepending "sampleid\\_"."""
-ELEMENT_COORDINATE_SYSTEM = """coordinate_system: The coordinate system to use,
-elements are first filtered by the coordinate system if provided. If None,
-elements are returned regardless of coordinate system."""
-ELEMENT_IMAGES_ID = """images_element_id: The "images" element label or label
-suffix to use."""
-ELEMENT_LABELS_ID = """labels_element_id: The "labels" element label or label
-suffix to use."""
-ELEMENT_SHAPES_ID = """shapes_element_id: The "shapes" element label or label
-suffix to use."""
-ELEMENT_POINTS_ID = """points_element_id: The "points" element label or label
-suffix to use."""
-ELEMENT_TABLE_NAME = """table_name: The "tables" element label or label
-suffix to use."""
-ELEMENT_COLUMN = """column: The column name in the table to search for. The
-column is expected to be in the "tables" selected if provided."""
-ELEMENT_VAR_COLUMN = """var_column: The var column name in the table to search
-for. This is a column in the var `AnnData` property of the table, when
-provided the column parameter should specify the indexes of the var table in
-the `var_column`. If provided this column must be present the var table."""
-ELEMENT_GROUPS = """groups: A mapping (or list of mappings) of group names to
-values to search for in the table. Each mapping should be of the form
-``{group_name: group_value}`` where group_value is used to filter the
-table for the specified group_name. The group_name should be a
-column in the table specified by the column parameter. If multiple
-groups are provided, they will be combined with an AND operation."""
-ANNOTATED_ELEMENT_COLUMN = """column: The column name in the table to search
-for. The column is expected to be in the "tables" selected. Can also be a list
-or mapping (or list of) of columns to dictionaries specifying kwargs
-for the table search."""
-SET_TABLE_ANNO_TARGET = """set_table_annotation_target: If True, set the
-annotation target of the table according to the SpatialData specification
-for tables annotating a SpatialElement."""
+SAMPLE_ELEMENTS_SUPPORT = """
+.. note::
+
+    When supported, the ``sampleid`` argument will be used to find elements
+    as a prefix with or without a prepending "sampleid\\_" and an optional
+    ``element`` argument. Furthermore, these arguments accept mapping-based
+    specifications.
+
+    For example image elements in ``sampleid`` "sampleA" label "images" the
+    following would resolve to the elements:
+        - ``sampleid = "sampleA"`` and ``images_element_id = "images"``
+        - ``sampleid = {"sampleA": {"images": "images"}}``
+        - ``images_element_id = "images"``
+
+    If the ``sampleid`` element is not found, the label argument will sometimes
+    return all elements with that label.
+
+    When mappings are resolved, precedence order (lowest to highest):
+        1. Base spec (applies to all samples/elements)
+        2. Sample-level spec (applies to all elements in one sample)
+        3. Element-level spec (applies to one element across all samples)
+        4. Sample-Element-level spec (applies to one element in one sample)
+"""
+
+PARAM_SUBSTITUTIONS = {
+    "on_project": (
+        "on_project: Perform only on the :term:`merged_key` of the "
+        ":term:`datatype_key` group."
+    ),
+    "on_samples": (
+        "on_samples: Perform only on the separate sample tables defined by "
+        "having the same :term:`datatype_key`."
+    ),
+    "element_sampleid": (
+        "sampleid: A specific sampleid to use. This will be used to find "
+        "elements as a prefix with or without a prepending ``sampleid``."
+    ),
+    "element_coordinate_system": (
+        "coordinate_system: Coordinate system selector "
+        "or validator for resolved elements. If provided with a "
+        ":class:`~spatialdata.SpatialData` input, elements are filtered to "
+        "that coordinate system before selection. If ``None``, all coordinate "
+        "systems are considered. If ``False``, coordinate-system consistency "
+        "validation is skipped."
+    ),
+    "element_images_id": (
+        "images_element_id: Image element selector. Accepts an "
+        "element key, key suffix, sequence of keys/suffixes, or direct "
+        ":class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects."
+    ),
+    "element_labels_id": (
+        "labels_element_id: Label element selector. Accepts an "
+        "element key, key suffix, sequence of keys/suffixes, or direct "
+        ":class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects."
+    ),
+    "element_shapes_id": (
+        "shapes_element_id: Shape element selector. Accepts an "
+        "element key, key suffix, sequence of keys/suffixes, or direct "
+        ":class:`~geopandas.GeoDataFrame` objects."
+    ),
+    "element_points_id": (
+        "points_element_id: Points element selector. Accepts an "
+        "element key, key suffix, sequence of keys/suffixes, or direct "
+        "points elements as a dask DataFrame."
+    ),
+    "element_table_name": (
+        "table_name: Table element selector. Accepts a table "
+        "key, key suffix, sequence of table keys/suffixes, or direct "
+        ":class:`~anndata.AnnData` table objects."
+    ),
+    "element_column": (
+        "column: Column target specification used to resolve table "
+        "annotation values. Accepts a string column name, mapping-based "
+        "target spec, or list (where supported) of those forms. "
+    ),
+    "element_var_column": (
+        "var_column: Optional ``table.var`` column used to "
+        "resolve values keyed by ``column``. When provided in target specs, "
+        "``column`` values are interpreted against the specified ``var`` "
+        "column."
+    ),
+    "element_groups": (
+        "groups: Group target specification for table filtering. "
+        "Accepts a mapping of group keys to filter specs, or a list of "
+        "mappings (where supported). Group keys should resolve to valid "
+        "table data keys."
+    ),
+    "annotated_element_column": (
+        "column: Annotation target specification for annotated shape/point "
+        "selection. Accepts a string, mapping, or list of specifications "
+        "that can resolve either directly on selected elements or through "
+        "their annotating tables."
+    ),
+    "set_table_annotation_target": (
+        "set_table_annotation_target: If ``True``, update "
+        "table annotation metadata using "
+        ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` "
+        "when a table-derived annotation target is resolved."
+    ),
+}
 
 
 class _KwdocSubstitution:
@@ -246,20 +308,8 @@ class _KwdocSubstitution:
     def __init__(self, default_loader=_PathsKwdocLoader()):
         self.params = default_loader
         self.params["path_io_note"] = SUB_PATH_IO_NOTE
-        self.params["on_project"] = ON_PROJECT
-        self.params["on_samples"] = ON_SAMPLES
-        self.params["element_sampleid"] = ELEMENT_SAMPLEID
-        self.params["element_coordinate_system"] = ELEMENT_COORDINATE_SYSTEM
-        self.params["element_images_id"] = ELEMENT_IMAGES_ID
-        self.params["element_labels_id"] = ELEMENT_LABELS_ID
-        self.params["element_shapes_id"] = ELEMENT_SHAPES_ID
-        self.params["element_points_id"] = ELEMENT_POINTS_ID
-        self.params["element_table_name"] = ELEMENT_TABLE_NAME
-        self.params["element_column"] = ELEMENT_COLUMN
-        self.params["element_var_column"] = ELEMENT_VAR_COLUMN
-        self.params["element_groups"] = ELEMENT_GROUPS
-        self.params["annotated_element_column"] = ANNOTATED_ELEMENT_COLUMN
-        self.params["set_table_annotation_target"] = SET_TABLE_ANNO_TARGET
+        self.params["sample_elements_support"] = SAMPLE_ELEMENTS_SUPPORT
+        self.params.update(PARAM_SUBSTITUTIONS)
 
     def __call__(self, obj):
         #

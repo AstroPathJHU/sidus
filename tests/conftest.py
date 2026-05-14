@@ -11,6 +11,7 @@ import dask.array as da
 import numpy as np
 import pandas as pd
 import pytest
+from spatialdata.transformations.transformations import Identity
 from xarray import DataArray
 
 from ._data import AxesTestData
@@ -114,6 +115,7 @@ def image_cyx():
         attrs={
             "scale": {"y": 0.5, "x": 0.5},
             "unit": "micrometer",
+            "transform": {"global": Identity()},
         },
         name="image",
     )

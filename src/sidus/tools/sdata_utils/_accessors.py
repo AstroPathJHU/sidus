@@ -3,7 +3,8 @@ Helpers for interacting with :class:`~spatialdata.SpatialData`.
 """
 
 from collections import defaultdict
-from typing import Union, Optional, Any, Mapping, TypeAlias
+from collections.abc import Mapping, Sequence
+from typing import Union, Optional, Any, TypeAlias
 
 from anndata import AnnData
 from geopandas import GeoDataFrame
@@ -12,23 +13,22 @@ from spatialdata.models import (
     get_model,
     get_table_keys,
     TableModel,
-    Image2DModel,
-    ShapesModel,
-    PointsModel,
-    Labels2DModel,
     SpatialElement,
 )
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import ElementLookupError
-from sidus.logging.warnings import _suppress_spatialdata_warnings
+from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import _as_list
+from sidus.tools.sdata_utils._accessors_utils import (
+    TargetSpec,
+    TargetSpecNormalizer,
+    _NamedSpecNormalizer,
+    _ElementInputParser,
+    _ElementSpecResolver,
+    _ElementSelector,
+)
 from sidus.tools.sdata_utils._utils import (
-    lookup_element,
-    _validate_transform_attrs,
     _validate_coordinate_system_consistency,
-    _get_table_value_keys,
 )
 
 ElementTypes: TypeAlias = Union[SpatialData, SpatialElement, AnnData]
@@ -37,7 +37,7 @@ ElementTypes: TypeAlias = Union[SpatialData, SpatialElement, AnnData]
 @_docstring.interpd
 class ElementHandler:
     """
-    Handle selection of SpatialData elements by type, sampleid, and/or name.
+    Select SpatialData elements by sample and element-specific constraints.
 
     Args:
         data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
@@ -49,30 +49,51 @@ class ElementHandler:
         %(element_points_id)s
         %(element_table_name)s
         %(element_column)s
-        %(element_var_column)s
+        %(element_groups)s
         %(element_coordinate_system)s
-        element_type: The type of element to select (EX: "images", "shapes",
-            "tables"). If None, it will select all elements of the specified
-            sampleid.
-        fallback_all: If True, when sampleid and element id are ommitted all
-            elements of the specified type are used.
+        element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
+            ``"points"``, or ``"tables"``. When provided, restrict selection
+            to that element type. If ``None``, all element types are resolved.
+        fallback_all: If ``True``, return all elements of ``element_type`` when
+            neither ``sampleid`` nor an element identifier is provided.
+
+    %(sample_elements_support)s
+
+    Examples:
+        Use suffix matching with ``sampleid`` for one element type
+        (also works across element types when ``element_type=None``).
+
+        >>> handler = ElementHandler(
+        ...     data=sdata,
+        ...     sampleid="sampleA",
+        ...     element_type="images",
+        ...     images_element_id="hires",
+        ... )
+        >>> handler.elements
+        ["sampleA_image_hires"]
+
+        Use mapping-based element-id input with per-element specs
+        and multiple samples.
+
+        >>> handler = ElementHandler(
+        ...     data=sdata,
+        ...     element_type="shapes",
+        ...     sampleid={
+        ...         "A": {"images": ["hires"]},
+        ...         "B": {"images": ["hires"]},
+        ...     },
+        ...     shapes_element_id={
+        ...         "cells": {"foo": "bar"},
+        ...     },
+        ... )
+        >>> handler.elements["A"]["shapes"]["A_shapes_cells"]["foo"]
+        'bar'
+        >>> sorted(handler.elements["A"]["images"])
+        ["A_image_hires"]
+        >>> sorted(handler.elements["B"]["images"])
+        ["B_image_hires"]
+
     """
-
-    _MODEL_TO_ELEMENT_TYPE = {
-        Image2DModel: "images",
-        Labels2DModel: "labels",
-        ShapesModel: "shapes",
-        PointsModel: "points",
-        TableModel: "tables",
-    }
-
-    _DEFAULT_SAMPLE_LABELS = {
-        "images": "image",
-        "labels": "labels",
-        "shapes": None,
-        "points": None,
-        "tables": None,
-    }
 
     def __init__(
         self,
@@ -87,226 +108,288 @@ class ElementHandler:
         shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
         points_element_id: Optional[Union[str, list[str], Any]] = None,
         table_name: Optional[Union[str, list[str], AnnData]] = None,
-        column: Optional[Union[str, list[str]]] = None,
-        var_column: Optional[Union[str, list[str]]] = None,
+        column: Union[str, list, Mapping[str, Any], None] = None,
+        groups: Union[Mapping[str, Any], list[Mapping[str, Any]], None] = None,
         coordinate_system: Optional[Union[str, bool]] = None,
         element_type: Optional[str] = None,
         fallback_all: bool = False,
     ):
-        self.element_type = element_type
-        self.sampleid = str(sampleid) if sampleid is not None else None
-        self.input_coordinate_system = coordinate_system
-        self._fallback_all = fallback_all
+        self.element_type: str | None = element_type
+        """The element type this handler resolves for, or ``None`` for all."""
+        self.input_coordinate_system: str | bool | None = coordinate_system
+        """The coordinate system to validate for non-table elements."""
         #
-        self.sdata, element_ids = self._parse_input_data(
+        sdata, element_ids = _ElementInputParser().parse_input_data(
             data,
             images_element_id,
             labels_element_id,
             shapes_element_id,
             points_element_id,
             table_name,
+            self.input_coordinate_system,
         )
-        # these should be shallow copies (no mem dup)
-        self.selected_elements = {}
-        for element in list(self._MODEL_TO_ELEMENT_TYPE.values()):
-            self.selected_elements[element] = self.parse_elements(
-                element,
-                element_ids[element],
-                column=column,
-                var_column=var_column,
+        #
+        self.sdata: SpatialData = sdata
+        """The SpatialData instance this handler operates on."""
+        self._target_normalizer = TargetSpecNormalizer()
+        self._named_spec_normalizer = _NamedSpecNormalizer(
+            self.sdata, self.input_coordinate_system
+        )
+        self._spec_resolver = _ElementSpecResolver()
+        self._selector = _ElementSelector(
+            self.sdata, self.element_type, fallback_all
+        )
+        base_spec = self._target_normalizer.base_spec(
+            column=column, groups=groups
+        )
+        #
+        sample_specs = self._named_spec_normalizer.normalize(
+            "samples", sampleid
+        )
+        element_specs = {
+            element: self._named_spec_normalizer.normalize(
+                element, element_ids[element], sample_specs=sample_specs
             )
-        # we may create invalid table selections
-        # with _suppress_spatialdata_warnings():
-        #    self.edata = SpatialData(**elements)
+            for element in SDCONST.MODEL_TO_ELEMENT_TYPE.values()
+        }
+        #
+        self.elements: defaultdict[str, dict[str, dict[str, Any]]] = (
+            defaultdict(dict)
+        )
+        """
+        The element keys that match selection criteria.
+
+        Structured as a nested mapping of sample ID to element type to
+        element key to resolved target spec.
+        """
+        for element in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
+            for sample, sample_spec in sample_specs.items():
+                element_spec = element_specs[element]
+                self.elements[sample][element] = self.parse_elements(
+                    element, sample, base_spec, sample_spec, element_spec
+                )
         #
         self.validate_coordinate_system_consistency()
 
+    @staticmethod
+    def _normalize_filter_values(
+        value: str | Sequence[str] | None,
+    ) -> set[str] | set[None] | None:
+        """Normalize scalar/list query inputs into a set for filtering."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return {value}
+        return set(value)
+
     @property
-    def elements(self):
-        """
-        Get of (element_key, element) tuples for selected elements.
-        """
-        if self.element_type is None:
-            return [
-                x for sub in list(self.selected_elements.values()) for x in sub
-            ]
-        return self.selected_elements[self.element_type]
+    def samples(self) -> list[str | None]:
+        """Return selected sample identifiers."""
+        return list(self.elements.keys())
 
-    def _parse_input_data(
+    @property
+    def element_types(self) -> list[str]:
+        """Return element types with at least one selected element."""
+        out = set()
+        for sample_elements in self.elements.values():
+            for element_type, element_map in sample_elements.items():
+                if element_map:
+                    out.add(element_type)
+        return sorted(out)
+
+    def query_elements(
         self,
-        data,
-        images_element_id,
-        labels_element_id,
-        shapes_element_id,
-        points_element_id,
-        table_name,
-    ):
-        """
-        Parse the input data to get the elements of the specified type.
-
-        This is used to handle the case where the input data is not a
-        SpatialData instance, but the elements are provided directly.
-        """
-        #
-        element_ids = {}
-        #
-        for element, v in zip(
-            list(self._MODEL_TO_ELEMENT_TYPE.values()),
-            [
-                images_element_id,
-                labels_element_id,
-                shapes_element_id,
-                points_element_id,
-                table_name,
-            ],
-        ):
-            element_ids[element] = v
-        #
-        if (
-            isinstance(data, SpatialData)
-            and self.input_coordinate_system is not None
-            and self.input_coordinate_system is not False
-        ):
-            with _suppress_spatialdata_warnings():
-                data = data.filter_by_coordinate_system(
-                    self.input_coordinate_system, filter_tables=False
-                )
-        #
-        if data is None:
-            data = SpatialData()
-        if isinstance(data, SpatialData):
-            return data, element_ids
-        #
-        _validate_transform_attrs(data, self.input_coordinate_system)
-        model = get_model(data)
-        #
-        for model_type, element_type in self._MODEL_TO_ELEMENT_TYPE.items():
-            if model == model_type:
-                element_ids[element_type] = [data]
-                return SpatialData(), element_ids
-        #
-        supported_elements = ", ".join(
-            list(self._MODEL_TO_ELEMENT_TYPE.values())
-        )
-        raise TypeError(
-            "sdata must be an instance of spatialdata.SpatialData"
-            " or a compatible SpatialData element. Supported element types "
-            f"are: {supported_elements}. Got {type(data)}."
+        element_id: str | Sequence[str] | None = None,
+        sampleid: str | Sequence[str] | None = None,
+        element_type: str | Sequence[str] | None = None,
+        *,
+        as_objects: bool = False,
+        include_specs: bool = False,
+    ) -> dict[str | None, dict[str, dict[str, Any]]]:
+        """Return nested elements filtered by id, sample, and/or type."""
+        id_filter = self._normalize_filter_values(element_id)
+        sample_filter = self._normalize_filter_values(sampleid)
+        type_filter = self._normalize_filter_values(
+            element_type or self.element_type
         )
 
-    def _valid_element_keys(self, element_type, requested_ids):
-        """
-        Validate that the lookup is valid for the given element.
-        """
-        possible_elements = list(getattr(self.sdata, element_type).keys())
-        #
-        if not possible_elements:
-            if requested_ids is not None:
-                return requested_ids
-            return []
-        return possible_elements
+        out: dict[str | None, dict[str, dict[str, Any]]] = {}
+        for sample, sample_elements in self.elements.items():
+            if sample_filter is not None and sample not in sample_filter:
+                continue
+            out.setdefault(sample, {})
+            for etype, element_map in sample_elements.items():
+                if type_filter is not None and etype not in type_filter:
+                    continue
+                out[sample].setdefault(etype, {})
+                for eid, spec in element_map.items():
+                    if id_filter is not None and eid not in id_filter:
+                        continue
+                    if not as_objects:
+                        out[sample][etype][eid] = spec
+                    elif include_specs:
+                        out[sample][etype][eid] = {
+                            "element": self.sdata[eid],
+                            "spec": spec,
+                        }
+                    else:
+                        out[sample][etype][eid] = self.sdata[eid]
+        return out
 
-    def _safe_lookup_element(self, keys, element_id, fallback_label=None):
+    def element_ids(
+        self,
+        element_id: str | Sequence[str] | None = None,
+        sampleid: str | Sequence[str] | None = None,
+        element_type: str | Sequence[str] | None = None,
+    ) -> list[str]:
+        """Return element ids filtered by id, sample, and/or type."""
+        queried = self.query_elements(
+            element_id=element_id, sampleid=sampleid, element_type=element_type
+        )
+        return [
+            eid
+            for sample_elements in queried.values()
+            for element_map in sample_elements.values()
+            for eid in element_map
+        ]
+
+    def elements_by_sample(
+        self,
+        element_id: str | Sequence[str] | None = None,
+        sampleid: str | Sequence[str] | None = None,
+        element_type: str | Sequence[str] | None = None,
+    ) -> dict[str | None, list[str]]:
+        """Return filtered element ids grouped by sample."""
+        queried = self.query_elements(
+            element_id=element_id,
+            sampleid=sampleid,
+            element_type=element_type,
+        )
+        return {
+            sample: [
+                eid
+                for element_map in sample_elements.values()
+                for eid in element_map
+            ]
+            for sample, sample_elements in queried.items()
+        }
+
+    def get_elements(
+        self,
+        element_id: str | Sequence[str] | None = None,
+        sampleid: str | Sequence[str] | None = None,
+        element_type: str | Sequence[str] | None = None,
+        *,
+        flatten: bool = True,
+        include_specs: bool = False,
+    ) -> dict[str, Any] | dict[str | None, dict[str, dict[str, Any]]]:
+        """Return element objects filtered by id, sample, and/or type."""
+        queried = self.query_elements(
+            element_id=element_id,
+            sampleid=sampleid,
+            element_type=element_type,
+            as_objects=True,
+            include_specs=include_specs,
+        )
+        if not flatten:
+            return queried
+        return {
+            eid: value
+            for sample_elements in queried.values()
+            for element_map in sample_elements.values()
+            for eid, value in element_map.items()
+        }
+
+    def get_element(
+        self,
+        element_id: str | None = None,
+        sampleid: str | None = None,
+        element_type: str | None = None,
+    ) -> ElementTypes:
         """
-        Safely lookup an element id in the given keys.
+        Get the image element to use
+
+        Args:
+            element_id: The element id to use. If None, will use the first
+                element if only one is available, otherwise will raise an
+                error. Can also be an element itself, in which case
+                it will be returned directly.
         """
-        if element_id is not None:
-            return lookup_element(
-                keys,
-                element_id,
-                sampleid=self.sampleid,
-                exclusive_label=True,
-                expected=1,
+        matches = self.get_elements(
+            element_id, sampleid, element_type, flatten=True
+        )
+        if len(matches) == 0:
+            raise ValueError(
+                "No elements found matching the requested filters."
             )
-        if self.sampleid is not None:
-            return lookup_element(keys, fallback_label, sampleid=self.sampleid)
-        if fallback_label is not None:
-            return lookup_element(keys, fallback_label)
-        if self._fallback_all:
-            return list(keys)
-        return []
-
-    def _is_direct_element(self, element_type: str, value: Any) -> bool:
-        """
-        Check if a value is already a direct SpatialData element object.
-        """
-        if value is None or isinstance(value, str):
-            return False
-        if element_type == "tables":
-            return isinstance(value, AnnData)
-        if element_type == "shapes":
-            return isinstance(value, GeoDataFrame)
-        if element_type in {"images", "labels"}:
-            return isinstance(value, (DataArray, DataTree))
-        if element_type == "points":
-            _validate_transform_attrs(value, self.input_coordinate_system)
-            return get_model(value) == PointsModel
-        raise ValueError(f"Unsupported element type: {element_type}")
+        if len(matches) > 1:
+            raise ValueError(
+                "Multiple elements found. Please provide more specific "
+                f"filters. Available elements: {list(matches.keys())}"
+            )
+        return next(iter(matches.values()))
 
     def parse_elements(
         self,
         element_type: str,
-        requested_ids: list,
-        column: Optional[Union[str, list[str]]] = None,
-        var_column: Optional[Union[str, list[str]]] = None,
+        sampleid: str | None,
+        base_spec: Mapping[str, Any],
+        raw_sample_spec: Mapping[str, Any],
+        element_specs: Mapping[str, Mapping[str, Any]],
     ) -> dict:
         """
-        Generic parser for one element group.
-        """
-        elements = []
+        Resolve and select one element group for one sample scope.
 
+        This applies precedence rules across base, sample-level, and
+        element-level specs, then resolves concrete element keys in
+        :attr:`~.ElementHandler.sdata`.
+        """
+        from sidus.logging import sidus_logger
+
+        sidus_logger.info("sampleid %s element type %s", sampleid, element_type)
+        sidus_logger.info(
+            "element type %s sample spec %s element specs %s",
+            element_type,
+            raw_sample_spec,
+            element_specs,
+        )
+
+        sample_spec, element_specs = self._spec_resolver.resolve_sample_spec(
+            element_type, sampleid, base_spec, raw_sample_spec, element_specs
+        )
+
+        sidus_logger.info(
+            "element type %s post sample spec %s element specs %s",
+            element_type,
+            sample_spec,
+            element_specs,
+        )
+        #
+        elements = {}
+        #
         if self.element_type not in [element_type, None]:
             return elements
-
-        valid_keys = self._valid_element_keys(element_type, requested_ids)
         #
-        if self.element_type == element_type and len(valid_keys) == 0:
-            raise ElementLookupError(
-                element_type,
-                requested_ids,
-                self.sampleid,
-                self.input_coordinate_system,
-                column,
-                var_column,
+        for requested_id, requested_spec in element_specs.items():
+            #
+            final_spec = self._spec_resolver.merge_specs(
+                sample_spec, requested_spec, element_type=element_type
             )
-        #
-        requested_ids = _as_list(requested_ids, allow_none=True)
-        #
-        for i, item in enumerate(requested_ids):
-            if self._is_direct_element(element_type, item):
-                if element_type != "tables":
-                    _validate_transform_attrs(
-                        item, self.input_coordinate_system
-                    )
-                self.sdata[f"{element_type}_{i}"] = item
-                elements.append(f"{element_type}_{i}")
-                continue
-            matched_keys = self._safe_lookup_element(
-                valid_keys, item, self._DEFAULT_SAMPLE_LABELS[element_type]
+            #
+            matched_keys = self._selector.safe_lookup_element(
+                element_type, requested_id, sampleid
             )
             #
             for key in matched_keys:
-                obj = self.sdata[key]
-
-                if element_type == "tables" and (
-                    column is not None or var_column is not None
-                ):
-                    if not _get_table_value_keys(
-                        obj, column, var_column, required=False
+                if element_type == "tables":
+                    obj = self.sdata[key]
+                    if not self._target_normalizer.table_has_target_keys(
+                        obj, final_spec.get("column"), final_spec.get("groups")
                     ):
                         continue
-
-                elements.append(key)
-
-        if self.element_type == element_type and len(elements) == 0:
-            raise ElementLookupError(
-                element_type,
-                requested_ids,
-                self.sampleid,
-                self.input_coordinate_system,
-                column,
-                var_column,
-            )
+                elements[key] = self._target_normalizer.flatten_fields(
+                    final_spec
+                )
 
         return elements
 
@@ -314,8 +397,11 @@ class ElementHandler:
         self, coordinate_system: Optional[Union[str, bool]] = None
     ):
         """
-        Validate that the coordinate system is consistent across the selected
-        elements.
+        Validate coordinate-system consistency across selected non-table items.
+
+        Args:
+            coordinate_system: Optional override for coordinate-system
+                validation. If ``None``, uses the handler input value.
         """
         coordinate_system = (
             coordinate_system
@@ -324,7 +410,9 @@ class ElementHandler:
         )
         #
         elements = [
-            e for e in self.elements if get_model(self.sdata[e]) != TableModel
+            e
+            for e in self.element_ids()
+            if get_model(self.sdata[e]) != TableModel
         ]
         #
         if coordinate_system is False or len(elements) == 0:
@@ -341,20 +429,33 @@ class ElementHandler:
 @_docstring.interpd
 class AnnotatedElementHandler(ElementHandler):
     """
-    Handle element selection for elements annotated by a table to align both.
+    Resolve annotated shapes/points selections and table-derived filters.
 
     Args:
-        data: A SpatialData, SpatialElement, or AnnData instance containing
-            elements.
+        data: A :class:`~spatialdata.SpatialData` or direct element object
+            containing selectable elements.
         %(element_sampleid)s
         %(element_shapes_id)s
         %(element_points_id)s
         %(element_coordinate_system)s
         %(annotated_element_column)s
         %(element_groups)s
-        element_type: The type of element to select (either "shapes" or
-            "points").
+        element_type: Element type to resolve for annotation-aligned filters.
+            Must be ``"shapes"`` or ``"points"``.
         %(set_table_annotation_target)s
+
+    .. note::
+
+        ``column`` and ``groups`` may be provided globally or inside
+        mapping-based ``sampleid`` / element-id specifications. Mapping-derived
+        filters follow the same precedence order as element selection, with
+        later scopes overriding earlier scopes.
+
+        Top-level list inputs for ``column`` or ``groups`` are interpreted as
+        separate annotation relationships. Column and group lists do not need
+        to be positionally aligned on input; each entry is resolved
+        independently to the selected shapes/points directly or through
+        compatible annotating tables.
     """
 
     def __init__(
@@ -369,6 +470,12 @@ class AnnotatedElementHandler(ElementHandler):
         element_type: str = "shapes",
         set_table_annotation_target: bool = False,
     ):
+        if element_type not in {"shapes", "points"}:
+            raise ValueError(
+                "`element_type` must be either 'shapes' or 'points' for "
+                "AnnotatedElementHandler."
+            )
+
         self._set_table_annotation_target = set_table_annotation_target
 
         super().__init__(
@@ -380,92 +487,29 @@ class AnnotatedElementHandler(ElementHandler):
             coordinate_system=coordinate_system,
         )
         #
-        self.element_filters = defaultdict(dict)
-        for element_key in self.elements:
-            element = self.sdata[element_key]
-            self.element_filters[element_key] = {
-                "column": {element.index.names[0]: {}},
-                "groups": {},
-            }
-
+        self._shape_target_normalizer = TargetSpecNormalizer(allow_list=True)
         self._parse_filter_input(column, groups)
-
-    def _normalize_single_spec_mapping(
-        self,
-        value: Mapping[str, Any],
-        name: str,
-    ) -> dict[str, dict[str, Any]]:
-        """
-        Normalize one mapping into {column_name: kwargs_dict}.
-        """
-        out = {}
-        for k, v in value.items():
-            if isinstance(v, (str, list, tuple, int)):
-                v = {"vals": v}
-            elif v is None:
-                v = {}
-            elif not isinstance(v, Mapping):
-                raise ValueError(
-                    f"`{name}` mapping values must be mappings, strings, "
-                    "int, lists, tuples, or None; got "
-                    f"{type(v).__name__} for key {k!r}."
-                )
-            else:
-                v = dict(v)
-
-            out[k] = v
-        return out
-
-    def _normalize_target_specs(
-        self,
-        value: Union[str, list, Mapping[str, Any], None],
-        name: str,
-    ) -> list[dict[str, dict[str, Any]]]:
-        """
-        Normalize input into a list of {column_name: kwargs_dict}.
-        """
-        if value is None:
-            return []
-
-        if isinstance(value, str):
-            return [{value: {}}]
-
-        if isinstance(value, Mapping):
-            return [self._normalize_single_spec_mapping(value, name)]
-
-        if isinstance(value, (list, tuple)):
-            normalized = []
-            for item in value:
-                if isinstance(item, str):
-                    normalized.append({item: {}})
-                elif isinstance(item, Mapping):
-                    normalized.append(
-                        self._normalize_single_spec_mapping(item, name)
-                    )
-                else:
-                    raise ValueError(
-                        f"`{name}` entries must be strings or mappings, "
-                        f"got {type(item).__name__}."
-                    )
-            return normalized
-
-        raise ValueError(
-            f"`{name}` input must be a string, mapping, list, tuple, or None; "
-            f"got {type(value).__name__}."
-        )
+        self._parse_selected_element_specs()
+        self.element_filters = self._build_element_filters_view()
 
     def _validate_table_name_consistency(
         self,
         target_columns: list[str],
-        target_kwargs: dict[str, dict[str, Any]],
+        target_kwargs: dict[str, TargetSpec],
     ) -> tuple[Optional[str], list[Optional[str]]]:
         """
-        Validate table-name consistency across requested columns.
+        Validate that all requested targets point to a single table name.
+
+        Returns:
+            Resolved table name if provided by any target spec, else ``None``.
+
+        Raises:
+            ValueError: If requested targets reference multiple table names.
         """
         table_names = {
-            kwargs.get("table_name")
-            for kwargs in target_kwargs.values()
-            if kwargs.get("table_name") is not None
+            t.table_name
+            for t in target_kwargs.values()
+            if t.table_name is not None
         }
 
         if len(table_names) > 1:
@@ -476,27 +520,15 @@ class AnnotatedElementHandler(ElementHandler):
             )
         return next(iter(table_names), None)
 
-    def _validate_table_search_args(
-        self,
-        target_columns: list[str],
-        target_kwargs: dict[str, dict[str, Any]],
-    ) -> tuple[Optional[str], list[Optional[str]]]:
-        """
-        Validate table-related args across requested columns.
-        """
-        table_name = self._validate_table_name_consistency(
-            target_columns, target_kwargs
-        )
-        var_column = [
-            target_kwargs[col].get("var_column") for col in target_columns
-        ]
-        return table_name, var_column
-
     def _get_candidate_annotation_targets(
-        self, tables_elements: dict[str, AnnData]
+        self,
+        tables_elements: dict[str, AnnData],
+        candidate_elements: list[str],
     ) -> tuple[list, list]:
         """
-        Get candidate annotation targets from tables based on region-key and
+        Collect candidate annotation targets from selected tables.
+
+        Candidates are grouped by stronger region-key matches and fallback
         instance-key matches.
         """
         region_keys = []
@@ -507,7 +539,7 @@ class AnnotatedElementHandler(ElementHandler):
             regions, region_key, instance_key = get_table_keys(table)
 
             instance_matches = []
-            for e_key in self.elements:
+            for e_key in candidate_elements:
                 element = self.sdata[e_key]
                 if (
                     instance_key in element.columns
@@ -552,6 +584,9 @@ class AnnotatedElementHandler(ElementHandler):
         region_key: Optional[str],
         instance_key: Optional[str],
     ):
+        """
+        Set table annotation target metadata when enabled by configuration.
+        """
         if self._set_table_annotation_target:
             table = self.sdata[table_name]
             regions, _, _ = get_table_keys(table)
@@ -566,32 +601,39 @@ class AnnotatedElementHandler(ElementHandler):
     def _get_annotation_target_from_tables(
         self,
         target_columns: list[str],
-        target_kwargs: dict[str, dict[str, Any]],
+        target_kwargs: dict[str, TargetSpec],
+        sampleid: str | None,
+        candidate_elements: list[str],
     ) -> tuple[str, str]:
         """
-        Resolve the table and shape target for table-derived filter columns.
+        Resolve table and target element for table-derived filter keys.
 
         Resolution priority:
             1. Prefer explicit region key matches in tables
             2. Fall back to instance-key matches only if no explicit region key
                matches are found for any candidate tables.
         """
-        table_name, var_column = self._validate_table_search_args(
+        table_name = self._validate_table_name_consistency(
             target_columns, target_kwargs
         )
 
         tables_elements = ElementHandler(
             data=self.sdata,
             element_type="tables",
-            sampleid=self.sampleid,
+            sampleid=sampleid,
             table_name=table_name,
-            column=target_columns,
-            var_column=var_column,
+            column=target_kwargs,
             fallback_all=True,
-        ).selected_elements["tables"]
+        ).element_ids()
+
+        if len(tables_elements) == 0:
+            raise ValueError(
+                f"No tables found matching sampleid {sampleid}, "
+                f"table_name={table_name}, columns={target_columns}."
+            )
 
         region_keys, instance_keys = self._get_candidate_annotation_targets(
-            tables_elements
+            tables_elements, candidate_elements
         )
 
         candidates = region_keys if len(region_keys) > 0 else instance_keys
@@ -599,8 +641,8 @@ class AnnotatedElementHandler(ElementHandler):
         if len(candidates) == 0:
             raise ValueError(
                 f"Could not resolve a unique table/shape target for sampleid "
-                f"{self.sampleid}, table_name={table_name}, "
-                f"columns={target_columns}, var_column={var_column}. "
+                f"{sampleid}, table_name={table_name}, "
+                f"columns={target_columns}. "
                 f"No valid region-key or instance-key matches were found."
             )
 
@@ -610,8 +652,8 @@ class AnnotatedElementHandler(ElementHandler):
             )
             raise ValueError(
                 f"Multiple {match_type} matches found for sampleid "
-                f"{self.sampleid}, table_name={table_name}, "
-                f"columns={target_columns}, var_column={var_column}. "
+                f"{sampleid}, table_name={table_name}, "
+                f"columns={target_columns}. "
                 f"Matches: {[(c[0], c[1]) for c in candidates]}."
             )
         #
@@ -621,13 +663,15 @@ class AnnotatedElementHandler(ElementHandler):
         )
         return out_table_name, element_key
 
-    def _resolve_direct_element_matches(self, keys: list[str]) -> list[str]:
+    def _resolve_direct_element_matches(
+        self, keys: list[str], candidate_elements: list[str]
+    ) -> list[str]:
         """
-        Find all selected elements that directly contain the requested keys.
+        Find selected elements that directly contain all requested keys.
         """
         matched = []
         key_set = set(keys)
-        for element_key in self.elements:
+        for element_key in candidate_elements:
             element = self.sdata[element_key]
             element_columns = set(element.columns)
             element_idx_names = {
@@ -640,33 +684,88 @@ class AnnotatedElementHandler(ElementHandler):
     def _assign_filter_target(
         self,
         val_name: str,
-        spec: dict[str, dict[str, Any]],
+        spec: dict[str, TargetSpec] | TargetSpec,
+        sampleid: str | None,
+        candidate_elements: list[str],
+        base_spec: bool = True,
     ):
         """
-        Assign one normalized filter spec to one or more targets.
+        Assign one normalized filter specification to resolved targets.
         """
         keys = list(spec.keys())
-        direct_matches = self._resolve_direct_element_matches(keys)
+        direct_matches = self._resolve_direct_element_matches(
+            keys, candidate_elements
+        )
         if direct_matches:
             for element_key in direct_matches:
-                self.element_filters[element_key][val_name] = spec
+                target = self.elements[sampleid][self.element_type][element_key]
+                if val_name in target and base_spec:
+                    continue
+                target[val_name] = spec
             return
 
         table_name, annotation_target = self._get_annotation_target_from_tables(
-            keys, spec
+            keys, spec, sampleid, candidate_elements
         )
-        spec = {k: {**v, "table_name": table_name} for k, v in spec.items()}
-        self.element_filters[annotation_target][val_name] = spec
+        for v in spec.values():
+            v.table_name = table_name
+        target = self.elements[sampleid][self.element_type][annotation_target]
+        if val_name in target and base_spec:
+            return
+        target[val_name] = spec
 
     def _parse_filter_input(self, column, groups):
         """
-        Normalize and assign filter specifications.
+        Normalize ``column`` / ``groups`` and dispatch filter assignments.
         """
-        column_specs = self._normalize_target_specs(column, "column")
-        group_specs = self._normalize_target_specs(groups, "groups")
+        column_specs = self._shape_target_normalizer.normalize(column, "column")
+        group_specs = self._shape_target_normalizer.normalize(groups, "groups")
 
-        for spec in column_specs:
-            self._assign_filter_target("column", spec)
+        sample_candidates = self.elements_by_sample()
+        for spec in column_specs.values():
+            for sampleid, candidates in sample_candidates.items():
+                self._assign_filter_target("column", spec, sampleid, candidates)
 
-        for spec in group_specs:
-            self._assign_filter_target("groups", spec)
+        for spec in group_specs.values():
+            for sampleid, candidates in sample_candidates.items():
+                self._assign_filter_target("groups", spec, sampleid, candidates)
+
+    def _parse_selected_element_specs(self) -> None:
+        """Apply resolved sample/element mapping specs to selected elements."""
+        for sample, sample_elements in self.elements.items():
+            element_specs = sample_elements.get(self.element_type)
+            for element_key, resolved_spec in element_specs.items():
+                #
+                spec = resolved_spec.get("column", {})
+                if spec:
+                    self._assign_filter_target(
+                        "column", spec, sample, [element_key], base_spec=False
+                    )
+                else:
+                    element = self.sdata[element_key]
+                    default_idx = element.index.names[0]
+                    resolved_spec["column"] = {
+                        default_idx: TargetSpec(key=default_idx)
+                    }
+                #
+                spec = resolved_spec.get("groups", {})
+                if spec:
+                    self._assign_filter_target(
+                        "groups", spec, sample, [element_key], base_spec=False
+                    )
+                else:
+                    resolved_spec["groups"] = {}
+
+    def _build_element_filters_view(self) -> defaultdict[str, dict[str, dict]]:
+        """Build compatibility element filter view from selected elements."""
+        out = defaultdict(dict)
+
+        for _, sample_elements in self.elements.items():
+            for element_key, spec in sample_elements.get(
+                self.element_type
+            ).items():
+                out[element_key] = {
+                    "column": spec.get("column"),
+                    "groups": spec.get("groups"),
+                }
+        return out

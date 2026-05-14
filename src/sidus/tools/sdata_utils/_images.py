@@ -9,13 +9,47 @@ from typing import Any, Optional, TypeAlias, Union
 
 import dask.array as da
 import numpy as np
+from spatialdata import SpatialData
+from spatialdata.models import Image2DModel
+from spatialdata.transformations import Identity
 from xarray import DataTree, DataArray
 
+from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
 
 ImageElementType: TypeAlias = Union[str, DataArray, DataTree]
+
+
+def add_image(sdata: SpatialData, image, label: str, **kwargs):
+    """
+    Add an image to the `sdata` setting default coordinate systems and dims.
+
+    This is useful for adding altered images to the object.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        image: The image to add.
+        label: The label to use for the image in the
+            :class:`~spatialdata.SpatialData`.
+        **kwargs: Keyword arguments passed to
+            :meth:`spatialdata.models.Image2DModel.parse`.
+    """
+    #
+    kwargs = dict(kwargs)
+    kwargs.setdefault(
+        "transformations",
+        {
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
+        },
+    )
+    if not isinstance(image, DataArray):
+        kwargs.setdefault("dims", SDCONST.DEF_IMAGE_DIMS)
+    #
+    sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
 
 def _compute_coordinates(
@@ -397,45 +431,15 @@ class ImageHandler(ElementHandler):
     @bb.setter
     def bb(self, bb):
         #
-        if not self.elements:
+        if not self.element_ids():
             self.__bb = bb
             return
         #
         if bb is None:
-            element = self.sdata[self.elements[0]]
+            element = self.sdata[self.element_ids()[0]]
             bb = _bb_from_extent(element, self.coordinate_system)
         #
         self.__bb = bb
-
-    def get_element(
-        self, element_id: Optional[ImageElementType] = None
-    ) -> Optional[Union[DataArray, DataTree]]:
-        """
-        Get the image element to use
-
-        Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
-        """
-        if isinstance(element_id, (DataTree, DataArray)):
-            return element_id
-        if element_id is None:
-            if len(self.elements) == 1:
-                return self.sdata[self.elements[0]]
-            raise ValueError(
-                "Multiple elements found. Please specify an element_id. "
-                f"Available elements: {self.elements}"
-            )
-        if isinstance(element_id, str):
-            if element_id not in self.elements:
-                raise ValueError(
-                    f"Element id {element_id} not found. Available elements: "
-                    f"{self.elements}"
-                )
-            return self.sdata[element_id]
-        raise ValueError(f"Unsupported element id type: {type(element_id)}")
 
     def get_scale(
         self,

@@ -2,6 +2,13 @@
 
 from dataclasses import dataclass
 
+from spatialdata.models import (
+    TableModel,
+    Image2DModel,
+    ShapesModel,
+    PointsModel,
+    Labels2DModel,
+)
 from spatialdata.transformations.transformations import Identity
 
 
@@ -155,6 +162,14 @@ class SpatialDataCONST:
     #
     DEF_SHAPE_TRANSFORMATIONS = {
         GLOBAL_CS: Identity(),
+    }
+    #
+    MODEL_TO_ELEMENT_TYPE = {
+        Image2DModel: "images",
+        Labels2DModel: "labels",
+        ShapesModel: "shapes",
+        PointsModel: "points",
+        TableModel: "tables",
     }
 
 

@@ -12,18 +12,27 @@ import awkward as ak
 from geopandas import GeoDataFrame
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_string_dtype
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
-from spatialdata.models import get_table_keys
+from spatialdata.models import get_table_keys, TableModel
 
+from sidus.shared._constants import (
+    SIDUSCONST,
+    AstroPathCONST,
+    MODALITYCONST,
+    SpatialDataCONST as SDCONST,
+)
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import SIDUSRAND
+from sidus.tools._utils import SIDUSRAND, _column_to_category
 from sidus.tools.sdata_utils._accessors import ElementHandler
 from sidus.tools.sdata_utils._utils import (
+    sidus_element_label,
     get_sidus_keys,
     lookup_element,
     _get_table_groups,
     _get_table_value_keys,
+    update_sidus_attrs,
 )
 
 
@@ -74,7 +83,7 @@ class TablesHandler(ElementHandler):
             sampleid=sampleid,
             table_name=table_name,
             column=column,
-            var_column=var_column,
+            groups=groups,
             fallback_all=True,
             coordinate_system=False,
         )
@@ -94,7 +103,7 @@ class TablesHandler(ElementHandler):
         self.layer_name = layer
         #
         self.sidus_key_groups = _get_table_groups(
-            self.sdata.tables, elements=self.elements
+            self.sdata.tables, elements=self.element_ids
         )
         #
         key_table_name = self._find_table_for_keys_inference(dtype)
@@ -188,7 +197,7 @@ class TablesHandler(ElementHandler):
                 the `project_table_name` :term:`datatype_key`.
         """
         # allow for lookup here (see tablehandler)
-        tables = self.elements
+        tables = self.element_ids
         #
         if len(tables) == 1:
             self.table_name = tables[0]
@@ -245,7 +254,7 @@ class TablesHandler(ElementHandler):
                 table_name = self.table_keys[0]
         #
         return lookup_element(
-            self.elements, table_name, sampleid, expected=True
+            self.element_ids, table_name, sampleid, expected=True
         )
 
     def table(
@@ -881,3 +890,136 @@ def _get_regions_in_table(
         common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
     #
     return ganno.loc[common_mask, :]
+
+
+def __get_spatial_keys_from_dataframe(
+    data: pd.DataFrame,
+    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
+    region_id: str = TableModel.REGION_KEY,
+    label: Optional[str] = None,
+):
+    """
+    Convert columns to correct types and find distinct regions.
+
+    Args:
+        data: A pandas DataFrame to get the keys from
+        sampleid: The sampleid column (Defaults to "sampleid").
+        instance_id: The instance key column (Defaults to "cellid").
+        label: The label for the element which will be used for the
+            element (Defaults to "sampleid_X_mIF").
+
+    Returns:
+        Updated dataframe and unique regions
+    """
+    if not is_string_dtype(data[sample_id]):
+        data[sample_id] = data[sample_id].astype(str)
+    data[sample_id] = data[sample_id].astype("category")
+    #
+    if "ptype" in data.columns and not isinstance(
+        data["ptype"], pd.CategoricalDtype
+    ):
+        data["ptype"] = data["ptype"].astype(int)
+        data["ptype"] = data["ptype"].astype("category")
+    # sample_keys
+    samples = list(data[sample_id].unique())
+    #
+    if label is None:
+        label = sidus_element_label(
+            samples[0], MODALITYCONST.MIF_DATATYPE, True
+        )
+    #
+    if region_id not in data.columns:
+        raise ValueError("add region_id to data")
+    _column_to_category(data, region_id)
+    regions = list(data[region_id].unique())
+    #
+    return data, regions, label, samples
+
+
+# pylint: disable=too-many-positional-arguments
+# pylint: disable=too-many-branches
+def add_table_from_dataframe(
+    sdata: SpatialData,
+    cells: pd.DataFrame,
+    expression_ids: list[str],
+    metadata_ids: list[str] = None,
+    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
+    region_id: Optional[str] = TableModel.REGION_KEY,
+    instance_id: Optional[str] = AstroPathCONST.CELLID,
+    coordinate_ids: Optional[list[str]] = None,
+    label: Optional[str] = None,
+    datatype_key: Optional[str] = "misc",
+    modality_key: Optional[str] = "misc",
+    merged_key: Optional[str] = None,
+    uns: Optional[dict] = None,
+):
+    """
+    Add a :class:`~pandas.DataFrame` to the tables element.
+
+    The input is converted to a :class:`~anndata.AnnData` which
+    is subsequently added to the :class:`~spatialdata.SpatialData`
+    :attr:`~spatialdata.SpatialData.tables` with
+    :meth:`spatialdata.models.TableModel.parse`.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        cells: A :class:`~pandas.DataFrame` to add to the instance.
+        expression_ids: A list of expression columns to use for the
+            `var` elements of :class:`~anndata.AnnData`.
+        sample_id: The sampleid column (Defaults to "sampleid").
+        region_key: The region_key column (Defaults to "region")
+            and is added filled with "sampleid_X_cells_boundaries"
+            if not already present.
+        instance_id: The column to use for the
+            :class:`~spatialdata.SpatialData` instance key (Defaults
+            to 'cellid').
+        coordinate_ids: A list of coordinate columns to use
+            (Defaults to 'px', 'py').
+        label: The label for the element which will be used for the
+            element (Defaults to "sampleid_X_mIF").
+        datatype_key: for :term:`sidus attributes` (Defaults to "misc")
+        modality_key: for :term:`sidus attributes` (Defaults to "misc")
+        merged_key: for :term:`sidus attributes` (Defaults to "merged")
+    """
+    #
+    cells.columns = map(str.lower, cells.columns)
+    cells, regions, label, sampleids = __get_spatial_keys_from_dataframe(
+        cells, sample_id, region_id, label
+    )
+    #
+    if coordinate_ids is None:
+        coordinate_ids = SIDUSCONST.CELLS_POSITIONS
+    #
+    metadata_ids = list(cells.columns) if metadata_ids is None else metadata_ids
+    metadata_ids = [
+        col
+        for col in metadata_ids
+        if col not in expression_ids + coordinate_ids and col in cells.columns
+    ]
+    #
+    adata = AnnData(
+        X=cells[expression_ids].to_numpy(),
+        obs={"obs_names": cells[instance_id].astype(str)},
+        var=pd.DataFrame(index=expression_ids),
+        obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
+    )
+    cells.index = cells.index.astype(str)
+    adata.obs = cells.loc[:, metadata_ids]
+    sdata[label] = TableModel.parse(
+        adata,
+        instance_key=instance_id,
+        region=regions,
+        region_key=region_id,
+    )
+    if uns is not None:
+        sdata[label].uns["astropath_keys"] = uns
+    #
+    update_sidus_attrs(
+        sdata,
+        table_key=label,
+        datatype_key=datatype_key,
+        modality_key=modality_key,
+        merged_key=merged_key,
+        sampleid=sampleids,
+    )

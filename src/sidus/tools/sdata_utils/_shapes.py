@@ -10,8 +10,11 @@ from typing import Optional, Union
 from geopandas import GeoDataFrame
 import pandas as pd
 from shapely.geometry import box
-from spatialdata.models import get_table_keys
+from spatialdata import SpatialData
+from spatialdata.transformations import Identity
+from spatialdata.models import get_table_keys, ShapesModel
 
+from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._accessors import AnnotatedElementHandler
 from sidus.tools.sdata_utils._tables import TablesFilter
@@ -148,7 +151,8 @@ class ShapesHandler(AnnotatedElementHandler):
         """
         shapes = {}
         elements = {
-            element_id: self.sdata[element_id] for element_id in self.elements
+            element_id: self.sdata[element_id]
+            for element_id in self.element_ids
         }
         for ganno_id, ganno in sorted(
             elements.items(), key=lambda item: len(item[1].index)
@@ -170,3 +174,54 @@ class ShapesHandler(AnnotatedElementHandler):
             #
             shapes[ganno_id] = self._get_shape(ganno_id, ganno)
         return shapes
+
+
+def add_shape(
+    sdata: SpatialData,
+    shape: GeoDataFrame,
+    label: str,
+    append: bool = False,
+    **kwargs,
+):
+    """
+    Add shapes with default coordinate systems.
+
+    Runs :meth:`spatialdata.models.ShapesModel.parse` and assigns
+    the shape to the :class:`~spatialdata.SpatialData` with the specified
+    `label`. By default this will also add the 'global' and 'scale0'
+    as
+    :class:`~spatialdata.transformations.Identity`
+    transformations for the shape.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` object to
+            load data into.
+        shape: The :class:`~geopandas.GeoDataFrame` data to parse (see
+            :meth:`spatialdata.models.ShapesModel.parse` for details
+            on input).
+        label: The label to use for the geometry in the
+            :class:`~spatialdata.SpatialData`.
+        append: Logical switch to append if an element already exists
+            with the provided `label`.
+        **kwargs: Keyword arguments passed to
+            :meth:`spatialdata.models.ShapesModel.parse`.
+    """
+    kwargs = dict(kwargs)
+    kwargs.setdefault(
+        "transformations",
+        {
+            SDCONST.SCALE0: Identity(),
+            SDCONST.GLOBAL_CS: Identity(),
+        },
+    )
+    # if AstroPathCONST.CELLID in shape.columns:
+    #    shape[AstroPathCONST.CELLID] = shape[AstroPathCONST.CELLID].astype(str)
+    if append and label in sdata.shapes:
+        anno = sdata.shapes[label].copy()
+        del sdata.shapes[label]
+        sdata.shapes[label] = ShapesModel.parse(
+            pd.concat([anno, shape]).reset_index(drop=True),
+            **kwargs,
+        )
+    else:
+        sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)
