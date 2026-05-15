@@ -60,6 +60,7 @@ class ElementHandler:
     %(sample_elements_support)s
 
     Examples:
+
         Use suffix matching with ``sampleid`` for one element type
         (also works across element types when ``element_type=None``).
 
@@ -121,9 +122,13 @@ class ElementHandler:
         fallback_all: bool = False,
     ):
         self.element_type: str | None = element_type
-        """The element type this handler resolves for, or ``None`` for all."""
+        """
+        The element type this handler resolves for, or ``None`` for all.
+        """
         self.input_coordinate_system: str | bool | None = coordinate_system
-        """The coordinate system to validate for non-table elements."""
+        """
+        The coordinate system to validate for non-table elements.
+        """
         #
         sdata, element_ids = _ElementInputParser().parse_input_data(
             data,
@@ -136,7 +141,9 @@ class ElementHandler:
         )
         #
         self.sdata: SpatialData = sdata
-        """The SpatialData instance this handler operates on."""
+        """
+        The SpatialData instance this handler operates on.
+        """
         self._target_normalizer = TargetSpecNormalizer()
         self._named_spec_normalizer = _NamedSpecNormalizer(
             self.sdata, self.input_coordinate_system
@@ -181,7 +188,9 @@ class ElementHandler:
     def _normalize_filter_values(
         value: str | Sequence[str] | None,
     ) -> set[str] | set[None] | None:
-        """Normalize scalar/list query inputs into a set for filtering."""
+        """
+        Normalize scalar/list query inputs into a set for filtering.
+        """
         if value is None:
             return None
         if isinstance(value, str):
@@ -190,12 +199,16 @@ class ElementHandler:
 
     @property
     def samples(self) -> list[str | None]:
-        """Return selected sample identifiers."""
+        """
+        Return selected sample identifiers.
+        """
         return list(self.elements.keys())
 
     @property
     def element_types(self) -> list[str]:
-        """Return element types with at least one selected element."""
+        """
+        Return element types with at least one selected element.
+        """
         return sorted(
             {
                 element_type
@@ -389,7 +402,7 @@ class ElementHandler:
         *,
         as_object: bool = True,
         include_specs: bool = False,
-    ) -> ElementTypes | dict[str, Any]:
+    ) -> Any | dict[str, Any]:
         """
         Get the image element to use
 

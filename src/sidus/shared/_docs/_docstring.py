@@ -195,6 +195,7 @@ SAMPLE_ELEMENTS_SUPPORT = """
 
     For example image elements in ``sampleid`` "sampleA" label "images" the
     following would resolve to the elements:
+
         - ``sampleid = "sampleA"`` and ``images_element_id = "images"``
         - ``sampleid = {"sampleA": {"images": "images"}}``
         - ``images_element_id = "images"``
@@ -203,6 +204,7 @@ SAMPLE_ELEMENTS_SUPPORT = """
     return all elements with that label.
 
     When mappings are resolved, precedence order (lowest to highest):
+
         1. Base spec (applies to all samples/elements)
         2. Sample-level spec (applies to all elements in one sample)
         3. Element-level spec (applies to one element across all samples)
