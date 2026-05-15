@@ -26,6 +26,7 @@ from sidus.shared._constants import (
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND, _column_to_category
 from sidus.tools.sdata_utils._accessors import ElementHandler
+from sidus.tools.sdata_utils._accessors_utils import TargetSpec
 from sidus.tools.sdata_utils._utils import (
     sidus_element_label,
     get_sidus_keys,
@@ -56,7 +57,6 @@ class TablesHandler(ElementHandler):
             that this accessor is for a single table vs an entire `datatype`.
         %(element_column)s
         %(element_groups)s
-        %(element_var_column)s
         dtype: The datatype for the view. By default will be inferred from
             the `table_name` :term:`datatype_key`.
         layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
@@ -69,10 +69,9 @@ class TablesHandler(ElementHandler):
         self,
         data: Union[SpatialData, AnnData],
         sampleid: Optional[Union[str, int]] = None,
-        table_name: Optional[Union[str, AnnData]] = None,
-        column: Optional[Union[str, list[str]]] = None,
-        groups: Mapping[str, Any] = MappingProxyType({}),
-        var_column: Optional[Union[str, list[str]]] = None,
+        table_name: Optional[Union[str, AnnData, Mapping[str, Any]]] = None,
+        column: Union[str, list, Mapping[str, Any], None] = None,
+        groups: Union[Mapping[str, Any], list[Mapping[str, Any]], None] = None,
         dtype: Optional[str] = None,
         layer: Optional[str] = None,
     ):
@@ -97,13 +96,10 @@ class TablesHandler(ElementHandler):
         or 'project'. Downstream methods will only run on this `table_name` if
         it was provided.
         """
-        self.groups = dict(groups)
-        self.column = column
-        self.var_column = var_column
         self.layer_name = layer
         #
         self.sidus_key_groups = _get_table_groups(
-            self.sdata.tables, elements=self.element_ids
+            self.sdata.tables, elements=self.element_ids()
         )
         #
         key_table_name = self._find_table_for_keys_inference(dtype)
@@ -163,6 +159,18 @@ class TablesHandler(ElementHandler):
         """
         return self.__get_dtype_keys(self.sidus_key_groups[1])
 
+    @property
+    def sampleid(self) -> str | None:
+        """
+        The :term:`sampleid` for the current instance.
+
+        If there is only one sample key for the dtype group, that is returned.
+        Otherwise None is returned and the sampleid should be specified for
+        methods that require it.
+        """
+        sample = [s for s in self.samples if s is not None]
+        return sample[0] if len(sample) == 1 else None
+
     def __get_dtype_keys(self, datatype_group: Mapping[str, Any]) -> list[str]:
         """
         Get the keys for the specified groups.
@@ -197,7 +205,7 @@ class TablesHandler(ElementHandler):
                 the `project_table_name` :term:`datatype_key`.
         """
         # allow for lookup here (see tablehandler)
-        tables = self.element_ids
+        tables = self.element_ids()
         #
         if len(tables) == 1:
             self.table_name = tables[0]
@@ -210,15 +218,19 @@ class TablesHandler(ElementHandler):
             #
             dtype_tables = self.sidus_key_groups[1][dtype]
             #
-            if self.sampleid is not None:
-                dtype_tables = lookup_element(
-                    dtype_tables, sampleid=self.sampleid
-                )
+            valid_samples = [s for s in self.samples if s is not None]
+            if valid_samples:
+                valid_tables = []
+                for sample in valid_samples:
+                    valid_tables.extend(
+                        lookup_element(dtype_tables, sampleid=sample)
+                    )
+                dtype_tables = valid_tables
             #
             if len(dtype_tables) == 0:
                 raise ValueError(
                     f"no tables found for datatype {dtype} and sampleid"
-                    f" {self.sampleid}"
+                    f" {self.samples!r}"
                 )
             if len(dtype_tables) == 1:
                 self.table_name = dtype_tables[0]
@@ -253,9 +265,8 @@ class TablesHandler(ElementHandler):
             if sampleid is None and table_name is None:
                 table_name = self.table_keys[0]
         #
-        return lookup_element(
-            self.element_ids, table_name, sampleid, expected=True
-        )
+        elements = self.element_ids(element_type="tables")
+        return lookup_element(elements, table_name, sampleid, expected=True)
 
     def table(
         self,
@@ -365,8 +376,7 @@ class TablesHandler(ElementHandler):
         method_dictionary[method_id](self.table(table_name), **method_kwargs)
 
     def set_valid_random_state(
-        self,
-        table_name: Optional[Union[str, AnnData]] = None,
+        self, table_name: Optional[Union[str, AnnData]] = None
     ) -> None:
         """
         Set the random state for all keys in use of anndata.
@@ -408,15 +418,43 @@ class TablesFilter(TablesHandler):
         **kwargs: Keyword arguments for :class:`.TablesHandler`.
     """
 
+    @staticmethod
+    def __evaluate_obsm_condition(
+        obsm_field: ak.Array, value: TargetSpec
+    ) -> ak.Array:
+        """
+        Evaluate the condition for awkward obsm fields
+        """
+        #
+        val = value.vals
+        if not isinstance(val, (tuple, list)):
+            return obsm_field == val
+        #
+        if isinstance(val[0], str):
+            # pylint: disable=no-member
+            return ak.str.is_in(obsm_field, val)
+        #
+        if isinstance(val[0], Number):
+            return ak.from_iter(
+                [
+                    np.isin(obsm_field[index], val)
+                    for index in range(len(obsm_field))
+                ]
+            )
+
+        raise ValueError(
+            f"Unsupported value type in awkward indexer: {type(value)}"
+        )
+
     def _handle_tables_groups_filter(
         self,
-        groups: Mapping[str, Any],
-        table: Optional[AnnData] = None,
+        groups: Mapping[str, TargetSpec] = MappingProxyType({}),
+        table: Optional[str | AnnData] = None,
         common_mask: Optional[np.ndarray] = None,
     ) -> Optional[np.ndarray]:
         """Handle the groups filter input."""
         table_groups = {
-            group: groups[group] for group in groups if ":" not in group
+            name: v for name, v in groups.items() if ":" not in name
         }
         #
         if not table_groups:
@@ -430,7 +468,7 @@ class TablesFilter(TablesHandler):
             )
         #
         for group, group_kwargs in table_groups.items():
-            vals = group_kwargs.get("vals", group_kwargs.get(group, None))
+            vals = group_kwargs.vals
             if vals is not None:
                 instance_mask.append(
                     table.obs[group].isin(
@@ -443,38 +481,36 @@ class TablesFilter(TablesHandler):
         #
         return pd.concat(instance_mask, axis=1).all(axis=1)
 
-    @staticmethod
-    def __evaluate_obsm_condition(obsm_field, value):
+    def _get_awkward_field_from_iter(
+        self,
+        column: Optional[Union[str, list[str]]] = None,
+        table: Optional[str | AnnData] = None,
+    ) -> ak.Array:
         """
-        Evaluate the condition for awkward obsm fields
+        Get the awkward field from the table using the obsm_group
         """
+        table = self.table(table)
         #
-        if not isinstance(value, (tuple, list)):
-            return obsm_field == value
+        if isinstance(column, str):
+            column = column.split(":")
         #
-        if isinstance(value[0], str):
-            # pylint: disable=no-member
-            return ak.str.is_in(obsm_field, value)
+        if len(column) == 1:
+            return table.obsm[column[0]]
         #
-        if isinstance(value[0], Number):
-            return ak.from_iter(
-                [
-                    np.isin(obsm_field[index], value)
-                    for index in range(len(obsm_field))
-                ]
-            )
-
-        raise ValueError(
-            f"Unsupported value type in awkward indexer: {type(value)}"
-        )
+        obsm_field = table.obsm[column[0]]
+        #
+        for group in column[1:]:
+            obsm_field = obsm_field[group]
+        #
+        return obsm_field
 
     def _handle_obsm_groups_filter(
         self,
-        groups: Mapping[str, Any],
-        table: Optional[AnnData] = None,
-    ) -> Optional[np.ndarray]:
+        groups: Mapping[str, TargetSpec] = MappingProxyType({}),
+        table: Optional[str | AnnData] = None,
+    ) -> Optional[ak.Array]:
         #
-        obsm_groups = {group: groups[group] for group in groups if ":" in group}
+        obsm_groups = {name: v for name, v in groups.items() if ":" in name}
         #
         if not obsm_groups:
             return None
@@ -483,7 +519,7 @@ class TablesFilter(TablesHandler):
         #
         for obsm_group, value in obsm_groups.items():
             #
-            obsm_field = self._get_awkward_field_from_iter(table, obsm_group)
+            obsm_field = self._get_awkward_field_from_iter(obsm_group, table)
             #
             cond = self.__evaluate_obsm_condition(obsm_field, value)
             cond = ak.fill_none(cond, False)
@@ -497,16 +533,16 @@ class TablesFilter(TablesHandler):
 
     def handle_groups_filter(
         self,
-        groups: Mapping[str, Any] = MappingProxyType({}),
-        table: Optional[AnnData] = None,
+        groups: Mapping[str, TargetSpec] = MappingProxyType({}),
+        table: Optional[str | AnnData] = None,
         column: Optional[Union[str, list[str]]] = None,
         common_mask: Optional[np.ndarray] = None,
-    ) -> Optional[np.ndarray]:
+    ) -> tuple[Optional[np.ndarray], Optional[ak.Array]]:
         """
         Handle the groups filter input and return a mask for the table and obsm
         """
         #
-        groups = dict(groups) if groups else self.groups
+        groups = dict(groups)
         #
         if not groups:
             return common_mask, None
@@ -645,29 +681,6 @@ class TablesFilter(TablesHandler):
             table, common_mask=common_mask, idx=column, layer=layer
         )
 
-    def _get_awkward_field_from_iter(
-        self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[AnnData] = None,
-    ):
-        """
-        Get the awkward field from the table using the obsm_group
-        """
-        table = self.table(table)
-        #
-        if isinstance(column, str):
-            column = column.split(":")
-        #
-        if len(column) == 1:
-            return table.obsm[column[0]]
-        #
-        obsm_field = table.obsm[column[0]]
-        #
-        for group in column[1:]:
-            obsm_field = obsm_field[group]
-        #
-        return obsm_field
-
     def _get_obsm_awkward_data(
         self,
         column: Optional[Union[str, list[str]]] = None,
@@ -715,8 +728,6 @@ class TablesFilter(TablesHandler):
         """
         Returns the data from the specified element.
         """
-        column = column if column is not None else self.column
-        kwargs.setdefault("var_column", self.var_column)
         #
         if element is None:
             #

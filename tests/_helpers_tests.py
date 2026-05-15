@@ -594,27 +594,44 @@ def _test_polygons() -> gpd.GeoDataFrame:
     return gdf
 
 
-def _dummy_sdata(image, sampleid="test", dtype="rna", obs_cols="total_counts"):
+def _dummy_sdata(
+    image=None,
+    sampleid="test",
+    dtype="rna",
+    obs_cols="total_counts",
+    with_attrs=True,
+):
     """
     Helper to create a dummy SpatialData with one table, image, shapes.
     """
     table = AnnData(np.zeros((3, 1)))
     table.obs[obs_cols] = pd.Categorical([10, 20, 5])
-    table.obs["cell_id"] = [f"S2_cell_{i}" for i in range(3)]
-    table.obs["sampleid"] = pd.Categorical(["test_shapes"] * 3)
+    table.obs["cell_id"] = [f"S2_cell_{i + 1}" for i in range(3)]
+    table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * 3)
     table.uns["spatialdata_attrs"] = {
         "instance_key": "cell_id",
-        "region_key": "sampleid",
-        "region": ["test_shapes"],
+        "region_key": "regions",
+        "region": [f"{sampleid}_shapes"],
     }
     #
-    sdata = SpatialData.init_from_elements(
-        {
-            f"{sampleid}_hires_image": image,
-            f"{sampleid}_lowres_image": image,
-            f"{sampleid}_{dtype}": table,
-            "dummy": table,
-            f"{sampleid}_shapes": _test_polygons(),
-        },
+    elements = {
+        f"{sampleid}_{dtype}": table,
+        "dummy": table,
+        f"{sampleid}_shapes": _test_polygons(),
+    }
+    if image is not None:
+        elements[f"{sampleid}_hires_image"] = image
+        elements[f"{sampleid}_lowres_image"] = image
+    sdata = SpatialData.init_from_elements(elements)
+    #
+    if not with_attrs:
+        return sdata
+    #
+    return update_sidus_attrs(
+        sdata,
+        table_key=f"{sampleid}_{dtype}",
+        datatype_key=MODALITYCONST.RNA_DATATYPE,
+        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+        merged_key=MODALITYCONST.RNA_MERGED_KEY,
+        sampleid=sampleid,
     )
-    return sdata

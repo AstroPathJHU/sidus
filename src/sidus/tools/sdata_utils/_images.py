@@ -436,7 +436,7 @@ class ImageHandler(ElementHandler):
             return
         #
         if bb is None:
-            element = self.sdata[self.element_ids()[0]]
+            element = next(iter(self.get_elements().values()))
             bb = _bb_from_extent(element, self.coordinate_system)
         #
         self.__bb = bb

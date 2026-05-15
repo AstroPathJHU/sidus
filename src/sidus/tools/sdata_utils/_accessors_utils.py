@@ -497,7 +497,7 @@ class TargetSpecNormalizer:
 
 class _ElementInputParser:
     """
-    Parse :class:`~sidus.tools.sdata_utils._accessors.ElementHandler` inputs.
+    Parse :class:`~.ElementHandler` inputs.
     """
 
     @staticmethod

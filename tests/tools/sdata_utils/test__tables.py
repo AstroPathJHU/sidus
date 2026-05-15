@@ -2,10 +2,9 @@
 
 import pytest
 
-from sidus import io
 from sidus.tools.sdata_utils._tables import TablesHandler
 
-from ..._helpers_tests import preprocessed_sample, load_rna_sdata
+from ..._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
 
@@ -20,12 +19,10 @@ class TestTablesHandler:
             (True, "rna", "merged_rna"),
         ],
     )
-    def test_tableshandler_anndata(
-        self, sampleid_pt15, datafiles, with_attrs, dtype, project_table_name
-    ):
+    def test_anndata(self, image_cyx, with_attrs, dtype, project_table_name):
         """TablesHandler properties are inferred from AnnData."""
-        sdata = load_rna_sdata(sampleid_pt15, datafiles, with_attrs=with_attrs)
-        table_name = f"{sampleid_pt15}_rna" if with_attrs else "table"
+        sdata = _dummy_sdata(image_cyx, with_attrs=with_attrs)
+        table_name = "test_rna"
         adata = sdata[table_name]
         #
         dview = TablesHandler(adata)
@@ -36,124 +33,92 @@ class TestTablesHandler:
         table_names = dview._get_tables_to_iter()
         assert table_names == ["tables_0"]
 
-    def test_tableshandler_sampleid_sets_default_table(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_properties_sampleid_sets_default_table(self, image_cyx):
         """When only one table exists, sampleid resolves that table."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
+        sdata = _dummy_sdata(image_cyx)
+        dview = TablesHandler(sdata, sampleid="test")
         #
-        assert dview.sampleid == "pt15"
-        assert dview.table_name == "pt15_rna"
+        assert dview.sampleid == "test"
+        assert dview.table_name == "test_rna"
         table_names = dview._get_tables_to_iter()
-        assert table_names == ["pt15_rna"]
+        assert table_names == ["test_rna"]
 
-    def test_tableshandler_table_lookup_variants(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_table_lookup_variants(self, image_cyx):
         """TablesHandler.table resolves by default/sampleid/table_name."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
+        sdata = _dummy_sdata(image_cyx)
+        dview = TablesHandler(sdata, sampleid="test")
 
-        assert dview.table() is spatialproject["pt15_rna"]
-        assert dview.table(sampleid=sampleid_pt15) is spatialproject["pt15_rna"]
-        assert dview.table(table_name="pt15_rna") is spatialproject["pt15_rna"]
+        assert dview.table() is sdata["test_rna"]
+        assert dview.table(sampleid="test") is sdata["test_rna"]
+        assert dview.table(table_name="test_rna") is sdata["test_rna"]
         assert (
-            dview.table(table_name="pt15_rna", sampleid=sampleid_pt15)
-            is spatialproject["pt15_rna"]
+            dview.table(table_name="test_rna", sampleid="test")
+            is sdata["test_rna"]
         )
 
-    def test_tableshandler_table_invalid_sampleid_raises(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_table_invalid_sampleid_raises(self, image_cyx):
         """Unknown sampleid should raise during lookup."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
+        sdata = _dummy_sdata(image_cyx)
+        dview = TablesHandler(sdata, sampleid="test")
         with pytest.raises(ValueError, match=r"Could not find any matching*"):
             dview.table(sampleid="not_a_sampleid")
 
-    def test_tableshandler_search_tables_multiple_datatypes(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_search_tables_multiple_datatypes(self, image_cyx):
         """When multiple datatypes exist, search_tables returns both."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        spatialproject["pt15_mIF"] = spatialproject["pt15_rna"].copy()
-        spatialproject["pt15_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+        sdata = _dummy_sdata(image_cyx)
+        sdata["test_mIF"] = sdata["test_rna"].copy()
+        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
-        assert dview.sampleid == "pt15"
+        dview = TablesHandler(sdata, sampleid="test")
+        assert dview.sampleid == "test"
         assert dview.table_name is None
-        assert dview.search_tables() == ["pt15_rna", "pt15_mIF"]
+        assert dview.search_tables() == ["test_rna", "test_mIF"]
 
-    def test_tableshandler_dtype_selects_single_table(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_dtype_selects_single_table(self, image_cyx):
         """dtype can be used to resolve an unambiguous table_name."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        spatialproject["pt15_mIF"] = spatialproject["pt15_rna"].copy()
-        spatialproject["pt15_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+        sdata = _dummy_sdata(image_cyx)
+        sdata["test_mIF"] = sdata["test_rna"].copy()
+        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(
-            spatialproject, sampleid=sampleid_pt15, dtype="rna"
-        )
-        assert dview.table_name == "pt15_rna"
+        dview = TablesHandler(sdata, sampleid="test", dtype="rna")
+        assert dview.table_name == "test_rna"
 
-    def test_tableshandler_multiple_tables_table_method_raises(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_multiple_tables_table_method_raises(self, image_cyx):
         """table(sampleid=...) raises when multiple tables match."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        spatialproject["pt15_mIF"] = spatialproject["pt15_rna"].copy()
-        spatialproject["pt15_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+        sdata = _dummy_sdata(image_cyx)
+        sdata["test_mIF"] = sdata["test_rna"].copy()
+        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
+        dview = TablesHandler(sdata, sampleid="test")
         with pytest.raises(
             ValueError, match=r"Multiple tables found for table_name*"
         ):
-            dview.table(sampleid=sampleid_pt15)
+            dview.table(sampleid="test")
 
-    def test_tableshandler_search_tables_filters(
-        self, sampleid_pt15, datafiles
-    ):
+    def test_search_tables_filters(self, image_cyx):
         """search_tables filters by sampleid or table_name."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        spatialproject["pt15_mIF"] = spatialproject["pt15_rna"].copy()
-        spatialproject["pt15_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+        sdata = _dummy_sdata(image_cyx)
+        sdata["test_mIF"] = sdata["test_rna"].copy()
+        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(spatialproject, sampleid=sampleid_pt15)
-        assert dview.search_tables(sampleid=sampleid_pt15) == [
-            "pt15_rna",
-            "pt15_mIF",
+        dview = TablesHandler(sdata, sampleid="test")
+        assert dview.search_tables(sampleid="test") == [
+            "test_rna",
+            "test_mIF",
         ]
-        assert dview.search_tables(table_name="pt15_rna") == ["pt15_rna"]
+        assert dview.search_tables(table_name="test_rna") == ["test_rna"]
 
     @pytest.mark.parametrize("use_merged", [False, True])
     @pytest.mark.parametrize("column", [None, "total_counts"])
-    def test_tableshandler(self, sampleid_pt15, datafiles, use_merged, column):
+    def test_properties(self, image_cyx, use_merged, column):
         """TablesHandler properties are inferred from SpatialData."""
-        sdata = preprocessed_sample(sampleid_pt15, datafiles)
-        table_name = f"{sampleid_pt15}_rna"
+        sdata = _dummy_sdata(image_cyx)
+        table_name = "test_rna"
         assert "total_counts" in sdata[table_name].obs.columns
         #
         if use_merged:
             sdata["merged_rna"] = sdata[table_name].copy()
-        dview = TablesHandler(sdata, column=column)
-        if column is not None:
-            assert dview.column == column
+        dview = TablesHandler(sdata, sampleid="test", column=column)
         #
         assert dview.dtype == "rna"
         assert dview.project_table_name == "merged_rna"
@@ -162,5 +127,5 @@ class TestTablesHandler:
         if use_merged:
             assert dview.has_project_table is True
         #
-        assert dview.sample_keys == [sampleid_pt15]
+        assert dview.sample_keys == ["test"]
         assert dview.table_keys == [table_name]

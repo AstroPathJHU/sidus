@@ -100,14 +100,20 @@ class ElementHandler:
         data: Optional[ElementTypes] = None,
         sampleid: Optional[Union[str, int]] = None,
         images_element_id: Optional[
-            Union[str, list[str], DataArray, DataTree]
+            Union[str, list[str], DataArray, DataTree, Mapping[str, Any]]
         ] = None,
         labels_element_id: Optional[
-            Union[str, list[str], DataArray, DataTree]
+            Union[str, list[str], DataArray, DataTree, Mapping[str, Any]]
         ] = None,
-        shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
-        points_element_id: Optional[Union[str, list[str], Any]] = None,
-        table_name: Optional[Union[str, list[str], AnnData]] = None,
+        shapes_element_id: Optional[
+            Union[str, list[str], GeoDataFrame, Mapping[str, Any]]
+        ] = None,
+        points_element_id: Optional[
+            Union[str, list[str], Any, Mapping[str, Any]]
+        ] = None,
+        table_name: Optional[
+            Union[str, list[str], AnnData, Mapping[str, Any]]
+        ] = None,
         column: Union[str, list, Mapping[str, Any], None] = None,
         groups: Union[Mapping[str, Any], list[Mapping[str, Any]], None] = None,
         coordinate_system: Optional[Union[str, bool]] = None,
@@ -190,12 +196,41 @@ class ElementHandler:
     @property
     def element_types(self) -> list[str]:
         """Return element types with at least one selected element."""
-        out = set()
-        for sample_elements in self.elements.values():
-            for element_type, element_map in sample_elements.items():
-                if element_map:
-                    out.add(element_type)
-        return sorted(out)
+        return sorted(
+            {
+                element_type
+                for sample_elements in self.elements.values()
+                for element_type, element_map in sample_elements.items()
+                if element_map
+            }
+        )
+
+    def _query_element_value(
+        self,
+        element_id: str,
+        spec: Any,
+        as_objects: bool = False,
+        include_specs: bool = False,
+    ) -> Any:
+        """
+        Return a queried element value in the requested output format.
+
+        If ``include_objects=False``, returns the resolved spec for the
+        element. If ``include_objects=True``, returns a dict containing the
+        resolved spec and the element object itself under the "element" key.
+
+        Args:
+            element_id: The element key to query.
+            spec: The resolved target spec for the element.
+            as_objects: Whether to return element objects instead of just
+                their specs.
+            include_specs: Whether to include the resolved specs in the output.
+        """
+        if not as_objects:
+            return spec
+        if include_specs:
+            return {"element": self.sdata[element_id], **spec}
+        return self.sdata[element_id]
 
     def query_elements(
         self,
@@ -206,65 +241,84 @@ class ElementHandler:
         as_objects: bool = False,
         include_specs: bool = False,
     ) -> dict[str | None, dict[str, dict[str, Any]]]:
-        """Return nested elements filtered by id, sample, and/or type."""
+        """
+        Return nested elements filtered by id, sample, and/or type.
+
+        The output format is a nested mapping of sampleid -> element type
+        -> element id -> resolved spec, optionally including element objects
+        under the "element" key.
+
+        Args:
+            element_id: Element id(s) to filter by. If ``None``, no filtering
+                is applied on element ids.
+            sampleid: Sample id(s) to filter by. If ``None``, no filtering is
+                applied on sample ids.
+            element_type: Element type(s) to filter by. If ``None``, no
+                filtering is applied on element types.
+            as_objects: Whether to return element objects instead of just
+                their specs.
+            include_specs: Whether to include the resolved specs in the output.
+
+        Returns:
+            A nested mapping of sampleid -> element type -> element id ->
+            resolved spec, optionally including element objects
+            under the "element" key.
+        """
         id_filter = self._normalize_filter_values(element_id)
         sample_filter = self._normalize_filter_values(sampleid)
         type_filter = self._normalize_filter_values(
             element_type or self.element_type
         )
 
-        out: dict[str | None, dict[str, dict[str, Any]]] = {}
-        for sample, sample_elements in self.elements.items():
-            if sample_filter is not None and sample not in sample_filter:
-                continue
-            out.setdefault(sample, {})
-            for etype, element_map in sample_elements.items():
-                if type_filter is not None and etype not in type_filter:
-                    continue
-                out[sample].setdefault(etype, {})
-                for eid, spec in element_map.items():
-                    if id_filter is not None and eid not in id_filter:
-                        continue
-                    if not as_objects:
-                        out[sample][etype][eid] = spec
-                    elif include_specs:
-                        out[sample][etype][eid] = {
-                            "element": self.sdata[eid],
-                            "spec": spec,
-                        }
-                    else:
-                        out[sample][etype][eid] = self.sdata[eid]
-        return out
+        return {
+            sample: {
+                etype: {
+                    eid: self._query_element_value(
+                        eid, spec, as_objects, include_specs
+                    )
+                    for eid, spec in element_map.items()
+                    if id_filter is None or eid in id_filter
+                }
+                for etype, element_map in sample_elements.items()
+                if type_filter is None or etype in type_filter
+            }
+            for sample, sample_elements in self.elements.items()
+            if sample_filter is None or sample in sample_filter
+        }
 
     def element_ids(
         self,
         element_id: str | Sequence[str] | None = None,
         sampleid: str | Sequence[str] | None = None,
         element_type: str | Sequence[str] | None = None,
-    ) -> list[str]:
-        """Return element ids filtered by id, sample, and/or type."""
-        queried = self.query_elements(
-            element_id=element_id, sampleid=sampleid, element_type=element_type
-        )
-        return [
-            eid
-            for sample_elements in queried.values()
-            for element_map in sample_elements.values()
-            for eid in element_map
-        ]
+        *,
+        by_sample: bool = False,
+    ) -> list[str] | dict[str | None, list[str]]:
+        """
+        Return element ids filtered by id, sample, and/or type.
 
-    def elements_by_sample(
-        self,
-        element_id: str | Sequence[str] | None = None,
-        sampleid: str | Sequence[str] | None = None,
-        element_type: str | Sequence[str] | None = None,
-    ) -> dict[str | None, list[str]]:
-        """Return filtered element ids grouped by sample."""
-        queried = self.query_elements(
-            element_id=element_id,
-            sampleid=sampleid,
-            element_type=element_type,
-        )
+        Args:
+            element_id: Element id(s) to filter by. If ``None``, no filtering
+                is applied on element ids.
+            sampleid: Sample id(s) to filter by. If ``None``, no filtering is
+                applied on sample ids.
+            element_type: Element type(s) to filter by. If ``None``, no
+                filtering is applied on element types.
+            by_sample: Whether to return a mapping of sampleid to element ids
+                instead of a flat list.
+
+        Returns:
+            A list of element ids matching the specified filters.
+        """
+        queried = self.query_elements(element_id, sampleid, element_type)
+        if not by_sample:
+            return [
+                eid
+                for sample_elements in queried.values()
+                for element_map in sample_elements.values()
+                for eid in element_map
+            ]
+        #
         return {
             sample: [
                 eid
@@ -280,22 +334,49 @@ class ElementHandler:
         sampleid: str | Sequence[str] | None = None,
         element_type: str | Sequence[str] | None = None,
         *,
-        flatten: bool = True,
+        as_objects: bool = True,
         include_specs: bool = False,
+        by_sample: bool = False,
     ) -> dict[str, Any] | dict[str | None, dict[str, dict[str, Any]]]:
-        """Return element objects filtered by id, sample, and/or type."""
+        """
+        Return element objects filtered by id, sample, and/or type.
+
+        Args:
+            element_id: Element id(s) to filter by. If ``None``, no filtering
+                is applied on element ids.
+            sampleid: Sample id(s) to filter by. If ``None``, no filtering is
+                applied on sample ids.
+            element_type: Element type(s) to filter by. If ``None``, no
+                filtering is applied on element types.
+            as_objects: Whether to return element objects instead of just
+                their specs.
+            include_specs: Whether to include the resolved specs in the output.
+            by_sample: Whether to return a mapping of sampleid to element ids
+                instead of a flat list.
+
+        Returns:
+            A nested mapping of sampleid -> element type -> element id ->
+            element object, optionally including resolved specs under the
+            "spec" key.
+        """
         queried = self.query_elements(
-            element_id=element_id,
-            sampleid=sampleid,
-            element_type=element_type,
-            as_objects=True,
+            element_id,
+            sampleid,
+            element_type,
+            as_objects=as_objects,
             include_specs=include_specs,
         )
-        if not flatten:
-            return queried
+        if not by_sample:
+            return {
+                eid: value
+                for sample_elements in queried.values()
+                for element_map in sample_elements.values()
+                for eid, value in element_map.items()
+            }
+        # return as a mapping of tuple (sample, element_id) -> value
         return {
-            eid: value
-            for sample_elements in queried.values()
+            (sample, eid): value
+            for sample, sample_elements in queried.items()
             for element_map in sample_elements.values()
             for eid, value in element_map.items()
         }
@@ -305,18 +386,31 @@ class ElementHandler:
         element_id: str | None = None,
         sampleid: str | None = None,
         element_type: str | None = None,
-    ) -> ElementTypes:
+        *,
+        as_object: bool = True,
+        include_specs: bool = False,
+    ) -> ElementTypes | dict[str, Any]:
         """
         Get the image element to use
 
         Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be an element itself, in which case
-                it will be returned directly.
+            element_id: Element id to filter by. If ``None``, no filtering
+                is applied on element ids.
+            sampleid: Sample id to filter by. If ``None``, no filtering is
+                applied on sample ids.
+            element_type: Element type to filter by. If ``None``, no
+                filtering is applied on element types.
+            include_specs: Whether to include the resolved spec in the output.
+
+        Returns:
+            The element object matching the specified filters.
         """
         matches = self.get_elements(
-            element_id, sampleid, element_type, flatten=True
+            element_id,
+            sampleid,
+            element_type,
+            as_objects=as_object,
+            include_specs=include_specs,
         )
         if len(matches) == 0:
             raise ValueError(
@@ -344,25 +438,9 @@ class ElementHandler:
         element-level specs, then resolves concrete element keys in
         :attr:`~.ElementHandler.sdata`.
         """
-        from sidus.logging import sidus_logger
-
-        sidus_logger.info("sampleid %s element type %s", sampleid, element_type)
-        sidus_logger.info(
-            "element type %s sample spec %s element specs %s",
-            element_type,
-            raw_sample_spec,
-            element_specs,
-        )
 
         sample_spec, element_specs = self._spec_resolver.resolve_sample_spec(
             element_type, sampleid, base_spec, raw_sample_spec, element_specs
-        )
-
-        sidus_logger.info(
-            "element type %s post sample spec %s element specs %s",
-            element_type,
-            sample_spec,
-            element_specs,
         )
         #
         elements = {}
@@ -721,7 +799,7 @@ class AnnotatedElementHandler(ElementHandler):
         column_specs = self._shape_target_normalizer.normalize(column, "column")
         group_specs = self._shape_target_normalizer.normalize(groups, "groups")
 
-        sample_candidates = self.elements_by_sample()
+        sample_candidates = self.element_ids(by_sample=True)
         for spec in column_specs.values():
             for sampleid, candidates in sample_candidates.items():
                 self._assign_filter_target("column", spec, sampleid, candidates)

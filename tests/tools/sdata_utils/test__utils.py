@@ -4,8 +4,8 @@ from anndata import AnnData
 import pandas as pd
 from pandas import CategoricalDtype
 import pytest
+from spatialdata import SpatialData
 
-from sidus import io
 from sidus.tools.sdata_utils._utils import (
     update_sidus_attrs,
     get_sidus_keys,
@@ -14,33 +14,25 @@ from sidus.tools.sdata_utils._utils import (
 )
 from sidus.shared._constants import SIDUSCONST
 
-from ..._helpers_tests import load_rna_sdata, preprocessed_sample
+from ..._helpers_tests import _dummy_sdata
 
 
 class TestUpdateSidusAttrs:
     """Tests for `update_sidus_attrs`."""
 
-    def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(
-        self, datafiles
-    ):
+    def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(self):
         """Passing a SpatialData without a table_key should raise."""
-        sdata = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
+        sdata = SpatialData()
         with pytest.raises(
             ValueError, match=r"input must be a SpatialData instance"
         ):
             update_sidus_attrs(sdata)
 
     @pytest.mark.parametrize("with_attrs", [True, False])
-    def test_update_sidus_attrs_anndata(
-        self, sampleid_pt15, datafiles, with_attrs
-    ):
+    def test_update_sidus_attrs_anndata(self, with_attrs):
         """Calling with an AnnData should set sidus attrs and add sampleid."""
-        sdata = load_rna_sdata(sampleid_pt15, datafiles, with_attrs=with_attrs)
-        table = (
-            sdata["table"] if not with_attrs else sdata[f"{sampleid_pt15}_rna"]
-        )
+        sdata = _dummy_sdata(with_attrs=with_attrs)
+        table = sdata["test_rna"]
         updated = update_sidus_attrs(
             table, datatype_key="rna", modality_key="visium"
         )
@@ -58,24 +50,24 @@ class TestUpdateSidusAttrs:
         assert sample_col == SIDUSCONST.SAMPLE_LABEL
         assert sample_col in table.obs.columns
         assert isinstance(table.obs[sample_col].dtype, CategoricalDtype)
-        sample_vals = {sampleid_pt15} if with_attrs else {"unknown"}
+        sample_vals = {"test"} if with_attrs else {"unknown"}
         assert set(table.obs[sample_col].astype(str).unique()) == sample_vals
 
-    def test_update_sidus_attrs_new_key(self, sampleid_pt15, datafiles):
+    def test_update_sidus_attrs_new_key(self):
         """If table_key differs from sampleid label, the table is renamed."""
-        sdata = preprocessed_sample(sampleid_pt15, datafiles, dummy_copy=True)
+        sdata = _dummy_sdata()
         # create a table under a generic key so rename logic is exercised
-        sdata["rna"] = sdata["pt15_rna"].copy()
+        sdata["rna"] = sdata["test_rna"].copy()
         assert "rna" in sdata
 
         # call update to rename "rna" -> "pt16_rna"
         sdata = update_sidus_attrs(
-            sdata, table_key="rna", datatype_key="rna", sampleid=["pt16"]
+            sdata, table_key="rna", datatype_key="rna", sampleid=["pt1"]
         )
         assert "rna" not in sdata
-        assert "pt16_rna" in sdata
+        assert "pt1_rna" in sdata
 
-        returned_table = sdata["pt16_rna"]
+        returned_table = sdata["pt1_rna"]
         attrs = returned_table.uns[SIDUSCONST.ATTRS_KEY]
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col in returned_table.obs.columns
@@ -83,7 +75,7 @@ class TestUpdateSidusAttrs:
             returned_table.obs[sample_col].dtype, CategoricalDtype
         )
         assert set(returned_table.obs[sample_col].astype(str).unique()) == {
-            "pt16"
+            "pt1"
         }
 
 
@@ -143,78 +135,64 @@ class TestLookupElement:
     @pytest.mark.parametrize(
         "sampleid,expected,add_element",
         [
-            ("pt15", ["pt15_spots"], False),
+            ("test", ["test_shapes"], False),
             ("nonexistent", [], False),
-            (1, ["1_spots"], True),
-            ("pt155", ["pt15_spots"], True),
+            (1, ["1_shapes"], True),
+            ("tests", ["test_shapes"], True),
         ],
     )
-    def test_lookup_element_with_sampleid(
-        self, datafiles, sampleid, label, expected, add_element
-    ):
+    def test_with_sampleid(self, sampleid, label, expected, add_element):
         """Sampleid takes precedence over label."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
+        sdata = _dummy_sdata()
         if add_element:
-            spatialproject[f"{sampleid}_spots"] = spatialproject[
-                "pt15_spots"
-            ].copy()
+            sdata[f"{sampleid}_shapes"] = sdata["test_shapes"].copy()
 
         # when sampleid is a substring of an existing sampleid
-        if sampleid == "pt155":
-            sampleid = "pt15"
+        if sampleid == "tests":
+            sampleid = "test"
 
-        elements = lookup_element(spatialproject.shapes, label, sampleid)
+        elements = lookup_element(sdata.shapes, label, sampleid)
         assert elements == expected
 
     @pytest.mark.parametrize(
         "label,expected",
         [
-            ("spots", ["pt15_spots", "pt19_spots"]),
-            ("spot", []),
-            ("pt15_spot", []),
-            ("pt15_spots", ["pt15_spots"]),
+            ("shapes", ["test_shapes", "test2_shapes"]),
+            ("shape", []),
+            ("test_shape", []),
+            ("test_shapes", ["test_shapes"]),
         ],
     )
-    def test_lookup_element_with_label(self, datafiles, label, expected):
+    def test_with_label(self, label, expected):
         """Lookup by label when sampleid is None."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        elements = lookup_element(spatialproject.shapes, label)
+        sdata = _dummy_sdata()
+        if len(expected) == 2:
+            sdata["test2_shapes"] = sdata["test_shapes"].copy()
+        elements = lookup_element(sdata.shapes, label)
         assert elements == expected
 
-    def test_lookup_element_exclusive_label(self, datafiles):
+    def test_exclusive_label(self):
         """When exclusive_label is True, lookup returns only exact matches."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
+        sdata = _dummy_sdata()
         elements = lookup_element(
-            spatialproject.shapes,
-            "nonexistent",
-            "pt15",
-            exclusive_label=True,
+            sdata.shapes, "nonexistent", "test", exclusive_label=True
         )
         assert not elements
 
-    def test_lookup_element_errors(self, datafiles):
+    def test_errors(self):
         """Test lookup_element method raises expected errors."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
+        sdata = _dummy_sdata()
         with pytest.raises(
             ValueError, match=r"Either 'element label' or 'sampleid' must be.*"
         ):
-            lookup_element(spatialproject.shapes)
-
+            lookup_element(sdata.shapes)
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
         ):
             lookup_element(
-                spatialproject.shapes,
+                sdata.shapes,
                 "things",
-                "pt15",
+                "test",
                 exclusive_label=True,
                 expected=1,
             )
@@ -222,26 +200,27 @@ class TestLookupElement:
         with pytest.raises(
             ValueError, match=r"Expected 2 elements, but found 1 elements:.*"
         ):
-            lookup_element(spatialproject.shapes, "spots", "pt15", expected=2)
+            lookup_element(sdata.shapes, "shapes", "test", expected=2)
 
         with pytest.raises(
             TypeError, match=r"Lookup element label must be a string.*"
         ):
-            lookup_element(spatialproject.shapes, 1, "pt14", expected=2)
+            lookup_element(sdata.shapes, 1, "test", expected=2)
 
         with pytest.raises(
             TypeError, match=r"Lookup sampleid must be a string or int.*"
         ):
-            lookup_element(spatialproject.shapes, "spots", {}, expected=2)
+            lookup_element(sdata.shapes, "shapes", {}, expected=2)
 
 
 class TestConcatTables:
     """Tests for `concat_tables`."""
 
-    def test_concat_samples(self, datafiles):
+    def test_concat_samples(self):
         """Test concat_tables method works."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        concat_tables(spatialproject, datatype="rna")
-        assert len(spatialproject.tables) == 3
+        sdata = _dummy_sdata()
+        sdata["pt14_rna"] = sdata["test_rna"].copy()
+        sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(sdata, table_key="pt14_rna", sampleid=["pt14"])
+        concat_tables(sdata, datatype="rna")
+        assert len(sdata.tables) == 4

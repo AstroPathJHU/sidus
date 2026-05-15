@@ -268,24 +268,22 @@ class TestElementHandlerImages:
 class TestElementHandlerShapes:
     """Tests for `ElementHandler`."""
 
-    def test_shapes(self, datafiles):
+    def test_shapes(self, image_cyx):
         """Providing a list of shape ids returns a mapping of those keys."""
-        spatialproject = io.load_project(
-            project_path=datafiles, datatypes="rna", modality="visium"
-        )
-        spatialproject["pt14_spots"] = spatialproject["pt15_spots"].copy()
-        keys_to_request = ["pt15_spots", "pt14_spots"]
+        sdata = _dummy_sdata(image_cyx)
+        sdata["other_shapes"] = sdata["test_shapes"].copy()
+        keys_to_request = ["test_shapes", "other_shapes"]
         es = ElementHandler(
-            data=spatialproject,
+            data=sdata,
             shapes_element_id=keys_to_request,
             element_type="shapes",
         )
         assert set(es.element_ids()) == set(keys_to_request)
         for k in es.element_ids():
-            assert es.sdata[k] is spatialproject[k]
+            assert es.sdata[k] is sdata[k]
 
         set_transformation(
-            spatialproject["pt14_spots"],
+            sdata["other_shapes"],
             transformation=Identity(),
             to_coordinate_system="test",
         )
@@ -294,7 +292,7 @@ class TestElementHandlerShapes:
             match=r"Could not find any matching elements for.*",
         ):
             ElementHandler(
-                data=spatialproject,
+                data=sdata,
                 shapes_element_id=keys_to_request,
                 element_type="shapes",
                 coordinate_system="test",
@@ -396,7 +394,7 @@ class TestElementHandlerSelectionViews:
         )
 
         assert es.samples == [None]
-        out = es.elements_by_sample()
+        out = es.element_ids(by_sample=True)
         assert list(out.keys()) == [None]
         assert set(out[None]) == {"test_hires_image"}
 
@@ -422,7 +420,7 @@ class TestElementHandlerSelectionViews:
         )
 
         assert set(es.samples) == {"test", "nonexistent"}
-        out = es.elements_by_sample()
+        out = es.element_ids(by_sample=True)
         assert set(out.keys()) == {"test", "nonexistent"}
         assert set(out["test"]) == {"test_hires_image", "test_lowres_image"}
         assert out["nonexistent"] == []
@@ -459,7 +457,7 @@ class TestElementHandlerSelectionViews:
             sampleid={"test": None, "nonexistent": None},
         )
         assert set(es.samples) == {"test", "nonexistent"}
-        out = es.elements_by_sample()
+        out = es.element_ids(by_sample=True)
         assert set(out.keys()) == {"test", "nonexistent"}
         assert set(out["test"]) == {
             "test_hires_image",
@@ -481,7 +479,7 @@ class TestElementHandlerSelectionViews:
             images_element_id="test_hires_image",
         )
         assert es.samples == [None]
-        out = es.elements_by_sample()
+        out = es.element_ids(by_sample=True)
         assert set(out.keys()) == {None}
         assert set(out[None]) == {"test_hires_image"}
 
@@ -496,7 +494,7 @@ class TestElementHandlerSelectionViews:
             sampleid={"test": None, "nonexistent": None},
         )
 
-        out = es.elements_by_sample(sampleid="test")
+        out = es.element_ids(by_sample=True, sampleid="test")
         assert list(out.keys()) == ["test"]
         assert set(out["test"]) == {"test_hires_image", "test_lowres_image"}
 
@@ -511,7 +509,9 @@ class TestElementHandlerSelectionViews:
             sampleid="test",
         )
 
-        out = es.elements_by_sample(sampleid="test", element_type="shapes")
+        out = es.element_ids(
+            by_sample=True, sampleid="test", element_type="shapes"
+        )
         assert out == {"test": ["test_shapes"]}
 
     def test_elements_by_sample_should_keep_empty_samples_when_type_given(
@@ -525,7 +525,7 @@ class TestElementHandlerSelectionViews:
             sampleid={"test": None, "nonexistent": None},
         )
 
-        out = es.elements_by_sample(element_type="images")
+        out = es.element_ids(by_sample=True, element_type="images")
         assert set(out.keys()) == {"test", "nonexistent"}
         assert out["nonexistent"] == []
         assert set(out["test"]) == {"test_hires_image", "test_lowres_image"}
@@ -579,18 +579,6 @@ class TestElementHandlerSelectionViews:
         assert set(out.keys()) == {"test_hires_image", "test_lowres_image"}
         assert out["test_hires_image"] is sdata["test_hires_image"]
 
-    def test_get_elements_should_return_nested_objects_when_requested(
-        self, image_cyx
-    ):
-        """`get_elements(flatten=False)` preserves nested element shape."""
-        sdata = _dummy_sdata(image_cyx)
-        es = ElementHandler(data=sdata, element_type=None, sampleid="test")
-
-        out = es.get_elements(element_type="shapes", flatten=False)
-
-        assert list(out.keys()) == ["test"]
-        assert out["test"]["shapes"]["test_shapes"] is sdata["test_shapes"]
-
     def test_get_elements_should_include_specs_when_requested(self, image_cyx):
         """`get_elements(include_specs=True)` returns object/spec records."""
         sdata = _dummy_sdata(image_cyx)
@@ -599,9 +587,9 @@ class TestElementHandlerSelectionViews:
         out = es.get_elements(include_specs=True)
 
         assert out["test_shapes"]["element"] is sdata["test_shapes"]
+        _ = out["test_shapes"].pop("element")
         assert (
-            out["test_shapes"]["spec"]
-            == es.elements["test"]["shapes"]["test_shapes"]
+            out["test_shapes"] == es.elements["test"]["shapes"]["test_shapes"]
         )
 
     def test_get_element_should_return_one_matching_object(self, image_cyx):
