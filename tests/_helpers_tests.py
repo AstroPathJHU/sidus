@@ -32,6 +32,27 @@ from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 from ._data import AstroPathTestData, AxesTestData, DisplacementFieldTestData
 
 
+def _translated_cs(
+    image: DataArray,
+    *,
+    cs: str = "out",
+    tx: float = 10.0,
+    ty: float = -5.0,
+):
+    """Attach a simple 2D translation transform for a coordinate system."""
+    m = np.array(
+        [
+            [1.0, 0.0, tx],
+            [0.0, 1.0, ty],
+            [0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
+    _set_transformations(image, {cs: t})
+    return image
+
+
 def create_mergeconfig_file(data_path):
     """A mergeconfig file for testing."""
     mergeconfig = AstroPathTestData.MERGECONFIG
@@ -130,7 +151,7 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
 
 
 def _test_spatial_image(
-    shape=None, n_channels=3, ndim=3, **kwargs
+    shape=None, n_channels=3, ndim=3, with_coordinate_system=False, **kwargs
 ) -> DataArray:
     """create a test spatial image"""
     if n_channels < 0:
@@ -143,7 +164,10 @@ def _test_spatial_image(
     # add extra dimensions if needed
     shape = shape + (1,) * (ndim - 3)
     image = np.random.rand(*shape).astype(np.float32)
-    return to_spatial_image(image, **kwargs)
+    spatial_image = to_spatial_image(image, **kwargs)
+    if with_coordinate_system:
+        spatial_image = _translated_cs(spatial_image, cs="global")
+    return spatial_image
 
 
 def create_ome_zarr(tmp_path, ndim=3):
@@ -493,27 +517,6 @@ def preprocessed_sample(
 
     #
     return sample
-
-
-def _translated_cs(
-    image: DataArray,
-    *,
-    cs: str = "out",
-    tx: float = 10.0,
-    ty: float = -5.0,
-):
-    """Attach a simple 2D translation transform for a coordinate system."""
-    m = np.array(
-        [
-            [1.0, 0.0, tx],
-            [0.0, 1.0, ty],
-            [0.0, 0.0, 1.0],
-        ],
-        dtype=np.float64,
-    )
-    t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
-    _set_transformations(image, {cs: t})
-    return image
 
 
 def parametrize_with_names(argnames, argvalues, **kwargs):

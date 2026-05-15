@@ -588,6 +588,21 @@ class _NamedSpecNormalizer:
         self._coordinate_system = coordinate_system
 
     @staticmethod
+    def _direct_element_key(
+        _id: str, key: Any, sampleid: str | None, register: bool = False
+    ) -> str:
+        """Build a stable key for a direct element assignment."""
+        key = str(key)
+
+        if not key.startswith(f"{_id}_"):
+            key = f"{_id}_{key}"
+
+        if not register or sampleid is not None:
+            key = f"{sampleid}_{key}"
+
+        return key
+
+    @staticmethod
     def is_direct_element(
         element_type: str, value: Any, coordinate_system: Optional[str | bool]
     ) -> bool:
@@ -611,19 +626,13 @@ class _NamedSpecNormalizer:
         return False
 
     @staticmethod
-    def _direct_element_key(
-        _id: str, key: Any, sampleid: str | None, register: bool = False
-    ) -> str:
-        """Build a stable key for a direct element assignment."""
-        key = str(key)
-
-        if not key.startswith(f"{_id}_"):
-            key = f"{_id}_{key}"
-
-        if not register or sampleid is not None:
-            key = f"{sampleid}_{key}"
-
-        return key
+    def _normalize_to_none(
+        element_type: str, sample_specs: Optional[Mapping[str, Any]] = None
+    ) -> dict[Any, dict[str, Any]]:
+        """Normalize None or empty values to appropriate empty dicts."""
+        if sample_specs is not None or element_type == "samples":
+            return {None: {}}
+        return {}
 
     def _assign_direct_element(
         self,
@@ -689,7 +698,9 @@ class _NamedSpecNormalizer:
         e = "" if element_type == "samples" else ", direct elements, "
         out = {}
         for i, item in enumerate(value):
-            if element_type != "samples" and self.is_direct_element(
+            if item is None:
+                out.update(self._normalize_to_none(element_type, sample_specs))
+            elif element_type != "samples" and self.is_direct_element(
                 element_type, item, self._coordinate_system
             ):
                 element_key = self._assign_direct_element(
@@ -701,8 +712,8 @@ class _NamedSpecNormalizer:
                 out[str(item)] = {}
             else:
                 raise TypeError(
-                    f"`{element_type}` sequence entries must be strings "
-                    f"{e}or integers; got {type(item).__name__}."
+                    f"`{element_type}` sequence entries must be strings, "
+                    f"{e}None, or integers; got {type(item).__name__}."
                 )
 
         return out
@@ -717,10 +728,10 @@ class _NamedSpecNormalizer:
         """
         Normalize sample/element-like input to ``{name: spec}`` mappings.
         """
-        if value is None or (isinstance(value, (Mapping, list)) and not value):
-            if sample_specs is not None or element_type == "samples":
-                return {None: {}}
-            return {}
+        if value is None or (
+            isinstance(value, (list, Mapping)) and len(value) == 0
+        ):
+            return self._normalize_to_none(element_type, sample_specs)
 
         if isinstance(value, (int, str)):
             return {str(value): {}}

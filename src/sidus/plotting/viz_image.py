@@ -86,7 +86,7 @@ class ShowImage(VizBase):
         #
         self._imvisible = (
             imvisible
-            if self.ehandler.selected_elements["images"]
+            if "images" in self.ehandler.element_types
             or self.PLOT_PARENT == "IMAGE"
             else False
         )
@@ -99,13 +99,19 @@ class ShowImage(VizBase):
         # image_data = self.ehandler.elements if self._imvisible else None
         self._images = ImageHandler(
             self.ehandler.sdata,
-            sampleid=self.ehandler.sampleid,
-            element_id=self.ehandler.selected_elements["images"],
+            sampleid=self.ehandler.samples,
+            element_id=self.ehandler.element_ids(element_type="images"),
             bb=bb,
             scale=scale,
             coordinate_system=self.coordinate_system,
             element_type="images" if self._imvisible else None,
         )
+        #
+        if self._imvisible and not self._images.element_ids():
+            raise ValueError(
+                "No images found for requested ids. Please check your "
+                "sampleid, images_element_id, and coordinate_system inputs."
+            )
 
     def _imshow_defaults(self, imshow_kwargs, kwargs):
         #
@@ -192,7 +198,7 @@ class ShowImage(VizBase):
         #
         if self._imvisible or self.PLOT_PARENT == "IMAGE":
             #
-            for element_id in self._images.elements:
+            for element_id in self._images.element_ids():
                 self._show_single_image(element_id)
             # xarray.plot.imshow(
             #    self._img,

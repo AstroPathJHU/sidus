@@ -624,7 +624,7 @@ def apply_transforms_to_image(
         coordinate_system=coordinate_system,
         element_type="images",
     )
-    element = ehandler.sdata[ehandler.elements[0]]
+    element = ehandler.get_element()
     #
     transforms = get_transformation(element, coordinate_system)
 

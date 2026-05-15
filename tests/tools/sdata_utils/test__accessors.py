@@ -587,10 +587,13 @@ class TestElementHandlerSelectionViews:
         out = es.get_elements(include_specs=True)
 
         assert out["test_shapes"]["element"] is sdata["test_shapes"]
-        _ = out["test_shapes"].pop("element")
-        assert (
-            out["test_shapes"] == es.elements["test"]["shapes"]["test_shapes"]
-        )
+        out_spec = {
+            k: v
+            for k, v in out["test_shapes"].items()
+            if k not in ("element", "element_id", "sampleid", "element_type")
+        }
+
+        assert out_spec == es.elements["test"]["shapes"]["test_shapes"]
 
     def test_get_element_should_return_one_matching_object(self, image_cyx):
         """`get_element()` returns the single object matching filters."""

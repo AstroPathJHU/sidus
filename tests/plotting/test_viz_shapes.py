@@ -13,10 +13,13 @@ from geopandas import GeoDataFrame
 import pytest
 
 from sidus import io
-from sidus.logging.exceptions import ElementLookupError
 from sidus import plotting as pl
 
-from .._helpers_tests import load_rna_sdata, load_astropath_plotting_sdata
+from .._helpers_tests import (
+    load_rna_sdata,
+    load_astropath_plotting_sdata,
+    _dummy_sdata,
+)
 
 
 class TestShowShapes:
@@ -113,7 +116,6 @@ class TestShowShapes:
             is None
         )
         plt.close("all")
-        print("test_basic_sdata_shape_plot passed")
 
 
 class TestShowShapesAstroPath:
@@ -125,17 +127,17 @@ class TestShowShapesAstroPath:
             sampleid_astropath, datafiles
         )
         # regular plot
-        print("test_astropath_shape_plot")
         assert pl.ShowShapes(data=spatialobj, sampleid=1).show() is None
-        print("test_astropath_shape_plot passed")
         plt.close("all")
 
-    def test_astropath_shape_plot_column(self, sampleid_astropath, datafiles):
+    def test_astropath_shape_plots_when_column_is_specified(
+        self, sampleid_astropath, datafiles
+    ):
         """test that a basic sdata object with a non-multiscale image plots"""
         spatialobj = load_astropath_plotting_sdata(
             sampleid_astropath, datafiles
         )
-        # color by var
+        # column in var
         assert (
             pl.ShowShapes(
                 data=spatialobj,
@@ -145,7 +147,7 @@ class TestShowShapesAstroPath:
             ).show()
             is None
         )
-        # column
+        # column in obs
         assert (
             pl.ShowShapes(
                 data=spatialobj,
@@ -163,7 +165,7 @@ class TestShowShapesAstroPath:
             "CD163": (255, 0, 255),
             "Tumor": (255, 127, 80),
         }
-        # color by a column and specify the color map
+        # color by a obs column and specify the color map as a dict
         assert (
             pl.ShowShapes(
                 data=spatialobj,
@@ -240,47 +242,41 @@ class TestShowShapesAstroPath:
 class TestShowShapesErrors:
     """Tests for `ShowShapes` errors."""
 
-    def test_show_shapes_input_errors(self, sampleid_pt15, datafiles):
+    def test_show_shapes_input_errors(self, image_cyx):
         """test that input errors are raised correctly"""
         #
-        sdata = load_rna_sdata(sampleid_pt15, datafiles)
+        sdata = _dummy_sdata(image_cyx)
         #
-        with pytest.raises(
-            ElementLookupError, match=r"No shapes found for requested ids.*"
-        ):
+        with pytest.raises(ValueError, match=r"Could not resolve a unique.*"):
             pl.ShowShapes(data=sdata).show()
         #
 
-    def test_element_id_input_error(self, sampleid_pt15, datafiles):
+    def test_element_id_input_error(self, image_cyx):
         #
-        sdata = load_rna_sdata(sampleid_pt15, datafiles)
+        sdata = _dummy_sdata(image_cyx)
         #
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
         ):
             pl.ShowShapes(data=sdata, shapes_element_id="nonexistent").show()
 
-    def test_table_column_lookup_input_error(self, sampleid_pt15, datafiles):
+    def test_table_column_lookup_input_error(self, image_cyx):
         #
-        sdata = load_rna_sdata(sampleid_pt15, datafiles)
+        sdata = _dummy_sdata(image_cyx)
         #
-        with pytest.raises(
-            ElementLookupError, match=r"No tables found for requested ids.*"
-        ):
+        with pytest.raises(ValueError, match=r"No tables found matching.*"):
             pl.ShowShapes(
                 data=sdata,
-                shapes_element_id="pt15",
-                table_name="pt15_rna",
+                shapes_element_id="test_shapes",
+                table_name="test_rna",
                 column="nonexistent",
             ).show()
 
-    def test_table_name_lookup_input_error(self, sampleid_pt15, datafiles):
+    def test_table_name_lookup_input_error(self, image_cyx):
         #
-        sdata = load_rna_sdata(sampleid_pt15, datafiles)
+        sdata = _dummy_sdata(image_cyx)
         #
-        with pytest.raises(
-            ElementLookupError, match=r"No tables found for requested ids.*"
-        ):
+        with pytest.raises(ValueError, match=r"No tables found matching.*"):
             pl.ShowShapes(
-                data=sdata, shapes_element_id="pt15", column="things"
+                data=sdata, shapes_element_id="test_shapes", column="things"
             ).show()

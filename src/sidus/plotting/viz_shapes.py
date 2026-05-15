@@ -32,6 +32,7 @@ from sidus.tools._utils import (
     _update_dict_with_defaults,
     _get_std_title,
 )
+from sidus.tools.sdata_utils._accessors_utils import TargetSpec
 from sidus.tools.sdata_utils._shapes import ShapesHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
@@ -600,20 +601,20 @@ class ShowShapes(ShowImage):
         #
         self._shapes = ShapesHandler(
             self.ehandler.sdata,
-            sampleid=self.ehandler.sampleid,
-            element_id=self.ehandler.selected_elements["shapes"],
+            sampleid=self.ehandler.samples,
+            element_id=self.ehandler.element_ids(element_type="shapes"),
             bb=self._images.bb,
             coordinate_system=self.coordinate_system,
             column=column,
             groups=groups,
         )
         #
-        self._shapes_data = self._shapes.get_shapes()
+        self._shapes.get_shapes()
 
-    def _get_filter_label(self, filter_dict):
+    def _get_filter_label(self, filter_dict: dict[str, TargetSpec]) -> str:
         #
         column, column_values = next(iter(filter_dict.items()))
-        sub_values = column_values.get("vals", column_values.get(column))
+        sub_values = column_values.vals
         #
         if sub_values is None:
             return str(column)
@@ -654,8 +655,8 @@ class ShowShapes(ShowImage):
             #
             plot_name.append(ganno_label)
         #
-        if not plot_name and self.ehandler.sampleid is not None:
-            plot_name.append(f"Sample ID: {self.ehandler.sampleid}")
+        if not plot_name and self.ehandler.samples is not None:
+            plot_name.append(f"Sample ID: {self.ehandler.samples}")
         #
         if plot_name:
             title = "\n".join(plot_name)
@@ -680,14 +681,14 @@ class ShowShapes(ShowImage):
             return ganno[ganno["spot_id"].notna()].copy(), "spots"
         return ganno.copy(), "shapes"
 
-    def _plot_shape(self, ganno_id: str, geom_data: GeoDataFrame) -> None:
+    def _plot_shape(self, geom_spec: dict[str, Any]) -> None:
         """
         Plot a single geometry dataset.
 
         Args:
             geom_data: Data to plot.
-            shape_key: Shape type to plot (annos, cells, shapes, spots).
         """
+        geom_data = geom_spec.get("shape")
         if geom_data is None or geom_data.empty:
             return
         #
@@ -698,7 +699,7 @@ class ShowShapes(ShowImage):
         )
         #
         column = None
-        column_filter = self._shapes.element_filters[ganno_id]["column"]
+        column_filter = geom_spec.get("column")
         #
         if column_filter:
             column = next(iter(column_filter.keys()))
@@ -746,8 +747,9 @@ class ShowShapes(ShowImage):
         Plots shapes, cells, and annotations using the specified configurations.
         """
         super().show()
-        for ganno_id, ganno in self._shapes_data.items():
-            self._plot_shape(ganno_id, ganno)
+        shapes_data = self._shapes.get_elements(include_specs=True)
+        for geom_spec in shapes_data.values():
+            self._plot_shape(geom_spec)
         #
         self.ax.set(**self._axes_kwargs)
         self._handle_fonts()

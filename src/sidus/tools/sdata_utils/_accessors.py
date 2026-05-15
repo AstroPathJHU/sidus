@@ -218,9 +218,34 @@ class ElementHandler:
             }
         )
 
-    def _query_element_value(
+    def _element_id(
         self,
         element_id: str,
+        sampleid: str,
+        element_type: str,
+        include_objects: bool = False,
+    ) -> dict[str, str]:
+        """
+        Construct element identifiers for suffix-based selection.
+
+        For example, with sampleid="sampleA" and element_type="images", this
+        would return {"images": "sampleA_image"} to be used for suffix-based
+        matching against available element keys.
+        """
+        spec = {
+            "element_id": element_id,
+            "sampleid": sampleid,
+            "element_type": element_type,
+        }
+        if include_objects:
+            spec["element"] = self.sdata[element_id]
+        return spec
+
+    def _query_element(
+        self,
+        element_id: str,
+        sampleid: str,
+        element_type: str,
         spec: Any,
         as_objects: bool = False,
         include_specs: bool = False,
@@ -234,15 +259,23 @@ class ElementHandler:
 
         Args:
             element_id: The element key to query.
+            sampleid: The sample ID the element belongs to.
+            element_type: The element type to which the element belongs.
             spec: The resolved target spec for the element.
             as_objects: Whether to return element objects instead of just
                 their specs.
             include_specs: Whether to include the resolved specs in the output.
         """
         if not as_objects:
-            return spec
+            return {
+                **self._element_id(element_id, sampleid, element_type),
+                **spec,
+            }
         if include_specs:
-            return {"element": self.sdata[element_id], **spec}
+            return {
+                **self._element_id(element_id, sampleid, element_type, True),
+                **spec,
+            }
         return self.sdata[element_id]
 
     def query_elements(
@@ -286,8 +319,8 @@ class ElementHandler:
         return {
             sample: {
                 etype: {
-                    eid: self._query_element_value(
-                        eid, spec, as_objects, include_specs
+                    eid: self._query_element(
+                        eid, sample, etype, spec, as_objects, include_specs
                     )
                     for eid, spec in element_map.items()
                     if id_filter is None or eid in id_filter
@@ -481,7 +514,6 @@ class ElementHandler:
                 elements[key] = self._target_normalizer.flatten_fields(
                     final_spec
                 )
-
         return elements
 
     def validate_coordinate_system_consistency(

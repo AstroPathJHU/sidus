@@ -5,7 +5,7 @@ Most methods access shapes from geopandas.GeoDataFrame
 format from SpatialData instances.
 """
 
-from typing import Optional, Union
+from typing import Optional, Union, Any
 
 from geopandas import GeoDataFrame
 import pandas as pd
@@ -16,10 +16,7 @@ from spatialdata.models import get_table_keys, ShapesModel
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._accessors import (
-    AnnotatedElementHandler,
-    ElementTypes,
-)
+from sidus.tools.sdata_utils._accessors import AnnotatedElementHandler
 from sidus.tools.sdata_utils._accessors_utils import TargetSpec
 from sidus.tools.sdata_utils._tables import TablesFilter
 from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
@@ -166,9 +163,7 @@ class ShapesHandler(AnnotatedElementHandler):
         #
         return ganno.dropna(subset=[column])
 
-    def _get_shape(
-        self, specs: dict[str, ElementTypes | TargetSpec]
-    ) -> GeoDataFrame:
+    def _get_shape(self, specs: dict[str, Any | TargetSpec]) -> GeoDataFrame:
         """
         Get the shape for the given ganno.
         """

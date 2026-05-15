@@ -475,10 +475,29 @@ class TestNamedSpecNormalizer:
         nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
 
         out = nrm.normalize("tables", None)
-        assert out == {}
+        assert not out
 
         out = nrm.normalize("tables", {})
-        assert out == {}
+        assert not out
+
+        out = nrm.normalize("tables", [None])
+        assert not out
+
+        out = nrm.normalize("tables", {None: {}})
+        assert out == {None: {}}
+
+    def test_should_normalize_none_dict_when_none_samples(self):
+        """Scalar ids normalize into a name-spec mapping."""
+        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+
+        out = nrm.normalize("samples", None)
+        assert out == {None: {}}
+
+        out = nrm.normalize("samples", [None])
+        assert out == {None: {}}
+
+        out = nrm.normalize("samples", {None: {}})
+        assert out == {None: {}}
 
         out = nrm.normalize("samples", {})
         assert out == {None: {}}

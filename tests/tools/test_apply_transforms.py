@@ -55,11 +55,7 @@ class TestApplyTransformsToImage:
         # Attach transforms at the DataTree level so each scale inherits them.
         _set_transformations(dt, {"out": Identity()})
 
-        out = apply_transforms_to_image(
-            dt,
-            image_element_id=dt,
-            coordinate_system="out",
-        )
+        out = apply_transforms_to_image(dt, coordinate_system="out")
 
         assert isinstance(out, DataTree)
         assert "/scale0" in out.groups and "/scale1" in out.groups
