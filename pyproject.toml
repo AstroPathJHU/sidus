@@ -61,6 +61,7 @@ test = [
     "pytest",
     "pylint-pytest",
     "pytest-datafiles",
+    "pytest-mock",
     "pre-commit",
     "sidus[r]",
 ]

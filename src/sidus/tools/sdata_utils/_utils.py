@@ -538,6 +538,7 @@ def _validate_transform(
     return transform
 
 
+# pylint: disable = too-many-return-statements
 def _get_table_value_key(
     table: AnnData, column: str, var_column: str, required: bool = True
 ) -> str:

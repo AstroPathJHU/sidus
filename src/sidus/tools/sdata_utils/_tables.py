@@ -91,10 +91,9 @@ class TablesHandler(ElementHandler):
         """
         The table name for the accessor.
 
-        Adding an input `table_name`, specifies essentially
-        that this accessor is for a single table vs an entire `datatype`
-        or 'project'. Downstream methods will only run on this `table_name` if
-        it was provided.
+        Adding an input `table_name`, specifies for that table vs an entire
+        `datatype` or 'project'. Downstream methods will only run on
+        this `table_name` if provided.
         """
         self.layer_name = layer
         #
@@ -116,21 +115,16 @@ class TablesHandler(ElementHandler):
         """
         The :term:`datatype_key` for the accessor.
 
-        By default will be inferred from the `project_table_name`
-        :term:`datatype_key`.
-        If the `dtype` input is provided, then it is compared to the
-        :term:`datatype_key` of the defined value there to the input `dtype`.
-        If no `dtype` is provided then we infer it from that key.
+        By default will be inferred from the input `table_name` or the
+        `project_table_name` :term:`datatype_key`.
         """
         self.project_table_name: str = keys[1]
         """
         The primary `project_table_name` for datatype to access.
 
-        If a table name is not input this will attempted to be inferred.
-        If only one table or one merged table is present that table name
-        is returned. If more than one of either is present, the first table
-        of each type respectively is returned. If a `dtype` is present, then
-        the lookup is prioritized for tables with the `dtype` extension.
+        Inferred from the input `table_name` or the `project_table_name`
+        :term:`datatype_key` for the group. Used for grouping operations
+        across tables.
         """
 
     @property
@@ -174,9 +168,6 @@ class TablesHandler(ElementHandler):
     def __get_dtype_keys(self, datatype_group: Mapping[str, Any]) -> list[str]:
         """
         Get the keys for the specified groups.
-
-        Args:
-            datatype_group: A mapping of group names to values.
         """
         if self.dtype is None:
             dtype_elements = set()
@@ -197,14 +188,7 @@ class TablesHandler(ElementHandler):
         or if there is only one datatype in the instance the project table name
         is inferred from one of those tables. Otherwise the first "merged"
         table or the first table is used to infer the project name.
-
-        Args:
-            table_name: The table name for the accessor. If not added will
-                attempted to be inferred.
-            dtype: The datatype for the view. By default will be inferred from
-                the `project_table_name` :term:`datatype_key`.
         """
-        # allow for lookup here (see tablehandler)
         tables = self.element_ids()
         #
         if len(tables) == 1:
@@ -274,9 +258,7 @@ class TablesHandler(ElementHandler):
         sampleid: Optional[Union[str, int]] = None,
     ) -> AnnData:
         """
-        Helper method to get a table.
-
-        Returns the :attr:`~.TablesHandler.table_name` by default.
+        Helper to get a table (:attr:`~.TablesHandler.table_name` default)
         """
         if isinstance(table_name, AnnData):
             return table_name
@@ -306,10 +288,6 @@ class TablesHandler(ElementHandler):
     ) -> list:
         """
         Builds a list of tables to iter on based on the input.
-
-        Args:
-            %(on_project)s
-            %(on_samples)s
         """
         if self.table_name is not None:
             return [self.table_name]
@@ -425,7 +403,6 @@ class TablesFilter(TablesHandler):
         """
         Evaluate the condition for awkward obsm fields
         """
-        #
         val = value.vals
         if not isinstance(val, (tuple, list)):
             return obsm_field == val
@@ -541,7 +518,6 @@ class TablesFilter(TablesHandler):
         """
         Handle the groups filter input and return a mask for the table and obsm
         """
-        #
         groups = dict(groups)
         #
         if not groups:
@@ -552,8 +528,7 @@ class TablesFilter(TablesHandler):
         common_mask = self._handle_tables_groups_filter(
             groups, table, common_mask
         )
-        # convert awkward filter and join with common mask if column
-        # is not an obsm awkward field filter
+        # convert awkward filter and join with common mask if column not awk
         obsm_mask = self._handle_obsm_groups_filter(groups, table)
         if obsm_mask is None:
             return common_mask, None
@@ -728,7 +703,6 @@ class TablesFilter(TablesHandler):
         """
         Returns the data from the specified element.
         """
-        #
         if element is None:
             #
             table = kwargs.get("table", None)
@@ -755,9 +729,7 @@ class TablesFilter(TablesHandler):
 
 def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
     """
-    Get the numeric and categorical columns from obs.
-
-    numeric ~ nunique < 20
+    Get the numeric and categorical columns from obs (numeric ~ nunique < 20)
     """
     numeric = []
     categorical = []
@@ -779,9 +751,6 @@ def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
     Args:
         adata: AnnData object to get the unique values from.
         element: The element to get unique values for. Can be "obs" or "var".
-
-    Returns:
-        A dictionary with unique indices and values for the specified element.
     """
     if element == "obs":
         unique = adata.obs.nunique()
@@ -796,8 +765,6 @@ def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
 def set_adata_nunique(adata: AnnData, unique_key: str = "data_nunique") -> None:
     """
     Set the nunique for obs and var in adata.
-
-    This is used to speed up the plotting methods.
     """
     if unique_key not in adata.uns:
         adata.uns[unique_key] = {}
@@ -968,9 +935,7 @@ def add_table_from_dataframe(
     Add a :class:`~pandas.DataFrame` to the tables element.
 
     The input is converted to a :class:`~anndata.AnnData` which
-    is subsequently added to the :class:`~spatialdata.SpatialData`
-    :attr:`~spatialdata.SpatialData.tables` with
-    :meth:`spatialdata.models.TableModel.parse`.
+    is subsequently added to the :class:`~spatialdata.SpatialData`.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object to
@@ -979,12 +944,9 @@ def add_table_from_dataframe(
         expression_ids: A list of expression columns to use for the
             `var` elements of :class:`~anndata.AnnData`.
         sample_id: The sampleid column (Defaults to "sampleid").
-        region_key: The region_key column (Defaults to "region")
-            and is added filled with "sampleid_X_cells_boundaries"
-            if not already present.
-        instance_id: The column to use for the
-            :class:`~spatialdata.SpatialData` instance key (Defaults
-            to 'cellid').
+        region_id: The column to use for the region key (Defaults to "region").
+        instance_id: The column used for matching obs to the region key
+            (Defaults to "cellid").
         coordinate_ids: A list of coordinate columns to use
             (Defaults to 'px', 'py').
         label: The label for the element which will be used for the

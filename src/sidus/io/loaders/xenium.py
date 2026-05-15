@@ -282,9 +282,14 @@ class XeniumSample(PathUtils):
         #
         target = self._get_table_target()
         self.specs["region"] = sidus_element_label(self.paths.sampleid, target)
+        # cells_zarr_ctx = _XeniumCells.open(
+        #    self.paths.spatial_rna, self.xenium_version
+        # )
         table = _get_tables_and_circles(
-            self.paths.spatial_rna, False, self.specs, False
+            self.paths.spatial_rna, self.specs, False, False
         )
+        if isinstance(table, tuple):
+            table = table[0]
         #
         self._get_cell_metadata(table)
         if "labels" in target:

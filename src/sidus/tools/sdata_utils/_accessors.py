@@ -175,12 +175,7 @@ class ElementHandler:
         Structured as a nested mapping of sample ID to element type to
         element key to resolved target spec.
         """
-        for element in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
-            for sample, sample_spec in sample_specs.items():
-                element_spec = element_specs[element]
-                self.elements[sample][element] = self.parse_elements(
-                    element, sample, base_spec, sample_spec, element_spec
-                )
+        self.parse_all_sample_elements(base_spec, sample_specs, element_specs)
         #
         self.validate_coordinate_system_consistency()
 
@@ -515,6 +510,22 @@ class ElementHandler:
                     final_spec
                 )
         return elements
+
+    def parse_all_sample_elements(
+        self,
+        base_spec: Mapping[str, Any],
+        sample_specs: Mapping[str, Mapping[str, Any]],
+        element_specs: Mapping[str, Mapping[str, Any]],
+    ):
+        """
+        Resolve and select elements for all samples and element types
+        """
+        for element in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
+            for sample, sample_spec in sample_specs.items():
+                element_spec = element_specs[element]
+                self.elements[sample][element] = self.parse_elements(
+                    element, sample, base_spec, sample_spec, element_spec
+                )
 
     def validate_coordinate_system_consistency(
         self, coordinate_system: Optional[Union[str, bool]] = None
