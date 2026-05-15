@@ -457,7 +457,10 @@ class ImageHandler(ElementHandler):
             scale: The scale to use. If None, will use the default scale if
                 available, otherwise will raise an error.
         """
-        element = self.get_element(element_id)
+        if isinstance(element_id, (DataArray, DataTree)):
+            element = element_id
+        else:
+            element = self.get_element(element_id)
         scale = scale if scale is not None else self.scale
         return _validate_image_scale(element, scale)
 
