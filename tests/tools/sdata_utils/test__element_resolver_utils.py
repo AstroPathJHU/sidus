@@ -582,9 +582,101 @@ class _FakeSpatialData:
 class TestElementSpecResolver:
     """Tests for `_ElementSpecResolver` request combination behavior."""
 
+    def test_requests_for_element_type_none_returns_request_per_element_type(
+        self,
+    ):
+        """Element requests with another sampleid do not apply."""
+        resolver = _ElementSpecResolver(element_type=None)
+        element_request = ElementRequest(
+            name="cells",
+            element_id="cells",
+            element_type="shapes",
+            sampleid="sampleB",
+        )
+        sample_request = ElementRequest(
+            name=None,
+            element_id=None,
+            element_type=None,
+            sampleid="sampleA",
+        )
+
+        out = resolver.requests_for_sample(
+            "sampleA", [element_request], {None: sample_request}
+        )
+        assert len(out) == 5
+        test = []
+        for element_type in ("images", "labels", "shapes", "points", "tables"):
+            merged_sample = ElementRequest(
+                name=None,
+                element_id=None,
+                element_type=element_type,
+                sampleid="sampleA",
+            )
+            test.append((None, sample_request, merged_sample))
+        assert out == test
+
+    def test_requests_for_multiple_element_types(
+        self,
+    ):
+        """Element requests with another sampleid do not apply."""
+        resolver = _ElementSpecResolver(element_type=None)
+        element_request = [
+            ElementRequest(
+                name="cells",
+                element_id="cells",
+                element_type="shapes",
+                sampleid=None,
+            ),
+            ElementRequest(
+                name="hires",
+                element_id="hires",
+                element_type="images",
+                sampleid=None,
+            ),
+        ]
+        sample_request = ElementRequest(
+            name=None,
+            element_id=None,
+            element_type=None,
+            sampleid="sampleA",
+        )
+
+        out = resolver.requests_for_sample(
+            "sampleA", element_request, {None: sample_request}
+        )
+        assert len(out) == 5
+        #
+        merged_request_1 = ElementRequest(
+            name="cells",
+            element_id="cells",
+            element_type="shapes",
+            sampleid="sampleA",
+        )
+        merged_request_2 = ElementRequest(
+            name="hires",
+            element_id="hires",
+            element_type="images",
+            sampleid="sampleA",
+        )
+        test = [
+            (element_request[0], sample_request, merged_request_1),
+            (element_request[1], sample_request, merged_request_2),
+        ]
+        for element_type in ("labels", "points", "tables"):
+            merged_sample = ElementRequest(
+                name=None,
+                element_id=None,
+                element_type=element_type,
+                sampleid="sampleA",
+            )
+            test.append((None, sample_request, merged_sample))
+        assert out[0][2] == test[0][2]
+        assert out[1][2] == test[1][2]
+        assert out[2][2] == test[2][2]
+
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
-        resolver = _ElementSpecResolver()
+        resolver = _ElementSpecResolver(element_type="shapes")
         sample_request = ElementRequest(kwargs={"foo": "sample"})
 
         out = resolver.requests_for_sample(
@@ -595,27 +687,42 @@ class TestElementSpecResolver:
             (
                 None,
                 sample_request,
-                ElementRequest(sampleid="sampleA", kwargs={"foo": "sample"}),
+                ElementRequest(
+                    sampleid="sampleA",
+                    element_type="shapes",
+                    kwargs={"foo": "sample"},
+                ),
             )
         ]
 
     def test_requests_for_sample_skips_nonmatching_element_sample(self):
         """Element requests with another sampleid do not apply."""
-        resolver = _ElementSpecResolver()
+        resolver = _ElementSpecResolver(element_type="shapes")
         element_request = ElementRequest(
             name="cells",
             element_id="cells",
             element_type="shapes",
             sampleid="sampleB",
         )
-
-        out = resolver.requests_for_sample("sampleA", [element_request], {})
-
-        assert not out
+        sample_request = ElementRequest(
+            name=None,
+            element_id=None,
+            element_type=None,
+            sampleid="sampleA",
+        )
+        out = resolver.requests_for_sample(
+            "sampleA", [element_request], {None: sample_request}
+        )
+        assert len(out) == 1
+        assert out[0][0] is None
+        assert out[0][1] == sample_request
+        assert out[0][2] == ElementRequest(
+            sampleid="sampleA", element_type="shapes"
+        )
 
     def test_merge_requests_rejects_conflicting_sampleid(self):
         """Merged requests must match the active sample scope."""
-        resolver = _ElementSpecResolver()
+        resolver = _ElementSpecResolver(element_type="shapes")
 
         with pytest.raises(ValueError, match=r"requested sampleid"):
             resolver.merge_requests(

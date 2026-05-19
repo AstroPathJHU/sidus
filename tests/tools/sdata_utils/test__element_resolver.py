@@ -653,6 +653,7 @@ class TestElementResolverSelectionViews:
         assert {
             (e.name, e.element_type, e.element_id, e.kwargs["foo"])
             for e in es.elements
+            if e.element_type in ("images", "shapes")
         } == {
             ("same_alias", "images", "test_hires_image", "image"),
             ("same_alias", "shapes", "test_shapes", "shape"),

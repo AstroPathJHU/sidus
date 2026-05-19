@@ -77,8 +77,8 @@ class ElementResolver:
         ...     data=sdata,
         ...     element_type="shapes",
         ...     sampleid={
-        ...         "A": {"images": ["hires"]},
-        ...         "B": {"images": ["hires"]},
+        ...         "A": {"elements": ["hires"]},
+        ...         "B": {"elements": ["hires"]},
         ...     },
         ...     shapes_element_id={
         ...         "cells": {"foo": "bar"},
@@ -146,7 +146,7 @@ class ElementResolver:
             element_type, sampleid, element_ids
         )
         #
-        self._spec_resolver = _ElementSpecResolver()
+        self._spec_resolver = _ElementSpecResolver(element_type=element_type)
         self._selector = _ElementSelector(
             self.sdata,
             element_type,
@@ -203,9 +203,7 @@ class ElementResolver:
         )
 
         request_candidates = self._spec_resolver.requests_for_sample(
-            sampleid,
-            self._element_specs,
-            sample_elements,
+            sampleid, self._element_specs, sample_elements
         )
 
         for element_request, sample_request, request in request_candidates:

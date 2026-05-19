@@ -403,22 +403,6 @@ class _NamedSpecNormalizer:
         self._target_spec_normalizer = TargetSpecNormalizer()
 
     @staticmethod
-    def drop_empty_elements(spec: MappingType[str, Any]) -> dict[str, Any]:
-        """
-        Drop keys whose values are ``None`` or empty container values.
-
-        Should handle cases for direct elements where the value is a
-        data object rather than a mapping, string, or int. In those cases, we
-        still want to keep it.
-        """
-        return {
-            key: value
-            for key, value in spec.items()
-            if value is not None
-            and (not isinstance(value, (dict, list)) or len(value) > 0)
-        }
-
-    @staticmethod
     def _direct_element_key(
         element_type: str | None,
         sampleid: str | None = None,
@@ -493,7 +477,14 @@ class _NamedSpecNormalizer:
         key: str | int | None,
         as_mapping: bool = True,
     ) -> ElementRequest:
-        """Normalize mapping-based named specs for samples or elements."""
+        """
+        Normalize mapping-based named specs for samples or elements.
+
+        Always return an ElementRequest, but when ``as_mapping=False``, use the
+        value itself as the request name when it is a string or int, rather than
+        using the mapping key as the name. This allows for more flexible parsing
+        of list/tuple-based specs that do not have explicit names.
+        """
         key = str(key) if key is not None else None
         sampleid = str(sampleid) if sampleid is not None else None
         if value is None:
@@ -509,7 +500,9 @@ class _NamedSpecNormalizer:
             element_id = self._assign_direct_element(
                 value, element_type, sampleid, key
             )
-            #
+            # keys are only used for lookup when element_id is None,
+            # so we can set the name to the key for better error
+            # messages, but only when the
             if element_type is not None and sampleid is None:
                 sampleid = element_id
             return ElementRequest(
@@ -552,7 +545,7 @@ class _NamedSpecNormalizer:
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
         """
-        Normalize sample/element-like input to ``{name: spec}`` mappings.
+        Normalize sample/element-like input to list of mappings.
         """
         if isinstance(value, Mapping) and not isinstance(value, DataTree):
             out = []
@@ -642,15 +635,15 @@ class _NamedSpecNormalizer:
         # This is already parsed by the ElementInputParser to a dict
         # of element_type to the input request.
         value = dict(value)
-        element_ids = self.drop_empty_elements(value)
         element_specs: list[ElementRequest] = []
-        for element_type, element in element_ids.items():
+        for element_type, element in value.items():
             if (
                 self.element_type is not None
                 and element_type != self.element_type
             ):
                 continue
-            element_specs.extend(self.normalize(element, element_type))
+            if element is not None:
+                element_specs.extend(self.normalize(element, element_type))
         #
         element_samples = {
             s.sampleid for s in element_specs if s.sampleid is not None
@@ -661,6 +654,9 @@ class _NamedSpecNormalizer:
 
 class _ElementSpecResolver:
     """Resolve sample-level and element-level selection specs."""
+
+    def __init__(self, element_type: str | None = None):
+        self.element_type = element_type
 
     @staticmethod
     def _request_key(
@@ -729,11 +725,35 @@ class _ElementSpecResolver:
 
         return base.merge(override, name=name, sampleid=sampleid)
 
+    def _validate_output_element_type_requests(
+        self, sampleid, out, sample_default
+    ) -> list:
+        #
+        for element_type in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
+            #
+            if (
+                self.element_type is not None
+                and element_type != self.element_type
+            ):
+                continue
+            #
+            if not any(spec[2].element_type == element_type for spec in out):
+                merged = self.merge_requests(
+                    None,
+                    sampleid,
+                    ElementRequest(element_type=element_type),
+                    sample_default,
+                )
+                #
+                out.append((None, sample_default, merged))
+        #
+        return out
+
     def requests_for_sample(
         self,
         sampleid: str | None,
         element_specs: list[ElementRequest],
-        sample_specs: dict[str | None, ElementRequest],
+        sample_elements: dict[str | None, ElementRequest],
     ) -> list[
         tuple[ElementRequest | None, ElementRequest | None, ElementRequest]
     ]:
@@ -743,46 +763,47 @@ class _ElementSpecResolver:
         Returns tuples of
         ``(element_request, sample_request, merged_request)``.
         """
+        #
         applicable_elements = [
             spec for spec in element_specs if spec.applies_to_sample(sampleid)
         ]
-
-        sample_specs = dict(sample_specs or {})
-        sample_default = sample_specs.get(None)
-        sample_named = {k: v for k, v in sample_specs.items() if k is not None}
-
-        out: list[
-            tuple[ElementRequest | None, ElementRequest | None, ElementRequest]
-        ] = []
-
-        used_element_keys: set[tuple[str | None, DataElementType | None]] = (
-            set()
-        )
-        used_sample_names: set[str | None] = set()
+        #
+        sample_elements = dict(sample_elements or {})
+        #
+        sample_default = sample_elements.get(None)
+        sample_named = {
+            k: v for k, v in sample_elements.items() if k is not None
+        }
+        #
+        out = []
+        used_element_keys = set()
+        used_sample_names = set()
 
         # 1) Match sample-element requests with global element requests by
         # name first, then by element selector. The selector fallback handles
         # scalar global element requests, whose normalized name may be None.
         for name, sample_request in sample_named.items():
-            element_request = next(
-                (
+            element_request = [
+                spec
+                for spec in applicable_elements
+                if spec.name == name
+                and self._element_types_match(spec, sample_request)
+            ]
+            if len(element_request) == 0:
+                element_request = [
                     spec
                     for spec in applicable_elements
-                    if spec.name == name
+                    if spec.element_id == sample_request.element_id
                     and self._element_types_match(spec, sample_request)
-                ),
-                None,
-            )
-            if element_request is None:
-                element_request = next(
-                    (
-                        spec
-                        for spec in applicable_elements
-                        if spec.element_id == sample_request.element_id
-                        and self._element_types_match(spec, sample_request)
-                    ),
-                    None,
+                ]
+            if len(element_request) > 1:
+                raise ValueError(
+                    f"Multiple global element requests match sample request "
+                    f"{sample_request} for sample {sampleid!r} with name "
+                    f"{name!r}; unable to resolve which to merge. Matching "
+                    f"requests: {element_request}"
                 )
+            element_request = next(iter(element_request), None)
             merged = self.merge_requests(
                 name, sampleid, element_request, sample_request
             )
@@ -793,26 +814,21 @@ class _ElementSpecResolver:
 
         # 2) Replicate unmatched global element requests across this sample
         # scope, applying sample-default scope overrides when present.
-        for element_request in applicable_elements:
-            if self._request_key(element_request) in used_element_keys:
+        # E.g. a global request for "image" would be applied to each sample,
+        # but global request for "sample1_image" would only be applied to
+        # "sample1".
+        for er in applicable_elements:
+            if self._request_key(er) in used_element_keys:
                 continue
             if self._is_default_sample_request(sample_default):
                 merged = self.merge_requests(
-                    element_request.name,
-                    sampleid,
-                    element_request,
-                    sample_default,
+                    er.name, sampleid, er, sample_default
                 )
-                out.append((element_request, sample_default, merged))
+                out.append((er, sample_default, merged))
             else:
-                merged = self.merge_requests(
-                    element_request.name,
-                    sampleid,
-                    element_request,
-                    None,
-                )
-                out.append((element_request, None, merged))
-            used_element_keys.add(self._request_key(element_request))
+                merged = self.merge_requests(er.name, sampleid, er, None)
+                out.append((er, None, merged))
+            used_element_keys.add(self._request_key(er))
 
         # 3) Keep any unmatched sample-named requests as standalone requests.
         for name, sample_request in sample_named.items():
@@ -821,12 +837,9 @@ class _ElementSpecResolver:
             merged = self.merge_requests(name, sampleid, None, sample_request)
             out.append((None, sample_request, merged))
 
-        # 4) If no requests were generated, keep sample-default only flow.
-        if not out and sample_default is not None:
-            merged = self.merge_requests(None, sampleid, None, sample_default)
-            out.append((None, sample_default, merged))
-
-        return out
+        return self._validate_output_element_type_requests(
+            sampleid, out, sample_default
+        )
 
 
 class _ElementSelector:
