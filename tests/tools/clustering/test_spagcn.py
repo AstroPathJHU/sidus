@@ -16,6 +16,11 @@ def test_basic_spagcn(datafiles):
     ext.preprocess(sample, filter_housekeeping=True)
     ext.basic_scanpy(sample)
     ext.cluster_leiden(sample)
+    #
+    new_obsm_keys = {"X_pca", "X_umap"}
+    assert new_obsm_keys.issubset(sample["pt15_rna"].obsm.keys())
+    assert new_obsm_keys.issubset(sample["pt19_rna"].obsm.keys())
+    #
     tl.spagcn(sample)
     #
     assert len(sample["pt15_rna"].obs.columns.tolist()) == 13

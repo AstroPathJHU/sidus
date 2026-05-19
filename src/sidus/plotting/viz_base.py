@@ -2,17 +2,20 @@
 basic class for graphing and visualizing things
 """
 
-from collections.abc import Mapping
 from math import ceil
 from types import MappingProxyType
-from typing import Any, Optional, Union
+from typing import Any, Mapping, MutableMapping
 
+from dask import dataframe as dd
 from cycler import cycler
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
+from geopandas import GeoDataFrame
+from spatialdata import SpatialData
+from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._accessors import ElementTypes, ElementHandler
+from sidus.tools.sdata_utils._handler import ElementHandler
 
 
 @_docstring.interpd
@@ -38,14 +41,21 @@ class VizBase:
 
     def __init__(
         self,
-        data: Optional[ElementTypes] = None,
-        sampleid: Optional[Union[str, int]] = None,
-        coordinate_system: Optional[str] = None,
+        data: (
+            SpatialData
+            | DataArray
+            | DataTree
+            | GeoDataFrame
+            | dd.DataFrame
+            | None
+        ) = None,
+        sampleid: str | int | Mapping[str, Any] | list | None = None,
+        coordinate_system: str | None = None,
         ax=None,
-        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        axes_visible: Optional[bool] = True,
-        fontsize: Optional[int] = 6,
+        fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        axes_visible: bool = True,
+        fontsize: int = 6,
         **kwargs,
     ):
         #
@@ -71,9 +81,16 @@ class VizBase:
 
     def _get_element_handler(
         self,
-        data: ElementTypes,
-        sampleid: Union[str, int],
-        coordinate_system: str,
+        data: (
+            SpatialData
+            | DataArray
+            | DataTree
+            | GeoDataFrame
+            | dd.DataFrame
+            | None
+        ),
+        sampleid: str | int | Mapping[str, Any] | list | None,
+        coordinate_system: str | None,
         **kwargs,
     ):
         """
@@ -90,6 +107,11 @@ class VizBase:
         for element in ["images", "labels", "shapes", "points"]:
             label = f"{element}_element_id"
             element_kwargs[label] = kwargs.pop(label, None)
+        #
+        element_kwargs["scale"] = kwargs.pop("scale", None)
+        element_kwargs["bb"] = kwargs.pop("bb", None)
+        element_kwargs["groups"] = kwargs.pop("groups", None)
+        element_kwargs["column"] = kwargs.pop("column", None)
         #
         ehandler = ElementHandler(
             data=data,

@@ -1,7 +1,6 @@
 """Reference paths for the spatial rna data."""
 
 from dataclasses import dataclass, InitVar
-from typing import Union, Optional
 from pathlib import Path
 import re
 
@@ -49,30 +48,30 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     %(path_io_note)s
     """
 
-    image: Optional[Union[Path, str, bool]]
-    dbload: Optional[Union[Path, str, bool]]
-    cells_table: Optional[Union[Path, str, bool]]
-    cells_boundaries: Optional[Union[Path, str, bool]]
-    nucleus_boundaries: Optional[Union[Path, str, bool]]
-    slideid: InitVar[Optional[str]]
-    batchid: Optional[Union[int, str]]
-    merge_config: Optional[Union[Path, str]]
-    ihc_image: Optional[Union[Path, str, bool]]
-    he_image: Optional[Union[Path, str, bool]]
+    image: str | Path | bool
+    dbload: str | Path | bool
+    cells_table: str | Path | bool | None
+    cells_boundaries: str | Path | bool | None
+    nucleus_boundaries: str | Path | bool | None
+    slideid: InitVar[str | None]
+    batchid: str | None
+    merge_config: str | Path | None
+    ihc_image: str | Path | bool
+    he_image: str | Path | bool
 
     def __init__(
         self,
         *args,
-        image: Optional[Union[Path, str, bool]] = True,
-        dbload: Optional[Union[Path, str, bool]] = True,
-        cells_table: Optional[Union[Path, str, bool]] = None,
-        cells_boundaries: Optional[Union[Path, str, bool]] = None,
-        nucleus_boundaries: Optional[Union[Path, str, bool]] = None,
-        slideid: Optional[str] = None,
-        batchid: Optional[Union[int, str]] = None,
-        merge_config: Optional[Union[Path, str]] = None,
-        ihc_image: Optional[Union[Path, str, bool]] = None,
-        he_image: Optional[Union[Path, str, bool]] = None,
+        image: str | Path | bool = True,
+        dbload: str | Path | bool = True,
+        cells_table: str | Path | bool | None = None,
+        cells_boundaries: str | Path | bool | None = None,
+        nucleus_boundaries: str | Path | bool | None = None,
+        slideid: str | None = None,
+        batchid: str | None = None,
+        merge_config: str | Path | None = None,
+        ihc_image: str | Path | bool = None,
+        he_image: str | Path | bool = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -156,7 +155,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         return None
 
     @property
-    def annotations(self) -> Optional[Path]:
+    def annotations(self) -> Path | None:
         """
         Annotations file path (e.g. \\*_regions.csv in dbload folder).
 
@@ -167,7 +166,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         return self._search_on_path(self.dbload / AstroPathCONST.ANNOTATIONS)
 
     @property
-    def annotations_metadata(self) -> Optional[Path]:
+    def annotations_metadata(self) -> Path | None:
         """
         Annotations metadata file path (e.g. \\*_annotations.csv in dbload).
 
@@ -180,7 +179,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         )
 
     @property
-    def fields(self) -> Optional[Path]:
+    def fields(self) -> Path | None:
         """
         Fields file path (e.g. \\*_fields.csv in dbload folder).
 

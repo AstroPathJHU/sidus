@@ -4,15 +4,27 @@ This module contains nn models for clustering.
 
 from dataclasses import dataclass
 import math
+import random
 
 import anndata
 import numpy as np
 from sklearn.cluster import KMeans
 import torch
 from torch import nn, optim, no_grad, sparse as torch_sparse
+from torch import manual_seed as torch_manual_seed
 
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.tools._math import cluster_means
+
+
+def _set_rand_seeds(seed: int = 100):
+    """
+    Helper method to set appropriate rand seeds
+    """
+    r_seed = t_seed = seed
+    random.seed(r_seed)
+    torch_manual_seed(t_seed)
+    np.random.seed(seed)
 
 
 class GraphConvolution1L(nn.Module):

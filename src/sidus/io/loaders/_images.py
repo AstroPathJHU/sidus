@@ -6,10 +6,11 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
-from typing import TypeAlias, Optional, Union
+from typing import Any, Mapping as MappingType, TypeAlias
 
 import dask.array as da
 import nibabel as nib
+from nibabel.spatialimages import SpatialImage
 import numpy as np
 from multiscale_spatial_image import to_multiscale
 from ome_zarr.io import ZarrLocation
@@ -44,14 +45,9 @@ class ImageType(str, Enum):
     NIFTI = "nifti"
 
 
-ImageInputTypes: TypeAlias = Union[
-    Path,
-    str,
-    DataArray,
-    DataTree,
-    da.Array,
-    np.ndarray,
-]
+ImageInputTypes: TypeAlias = (
+    Path | str | DataArray | DataTree | da.Array | np.ndarray
+)
 
 
 class ImageReaderBase:
@@ -91,7 +87,9 @@ class ImageReaderBase:
         """Read the image and return as a DataArray."""
 
     def _to_data_tree(
-        self, xarrays: Union[list[DataArray], Mapping], transforms: Mapping
+        self,
+        xarrays: list[DataArray] | MappingType[str, DataArray],
+        transforms: MappingType[str, Any],
     ):
         """
         Convert a list of xarrays to a datatree, and add transformations.
@@ -152,7 +150,7 @@ class DataArrayImageReader(ImageReaderBase):
         #
         return _validate_image_dims(image)
 
-    def _read_to_dataarray(self, group: Optional[str] = None, **_) -> DataArray:
+    def _read_to_dataarray(self, group: str | None = None, **_) -> DataArray:
         """
         Read the image and return as a DataArray.
         """
@@ -204,7 +202,7 @@ class DataTreeImageReader(DataArrayImageReader):
 
     _type = ImageType.DATATREE
 
-    def __init__(self, image_path: Union[DataTree, str, Path]):
+    def __init__(self, image_path: DataTree | str | Path):
         super().__init__(image_path)
 
     def _read_to_dataarrays(self) -> list[DataArray]:
@@ -253,12 +251,10 @@ class NIFTIImageReader(ImageReaderBase):
 
     _type = ImageType.NIFTI
 
-    def __init__(self, image_path: Union[str, Path]):
+    def __init__(self, image_path: str | Path):
         super().__init__(image_path)
 
-    def _to_spatial_image(
-        self, image: Union[da.Array, np.ndarray]
-    ) -> DataArray:
+    def _to_spatial_image(self, image: SpatialImage) -> DataArray:
         properties = ImageProperties.from_ras_affine(
             image.affine, zooms=image.header.get_zooms()
         )
@@ -273,7 +269,7 @@ class NIFTIImageReader(ImageReaderBase):
         else:
             dims = ("c", "y", "x")
         #
-        image = to_spatial_image(
+        image: DataArray = to_spatial_image(
             image, dims=dims, scale=scale, translation=origin
         )
         #
@@ -283,7 +279,7 @@ class NIFTIImageReader(ImageReaderBase):
 
     def _from_nifti(self, filepath: str) -> DataArray:
         #
-        nib_image = nib.load(filepath)
+        nib_image: SpatialImage = nib.load(filepath)
         ndim = nib_image.ndim
         #
         if ndim not in (3, 5):
@@ -326,7 +322,7 @@ class NDPIImageReader(ImageReaderBase):
 
     _type = ImageType.NDPI
 
-    def __init__(self, image_path: Union[str, Path]):
+    def __init__(self, image_path: str | Path):
         super().__init__(image_path)
 
     def _ndpi_to_spatial_images(self):
@@ -380,7 +376,9 @@ class NDPIImageReader(ImageReaderBase):
             self._validate_transform_dict(image),
         ]
 
-    def read(self, target_scales=10, method=None, **_) -> DataTree:
+    def read(
+        self, target_scales: int = 10, method: str | None = None, **_
+    ) -> DataTree:
         #
         data = self._ndpi_to_spatial_images()
         _transforms = self._get_transform(data[0])
@@ -422,7 +420,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
     _type = ImageType.OMEZARR
 
-    def __init__(self, image_path: Union[str, Path]):
+    def __init__(self, image_path: str | Path):
         super().__init__(image_path)
         #
         image_loc = ZarrLocation(Path(self._image_path))
@@ -483,7 +481,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
     def _get_coordinate_system_axes(
         self,
-        name: Optional[str] = None,
+        name: str | None = None,
         spatial: bool = False,
         fallback: bool = False,
     ) -> list[dict]:
@@ -650,7 +648,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
 
     _type = ImageType.DISPLACEMENTS
 
-    def __init__(self, image_path: Union[str, Path]):
+    def __init__(self, image_path: str | Path):
         super().__init__(image_path)
         #
         array = zarr.open(Path(self._image_path), mode="r")
@@ -813,7 +811,7 @@ class ImageReader:
         #
         return reader_class(image_path)
 
-    def _infer_zarr_type(self, image_path: Union[str, Path]) -> str:
+    def _infer_zarr_type(self, image_path: str | Path) -> str:
         """
         Infer the type of a zarr store based on its structure.
         """
@@ -898,7 +896,7 @@ class ImageReader:
         return reader_class
 
 
-def read_image(image_path: ImageInputTypes) -> Union[DataArray, DataTree]:
+def read_image(image_path: ImageInputTypes) -> DataArray | DataTree:
     """
     Read an image from the given path and return as a DataArray or DataTree.
 

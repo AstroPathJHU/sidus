@@ -45,15 +45,17 @@ class TestApplyTransformsToImage:
             name="image",
             attrs=dict(img0.attrs),
         )
-
-        dt = DataTree.from_dict(
-            {
-                "scale0": img0.to_dataset(name="image"),
-                "scale1": img1.to_dataset(name="image"),
-            }
-        )
+        imgs = {
+            "scale0": img0.to_dataset(name="image"),
+            "scale1": img1.to_dataset(name="image"),
+        }
+        #
+        dt = DataTree.from_dict(imgs)
         # Attach transforms at the DataTree level so each scale inherits them.
         _set_transformations(dt, {"out": Identity()})
+        assert "/scale0" in dt.groups and "/scale1" in dt.groups
+        assert isinstance(dt["scale0"]["image"].data, da.Array)
+        assert isinstance(dt["scale1"]["image"].data, da.Array)
 
         out = apply_transforms_to_image(dt, coordinate_system="out")
 

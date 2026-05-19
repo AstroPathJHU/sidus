@@ -4,20 +4,15 @@ Utilities for data input and output
 
 from dataclasses import dataclass
 import os
-from typing import Optional, Union
 from pathlib import Path
 from urllib.parse import urlparse
 
 import dask
 from numpy import nan
-from packaging.version import parse
+from packaging.version import parse, Version
 import pandas as pd
 from spatialdata.models import Image2DModel
-from spatialdata.transformations.transformations import (
-    Identity,
-    Scale,
-    Sequence,
-)
+from spatialdata.transformations import Identity, Scale, Sequence
 from spatialdata.transformations._utils import compute_coordinates
 from xarray import DataArray, open_zarr, DataTree
 import zarr
@@ -48,9 +43,7 @@ def _is_absolute_path(path: str) -> bool:
     return _is_url(path) or os.path.isabs(path)
 
 
-def _resolve_path(
-    path: str, reference_path: Optional[str | Path] = None
-) -> str:
+def _resolve_path(path: str, reference_path: str | Path | None = None) -> str:
     """
     Resolve a path with an optional reference path.
 
@@ -92,11 +85,11 @@ class PathUtils:
 
     @staticmethod
     def _path_join(
-        value1: Union[Path, str],
-        value2: Union[Path, str, list[Union[Path, str]]],
+        value1: Path | str,
+        value2: Path | str | list[Path | str],
     ) -> Path:
         """
-        :meth:`~pathlib.PurePath.joinpath` wrapper for reduced imports.
+        :meth:`~pathlib.PurePath.joinpath` wrapper for convience.
 
         Args:
             value1: left side of path join
@@ -110,7 +103,7 @@ class PathUtils:
         return Path.joinpath(value1, value2)
 
     @staticmethod
-    def _path_name(path: Union[Path, str]) -> Path:
+    def _path_name(path: Path | str) -> Path:
         """
         wrapper for getting the path name from an input path
 
@@ -120,7 +113,7 @@ class PathUtils:
         return Path(path).parent
 
     @staticmethod
-    def _parse_version(version_number):
+    def _parse_version(version_number) -> Version:
         """
         parse a version number using version.parse to compare two versions
         as numbers
@@ -132,7 +125,7 @@ class PathUtils:
         return parse(version_number)
 
     @staticmethod
-    def _replace_nan(data, mval=0):
+    def _replace_nan(data: pd.DataFrame, mval: float = 0) -> pd.DataFrame:
         """
         replace nans with a value, default it 0
 
@@ -142,7 +135,9 @@ class PathUtils:
         """
         return data.replace(nan, mval)
 
-    def _compare_versions(self, version_1, version_2, is_greater=True):
+    def _compare_versions(
+        self, version_1: str, version_2: str, is_greater: bool = True
+    ) -> bool:
         """
         compare two version numbers using ``packaging.version.parse``.
         Will return true if ``version_1`` > ``version_2`` and ``is_greater``
@@ -162,7 +157,9 @@ class PathUtils:
         return self._parse_version(version_1) < self._parse_version(version_2)
 
 
-def _get_data_from_ome_image(image_path, level):
+def _get_data_from_ome_image(
+    image_path: Path | str, level: int
+) -> tuple[DataArray, list[str]]:
     """
     Get data and c_coords from a single OME image scale.
     """
@@ -175,7 +172,9 @@ def _get_data_from_ome_image(image_path, level):
     return xdata, c_coords
 
 
-def _get_data_from_image(image_path, scale_name):
+def _get_data_from_image(
+    image_path: Path | str, scale_name: str
+) -> tuple[DataArray, list[str]]:
     """
     Get data and c_coords from a single image scale.
     """
@@ -187,7 +186,9 @@ def _get_data_from_image(image_path, scale_name):
     return xdata["image"].transpose("c", "y", "x"), c_coords
 
 
-def _add_image_scale(image_path, level, scale_name, is_ome):
+def _add_image_scale(
+    image_path: Path | str, level: int, scale_name: str, is_ome: bool
+) -> DataArray:
     """
     Add a single image scale to the :class:`~xarray.DataTree`.
 
@@ -223,7 +224,7 @@ def _add_image_scale(image_path, level, scale_name, is_ome):
     return im.to_dataset(name="image", promote_attrs=True)
 
 
-def read_multiscale_image(image_path: Union[Path, str]) -> DataTree:
+def read_multiscale_image(image_path: Path | str) -> DataTree:
     """
     Read a multiscale :class:`~xarray.DataTree` from a zarr store.
 

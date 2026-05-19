@@ -115,7 +115,9 @@ class TestImageHandler:
     ):
         """Non-multiscale images return directly when no scale is requested."""
         sdata = _dummy_sdata(image_cyx)
-        image_handler = ImageHandler(sdata, "test", element_id="hires_image")
+        image_handler = ImageHandler.from_inputs(
+            sdata, "test", images_element_id="hires_image"
+        )
 
         out = image_handler.image_at_scale()
 
@@ -124,11 +126,11 @@ class TestImageHandler:
     def test_cropped_image_should_use_explicit_bounding_box(self, image_cyx):
         """Explicit bounding boxes crop channel-first image arrays."""
         sdata = _dummy_sdata(image_cyx)
-        image_handler = ImageHandler(
+        image_handler = ImageHandler.from_inputs(
             sdata,
             "test",
-            element_id="hires_image",
-            bb=(10, 5, 30, 25),
+            images_element_id="hires_image",
+            bbox=(10, 30, 5, 25),
         )
 
         out = image_handler.cropped_image()

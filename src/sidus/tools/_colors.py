@@ -1,7 +1,7 @@
 """color mapping and transformation utilities"""
 
 from collections.abc import Mapping
-from typing import Optional, Union, Any
+from typing import Any, Mapping as MappingType
 
 import dask.array as da
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
@@ -13,7 +13,7 @@ from sidus.shared._constants import DCONST, MIFDEFCONST
 
 
 def _hexcolor_df_to_cmap(
-    hexcolors_df: Union[DataFrame, dict, np.ndarray], layer_name: str = "layer"
+    hexcolors_df: DataFrame | dict | np.ndarray, layer_name: str = "layer"
 ):
     """color df to cmap"""
     if isinstance(hexcolors_df, np.ndarray):
@@ -139,8 +139,8 @@ class ColorMaps:
 
     def __init__(
         self,
-        cmap: Union[str, DataFrame, Mapping[str, Any]] = None,
-        column: Optional[str] = None,
+        cmap: str | DataFrame | MappingType[str, Any] | None = None,
+        column: str | None = None,
         data_df=None,
         plotting_backend: str = "geopandas",
         categorical=True,
@@ -283,12 +283,12 @@ class ColorMaps:
 
 
 def validate_cmap(
-    cmap: Union[str, DataFrame, Mapping[str, Any]] = None,
-    column: Optional[str] = None,
-    data_df: Optional[DataFrame] = None,
+    cmap: str | DataFrame | MappingType[str, Any] | None = None,
+    column: str | None = None,
+    data_df: DataFrame | None = None,
     plotting_backend: str = "geopandas",
     categorical: bool = True,
-) -> Union[Mapping[str, Any], Colormap, list]:
+) -> str | list | Colormap | dict[str, Any]:
     """
     Validate and prepare a colormap for use in plotting.
 

@@ -5,8 +5,6 @@ Most methods access images from the xarray.DataTree and xarray.DataArray
 format from SpatialData instances.
 """
 
-from typing import Any, Optional, TypeAlias, Union
-
 import dask.array as da
 import numpy as np
 from spatialdata import SpatialData
@@ -16,13 +14,14 @@ from xarray import DataTree, DataArray
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._accessors import ElementHandler
-from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
+from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._elements import DataElementType
+from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
-ImageElementType: TypeAlias = Union[str, DataArray, DataTree]
 
-
-def add_image(sdata: SpatialData, image, label: str, **kwargs):
+def add_image(
+    sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs
+):
     """
     Add an image to the `sdata` setting default coordinate systems and dims.
 
@@ -53,7 +52,7 @@ def add_image(sdata: SpatialData, image, label: str, **kwargs):
 
 
 def _compute_coordinates(
-    image: DataArray, reference_shape: Optional[tuple] = None
+    image: DataArray, reference_shape: tuple | None = None
 ) -> DataArray:
     """
     Compute coordinates for the image based on its shape and a reference.
@@ -81,8 +80,8 @@ def _compute_coordinates(
 
 
 def _validate_image_dims(
-    image: Union[np.ndarray, da.Array, DataArray],
-    input_dims: Optional[list] = None,
+    image: np.ndarray | da.Array | DataArray,
+    input_dims: list | None = None,
 ) -> DataArray:
     """
     Check for the correct number of and the channel dimension is first.
@@ -137,8 +136,8 @@ def _validate_image_dims(
 
 
 def _validate_image_scale(
-    image: Union[DataTree, DataArray, list, tuple],
-    scale: Union[str, int] = None,
+    image: DataTree | DataArray | list | tuple,
+    scale: str | int | None = None,
 ) -> str:
     """
     Helper function to find a scale in multiscale image groups.
@@ -389,7 +388,7 @@ class ImageProperties:
 
 
 @_docstring.interpd
-class ImageHandler(ElementHandler):
+class ImageHandler(DataHandlerBase):
     """
     Handle the image when needed, mainly used by plotting methods.
 
@@ -407,67 +406,12 @@ class ImageHandler(ElementHandler):
         %(element_coordinate_system)s
     """
 
-    def __init__(
-        self,
-        *args,
-        element_id: Optional[Union[str, list[str], DataArray, DataTree]] = None,
-        bb: Union[tuple[int], list[int]] = None,
-        scale: Optional[Union[str, int]] = None,
-        **kwargs: Any,
-    ):
-        super().__init__(
-            *args, images_element_id=element_id, fallback_all=True, **kwargs
-        )
-        #
-        self.element_type = "images"
-        self.bb = bb
-        self.scale = scale
-
-    @property
-    def bb(self):
-        """the bounding box (xmin, ymin, xmax, ymax)"""
-        return self.__bb
-
-    @bb.setter
-    def bb(self, bb):
-        #
-        if not self.element_ids():
-            self.__bb = bb
-            return
-        #
-        if bb is None:
-            element = next(iter(self.get_elements().values()))
-            bb = _bb_from_extent(element, self.coordinate_system)
-        #
-        self.__bb = bb
-
-    def get_scale(
-        self,
-        element_id: Optional[ImageElementType] = None,
-        scale: Optional[Union[str, int]] = None,
-    ) -> Optional[str]:
-        """
-        Get the scale to use for the image from the datatree
-
-        Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
-            scale: The scale to use. If None, will use the default scale if
-                available, otherwise will raise an error.
-        """
-        if isinstance(element_id, (DataArray, DataTree)):
-            element = element_id
-        else:
-            element = self.get_element(element_id)
-        scale = scale if scale is not None else self.scale
-        return _validate_image_scale(element, scale)
+    element_type = DataElementType.IMAGES
 
     def image_at_scale(
         self,
-        element_id: Optional[ImageElementType] = None,
-        scale: Optional[Union[str, int]] = None,
+        element_id: str | None = None,
+        scale: str | int | None = None,
     ) -> DataArray:
         """
         Get the full size image at the selected scale
@@ -481,13 +425,14 @@ class ImageHandler(ElementHandler):
                 available, otherwise will raise an error.
         """
         element = self.get_element(element_id)
-        scale = self.get_scale(element, scale)
+        scale = self.get_scale(element_id, scale)
+        _validate_image_scale(element, scale)
         return element if scale is None else element[scale]["image"]
 
     def cropped_image(
         self,
-        element_id: Optional[ImageElementType] = None,
-        scale: Optional[Union[str, int]] = None,
+        element_id: str | None = None,
+        scale: str | int | None = None,
     ) -> DataArray:
         """
         Crop the image to the bounding box and return the cropped image.
@@ -502,10 +447,15 @@ class ImageHandler(ElementHandler):
         """
         element = self.image_at_scale(element_id, scale)
         #
-        if self.bb is None:
-            self.bb = _bb_from_extent(element, self.coordinate_system)
+        bbox = self.get_bbox(element_id=element_id)
         #
-        scaled_bb = _get_scaled_bb(element, self.bb, self.coordinate_system)
+        if bbox is None:
+            return element
+        #
+        scaled_bb = _get_scaled_bb(
+            element, bbox.as_array, self.get_coordinate_system()
+        )
+        print(type(element))
         return element[
             :, scaled_bb[1] : scaled_bb[3], scaled_bb[0] : scaled_bb[2]
         ]

@@ -2,7 +2,6 @@
 build a visium sample object.
 """
 
-from typing import Optional, Union
 from pathlib import Path
 
 import dask.dataframe as dd
@@ -10,10 +9,7 @@ from geopandas import GeoDataFrame
 from pandas import DataFrame, read_csv
 from pyarrow.parquet import read_table as pq_read_table
 from spatialdata import SpatialData
-from spatialdata.models import (
-    ShapesModel,
-    PointsModel,
-)
+from spatialdata.models import ShapesModel, PointsModel
 from shapely import from_wkt
 
 
@@ -59,7 +55,7 @@ class MergeConfig(PathUtils):
         merge_config: The path to a merge config file.
     """
 
-    def __init__(self, merge_config_path: Union[Path, str, bool], batchid):
+    def __init__(self, merge_config_path: str | Path | bool, batchid):
         self.merge_config = merge_config_path
         self.batchid = batchid
         """
@@ -268,8 +264,8 @@ class AstroSample(PathUtils):
     def __init__(
         self,
         *args,
-        datatype: Optional[str] = None,
-        merged_key: Optional[str] = MODALITYCONST.MIF_MERGED_KEY,
+        datatype: str | None = None,
+        merged_key: str = MODALITYCONST.MIF_MERGED_KEY,
         **kwargs,
     ):
         self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(

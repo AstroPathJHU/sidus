@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import MutableMapping, Optional, Sequence, TypeAlias, Union
+from typing import Any, Mapping as MappingType, TypeAlias
 
 import dask.array as da
 import numpy as np
@@ -39,16 +39,16 @@ class TransformFromPathBase:
     """
 
     _type: TransformFromPathType
-    _transform_path: Optional[Union[str, Path]]
+    _transform_path: str | Path | None
     """
     Path to original transform, if any.
     """
-    _base_path: Optional[Union[str, Path]]
+    _base_path: str | Path | None
     """
     Base path for writing files.
     """
 
-    def __init__(self, transform_path: Optional[Union[str, Path]] = None):
+    def __init__(self, transform_path: str | Path | None = None):
         self._transform_path = None
         self._base_path = (
             Path(transform_path) if transform_path is not None else None
@@ -60,7 +60,7 @@ class TransformFromPathBase:
         return self._type
 
     @property
-    def transform_path(self) -> Optional[Path]:
+    def transform_path(self) -> Path:
         """Original transform path, if any."""
         if self._base_path is not None:
             return self._base_path
@@ -71,7 +71,7 @@ class TransformFromPathBase:
         return self._transform_path
 
     @transform_path.setter
-    def transform_path(self, path: Optional[Union[str, Path]]):
+    def transform_path(self, path: str | Path | None):
         """Set the original transform path."""
         self._update_transform_path(path)
 
@@ -84,27 +84,19 @@ class TransformFromPathBase:
     @abstractmethod
     def transform(
         self,
-    ) -> Union[
-        np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray], DataArray
-    ]:
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | DataArray:
         """Get the transform data."""
 
-    def _update_transform_path(self, path: Optional[Union[str, Path]]):
+    def _update_transform_path(self, path: str | Path | None):
         """Update the transform path."""
         self._transform_path = (
             Path(path) if path is not None else self._transform_path
         )
 
 
-TransformInputTypes: TypeAlias = Union[
-    str,
-    Path,
-    np.ndarray,
-    da.Array,
-    TransformFromPathBase,
-    list,
-    tuple[np.ndarray, np.ndarray, np.ndarray],
-]
+TransformInputTypes: TypeAlias = (
+    str | Path | np.ndarray | da.Array | TransformFromPathBase | list | tuple
+)
 
 
 @dataclass(init=False)
@@ -129,14 +121,14 @@ class AffineFromPath(TransformFromPathBase):
 
     def __init__(
         self,
-        x: Union[
-            str,
-            Path,
-            np.ndarray,
-            da.Array,
-            tuple[np.ndarray, np.ndarray, np.ndarray],
-        ],
-        transform_path: Optional[Union[str, Path]] = None,
+        x: (
+            str
+            | Path
+            | np.ndarray
+            | da.Array
+            | tuple[np.ndarray, np.ndarray, np.ndarray]
+        ),
+        transform_path: str | Path | None = None,
         deshear: bool = False,
         **_,
     ):
@@ -155,7 +147,7 @@ class AffineFromPath(TransformFromPathBase):
     @property
     def transform(
         self,
-    ) -> Union[np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self._affine
 
     @property
@@ -207,8 +199,8 @@ class AffineFromPath(TransformFromPathBase):
         return q @ d  # flip columns of Q as needed
 
     def _coerce_affine(
-        self, x: Union[tuple, np.ndarray]
-    ) -> Union[np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+        self, x: tuple[np.ndarray, np.ndarray, np.ndarray] | np.ndarray
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
         #
         if isinstance(x, np.ndarray):
             x = np.asarray(x, dtype=np.float64)
@@ -231,7 +223,7 @@ class AffineFromPath(TransformFromPathBase):
         return tuple(np.asarray(t, dtype=np.float64) for t in x)
 
     def _from_mat(
-        self, transform_path: Union[str, Path]
+        self, transform_path: str | Path
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Extract the centered transformation matrix from a .mat file.
@@ -290,14 +282,14 @@ class AffineFromPath(TransformFromPathBase):
 
     def _parse_affine(
         self,
-        x: Union[
-            str,
-            Path,
-            np.ndarray,
-            da.Array,
-            tuple[np.ndarray, np.ndarray, np.ndarray],
-        ],
-    ) -> Union[np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+        x: (
+            str
+            | Path
+            | np.ndarray
+            | da.Array
+            | tuple[np.ndarray, np.ndarray, np.ndarray]
+        ),
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
         if isinstance(x, (str, Path)):
             p = Path(x)
             suf = "".join(p.suffixes).lower()
@@ -336,8 +328,8 @@ class TransformFromPath:
     def create_transform(
         cls,
         x: TransformInputTypes,
-        transform_path: Optional[str | Path] = None,
-        transform_type: Optional[TransformFromPathType] = None,
+        transform_path: str | Path | None = None,
+        transform_type: TransformFromPathType | None = None,
         **kwargs,
     ) -> TransformFromPathBase:
         """
@@ -404,7 +396,7 @@ class TransformFromPath:
         return transform_class
 
     def _transform_type_from_path(
-        self, path: Union[str, Path]
+        self, path: str | Path
     ) -> TransformFromPathType:
         """Infer transform type from file path."""
         p = Path(path)
@@ -428,7 +420,7 @@ class TransformFromPath:
     def _infer_transform_type(
         self,
         x: TransformInputTypes,
-        input_transform_type: Optional[TransformFromPathType] = None,
+        input_transform_type: TransformFromPathType | None = None,
     ) -> TransformFromPathType:
         """
         Infer transform type from input.
@@ -463,7 +455,7 @@ class TransformFromPath:
 
 def parse_transform_path(
     x: TransformInputTypes,
-    transform_path: Optional[Union[str, Path]] = None,
+    transform_path: str | Path | None = None,
     **kwargs,
 ) -> TransformFromPathBase:
     """
@@ -486,8 +478,8 @@ def parse_transform_path(
 
 
 def _get_spatial_axes(
-    axes: Sequence[Mapping], use_spatial_axes: bool = True
-) -> list[Mapping]:
+    axes: list[MappingType], use_spatial_axes: bool = True
+) -> list[dict[str, Any]]:
     """Get spatial axes from a list of axis metadata."""
     if not use_spatial_axes:
         return list(axes)
@@ -512,7 +504,8 @@ def _get_spatial_axes(
 
 
 def _spatial_indices(
-    axes: Sequence[Mapping], spatial_axes: Sequence[Mapping] = None
+    axes: list[MappingType[str, Any]],
+    spatial_axes: list[MappingType[str, Any]] = None,
 ) -> list[int]:
     """Get indices of spatial axes from a list of axis metadata."""
     if spatial_axes is None:
@@ -524,8 +517,8 @@ def _spatial_indices(
 
 
 def _normalize_transform_parameters(
-    xform: list, transform_type: str, axes: Sequence[Mapping]
-) -> MutableMapping:
+    xform: list, transform_type: str, axes: list[MappingType[str, Any]]
+) -> list[dict[str, Any]]:
     """
     Drop non-spatial parameters from inline vector/matrix transforms.
     Path-valued transforms are handled elsewhere.
@@ -583,11 +576,11 @@ def _normalize_transform_parameters(
 
 
 def _normalize_transform(
-    axes: Sequence[Mapping],
-    transform: Mapping,
+    axes: list[MappingType[str, Any]],
+    transform: MappingType[str, Any],
     input_name: str = "intrinsic",
     output_name: str = "global",
-    reference_path: Optional[str | Path] = None,
+    reference_path: str | Path | None = None,
 ) -> dict:
     """Normalize a transform dictionary."""
     transform_type = transform.get("type")
@@ -662,12 +655,12 @@ def _normalize_transform(
 
 
 def validate_transform_dict(
-    image: Optional[DataArray] = None,
-    axes: Optional[list[Mapping]] = None,
-    transform: Optional[Mapping] = None,
+    image: DataArray | None = None,
+    axes: list[MappingType[str, Any]] | None = None,
+    transform: MappingType[str, Any] | None = None,
     input_name: str = "intrinsic",
     output_name: str = "global",
-    reference_path: Optional[str | Path] = None,
+    reference_path: str | Path | None = None,
 ) -> dict:
     """
     Normalize an NGFF-ish transform dictionary into a SpatialData-compatible

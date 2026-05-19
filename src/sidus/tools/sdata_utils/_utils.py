@@ -5,14 +5,16 @@ Utilities for interacting with :class:`~spatialdata.SpatialData`.
 from collections import defaultdict
 from collections.abc import Mapping
 from re import compile as re_compile
-from typing import Union, Optional
+from typing import Mapping as MappingType, NamedTuple, Self
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
+from dask import dataframe as dd
 import numpy as np
+from geopandas import GeoDataFrame
 import pandas as pd
 from spatialdata import SpatialData, get_extent
-from spatialdata.models import TableModel, SpatialElement
+from spatialdata.models import TableModel
 from spatialdata.transformations import (
     get_transformation,
     Identity,
@@ -22,6 +24,7 @@ from spatialdata.transformations._utils import (
     _get_transformations,
     _set_transformations,
 )
+from xarray import DataArray, DataTree
 
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import CoordinateSystemError
@@ -31,9 +34,9 @@ from sidus.tools._utils import _join_list, _as_list, _column_to_category
 
 
 def sidus_element_label(
-    sampleid: Union[str, int],
+    sampleid: str | int | None,
     element_label: str,
-    sample_label: Optional[Union[bool, str]] = None,
+    sample_label: str | None = None,
 ) -> str:
     """Generalize element label creation"""
     sampleid = str(sampleid) if sampleid is not None else None
@@ -47,8 +50,8 @@ def sidus_element_label(
 def _set_sidus_attr(
     attrs: dict,
     key: str,
-    default: Optional[str] = None,
-    input_value: Optional[str] = None,
+    default: str | None = None,
+    input_value: str | None = None,
 ):
     """Set a sidus attribute key in the attrs dictionary."""
     if input_value:
@@ -65,13 +68,13 @@ def _set_sidus_attr(
 
 
 def update_sidus_attrs(
-    sdata: Union[SpatialData, AnnData],
-    table_key: Optional[str] = None,
-    datatype_key: Optional[str] = None,
-    modality_key: Optional[str] = None,
-    merged_key: Optional[str] = None,
-    sampleid_key: Optional[str] = None,
-    sampleid: Optional[Union[str, int, list]] = None,
+    sdata: SpatialData | AnnData,
+    table_key: str | None = None,
+    datatype_key: str | None = None,
+    modality_key: str | None = None,
+    merged_key: str | None = None,
+    sampleid_key: str | None = None,
+    sampleid: str | int | list | None = None,
 ) -> SpatialData:
     """
     Update or add the :term:`sidus attributes` in *tables* of `sdata`.
@@ -163,7 +166,13 @@ def update_sidus_attrs(
     return sdata if table_key is not None else table
 
 
-def _validate_lookup_elements(output, element_name, label, sampleid, expected):
+def _validate_lookup_elements(
+    output: list,
+    element_name: str,
+    label: str | None,
+    sampleid: str | int | None,
+    expected: int | None,
+) -> list:
     """
     Validate the output of a lookup function for a given element type.
     """
@@ -198,10 +207,10 @@ def _validate_lookup_elements(output, element_name, label, sampleid, expected):
 
 def lookup_element(
     element,
-    label: Optional[str] = None,
-    sampleid: Optional[Union[str, int]] = None,
+    label: str | None = None,
+    sampleid: str | int | None = None,
     exclusive_label: bool = False,
-    expected: Optional[int] = None,
+    expected: int | None = None,
 ) -> list:
     """
     Lookup element keys by full name, suffix-like label, and/or sampleid.
@@ -316,8 +325,8 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
 
 
 def _get_table_groups(
-    sdata: SpatialData,
-    elements: list[str] = None,
+    sdata: SpatialData | MappingType[str, AnnData],
+    elements: list[str] | None = None,
 ) -> tuple[defaultdict, defaultdict, defaultdict]:
     """
     Fill the attributes from :attr:`~spatialdata.SpatialData.tables`.
@@ -359,7 +368,10 @@ def _get_table_groups(
     return table_groups, table_datatypes, datatype_samples
 
 
-def _validate_transform_attrs(element, default_transform=None):
+def _validate_transform_attrs(
+    element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    default_transform: str | None = None,
+):
     """
     Validate that the element has the necessary transforms attr for SpatialData
     """
@@ -395,8 +407,8 @@ def _validate_transform_attrs(element, default_transform=None):
 
 
 def _validate_coordinate_system(
-    element: Optional[SpatialElement] = None,
-    coordinate_system: Optional[str] = None,
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
+    coordinate_system: str | None = None,
 ):
     """
     Validate the coordinate system for a given element.
@@ -428,8 +440,8 @@ def _validate_coordinate_system(
 
 def _validate_coordinate_system_consistency(
     sdata: SpatialData,
-    elements: list[str] = None,
-    coordinate_system: Optional[Union[str, bool]] = None,
+    elements: list[str] | None = None,
+    coordinate_system: str | bool | None = None,
 ):
     """
     Validate that the coordinate system is consistent across the elements.
@@ -493,9 +505,9 @@ def _validate_coordinate_system_consistency(
 
 
 def _validate_transform(
-    element: SpatialElement,
-    coordinate_system: Optional[str] = None,
-    transform: Optional[Union[BaseTransformation, np.ndarray]] = None,
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    coordinate_system: str | None = None,
+    transform: BaseTransformation | np.ndarray | None = None,
     inverse: bool = False,
 ) -> np.ndarray:
     """
@@ -540,7 +552,10 @@ def _validate_transform(
 
 # pylint: disable = too-many-return-statements
 def _get_table_value_key(
-    table: AnnData, column: str, var_column: str, required: bool = True
+    table: AnnData,
+    column: str | None,
+    var_column: str | None = None,
+    required: bool = True,
 ) -> str:
     """
     Determine where a requested value is stored in an AnnData table.
@@ -580,8 +595,8 @@ def _get_table_value_key(
 
 def _get_table_value_keys(
     table: AnnData,
-    column: Union[str, list],
-    var_column: Optional[Union[str, list]] = None,
+    column: str | list[str] | None = None,
+    var_column: str | list[str] | None = None,
     required: bool = True,
 ) -> list[str]:
     """
@@ -628,9 +643,9 @@ def _get_table_value_keys(
 def _merge_vars(
     df1: pd.DataFrame,
     df2: pd.DataFrame,
-    suffix: str = None,
+    suffix: str | None = None,
     how: str = DCONST.OUTER_JOIN,
-    on: list[str] = None,
+    on: list[str] | None = None,
 ) -> pd.DataFrame:
     """
     merge list of data frames on clone name
@@ -656,10 +671,10 @@ def _merge_vars(
 # pylint: disable = inconsistent-return-statements
 def concat_tables(
     sdata: SpatialData,
-    datatype: str = None,
-    sampleids: Optional[list[str]] = None,
-    table_name: Optional[str] = None,
-    vars_to_keep: Optional[list[str]] = None,
+    datatype: str | None = None,
+    sampleids: list[str] | None = None,
+    table_name: str | None = None,
+    vars_to_keep: list[str] | None = None,
     inplace: bool = True,
     **concat_kwargs,
 ):
@@ -734,7 +749,132 @@ def concat_tables(
         return adata
 
 
-def _bb_from_extent(element: SpatialElement, coordinate_system: str) -> list:
+class BBox(NamedTuple):
+    """
+    Bounding box with optional min and max values for x, y, and z coordinates.
+    """
+
+    ymin: float | None = None
+    ymax: float | None = None
+    xmin: float | None = None
+    xmax: float | None = None
+    zmin: float | None = None
+    zmax: float | None = None
+
+    @classmethod
+    def from_dict(cls, bbox: float | dict[str, tuple[float, float]]) -> Self:
+        """
+        Create a BBox from a dictionary input.
+
+        Args:
+            bbox: A dictionary with keys "x" and "y" (optionally "z")
+                containing tuples of (min, max) or keys for "ymin", "ymax",
+                "xmin", "xmax", "zmin", and "zmax".
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
+        """
+        if {"x", "y"} <= set(bbox):
+            z = bbox.get("z", (None, None))
+            return cls(*bbox["y"], *bbox["x"], *z)
+        return cls(
+            ymin=bbox.get("ymin"),
+            ymax=bbox.get("ymax"),
+            xmin=bbox.get("xmin"),
+            xmax=bbox.get("xmax"),
+            zmin=bbox.get("zmin"),
+            zmax=bbox.get("zmax"),
+        )
+
+    @classmethod
+    def from_sequence(
+        cls,
+        bbox: (
+            tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+        ),
+    ) -> Self:
+        """
+        Create a BBox from a sequence input.
+
+        Args:
+            seq: A sequence of (ymin, ymax, xmin, xmax) or
+                (ymin, ymax, xmin, xmax, zmin, zmax).
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
+        """
+        if len(bbox) not in (4, 6):
+            raise ValueError(
+                f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
+            )
+        return cls(*bbox)
+
+    @classmethod
+    def from_input(
+        cls,
+        bbox: (
+            dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+        ) = None,
+    ) -> Self | None:
+        """
+        Normalize the bounding box input to a named tuple.
+
+        Args:
+            bbox: The bounding box input to normalize. This can be a dictionary
+                with keys "x" and "y" (optionally "z") containing tuples of
+                (min, max) or keys for "ymin", "ymax", "xmin", "xmax", "zmin",
+                and "zmax". Could also be a tuple of
+                (ymin, ymax, xmin, xmax, (zmin, zmax)).
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
+            None if the input is None.
+        """
+        if bbox is None:
+            return None
+        #
+        if isinstance(bbox, cls):
+            return bbox
+        #
+        if isinstance(bbox, dict):
+            return cls.from_dict(bbox)
+        #
+        if isinstance(bbox, (tuple, list)):
+            return cls.from_sequence(bbox)
+        #
+        raise ValueError(
+            f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
+            "'y' and optionally 'z' containing tuples of (min, max) or keys "
+            "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
+            "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
+            "'zmin', 'zmax'))."
+        )
+
+    @property
+    def as_array(self) -> np.ndarray:
+        """
+        Return the bounding box as a numpy array of shape (2, 3) with rows
+        corresponding to (ymin, xmin, zmin) and (ymax, xmax, zmax).
+        """
+        fields = [
+            self.xmin,
+            self.ymin,
+            self.zmin,
+            self.xmax,
+            self.ymax,
+            self.zmax,
+        ]
+        return np.array([f for f in fields if f is not None])
+
+
+def _bb_from_extent(
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    coordinate_system: str,
+) -> BBox:
     """
     Get the bounding box (xmin, ymin, xmax, ymax) from the extent of an element
 
@@ -744,16 +884,14 @@ def _bb_from_extent(element: SpatialElement, coordinate_system: str) -> list:
     """
     coordinate_system = _validate_coordinate_system(element, coordinate_system)
     shape = get_extent(element, coordinate_system)
-    bb_x = shape["x"]
-    bb_y = shape["y"]
-    return [bb_x[0], bb_y[0], bb_x[1], bb_y[1]]
+    return BBox.from_dict(shape)
 
 
 def _get_scaled_bb(
-    element: SpatialElement,
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
     bb,
-    coordinate_system: Optional[str] = None,
-    transform: Optional[Union[BaseTransformation, np.ndarray]] = None,
+    coordinate_system: str | None = None,
+    transform: BaseTransformation | np.ndarray | None = None,
 ):
     """
     Get the scaled bounding box (xmin, ymin, xmax, ymax) for an element and

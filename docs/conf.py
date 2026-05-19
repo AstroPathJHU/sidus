@@ -90,6 +90,7 @@ intersphinx_mapping = dict(
     geopandas=("https://geopandas.org/en/stable", None),
     matplotlib=("https://matplotlib.org/stable", None),
     numpy=("https://numpy.org/doc/stable/", None),
+    packaging=("https://packaging.pypa.io/en/stable", None),
     pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
     param=("https://param.holoviz.org/en/docs/latest", None),
     python=("https://docs.python.org/3", None),

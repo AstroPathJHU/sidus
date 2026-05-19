@@ -5,9 +5,8 @@ Two pipelines exist, one for basic workflow in `scanpy` and one using
 `sctransform` with an R extension (R must be installed).
 """
 
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Union, Optional
+from typing import Any, Mapping
 
 from anndata import AnnData
 import numpy as np
@@ -17,11 +16,11 @@ from spatialdata import SpatialData
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import RUtils
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.sdata_utils._tables import TablesAnalyzer
 
 
 @_docstring.interpd
-class FindHVGScanpy(TablesHandler):
+class FindHVGScanpy(TablesAnalyzer):
     """
     `scanpy` method to normalize data and find hvg iterating on samples.
 
@@ -29,23 +28,20 @@ class FindHVGScanpy(TablesHandler):
     steps from `scanpy`.
 
     Args:
-        %(TablesHandler:args)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        %(TablesAnalyzer:args)s
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    sc_hvg = {
-        "normalize": sc.pp.normalize_total,
-        "log1p": sc.pp.log1p,
-        "find_hvg": sc.pp.highly_variable_genes,
-    }
-    defaults = {
+    methods = {
         "normalize": {
+            "name": sc.pp.normalize_total,
             "inplace": True,
             "layer": "<layer_name>",
             "exclude_highly_expressed": False,
         },
-        "log1p": {"layer": "<layer_name>"},
+        "log1p": {"name": sc.pp.log1p, "layer": "<layer_name>"},
         "find_hvg": {
+            "name": sc.pp.highly_variable_genes,
             "flavor": "seurat_v3",
             "n_top_genes": 2000,
             "layer": "counts",
@@ -54,11 +50,11 @@ class FindHVGScanpy(TablesHandler):
 
     def basic_scanpy(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
-        normalize: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        log1p: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        find_hvg: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
+        on_project: bool = True,
+        on_samples: bool = True,
+        normalize: Mapping[str, Any] = MappingProxyType({}),
+        log1p: Mapping[str, Any] = MappingProxyType({}),
+        find_hvg: Mapping[str, Any] = MappingProxyType({}),
     ):
         """
         Run basic scanpy hvg pipeline
@@ -73,31 +69,31 @@ class FindHVGScanpy(TablesHandler):
             find_hvg: Keyword argument mapping for
                 :func:`scanpy.pp.highly_variable_genes`.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
-            adata = self.table(c_table_name)
+            adata = self.thandler.table(c_table_name)
             if "counts" not in adata.layers:
                 adata.layers["counts"] = adata.X.copy()
             else:
                 adata.X = adata.layers["counts"].copy()
             #
-            self._apply_method_to_tables_from_dict(
-                self.sc_hvg, "normalize", normalize, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("normalize"), normalize, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_hvg, "log1p", log1p, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("log1p"), log1p, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_hvg, "find_hvg", find_hvg, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("find_hvg"), find_hvg, c_table_name
             )
 
 
 @_docstring.interpd
 def basic_scanpy(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
     normalize: Mapping[str, Any] = True,
     log1p: Mapping[str, Any] = True,
     find_hvg: Mapping[str, Any] = True,
@@ -110,7 +106,7 @@ def basic_scanpy(
     steps from `scanpy`.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         normalize: Keyword argument mapping for
@@ -119,7 +115,7 @@ def basic_scanpy(
             :func:`scanpy.pp.log1p`.
         find_hvg: Keyword argument mapping for
             :func:`scanpy.pp.highly_variable_genes`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     FindHVGScanpy(*args, **kwargs).basic_scanpy(
         on_project=on_project,
@@ -131,7 +127,7 @@ def basic_scanpy(
 
 
 @_docstring.interpd
-class FindHVGSCTransform(TablesHandler):
+class FindHVGSCTransform(TablesAnalyzer):
     """
     `SCTransform` method to normalize data and find hvg iterating on samples.
 
@@ -139,7 +135,7 @@ class FindHVGSCTransform(TablesHandler):
     up R and checks for `Seurat` installation on `init`.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         use_x: Put `SCTransform` scaled.data into :attr:`~anndata.AnnData.X`
             and store the data in :attr:`~anndata.AnnData.X` with a new
             :attr:`~anndata.AnnData.layers` indicated by this variable
@@ -161,7 +157,7 @@ class FindHVGSCTransform(TablesHandler):
             "C:/Program Files/R").
         r_version: The version of R to run, by default the highest version
             of R installed on the computer will be used.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
 
     .. seealso:
 
@@ -176,11 +172,11 @@ class FindHVGSCTransform(TablesHandler):
     def __init__(
         self,
         *args,
-        use_x: Union[bool, str] = "raw",
-        key_added: Union[bool, str] = False,
+        use_x: str = "raw",
+        key_added: str | bool = False,
         mimic_seurat_v3: bool = True,
-        r_path: Optional[str] = None,
-        r_version: Optional[str] = None,
+        r_path: str | None = None,
+        r_version: str | None = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -328,8 +324,8 @@ class FindHVGSCTransform(TablesHandler):
 
     def _sctransform(self, table_name: str, **kwargs):
         #
-        layer = self.layer_name  # self.layer(table_name=table_name)
-        adata = self.table(table_name)
+        layer = self.thandler.layer_name  # self.layer(table_name=table_name)
+        adata = self.thandler.table(table_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = layer.copy()
@@ -347,16 +343,16 @@ class FindHVGSCTransform(TablesHandler):
         self._add_sct_features(adata, var_features)
         #
         if self._key_added == "":
-            del self.sdata[table_name]
-            self.sdata[table_name] = adata
+            del self.thandler.sdata[table_name]
+            self.thandler.sdata[table_name] = adata
         else:
             new_table_key = f"{table_name}_{self._key_added[:-1]}"
-            self.sdata[new_table_key] = adata
+            self.thandler.sdata[new_table_key] = adata
 
     def sctransform(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        on_project: bool = True,
+        on_samples: bool = True,
         **kwargs,
     ):
         """
@@ -381,7 +377,7 @@ class FindHVGSCTransform(TablesHandler):
             **kwargs: Keyword arguments passed to `SCTransform`. For the arg
                 names, use '_' instead of '.'.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
             self._sctransform(c_table_name, **kwargs)
@@ -390,14 +386,14 @@ class FindHVGSCTransform(TablesHandler):
 @_docstring.interpd
 def sctransform(
     sdata: SpatialData,
-    table_name: Optional[str] = None,
-    dtype: Optional[str] = None,
-    layer: Optional[str] = None,
-    use_x: Union[bool, str] = "raw",
-    key_added: Union[bool, str] = False,
+    table_name: str | None = None,
+    dtype: str | None = None,
+    layer: str | None = None,
+    use_x: str = "raw",
+    key_added: str | bool = False,
     mimic_seurat_v3: bool = True,
-    r_path: Optional[str] = None,
-    r_version: Optional[str] = None,
+    r_path: str | None = None,
+    r_version: str | None = None,
     **kwargs,
 ):
     """

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, InitVar
 from glob import glob
-from typing import Union, Optional
+from typing import Callable, Sequence
 from pathlib import Path
 
 from sidus.io._utils import PathUtils
@@ -47,16 +47,15 @@ class SampleSpatialPaths(PathUtils):
     :ref:`data_structure_diagram_doc`. More details on the path can be found
     here :term:`sample_path`.
     """
-    sample_path: InitVar[Union[Path, str]]
-
-    h5ad_file: Optional[Union[Path, str]]
+    sample_path: InitVar[Path | str]
+    h5ad_file: Path | str | bool | None = None
 
     def __init__(
         self,
         sampleid: str,
-        sample_path: Union[Path, str],
+        sample_path: Path | str,
         modality: str = None,
-        h5ad_file: Optional[Union[Path, str]] = False,
+        h5ad_file: Path | str | bool | None = False,
         **_,
     ):
         self.sampleid = str(sampleid)
@@ -67,7 +66,7 @@ class SampleSpatialPaths(PathUtils):
         )
 
     def _append_sample_path(
-        self, *value: Union[Path, str, list, tuple]
+        self, *value: Path | str | Sequence[Path | str]
     ) -> Path:
         """
         Returns a new path with ``value`` appended the :term:`sample_path`.
@@ -82,9 +81,7 @@ class SampleSpatialPaths(PathUtils):
             value = [self._modality] + list(value)
         return self._path_join(self.sample, value)
 
-    def _search_on_path(
-        self, value, use_dirname: bool = False
-    ) -> Optional[Path]:
+    def _search_on_path(self, value, use_dirname: bool = False) -> Path | None:
         _files = glob(str(value))
         if len(_files) == 0:
             return None
@@ -92,11 +89,11 @@ class SampleSpatialPaths(PathUtils):
 
     def _validate_element_args(
         self,
-        value: Union[bool, Path, str],
+        value: bool | Path | str | None,
         *defaults: str,
-        append_to_method=None,
+        append_to_method: Callable | None = None,
         use_dirname: bool = False,
-    ) -> Union[Path, None]:
+    ) -> Path | None:
         """
         Validate the input args for elements.
 

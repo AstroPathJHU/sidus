@@ -2,9 +2,8 @@
 Default pipelines to cluster expression data.
 """
 
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Union, Optional
+from typing import Any, Mapping
 from pathlib import Path
 
 from pandas import read_csv as pd_read_csv
@@ -12,11 +11,11 @@ import scanpy as sc
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.sdata_utils._tables import TablesAnalyzer
 
 
 @_docstring.interpd
-class ClusterExprScanpy(TablesHandler):
+class ClusterExprScanpy(TablesAnalyzer):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
 
@@ -25,21 +24,17 @@ class ClusterExprScanpy(TablesHandler):
     to import a file with the clustering data.
 
     Args:
-        %(TablesHandler:args)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        %(TablesAnalyzer:args)s
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    sc_cluster = {
-        "scale": sc.pp.scale,
-        "pca": sc.pp.pca,
-        "neighbors": sc.pp.neighbors,
-        "umap": sc.tl.umap,
-        "leiden": sc.tl.leiden,
-    }
-    defaults = {
-        "scale": {"layer": "<layer_name>"},
-        "pca": {"layer": "<layer_name>"},
+    methods = {
+        "scale": {"name": sc.pp.scale, "layer": "<layer_name>"},
+        "pca": {"name": sc.pp.pca, "layer": "<layer_name>"},
+        "neighbors": {"name": sc.pp.neighbors},
+        "umap": {"name": sc.tl.umap},
         "leiden": {
+            "name": sc.tl.leiden,
             "flavor": "igraph",
             "directed": False,
             "n_iterations": 2,
@@ -49,13 +44,13 @@ class ClusterExprScanpy(TablesHandler):
 
     def cluster_leiden(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
-        scale: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        pca: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        neighbors: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        umap: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
-        leiden: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
+        on_project: bool = True,
+        on_samples: bool = True,
+        scale: bool | Mapping[str, Any] = MappingProxyType({}),
+        pca: bool | Mapping[str, Any] = MappingProxyType({}),
+        neighbors: bool | Mapping[str, Any] = MappingProxyType({}),
+        umap: bool | Mapping[str, Any] = MappingProxyType({}),
+        leiden: bool | Mapping[str, Any] = MappingProxyType({}),
     ):
         """
         run basic scanpy leiden clustering pipeline, scale to leiden
@@ -69,55 +64,53 @@ class ClusterExprScanpy(TablesHandler):
             umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
             leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
-            self._apply_method_to_tables_from_dict(
-                self.sc_cluster, "scale", scale, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("scale"), scale, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_cluster, "pca", pca, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("pca"), pca, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_cluster, "neighbors", neighbors, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("neighbors"), neighbors, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_cluster, "umap", umap, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("umap"), umap, c_table_name
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_cluster, "leiden", leiden, c_table_name
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("leiden"), leiden, c_table_name
             )
-            self.set_valid_random_state(c_table_name)
+            self.thandler.set_valid_random_state(c_table_name)
 
-    def import_clusters(
-        self, table_name: str, clusters_filename: Union[str, Path]
-    ):
+    def import_clusters(self, table_name: str, clusters_filename: str | Path):
         """Imports the cluster file and appends it to the provided table"""
         clusters = pd_read_csv(clusters_filename)
         clusters_formatted = clusters.set_index("index").drop(
             columns="Unnamed: 0"
         )
-        adata = self.table(table_name)
+        adata = self.thandler.table(table_name)
         adata.obs = adata.obs.join(clusters_formatted)
 
 
 @_docstring.interpd
 def cluster_leiden(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
-    scale: Union[bool, Mapping[str, Any]] = False,
-    pca: Union[bool, Mapping[str, Any]] = True,
-    neighbors: Union[bool, Mapping[str, Any]] = True,
-    umap: Union[bool, Mapping[str, Any]] = True,
-    leiden: Union[bool, Mapping[str, Any]] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
+    scale: bool | Mapping[str, Any] = False,
+    pca: bool | Mapping[str, Any] = True,
+    neighbors: bool | Mapping[str, Any] = True,
+    umap: bool | Mapping[str, Any] = True,
+    leiden: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
     """
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         scale: Keyword argument mapping for :func:`scanpy.pp.scale`.
@@ -125,7 +118,7 @@ def cluster_leiden(
         neighbors: Keyword argument mapping for :func:`scanpy.pp.neighbors`.
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -141,20 +134,20 @@ def cluster_leiden(
 @_docstring.interpd
 def apply_umap(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
-    umap: Union[bool, Mapping[str, Any]] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
+    umap: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
     """
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project, on_samples=on_samples, umap=umap
@@ -164,24 +157,24 @@ def apply_umap(
 @_docstring.interpd
 def apply_leiden(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
-    scale: Union[bool, Mapping[str, Any]] = False,
-    pca: Union[bool, Mapping[str, Any]] = False,
-    neighbors: Union[bool, Mapping[str, Any]] = False,
-    umap: Union[bool, Mapping[str, Any]] = False,
-    leiden: Union[bool, Mapping[str, Any]] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
+    scale: bool | Mapping[str, Any] = False,
+    pca: bool | Mapping[str, Any] = False,
+    neighbors: bool | Mapping[str, Any] = False,
+    umap: bool | Mapping[str, Any] = False,
+    leiden: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
     """
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -195,7 +188,7 @@ def apply_leiden(
 
 
 @_docstring.interpd
-class RankAndDendrogramScanpy(TablesHandler):
+class RankAndDendrogramScanpy(TablesAnalyzer):
     """
     Default pipelines to cluster based on expression data (i.e. non-spatial)
 
@@ -204,32 +197,27 @@ class RankAndDendrogramScanpy(TablesHandler):
     to import a file with the clustering data.
 
     Args:
-        %(TablesHandler:args)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        %(TablesAnalyzer:args)s
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    sc_rank_and_dendrogram = {
-        "rank_genes_groups": sc.tl.rank_genes_groups,
-        "dendrogram": sc.tl.dendrogram,
-    }
-    defaults = {
+    methods = {
         "rank_genes_groups": {
+            "name": sc.tl.rank_genes_groups,
             "layer": "<layer_name>",
             "groupby": "leiden",
             "method": "wilcoxon",
             "mask_var": "highly_variable",
         },
-        "dendrogram": {"groupby": "leiden"},
+        "dendrogram": {"name": sc.tl.dendrogram, "groupby": "leiden"},
     }
 
     def rank_genes_groups(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
-        rank_genes_groups: Union[bool, Mapping[str, Any]] = MappingProxyType(
-            {}
-        ),
-        dendrogram: Union[bool, Mapping[str, Any]] = MappingProxyType({}),
+        on_project: bool = True,
+        on_samples: bool = True,
+        rank_genes_groups: bool | Mapping[str, Any] = MappingProxyType({}),
+        dendrogram: bool | Mapping[str, Any] = MappingProxyType({}),
     ):
         """
         run basic scanpy leiden clustering pipeline, scale to leiden
@@ -242,44 +230,40 @@ class RankAndDendrogramScanpy(TablesHandler):
             dendrogram: Keyword argument mapping for
                 :func:`scanpy.tl.dendrogram`.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
         #
         for c_table_name in table_names:
-            self._apply_method_to_tables_from_dict(
-                self.sc_rank_and_dendrogram,
-                "rank_genes_groups",
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("rank_genes_groups"),
                 rank_genes_groups,
                 c_table_name,
             )
-            self._apply_method_to_tables_from_dict(
-                self.sc_rank_and_dendrogram,
-                "dendrogram",
-                dendrogram,
-                c_table_name,
+            self.thandler.apply_method_to_tables_from_dict(
+                self.methods.get("dendrogram"), dendrogram, c_table_name
             )
 
 
 @_docstring.interpd
 def rank_groups_and_get_dendrogram(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
-    rank_genes_groups: Union[bool, Mapping[str, Any]] = True,
-    dendrogram: Union[bool, Mapping[str, Any]] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
+    rank_genes_groups: bool | Mapping[str, Any] = True,
+    dendrogram: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
     """
     rank groups and get dendrogram.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         rank_genes_groups: Keyword argument mapping for
                 :func:`scanpy.tl.rank_genes_groups`.
         dendrogram: Keyword argument mapping for
             :func:`scanpy.tl.dendrogram`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     RankAndDendrogramScanpy(*args, **kwargs).rank_genes_groups(
         on_project=on_project,

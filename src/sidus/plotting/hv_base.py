@@ -1,9 +1,8 @@
 """base classes for plotting with HoloViews and Panel."""
 
 from abc import abstractmethod
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Optional, Union
+from typing import Any, Mapping
 
 from anndata import AnnData
 import numpy as np
@@ -502,7 +501,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def __init__(
         self,
-        sdata: SpatialData,
+        sdata: SpatialData | AnnData,
         table_name=None,
         column=None,
         colorby_groups=None,
@@ -532,7 +531,7 @@ class HVSDataPlotBase(ParamPlotBase):
         """Returns the AnnData object for the currently selected table."""
         return self.sdata[self.table_name]
 
-    def adata_element(self, adata: Optional[AnnData] = None):
+    def adata_element(self, adata: AnnData | None = None):
         """
         The adata element to use for the plot depending on basis (obs / var).
 
@@ -583,7 +582,9 @@ class HVSDataPlotBase(ParamPlotBase):
             if self.adata.var[col].is_unique
         ]
 
-    def _validate_sdata_input(self, sdata: Union[AnnData, SpatialData]):
+    def _validate_sdata_input(
+        self, sdata: SpatialData | AnnData
+    ) -> SpatialData:
         """
         Initialize the SpatialData inputs for the plot.
         """
@@ -706,19 +707,19 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         return self.adata[self.adata.obs.loc[:, groups[1]].isin(groups[2])]
 
-    def _get_adata(self, adata: Optional[AnnData] = None):
+    def _get_adata(self, adata: AnnData | None = None):
         #
         if adata is None:
             return self.adata
         return adata
 
-    def _get_obs_data(self, column=None, adata: Optional[AnnData] = None, **_):
+    def _get_obs_data(self, column=None, adata: AnnData | None = None, **_):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
         return self._get_adata(adata).obs.loc[:, column]
 
-    def _layer(self, adata: Optional[AnnData] = None, **_):
+    def _layer(self, adata: AnnData | None = None, **_):
         #
         adata = self._get_adata(adata)
         #
@@ -741,8 +742,8 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def _get_var_data(
         self,
-        column: Optional[Union[list[str], str]] = None,
-        adata: Optional[AnnData] = None,
+        column: str | list[str] | None = None,
+        adata: AnnData | None = None,
         **_,
     ):
         """
@@ -762,16 +763,14 @@ class HVSDataPlotBase(ParamPlotBase):
                 adata = adata[:, column]
         return self._layer(adata)
 
-    def _get_var_columns_data(
-        self, column, adata: Optional[AnnData] = None, **_
-    ):
+    def _get_var_columns_data(self, column, adata: AnnData | None = None, **_):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`
         """
         return self._get_adata(adata).var.loc[:, column]
 
     def _get_obsm_data(
-        self, column, field: str, adata: Optional[AnnData] = None, **_
+        self, column, field: str, adata: AnnData | None = None, **_
     ):
         """
         See method :meth:`~.HVSDataPlotBase._get_data`

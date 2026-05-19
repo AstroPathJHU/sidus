@@ -4,11 +4,11 @@
 # pylint: disable = too-many-positional-arguments
 # pylint: disable = too-many-locals
 
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Union, Optional
+from typing import Any, Mapping
 
 import holoviews as hv
+from mudata import AnnData
 from spatialdata import SpatialData
 import panel as pn
 
@@ -26,21 +26,21 @@ def ensure_backend(backend="bokeh"):
 
 @_docstring.interpd
 def metrics_plot(
-    sdata: SpatialData,
-    table_name: Optional[Union[list[str], str]] = None,
-    column: Union[str, Mapping[str, Any], list[str, Mapping[str, Any]]] = None,
-    basis: Optional[str] = "obs",
-    layer: Optional[str] = None,
-    var_column: Optional[str] = None,
-    colorby: Optional[str] = None,
-    colorby_groups: Optional[Union[str, list[str]]] = None,
-    groupby: Optional[str] = None,
-    groupby_groups: Optional[Union[str, list[str]]] = None,
-    kind: Optional[str] = "histogram",
-    kde: Optional[bool] = True,
-    step_size: Optional[float] = 0,
-    dynamic: Optional[bool] = True,
-    debug: Optional[bool] = False,
+    sdata: SpatialData | AnnData,
+    table_name: str | list[str] | None = None,
+    column: str | Mapping[str, Any] | list[str | Mapping[str, Any]] = None,
+    basis: str = "obs",
+    layer: str | None = None,
+    var_column: str | None = None,
+    colorby: str | None = None,
+    colorby_groups: str | list[str] | None = None,
+    groupby: str | None = None,
+    groupby_groups: str | list[str] | None = None,
+    kind: str | None = "histogram",
+    kde: bool | None = True,
+    step_size: float | None = 0,
+    dynamic: bool = True,
+    debug: bool = False,
     **plot_options,
 ):
     """
@@ -79,17 +79,17 @@ def metrics_plot(
 
 @_docstring.interpd
 def scatter_plot(
-    sdata: SpatialData,
-    table_name: Optional[Union[list[str], str]] = None,
-    basis: Optional[str] = None,
-    var_column: Optional[str] = None,
-    dimensions: Optional[Union[list[tuple[str, int]], tuple[int, str]]] = None,
-    colorby: Optional[Union[list[str], str]] = None,
-    layer: Optional[str] = None,
-    colorby_groups: Optional[Union[str, list[str]]] = None,
-    uselog: Optional[bool] = False,
-    dynamic: Optional[bool] = True,
-    debug: Optional[bool] = False,
+    sdata: SpatialData | AnnData,
+    table_name: str | list[str] | None = None,
+    basis: str | None = None,
+    var_column: str | None = None,
+    dimensions: list[tuple[str, int]] | tuple[int, str] | None = None,
+    colorby: str | list[str] | None = None,
+    layer: str | None = None,
+    colorby_groups: str | list[str] | None = None,
+    uselog: bool = False,
+    dynamic: bool = True,
+    debug: bool = False,
     **plot_options,
 ):
     """
@@ -149,28 +149,28 @@ def scatter_plot(
 
 
 def ranked_heatmap(
-    sdata: SpatialData,
-    table_name: Optional[Union[list[str], str]] = None,
-    var_names: Optional[list[str]] = None,
-    var_column: Optional[str] = None,
-    groupby: Optional[str] = None,
-    groupby_groups: Optional[list[str]] = None,
-    var_groups: Optional[list[str]] = None,
-    rank_obs_by: Optional[str] = None,
-    rank_var_by: Optional[str] = None,
-    rank_key: Optional[str] = None,
-    dendrogram_key: Optional[str] = None,
-    n_obs: Optional[int] = 500,
-    n_var: Optional[int] = 50,
-    layer: Optional[str] = None,
-    uselog: Optional[bool] = False,
-    var_type: Optional[str] = "Genes",
-    invert_axes: Optional[bool] = False,
-    horizontal_padding: Optional[int] = 1,
-    vertical_padding: Optional[int] = 10,
+    sdata: SpatialData | AnnData,
+    table_name: str | list[str] | None = None,
+    var_names: list[str] | None = None,
+    var_column: str | None = None,
+    groupby: str | None = None,
+    groupby_groups: str | list[str] | None = None,
+    var_groups: str | list[str] | None = None,
+    rank_obs_by: str | None = None,
+    rank_var_by: str | None = None,
+    rank_key: str | None = None,
+    dendrogram_key: str | None = None,
+    n_obs: int = 500,
+    n_var: int = 50,
+    layer: str | None = None,
+    uselog: bool = False,
+    var_type: str = "Genes",
+    invert_axes: bool = False,
+    horizontal_padding: int = 1,
+    vertical_padding: int = 10,
     segments_options: Mapping[str, Any] = MappingProxyType({}),
     category_label_options: Mapping[str, Any] = MappingProxyType({}),
-    dynamic: Optional[bool] = False,
+    dynamic: bool = False,
     **kwargs,
 ):
     """
@@ -258,15 +258,15 @@ def ranked_heatmap(
 
 
 def pca_heatmap(
-    sdata: SpatialData,
-    table_name: Optional[Union[list[str], str]] = None,
-    dimension: Optional[Union[list[int], int]] = 0,
-    n_obs: Optional[int] = 500,
-    n_var: Optional[int] = 50,
-    layer: Optional[str] = None,
-    uselog: Optional[bool] = False,
-    var_type: Optional[str] = "Genes",
-    dynamic: Optional[bool] = True,
+    sdata: SpatialData | AnnData,
+    table_name: str | list[str] | None = None,
+    dimension: list[int] | int = 0,
+    n_obs: int = 500,
+    n_var: int = 50,
+    layer: str | None = None,
+    uselog: bool = False,
+    var_type: str = "Genes",
+    dynamic: bool = True,
     **kwargs,
 ):
     """

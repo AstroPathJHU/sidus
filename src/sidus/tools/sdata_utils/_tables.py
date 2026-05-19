@@ -2,10 +2,10 @@
 Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 """
 
-from collections.abc import Mapping
+from copy import deepcopy
 from numbers import Number
 from types import MappingProxyType
-from typing import Any, Optional, Union, Callable
+from typing import Any, Callable, Mapping
 
 from anndata import AnnData
 import awkward as ak
@@ -25,8 +25,8 @@ from sidus.shared._constants import (
 )
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND, _column_to_category
-from sidus.tools.sdata_utils._accessors import ElementHandler
-from sidus.tools.sdata_utils._accessors_utils import TargetSpec
+from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._elements import DataElementType, TargetSpec
 from sidus.tools.sdata_utils._utils import (
     sidus_element_label,
     get_sidus_keys,
@@ -38,7 +38,7 @@ from sidus.tools.sdata_utils._utils import (
 
 
 @_docstring.interpd
-class TablesHandler(ElementHandler):
+class TablesHandler(DataHandlerBase):
     """
     General utilities for interacting with the table elements and preprocessing
 
@@ -47,47 +47,15 @@ class TablesHandler(ElementHandler):
     to group samples of a datatype. Also references a project table for the
     group using the :term:`merged_key`. By applying a `table_name` this
     can reference a single table instead of the entire group.
-
-    Args:
-        data: The :class:`~spatialdata.SpatialData` instance or an
-            :class:`~anndata.AnnData` instance containing the table of
-            interest.
-        %(element_sampleid)s
-        table_name: The table name for the accessor, specifies essentially
-            that this accessor is for a single table vs an entire `datatype`.
-        %(element_column)s
-        %(element_groups)s
-        dtype: The datatype for the view. By default will be inferred from
-            the `table_name` :term:`datatype_key`.
-        layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
-            interest to use.
     """
 
-    defaults = {}
+    element_type = DataElementType.TABLES
 
-    def __init__(
-        self,
-        data: Union[SpatialData, AnnData],
-        sampleid: Optional[Union[str, int]] = None,
-        table_name: Optional[Union[str, AnnData, Mapping[str, Any]]] = None,
-        column: Union[str, list, Mapping[str, Any], None] = None,
-        groups: Union[Mapping[str, Any], list[Mapping[str, Any]], None] = None,
-        dtype: Optional[str] = None,
-        layer: Optional[str] = None,
-    ):
+    def __init__(self, *args, dtype: str | None = None, **kwargs):
         #
-        super().__init__(
-            data=data,
-            element_type="tables",
-            sampleid=sampleid,
-            table_name=table_name,
-            column=column,
-            groups=groups,
-            fallback_all=True,
-            coordinate_system=False,
-        )
+        super().__init__(*args, **kwargs)
         #
-        self.table_name: str = table_name
+        self.table_name: str = None
         """
         The table name for the accessor.
 
@@ -95,7 +63,7 @@ class TablesHandler(ElementHandler):
         `datatype` or 'project'. Downstream methods will only run on
         this `table_name` if provided.
         """
-        self.layer_name = layer
+        self.layer_name = None
         #
         self.sidus_key_groups = _get_table_groups(
             self.sdata.tables, elements=self.element_ids()
@@ -177,9 +145,7 @@ class TablesHandler(ElementHandler):
         #
         return datatype_group[self.dtype]
 
-    def _find_table_for_keys_inference(
-        self, dtype: Optional[str] = None
-    ) -> str:
+    def _find_table_for_keys_inference(self, dtype: str | None = None) -> str:
         """
         Infers a table to get the ``project_table_name`` and ``dtype``.
 
@@ -202,19 +168,24 @@ class TablesHandler(ElementHandler):
             #
             dtype_tables = self.sidus_key_groups[1][dtype]
             #
-            valid_samples = [s for s in self.samples if s is not None]
-            if valid_samples:
+            _elements = {
+                e.element_id
+                for e in self.elements
+                if e.element_id in dtype_tables
+            }
+            if _elements:
                 valid_tables = []
-                for sample in valid_samples:
-                    valid_tables.extend(
-                        lookup_element(dtype_tables, sampleid=sample)
-                    )
+                for element in _elements:
+                    valid_tables.extend(lookup_element(dtype_tables, element))
                 dtype_tables = valid_tables
             #
             if len(dtype_tables) == 0:
                 raise ValueError(
-                    f"no tables found for datatype {dtype} and sampleid"
-                    f" {self.samples!r}"
+                    f"No tables found for datatype {dtype} and sampleid "
+                    f"{self.samples!r}. Available tables: {dtype_tables}. "
+                    "Tables resolved from dtype keys: "
+                    f"{self.sidus_key_groups[1][dtype]}. Elements: "
+                    f"{self.elements}"
                 )
             if len(dtype_tables) == 1:
                 self.table_name = dtype_tables[0]
@@ -229,8 +200,8 @@ class TablesHandler(ElementHandler):
 
     def search_tables(
         self,
-        table_name: Optional[Union[str, AnnData]] = None,
-        sampleid: Optional[Union[str, int]] = None,
+        table_name: str | AnnData | None = None,
+        sampleid: str | int | None = None,
     ) -> list[str]:
         """
         Search for tables matching the input `table_name` and `sampleid`.
@@ -254,8 +225,8 @@ class TablesHandler(ElementHandler):
 
     def table(
         self,
-        table_name: Optional[Union[str, AnnData]] = None,
-        sampleid: Optional[Union[str, int]] = None,
+        table_name: str | AnnData | None = None,
+        sampleid: str | int | None = None,
     ) -> AnnData:
         """
         Helper to get a table (:attr:`~.TablesHandler.table_name` default)
@@ -281,10 +252,10 @@ class TablesHandler(ElementHandler):
         #
         return self.sdata[tables[0]]
 
-    def _get_tables_to_iter(
+    def get_tables_to_iter(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        on_project: bool = True,
+        on_samples: bool = True,
     ) -> list:
         """
         Builds a list of tables to iter on based on the input.
@@ -303,11 +274,11 @@ class TablesHandler(ElementHandler):
         return list(table_names)
 
     # pylint: disable=keyword-arg-before-vararg
-    def _apply_method_to_tables(
+    def apply_method_to_tables(
         self,
         func: Callable[..., None],
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        on_project: bool = True,
+        on_samples: bool = True,
         *args,
         **kwargs,
     ) -> None:
@@ -321,7 +292,7 @@ class TablesHandler(ElementHandler):
             *args: Positional arguments to pass to func.
             **kwargs: Keyword arguments to pass to func.
         """
-        table_names = self._get_tables_to_iter(on_project, on_samples)
+        table_names = self.get_tables_to_iter(on_project, on_samples)
         for c_table_name in table_names:
             try:
                 func(c_table_name, *args, **kwargs)
@@ -331,30 +302,54 @@ class TablesHandler(ElementHandler):
                     f"{c_table_name}: {e}"
                 ) from e
 
-    def _apply_method_to_tables_from_dict(
-        self, method_dictionary, method_id, method_kwargs, table_name
+    def apply_method_to_tables_from_dict(
+        self, method_kwargs, input_kwargs, table_name
     ):
+        """
+        Generalized method to apply methods from a dictionary on tables returned
+        by _get_tables_to_iter.
+
+        Args:
+            method_kwargs: A dictionary of methods to apply to each table
+                with the key "name" specifying the method to apply and other
+                keys specifying default keyword arguments to pass to the
+                method.
+            input_kwargs: A dictionary of keyword arguments to pass to the
+                method that will override the default keyword arguments in
+                method_kwargs.
+            table_name: The table name to apply the method to.
+        """
         #
-        if not method_kwargs:
+        if not input_kwargs:
             return
-        if isinstance(method_kwargs, bool):
-            method_kwargs = {}
+        if isinstance(input_kwargs, bool):
+            input_kwargs = {}
+        input_kwargs = dict(input_kwargs)
         #
-        method_kwargs = dict(method_kwargs)
-        if method_id in self.defaults:
-            method_kwargs = {**self.defaults[method_id], **method_kwargs}
-        for key, value in method_kwargs.items():
+        method_kwargs = deepcopy(method_kwargs)
+        method: Callable = method_kwargs.pop("name", None)
+        #
+        if method is None:
+            raise ValueError(
+                "`name` key not found in methods dictionary "
+                "This is likely an internal error, please report "
+                "this to the developers."
+            )
+        #
+        combined_kwargs = {**method_kwargs, **input_kwargs}
+        # values with "<>" are references to attributes of the class
+        for key, value in combined_kwargs.items():
             if (
                 isinstance(value, str)
                 and value.startswith("<")
                 and value.endswith(">")
             ):
-                method_kwargs[key] = getattr(self, value[1:-1])
+                combined_kwargs[key] = getattr(self, value[1:-1])
         #
-        method_dictionary[method_id](self.table(table_name), **method_kwargs)
+        method(self.table(table_name), **combined_kwargs)
 
     def set_valid_random_state(
-        self, table_name: Optional[Union[str, AnnData]] = None
+        self, table_name: str | AnnData | None = None
     ) -> None:
         """
         Set the random state for all keys in use of anndata.
@@ -389,11 +384,7 @@ class TablesHandler(ElementHandler):
 @_docstring.interpd
 class TablesFilter(TablesHandler):
     """
-    General utilities for filtering table elements and selecting data from them.
-
-    Args:
-        %(TablesHandler:args)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+    General utilities for filtering table elements and selecting data.
     """
 
     @staticmethod
@@ -426,9 +417,9 @@ class TablesFilter(TablesHandler):
     def _handle_tables_groups_filter(
         self,
         groups: Mapping[str, TargetSpec] = MappingProxyType({}),
-        table: Optional[str | AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
-    ) -> Optional[np.ndarray]:
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
+    ) -> np.ndarray | None:
         """Handle the groups filter input."""
         table_groups = {
             name: v for name, v in groups.items() if ":" not in name
@@ -460,8 +451,8 @@ class TablesFilter(TablesHandler):
 
     def _get_awkward_field_from_iter(
         self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[str | AnnData] = None,
+        column: str | list[str] | None = None,
+        table: str | AnnData | None = None,
     ) -> ak.Array:
         """
         Get the awkward field from the table using the obsm_group
@@ -484,8 +475,8 @@ class TablesFilter(TablesHandler):
     def _handle_obsm_groups_filter(
         self,
         groups: Mapping[str, TargetSpec] = MappingProxyType({}),
-        table: Optional[str | AnnData] = None,
-    ) -> Optional[ak.Array]:
+        table: str | AnnData | None = None,
+    ) -> ak.Array | None:
         #
         obsm_groups = {name: v for name, v in groups.items() if ":" in name}
         #
@@ -511,10 +502,10 @@ class TablesFilter(TablesHandler):
     def handle_groups_filter(
         self,
         groups: Mapping[str, TargetSpec] = MappingProxyType({}),
-        table: Optional[str | AnnData] = None,
-        column: Optional[Union[str, list[str]]] = None,
-        common_mask: Optional[np.ndarray] = None,
-    ) -> tuple[Optional[np.ndarray], Optional[ak.Array]]:
+        table: str | AnnData | None = None,
+        column: str | list[str] | None = None,
+        common_mask: np.ndarray | None = None,
+    ) -> tuple[np.ndarray | None, ak.Array | None]:
         """
         Handle the groups filter input and return a mask for the table and obsm
         """
@@ -544,8 +535,8 @@ class TablesFilter(TablesHandler):
         return common_mask, obsm_mask
 
     def _get_table_rep(
-        self, table: Optional[AnnData] = None, layer: Optional[str] = None
-    ) -> Union[np.ndarray, csr_matrix]:
+        self, table: str | AnnData | None = None, layer: str | None = None
+    ) -> np.ndarray | csr_matrix:
         #
         table = self.table(table)
         layer = layer if layer is not None else self.layer_name
@@ -557,15 +548,17 @@ class TablesFilter(TablesHandler):
         if layer in table.obsm:
             return table.obsm[layer]
         raise ValueError(
-            f"'{layer}' not found in X, layers, or obsm of the table."
+            f"'{layer}' not found in .obsm or .layers of adata."
+            f" Available obsm keys: {list(table.obsm.keys())}, "
+            f" Available layers keys: {list(table.layers.keys())}"
         )
 
     def layer(
         self,
-        table: Optional[AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
-        idx: Optional[np.ndarray] = None,
-        layer: Optional[str] = None,
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
+        idx: np.ndarray | None = None,
+        layer: str | None = None,
         **_,
     ):
         """
@@ -604,9 +597,9 @@ class TablesFilter(TablesHandler):
 
     def _get_obs_data(
         self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
+        column: str | list[str] | None = None,
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
         **_,
     ):
         """
@@ -618,11 +611,11 @@ class TablesFilter(TablesHandler):
 
     def _get_var_data(
         self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
-        layer: Optional[str] = None,
-        var_column: Optional[str] = None,
+        column: str | list[str] | None = None,
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
+        layer: str | None = None,
+        var_column: str | None = None,
         **_,
     ):
         """
@@ -643,10 +636,10 @@ class TablesFilter(TablesHandler):
 
     def _get_obsm_data(
         self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
-        layer: Optional[str] = None,
+        column: str | list[str] | None = None,
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
+        layer: str | None = None,
         **_,
     ):
         """
@@ -658,10 +651,10 @@ class TablesFilter(TablesHandler):
 
     def _get_obsm_awkward_data(
         self,
-        column: Optional[Union[str, list[str]]] = None,
-        table: Optional[AnnData] = None,
-        common_mask: Optional[np.ndarray] = None,
-        awk_mask: Optional[ak.Array] = None,
+        column: str | list[str] | None = None,
+        table: str | AnnData | None = None,
+        common_mask: np.ndarray | None = None,
+        awk_mask: ak.Array | None = None,
         **_,
     ):
         """
@@ -725,23 +718,6 @@ class TablesFilter(TablesHandler):
                 column=column, **kwargs
             )
         return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
-
-
-def get_obs_types(adata: AnnData) -> tuple[list[str], list[str]]:
-    """
-    Get the numeric and categorical columns from obs (numeric ~ nunique < 20)
-    """
-    numeric = []
-    categorical = []
-    #
-    for col in adata.obs.columns:
-        if col == "region":
-            continue
-        if adata.obs[col].nunique() < 20:
-            categorical.append(col)
-        else:
-            numeric.append(col)
-    return numeric, categorical
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
@@ -824,28 +800,6 @@ def _select_adata_elements_by_nunique(
     return unique_elements["inds"].tolist()
 
 
-def _get_adata_rep(adata: AnnData, use_rep: str = "X") -> np.ndarray:
-    """
-    Get the representation of the AnnData object as a numpy array.
-
-    Args:
-        adata: AnnData object to get the representation from.
-        use_rep: The representation to use. "X", or key in "obsm"
-            / "layers").
-
-    Returns:
-        Numpy array representation of the AnnData object.
-    """
-    if use_rep == "X":
-        return adata.X
-    if use_rep in adata.obsm:
-        return adata.obsm[use_rep]
-    if use_rep in adata.layers:
-        return adata.layers[use_rep]
-
-    raise ValueError(f"'{use_rep}' not found in .obsm or .layers of adata.")
-
-
 def _get_regions_in_table(
     table: AnnData, ganno: GeoDataFrame, instance_key: str = None
 ) -> GeoDataFrame:
@@ -872,9 +826,9 @@ def _get_regions_in_table(
 
 def __get_spatial_keys_from_dataframe(
     data: pd.DataFrame,
-    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
+    sample_id: str = SIDUSCONST.SAMPLE_LABEL,
     region_id: str = TableModel.REGION_KEY,
-    label: Optional[str] = None,
+    label: str | None = None,
 ):
     """
     Convert columns to correct types and find distinct regions.
@@ -920,16 +874,16 @@ def add_table_from_dataframe(
     sdata: SpatialData,
     cells: pd.DataFrame,
     expression_ids: list[str],
-    metadata_ids: list[str] = None,
-    sample_id: Optional[str] = SIDUSCONST.SAMPLE_LABEL,
-    region_id: Optional[str] = TableModel.REGION_KEY,
-    instance_id: Optional[str] = AstroPathCONST.CELLID,
-    coordinate_ids: Optional[list[str]] = None,
-    label: Optional[str] = None,
-    datatype_key: Optional[str] = "misc",
-    modality_key: Optional[str] = "misc",
-    merged_key: Optional[str] = None,
-    uns: Optional[dict] = None,
+    metadata_ids: list[str] | None = None,
+    sample_id: str = SIDUSCONST.SAMPLE_LABEL,
+    region_id: str = TableModel.REGION_KEY,
+    instance_id: str = AstroPathCONST.CELLID,
+    coordinate_ids: list[str] = None,
+    label: str | None = None,
+    datatype_key: str = "misc",
+    modality_key: str | None = "misc",
+    merged_key: str | None = None,
+    uns: str | None = None,
 ):
     """
     Add a :class:`~pandas.DataFrame` to the tables element.
@@ -996,3 +950,41 @@ def add_table_from_dataframe(
         merged_key=merged_key,
         sampleid=sampleids,
     )
+
+
+class TablesAnalyzer:
+    """
+    Mixin class for analyzing tables.
+
+    Args:
+        data: The :class:`~spatialdata.SpatialData` instance or an
+            :class:`~anndata.AnnData` instance containing the table of
+            interest.
+        %(element_sampleid)s
+        table_name: The table name for the accessor, specifies essentially
+            that this accessor is for a single table vs an entire `datatype`.
+        %(element_column)s
+        %(element_groups)s
+        dtype: The datatype for the view. By default will be inferred from
+            the `table_name` :term:`datatype_key`.
+        layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
+            interest to use.
+    """
+
+    def __init__(
+        self,
+        *args,
+        dtype: str | None = None,
+        use_tables_filter: bool = False,
+        **kwargs,
+    ):
+        if use_tables_filter:
+            cls = TablesFilter
+        else:
+            cls = TablesHandler
+        #
+        kwargs = dict(kwargs)
+        kwargs.setdefault("strict", False)
+        self.thandler = cls.from_inputs(
+            *args, cls_kwargs={"dtype": dtype}, **kwargs
+        )

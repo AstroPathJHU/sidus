@@ -4,7 +4,6 @@ build a visium sample object.
 
 from functools import partial
 import logging
-from typing import Optional
 import warnings
 
 from anndata.io import read_h5ad
@@ -80,7 +79,7 @@ class VisiumSample(PathUtils):
     def __init__(
         self,
         *args,
-        use_multiscale: Optional[bool] = True,
+        use_multiscale: bool = True,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
         **kwargs,
@@ -262,7 +261,7 @@ def _read_tissue_positions_list(path: str):
 
 
 def load_visium(
-    *args, datatype: Optional[str] = MODALITYCONST.RNA_DATATYPE, **kwargs
+    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
 ) -> SpatialData:
     """
     load a spatial data of type ``datatype``

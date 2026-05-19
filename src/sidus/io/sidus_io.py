@@ -2,9 +2,6 @@
 build a spatial project with multiple sample objects.
 """
 
-from typing import Optional, Union
-
-
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
@@ -84,7 +81,7 @@ class BaseProject:
     def __init__(
         self,
         *args,
-        sampleids: Optional[Union[str, list[str]]] = None,
+        sampleids: str | list[str] | None = None,
         **kwargs,
     ) -> SpatialData:
         #
@@ -217,10 +214,10 @@ class LoadProject(BaseProject):
     def __init__(
         self,
         *args,
-        modality: Optional[str] = None,
-        datatypes: Optional[Union[str, list[str]]] = None,
-        samples: Optional[Union[SpatialData, list[SpatialData]]] = None,
-        merge_tables: Optional[bool] = False,
+        modality: str | None = None,
+        datatypes: str | list[str] | None = None,
+        samples: SpatialData | list[SpatialData] | None = None,
+        merge_tables: bool = False,
         **kwargs,
     ):
         #

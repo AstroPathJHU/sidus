@@ -2,9 +2,8 @@
 Methods and classes for visualizing images
 """
 
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Optional, Any, Union
+from typing import Any, Mapping, MutableMapping
 
 import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
@@ -14,7 +13,6 @@ from xarray import DataArray, DataTree
 from sidus.plotting.viz_base import VizBase
 from sidus.shared._docs import _docstring
 from sidus.tools._colors import ColorTransform
-from sidus.tools.sdata_utils._images import ImageHandler
 from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
@@ -68,21 +66,27 @@ class ShowImage(VizBase):
     def __init__(
         self,
         *args,
-        images_element_id: Optional[
-            Union[str, list[str], DataArray, DataTree]
-        ] = None,
+        images_element_id: (
+            str | DataArray | DataTree | Mapping[str, Any] | list
+        ) = None,
         cmap=None,
         ctransform="asinh",
         ctransform_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        imvisible: Optional[bool] = True,
-        scale: Optional[int] = None,
-        bb: Optional[Union[tuple[int], list[int]]] = None,
-        imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        imvisible: bool = True,
+        scale: int | None = None,
+        bb: tuple[int, int, int, int] | None = None,
+        imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
         #
         kwargs = self._imshow_defaults(imshow_kwargs, kwargs)
-        super().__init__(*args, images_element_id=images_element_id, **kwargs)
+        super().__init__(
+            *args,
+            images_element_id=images_element_id,
+            scale=scale,
+            bb=bb,
+            **kwargs,
+        )
         #
         self._imvisible = (
             imvisible
@@ -97,20 +101,12 @@ class ShowImage(VizBase):
         )
         #
         # image_data = self.ehandler.elements if self._imvisible else None
-        self._images = ImageHandler(
-            self.ehandler.sdata,
-            sampleid=self.ehandler.samples,
-            element_id=self.ehandler.element_ids(element_type="images"),
-            bb=bb,
-            scale=scale,
-            coordinate_system=self.coordinate_system,
-            element_type="images" if self._imvisible else None,
-        )
         #
-        if self._imvisible and not self._images.element_ids():
+        if self._imvisible and not self.ehandler.images:
             raise ValueError(
-                "No images found for requested ids. Please check your "
-                "sampleid, images_element_id, and coordinate_system inputs."
+                f"No images found for requested ids: {images_element_id}. "
+                "Please verify input data, sampleid, and image_element_id "
+                "parameters."
             )
 
     def _imshow_defaults(self, imshow_kwargs, kwargs):
@@ -130,7 +126,7 @@ class ShowImage(VizBase):
         #
         return kwargs
 
-    def _level_from_bb_and_axes(self, element_id: Optional[str] = None) -> int:
+    def _level_from_bb_and_axes(self, element_id: str | None = None) -> int:
         """
         Get the best resolution provided a bounding box and viewport size
 
@@ -144,13 +140,15 @@ class ShowImage(VizBase):
         viewport_size = ((h * dpi), (w * dpi))
         scale = None
         #
-        element = self._images.get_element(element_id=element_id)
+        element = self.ehandler.images.get_element(element_id=element_id)
         #
         for scale in element.groups:
             if scale == "/":
                 continue
             bb = _get_scaled_bb(
-                element[scale].image, self._images.bb, self.coordinate_system
+                element[scale].image,
+                self.ehandler.images.get_bbox(element_id=element_id).as_array,
+                self.coordinate_system,
             )
             extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
             #
@@ -163,22 +161,22 @@ class ShowImage(VizBase):
         """
         Show a single image element
         """
-        element = self._images.get_element(element_id=element_id)
-        scale = self._images.scale
+        element = self.ehandler.images.get_element(element_id=element_id)
+        scale = self.ehandler.images.get_scale(element_id=element_id)
         if scale is None and isinstance(element, DataTree):
             scale = self._level_from_bb_and_axes(element_id=element_id)
         extent = get_extent(
-            self._images.cropped_image(element_id, scale),
+            self.ehandler.images.cropped_image(element_id, scale),
             self.coordinate_system,
         )
-        image_at_scale = self._images.image_at_scale(element_id, scale)
+        image_at_scale = self.ehandler.images.image_at_scale(element_id, scale)
         transform = get_transformation(image_at_scale, self.coordinate_system)
         #
         trans = mtransforms.Affine2D(
             matrix=transform.to_affine_matrix(("x", "y"), ("x", "y"))
         )
         trans_data = trans + self.ax.transData
-        self._color_transform.image = self._images.cropped_image(
+        self._color_transform.image = self.ehandler.images.cropped_image(
             element_id, scale
         )
         rgb_image = self._color_transform.get_display_image()
@@ -198,7 +196,7 @@ class ShowImage(VizBase):
         #
         if self._imvisible or self.PLOT_PARENT == "IMAGE":
             #
-            for element_id in self._images.element_ids():
+            for element_id in self.ehandler.images.element_ids():
                 self._show_single_image(element_id)
             # xarray.plot.imshow(
             #    self._img,

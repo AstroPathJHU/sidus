@@ -2,9 +2,7 @@
 Base class for analysis.
 """
 
-from collections.abc import Mapping
-from typing import Any, Optional, Union
-
+from typing import Any, Mapping
 
 from anndata import AnnData
 import numpy as np
@@ -15,23 +13,23 @@ from sidus.logging.exceptions import RNAAnalysisInputError
 from sidus.shared._constants import GENESETCONST, DCONST
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _get_std_label
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.sdata_utils._tables import TablesAnalyzer
 
 
 @_docstring.interpd
-class GetMetrics(TablesHandler):
+class GetMetrics(TablesAnalyzer):
     """
     Base class for gathering metrics for analysis.
 
     Args:
-        %(TablesHandler:args)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        %(TablesAnalyzer:args)s
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
     @staticmethod
     def validate_var_sets(
-        var_sets: Union[str, Mapping[str, Any]],
-    ) -> Mapping[str, Any]:
+        var_sets: str | Mapping[str, Any],
+    ) -> dict[str, Any]:
         """
         Checks var set inputs and returns defaults if requested.
 
@@ -51,7 +49,7 @@ class GetMetrics(TablesHandler):
     def _score_vars(
         self,
         table_name: str,
-        var_sets: Union[str, Mapping[str, Any]],
+        var_sets: str | Mapping[str, Any],
         **kwargs,
     ) -> None:
         """
@@ -70,14 +68,14 @@ class GetMetrics(TablesHandler):
             kwargs["score_name"] = _get_std_label(
                 var_set_id, DCONST.SCORE_EXTEN
             )
-            adata = self.table(table_name)
+            adata = self.thandler.table(table_name)
             sc.tl.score_genes(adata, var_ids, **kwargs)
 
     def score_vars(
         self,
-        var_sets: Union[str, Mapping[str, Any]],
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        var_sets: str | Mapping[str, Any],
+        on_project: bool = True,
+        on_samples: bool = True,
         **kwargs,
     ) -> None:
         """
@@ -100,15 +98,15 @@ class GetMetrics(TablesHandler):
         """
         var_sets = self.validate_var_sets(var_sets)
         #
-        kwargs.setdefault("layer", self.layer_name)
+        kwargs.setdefault("layer", self.thandler.layer_name)
         #
-        self._apply_method_to_tables(
+        self.thandler.apply_method_to_tables(
             self._score_vars, on_project, on_samples, var_sets, **kwargs
         )
 
     @staticmethod
     def _index_and_count_vars(
-        adata: AnnData, var_names: Union[str, list]
+        adata: AnnData, var_names: str | list[str]
     ) -> NDArray[np.floating[Any]]:
         """
         Do a summation on the `var_name` columns
@@ -128,7 +126,7 @@ class GetMetrics(TablesHandler):
     def _count_vars(
         self,
         table_name: str,
-        var_sets: Union[str, Mapping[str, Any]],
+        var_sets: str | Mapping[str, Any],
     ) -> None:
         """
         Counts the total number of a set of vars and adds a column in obs.
@@ -140,16 +138,16 @@ class GetMetrics(TablesHandler):
                 converted to lower case and spaces replaced with "_" and
                 appended with "_counts".
         """
-        adata = self.table(table_name)
+        adata = self.thandler.table(table_name)
         for var_set_id, var_ids in var_sets.items():
             count_name = _get_std_label(var_set_id, DCONST.COUNTS_EXTEN)
             adata.obs[count_name] = self._index_and_count_vars(adata, var_ids)
 
     def count_vars(
         self,
-        var_sets: Union[str, Mapping[str, Any]],
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        var_sets: str | Mapping[str, Any],
+        on_project: bool = True,
+        on_samples: bool = True,
     ) -> None:
         """
         Counts a mapping of var sets iterating on the datatype tables.
@@ -164,7 +162,7 @@ class GetMetrics(TablesHandler):
             %(on_samples)s
         """
         var_sets = self.validate_var_sets(var_sets)
-        self._apply_method_to_tables(
+        self.thandler.apply_method_to_tables(
             self._count_vars, on_project, on_samples, var_sets
         )
 
@@ -172,16 +170,16 @@ class GetMetrics(TablesHandler):
 @_docstring.interpd
 def score_vars(
     *args,
-    var_sets: Union[str, Mapping[str, Any]],
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
+    var_sets: str | Mapping[str, Any],
+    on_project: bool = True,
+    on_samples: bool = True,
     **kwargs,
 ):
     """
     Counts a mapping of var sets iterating on the datatype tables.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
@@ -189,7 +187,7 @@ def score_vars(
             appended with "_score".
         %(on_project)s
         %(on_samples)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).score_vars(
         var_sets=var_sets,
@@ -201,9 +199,9 @@ def score_vars(
 @_docstring.interpd
 def count_vars(
     *args,
-    var_sets: Union[str, Mapping[str, Any]],
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
+    var_sets: str | Mapping[str, Any],
+    on_project: bool = True,
+    on_samples: bool = True,
     **kwargs,
 ):
     """
@@ -214,7 +212,7 @@ def count_vars(
     :func:`scanpy.tl.score_genes`.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
@@ -222,7 +220,7 @@ def count_vars(
             appended with "_score".
         %(on_project)s
         %(on_samples)s
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).count_vars(
         var_sets=var_sets,

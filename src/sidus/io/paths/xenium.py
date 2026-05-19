@@ -1,9 +1,8 @@
 """Reference paths for the xenium spatial rna data."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, InitVar, field
 from types import MappingProxyType
-from typing import Any, Union, Optional
+from typing import Any, Mapping
 from pathlib import Path
 
 from sidus.io.paths.sample import SampleSpatialPaths
@@ -61,22 +60,22 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     %(path_io_note)s
     """
 
-    spatial_rna: Optional[Union[Path, str]]
-    cells_boundaries: Optional[Union[Path, str, bool]]
-    nucleus_boundaries: Optional[Union[Path, str, bool]]
-    cells_labels: Optional[bool]
-    nucleus_labels: Optional[bool]
-    transcripts: Optional[Union[Path, str, bool]]
-    morphology_focus: InitVar[Optional[bool]]
-    aligned_images: InitVar[Optional[bool]]
-    cells_table: Optional[bool]
+    spatial_rna: Path | str | None
+    cells_boundaries: Path | str | bool | None
+    nucleus_boundaries: bool | Path | str | None
+    cells_labels: bool
+    nucleus_labels: bool
+    transcripts: bool
+    morphology_focus: InitVar[bool]
+    aligned_images: InitVar[bool]
+    cells_table: bool
     #
     imread_kwargs: InitVar[Mapping[str, Any]]
     image_models_kwargs: InitVar[Mapping[str, Any]]
     labels_models_kwargs: Mapping[str, Any] = field(
         default_factory=MappingProxyType({})
     )
-    create_image_backing: Optional[bool]
+    create_image_backing: bool
     spatial_io_kwargs: Mapping[str, Any] = field(
         default_factory=MappingProxyType({})
     )
@@ -87,19 +86,19 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        spatial_rna: Optional[Union[Path, str]] = None,
-        cells_boundaries: Optional[Union[Path, str, bool]] = False,
-        nucleus_boundaries: Optional[Union[Path, str, bool]] = False,
-        cells_labels: Optional[bool] = False,
-        nucleus_labels: Optional[bool] = False,
-        transcripts: Optional[bool] = False,
-        morphology_focus: Optional[bool] = True,
-        aligned_images: Optional[bool] = True,
-        cells_table: Optional[bool] = False,
+        spatial_rna: Path | str | None = None,
+        cells_boundaries: Path | str | bool | None = False,
+        nucleus_boundaries: Path | str | bool | None = False,
+        cells_labels: bool = False,
+        nucleus_labels: bool = False,
+        transcripts: bool = False,
+        morphology_focus: bool = True,
+        aligned_images: bool = True,
+        cells_table: bool = False,
         imread_kwargs: Mapping[str, Any] = MappingProxyType({}),
         image_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        create_image_backing: Optional[bool] = True,
+        create_image_backing: bool = True,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -148,7 +147,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         return self._spatial_rna
 
     @spatial_rna.setter
-    def spatial_rna(self, value: Union[Path, str]):
+    def spatial_rna(self, value: Path | str | None):
         #
         if value is not None:
             self._spatial_rna = Path(value)
@@ -166,7 +165,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         """
         return self._path_join(self.spatial_rna, XeniumCONST.SDATA_ZARR_SPEC)
 
-    def __append_spatial_rna_path(self, value: Union[Path, str]) -> Path:
+    def __append_spatial_rna_path(self, value: Path | str) -> Path:
         """
         return a new path with ``value`` appended
             to :attr:`~.XeniumSpatialPaths.spatial_rna`.

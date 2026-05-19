@@ -25,28 +25,28 @@ class TestTablesHandler:
         table_name = "test_rna"
         adata = sdata[table_name]
         #
-        dview = TablesHandler(adata)
+        dview = TablesHandler.from_inputs(adata)
         #
         assert dview.dtype == dtype
         assert dview.table_keys == ["tables_0"]
         assert dview.project_table_name == project_table_name
-        table_names = dview._get_tables_to_iter()
+        table_names = dview.get_tables_to_iter()
         assert table_names == ["tables_0"]
 
     def test_properties_sampleid_sets_default_table(self, image_cyx):
         """When only one table exists, sampleid resolves that table."""
         sdata = _dummy_sdata(image_cyx)
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
         #
         assert dview.sampleid == "test"
         assert dview.table_name == "test_rna"
-        table_names = dview._get_tables_to_iter()
+        table_names = dview.get_tables_to_iter()
         assert table_names == ["test_rna"]
 
     def test_table_lookup_variants(self, image_cyx):
         """TablesHandler.table resolves by default/sampleid/table_name."""
         sdata = _dummy_sdata(image_cyx)
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
 
         assert dview.table() is sdata["test_rna"]
         assert dview.table(sampleid="test") is sdata["test_rna"]
@@ -59,7 +59,7 @@ class TestTablesHandler:
     def test_table_invalid_sampleid_raises(self, image_cyx):
         """Unknown sampleid should raise during lookup."""
         sdata = _dummy_sdata(image_cyx)
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
         with pytest.raises(ValueError, match=r"Could not find any matching*"):
             dview.table(sampleid="not_a_sampleid")
 
@@ -69,7 +69,7 @@ class TestTablesHandler:
         sdata["test_mIF"] = sdata["test_rna"].copy()
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
         assert dview.sampleid == "test"
         assert dview.table_name is None
         assert dview.search_tables() == ["test_rna", "test_mIF"]
@@ -80,7 +80,7 @@ class TestTablesHandler:
         sdata["test_mIF"] = sdata["test_rna"].copy()
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(sdata, sampleid="test", dtype="rna")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test", dtype="rna")
         assert dview.table_name == "test_rna"
 
     def test_multiple_tables_table_method_raises(self, image_cyx):
@@ -89,7 +89,7 @@ class TestTablesHandler:
         sdata["test_mIF"] = sdata["test_rna"].copy()
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
         with pytest.raises(
             ValueError, match=r"Multiple tables found for table_name*"
         ):
@@ -101,7 +101,7 @@ class TestTablesHandler:
         sdata["test_mIF"] = sdata["test_rna"].copy()
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
-        dview = TablesHandler(sdata, sampleid="test")
+        dview = TablesHandler.from_inputs(sdata, sampleid="test")
         assert dview.search_tables(sampleid="test") == [
             "test_rna",
             "test_mIF",
@@ -118,7 +118,7 @@ class TestTablesHandler:
         #
         if use_merged:
             sdata["merged_rna"] = sdata[table_name].copy()
-        dview = TablesHandler(sdata, sampleid="test", column=column)
+        dview = TablesHandler.from_inputs(sdata, sampleid="test", column=column)
         #
         assert dview.dtype == "rna"
         assert dview.project_table_name == "merged_rna"

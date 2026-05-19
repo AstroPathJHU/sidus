@@ -2,8 +2,6 @@
 For spatial tools and stuff.
 """
 
-from typing import Optional, Union
-
 import cv2
 import imantics
 import numpy as np
@@ -111,8 +109,8 @@ def _is_point(geom_data) -> bool:
 
 def _transform_geoms(
     geom_data: gpd.GeoDataFrame,
-    coordinate_system: Optional[str] = None,
-    transform: Optional[Union[BaseTransformation, np.ndarray]] = None,
+    coordinate_system: str | None = None,
+    transform: BaseTransformation | np.ndarray | None = None,
     inverse: bool = False,
     inplace: bool = True,
 ):

@@ -247,7 +247,9 @@ class TestShowShapesErrors:
         #
         sdata = _dummy_sdata(image_cyx)
         #
-        with pytest.raises(ValueError, match=r"Could not resolve a unique.*"):
+        with pytest.raises(
+            ValueError, match=r"No shapes found for requested ids.*"
+        ):
             pl.ShowShapes(data=sdata).show()
         #
 

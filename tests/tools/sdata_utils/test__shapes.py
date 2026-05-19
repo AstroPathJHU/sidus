@@ -14,7 +14,7 @@ class TestShapesHandler:
     def test_shape_output_when_column_is_specified(self, image_cyx, column):
         """Test basic shape accessor."""
         sdata = _dummy_sdata(image_cyx)
-        shape_handler = ShapesHandler(sdata, "test", column=column)
+        shape_handler = ShapesHandler.from_inputs(sdata, "test", column=column)
         shape_handler.get_shapes()
         shape = shape_handler.get_element(
             element_id="test_shapes", include_specs=True
@@ -43,9 +43,9 @@ class TestShapesHandler:
         sdata = _dummy_sdata(image_cyx)
         sdata["other_shapes"] = sdata["test_shapes"].copy()
 
-        shape_handler = ShapesHandler(
+        shape_handler = ShapesHandler.from_inputs(
             sdata,
-            element_id=["test_shapes", "other_shapes"],
+            shapes_element_id=["test_shapes", "other_shapes"],
             column="phenotype",
         )
         shape_handler.get_shapes()
@@ -64,7 +64,7 @@ class TestShapesHandler:
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_shapes"] = sdata["test_shapes"].copy()
 
-        shape_handler = ShapesHandler(
+        shape_handler = ShapesHandler.from_inputs(
             sdata,
             sampleid={
                 "test": {"shapes": "shapes"},
@@ -84,4 +84,6 @@ class TestShapesHandler:
             assert "shape" in shape
             assert "phenotype" in shape["shape"].columns
 
-        assert "test2_shapes" not in shape_handler.elements["test"]["shapes"]
+        assert "test2_shapes" not in shape_handler.element_ids(
+            sampleid="test", element_type="shapes"
+        )

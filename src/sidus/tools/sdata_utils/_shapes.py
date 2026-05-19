@@ -5,8 +5,6 @@ Most methods access shapes from geopandas.GeoDataFrame
 format from SpatialData instances.
 """
 
-from typing import Optional, Union, Any
-
 from geopandas import GeoDataFrame
 import pandas as pd
 from shapely.geometry import box
@@ -16,14 +14,18 @@ from spatialdata.models import get_table_keys, ShapesModel
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._accessors import AnnotatedElementHandler
-from sidus.tools.sdata_utils._accessors_utils import TargetSpec
+from sidus.tools.sdata_utils._element_resolver_utils import (
+    _validate_table_name_consistency,
+)
+from sidus.tools.sdata_utils._elements import ShapesSpec, TargetSpec
+from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._elements import DataElementType
 from sidus.tools.sdata_utils._tables import TablesFilter
-from sidus.tools.sdata_utils._utils import _get_scaled_bb, _bb_from_extent
+from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
 @_docstring.interpd
-class ShapesHandler(AnnotatedElementHandler):
+class ShapesHandler(DataHandlerBase):
     """
     Handle the shapes when needed, mainly used by plotting methods.
 
@@ -43,17 +45,7 @@ class ShapesHandler(AnnotatedElementHandler):
         %(set_table_annotation_target)s
     """
 
-    def __init__(
-        self,
-        *args,
-        element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
-        bb: Union[tuple[int], list[int]] = None,
-        **kwargs,
-    ):
-        #
-        super().__init__(*args, shapes_element_id=element_id, **kwargs)
-        #
-        self.bb = bb
+    element_type = DataElementType.SHAPES
 
     def _reset_index(self, ganno: GeoDataFrame) -> GeoDataFrame:
         """
@@ -63,17 +55,20 @@ class ShapesHandler(AnnotatedElementHandler):
             return ganno.reset_index(drop=False)
         return ganno
 
-    def _filter_by_bb(self, ganno: GeoDataFrame) -> GeoDataFrame:
+    def _filter_by_bb(
+        self, element_id: str, ganno: GeoDataFrame
+    ) -> GeoDataFrame:
         """
         Filter the shapes by the bounding box.
         """
-        use_bb = self.bb is not False and self.coordinate_system is not None
+        if self.context.bbox is None:
+            self.context.bbox = self.get_bbox(element_id=element_id)
         #
-        if self.bb is None and use_bb:
-            self.bb = _bb_from_extent(ganno, self.coordinate_system)
-        #
-        if self.bb is not None and use_bb:
-            scaled_bb = _get_scaled_bb(ganno, self.bb, self.coordinate_system)
+        if self.context.bbox is not None:
+
+            scaled_bb = _get_scaled_bb(
+                ganno, self.context.bbox.as_array, self.get_coordinate_system()
+            )
             bbox = box(*scaled_bb)
             ganno = ganno.loc[ganno.intersects(bbox)]
         #
@@ -114,7 +109,9 @@ class ShapesHandler(AnnotatedElementHandler):
         """
         Get the table annotation for the given column and table filters.
         """
-        table_filter = TablesFilter(self.sdata, table_name=table_name)
+        table_filter = TablesFilter.from_inputs(
+            self.sdata, table_name=table_name
+        )
         column, column_values = next(iter(column.items()))
         common_mask, obsm_mask = table_filter.handle_groups_filter(
             table_filters, column=column
@@ -163,29 +160,37 @@ class ShapesHandler(AnnotatedElementHandler):
         #
         return ganno.dropna(subset=[column])
 
-    def _get_shape(self, specs: dict[str, Any | TargetSpec]) -> GeoDataFrame:
+    def _get_shape(self, element_spec: ShapesSpec) -> GeoDataFrame:
         """
         Get the shape for the given ganno.
         """
-        ganno = specs["element"]
-        column = specs["column"]
-        groups = specs["groups"]
+        ganno: GeoDataFrame = self.get_element(element_spec.element_id)
         #
-        table_name = self._validate_table_name_consistency(
-            list(column.keys()) + list(groups.keys()), {**column, **groups}
+        if not element_spec.column:
+            index_names = ganno.index.names
+            index_name = "index" if index_names[0] is None else index_names[0]
+            self.set_attrs(
+                element_spec.element_id,
+                column={index_name: TargetSpec(index_name)},
+            )
+        #
+        table_name = _validate_table_name_consistency(
+            {**element_spec.column, **element_spec.groups}
         )
         #
         ganno = ganno.reset_index(drop=False)
         #
-        ganno = self._filter_by_bb(ganno)
+        ganno = self._filter_by_bb(element_spec.element_id, ganno)
         #
-        ganno, table_filters = self._query_shapes_filters(ganno, groups)
+        ganno, table_filters = self._query_shapes_filters(
+            ganno, element_spec.groups
+        )
         #
         if table_name is None:
             return self._reset_index(ganno)
         #
         ganno = self.get_table_annotation(
-            ganno, table_name, column, table_filters
+            ganno, table_name, element_spec.column, table_filters
         )
         return self._reset_index(ganno)
 
@@ -193,13 +198,12 @@ class ShapesHandler(AnnotatedElementHandler):
         """
         Get the shapes for the given element filters.
         """
-        elements = self.get_elements(include_specs=True, by_sample=True)
-        for (sampleid, ganno_id), specs in sorted(
-            elements.items(), key=lambda item: len(item[1]["element"].index)
+        elements = self.get_elements(as_objects=False)
+        for element in sorted(
+            elements, key=lambda item: len(self.sdata[item.element_id].index)
         ):
-            self.elements[sampleid]["shapes"][ganno_id]["shape"] = (
-                self._get_shape(specs)
-            )
+            ganno = self._get_shape(element)
+            self.set_attrs(element.element_id, shape=ganno)
 
 
 def add_shape(

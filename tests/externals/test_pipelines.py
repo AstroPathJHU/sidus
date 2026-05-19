@@ -38,24 +38,25 @@ def test_basic_sc_leiden(datafiles):
     """
     #
     sample = io.load_project(project_path=datafiles, modality="visium")
+    #
     ext.preprocess(sample)
     ext.basic_scanpy(sample)
+    new_uns_keys = {"hvg", "log1p"}
+    assert new_uns_keys.issubset(sample["pt15_rna"].uns.keys())
+    assert new_uns_keys.issubset(sample["pt19_rna"].uns.keys())
+    #
     ext.cluster_leiden(sample)
+    new_uns_keys = {"pca", "neighbors", "umap", "leiden"}
+    assert new_uns_keys.issubset(sample["pt15_rna"].uns.keys())
+    assert new_uns_keys.issubset(sample["pt19_rna"].uns.keys())
+    new_obsm_keys = {"X_pca", "X_umap"}
+    assert new_obsm_keys.issubset(sample["pt15_rna"].obsm.keys())
+    assert new_obsm_keys.issubset(sample["pt19_rna"].obsm.keys())
+
     ext.rank_groups_and_get_dendrogram(sample)
-    # ext.spagcn(sample)
+    new_uns_keys = {"rank_genes_groups", "dendrogram_leiden"}
+    assert new_uns_keys.issubset(sample["pt15_rna"].uns.keys())
+    assert new_uns_keys.issubset(sample["pt19_rna"].uns.keys())
     #
     assert len(sample["pt15_rna"].obs.columns.tolist()) == 11
     assert len(sample["pt19_rna"].obs.columns.tolist()) == 11
-    #
-    new_keys = [
-        "hvg",
-        "pca",
-        "neighbors",
-        "umap",
-        "leiden",
-        "rank_genes_groups",
-        "dendrogram_leiden",
-    ]
-    #
-    assert set(new_keys).issubset(sample["pt15_rna"].uns.keys())
-    assert set(new_keys).issubset(sample["pt19_rna"].uns.keys())

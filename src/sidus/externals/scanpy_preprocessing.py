@@ -2,9 +2,8 @@
 Default pipelines to preprocess the data (filter genes and run qc metrics).
 """
 
-from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Optional
+from typing import Any, Mapping
 
 from pandas import Series
 import scanpy as sc
@@ -12,10 +11,10 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.sdata_utils._tables import TablesAnalyzer
 
 
-class PreProcessScanpy(TablesHandler):
+class PreProcessScanpy(TablesAnalyzer):
     """
     Basic preprocessing done by scanpy (filter genes/cells and run qc metrics).
     """
@@ -38,12 +37,12 @@ class PreProcessScanpy(TablesHandler):
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
         #
-        sc.pp.calculate_qc_metrics(self.table(table_name), **kwargs)
+        sc.pp.calculate_qc_metrics(self.thandler.table(table_name), **kwargs)
 
     def sc_qc_metrics(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        on_project: bool = True,
+        on_samples: bool = True,
         **kwargs,
     ) -> None:
         """
@@ -59,7 +58,7 @@ class PreProcessScanpy(TablesHandler):
                 :func:`scanpy.pp.calculate_qc_metrics`. Defaults
                 are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
         """
-        self._apply_method_to_tables(
+        self.thandler.apply_method_to_tables(
             self._sc_qc_metrics, on_project, on_samples, **kwargs
         )
 
@@ -77,11 +76,14 @@ class PreProcessScanpy(TablesHandler):
                 are ``inplace=True``, ``log1p=True``, and for immune
                 receptor data ``percent_top=None``.
         """
-        if DCONST.TOTAL_COUNTS not in self.table(table_name).var.columns:
+        if (
+            DCONST.TOTAL_COUNTS
+            not in self.thandler.table(table_name).var.columns
+        ):
             self._sc_qc_metrics(table_name, **kwargs)
 
     def _qc_housekeeping_genes(self, table_name: str):
-        adata = self.sdata[table_name]
+        adata = self.thandler.sdata[table_name]
         #
         adata.var["mt"] = adata.var_names.str.startswith("MT-")
         adata.var["ribo"] = adata.var_names.str.contains("^RP[SL]")
@@ -90,11 +92,11 @@ class PreProcessScanpy(TablesHandler):
     def _filter_housekeeping_genes(
         self,
         table_name: str,
-        filter_mt: Optional[bool] = True,
-        filter_ribo: Optional[bool] = True,
-        filter_hb: Optional[bool] = True,
+        filter_mt: bool = True,
+        filter_ribo: bool = True,
+        filter_hb: bool = True,
     ):
-        adata = self.sdata[table_name]
+        adata = self.thandler.sdata[table_name]
         #
         _filt = Series(False, index=adata.var.index)
         #
@@ -106,13 +108,13 @@ class PreProcessScanpy(TablesHandler):
             _filt = _filt | adata.var_names.str.contains("^HB[^P]")
         #
         if _filt.any():
-            del self.sdata[table_name]
-            self.sdata[table_name] = adata[:, ~_filt].copy()
+            del self.thandler.sdata[table_name]
+            self.thandler.sdata[table_name] = adata[:, ~_filt].copy()
 
     def _preprocess(
         self,
         table_name: str,
-        filter_housekeeping: Optional[bool] = True,
+        filter_housekeeping: bool = True,
         qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -141,15 +143,19 @@ class PreProcessScanpy(TablesHandler):
         if filter_genes_kwargs:
             filter_genes_kwargs = dict(filter_genes_kwargs)
             filter_genes_kwargs.setdefault("min_cells", 1)
-            sc.pp.filter_genes(self.table(table_name), **filter_genes_kwargs)
+            sc.pp.filter_genes(
+                self.thandler.table(table_name), **filter_genes_kwargs
+            )
         #
         if filter_cells_kwargs:
-            sc.pp.filter_cells(self.table(table_name), **filter_cells_kwargs)
+            sc.pp.filter_cells(
+                self.thandler.table(table_name), **filter_cells_kwargs
+            )
 
     def preprocess(
         self,
-        on_project: Optional[bool] = True,
-        on_samples: Optional[bool] = True,
+        on_project: bool = True,
+        on_samples: bool = True,
         **kwargs,
     ):
         """
@@ -159,7 +165,7 @@ class PreProcessScanpy(TablesHandler):
             %(on_project)s
             %(on_samples)s
         """
-        self._apply_method_to_tables(
+        self.thandler.apply_method_to_tables(
             self._preprocess, on_project, on_samples, **kwargs
         )
 
@@ -167,9 +173,9 @@ class PreProcessScanpy(TablesHandler):
 @_docstring.interpd
 def preprocess(
     *args,
-    on_project: Optional[bool] = True,
-    on_samples: Optional[bool] = True,
-    filter_housekeeping: Optional[bool] = True,
+    on_project: bool = True,
+    on_samples: bool = True,
+    filter_housekeeping: bool = True,
     qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
     filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
     filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -179,7 +185,7 @@ def preprocess(
     Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         qc_metrics_kwargs: Keyword argument mapping for
@@ -188,7 +194,7 @@ def preprocess(
             :func:`scanpy.pp.filter_genes`.
         filter_cells_kwargs: Keyword argument mapping for
             :func:`scanpy.pp.filter_cells`.
-        **kwargs: Keyword arguments for :class:`.TablesHandler`.
+        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     PreProcessScanpy(*args, **kwargs).preprocess(
         on_project=on_project,
@@ -203,9 +209,9 @@ def preprocess(
 @_docstring.interpd
 def sc_qc_metrics(
     sdata: SpatialData,
-    table_name: Optional[str] = None,
-    dtype: Optional[str] = None,
-    layer: Optional[str] = None,
+    table_name: str | None = None,
+    dtype: str | None = None,
+    layer: str | None = None,
     **kwargs,
 ):
     """
@@ -215,7 +221,7 @@ def sc_qc_metrics(
     setting some default values.
 
     Args:
-        %(TablesHandler:args)s
+        %(TablesAnalyzer:args)s
         %(on_project)s
         %(on_samples)s
         kwargs: keyword arguments passed to

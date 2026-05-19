@@ -10,13 +10,12 @@ concepts in computational biology.
 """
 
 from collections.abc import Iterable
-from typing import Union
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
 
-def _validate_seed(seed: Union[int, np.random.Generator] = 0):
+def _validate_seed(seed: int | np.random.Generator = 0):
     """Validate and return a random number generator."""
     if isinstance(seed, np.random.Generator):
         return seed
@@ -30,8 +29,8 @@ class SyntheticDataGenerator:
 
     def __init__(
         self,
-        shape: tuple = None,
-        seed: Union[int, np.random.Generator] = 0,
+        shape: tuple[int, int] | None = None,
+        seed: int | np.random.Generator = 0,
         edge_buffer: int = 20,
     ):
         if not isinstance(shape, tuple) and shape is None:
@@ -50,7 +49,7 @@ class SyntheticDataGenerator:
         return self._buffer_shape[0] * self._buffer_shape[1]
 
     def _validate_input_list_param(
-        self, param: Union[list, float], n: int, name: str
+        self, param: list | float, n: int, name: str
     ) -> list:
         """
         Validate that a parameter is either a list of length or a single value.
@@ -85,8 +84,8 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         tissue_sigma: float = 20.0,
         tissue_pct: float = 65.0,
         n_regions: int = 1,
-        region_sigmas: Union[list, float] = 10.0,
-        region_pcts: Union[list, float] = 90.0,
+        region_sigmas: list | float = 10.0,
+        region_pcts: list | float = 90.0,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -202,9 +201,9 @@ class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
         self,
         *args,
         n_channels: int = 4,
-        channel_sigmas: Union[list, float] = 5.0,
-        channel_levels: Union[list, float] = 0.5,
-        channel_regions: Union[list, int] = 0,
+        channel_sigmas: list | float = 5.0,
+        channel_levels: list | float = 0.5,
+        channel_regions: list | int = 0,
         noise_std: float = 0.02,
         **kwargs,
     ):

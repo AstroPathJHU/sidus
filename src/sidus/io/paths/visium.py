@@ -1,10 +1,9 @@
 """Reference paths for the spatial rna data."""
 
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Union, Optional
+from typing import Any, Mapping
 from pathlib import Path
 
 from sidus.io.paths.sample import SampleSpatialPaths
@@ -59,12 +58,12 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     %(path_io_note)s
     """
 
-    spatial_rna: Optional[Union[Path, str]]
+    spatial_rna: Path | str | None
     """
     Path to the spatial rna data, see :term:`spatial_rna` for more details.
     """
-    counts_file: Optional[Union[Path, str]]
-    annotations: Optional[Union[Path, str]]
+    counts_file: Path | str | None
+    annotations: Path | str | None
     spatial_io_kwargs: Mapping[str, Any] = field(
         default_factory=MappingProxyType({})
     )
@@ -75,9 +74,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        spatial_rna: Optional[Union[Path, str]] = None,
-        counts_file: Optional[Union[Path, str]] = None,
-        cell_annotations: Optional[Union[Path, str]] = None,
+        spatial_rna: Path | str | None = None,
+        counts_file: Path | str | None = None,
+        cell_annotations: Path | str | None = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
@@ -106,7 +105,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
             VisiumCONST.CELL_ANNOTATIONS,
             append_to_method=self.__append_spatial_rna_path,
         )
-        self.spatial_io_kwargs: Mapping[str, Any] = dict(spatial_io_kwargs)
+        self.spatial_io_kwargs: dict[str, Any] = dict(spatial_io_kwargs)
 
     @property
     def spaceranger_spatial(self) -> Path:
@@ -199,7 +198,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         return self.__counts_file
 
     @counts_file.setter
-    def counts_file(self, value: Union[Path, str]):
+    def counts_file(self, value: Path | str | None):
         #
         if value is not None:
             sr_file = list(
@@ -214,7 +213,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         else:
             self.__counts_file = VisiumCONST.FILTERED_COUNTS_SPEC
 
-    def __append_spatial_rna_path(self, value: Union[Path, str]) -> Path:
+    def __append_spatial_rna_path(self, value: Path | str | None) -> Path:
         """
         return a new path with ``value`` appended
             to :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -225,7 +224,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         return self._path_join(self.spatial_rna, value)
 
     def __append_spaceranger_spatial_path(
-        self, value: Union[Path, str]
+        self, value: Path | str | None
     ) -> Path:
         """
         return a new path with ``value`` appended

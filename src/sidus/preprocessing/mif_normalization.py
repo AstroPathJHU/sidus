@@ -2,7 +2,7 @@
 normalizations methods for mIF datasets
 """
 
-from typing import Union
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -68,7 +68,7 @@ class NoiseShiftBase:
         table_name: str,
         layer: str = None,
         var_name: str = None,
-        targets: Union[str, list[str]] = None,
+        targets: str | Sequence[str] = None,
         sample_key: str = "sampleid",
         theta: float = 0.01,
         epsilon: float = -2.0,
@@ -598,7 +598,7 @@ def compute_noise_shift_correction(
     table_name: str,
     layer: str = None,
     var_name: str = None,
-    targets: Union[str, list[str]] = None,
+    targets: str | Sequence[str] = None,
     sample_key: str = "sampleid",
     theta: float = 0.01,
     epsilon: float = -2.0,

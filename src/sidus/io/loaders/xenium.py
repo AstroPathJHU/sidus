@@ -2,8 +2,6 @@
 build a xenium sample object.
 """
 
-from typing import Optional
-
 from anndata import AnnData
 from dask.array import from_zarr
 from dask.dataframe import read_parquet as dd_read_parquet
@@ -24,7 +22,6 @@ from spatialdata_io.readers.xenium import (
     _decode_cell_id_column,
     _initialize_raster_models_kwargs,
 )
-
 import zarr
 
 from sidus.io._utils import PathUtils
@@ -430,7 +427,7 @@ class XeniumSample(PathUtils):
 
 
 def load_xenium(
-    *args, datatype: Optional[str] = MODALITYCONST.RNA_DATATYPE, **kwargs
+    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
 ) -> SpatialData:
     """
     load a spatial data of type ``datatype``

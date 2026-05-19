@@ -71,7 +71,7 @@ class TestShowImage:
         sdata = _dummy_sdata(image_cyx)
         #
         show_image = pl.ShowImage(data=sdata)
-        assert len(show_image._images.element_ids()) == 2
+        assert len(show_image.ehandler.images.element_ids()) == 2
         assert show_image.coordinate_system == "global"
 
 
@@ -121,6 +121,6 @@ class TestShowImageErrors:
     def test_empty_input_errors_raised_when_no_images_provided(self):
         """test error is raise on empty input"""
         with pytest.raises(
-            ValueError, match="No images elements found in the data."
+            ValueError, match=r"No images found for requested ids.*"
         ):
             pl.ShowImage()

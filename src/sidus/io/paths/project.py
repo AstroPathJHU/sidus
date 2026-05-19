@@ -2,10 +2,9 @@
 Base classes for paths objects at a project level (collection of samples).
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass, InitVar, field
 from types import MappingProxyType
-from typing import Union, Optional, Any
+from typing import Any, Mapping
 from pathlib import Path
 
 from sidus.io._utils import PathUtils
@@ -51,8 +50,8 @@ class ProjectSpatialPaths(PathUtils):
             - For examples of loading the data for a :term:`project`\\.
     """
 
-    project_path: InitVar[Union[Path, str]]
-    samples_csv_path: InitVar[Union[Path, str]]
+    project_path: InitVar[Path | str | None]
+    samples_csv_path: InitVar[Path | str | None]
     project: Path
     samples: Path
     project_kwargs: Mapping[str, Any] = field(
@@ -61,8 +60,8 @@ class ProjectSpatialPaths(PathUtils):
 
     def __init__(
         self,
-        project_path: Optional[Union[Path, str]] = None,
-        samples_csv_path: Optional[Union[Path, str]] = None,
+        project_path: Path | str | None = None,
+        samples_csv_path: Path | str | None = None,
         **kwargs,
     ):
         #
@@ -87,7 +86,7 @@ class ProjectSpatialPaths(PathUtils):
         return self.__project
 
     @project.setter
-    def project(self, value: Union[Path, str]):
+    def project(self, value: Path | str | None):
         if value is None:
             self.__project = value
         else:
@@ -101,7 +100,7 @@ class ProjectSpatialPaths(PathUtils):
         return self.__samples
 
     @samples.setter
-    def samples(self, value: Union[Path, str]):
+    def samples(self, value: Path | str | None):
         #
         if value is not None:
             self.__samples = Path(value)
@@ -110,7 +109,7 @@ class ProjectSpatialPaths(PathUtils):
         else:
             self.__samples = None
 
-    def append_project_path(self, value: Union[Path, str]) -> Path:
+    def append_project_path(self, value: Path | str) -> Path:
         """
         Return a new path object of the project_path appended with the value.
 

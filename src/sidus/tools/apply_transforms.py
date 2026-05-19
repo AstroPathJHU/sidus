@@ -5,23 +5,22 @@ SpatialData-oriented entrypoint that resolves image elements via Sidus
 handlers and retrieves transforms via SpatialData coordinate systems.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass, asdict
 from types import MappingProxyType
-from typing import Any, Optional, Union
+from typing import Any, Mapping
 
 from dask import delayed
 import dask.array as da
 import numpy as np
 from scipy.ndimage import map_coordinates
-from spatialdata.transformations import get_transformation
-from spatialdata.transformations._utils import _set_transformations
-from spatialdata.transformations.transformations import (
+from spatialdata.transformations import (
+    get_transformation,
     BaseTransformation,
     Identity,
     Sequence,
     Scale,
 )
+from spatialdata.transformations._utils import _set_transformations
 from spatial_image import to_spatial_image
 from xarray import DataArray, DataTree
 
@@ -29,7 +28,7 @@ from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Displacements, Bijection
 from sidus.tools.image_utils import _get_image_mask_from_datatree
-from sidus.tools.sdata_utils._accessors import ElementHandler
+from sidus.tools.sdata_utils._handler import ElementHandler
 from sidus.tools.sdata_utils._images import ImageProperties
 from sidus.tools._image_grid import make_image_grid_2d
 from sidus.tools._utils import _as_2d
@@ -41,7 +40,7 @@ class TransformInterpolationArgs:
 
     order: int = 1
     mode: str = "constant"
-    cval: Union[int, float] = 0
+    cval: int | float = 0
     prefilter: bool = True
 
 
@@ -82,7 +81,7 @@ class ApplyTransforms:
     def __str__(self):
         return self.__repr__()
 
-    def _resolve_transform(self, inverse: Optional[bool] = None):
+    def _resolve_transform(self, inverse: bool | None = None):
         #
         inverse = self.inverse if inverse is None else inverse
         #
@@ -162,7 +161,7 @@ class ApplyTransforms:
     def _apply_transform(
         self,
         coords: np.ndarray,
-        tform: Union[BaseTransformation, Displacements],
+        tform: BaseTransformation | Displacements,
     ) -> np.ndarray:
         """
         Apply a single transform to the input points.
@@ -177,7 +176,7 @@ class ApplyTransforms:
         )
 
     def apply_transforms_to_points(
-        self, y, x, inverse: Optional[bool] = None
+        self, y, x, inverse: bool | None = None
     ) -> np.ndarray:
         """
         Apply a series of transforms to the input points.
@@ -295,8 +294,8 @@ class ApplyTransformsToImages(ApplyTransforms):
         image: DataArray,
         *args,
         image_interp: Mapping[str, Any] = MappingProxyType({}),
-        output_shape: Optional[tuple[int, int]] = None,
-        output_origin: Optional[tuple[float, float]] = None,
+        output_shape: int | tuple[int, int] | None = None,
+        output_origin: int | tuple[float, float] | None = None,
         output_chunks=None,
         output_mask: bool = False,
         input_mask: bool = False,
@@ -586,7 +585,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 @_docstring.interpd
 def apply_transforms_to_image(
     data, coordinate_system: str, image_element_id: str = None, **kwargs
-) -> Union[DataArray, DataTree]:
+) -> DataArray | DataTree:
     """Apply SpatialData transforms to a resolved image element.
 
     This is the SpatialData-oriented v1 API:
@@ -624,7 +623,7 @@ def apply_transforms_to_image(
         coordinate_system=coordinate_system,
         element_type="images",
     )
-    element = ehandler.get_element()
+    element = ehandler.images.get_element()
     #
     transforms = get_transformation(element, coordinate_system)
 

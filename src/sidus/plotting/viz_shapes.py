@@ -2,10 +2,9 @@
 Methods and classes for visualizing shapes
 """
 
-from collections.abc import Mapping
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Optional, Union, Any
+from typing import Any, Mapping, MutableMapping
 
 import datashader as ds
 import datashader.transfer_functions as tf
@@ -32,8 +31,7 @@ from sidus.tools._utils import (
     _update_dict_with_defaults,
     _get_std_title,
 )
-from sidus.tools.sdata_utils._accessors_utils import TargetSpec
-from sidus.tools.sdata_utils._shapes import ShapesHandler
+from sidus.tools.sdata_utils._element_resolver_utils import TargetSpec
 from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
@@ -582,34 +580,29 @@ class ShowShapes(ShowImage):
     def __init__(
         self,
         *args,
-        shapes_element_id: Optional[Union[str, list[str], GeoDataFrame]] = None,
-        column: Union[str, Mapping[str, Any]] = None,
-        groups: Mapping[str, Any] = MappingProxyType({}),
-        shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        shapes_element_id: str | GeoDataFrame | list | None = None,
+        column: str | Mapping[str, Any] | list | None = None,
+        groups: str | Mapping[str, Any] | list | None = None,
+        shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
-        super().__init__(*args, shapes_element_id=shapes_element_id, **kwargs)
-        #
-        self._shapes_kwargs = dict(shapes_kwargs)
-        self._get_shapes(column, groups)
-        self._axes_shape_defaults()
-
-    def _get_shapes(self, column, groups):
-        #
-        if column is None and "column" in self._shapes_kwargs:
-            column = self._shapes_kwargs.get("column")
-        #
-        self._shapes = ShapesHandler(
-            self.ehandler.sdata,
-            sampleid=self.ehandler.samples,
-            element_id=self.ehandler.element_ids(element_type="shapes"),
-            bb=self._images.bb,
-            coordinate_system=self.coordinate_system,
+        super().__init__(
+            *args,
+            shapes_element_id=shapes_element_id,
             column=column,
             groups=groups,
+            **kwargs,
         )
         #
-        self._shapes.get_shapes()
+        self._shapes_kwargs = dict(shapes_kwargs)
+        if not self.ehandler.shapes:
+            raise ValueError(
+                f"No shapes found for requested ids: {shapes_element_id}. "
+                "Please verify input data, sampleid, and shapes_element_id "
+                "parameters."
+            )
+        self.ehandler.shapes.get_shapes()
+        self._axes_shape_defaults()
 
     def _get_filter_label(self, filter_dict: dict[str, TargetSpec]) -> str:
         #
@@ -632,13 +625,14 @@ class ShowShapes(ShowImage):
         #    return
         #
         plot_name = []
+        elements = self.ehandler.shapes.get_elements(as_objects=False)
         #
-        for ganno_id, filter_dict in self._shapes.element_filters.items():
+        for element in elements:
             #
-            column = filter_dict.get("column")
-            groups = filter_dict.get("groups")
+            column = element.column
+            groups = element.groups
             #
-            ganno_label = _get_std_title(ganno_id)
+            ganno_label = _get_std_title(element.element_id)
             #
             if column and next(iter(column.keys())) is not None:
                 column_label = _get_std_title(self._get_filter_label(column))
@@ -719,6 +713,7 @@ class ShowShapes(ShowImage):
             if geom_data[geom_kwargs["column"]].isnull().all():
                 return
         #
+        bbox = self.ehandler.shapes.get_bbox().as_array
         if not geom_kwargs.pop("as_datashader", False) and (
             geom_kwargs.pop("as_geometry", False) or len(geom_data) <= 10000
         ):
@@ -728,7 +723,7 @@ class ShowShapes(ShowImage):
                 shape_key=shape_key,
                 ax=self.ax,
                 coordinate_system=self.coordinate_system,
-                bb=self._shapes.bb,
+                bb=bbox,
             ).plot_geoms()
         else:
             ShowDatashaderShapes(
@@ -737,7 +732,7 @@ class ShowShapes(ShowImage):
                 shape_key=shape_key,
                 ax=self.ax,
                 coordinate_system=self.coordinate_system,
-                bb=self._shapes.bb,
+                bb=bbox,
             ).plot_datashader()
 
     def show(self):
@@ -747,8 +742,8 @@ class ShowShapes(ShowImage):
         Plots shapes, cells, and annotations using the specified configurations.
         """
         super().show()
-        shapes_data = self._shapes.get_elements(include_specs=True)
-        for geom_spec in shapes_data.values():
+        shapes_data = self.ehandler.shapes.get_elements(include_specs=True)
+        for geom_spec in shapes_data:
             self._plot_shape(geom_spec)
         #
         self.ax.set(**self._axes_kwargs)

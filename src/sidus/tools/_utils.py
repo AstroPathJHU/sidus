@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from itertools import product
 import os
-from typing import Optional, Union, Any
+from typing import Any, Mapping as MappingType
 from pathlib import Path
 from random import uniform
 
@@ -74,9 +74,7 @@ def _get_std_title(s):
     return title.strip()
 
 
-def _series_to_category(
-    series: Union[DataFrame, Series], col: str = None
-) -> Series:
+def _series_to_category(series: DataFrame | Series, col: str = None) -> Series:
     """convert a series to category if not already done"""
     if isinstance(series, DataFrame):
         if col is None:
@@ -95,7 +93,7 @@ def _column_to_category(df: DataFrame, col: str):
 
 
 def _is_discrete(
-    series: Union[DataFrame, Series], nunique: int = 50, col: str = None
+    series: DataFrame | Series, nunique: int = 50, col: str = None
 ):
     """
     Determine if a pandas Series contains discrete values.
@@ -124,7 +122,7 @@ def _is_discrete(
 
 def _categorical_col_to_df(
     df: DataFrame,
-    series: Union[DataFrame, Series, np.ndarray],
+    series: DataFrame | Series | np.ndarray,
     nunique: int = 50,
     col_name: str = "color",
 ) -> None:
@@ -148,8 +146,8 @@ def _categorical_col_to_df(
 
 
 def _update_dict_with_defaults(
-    input_dict: Mapping[str, Any], default_dict: Mapping[str, Any]
-) -> Mapping[str, Any]:
+    input_dict: MappingType[str, Any], default_dict: MappingType[str, Any]
+) -> dict[str, Any]:
     """
     Update a dictionary with defaults from another dictionary.
 
@@ -167,7 +165,7 @@ def _update_dict_with_defaults(
 
 
 def _as_2d(
-    arr: Union[int, float, list, tuple, np.ndarray], dtype=None
+    arr: int | float | list | tuple | np.ndarray, dtype=None
 ) -> np.ndarray:
     """
     Broadcast scalar/1D to 2D-length int array.
@@ -187,9 +185,7 @@ class RUtils:
     """
 
     @staticmethod
-    def setup_r_home(
-        r_path: Optional[str] = None, r_version: Optional[str] = None
-    ):
+    def setup_r_home(r_path: str | None = None, r_version: str | None = None):
         """
         set up the R_HOME in os enivron
         """
@@ -301,10 +297,10 @@ class StratifiedSampler:
     def __init__(
         self,
         df,
-        groups: Optional[Union[str, list]] = None,
+        groups: str | list | None = None,
         n_rows: int = 1000,
         rank_by: str = "None",
-        groupby_groups: Union[Mapping[str, list], list] = None,
+        groupby_groups: MappingType[str, list] | list | None = None,
     ):
 
         self.df = df
