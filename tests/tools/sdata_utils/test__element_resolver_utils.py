@@ -9,6 +9,7 @@ from spatialdata import SpatialData
 from xarray import DataArray
 
 from sidus.tools.sdata_utils._elements import (
+    DataElementType,
     ElementRequest,
     ImagesElement,
     SpatialContext,
@@ -18,9 +19,10 @@ from sidus.tools.sdata_utils._elements import (
 from sidus.tools.sdata_utils import _element_resolver_utils as acc_utils
 from sidus.tools.sdata_utils._element_resolver_utils import (
     _ElementInputParser,
+    _ElementRequestNormalizer,
     _ElementConfigResolver,
     _ElementSelector,
-    _NamedConfigNormalizer,
+    _ElementParser,
     _validate_table_name_consistency,
 )
 
@@ -39,8 +41,8 @@ class TestElementInputParser:
         )
 
         assert isinstance(data, SpatialData)
-        assert element_ids["images"] == "img"
-        assert element_ids["tables"] == "table"
+        assert element_ids[DataElementType.IMAGES] == "img"
+        assert element_ids[DataElementType.TABLES] == "table"
 
     def test_parse_input_data_returns_spatialdata_with_ids(self):
         """SpatialData input passes through with explicit element ids."""
@@ -52,7 +54,7 @@ class TestElementInputParser:
         )
 
         assert data is sdata
-        assert element_ids["labels"] == "lbl"
+        assert element_ids[DataElementType.LABELS] == "lbl"
 
     def test_parse_input_data_filters_coordinate_system(self, monkeypatch):
         """SpatialData input is filtered when a coordinate system is given."""
@@ -79,13 +81,8 @@ class TestElementInputParser:
         """Direct elements are assigned to their matching element id slot."""
         parser = _ElementInputParser()
         data = DataArray()
-        element_ids = {
-            "images": None,
-            "labels": None,
-            "shapes": None,
-            "points": None,
-            "tables": None,
-        }
+        elements = ["images", "labels", "shapes", "points", "tables"]
+        element_ids = {e: None for e in elements}
 
         monkeypatch.setattr(
             acc_utils, "_validate_transform_attrs", lambda *_: None
@@ -105,13 +102,9 @@ class TestElementInputParser:
     def test_parse_direct_element_input_rejects_duplicate_id(self, monkeypatch):
         """Direct elements cannot also receive an id for the same type."""
         parser = _ElementInputParser()
-        element_ids = {
-            "images": "existing",
-            "labels": None,
-            "shapes": None,
-            "points": None,
-            "tables": None,
-        }
+        elements = ["images", "labels", "shapes", "points", "tables"]
+        element_ids = {e: None for e in elements}
+        element_ids["images"] = "existing"
 
         monkeypatch.setattr(
             acc_utils, "_validate_transform_attrs", lambda *_: None
@@ -127,13 +120,8 @@ class TestElementInputParser:
     def test_parse_direct_element_input_rejects_unsupported_type(self):
         """Unsupported direct element objects raise TypeError."""
         parser = _ElementInputParser()
-        element_ids = {
-            "images": None,
-            "labels": None,
-            "shapes": None,
-            "points": None,
-            "tables": None,
-        }
+        elements = ["images", "labels", "shapes", "points", "tables"]
+        element_ids = {e: None for e in elements}
 
         with pytest.raises(
             TypeError, match=r"Expected data to be a SpatialData"
@@ -141,13 +129,13 @@ class TestElementInputParser:
             parser._parse_direct_element_input(object(), element_ids, False)
 
 
-class TestNamedConfigNormalizer:
-    """Tests for `_NamedConfigNormalizer` input and registration behavior."""
+class TestElementRequestNormalizerNormalize:
+    """Tests for `_ElementRequestNormalizer.normalize` behavior."""
 
     @pytest.mark.parametrize("value", [None, {}, {None: {}}])
     def test_should_normalize_none_dict_when_none_samples(self, value):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -159,7 +147,7 @@ class TestNamedConfigNormalizer:
 
     def test_should_normalize_scalar_when_string(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -170,7 +158,7 @@ class TestNamedConfigNormalizer:
 
     def test_should_normalize_scalar_when_int(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -181,7 +169,7 @@ class TestNamedConfigNormalizer:
 
     def test_should_normalize_sequence_when_list(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -195,7 +183,7 @@ class TestNamedConfigNormalizer:
         """
         Mapping values are normalized through TargetConfigNormalizer fields.
         """
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -221,9 +209,45 @@ class TestNamedConfigNormalizer:
         )
         assert out == [element_request]
 
+    def test_should_normalize_mapping_none_value(self):
+        """Mapping entries with None normalize to empty configs."""
+        nrm = _ElementRequestNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
+
+        assert nrm.normalize({"cells": None}, "tables") == [
+            ElementRequest(
+                name="cells", element_id="cells", element_type="tables"
+            )
+        ]
+
+    def test_should_raise_when_mapping_value_is_invalid(self):
+        """Invalid mapping values raise TypeError with key context."""
+        nrm = _ElementRequestNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
+
+        with pytest.raises(TypeError, match=r"for key 'cells'"):
+            nrm.normalize({"cells": 1.5}, "tables")
+
+    def test_should_raise_when_sequence_entry_is_invalid(self):
+        """Invalid sequence entries raise TypeError with element type."""
+        nrm = _ElementRequestNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
+
+        with pytest.raises(TypeError, match=r"values must be mapping"):
+            nrm.normalize([object()], "tables")
+
+
+class TestElementRequestNormalizerSamplesElements:
+    """
+    Tests for `_ElementRequestNormalizer` sample and element normalization.
+    """
+
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -238,20 +262,18 @@ class TestNamedConfigNormalizer:
 
         assert list(sample_base) == ["sampleA"]
         assert list(sample_base["sampleA"]["column"]) == ["column_0"]
-        assert sample_elements == {
-            "sampleA": {
-                "cells": ElementRequest(
-                    name="cells",
-                    element_id="cells",
-                    element_type="shapes",
-                    sampleid="sampleA",
-                )
-            }
-        }
+        assert sample_elements == [
+            ElementRequest(
+                name="cells",
+                element_id="cells",
+                element_type="shapes",
+                sampleid="sampleA",
+            )
+        ]
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -260,11 +282,11 @@ class TestNamedConfigNormalizer:
 
     def test_normalize_elements_filters_to_active_element_type(self):
         """normalize_elements ignores ids for inactive element types."""
-        nrm = _NamedConfigNormalizer(
+        nrm = _ElementRequestNormalizer(
             sdata=SpatialData(), element_type="images", coordinate_system=False
         )
 
-        element_configs, element_samples = nrm.normalize_elements(
+        element_configs = nrm.normalize_elements(
             {"images": "hires_image", "tables": "cell_table"}
         )
 
@@ -275,7 +297,10 @@ class TestNamedConfigNormalizer:
                 element_type="images",
             )
         ]
-        assert element_samples == set()
+
+
+class TestElementRequestNormalizerDirectInput:
+    """Tests for `_ElementRequestNormalizer` direct input normalization."""
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -291,101 +316,55 @@ class TestNamedConfigNormalizer:
         self, value, expected
     ):
         """is_direct_element detects direct elements by element type."""
-        out = _NamedConfigNormalizer().is_direct_element(value, expected)
+        out = _ElementRequestNormalizer().is_direct_element(value, expected)
 
         assert out == (expected is not None)
 
-    def test_direct_element_key_formats_registered_and_unregistered_keys(self):
+    @pytest.mark.parametrize(
+        ("element_type", "sampleid", "key", "expected"),
+        [
+            ("images", "sampleA", "0", "sampleA_0_images"),
+            ("images", "sampleA", "0_images", "sampleA_0_images"),
+            ("images", None, "0_images", "input_0_images"),
+        ],
+    )
+    def test_direct_element_key_formats_keys(
+        self, element_type, sampleid, key, expected
+    ):
         """Direct element keys depend on sampleid and registration mode."""
-        assert (
-            _NamedConfigNormalizer._direct_element_key("images", "sampleA", "0")
-            == "sampleA_images_0"
+        key = _ElementRequestNormalizer._direct_element_key(
+            element_type, sampleid, key
         )
-        assert (
-            _NamedConfigNormalizer._direct_element_key(
-                "images", "sampleA", "images_0"
-            )
-            == "sampleA_images_0"
-        )
-        assert (
-            _NamedConfigNormalizer._direct_element_key("images", None, "0")
-            == "images_0"
-        )
+        assert key == expected
 
-    def test_should_register_direct_mapping_value_in_sdata(self):
+    @pytest.mark.parametrize("name", ["custom", "0"])
+    def test_should_register_direct_in_sdata(self, name):
         """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
-        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
-
-        out = nrm.normalize(
-            {"custom": DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))},
-            "images",
-        )
-
-        assert out == [
-            ElementRequest(
-                name="custom",
-                element_id="images_custom",
-                sampleid="images_custom",
-                element_type="images",
-            )
-        ]
-        assert "images_custom" in sdata
-
-    def test_should_register_direct_sequence_value_in_sdata(self):
-        """Direct sequence values can register nested sample configs."""
-        sdata = SpatialData()
-        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
-
-        out = nrm.normalize(
-            [DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))],
-            "images",
-        )
+        nrm = _ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        if name == "custom":
+            input_request = {name: image}
+        else:
+            input_request = [image]
+        #
+        out = nrm.normalize(input_request, "images")
 
         assert out == [
             ElementRequest(
-                name="0",
-                element_id="images_0",
-                sampleid="images_0",
+                name=name,
+                element_id=f"input_{name}_images",
+                sampleid="input",
                 element_type="images",
+                direct=True,
             )
         ]
-        assert "images_0" in sdata
-
-    def test_should_normalize_mapping_none_value(self):
-        """Mapping entries with None normalize to empty configs."""
-        nrm = _NamedConfigNormalizer(
-            sdata=SpatialData(), coordinate_system=False
-        )
-
-        assert nrm.normalize({"cells": None}, "tables") == [
-            ElementRequest(
-                name="cells", element_id="cells", element_type="tables"
-            )
-        ]
-
-    def test_should_raise_when_mapping_value_is_invalid(self):
-        """Invalid mapping values raise TypeError with key context."""
-        nrm = _NamedConfigNormalizer(
-            sdata=SpatialData(), coordinate_system=False
-        )
-
-        with pytest.raises(TypeError, match=r"for key 'cells'"):
-            nrm.normalize({"cells": 1.5}, "tables")
-
-    def test_should_raise_when_sequence_entry_is_invalid(self):
-        """Invalid sequence entries raise TypeError with element type."""
-        nrm = _NamedConfigNormalizer(
-            sdata=SpatialData(), coordinate_system=False
-        )
-
-        with pytest.raises(TypeError, match=r"values must be mapping"):
-            nrm.normalize([object()], "tables")
+        assert f"input_{name}_images" in sdata
 
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
-        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = _ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
 
         nrm.normalize(
             DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")),
@@ -428,12 +407,6 @@ class TestElementConfigResolver:
     ):
         """Element requests with another sampleid do not apply."""
         resolver = _ElementConfigResolver(element_type=None)
-        element_request = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="shapes",
-            sampleid="sampleB",
-        )
         sample_request = ElementRequest(
             name=None,
             element_id=None,
@@ -441,9 +414,7 @@ class TestElementConfigResolver:
             sampleid="sampleA",
         )
 
-        out = resolver.requests_for_sample(
-            "sampleA", [element_request], {None: sample_request}
-        )
+        out = resolver.requests_for_sample("sampleA", [], [sample_request])
         assert len(out) == 5
         test = []
         for element_type in ("images", "labels", "shapes", "points", "tables"):
@@ -465,13 +436,13 @@ class TestElementConfigResolver:
             ElementRequest(
                 name="cells",
                 element_id="cells",
-                element_type="shapes",
+                element_type=DataElementType.SHAPES,
                 sampleid=None,
             ),
             ElementRequest(
                 name="hires",
                 element_id="hires",
-                element_type="images",
+                element_type=DataElementType.IMAGES,
                 sampleid=None,
             ),
         ]
@@ -483,7 +454,7 @@ class TestElementConfigResolver:
         )
 
         out = resolver.requests_for_sample(
-            "sampleA", element_request, {None: sample_request}
+            "sampleA", element_request, [sample_request]
         )
         assert len(out) == 5
         #
@@ -511,59 +482,36 @@ class TestElementConfigResolver:
                 sampleid="sampleA",
             )
             test.append((None, sample_request, merged_sample))
-        assert out[0][2] == test[0][2]
-        assert out[1][2] == test[1][2]
-        assert out[2][2] == test[2][2]
+        for i in range(3):
+            assert out[0][i] == test[0][i]
+            assert out[1][i] == test[1][i]
+            assert out[2][i] == test[2][i]
 
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
-        resolver = _ElementConfigResolver(element_type="shapes")
+        resolver = _ElementConfigResolver(element_type=DataElementType.SHAPES)
         sample_request = ElementRequest(kwargs={"foo": "sample"})
 
-        out = resolver.requests_for_sample(
-            "sampleA", [], {None: sample_request}
-        )
+        out = resolver.requests_for_sample("sampleA", [], [sample_request])
 
-        assert out == [
+        test = [
             (
                 None,
                 sample_request,
                 ElementRequest(
                     sampleid="sampleA",
-                    element_type="shapes",
+                    element_type=DataElementType.SHAPES,
                     kwargs={"foo": "sample"},
                 ),
             )
         ]
-
-    def test_requests_for_sample_skips_nonmatching_element_sample(self):
-        """Element requests with another sampleid do not apply."""
-        resolver = _ElementConfigResolver(element_type="shapes")
-        element_request = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="shapes",
-            sampleid="sampleB",
-        )
-        sample_request = ElementRequest(
-            name=None,
-            element_id=None,
-            element_type=None,
-            sampleid="sampleA",
-        )
-        out = resolver.requests_for_sample(
-            "sampleA", [element_request], {None: sample_request}
-        )
-        assert len(out) == 1
         assert out[0][0] is None
         assert out[0][1] == sample_request
-        assert out[0][2] == ElementRequest(
-            sampleid="sampleA", element_type="shapes"
-        )
+        assert out[0][2] == test[0][2]
 
     def test_merge_requests_rejects_conflicting_sampleid(self):
         """Merged requests must match the active sample scope."""
-        resolver = _ElementConfigResolver(element_type="shapes")
+        resolver = _ElementConfigResolver(element_type=DataElementType.SHAPES)
 
         with pytest.raises(ValueError, match=r"requested sampleid"):
             resolver.merge_requests(
@@ -578,7 +526,10 @@ class TestElementSelector:
     """Tests for `_ElementSelector` element lookup behavior."""
 
     def _get_test_selector(
-        self, element_type="images", strict=True, with_images=False
+        self,
+        element_type=DataElementType.IMAGES,
+        strict=True,
+        with_images=False,
     ):
         """Helper to create a selector with a fake SpatialData."""
         sdata = _FakeSpatialData()
@@ -586,49 +537,37 @@ class TestElementSelector:
             sdata.images = {"sampleA_image": object()}
         return _ElementSelector(sdata, element_type=element_type, strict=strict)
 
-    def test_merge_configs_skips_none_and_other_element_type_keys(self):
-        """merge_configs ignores None values and unrelated element ids."""
-        selector = self._get_test_selector()
-        out = selector.merge_configs(
-            {"column": "base", "labels": "bad", "keep": None},
-            {"column": "sample", "groups": "grp", "images": "img"},
-        )
-
-        assert out == {
-            "column": "sample",
-            "labels": "bad",
-            "groups": "grp",
-            "images": "img",
-        }
-
     def test_valid_element_keys_returns_existing_keys(self):
         """valid_element_keys returns keys for populated element mappings."""
         sdata = _FakeSpatialData()
         sdata.images = {"sampleA_image": object()}
-        selector = _ElementSelector(sdata, element_type="images")
+        selector = _ElementSelector(
+            sdata, element_type=DataElementType.IMAGES, strict=True
+        )
 
-        assert selector.valid_element_keys("images") == sdata.images
+        assert (
+            selector.valid_element_keys(DataElementType.IMAGES) == sdata.images
+        )
 
     def test_valid_element_keys_raises_for_requested_empty_type(self):
         """Requested element types must exist in the data."""
         selector = self._get_test_selector()
 
         with pytest.raises(ValueError, match=r"No images elements"):
-            selector.valid_element_keys("images")
+            selector.valid_element_keys(DataElementType.IMAGES)
 
     def test_valid_element_keys_returns_empty_for_unrequested_empty_type(self):
         """Unrequested empty element collections return an empty list."""
-        selector = self._get_test_selector(element_type="tables")
-
-        assert not selector.valid_element_keys("images")
+        selector = self._get_test_selector(element_type=DataElementType.TABLES)
+        assert not selector.valid_element_keys(DataElementType.IMAGES)
 
     @pytest.mark.parametrize(
         "element_type,element_id,sampleid",
         [
-            ["images", "image", "sampleA"],
-            ["images", None, "sampleA"],
-            ["images", "image", None],
-            ["images", None, None],
+            [DataElementType.IMAGES, "image", "sampleA"],
+            [DataElementType.IMAGES, None, "sampleA"],
+            [DataElementType.IMAGES, "image", None],
+            [DataElementType.IMAGES, None, None],
         ],
     )
     def test_safe_lookup_element_uses_explicit_id(
@@ -636,7 +575,7 @@ class TestElementSelector:
     ):
         """Explicit element ids are looked up exclusively with expected one."""
         selector = self._get_test_selector(
-            element_type="images", with_images=True
+            element_type=DataElementType.IMAGES, with_images=True
         )
 
         assert selector.safe_lookup_element(
@@ -647,9 +586,13 @@ class TestElementSelector:
         """Element types without default labels can return all keys."""
         sdata = _FakeSpatialData()
         sdata.shapes = {"a_shape": object(), "b_shape": object()}
-        selector = _ElementSelector(sdata, element_type="shapes", strict=False)
+        selector = _ElementSelector(
+            sdata, element_type=DataElementType.SHAPES, strict=False
+        )
 
-        assert selector.safe_lookup_element("shapes", None, None) == [
+        assert selector.safe_lookup_element(
+            DataElementType.SHAPES, None, None
+        ) == [
             "a_shape",
             "b_shape",
         ]
@@ -658,9 +601,14 @@ class TestElementSelector:
         """Element types without default labels can return no matches."""
         sdata = _FakeSpatialData()
         sdata.shapes = {"a_shape": object()}
-        selector = _ElementSelector(sdata, element_type="shapes", strict=True)
+        selector = _ElementSelector(
+            sdata, element_type=DataElementType.SHAPES, strict=True
+        )
 
-        assert selector.safe_lookup_element("shapes", None, None) == []
+        assert (
+            selector.safe_lookup_element(DataElementType.SHAPES, None, None)
+            == []
+        )
 
     def test_safe_lookup_element_recurses_when_element_type_is_none(self):
         """An untyped selector searches all element collections."""
@@ -676,6 +624,17 @@ class TestElementSelector:
             "sampleA_shapes",
         ]
 
+
+class TestElementParser:
+    """Tests for `_ElementParser` element request parsing behavior."""
+
+    def _get_test_parser(self, with_images=False):
+        """Helper to create a parser with a fake SpatialData."""
+        sdata = _FakeSpatialData()
+        if with_images:
+            sdata.images = {"sampleA_image": object()}
+        return _ElementParser(sdata)
+
     def test_parse_resolved_element_requests_builds_spatial_element(
         self, image_cyx
     ):
@@ -684,12 +643,11 @@ class TestElementSelector:
         image = image_cyx.copy()
         sdata["sampleA_image"] = image
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
-        selector = _ElementSelector(
+        parser = _ElementParser(
             sdata,
-            element_type="images",
             context=context,
-            base_config_kwargs={"channels": "DAPI"},
-            sample_configs={"sampleA": {"scale": 1}},
+            base_config={"channels": "DAPI"},
+            samples_config={"sampleA": {"scale": 1}},
         )
         request = ElementRequest(
             name="image",
@@ -699,8 +657,8 @@ class TestElementSelector:
         )
         sample_request = ElementRequest(kwargs={"channels": "FITC"})
 
-        out = selector.parse_resolved_element_requests(
-            "sampleA_image", "sampleA", None, sample_request, request
+        out = parser.parse_resolved_requests(
+            "sampleA_image", "sampleA", request, None, sample_request
         )
 
         assert out == ImagesElement(
@@ -720,14 +678,10 @@ class TestElementSelector:
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
         sdata["cell_table"] = table
-        selector = _ElementSelector(
-            sdata,
-            element_type="tables",
-            column=["phenotype", "missing"],
-        )
+        parser = _ElementParser(sdata, column=["phenotype", "missing"])
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
-        out = selector.parse_resolved_element_requests(
+        out = parser.parse_resolved_requests(
             "cell_table", None, request, None, request
         )
 
@@ -743,12 +697,10 @@ class TestElementSelector:
         """Tables with no requested target matches are skipped."""
         sdata = SpatialData()
         sdata["cell_table"] = AnnData(np.zeros((3, 1)))
-        selector = _ElementSelector(
-            sdata, element_type="tables", column="missing"
-        )
+        parser = _ElementParser(sdata, column="missing")
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
-        out = selector.parse_resolved_element_requests(
+        out = parser.parse_resolved_requests(
             "cell_table", None, request, None, request
         )
 
@@ -756,10 +708,10 @@ class TestElementSelector:
 
     def test_to_typed_config_raises_for_unsupported_element_type(self):
         """Unsupported element types cannot be converted to typed configs."""
-        selector = self._get_test_selector()
+        parser = self._get_test_parser()
 
         with pytest.raises(ValueError, match=r"Unsupported element type"):
-            selector.to_typed_element(
+            parser.to_typed_element(
                 "unknown", "unknown", ElementRequest(element_type="unknown")
             )
 

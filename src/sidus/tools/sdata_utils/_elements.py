@@ -15,6 +15,7 @@ from typing import Any, Self, Callable, Mapping as MappingType, Sequence
 
 from anndata import AnnData
 
+from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.tools._utils import _is_seq
 from sidus.tools.sdata_utils._utils import (
     _get_table_value_key,
@@ -32,6 +33,9 @@ class DataElementType(str, Enum):
     SHAPES = "shapes"
     POINTS = "points"
     TABLES = "tables"
+
+
+ALL_ELEMENT_TYPES = [DataElementType(e) for e in SDCONST.ELEMENT_TYPES]
 
 
 def _field_default(f: Field) -> Any:
@@ -476,6 +480,7 @@ class ElementRequest:
     element_id: str | None = None
     element_type: DataElementType | None = None
     sampleid: str | None = None
+    direct: bool = False
     kwargs: dict[str, Any] = field(default_factory=dict)
 
     def applies_to_sample(self, sampleid: str | None) -> bool:
@@ -493,7 +498,7 @@ class ElementRequest:
 
     def merge(
         self,
-        other: Self,
+        other: Self | None,
         *,
         name: str | None = None,
         sampleid: str | None = None,
@@ -501,6 +506,9 @@ class ElementRequest:
         """
         Merge two requests. ``other`` takes precedence.
         """
+        if other is None:
+            other = ElementRequest()
+        #
         request = ElementRequest(
             name=name or other.name or self.name,
             element_id=other.element_id or self.element_id,

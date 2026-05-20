@@ -32,7 +32,7 @@ from sidus.tools._utils import (
     _update_dict_with_defaults,
     _get_std_title,
 )
-from sidus.tools.sdata_utils._element_resolver_utils import TargetSpec
+from sidus.tools.sdata_utils._element_resolver_utils import TargetConfig
 from sidus.tools.sdata_utils._utils import _get_scaled_bb
 
 
@@ -604,7 +604,7 @@ class ShowShapes(ShowImage):
             )
         self._axes_shape_defaults()
 
-    def _get_filter_label(self, filter_dict: dict[str, TargetSpec]) -> str:
+    def _get_filter_label(self, filter_dict: dict[str, TargetConfig]) -> str:
         #
         column, column_values = next(iter(filter_dict.items()))
         sub_values = column_values.vals

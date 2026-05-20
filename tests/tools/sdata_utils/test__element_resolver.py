@@ -13,6 +13,7 @@ from sidus.tools.sdata_utils._element_resolver import (
     ElementResolver,
 )
 from sidus.tools.sdata_utils._elements import (
+    DataElementType,
     PointsElement,
     SpatialContext,
     TargetConfig,
@@ -54,28 +55,22 @@ class TestElementResolverDirectElementInput:
     """Tests for `ElementResolver`."""
 
     @pytest.mark.parametrize(
-        ("data", "requested", "element", "expected", "config_cls"),
+        ("data", "requested", "element", "config_cls"),
         [
-            pytest.param(_img_data, None, "images", "images_0", ImagesElement),
-            pytest.param(
-                _img_data, "images", "images", "images_0", ImagesElement
-            ),
-            pytest.param(_shp_data, None, "shapes", "shapes_0", ShapesElement),
-            pytest.param(
-                _shp_data, "shapes", "shapes", "shapes_0", ShapesElement
-            ),
-            pytest.param(_tbl_data, None, "tables", "tables_0", TablesElement),
-            pytest.param(
-                _tbl_data, "tables", "tables", "tables_0", TablesElement
-            ),
+            pytest.param(_img_data, None, "images", ImagesElement),
+            pytest.param(_img_data, "images", "images", ImagesElement),
+            pytest.param(_shp_data, None, "shapes", ShapesElement),
+            pytest.param(_shp_data, "shapes", "shapes", ShapesElement),
+            pytest.param(_tbl_data, None, "tables", TablesElement),
+            pytest.param(_tbl_data, "tables", "tables", TablesElement),
         ],
     )
     def test_direct_non_points_elements(
-        self, image_cyx, data, requested, element, expected, config_cls
+        self, image_cyx, data, requested, element, config_cls
     ):
         """Direct image, shapes, and table inputs resolve by type."""
         data = data(image_cyx)
-
+        expected = f"input_0_{element}"
         es = ElementResolver(data=data, element_type=requested)
         elements = getattr(es.sdata, element)
         assert list(elements.keys()) == [expected]
@@ -85,7 +80,7 @@ class TestElementResolverDirectElementInput:
             name=None,
             element_id=expected,
             element_type=element,
-            sampleid=expected,
+            sampleid="input",
         )
 
     @parametrize_with_names("element_type", (None, "points"))
@@ -103,14 +98,14 @@ class TestElementResolverDirectElementInput:
         assert isinstance(points, dd.DataFrame)
 
         es = ElementResolver(data=points, element_type=element_type)
-        assert list(es.sdata.points.keys()) == ["points_0"]
-        assert es.sdata.points["points_0"] is points
+        assert list(es.sdata.points.keys()) == ["input_0_points"]
+        assert es.sdata.points["input_0_points"] is points
         _ = es.resolve()
         assert es.elements[0] == PointsElement(
             name=None,
-            element_id="points_0",
-            element_type="points",
-            sampleid="points_0",
+            element_id="input_0_points",
+            element_type=DataElementType.POINTS,
+            sampleid="input",
         )
 
 
@@ -590,7 +585,6 @@ class TestElementResolverSelectionViews:
             images_element_id=images_element_id,
         )
         _ = es.resolve()
-
         assert {e.sampleid for e in es.elements} == expected_sampleids
         assert {e.element_id for e in es.elements} == expected_element_ids
 

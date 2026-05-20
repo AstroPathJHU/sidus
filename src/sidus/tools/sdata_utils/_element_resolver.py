@@ -23,7 +23,8 @@ from sidus.tools.sdata_utils._elements import (
     TargetConfigNormalizer,
 )
 from sidus.tools.sdata_utils._element_resolver_utils import (
-    _NamedConfigNormalizer,
+    _ElementParser,
+    _ElementRequestNormalizer,
     _ElementInputParser,
     _ElementConfigResolver,
     _ElementSelector,
@@ -126,9 +127,9 @@ class ElementResolver:
         **kwargs,
     ):
         self.context = context or SpatialContext()
-        """
-        The element type this handler resolves for, or ``None`` for all.
-        """
+        if element_type is not None and isinstance(element_type, str):
+            element_type = DataElementType(element_type)
+        #
         sdata, element_ids = _ElementInputParser().parse_input_data(
             data,
             images_element_id,
@@ -142,22 +143,16 @@ class ElementResolver:
         """
         The SpatialData instance this handler operates on.
         """
-        sampledat = self._parse_and_validate_input(
-            element_type, sampleid, element_ids
-        )
+        self._normalize_input_requests(element_type, sampleid, element_ids)
         #
         self._config_resolver = _ElementConfigResolver(
             element_type=element_type
         )
-        self._selector = _ElementSelector(
-            self.sdata,
-            element_type,
-            self.context,
-            kwargs,
-            column,
-            groups,
-            sampledat,
-            strict,
+        #
+        self._selector = _ElementSelector(self.sdata, element_type, strict)
+        #
+        self._element_parser = _ElementParser(
+            self.sdata, column, groups, self.context, kwargs, self._sample_base
         )
         #
         self.elements: list[BaseElement] = []
@@ -170,27 +165,21 @@ class ElementResolver:
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
-    def _parse_and_validate_input(self, element_type, sampleid, element_ids):
+    def _normalize_input_requests(self, element_type, sampleid, element_ids):
         """
         Parse and validate input data and selection configurations.
         """
-        named_normalizer = _NamedConfigNormalizer(
+        named_normalizer = _ElementRequestNormalizer(
             self.sdata, element_type, self.context.coordinate_system
         )
-        sample_configs, self._sample_element_configs = (
-            named_normalizer.normalize_samples(sampleid)
+        sample_configs, sample_requests = named_normalizer.normalize_samples(
+            sampleid
         )
-        self._element_configs, element_samples = (
-            named_normalizer.normalize_elements(element_ids)
-        )
+        element_requests = named_normalizer.normalize_elements(element_ids)
         #
-        self._samples = set(self._sample_element_configs) | element_samples
-        #
-        if not self._samples:
-            self._sample_element_configs = {None: {None: ElementRequest()}}
-            self._samples = {None}
-        #
-        return sample_configs
+        self._sample_base = sample_configs
+        self._element_requests = element_requests
+        self._sample_requests = sample_requests
 
     def parse_elements(self, sampleid: str | None) -> None:
         """
@@ -200,12 +189,15 @@ class ElementResolver:
         element-level configs, then resolves concrete element keys in
         :attr:`~.ElementResolver.sdata`.
         """
-        sample_elements: dict[str | None, ElementRequest] = (
-            self._sample_element_configs.get(sampleid, {})
-        )
+        sample_requests: list[ElementRequest] = [
+            s for s in self._sample_requests if s.applies_to_sample(sampleid)
+        ]
+        element_requests: list[ElementRequest] = [
+            s for s in self._element_requests if s.applies_to_sample(sampleid)
+        ]
 
         request_candidates = self._config_resolver.requests_for_sample(
-            sampleid, self._element_configs, sample_elements
+            sampleid, element_requests, sample_requests
         )
 
         for element_request, sample_request, request in request_candidates:
@@ -221,8 +213,8 @@ class ElementResolver:
             resolved_request = []
             #
             for eid in matched_element_ids:
-                _parsed = self._selector.parse_resolved_element_requests(
-                    eid, sampleid, element_request, sample_request, request
+                _parsed = self._element_parser.parse_resolved_requests(
+                    eid, sampleid, request, element_request, sample_request
                 )
                 if _parsed is not None:
                     resolved_request.append(_parsed)
@@ -239,7 +231,18 @@ class ElementResolver:
         Resolve element selections for all samples and validate coordinate
         system consistency.
         """
-        for sample in self._samples:
+        # First get the direct elements requested
+        samples = {e.sampleid for e in self._sample_requests}.union(
+            {
+                e.sampleid
+                for e in self._element_requests
+                if e.sampleid is not None
+            }
+        )
+        if not samples:
+            samples = [None]
+        #
+        for sample in samples:
             self.parse_elements(sample)
         #
         # validate all element requests were resolved to elements.
@@ -319,7 +322,6 @@ class AnnotatedElementResolver:
         elements_with_type = [
             e for e in self.elements if e.element_type in self.element_type
         ]
-        print(elements_with_type)
         samples = set(e.sampleid for e in elements_with_type)
         return {
             sample: [e for e in elements_with_type if e.sampleid == sample]
