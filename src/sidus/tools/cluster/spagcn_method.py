@@ -21,11 +21,11 @@ from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.tools._math import choose_bandwidth
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
-from sidus.tools.sdata_utils._tables import (
+from sidus.tools.handlers._tables import (
     TablesAnalyzer,
     _get_regions_in_table,
 )
-from sidus.tools.sdata_utils._utils import lookup_element
+from sidus.tools.sdata_utils import lookup_element
 from sidus.tools.spatial import label_matrix_from_points, _transform_geoms
 
 

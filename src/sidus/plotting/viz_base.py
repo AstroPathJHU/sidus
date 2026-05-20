@@ -15,7 +15,7 @@ from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._handler import ElementHandler
+from sidus.tools.handlers._handler import ElementHandler
 
 
 @_docstring.interpd

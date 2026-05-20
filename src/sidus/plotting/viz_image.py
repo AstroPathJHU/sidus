@@ -13,7 +13,7 @@ from xarray import DataArray, DataTree
 from sidus.plotting.viz_base import VizBase
 from sidus.shared._docs import _docstring
 from sidus.tools._colors import ColorTransform
-from sidus.tools.sdata_utils._utils import _get_scaled_bb
+from sidus.tools.sdata_utils import _get_scaled_bb
 
 
 @_docstring.interpd

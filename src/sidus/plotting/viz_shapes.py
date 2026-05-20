@@ -19,7 +19,7 @@ from sidus.plotting.viz_image import ShowImage
 from sidus.shared._constants import ShowShapesOptions
 from sidus.shared._docs import _docstring
 from sidus.tools._colors import validate_cmap
-from sidus.tools.sdata_utils._elements import ShapesElement
+from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.spatial import (
     _is_point,
     _transform_geoms,
@@ -32,8 +32,8 @@ from sidus.tools._utils import (
     _update_dict_with_defaults,
     _get_std_title,
 )
-from sidus.tools.sdata_utils._element_resolver_utils import TargetConfig
-from sidus.tools.sdata_utils._utils import _get_scaled_bb
+from sidus.tools.elements._element_resolver_utils import TargetConfig
+from sidus.tools.sdata_utils import _get_scaled_bb
 
 
 class ShowShapesBase:

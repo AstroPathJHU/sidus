@@ -6,7 +6,7 @@ from pandas import CategoricalDtype
 import pytest
 from spatialdata import SpatialData
 
-from sidus.tools.sdata_utils._utils import (
+from sidus.tools.sdata_utils import (
     update_sidus_attrs,
     get_sidus_keys,
     lookup_element,

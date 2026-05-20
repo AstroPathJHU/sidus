@@ -10,8 +10,8 @@ from shapely import unary_union, get_coordinates, geometry, buffer
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
-from sidus.tools.sdata_utils._shapes import ShapesHandler, add_shape
-from sidus.tools.sdata_utils._utils import _validate_transform
+from sidus.tools.handlers._shapes import ShapesHandler, add_shape
+from sidus.tools.sdata_utils import _validate_transform
 
 
 def join_geoms_on_category(

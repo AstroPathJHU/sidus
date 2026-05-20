@@ -13,7 +13,7 @@ from sidus.logging.exceptions import RNAAnalysisInputError
 from sidus.shared._constants import GENESETCONST, DCONST
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _get_std_label
-from sidus.tools.sdata_utils._tables import TablesAnalyzer
+from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 @_docstring.interpd

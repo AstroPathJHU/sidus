@@ -11,7 +11,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._tables import TablesAnalyzer
+from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 class PreProcessScanpy(TablesAnalyzer):
@@ -211,7 +211,7 @@ def sc_qc_metrics(
     sdata: SpatialData,
     table_name: str | None = None,
     dtype: str | None = None,
-    layer: str | None = None,
+    layer_name: str | None = None,
     **kwargs,
 ):
     """
@@ -228,4 +228,6 @@ def sc_qc_metrics(
             :func:`scanpy.pp.calculate_qc_metrics`. Defaults
             are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
     """
-    PreProcessScanpy(sdata, table_name, dtype, layer).sc_qc_metrics(**kwargs)
+    PreProcessScanpy(
+        sdata, table_name=table_name, dtype=dtype, layer_name=layer_name
+    ).sc_qc_metrics(**kwargs)

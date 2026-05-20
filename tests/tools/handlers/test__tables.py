@@ -2,7 +2,7 @@
 
 import pytest
 
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.handlers._tables import TablesHandler
 
 from ..._helpers_tests import _dummy_sdata
 

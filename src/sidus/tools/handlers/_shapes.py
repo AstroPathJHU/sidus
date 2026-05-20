@@ -14,14 +14,14 @@ from spatialdata.models import get_table_keys, ShapesModel
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._element_resolver_utils import (
+from sidus.tools.elements._element_resolver_utils import (
     _validate_table_name_consistency,
 )
-from sidus.tools.sdata_utils._elements import ShapesElement, TargetConfig
-from sidus.tools.sdata_utils._handler_base import DataHandlerBase
-from sidus.tools.sdata_utils._elements import DataElementType
-from sidus.tools.sdata_utils._tables import TablesFilter
-from sidus.tools.sdata_utils._utils import _get_scaled_bb
+from sidus.tools.elements._elements import ShapesElement, TargetConfig
+from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.elements._elements import DataElementType
+from sidus.tools.handlers._tables import TablesFilter
+from sidus.tools.sdata_utils import _get_scaled_bb
 
 
 @_docstring.interpd

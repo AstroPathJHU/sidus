@@ -8,23 +8,25 @@ import pytest
 from spatialdata import SpatialData
 from xarray import DataArray
 
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
+    ElementRequestSet,
+    ResolvedCandidate,
     ImagesElement,
     SpatialContext,
     TablesElement,
     TargetConfig,
 )
-from sidus.tools.sdata_utils import _element_resolver_utils as acc_utils
-from sidus.tools.sdata_utils._element_resolver_utils import (
+from sidus.tools.elements import _element_resolver_utils as acc_utils
+from sidus.tools.elements._element_resolver_utils import (
     _ElementInputParser,
-    _ElementRequestNormalizer,
-    _ElementConfigResolver,
+    ElementRequestNormalizer,
     _ElementSelector,
     _ElementParser,
     _validate_table_name_consistency,
 )
+from ..._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
 
@@ -135,7 +137,7 @@ class TestElementRequestNormalizerNormalize:
     @pytest.mark.parametrize("value", [None, {}, {None: {}}])
     def test_should_normalize_none_dict_when_none_samples(self, value):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -147,7 +149,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_normalize_scalar_when_string(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -158,7 +160,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_normalize_scalar_when_int(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -169,7 +171,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_normalize_sequence_when_list(self):
         """Scalar ids normalize into a name-config mapping."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -183,7 +185,7 @@ class TestElementRequestNormalizerNormalize:
         """
         Mapping values are normalized through TargetConfigNormalizer fields.
         """
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -211,7 +213,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_normalize_mapping_none_value(self):
         """Mapping entries with None normalize to empty configs."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -223,7 +225,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_raise_when_mapping_value_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -232,7 +234,7 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_raise_when_sequence_entry_is_invalid(self):
         """Invalid sequence entries raise TypeError with element type."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -247,7 +249,7 @@ class TestElementRequestNormalizerSamplesElements:
 
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -273,7 +275,7 @@ class TestElementRequestNormalizerSamplesElements:
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), coordinate_system=False
         )
 
@@ -282,7 +284,7 @@ class TestElementRequestNormalizerSamplesElements:
 
     def test_normalize_elements_filters_to_active_element_type(self):
         """normalize_elements ignores ids for inactive element types."""
-        nrm = _ElementRequestNormalizer(
+        nrm = ElementRequestNormalizer(
             sdata=SpatialData(), element_type="images", coordinate_system=False
         )
 
@@ -316,7 +318,7 @@ class TestElementRequestNormalizerDirectInput:
         self, value, expected
     ):
         """is_direct_element detects direct elements by element type."""
-        out = _ElementRequestNormalizer().is_direct_element(value, expected)
+        out = ElementRequestNormalizer().is_direct_element(value, expected)
 
         assert out == (expected is not None)
 
@@ -332,7 +334,7 @@ class TestElementRequestNormalizerDirectInput:
         self, element_type, sampleid, key, expected
     ):
         """Direct element keys depend on sampleid and registration mode."""
-        key = _ElementRequestNormalizer._direct_element_key(
+        key = ElementRequestNormalizer._direct_element_key(
             element_type, sampleid, key
         )
         assert key == expected
@@ -341,7 +343,7 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_register_direct_in_sdata(self, name):
         """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
-        nrm = _ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         if name == "custom":
             input_request = {name: image}
@@ -364,7 +366,7 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
-        nrm = _ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
 
         nrm.normalize(
             DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")),
@@ -378,6 +380,76 @@ class TestElementRequestNormalizerDirectInput:
                 "images",
                 sampleid="sampleA",
             )
+
+
+class TestElementRequestSet:
+    """Tests for request-set lifecycle helpers and merge behavior."""
+
+    def test_should_extend_request_sets_when_additional_requests_are_added(
+        self,
+    ):
+        """
+        Extending request sets should merge sample_base and append requests.
+        """
+        first = ElementRequestSet(
+            sample_base={"sampleA": {"foo": "one"}},
+            sample_requests=[ElementRequest(sampleid="sampleA")],
+            element_requests=[ElementRequest(element_type="images")],
+            base_config={"scale": 1},
+        )
+        second = ElementRequestSet(
+            sample_base={"sampleA": {"foo": "two", "bar": "x"}},
+            sample_requests=[ElementRequest(sampleid="sampleB")],
+            element_requests=[ElementRequest(element_type="shapes")],
+            base_config={"scale": 2, "bbox": (0, 1, 0, 1)},
+        )
+
+        first.extend(second)
+
+        assert first.sample_base["sampleA"] == {"foo": "two", "bar": "x"}
+        assert len(first.sample_requests) == 2
+        assert len(first.element_requests) == 2
+        assert first.base_config["scale"] == 2
+        assert first.base_config["bbox"] == (0, 1, 0, 1)
+
+    def test_should_return_none_sample_scope_when_no_samples_are_requested(
+        self,
+    ):
+        """Empty request sets should resolve in the ``None`` sample scope."""
+        assert ElementRequestSet().sample_scopes() == [None]
+
+
+class TestElementRequestNormalizerInputs:
+    """Tests for high-level input normalization into request sets."""
+
+    def test_should_normalize_inputs_to_request_set(self, image_cyx):
+        """
+        Raw inputs should normalize to SpatialData plus request set payload.
+        """
+        sdata = _dummy_sdata(image_cyx)
+        normalizer = ElementRequestNormalizer(coordinate_system=False)
+
+        out_sdata, request_set = normalizer.normalize_inputs(
+            data=sdata,
+            sampleid="test",
+            images_element_id="hires_image",
+            element_type=DataElementType.IMAGES,
+            coordinate_system=False,
+            base_config={"scale": 2},
+        )
+
+        assert out_sdata is sdata
+        assert isinstance(request_set, ElementRequestSet)
+        assert request_set.sample_requests == [
+            ElementRequest(sampleid="test", element_type=DataElementType.IMAGES)
+        ]
+        assert request_set.element_requests == [
+            ElementRequest(
+                element_id="hires_image",
+                element_type=DataElementType.IMAGES,
+            )
+        ]
+        assert request_set.base_config["scale"] == 2
 
 
 class _FakeSpatialData:
@@ -399,103 +471,89 @@ class _FakeSpatialData:
         raise KeyError(key)
 
 
-class TestElementConfigResolver:
-    """Tests for `_ElementConfigResolver` request combination behavior."""
+class TestElementRequestSetCandidates:
+    """Tests for `ElementRequestSet` request candidate expansion."""
 
     def test_requests_for_element_type_none_returns_request_per_element_type(
         self,
     ):
-        """Element requests with another sampleid do not apply."""
-        resolver = _ElementConfigResolver(element_type=None)
-        sample_request = ElementRequest(
-            name=None,
-            element_id=None,
-            element_type=None,
-            sampleid="sampleA",
-        )
+        """A sample default expands to one request per element type."""
+        request_set = ElementRequestSet()
+        sample_request = ElementRequest(sampleid="sampleA")
+        request_set.sample_requests.append(sample_request)
 
-        out = resolver.requests_for_sample("sampleA", [], [sample_request])
+        out = request_set.requests_for_sample("sampleA", None)
+
         assert len(out) == 5
-        test = []
+        expected = []
         for element_type in ("images", "labels", "shapes", "points", "tables"):
-            merged_sample = ElementRequest(
-                name=None,
-                element_id=None,
-                element_type=element_type,
-                sampleid="sampleA",
+            expected.append(
+                ResolvedCandidate(
+                    None,
+                    sample_request,
+                    ElementRequest(
+                        element_type=element_type,
+                        sampleid="sampleA",
+                    ),
+                )
             )
-            test.append((None, sample_request, merged_sample))
-        assert out == test
+        assert out == expected
 
-    def test_requests_for_multiple_element_types(
-        self,
-    ):
-        """Element requests with another sampleid do not apply."""
-        resolver = _ElementConfigResolver(element_type=None)
-        element_request = [
+    def test_requests_for_multiple_element_types(self):
+        """Global element requests replicate into the sample scope."""
+        request_set = ElementRequestSet()
+        element_requests = [
             ElementRequest(
                 name="cells",
                 element_id="cells",
                 element_type=DataElementType.SHAPES,
-                sampleid=None,
             ),
             ElementRequest(
                 name="hires",
                 element_id="hires",
                 element_type=DataElementType.IMAGES,
-                sampleid=None,
             ),
         ]
-        sample_request = ElementRequest(
-            name=None,
-            element_id=None,
-            element_type=None,
-            sampleid="sampleA",
-        )
+        sample_request = ElementRequest(sampleid="sampleA")
+        request_set.element_requests.extend(element_requests)
+        request_set.sample_requests.append(sample_request)
 
-        out = resolver.requests_for_sample(
-            "sampleA", element_request, [sample_request]
-        )
+        out = request_set.requests_for_sample("sampleA", None)
+
         assert len(out) == 5
-        #
-        merged_request_1 = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="shapes",
-            sampleid="sampleA",
-        )
-        merged_request_2 = ElementRequest(
-            name="hires",
-            element_id="hires",
-            element_type="images",
-            sampleid="sampleA",
-        )
-        test = [
-            (element_request[0], sample_request, merged_request_1),
-            (element_request[1], sample_request, merged_request_2),
+        assert out[:2] == [
+            ResolvedCandidate(
+                element_requests[0],
+                sample_request,
+                ElementRequest(
+                    name="cells",
+                    element_id="cells",
+                    element_type=DataElementType.SHAPES,
+                    sampleid="sampleA",
+                ),
+            ),
+            ResolvedCandidate(
+                element_requests[1],
+                sample_request,
+                ElementRequest(
+                    name="hires",
+                    element_id="hires",
+                    element_type=DataElementType.IMAGES,
+                    sampleid="sampleA",
+                ),
+            ),
         ]
-        for element_type in ("labels", "points", "tables"):
-            merged_sample = ElementRequest(
-                name=None,
-                element_id=None,
-                element_type=element_type,
-                sampleid="sampleA",
-            )
-            test.append((None, sample_request, merged_sample))
-        for i in range(3):
-            assert out[0][i] == test[0][i]
-            assert out[1][i] == test[1][i]
-            assert out[2][i] == test[2][i]
 
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
-        resolver = _ElementConfigResolver(element_type=DataElementType.SHAPES)
+        request_set = ElementRequestSet()
         sample_request = ElementRequest(kwargs={"foo": "sample"})
+        request_set.sample_requests.append(sample_request)
 
-        out = resolver.requests_for_sample("sampleA", [], [sample_request])
+        out = request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
 
-        test = [
-            (
+        assert out == [
+            ResolvedCandidate(
                 None,
                 sample_request,
                 ElementRequest(
@@ -505,20 +563,17 @@ class TestElementConfigResolver:
                 ),
             )
         ]
-        assert out[0][0] is None
-        assert out[0][1] == sample_request
-        assert out[0][2] == test[0][2]
 
     def test_merge_requests_rejects_conflicting_sampleid(self):
         """Merged requests must match the active sample scope."""
-        resolver = _ElementConfigResolver(element_type=DataElementType.SHAPES)
-
         with pytest.raises(ValueError, match=r"requested sampleid"):
-            resolver.merge_requests(
-                "cells",
-                "sampleA",
-                ElementRequest(name="cells", sampleid="sampleB"),
-                None,
+            ElementRequestSet._merge_candidate(
+                sampleid="sampleA",
+                name="cells",
+                element_request=ElementRequest(
+                    name="cells", sampleid="sampleB"
+                ),
+                sample_request=None,
             )
 
 

@@ -25,8 +25,8 @@ from sidus.shared._constants import (
 from sidus.logging import sidus_logger
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _column_to_category
-from sidus.tools.sdata_utils._tables import add_table_from_dataframe
-from sidus.tools.sdata_utils._utils import sidus_element_label
+from sidus.tools.handlers._tables import add_table_from_dataframe
+from sidus.tools.sdata_utils import sidus_element_label
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = [

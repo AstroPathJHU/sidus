@@ -93,7 +93,7 @@ def datafiles(tmp_path_factory, request):
 def mock_image_properties_axes(mocker):
     axes = AxesTestData.AXES2D
     _ = mocker.patch(
-        "sidus.tools.sdata_utils._images.ImageProperties.from_spatial_image",
+        "sidus.tools.handlers._images.ImageProperties.from_spatial_image",
         return_value=mocker.Mock(axes=axes),
     )
 

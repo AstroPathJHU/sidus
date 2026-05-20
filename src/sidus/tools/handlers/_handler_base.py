@@ -8,16 +8,16 @@ from typing import Any, Sequence, Mapping
 
 from spatialdata import SpatialData, get_extent
 
-from sidus.tools.sdata_utils._utils import BBox
-from sidus.tools.sdata_utils._element_resolver import resolve_elements
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._element_resolver import resolve_elements
+from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
-    SpatialContext,
-    ELEMENT_PROPERTY_REGISTRY,
     ElementProperty,
+    ELEMENT_PROPERTY_REGISTRY,
+    SpatialContext,
     UpdateScope,
 )
+from sidus.tools.sdata_utils import BBox
 
 
 class DataHandlerBase:

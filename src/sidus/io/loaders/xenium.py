@@ -32,7 +32,7 @@ from sidus.shared._constants import (
     SpatialDataCONST as SDCONST,
 )
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._utils import (
+from sidus.tools.sdata_utils import (
     update_sidus_attrs,
     sidus_element_label,
 )

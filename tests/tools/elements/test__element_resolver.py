@@ -8,18 +8,23 @@ import pytest
 from spatialdata.transformations import set_transformation, Identity
 
 from sidus import io
-from sidus.tools.sdata_utils._element_resolver import (
+from sidus.tools.elements._element_resolver import (
     AnnotatedElementResolver,
     ElementResolver,
 )
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     DataElementType,
+    ElementRequest,
+    ElementRequestSet,
     PointsElement,
     SpatialContext,
     TargetConfig,
     ImagesElement,
     ShapesElement,
     TablesElement,
+)
+from sidus.tools.elements._element_resolver_utils import (
+    ElementRequestNormalizer,
 )
 
 from ..._helpers_tests import (
@@ -71,7 +76,7 @@ class TestElementResolverDirectElementInput:
         """Direct image, shapes, and table inputs resolve by type."""
         data = data(image_cyx)
         expected = f"input_0_{element}"
-        es = ElementResolver(data=data, element_type=requested)
+        es = ElementResolver.from_inputs(data=data, element_type=requested)
         elements = getattr(es.sdata, element)
         assert list(elements.keys()) == [expected]
         assert elements[expected] is data
@@ -97,7 +102,7 @@ class TestElementResolverDirectElementInput:
         points = sdata["sampleid_1_cells_positions"]
         assert isinstance(points, dd.DataFrame)
 
-        es = ElementResolver(data=points, element_type=element_type)
+        es = ElementResolver.from_inputs(data=points, element_type=element_type)
         assert list(es.sdata.points.keys()) == ["input_0_points"]
         assert es.sdata.points["input_0_points"] is points
         _ = es.resolve()
@@ -121,7 +126,7 @@ class TestElementResolverTables:
     ):
         """Table selections resolve for typed and untyped element requests."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=element_type,
             sampleid=sampleid,
@@ -154,7 +159,7 @@ class TestElementResolverTables:
     ):
         """Unknown table names raise for typed and untyped requests."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=element_type,
             sampleid=sampleid,
@@ -170,7 +175,7 @@ class TestElementResolverTables:
     def test_invalid_input_column_raises_error(self, image_cyx):
         """Unknown table columns raise when a table was selected."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="tables",
             sampleid="test",
@@ -217,7 +222,7 @@ class TestElementResolverImages:
     ):
         """Image selections resolve explicit ids, suffixes, and samples."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="images",
             sampleid=sampleid,
@@ -240,7 +245,7 @@ class TestElementResolverImages:
         """sampleid may be a mapping of sample keys -> sample configs."""
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_image"] = sdata["test_hires_image"].copy()
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="images",
             sampleid={
@@ -259,7 +264,7 @@ class TestElementResolverImages:
     def test_sampleid_mapping_nested_element_ids(self, image_cyx):
         """sample configs may include nested element id selections."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="images",
             sampleid={"test": {"elements": "hires_image"}},
@@ -272,7 +277,7 @@ class TestElementResolverImages:
     def test_element_id_mapping_selects_expected(self, image_cyx):
         """Element-id args may be mappings of id -> element config."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="images",
             sampleid="test",
@@ -291,7 +296,7 @@ class TestElementResolverShapes:
         sdata = _dummy_sdata(image_cyx)
         sdata["other_shapes"] = sdata["test_shapes"].copy()
         keys_to_request = ["test_shapes", "other_shapes"]
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             shapes_element_id=keys_to_request,
             element_type="shapes",
@@ -308,7 +313,7 @@ class TestElementResolverShapes:
         )
         #
         context = SpatialContext(coordinate_system="test")
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             shapes_element_id=keys_to_request,
             element_type="shapes",
@@ -328,7 +333,7 @@ class TestElementResolverElementConfigMerging:
     def test_element_id_mapping_preserves_element_config(self, image_cyx):
         """Per-element configs from mappings are merged into final configs."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",
@@ -367,7 +372,7 @@ class TestElementResolverElementConfigMerging:
     ):
         """Nested sample element configs propagate column selections."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid=sampleid_config,
@@ -384,7 +389,7 @@ class TestElementResolverElementConfigMerging:
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_shapes"] = sdata["test_shapes"].copy()
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid=["test", "test2"],
@@ -401,7 +406,7 @@ class TestElementResolverElementConfigMerging:
         """A sample default request should not duplicate named requests."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={"test": None},
@@ -417,7 +422,7 @@ class TestElementResolverElementConfigMerging:
         """Sample-level kwargs have precedence over element kwargs."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={"test": {"elements": None, "foo": "sample"}},
@@ -433,7 +438,7 @@ class TestElementResolverElementConfigMerging:
         """Sample-element kwargs override sample and element kwargs."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={
@@ -455,7 +460,7 @@ class TestElementResolverElementConfigMerging:
         """Sample-element requests do not require global element requests."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={
@@ -475,7 +480,7 @@ class TestElementResolverElementConfigMerging:
         sdata = _dummy_sdata(image_cyx)
         sdata["test_nuclei"] = sdata["test_shapes"].copy()
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={
@@ -500,7 +505,7 @@ class TestElementResolverElementConfigMerging:
         """Different logical names for one element remain separate configs."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",
@@ -522,7 +527,7 @@ class TestElementResolverElementConfigMerging:
         """Same named sample/global request resolves to one final config."""
         sdata = _dummy_sdata(image_cyx)
 
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid={"test": {"elements": "shapes"}},
@@ -578,7 +583,7 @@ class TestElementResolverSelectionViews:
             - sampleid="nonexistent" with element_id selects no elements
         """
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="images",
             sampleid=sampleid,
@@ -591,7 +596,9 @@ class TestElementResolverSelectionViews:
     def test_element_ids_should_include_all_types_when_untyped(self, image_cyx):
         """`element_ids()` includes keys across all element types."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(data=sdata, element_type=None, sampleid="test")
+        es = ElementResolver.from_inputs(
+            data=sdata, element_type=None, sampleid="test"
+        )
         _ = es.resolve()
         eids = {e.element_id for e in es.elements}
         assert "test_hires_image" in eids
@@ -602,7 +609,7 @@ class TestElementResolverSelectionViews:
     def test_untyped_scalar_element_ids_keep_types_separate(self, image_cyx):
         """Explicit scalar selectors for different types all resolve."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
             shapes_element_id="test_shapes",
@@ -618,7 +625,7 @@ class TestElementResolverSelectionViews:
     def test_untyped_same_alias_keeps_element_type_overrides(self, image_cyx):
         """Same aliases for different element types remain independent."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
             sampleid="test",
@@ -643,7 +650,7 @@ class TestElementResolverSelectionViews:
     def test_element_ids_should_filter_to_active_type(self, image_cyx):
         """`element_ids()` returns only active `element_type` keys."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",
@@ -657,7 +664,7 @@ class TestElementResolverSelectionViews:
     ):
         """`elements_by_sample()` groups all element keys by sample."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
             sampleid={"test": None, "nonexistent": None},
@@ -676,7 +683,7 @@ class TestElementResolverSelectionViews:
     ):
         """`elements_by_sample()` groups keys under the ``None`` sample."""
         sdata = _dummy_sdata(image_cyx)
-        es = ElementResolver(
+        es = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
             sampleid=None,
@@ -688,13 +695,118 @@ class TestElementResolverSelectionViews:
         assert {e.element_id for e in es.elements} == {"test_hires_image"}
 
 
+class TestElementResolverIncrementalRequests:
+    """Tests for incremental resolver request APIs."""
+
+    def test_should_resolve_requests_added_after_init(self, image_cyx):
+        """Incremental request additions should resolve across element types."""
+        sdata = _dummy_sdata(image_cyx)
+        resolver = ElementResolver.from_inputs(data=sdata, element_type=None)
+        resolver.add_request(
+            element_type=DataElementType.IMAGES,
+            element_id="hires_image",
+            sampleid="test",
+        )
+        resolver.add_request(
+            element_type=DataElementType.SHAPES,
+            element_id="shapes",
+            sampleid="test",
+        )
+
+        out = resolver.resolve()
+
+        assert {
+            (e.element_type, e.element_id)
+            for e in out
+            if e.element_type
+            in (DataElementType.IMAGES, DataElementType.SHAPES)
+        } == {
+            (DataElementType.IMAGES, "test_hires_image"),
+            (DataElementType.SHAPES, "test_shapes"),
+        }
+
+    def test_add_request_should_not_parse_nested_mapping_inputs(
+        self, image_cyx
+    ):
+        """Incremental API should reject nested sample-mapping grammar."""
+        sdata = _dummy_sdata(image_cyx)
+        resolver = ElementResolver.from_inputs(
+            data=sdata, element_type=DataElementType.IMAGES
+        )
+
+        with pytest.raises(TypeError, match=r"does not accept nested sample"):
+            resolver.add_request(
+                element_type=DataElementType.IMAGES,
+                element_id="hires_image",
+                sampleid={"test": {"elements": "hires_image"}},
+            )
+
+    def test_should_resolve_pre_normalized_request_set(self, image_cyx):
+        """Pre-normalized request sets should be resolvable by resolver."""
+        sdata = _dummy_sdata(image_cyx)
+        normalizer = ElementRequestNormalizer(coordinate_system=False)
+        _, request_set = normalizer.normalize_inputs(
+            data=sdata,
+            sampleid="test",
+            images_element_id="hires_image",
+            element_type=DataElementType.IMAGES,
+            coordinate_system=False,
+        )
+        resolver = ElementResolver.from_inputs(
+            data=sdata, element_type=DataElementType.IMAGES
+        )
+        resolver.request_set = ElementRequestSet()
+        resolver.add_requests(request_set)
+
+        out = resolver.resolve()
+
+        assert [(e.element_type, e.element_id) for e in out] == [
+            (DataElementType.IMAGES, "test_hires_image")
+        ]
+
+    def test_resolve_should_be_idempotent(self, image_cyx):
+        """Repeated ``resolve`` calls should not duplicate resolved elements."""
+        sdata = _dummy_sdata(image_cyx)
+        resolver = ElementResolver.from_inputs(
+            data=sdata,
+            element_type=DataElementType.IMAGES,
+            sampleid="test",
+            images_element_id="hires_image",
+        )
+
+        first = resolver.resolve()
+        second = resolver.resolve()
+
+        assert len(first) == len(second) == 1
+        assert [e.element_id for e in first] == [e.element_id for e in second]
+
+    def test_should_preserve_direct_request_flag_after_merge(self, image_cyx):
+        """Merged direct requests should keep ``direct=True`` semantics."""
+        direct = image_cyx.copy()
+        resolver = ElementResolver.from_inputs(
+            data=direct, element_type=DataElementType.IMAGES
+        )
+        resolver.add_requests(
+            [
+                ElementRequest(
+                    element_type=DataElementType.IMAGES,
+                    element_id="input_0_images",
+                    sampleid="input",
+                    direct=True,
+                )
+            ]
+        )
+        out = resolver.resolve()
+        assert out[0].sampleid == "input"
+
+
 class TestAnnotatedElementResolver:
     """Tests for annotated resolver filter-target assignment behavior."""
 
     def test_should_group_elements_by_sample_for_active_types(self, image_cyx):
         """elements_by_sample should include only configured element types."""
         sdata = _dummy_sdata(image_cyx)
-        elements = ElementResolver(
+        elements = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
             sampleid="test",
@@ -715,7 +827,7 @@ class TestAnnotatedElementResolver:
     ):
         """Direct shape columns should be used without table indirection."""
         sdata = _dummy_sdata(image_cyx)
-        elements = ElementResolver(
+        elements = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",
@@ -736,7 +848,7 @@ class TestAnnotatedElementResolver:
     ):
         """Table-derived keys should populate table_name on target configs."""
         sdata = _dummy_sdata(image_cyx)
-        elements = ElementResolver(
+        elements = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",
@@ -766,7 +878,7 @@ class TestAnnotatedElementResolver:
             ["test_shapes", "test_other_shapes", "test_shapes"]
         )
 
-        elements = ElementResolver(
+        elements = ElementResolver.from_inputs(
             data=sdata,
             element_type="shapes",
             sampleid="test",

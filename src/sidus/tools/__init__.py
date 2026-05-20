@@ -1,7 +1,7 @@
 """Helper functions for handling data"""
 
 from sidus.tools import image_utils, sdata_utils
-from sidus.tools.sdata_utils._utils import update_sidus_attrs
+from sidus.tools.sdata_utils import update_sidus_attrs
 
 from sidus.tools import spatial
 from sidus.tools import cluster

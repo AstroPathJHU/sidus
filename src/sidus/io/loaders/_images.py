@@ -20,7 +20,7 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from sidus.tools.sdata_utils._images import (
+from sidus.tools.handlers._images import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,

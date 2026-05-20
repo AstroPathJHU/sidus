@@ -16,9 +16,9 @@ from xarray import DataTree, DataArray
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._handler_base import DataHandlerBase
-from sidus.tools.sdata_utils._elements import DataElementType
-from sidus.tools.sdata_utils._utils import BBox
+from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.elements._elements import DataElementType
+from sidus.tools.sdata_utils import BBox
 
 
 def add_image(

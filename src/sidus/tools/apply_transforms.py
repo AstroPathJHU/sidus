@@ -28,8 +28,8 @@ from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Displacements, Bijection
 from sidus.tools.image_utils import _get_image_mask_from_datatree
-from sidus.tools.sdata_utils._handler import ElementHandler
-from sidus.tools.sdata_utils._images import ImageProperties
+from sidus.tools.handlers._handler import ElementHandler
+from sidus.tools.handlers._images import ImageProperties
 from sidus.tools._image_grid import make_image_grid_2d
 from sidus.tools._utils import _as_2d
 

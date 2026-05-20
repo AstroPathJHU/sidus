@@ -26,7 +26,7 @@ from sidus.tools._utils import (
     StratifiedSampler,
     zero_padded_dataframe,
 )
-from sidus.tools.sdata_utils._tables import _select_adata_elements_by_nunique
+from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
 
 
 class MetricsPlotBase(HVSDataPlotBase):

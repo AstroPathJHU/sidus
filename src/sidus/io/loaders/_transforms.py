@@ -17,7 +17,7 @@ from scipy.io import loadmat
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
-from sidus.tools.sdata_utils._images import ImageProperties
+from sidus.tools.handlers._images import ImageProperties
 
 
 class TransformFromPathType(str, Enum):

@@ -16,7 +16,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import PlotOptions, PlotDocs, PlotWidgets
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._tables import (
+from sidus.tools.handlers._tables import (
     set_adata_nunique,
     _select_adata_elements_by_nunique,
 )

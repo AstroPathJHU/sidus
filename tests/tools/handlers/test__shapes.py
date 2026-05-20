@@ -2,7 +2,7 @@
 
 import pytest
 
-from sidus.tools.sdata_utils._shapes import ShapesHandler
+from sidus.tools.handlers._shapes import ShapesHandler
 
 from ..._helpers_tests import _dummy_sdata
 

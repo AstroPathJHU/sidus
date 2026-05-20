@@ -16,7 +16,7 @@ from sklearn.metrics import calinski_harabasz_score
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.logging import sidus_logger
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._tables import TablesAnalyzer
+from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 def compute_igraph_modularity(

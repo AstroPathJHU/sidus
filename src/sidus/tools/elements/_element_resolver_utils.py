@@ -14,17 +14,18 @@ from xarray import DataArray, DataTree
 from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.tools._utils import _is_seq
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     ALL_ELEMENT_TYPES,
     BaseElement,
     ElementRequest,
+    ElementRequestSet,
     DataElementType,
     ELEMENT_CONFIG_CLASSES,
     SpatialContext,
     TargetConfig,
     TargetConfigNormalizer,
 )
-from sidus.tools.sdata_utils._utils import (
+from sidus.tools.sdata_utils import (
     lookup_element,
     _validate_transform_attrs,
     get_sidus_keys,
@@ -89,10 +90,7 @@ class _ElementInputParser:
             - Explicit element identifiers provided alongside a SpatialData.
         """
         element_ids = dict(
-            zip(
-                ALL_ELEMENT_TYPES,
-                [images, labels, shapes, points, tables],
-            )
+            zip(ALL_ELEMENT_TYPES, [images, labels, shapes, points, tables])
         )
         #
         if (
@@ -115,7 +113,13 @@ class _ElementInputParser:
         )
 
 
-class _ElementRequestNormalizer:
+ElementIdInputs = Mapping[DataElementType, Any]
+ResolvedCandidate = tuple[
+    ElementRequest | None, ElementRequest | None, ElementRequest
+]
+
+
+class ElementRequestNormalizer:
     """
     Normalize sample/element named configs and register direct elements.
 
@@ -374,7 +378,7 @@ class _ElementRequestNormalizer:
         )
 
     def normalize_elements(
-        self, value: MappingType[str, Any] | None
+        self, value: ElementIdInputs | MappingType[str, Any] | None
     ) -> list[ElementRequest]:
         """Normalize element configs."""
         if value is None:
@@ -394,165 +398,56 @@ class _ElementRequestNormalizer:
         #
         return element_configs
 
-
-class _ElementConfigResolver:
-    """Resolve sample-level and element-level selection configs."""
-
-    def __init__(self, element_type: DataElementType | None = None):
-        self.element_type = element_type
-
-    @staticmethod
-    def _request_key(
-        request: ElementRequest,
-    ) -> tuple[str | None, DataElementType | None]:
-        """Return the per-type identity for a request."""
-        return request.name, request.element_type
-
-    @staticmethod
-    def _element_types_match(
-        element_request: ElementRequest,
-        sample_request: ElementRequest,
-    ) -> bool:
-        """Return True when requests can be merged by element type."""
-        element_type = element_request.element_type
-        sample_type = sample_request.element_type
-        return (
-            element_type is None
-            or sample_type is None
-            or element_type == sample_type
-        )
-
-    @staticmethod
-    def merge_requests(
-        name: str,
-        sampleid: str | None,
-        element_request: ElementRequest | None = None,
-        sample_request: ElementRequest | None = None,
-    ) -> ElementRequest:
-        """
-        Combine element and sample-level element requests.
-
-        Prioritize sample-level request values over global request values, but
-        validate that sampleid values are consistent with the current sampleid
-        context.
-        """
-        if element_request is None and sample_request is None:
-            raise RuntimeError("Expected at least one request.")
-
-        base = element_request or ElementRequest(name=name)
-        override = sample_request or ElementRequest(name=name)
-
-        return base.merge(override, name=name, sampleid=sampleid)
-
-    def _validate_output_element_type_requests(
-        self, sampleid, out, sample_defaults: ElementRequest | None
-    ) -> list:
-        #
-        for element_type in ALL_ELEMENT_TYPES:
-            #
-            if (
-                self.element_type is not None
-                and element_type != self.element_type
-            ):
-                continue
-            #
-            if not any(
-                config[2].element_type == element_type for config in out
-            ):
-
-                merged = ElementRequest(
-                    element_type=element_type, sampleid=sampleid
-                )
-                if sample_defaults is not None:
-                    merged = sample_defaults.merge(merged)
-                #
-                out.append((None, sample_defaults, merged))
-        #
-        return out
-
-    def requests_for_sample(
+    def normalize_requests(
         self,
-        sampleid: str | None,
-        element_requests: list[ElementRequest],
-        sample_requests: list[ElementRequest],
-    ) -> list[
-        tuple[ElementRequest | None, ElementRequest | None, ElementRequest]
-    ]:
+        *,
+        sampleid: str | int | Sequence[str] | MappingType[str, Any] | None,
+        element_ids: ElementIdInputs,
+        base_config: MappingType[str, Any] | None = None,
+    ) -> ElementRequestSet:
         """
-        Build merged request candidates for one sample.
-
-        Returns tuples of
-        ``(element_request, sample_request, merged_request)``.
+        Normalize parsed sample and element selector inputs to a request set.
         """
-        #
-        sample_named = [
-            s
-            for s in sample_requests
-            if s.name is not None or s.element_id is not None
-        ]
-        #
-        out = []
-        used_element_keys = set()
+        sample_base, sample_requests = self.normalize_samples(sampleid)
+        element_requests = self.normalize_elements(element_ids)
+        return ElementRequestSet(
+            sample_base=sample_base,
+            sample_requests=sample_requests,
+            element_requests=element_requests,
+            base_config=dict(base_config or {}),
+        )
 
-        # 1) Match sample-element requests with element requests by
-        # `name`` first, then by `element id`.
-        for sample_request in sample_named:
-            element_request = [
-                config
-                for config in element_requests
-                if config.name == sample_request.name
-                and self._element_types_match(config, sample_request)
-            ]
-            if len(element_request) == 0:
-                element_request = [
-                    config
-                    for config in element_requests
-                    if config.element_id == sample_request.element_id
-                    and self._element_types_match(config, sample_request)
-                ]
-            if len(element_request) > 1:
-                raise ValueError(
-                    f"Multiple global element requests match sample request "
-                    f"{sample_request} for sample {sampleid!r}; unable to "
-                    f"resolve which to merge with found {element_request} "
-                )
-            element_request = next(iter(element_request), None)
-            merged = self.merge_requests(
-                sample_request.name, sampleid, element_request, sample_request
-            )
-            out.append((element_request, sample_request, merged))
-            #
-            if element_request is not None:
-                used_element_keys.add(self._request_key(element_request))
-        # 2) Replicate unmatched element requests across this sample
-        # scope, applying sample-default scope overrides when present.
-        # E.g. a request for "image" would be applied to each sample,
-        # but request for "sample1_image" would only be applied to
-        # "sample1".
-        sample_defaults = [
-            s
-            for s in sample_requests
-            if s.name is None and s.element_id is None
-        ]
-        if len(sample_defaults) > 1:
-            raise ValueError(
-                f"Multiple sample-level default requests found for sample "
-                f"{sampleid!r}; unable to resolve which to apply to unmatched "
-                f"element requests. Found: {sample_defaults}"
-            )
-        sample_defaults = (
-            sample_defaults[0] if len(sample_defaults) > 0 else None
+    def normalize_inputs(
+        self,
+        *,
+        data,
+        sampleid: str | int | Sequence[str] | MappingType[str, Any] | None,
+        images_element_id=None,
+        labels_element_id=None,
+        shapes_element_id=None,
+        points_element_id=None,
+        table_name=None,
+        element_type: DataElementType | None = None,
+        coordinate_system: str | bool | None = None,
+        base_config: MappingType[str, Any] | None = None,
+    ) -> tuple[SpatialData, ElementRequestSet]:
+        """Parse raw resolver inputs into ``SpatialData`` and request set."""
+        sdata, element_ids = _ElementInputParser().parse_input_data(
+            data,
+            images_element_id,
+            labels_element_id,
+            shapes_element_id,
+            points_element_id,
+            table_name,
+            coordinate_system,
         )
-        #
-        for element_request in element_requests:
-            if self._request_key(element_request) in used_element_keys:
-                continue
-            merged = element_request.merge(sample_defaults, sampleid=sampleid)
-            out.append((element_request, sample_defaults, merged))
-            used_element_keys.add(self._request_key(element_request))
-        return self._validate_output_element_type_requests(
-            sampleid, out, sample_defaults
+        self.sdata = sdata
+        self.element_type = element_type
+        self._coordinate_system = coordinate_system
+        request_set = self.normalize_requests(
+            sampleid=sampleid, element_ids=element_ids, base_config=base_config
         )
+        return sdata, request_set
 
 
 class _ElementSelector:
@@ -639,7 +534,14 @@ class _ElementParser:
         self.context = context or SpatialContext(bbox=None)
         #
         self._target_normalizer = TargetConfigNormalizer()
-        self._in_base_config = dict(base_config or {})
+        base_config = dict(base_config or {})
+        column = (
+            column if column is not None else base_config.pop("column", None)
+        )
+        groups = (
+            groups if groups is not None else base_config.pop("groups", None)
+        )
+        self._in_base_config = base_config
         self._in_annotation = self._target_normalizer.annotation(
             column=column, groups=groups
         )
@@ -741,7 +643,6 @@ class _ElementParser:
         """
         Convert resolved element requests to typed element.
         """
-        print(kwargs)
         element_cls: BaseElement = ELEMENT_CONFIG_CLASSES.get(element_type)
         if element_cls is None:
             if isinstance(element_type, DataElementType):

@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     TargetConfig,
     TargetConfigNormalizer,
     SpatialContext,
 )
-from sidus.tools.sdata_utils._utils import BBox
+from sidus.tools.sdata_utils import BBox
 
 
 class TestTargetConfig:

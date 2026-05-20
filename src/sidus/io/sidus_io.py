@@ -11,7 +11,10 @@ from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import PCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._utils import _get_table_groups, concat_tables
+from sidus.tools.sdata_utils import (
+    _get_table_groups,
+    concat_tables,
+)
 
 LOADERS_MAPPING = {
     "astropath": load_astropath,

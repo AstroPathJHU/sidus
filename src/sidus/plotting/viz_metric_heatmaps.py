@@ -13,7 +13,7 @@ from sidus.plotting.hv_utils import CategorySegments, CategoryLabels, Dendrogram
 from sidus.shared._constants import HeatmapWidgets, PCAHeatmapWidgets
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _column_to_category, StratifiedSampler
-from sidus.tools.sdata_utils._tables import _select_adata_elements_by_nunique
+from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
 
 
 @_docstring.interpd

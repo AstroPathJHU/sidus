@@ -2,31 +2,29 @@
 Helpers for interacting with :class:`~spatialdata.SpatialData`.
 """
 
-from typing import Any, Mapping
+from collections.abc import Iterable
+from typing import Any, Mapping, Self
 
-from anndata import AnnData
 from dask import dataframe as dd
-from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
-from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _as_list
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     ElementRequest,
+    ElementRequestSet,
     BaseElement,
     SpatialContext,
     TargetConfig,
     ShapesElement,
     DataElementType,
     TargetConfigNormalizer,
+    ResolvedCandidate,
 )
-from sidus.tools.sdata_utils._element_resolver_utils import (
+from sidus.tools.elements._element_resolver_utils import (
     _ElementParser,
-    _ElementRequestNormalizer,
-    _ElementInputParser,
-    _ElementConfigResolver,
+    ElementRequestNormalizer,
     _ElementSelector,
     _validate_table_name_consistency,
 )
@@ -96,64 +94,27 @@ class ElementResolver:
 
     def __init__(
         self,
-        data: (
-            SpatialData
-            | AnnData
-            | DataArray
-            | DataTree
-            | GeoDataFrame
-            | dd.DataFrame
-            | None
-        ) = None,
-        sampleid: str | int | Mapping[str, Any] | list | None = None,
-        images_element_id: (
-            str | DataArray | DataTree | Mapping[str, Any] | list | None
-        ) = None,
-        labels_element_id: (
-            str | DataArray | DataTree | Mapping[str, Any] | list | None
-        ) = None,
-        shapes_element_id: (
-            str | GeoDataFrame | Mapping[str, Any] | list | None
-        ) = None,
-        points_element_id: (
-            str | dd.DataFrame | Mapping[str, Any] | list | None
-        ) = None,
-        table_name: str | AnnData | Mapping[str, Any] | list | None = None,
-        column: str | Mapping[str, Any] | list | None = None,
-        groups: str | Mapping[str, Any] | list | None = None,
+        data: SpatialData | None = None,
+        *,
+        request_set: ElementRequestSet | None = None,
         context: SpatialContext | None = None,
-        element_type: DataElementType | None = None,
+        element_type: DataElementType | str | None = None,
         strict: bool = True,
-        **kwargs,
     ):
         self.context = context or SpatialContext()
         if element_type is not None and isinstance(element_type, str):
             element_type = DataElementType(element_type)
-        #
-        sdata, element_ids = _ElementInputParser().parse_input_data(
-            data,
-            images_element_id,
-            labels_element_id,
-            shapes_element_id,
-            points_element_id,
-            table_name,
-            self.context.coordinate_system,
-        )
-        self.sdata: SpatialData = sdata
+        self.element_type = element_type
+        self.sdata: SpatialData = data or SpatialData()
         """
         The SpatialData instance this handler operates on.
         """
-        self._normalize_input_requests(element_type, sampleid, element_ids)
-        #
-        self._config_resolver = _ElementConfigResolver(
-            element_type=element_type
+        self.request_set = (
+            request_set.copy()
+            if request_set is not None
+            else ElementRequestSet()
         )
-        #
         self._selector = _ElementSelector(self.sdata, element_type, strict)
-        #
-        self._element_parser = _ElementParser(
-            self.sdata, column, groups, self.context, kwargs, self._sample_base
-        )
         #
         self.elements: list[BaseElement] = []
         """
@@ -165,102 +126,203 @@ class ElementResolver:
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
-    def _normalize_input_requests(self, element_type, sampleid, element_ids):
-        """
-        Parse and validate input data and selection configurations.
-        """
-        named_normalizer = _ElementRequestNormalizer(
-            self.sdata, element_type, self.context.coordinate_system
+    @staticmethod
+    def _base_config(
+        base_config: Mapping[str, Any] | None = None,
+        *,
+        column: Any = None,
+        groups: Any = None,
+        extra_config: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Fold resolver-level annotations into base config."""
+        out = dict(base_config or {})
+        out.update(dict(extra_config or {}))
+        if column is not None:
+            out["column"] = column
+        if groups is not None:
+            out["groups"] = groups
+        return out
+
+    @classmethod
+    def from_inputs(
+        cls,
+        data=None,
+        sampleid=None,
+        *,
+        images_element_id=None,
+        labels_element_id=None,
+        shapes_element_id=None,
+        points_element_id=None,
+        table_name=None,
+        column=None,
+        groups=None,
+        context: SpatialContext | None = None,
+        element_type: DataElementType | str | None = None,
+        strict: bool = True,
+        request_set: ElementRequestSet | None = None,
+        base_config: Mapping[str, Any] | None = None,
+        **kwargs,
+    ) -> Self:
+        """Build a resolver from high-level raw input grammar."""
+        context = context or SpatialContext()
+        if isinstance(element_type, str):
+            element_type = DataElementType(element_type)
+        normalizer = ElementRequestNormalizer(
+            coordinate_system=context.coordinate_system
         )
-        sample_configs, sample_requests = named_normalizer.normalize_samples(
-            sampleid
+        sdata, normalized = normalizer.normalize_inputs(
+            data=data,
+            sampleid=sampleid,
+            images_element_id=images_element_id,
+            labels_element_id=labels_element_id,
+            shapes_element_id=shapes_element_id,
+            points_element_id=points_element_id,
+            table_name=table_name,
+            element_type=element_type,
+            coordinate_system=context.coordinate_system,
+            base_config=cls._base_config(
+                base_config, column=column, groups=groups, extra_config=kwargs
+            ),
         )
-        element_requests = named_normalizer.normalize_elements(element_ids)
-        #
-        self._sample_base = sample_configs
-        self._element_requests = element_requests
-        self._sample_requests = sample_requests
-
-    def parse_elements(self, sampleid: str | None) -> None:
-        """
-        Resolve and select one element group for one sample scope.
-
-        This applies precedence rules across base, sample-level, and
-        element-level configs, then resolves concrete element keys in
-        :attr:`~.ElementResolver.sdata`.
-        """
-        sample_requests: list[ElementRequest] = [
-            s for s in self._sample_requests if s.applies_to_sample(sampleid)
-        ]
-        element_requests: list[ElementRequest] = [
-            s for s in self._element_requests if s.applies_to_sample(sampleid)
-        ]
-
-        request_candidates = self._config_resolver.requests_for_sample(
-            sampleid, element_requests, sample_requests
+        if request_set is not None:
+            normalized.extend(request_set)
+        return cls(
+            data=sdata,
+            request_set=normalized,
+            context=context,
+            element_type=element_type,
+            strict=strict,
         )
 
-        for element_request, sample_request, request in request_candidates:
-            if request.element_id is not None:
-                self._requested_element_ids.add(
-                    (request.element_id, request.element_type)
-                )
-            #
-            matched_element_ids = self._selector.safe_lookup_element(
-                request.element_type, request.element_id, request.sampleid
+    def _build_element_parser(self) -> _ElementParser:
+        """Build parser from the current request set state."""
+        return _ElementParser(
+            self.sdata,
+            context=self.context,
+            base_config=self.request_set.base_config,
+            samples_config=self.request_set.sample_base,
+        )
+
+    def add_request(
+        self,
+        request: ElementRequest | None = None,
+        *,
+        element_type: DataElementType | str | None = None,
+        element_id: str | None = None,
+        sampleid: str | None = None,
+        name: str | None = None,
+        direct: bool = False,
+        kwargs: Mapping[str, Any] | None = None,
+    ) -> Self:
+        """Add one explicit request to this resolver."""
+        if isinstance(sampleid, Mapping):
+            raise TypeError(
+                "`add_request` does not accept nested sample mappings. "
+                "Use `ElementRequestNormalizer.normalize_inputs` or "
+                "`resolve_elements` for nested parsing."
             )
-            #
-            resolved_request = []
-            #
-            for eid in matched_element_ids:
-                _parsed = self._element_parser.parse_resolved_requests(
-                    eid, sampleid, request, element_request, sample_request
-                )
-                if _parsed is not None:
-                    resolved_request.append(_parsed)
-            #
-            if resolved_request:
-                self._resolved_requested_element_ids.add(
-                    (request.element_id, request.element_type)
-                )
-            #
-            self.elements.extend(resolved_request)
+        if request is None:
+            if isinstance(element_type, str):
+                element_type = DataElementType(element_type)
+            request = ElementRequest(
+                name=name,
+                element_id=element_id,
+                element_type=element_type,
+                sampleid=sampleid,
+                direct=direct,
+                kwargs=dict(kwargs or {}),
+            )
+        self.request_set.element_requests.append(request)
+        return self
+
+    def add_requests(
+        self,
+        requests: ElementRequestSet | Iterable[ElementRequest],
+    ) -> Self:
+        """Add a normalized request set or explicit request collection."""
+        if isinstance(requests, ElementRequestSet):
+            self.request_set.extend(requests)
+            return self
+        if isinstance(requests, Mapping):
+            raise TypeError(
+                "`add_requests` accepts ElementRequestSet or explicit "
+                "ElementRequest iterables; use `from_inputs` for mappings."
+            )
+
+        for request in requests:
+            self.add_request(request=request)
+        return self
+
+    def _reset_resolution_state(self) -> None:
+        """Reset resolver output and request-tracking state."""
+        self.elements = []
+        self._requested_element_ids = set()
+        self._resolved_requested_element_ids = set()
+
+    def _resolve_candidate(
+        self,
+        parser: _ElementParser,
+        sampleid: str | None,
+        candidate: ResolvedCandidate,
+    ) -> list[BaseElement]:
+        """Resolve one merged request candidate to typed elements."""
+        request = candidate.request
+        if request.element_id is not None:
+            self._requested_element_ids.add(
+                (request.element_id, request.element_type)
+            )
+
+        matched_element_ids = self._selector.safe_lookup_element(
+            request.element_type, request.element_id, request.sampleid
+        )
+        out = []
+        for eid in matched_element_ids:
+            parsed = parser.parse_resolved_requests(
+                eid,
+                sampleid,
+                request,
+                candidate.element_request,
+                candidate.sample_request,
+            )
+            if parsed is not None:
+                out.append(parsed)
+        if out:
+            self._resolved_requested_element_ids.add(
+                (request.element_id, request.element_type)
+            )
+        return out
+
+    def _validate_requested_elements(self) -> None:
+        """Validate that explicit requested selectors resolved at least once."""
+        requested_elements = self._requested_element_ids
+        if requested_elements.issubset(self._resolved_requested_element_ids):
+            return
+        missing = requested_elements - self._resolved_requested_element_ids
+        raise ValueError(
+            "Could not find any matching elements for requested element "
+            "selectors: "
+            f"{missing}. The following requested selectors resolved to "
+            "at least one element: "
+            f"{self._resolved_requested_element_ids}."
+        )
 
     def resolve(self):
         """
         Resolve element selections for all samples and validate coordinate
         system consistency.
         """
-        # First get the direct elements requested
-        samples = {e.sampleid for e in self._sample_requests}.union(
-            {
-                e.sampleid
-                for e in self._element_requests
-                if e.sampleid is not None
-            }
-        )
-        if not samples:
-            samples = [None]
-        #
-        for sample in samples:
-            self.parse_elements(sample)
-        #
-        # validate all element requests were resolved to elements.
-        #
-        requested_elements = self._requested_element_ids
-        #
-        if not requested_elements.issubset(
-            self._resolved_requested_element_ids
-        ):
-            missing = requested_elements - self._resolved_requested_element_ids
-            raise ValueError(
-                "Could not find any matching elements for requested element "
-                "selectors: "
-                f"{missing}. The following requested selectors resolved to "
-                "at least one element: "
-                f"{self._resolved_requested_element_ids}."
+        self._reset_resolution_state()
+        parser = self._build_element_parser()
+        for sampleid in self.request_set.sample_scopes():
+            request_candidates = self.request_set.requests_for_sample(
+                sampleid, self.element_type
             )
-        #
+
+            for candidate in request_candidates:
+                self.elements.extend(
+                    self._resolve_candidate(parser, sampleid, candidate)
+                )
+        self._validate_requested_elements()
         return self.elements
 
 
@@ -431,7 +493,7 @@ class AnnotatedElementResolver:
         """
         table_name = _validate_table_name_consistency(target_kwargs)
         #
-        tables_elements = ElementResolver(
+        tables_elements = ElementResolver.from_inputs(
             data=self.sdata,
             element_type=DataElementType.TABLES,
             sampleid=sampleid,
@@ -661,8 +723,8 @@ def resolve_elements(
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system
     )
-    #
-    resolver = ElementResolver(
+
+    resolver = ElementResolver.from_inputs(
         *args,
         element_type=element_type,
         column=column,

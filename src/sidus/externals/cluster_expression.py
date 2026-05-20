@@ -11,7 +11,7 @@ import scanpy as sc
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND
-from sidus.tools.sdata_utils._tables import TablesAnalyzer
+from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 @_docstring.interpd

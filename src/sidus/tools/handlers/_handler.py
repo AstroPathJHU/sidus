@@ -4,15 +4,15 @@ Holds the ElementHandler class for resolved access.
 
 from spatialdata import SpatialData
 
-from sidus.tools.sdata_utils._elements import (
+from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
     SpatialContext,
 )
-from sidus.tools.sdata_utils._element_resolver import resolve_elements
-from sidus.tools.sdata_utils._images import ImageHandler
-from sidus.tools.sdata_utils._shapes import ShapesHandler
-from sidus.tools.sdata_utils._tables import TablesHandler
+from sidus.tools.elements._element_resolver import resolve_elements
+from sidus.tools.handlers._images import ImageHandler
+from sidus.tools.handlers._shapes import ShapesHandler
+from sidus.tools.handlers._tables import TablesHandler
 
 
 class ElementHandler:

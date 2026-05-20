@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from xarray import DataArray
 
-from sidus.tools.sdata_utils._images import (
+from sidus.tools.handlers._images import (
     ImageHandler,
     ImageProperties,
     _compute_coordinates,
