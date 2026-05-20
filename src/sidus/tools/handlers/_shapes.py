@@ -14,7 +14,7 @@ from spatialdata.models import get_table_keys, ShapesModel
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.elements._element_resolver_utils import (
+from sidus.tools.elements._resolver_utils import (
     _validate_table_name_consistency,
 )
 from sidus.tools.elements._elements import ShapesElement, TargetConfig

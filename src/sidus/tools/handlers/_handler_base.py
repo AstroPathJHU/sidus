@@ -8,7 +8,7 @@ from typing import Any, Sequence, Mapping
 
 from spatialdata import SpatialData, get_extent
 
-from sidus.tools.elements._element_resolver import resolve_elements
+from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,

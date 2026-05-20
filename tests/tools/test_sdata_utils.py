@@ -14,7 +14,7 @@ from sidus.tools.sdata_utils import (
 )
 from sidus.shared._constants import SIDUSCONST
 
-from ..._helpers_tests import _dummy_sdata
+from .._helpers_tests import _dummy_sdata
 
 
 class TestUpdateSidusAttrs:

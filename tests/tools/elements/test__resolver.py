@@ -8,7 +8,7 @@ import pytest
 from spatialdata.transformations import set_transformation, Identity
 
 from sidus import io
-from sidus.tools.elements._element_resolver import (
+from sidus.tools.elements._resolver import (
     AnnotatedElementResolver,
     ElementResolver,
 )
@@ -23,7 +23,7 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     TablesElement,
 )
-from sidus.tools.elements._element_resolver_utils import (
+from sidus.tools.elements._resolver_utils import (
     ElementRequestNormalizer,
 )
 

@@ -9,7 +9,7 @@ from sidus.tools.elements._elements import (
     DataElementType,
     SpatialContext,
 )
-from sidus.tools.elements._element_resolver import resolve_elements
+from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._shapes import ShapesHandler
 from sidus.tools.handlers._tables import TablesHandler

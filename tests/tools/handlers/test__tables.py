@@ -102,10 +102,7 @@ class TestTablesHandler:
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
 
         dview = TablesHandler.from_inputs(sdata, sampleid="test")
-        assert dview.search_tables(sampleid="test") == [
-            "test_rna",
-            "test_mIF",
-        ]
+        assert dview.search_tables(sampleid="test") == ["test_rna", "test_mIF"]
         assert dview.search_tables(table_name="test_rna") == ["test_rna"]
 
     @pytest.mark.parametrize("use_merged", [False, True])

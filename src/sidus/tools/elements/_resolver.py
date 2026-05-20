@@ -19,14 +19,14 @@ from sidus.tools.elements._elements import (
     TargetConfig,
     ShapesElement,
     DataElementType,
-    TargetConfigNormalizer,
     ResolvedCandidate,
 )
-from sidus.tools.elements._element_resolver_utils import (
+from sidus.tools.elements._resolver_utils import (
     _ElementParser,
     ElementRequestNormalizer,
     _ElementSelector,
     _validate_table_name_consistency,
+    TargetConfigNormalizer,
 )
 
 
