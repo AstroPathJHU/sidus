@@ -16,6 +16,8 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.sdata_utils import BBox
 
+# pylint: disable=protected-access
+
 
 class TestTargetConfig:
     """Tests for `TargetConfig` normalization helpers."""
