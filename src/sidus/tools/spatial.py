@@ -34,12 +34,11 @@ def join_geoms_on_category(
         table_name: The table with the column
         label: A new label for the shape.
     """
-    shape_data = ShapesHandler(
+    shape_data = ShapesHandler.from_inputs(
         sdata, sampleid=sampleid, element_id=element_id, column=column
     )
-    shape_data.get_shapes()
-    shape_w_col = shape_data.get_element(include_specs=True).get("shape")
-    shape_w_col = next(iter(shape_w_col.values()))
+    shapes = shape_data.get_shapes()
+    shape_w_col = next(iter(shapes.values()))
     radius = shape_w_col.radius.iloc[0]
     # merge regions with the same spot next to it, then clean up each group.
     shape_w_col["geometry"] = shape_w_col["geometry"].buffer(radius * 1.5)

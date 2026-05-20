@@ -13,7 +13,7 @@ from dask import dataframe as dd
 import numpy as np
 from geopandas import GeoDataFrame
 import pandas as pd
-from spatialdata import SpatialData, get_extent
+from spatialdata import SpatialData
 from spatialdata.models import TableModel
 from spatialdata.transformations import (
     get_transformation,
@@ -869,22 +869,6 @@ class BBox(NamedTuple):
             self.zmax,
         ]
         return np.array([f for f in fields if f is not None])
-
-
-def _bb_from_extent(
-    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
-    coordinate_system: str,
-) -> BBox:
-    """
-    Get the bounding box (xmin, ymin, xmax, ymax) from the extent of an element
-
-    Args:
-        element: The element to get the bounding box for.
-        coordinate_system: The coordinate system to get the bounding box in.
-    """
-    coordinate_system = _validate_coordinate_system(element, coordinate_system)
-    shape = get_extent(element, coordinate_system)
-    return BBox.from_dict(shape)
 
 
 def _get_scaled_bb(

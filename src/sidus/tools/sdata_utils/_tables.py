@@ -25,7 +25,7 @@ from sidus.shared._constants import (
 )
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND, _column_to_category
-from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._handler_base import DataHandlerBase
 from sidus.tools.sdata_utils._elements import DataElementType, TargetSpec
 from sidus.tools.sdata_utils._utils import (
     sidus_element_label,
@@ -220,7 +220,7 @@ class TablesHandler(DataHandlerBase):
             if sampleid is None and table_name is None:
                 table_name = self.table_keys[0]
         #
-        elements = self.element_ids(element_type="tables")
+        elements = self.element_ids()
         return lookup_element(elements, table_name, sampleid, expected=True)
 
     def table(

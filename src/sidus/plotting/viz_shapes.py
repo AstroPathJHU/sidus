@@ -19,6 +19,7 @@ from sidus.plotting.viz_image import ShowImage
 from sidus.shared._constants import ShowShapesOptions
 from sidus.shared._docs import _docstring
 from sidus.tools._colors import validate_cmap
+from sidus.tools.sdata_utils._elements import ShapesElement
 from sidus.tools.spatial import (
     _is_point,
     _transform_geoms,
@@ -601,7 +602,6 @@ class ShowShapes(ShowImage):
                 "Please verify input data, sampleid, and shapes_element_id "
                 "parameters."
             )
-        self.ehandler.shapes.get_shapes()
         self._axes_shape_defaults()
 
     def _get_filter_label(self, filter_dict: dict[str, TargetSpec]) -> str:
@@ -619,7 +619,7 @@ class ShowShapes(ShowImage):
         #
         return f"{column}: {values_str}"
 
-    def _axes_shape_defaults(self, **_):
+    def _axes_shape_defaults(self):
         """ """
         # if self.PLOT_PARENT == "RATIOHEATMAP":
         #    return
@@ -675,14 +675,15 @@ class ShowShapes(ShowImage):
             return ganno[ganno["spot_id"].notna()].copy(), "spots"
         return ganno.copy(), "shapes"
 
-    def _plot_shape(self, geom_spec: dict[str, Any]) -> None:
+    def _plot_shape(
+        self, geom_spec: ShapesElement, geom_data: GeoDataFrame
+    ) -> None:
         """
         Plot a single geometry dataset.
 
         Args:
             geom_data: Data to plot.
         """
-        geom_data = geom_spec.get("shape")
         if geom_data is None or geom_data.empty:
             return
         #
@@ -693,12 +694,13 @@ class ShowShapes(ShowImage):
         )
         #
         column = None
-        column_filter = geom_spec.get("column")
+        column_filter = geom_spec.column
         #
         if column_filter:
             column = next(iter(column_filter.keys()))
             if column in ("cellid", "cell_id", "spot_id"):
                 column = None
+        print(column, geom_data.columns)
         #
         if (
             shape_key == "annos"
@@ -713,7 +715,9 @@ class ShowShapes(ShowImage):
             if geom_data[geom_kwargs["column"]].isnull().all():
                 return
         #
-        bbox = self.ehandler.shapes.get_bbox().as_array
+        bbox = self.ehandler.shapes.context.bbox
+        if bbox is not None:
+            bbox = bbox.as_array
         if not geom_kwargs.pop("as_datashader", False) and (
             geom_kwargs.pop("as_geometry", False) or len(geom_data) <= 10000
         ):
@@ -741,10 +745,15 @@ class ShowShapes(ShowImage):
 
         Plots shapes, cells, and annotations using the specified configurations.
         """
+        shapes_data = self.ehandler.shapes.get_shapes()
+        #
         super().show()
-        shapes_data = self.ehandler.shapes.get_elements(include_specs=True)
-        for geom_spec in shapes_data:
-            self._plot_shape(geom_spec)
+        #
+        for element_id, geom_data in shapes_data.items():
+            geom_spec = self.ehandler.shapes.get_element(
+                element_id=element_id, as_object=False
+            )
+            self._plot_shape(geom_spec, geom_data)
         #
         self.ax.set(**self._axes_kwargs)
         self._handle_fonts()

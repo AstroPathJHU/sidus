@@ -15,7 +15,7 @@ from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.tools._utils import _is_seq
 from sidus.tools.sdata_utils._elements import (
-    BaseElementSpec,
+    BaseElement,
     ElementRequest,
     DataElementType,
     ELEMENT_SPEC_CLASSES,
@@ -73,16 +73,17 @@ class TargetSpecNormalizer:
             {"phenotype": TargetSpec(vals=None, vals_key="phenotype")}
         """
         if isinstance(value, str):
-            out = {value: TargetSpec.from_value(value, None)}
+            out = {value: TargetSpec(key=value)}
 
         elif isinstance(value, Mapping):
-            out = {
-                str(key): TargetSpec.from_value(
-                    str(key),
-                    spec,
-                )
-                for key, spec in value.items()
-            }
+            out = {}
+            for key, spec in value.items():
+                if isinstance(spec, TargetSpec):
+                    out[str(key)] = spec
+                elif isinstance(spec, Mapping):
+                    out[str(key)] = TargetSpec(key=str(key), **spec)
+                else:
+                    out[str(key)] = TargetSpec(key=str(key), vals=spec)
         else:
             raise TypeError(
                 f"`{name}` entries must be strings or mappings; "
@@ -358,7 +359,7 @@ class _ElementInputParser:
         """
         element_ids = dict(
             zip(
-                list(SDCONST.MODEL_TO_ELEMENT_TYPE.values()),
+                SDCONST.ELEMENT_TYPES,
                 [images, labels, shapes, points, tables],
             )
         )
@@ -729,7 +730,7 @@ class _ElementSpecResolver:
         self, sampleid, out, sample_default
     ) -> list:
         #
-        for element_type in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
+        for element_type in SDCONST.ELEMENT_TYPES:
             #
             if (
                 self.element_type is not None
@@ -846,11 +847,11 @@ class _ElementSelector:
     """Lookup concrete element keys from resolved selection specs."""
 
     _DEFAULT_SAMPLE_LABELS = {
-        "images": "image",
-        "labels": "labels",
-        "shapes": None,
-        "points": None,
-        "tables": None,
+        DataElementType.IMAGES: "image",
+        DataElementType.LABELS: "labels",
+        DataElementType.SHAPES: None,
+        DataElementType.POINTS: None,
+        DataElementType.TABLES: None,
     }
 
     def __init__(
@@ -890,7 +891,7 @@ class _ElementSelector:
                     out[key] = value
         return out
 
-    def valid_element_keys(self, element_type: str) -> list[str]:
+    def valid_element_keys(self, element_type: DataElementType) -> list[str]:
         """
         Return available element keys for one ``SpatialData`` element type.
         """
@@ -902,12 +903,15 @@ class _ElementSelector:
         return []
 
     def safe_lookup_element(
-        self, element_type: str, element_id: str | None, sampleid: str | None
+        self,
+        element_type: DataElementType | None,
+        element_id: str | None,
+        sampleid: str | None,
     ) -> list[str]:
         """Lookup matching element keys using fallback label rules."""
         if element_type is None:
             out = []
-            for et in SDCONST.MODEL_TO_ELEMENT_TYPE.values():
+            for et in SDCONST.ELEMENT_TYPES:
                 out.extend(self.safe_lookup_element(et, element_id, sampleid))
             return out
         #
@@ -933,7 +937,7 @@ class _ElementSelector:
         element_request: ElementRequest | None,
         sample_request: ElementRequest | None,
         request: ElementRequest,
-    ) -> BaseElementSpec | None:
+    ) -> BaseElement | None:
         """
         Parse resolved element requests to typed element specs.
 
@@ -941,25 +945,31 @@ class _ElementSelector:
         can be used for downstream processing and error messages.
         """
         element = self.sdata[element_id]
-        element_type = SDCONST.MODEL_TO_ELEMENT_TYPE[get_model(element)]
+        element_type = DataElementType(
+            SDCONST.MODEL_TO_ELEMENT_TYPE[get_model(element)]
+        )
         #
         if self.element_type is not None and element_type != self.element_type:
             return None
         #
         base_spec = dict(self._base_spec_kwargs.copy())
-        if element_type != "tables":
+        if element_type != DataElementType.TABLES:
             base_spec["bbox"] = self.context.bbox
             base_spec["coordinate_system"] = self.context.coordinate_system
         #
         spec = self.merge_specs(
             base_spec,
-            self._annotation if element_type == "tables" else None,
+            (
+                self._annotation
+                if element_type == DataElementType.TABLES
+                else None
+            ),
             element_request.kwargs if element_request else None,
             self._sample_specs.get(sampleid, {}),
             sample_request.kwargs if sample_request else None,
         )
         #
-        if element_type == "tables":
+        if element_type == DataElementType.TABLES:
             #
             if spec.get("column", {}) or spec.get("groups", {}):
                 spec = self._target_normalizer.get_table_target_fields(
@@ -977,11 +987,11 @@ class _ElementSelector:
         element_type: DataElementType,
         request: ElementRequest,
         **kwargs,
-    ) -> BaseElementSpec:
+    ) -> BaseElement:
         """
         Convert resolved element requests to typed element specs.
         """
-        spec_cls: BaseElementSpec = ELEMENT_SPEC_CLASSES.get(element_type)
+        spec_cls: BaseElement = ELEMENT_SPEC_CLASSES.get(element_type)
         if spec_cls is None:
             raise ValueError(f"Unsupported element type: {element_type!r}.")
 
@@ -989,7 +999,7 @@ class _ElementSelector:
             element_id, element_type, request, **kwargs
         )
         #
-        if element_type == "tables" and not spec.validate_dtype(
+        if element_type == DataElementType.TABLES and not spec.validate_dtype(
             self.sdata[element_id]
         ):
             return None

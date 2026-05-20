@@ -166,17 +166,17 @@ class ShowImage(VizBase):
         if scale is None and isinstance(element, DataTree):
             scale = self._level_from_bb_and_axes(element_id=element_id)
         extent = get_extent(
-            self.ehandler.images.cropped_image(element_id, scale),
+            self.ehandler.images.get_image(element_id, scale),
             self.coordinate_system,
         )
-        image_at_scale = self.ehandler.images.image_at_scale(element_id, scale)
+        image_at_scale = self.ehandler.images.get_image(element_id, scale)
         transform = get_transformation(image_at_scale, self.coordinate_system)
         #
         trans = mtransforms.Affine2D(
             matrix=transform.to_affine_matrix(("x", "y"), ("x", "y"))
         )
         trans_data = trans + self.ax.transData
-        self._color_transform.image = self.ehandler.images.cropped_image(
+        self._color_transform.image = self.ehandler.images.get_image(
             element_id, scale
         )
         rgb_image = self._color_transform.get_display_image()

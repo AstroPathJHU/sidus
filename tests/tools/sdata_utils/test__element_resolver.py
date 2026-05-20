@@ -8,14 +8,17 @@ import pytest
 from spatialdata.transformations import set_transformation, Identity
 
 from sidus import io
-from sidus.tools.sdata_utils._element_resolver import ElementResolver
+from sidus.tools.sdata_utils._element_resolver import (
+    AnnotatedElementResolver,
+    ElementResolver,
+)
 from sidus.tools.sdata_utils._elements import (
-    PointsSpec,
+    PointsElement,
     SpatialContext,
     TargetSpec,
-    ImagesSpec,
-    ShapesSpec,
-    TablesSpec,
+    ImagesElement,
+    ShapesElement,
+    TablesElement,
 )
 
 from ..._helpers_tests import (
@@ -51,30 +54,24 @@ class TestElementResolverDirectElementInput:
     """Tests for `ElementResolver`."""
 
     @pytest.mark.parametrize(
-        ("data", "requested", "resolved", "element", "expected", "spec_cls"),
+        ("data", "requested", "element", "expected", "spec_cls"),
         [
+            pytest.param(_img_data, None, "images", "images_0", ImagesElement),
             pytest.param(
-                _img_data, None, "images", "images", "images_0", ImagesSpec
+                _img_data, "images", "images", "images_0", ImagesElement
             ),
+            pytest.param(_shp_data, None, "shapes", "shapes_0", ShapesElement),
             pytest.param(
-                _img_data, "images", "images", "images", "images_0", ImagesSpec
+                _shp_data, "shapes", "shapes", "shapes_0", ShapesElement
             ),
+            pytest.param(_tbl_data, None, "tables", "tables_0", TablesElement),
             pytest.param(
-                _shp_data, None, "shapes", "shapes", "shapes_0", ShapesSpec
-            ),
-            pytest.param(
-                _shp_data, "shapes", "shapes", "shapes", "shapes_0", ShapesSpec
-            ),
-            pytest.param(
-                _tbl_data, None, "tables", "tables", "tables_0", TablesSpec
-            ),
-            pytest.param(
-                _tbl_data, "tables", "tables", "tables", "tables_0", TablesSpec
+                _tbl_data, "tables", "tables", "tables_0", TablesElement
             ),
         ],
     )
     def test_direct_non_points_elements(
-        self, image_cyx, data, requested, resolved, element, expected, spec_cls
+        self, image_cyx, data, requested, element, expected, spec_cls
     ):
         """Direct image, shapes, and table inputs resolve by type."""
         data = data(image_cyx)
@@ -87,7 +84,7 @@ class TestElementResolverDirectElementInput:
         assert es.elements[0] == spec_cls(
             name=None,
             element_id=expected,
-            element_type=resolved,
+            element_type=element,
             sampleid=expected,
         )
 
@@ -109,7 +106,7 @@ class TestElementResolverDirectElementInput:
         assert list(es.sdata.points.keys()) == ["points_0"]
         assert es.sdata.points["points_0"] is points
         _ = es.resolve()
-        assert es.elements[0] == PointsSpec(
+        assert es.elements[0] == PointsElement(
             name=None,
             element_id="points_0",
             element_type="points",
@@ -143,7 +140,7 @@ class TestElementResolverTables:
             assert len(elements) == 0
             return
         assert len(elements) == 1
-        assert elements[0] == TablesSpec(
+        assert elements[0] == TablesElement(
             name=None,
             element_id="test_rna",
             element_type="tables",
@@ -315,7 +312,7 @@ class TestElementResolverShapes:
             to_coordinate_system="test",
         )
         #
-        context = SpatialContext(bbox=None, coordinate_system="test")
+        context = SpatialContext(coordinate_system="test")
         es = ElementResolver(
             data=sdata,
             shapes_element_id=keys_to_request,
@@ -352,7 +349,6 @@ class TestElementResolverElementSpecMerging:
         [
             pytest.param(
                 {"test": {"elements": "test_shapes", "column": "total_counts"}},
-                id="string_element_with_sample_column",
             ),
             pytest.param(
                 {
@@ -360,16 +356,14 @@ class TestElementResolverElementSpecMerging:
                         "elements": ["test_shapes"],
                         "column": "total_counts",
                     }
-                },
-                id="list_element_with_sample_column",
+                }
             ),
             pytest.param(
                 {
                     "test": {
                         "elements": {"test_shapes": {"column": "total_counts"}},
                     }
-                },
-                id="mapping_element_with_element_column",
+                }
             ),
         ],
     )
@@ -387,7 +381,7 @@ class TestElementResolverElementSpecMerging:
 
         assert {es.elements[0].sampleid} == {"test"}
         assert {es.elements[0].element_id} == {"test_shapes"}
-        idx_name = TargetSpec.from_value(key="total_counts", value=None)
+        idx_name = TargetSpec(key="total_counts")
         assert es.elements[0].column == {"column_0": {"total_counts": idx_name}}
 
     def test_global_element_selector_replicates_across_samples(self, image_cyx):
@@ -557,32 +551,15 @@ class TestElementResolverSelectionViews:
         ),
         [
             pytest.param(
-                None,
-                "test_hires_image",
-                {None},
-                {"test_hires_image"},
-                id="none_sample_scope_for_full_id",
+                None, "test_hires_image", {None}, {"test_hires_image"}
             ),
-            pytest.param(
-                None,
-                "hires_image",
-                {None},
-                {"test_hires_image"},
-                id="none_sample_scope_for_full_id",
-            ),
-            pytest.param(
-                "test",
-                "hires_image",
-                {"test"},
-                {"test_hires_image"},
-                id="single_sample_scope_for_label",
-            ),
+            pytest.param(None, "hires_image", {None}, {"test_hires_image"}),
+            pytest.param("test", "hires_image", {"test"}, {"test_hires_image"}),
             pytest.param(
                 {"test": None, "nonexistent": None},
                 None,
                 {"test"},
                 {"test_hires_image", "test_lowres_image"},
-                id="mapping_sample_scope_ignores_missing",
             ),
         ],
     )
@@ -594,7 +571,17 @@ class TestElementResolverSelectionViews:
         expected_sampleids,
         expected_element_ids,
     ):
-        """Image selections preserve resolved sample scopes."""
+        """
+        Image selections preserve resolved sample scopes.
+
+        Params conditions check:
+            - sampleid=None with element_id selects
+            - sampleid=None with element_id alias selects
+            - sampleid="test" with element_id selects
+            - sampleid mapping with element_id selects under specified
+              sample keys
+            - sampleid="nonexistent" with element_id selects no elements
+        """
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver(
             data=sdata,
@@ -705,3 +692,98 @@ class TestElementResolverSelectionViews:
         assert [e.sampleid for e in es.elements] == [None]
         assert {e.name for e in es.elements} == {None}
         assert {e.element_id for e in es.elements} == {"test_hires_image"}
+
+
+class TestAnnotatedElementResolver:
+    """Tests for annotated resolver filter-target assignment behavior."""
+
+    def test_should_group_elements_by_sample_for_active_types(self, image_cyx):
+        """elements_by_sample should include only configured element types."""
+        sdata = _dummy_sdata(image_cyx)
+        elements = ElementResolver(
+            data=sdata,
+            element_type=None,
+            sampleid="test",
+        ).resolve()
+
+        resolver = AnnotatedElementResolver(
+            data=sdata,
+            elements=elements,
+            element_type="shapes",
+        )
+        grouped = resolver.elements_by_sample
+
+        assert set(grouped) == {"test"}
+        assert {e.element_type for e in grouped["test"]} == {"shapes"}
+
+    def test_should_assign_direct_column_targets_when_keys_exist(
+        self, image_cyx
+    ):
+        """Direct shape columns should be used without table indirection."""
+        sdata = _dummy_sdata(image_cyx)
+        elements = ElementResolver(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+        ).resolve()
+
+        out = AnnotatedElementResolver(
+            data=sdata,
+            elements=elements,
+            element_type="shapes",
+        ).resolve(column="phenotype")
+
+        assert len(out) == 1
+        assert "phenotype" in out[0].column
+        assert out[0].column["phenotype"].table_name is None
+
+    def test_should_assign_table_targets_when_column_is_only_in_table(
+        self, image_cyx
+    ):
+        """Table-derived keys should populate table_name on target specs."""
+        sdata = _dummy_sdata(image_cyx)
+        elements = ElementResolver(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+        ).resolve()
+
+        out = AnnotatedElementResolver(
+            data=sdata,
+            elements=elements,
+            element_type="shapes",
+        ).resolve(column="total_counts")
+
+        assert len(out) == 1
+        assert "total_counts" in out[0].column
+        assert out[0].column["total_counts"].table_name == "test_rna"
+
+    def test_should_raise_when_table_regions_match_multiple_selected_elements(
+        self, image_cyx
+    ):
+        """Ambiguous table-to-element region mappings should raise."""
+        sdata = _dummy_sdata(image_cyx)
+        sdata["test_other_shapes"] = sdata["test_shapes"].copy()
+        sdata["test_rna"].uns["spatialdata_attrs"]["region"] = [
+            "test_shapes",
+            "test_other_shapes",
+        ]
+        sdata["test_rna"].obs["regions"] = pd.Categorical(
+            ["test_shapes", "test_other_shapes", "test_shapes"]
+        )
+
+        elements = ElementResolver(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+        ).resolve()
+
+        with pytest.raises(
+            ValueError,
+            match=r"maps to multiple selected elements via regions",
+        ):
+            _ = AnnotatedElementResolver(
+                data=sdata,
+                elements=elements,
+                element_type="shapes",
+            ).resolve(column="total_counts")

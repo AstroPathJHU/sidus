@@ -15,10 +15,10 @@ from sidus.shared._docs import _docstring
 from sidus.tools._utils import _as_list
 from sidus.tools.sdata_utils._elements import (
     ElementRequest,
-    BaseElementSpec,
+    BaseElement,
     SpatialContext,
     TargetSpec,
-    ShapesSpec,
+    ShapesElement,
     DataElementType,
 )
 from sidus.tools.sdata_utils._element_resolver_utils import (
@@ -125,7 +125,7 @@ class ElementResolver:
         strict: bool = True,
         **kwargs,
     ):
-        self.context = context or SpatialContext(bbox=None)
+        self.context = context or SpatialContext()
         """
         The element type this handler resolves for, or ``None`` for all.
         """
@@ -158,7 +158,7 @@ class ElementResolver:
             strict,
         )
         #
-        self.elements: list[BaseElementSpec] = []
+        self.elements: list[BaseElement] = []
         """
         The element keys that match selection criteria.
 
@@ -289,18 +289,14 @@ class AnnotatedElementResolver:
     def __init__(
         self,
         data: SpatialData,
-        elements: list[BaseElementSpec],
-        element_type: DataElementType | None = "shapes",
+        elements: list[BaseElement],
+        element_type: DataElementType | None = DataElementType.SHAPES,
         set_table_annotation_target: bool = False,
     ):
-        element_type = "shapes"
-        if element_type not in {"shapes", "points", None}:
-            raise ValueError(
-                "`element_type` must be 'shapes', 'points', or None for "
-                "AnnotatedElementResolver."
-            )
+        if isinstance(element_type, str):
+            element_type = DataElementType(element_type)
         element_type = (
-            ("shapes", "points") if element_type is None else element_type
+            (DataElementType.SHAPES) if element_type is None else element_type
         )
         self.element_type = _as_list(element_type)
 
@@ -312,7 +308,7 @@ class AnnotatedElementResolver:
         self._shape_target_normalizer = TargetSpecNormalizer()
 
     @property
-    def elements_by_sample(self) -> dict[str, list[ShapesSpec]]:
+    def elements_by_sample(self) -> dict[str, list[ShapesElement]]:
         """
         Mapping from sample ID to list of selected elements for that sample.
 
@@ -321,6 +317,7 @@ class AnnotatedElementResolver:
         elements_with_type = [
             e for e in self.elements if e.element_type in self.element_type
         ]
+        print(elements_with_type)
         samples = set(e.sampleid for e in elements_with_type)
         return {
             sample: [e for e in elements_with_type if e.sampleid == sample]
@@ -329,8 +326,8 @@ class AnnotatedElementResolver:
 
     def _get_candidate_annotation_targets(
         self,
-        tables_elements: list[BaseElementSpec],
-        candidate_elements: list[BaseElementSpec],
+        tables_elements: list[BaseElement],
+        candidate_elements: list[BaseElement],
     ) -> tuple[list, list]:
         """
         Collect candidate annotation targets from selected tables.
@@ -348,9 +345,13 @@ class AnnotatedElementResolver:
             instance_matches = []
             for element in candidate_elements:
                 element_data = self.sdata[element.element_id]
+                if isinstance(element_data, dd.DataFrame):
+                    element_index_names = [element_data.index.name]
+                else:
+                    element_index_names = element_data.index.names
                 if (
                     instance_key in element_data.columns
-                    or instance_key in element_data.index.names
+                    or instance_key in element_index_names
                 ):
                     instance_matches.append(element.element_id)
 
@@ -414,7 +415,7 @@ class AnnotatedElementResolver:
         self,
         target_kwargs: dict[str, TargetSpec],
         sampleid: str | None,
-        candidate_elements: list[BaseElementSpec],
+        candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
         """
         Resolve table and target element for table-derived filter keys.
@@ -428,7 +429,7 @@ class AnnotatedElementResolver:
         #
         tables_elements = ElementResolver(
             data=self.sdata,
-            element_type="tables",
+            element_type=DataElementType.TABLES,
             sampleid=sampleid,
             table_name=table_name,
             column=target_kwargs,
@@ -474,7 +475,7 @@ class AnnotatedElementResolver:
         return out_table_name, element_key
 
     def _resolve_direct_element_matches(
-        self, keys: list[str], candidate_elements: list[BaseElementSpec]
+        self, keys: list[str], candidate_elements: list[BaseElement]
     ) -> list[str]:
         """
         Find selected elements that directly contain all requested keys.
@@ -484,8 +485,12 @@ class AnnotatedElementResolver:
         for element in candidate_elements:
             element_data = self.sdata[element.element_id]
             element_columns = set(element_data.columns)
+            if isinstance(element_data, dd.DataFrame):
+                element_index_names = [element_data.index.name]
+            else:
+                element_index_names = element_data.index.names
             element_idx_names = {
-                x for x in element_data.index.names if x is not None
+                x for x in element_index_names if x is not None
             }
             if key_set.issubset(element_columns | element_idx_names):
                 matched.append(element.element_id)
@@ -520,7 +525,7 @@ class AnnotatedElementResolver:
         val_name: str,
         spec: dict[str, TargetSpec] | TargetSpec,
         sampleid: str | None,
-        candidate_elements: list[BaseElementSpec],
+        candidate_elements: list[BaseElement],
         base_filters: bool = True,
     ):
         """
@@ -600,7 +605,7 @@ class AnnotatedElementResolver:
         groups: (
             str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
         ) = None,
-    ) -> list[BaseElementSpec]:
+    ) -> list[BaseElement]:
         """
         Resolve annotation-aligned elements and assign table-derived filter
         targets.
@@ -625,7 +630,7 @@ class AnnotatedElementResolver:
 
 def resolve_elements(
     *args,
-    element_type: str | None = None,
+    element_type: DataElementType | str | None = None,
     column: str | list[str] | Mapping[str, Any] | None = None,
     groups: (
         str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
@@ -633,7 +638,7 @@ def resolve_elements(
     bbox=None,
     coordinate_system: str | bool | None = None,
     **kwargs,
-) -> tuple[SpatialData, list[BaseElementSpec], SpatialContext]:
+) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
     """
     Convenience function to resolve elements with :class:`~.ElementResolver`
     and :class:`~.AnnotatedElementResolver` in one step.
@@ -655,7 +660,12 @@ def resolve_elements(
     )
     elements = resolver.resolve()
     #
-    if element_type in {"shapes", "points"} or element_type is None:
+    if isinstance(element_type, str):
+        element_type = DataElementType(element_type)
+    if (
+        element_type in {DataElementType.SHAPES, DataElementType.POINTS}
+        or element_type is None
+    ):
         annotated_resolver = AnnotatedElementResolver(
             resolver.sdata, elements, element_type
         )

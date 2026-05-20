@@ -15,16 +15,11 @@ class TestShapesHandler:
         """Test basic shape accessor."""
         sdata = _dummy_sdata(image_cyx)
         shape_handler = ShapesHandler.from_inputs(sdata, "test", column=column)
-        shape_handler.get_shapes()
-        shape = shape_handler.get_element(
-            element_id="test_shapes", include_specs=True
-        )
-        #
-        assert isinstance(shape, dict)
-        assert "shape" in shape
+        shapes = shape_handler.get_shapes()
+        shape = shapes["test_shapes"]
         #
         if column is not None:
-            assert column in shape["shape"].columns
+            assert column in shape.columns
         #
         r, c = sdata["test_shapes"].shape
         # index column should always be added
@@ -32,14 +27,14 @@ class TestShapesHandler:
             # also add the column input from table to the shape
             # only instance keys in the updated joined table
             # should be added as rows in the shape
-            assert shape["shape"].shape == (3, c + 2)
+            assert shape.shape == (3, c + 2)
         else:
-            assert shape["shape"].shape == (r, c + 1)
+            assert shape.shape == (r, c + 1)
 
-    def test_should_store_shape_outputs_when_multiple_shapes_are_selected(
+    def test_should_return_shape_outputs_when_multiple_shapes_are_selected(
         self, image_cyx
     ):
-        """`get_shapes` stores resolved output for each selected shape."""
+        """`get_shapes` returns output for each selected shape."""
         sdata = _dummy_sdata(image_cyx)
         sdata["other_shapes"] = sdata["test_shapes"].copy()
 
@@ -48,19 +43,16 @@ class TestShapesHandler:
             shapes_element_id=["test_shapes", "other_shapes"],
             column="phenotype",
         )
-        shape_handler.get_shapes()
+        shapes = shape_handler.get_shapes()
 
         for element_id in ["test_shapes", "other_shapes"]:
-            shape = shape_handler.get_element(
-                element_id=element_id, include_specs=True
-            )
-            assert "shape" in shape
-            assert "phenotype" in shape["shape"].columns
+            assert element_id in shapes
+            assert "phenotype" in shapes[element_id].columns
 
-    def test_should_store_shape_outputs_under_each_resolved_sample(
+    def test_should_return_shape_outputs_under_each_resolved_sample(
         self, image_cyx
     ):
-        """`get_shapes` writes results back to the matching sample scope."""
+        """`get_shapes` returns results for each resolved sample scope."""
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_shapes"] = sdata["test_shapes"].copy()
 
@@ -72,18 +64,11 @@ class TestShapesHandler:
             },
             column="phenotype",
         )
-        shape_handler.get_shapes()
+        shapes = shape_handler.get_shapes()
 
         for sampleid in ["test", "test2"]:
             element_id = f"{sampleid}_shapes"
-            shape = shape_handler.get_element(
-                element_id=element_id,
-                sampleid=sampleid,
-                include_specs=True,
-            )
-            assert "shape" in shape
-            assert "phenotype" in shape["shape"].columns
+            assert element_id in shapes
+            assert "phenotype" in shapes[element_id].columns
 
-        assert "test2_shapes" not in shape_handler.element_ids(
-            sampleid="test", element_type="shapes"
-        )
+        assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")

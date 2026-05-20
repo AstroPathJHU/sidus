@@ -5,7 +5,7 @@ Holds the ElementHandler class for resolved access.
 from spatialdata import SpatialData
 
 from sidus.tools.sdata_utils._elements import (
-    BaseElementSpec,
+    BaseElement,
     DataElementType,
     SpatialContext,
 )
@@ -22,51 +22,31 @@ class ElementHandler:
 
     def __init__(self, *args, **kwargs):
         #
-        data = resolve_elements(*args, **kwargs)
+        sdata, elements, context = resolve_elements(*args, **kwargs)
         #
-        self.sdata: SpatialData = data[0]
+        self.sdata: SpatialData = sdata
         """
         Resolved SpatialData object, which may be a subset of the input data.
         """
-        self.elements: list[BaseElementSpec] = data[1]
+        self.elements: list[BaseElement] = elements
         """List of resolved element specifications from input args."""
-        self.context: SpatialContext = data[2]
+        self.context: SpatialContext = context
         """Resolved spatial context for elements selected."""
 
-        self.images: ImageHandler | None = self._make_handler(
-            "images", ImageHandler
+        self.images: ImageHandler = self._make_handler(
+            DataElementType.IMAGES, ImageHandler
         )
-        self.labels: ImageHandler | None = self._make_handler(
-            "labels", ImageHandler
+        self.labels: ImageHandler = self._make_handler(
+            DataElementType.LABELS, ImageHandler
         )
-        self.shapes: ShapesHandler | None = self._make_handler(
-            "shapes", ShapesHandler
+        self.shapes: ShapesHandler = self._make_handler(
+            DataElementType.SHAPES, ShapesHandler
         )
-        self.points: ShapesHandler | None = self._make_handler(
-            "points", ShapesHandler
+        self.points: ShapesHandler = self._make_handler(
+            DataElementType.POINTS, ShapesHandler
         )
-        self.tables: TablesHandler | None = self._make_handler(
-            "tables", TablesHandler
-        )
-
-    def _elements_for(
-        self, element_type: DataElementType
-    ) -> list[BaseElementSpec]:
-        return [
-            element
-            for element in self.elements
-            if element.element_type == element_type
-        ]
-
-    def _make_handler(self, element_type, handler_cls):
-        if (
-            self.element_types is not None
-            and element_type not in self.element_types
-        ):
-            return None
-
-        return handler_cls(
-            self.sdata, self._elements_for(element_type), context=self.context
+        self.tables: TablesHandler = self._make_handler(
+            DataElementType.TABLES, TablesHandler
         )
 
     @property
@@ -105,3 +85,15 @@ class ElementHandler:
         Set the coordinate system for the selected elements.
         """
         self.context.coordinate_system = value
+
+    def _elements_for(self, element_type: DataElementType) -> list[BaseElement]:
+        return [
+            element
+            for element in self.elements
+            if element.element_type == element_type
+        ]
+
+    def _make_handler(self, element_type, handler_cls):
+        return handler_cls(
+            self.sdata, self._elements_for(element_type), context=self.context
+        )

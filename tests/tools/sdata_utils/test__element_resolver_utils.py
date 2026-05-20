@@ -10,9 +10,9 @@ from xarray import DataArray
 
 from sidus.tools.sdata_utils._elements import (
     ElementRequest,
-    ImagesSpec,
+    ImagesElement,
     SpatialContext,
-    TablesSpec,
+    TablesElement,
     TargetSpec,
 )
 from sidus.tools.sdata_utils import _element_resolver_utils as acc_utils
@@ -847,7 +847,7 @@ class TestElementSelector:
             sdata,
             element_type="images",
             context=context,
-            base_spec_kwargs={"channel": "DAPI"},
+            base_spec_kwargs={"channels": "DAPI"},
             sample_specs={"sampleA": {"scale": 1}},
         )
         request = ElementRequest(
@@ -856,20 +856,20 @@ class TestElementSelector:
             element_type="images",
             sampleid="sampleA",
         )
-        sample_request = ElementRequest(kwargs={"channel": "FITC"})
+        sample_request = ElementRequest(kwargs={"channels": "FITC"})
 
         out = selector.parse_resolved_element_requests(
             "sampleA_image", "sampleA", None, sample_request, request
         )
 
-        assert out == ImagesSpec(
+        assert out == ImagesElement(
             name="image",
             element_id="sampleA_image",
             element_type="images",
             sampleid="sampleA",
             bbox=(0, 2, 0, 2),
             coordinate_system="global",
-            channel="FITC",
+            channels="FITC",
             scale=1,
         )
 
@@ -890,7 +890,7 @@ class TestElementSelector:
             "cell_table", None, request, None, request
         )
 
-        assert out == TablesSpec(
+        assert out == TablesElement(
             name=None,
             element_id="cell_table",
             element_type="tables",

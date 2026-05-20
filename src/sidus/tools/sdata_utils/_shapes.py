@@ -17,8 +17,8 @@ from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._element_resolver_utils import (
     _validate_table_name_consistency,
 )
-from sidus.tools.sdata_utils._elements import ShapesSpec, TargetSpec
-from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._elements import ShapesElement, TargetSpec
+from sidus.tools.sdata_utils._handler_base import DataHandlerBase
 from sidus.tools.sdata_utils._elements import DataElementType
 from sidus.tools.sdata_utils._tables import TablesFilter
 from sidus.tools.sdata_utils._utils import _get_scaled_bb
@@ -62,15 +62,15 @@ class ShapesHandler(DataHandlerBase):
         Filter the shapes by the bounding box.
         """
         if self.context.bbox is None:
-            self.context.bbox = self.get_bbox(element_id=element_id)
-        #
-        if self.context.bbox is not None:
-
-            scaled_bb = _get_scaled_bb(
-                ganno, self.context.bbox.as_array, self.get_coordinate_system()
+            self.context.bbox = self.get_bbox(
+                element_id=element_id, bbox=self.context.bbox
             )
-            bbox = box(*scaled_bb)
-            ganno = ganno.loc[ganno.intersects(bbox)]
+        #
+        scaled_bb = _get_scaled_bb(
+            ganno, self.context.bbox.as_array, self.get_coordinate_system()
+        )
+        bbox = box(*scaled_bb)
+        ganno = ganno.loc[ganno.intersects(bbox)]
         #
         return ganno
 
@@ -160,7 +160,7 @@ class ShapesHandler(DataHandlerBase):
         #
         return ganno.dropna(subset=[column])
 
-    def _get_shape(self, element_spec: ShapesSpec) -> GeoDataFrame:
+    def _get_shape(self, element_spec: ShapesElement) -> GeoDataFrame:
         """
         Get the shape for the given ganno.
         """
@@ -194,16 +194,18 @@ class ShapesHandler(DataHandlerBase):
         )
         return self._reset_index(ganno)
 
-    def get_shapes(self):
+    def get_shapes(self) -> dict[str, GeoDataFrame]:
         """
         Get the shapes for the given element filters.
         """
+        out = {}
         elements = self.get_elements(as_objects=False)
         for element in sorted(
             elements, key=lambda item: len(self.sdata[item.element_id].index)
         ):
             ganno = self._get_shape(element)
-            self.set_attrs(element.element_id, shape=ganno)
+            out[element.element_id] = ganno
+        return out
 
 
 def add_shape(

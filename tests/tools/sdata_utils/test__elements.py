@@ -6,110 +6,95 @@ from anndata import AnnData
 import numpy as np
 import pytest
 
-from sidus.tools.sdata_utils._elements import TargetSpec
+from sidus.tools.sdata_utils._elements import TargetSpec, SpatialContext
+from sidus.tools.sdata_utils._utils import BBox
 
 
 class TestTargetSpec:
     """Tests for `TargetSpec` normalization helpers."""
 
-    def test_from_value_targetspec_identity(self):
-        """Passing a TargetSpec returns the same instance."""
-        spec = TargetSpec(
-            key="phenotype", vals=["a"], layer_name="X", extra={"foo": 1}
-        )
-        out = TargetSpec.from_value("phenotype", spec)
-        assert out is spec
-
     def test_from_value_none(self):
         """None normalizes to a TargetSpec with vals=None."""
-        spec = TargetSpec.from_value(key="phenotype", value=None)
+        spec = TargetSpec(key="phenotype")
         assert isinstance(spec, TargetSpec)
         assert spec.vals is None
 
     def test_from_value_sequence(self):
         """Sequences normalize to a list stored in vals."""
-        spec = TargetSpec.from_value(key="phenotype", value=("CD8", "Treg"))
+        spec = TargetSpec(key="phenotype", vals=["CD8", "Treg"])
         assert spec.vals == ["CD8", "Treg"]
 
-    def test_from_value_mapping_known_and_extra_keys(self):
-        """Mappings populate known fields and store unknown keys in extra."""
-        spec = TargetSpec.from_value(
+    def test_mapping_known_and_kwargs_keys(self):
+        """Mappings populate known fields and store unknown keys in kwargs."""
+        value = {
+            "vals": ["CD8", "Treg"],
+            "layer_name": "raw",
+            "var_column": "phenotype",
+            "table_name": "cell_table",
+            "unknown": 123,
+        }
+        spec = TargetSpec(key="phenotype", **value)
+        #
+        assert spec.vals == ["CD8", "Treg"]
+        assert spec.layer_name == "raw"
+        assert spec.var_column == "phenotype"
+        assert spec.table_name == "cell_table"
+        assert spec.kwargs == {"unknown": 123}
+
+    def test_input_fields_and_kwargs_keys(self):
+        """Mappings populate known fields and store unknown keys in kwargs."""
+        spec = TargetSpec(
             key="phenotype",
-            value={
-                "vals": ["CD8", "Treg"],
-                "layer_name": "raw",
-                "var_column": "phenotype",
-                "table_name": "cell_table",
-                "unknown": 123,
-            },
+            vals=["CD8", "Treg"],
+            layer_name="raw",
+            var_column="phenotype",
+            table_name="cell_table",
+            unknown=123,
         )
         assert spec.vals == ["CD8", "Treg"]
         assert spec.layer_name == "raw"
         assert spec.var_column == "phenotype"
         assert spec.table_name == "cell_table"
-        assert spec.extra == {"unknown": 123}
+        assert spec.kwargs == {"unknown": 123}
 
-    def test_from_value_mapping_allows_vals_in_key_field(self):
+    def test_mapping_allows_vals_in_key_field(self):
         """A mapping may provide vals under the target key itself."""
-        spec = TargetSpec.from_value(
-            key="phenotype",
-            value={
-                "phenotype": ["CD8", "Treg"],
-                "layer_name": "raw",
-            },
-        )
+        value = {
+            "phenotype": ["CD8", "Treg"],
+            "layer_name": "raw",
+        }
+        spec = TargetSpec(key="phenotype", **value)
         assert spec.key == "phenotype"
         assert spec.vals == ["CD8", "Treg"]
         assert spec.layer_name == "raw"
 
-    def test_from_value_mapping_vals_and_key_alias_must_match(self):
+    def test_mapping_vals_and_key_alias_must_match(self):
         """Conflicting vals via alias raises a clear error."""
+        value = {"vals": ["CD8"], "phenotype": ["Treg"]}
         with pytest.raises(ValueError, match=r"received both"):
-            TargetSpec.from_value(
-                key="phenotype",
-                value={"vals": ["CD8"], "phenotype": ["Treg"]},
-            )
+            TargetSpec(key="phenotype", **value)
 
-        spec = TargetSpec.from_value(
-            key="phenotype",
-            value={"vals": ["CD8"], "phenotype": ["CD8"]},
-        )
+        value = {"vals": ["CD8"], "phenotype": ["CD8"]}
+        spec = TargetSpec(key="phenotype", **value)
         assert spec.vals == ["CD8"]
 
-    def test_from_value_mapping_custom_vals_key(self):
-        """vals_key controls which mapping key is treated as vals."""
-        spec = TargetSpec.from_value(
-            key="phenotype",
-            value={"values": "CD8", "layer_name": "raw"},
-            vals_key="values",
-        )
-        assert spec.vals == "CD8"
-        assert spec.layer_name == "raw"
-
-    def test_to_dict_drops_none_fields_and_keeps_extra(self):
-        """to_dict omits None fields and merges in extra keys."""
-        spec = TargetSpec(key="phenotype", vals=None, extra={"x": 1})
+    def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
+        """to_dict omits None fields and merges in kwargs keys."""
+        spec = TargetSpec(key="phenotype", vals=None, kwargs={"x": 1})
         assert spec.to_dict() == {"key": "phenotype", "x": 1}
 
         spec = TargetSpec(
-            key="phenotype", vals=["a"], layer_name="raw", extra={"x": 1}
+            key="phenotype", vals=["a"], layer_name="raw", kwargs={"x": 1}
         )
-        out = spec.to_dict(vals_key="values")
+        out = spec.to_dict()
         assert out["key"] == "phenotype"
-        assert out["values"] == ["a"]
+        assert out["vals"] == ["a"]
         assert out["layer_name"] == "raw"
         assert out["x"] == 1
 
-    def test_from_value_targetspec_requires_matching_key(self):
-        """TargetSpec inputs with the wrong key raise ValueError."""
-        spec = TargetSpec(key="response")
-
-        with pytest.raises(ValueError, match=r"expected key 'phenotype'"):
-            TargetSpec.from_value("phenotype", spec)
-
     def test_from_value_scalar(self):
         """Scalar target values are stored directly as vals."""
-        spec = TargetSpec.from_value(key="phenotype", value=True)
+        spec = TargetSpec(key="phenotype", vals=True)
 
         assert spec.vals is True
 
@@ -132,3 +117,13 @@ class TestTargetSpec:
             TargetSpec("phenotype").get_table_target_keys("test", table)
             == "obs"
         )
+
+
+class TestSpatialContext:
+    """Tests for `SpatialContext` normalization and validation."""
+
+    def test_create_spatial_context(self):
+        """Spatial context is created and bbox is normalized."""
+        context = SpatialContext(coordinate_system="test", bbox=[0, 0, 10, 10])
+        assert context.coordinate_system == "test"
+        assert context.bbox == BBox.from_input([0, 0, 10, 10])

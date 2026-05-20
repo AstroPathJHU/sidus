@@ -110,7 +110,7 @@ class TestImageHelpers:
 class TestImageHandler:
     """Tests for `ImageHandler`."""
 
-    def test_image_at_scale_should_return_dataarray_without_multiscale(
+    def test_get_image_should_return_dataarray_without_multiscale(
         self, image_cyx
     ):
         """Non-multiscale images return directly when no scale is requested."""
@@ -119,21 +119,37 @@ class TestImageHandler:
             sdata, "test", images_element_id="hires_image"
         )
 
-        out = image_handler.image_at_scale()
+        out = image_handler.get_image(bbox=False)
 
         assert out is sdata["test_hires_image"]
 
-    def test_cropped_image_should_use_explicit_bounding_box(self, image_cyx):
+    def test_get_image_should_use_explicit_bounding_box(self, image_cyx):
         """Explicit bounding boxes crop channel-first image arrays."""
         sdata = _dummy_sdata(image_cyx)
         image_handler = ImageHandler.from_inputs(
             sdata,
             "test",
             images_element_id="hires_image",
-            bbox=(10, 30, 5, 25),
+            bbox=(10, 29, 5, 24),
         )
 
-        out = image_handler.cropped_image()
+        out = image_handler.get_image()
 
         assert out.dims == ("c", "y", "x")
         assert out.shape == (3, 20, 20)
+
+    def test_get_image_should_use_explicit_channels(self, image_cyx):
+        """Explicit bounding boxes crop channel-first image arrays."""
+        sdata = _dummy_sdata(image_cyx)
+        image_handler = ImageHandler.from_inputs(
+            sdata,
+            "test",
+            images_element_id="hires_image",
+            channels=[0, 2],
+            bbox=(10, 29, 5, 24),
+        )
+
+        out = image_handler.get_image()
+
+        assert out.dims == ("c", "y", "x")
+        assert out.shape == (2, 20, 20)

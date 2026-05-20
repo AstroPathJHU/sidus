@@ -164,6 +164,7 @@ class SpatialDataCONST:
         GLOBAL_CS: Identity(),
     }
     #
+    ELEMENT_TYPES = ["images", "labels", "shapes", "points", "tables"]
     MODEL_TO_ELEMENT_TYPE = {
         Image2DModel: "images",
         Labels2DModel: "labels",

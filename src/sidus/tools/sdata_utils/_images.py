@@ -5,6 +5,8 @@ Most methods access images from the xarray.DataTree and xarray.DataArray
 format from SpatialData instances.
 """
 
+from typing import Sequence
+
 import dask.array as da
 import numpy as np
 from spatialdata import SpatialData
@@ -14,9 +16,9 @@ from xarray import DataTree, DataArray
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils._base_handler import DataHandlerBase
+from sidus.tools.sdata_utils._handler_base import DataHandlerBase
 from sidus.tools.sdata_utils._elements import DataElementType
-from sidus.tools.sdata_utils._utils import _get_scaled_bb
+from sidus.tools.sdata_utils._utils import BBox
 
 
 def add_image(
@@ -408,8 +410,9 @@ class ImageHandler(DataHandlerBase):
 
     element_type = DataElementType.IMAGES
 
-    def image_at_scale(
+    def _image_at_scale(
         self,
+        element: DataArray | DataTree,
         element_id: str | None = None,
         scale: str | int | None = None,
     ) -> DataArray:
@@ -424,15 +427,57 @@ class ImageHandler(DataHandlerBase):
             scale: The scale to use. If None, will use the default scale if
                 available, otherwise will raise an error.
         """
-        element = self.get_element(element_id)
         scale = self.get_scale(element_id, scale)
         _validate_image_scale(element, scale)
         return element if scale is None else element[scale]["image"]
 
-    def cropped_image(
+    def _image_from_channels(
+        self,
+        element: DataArray | DataTree,
+        element_id: str | None = None,
+        channels: str | int | Sequence[str | int] | None = None,
+    ) -> DataArray:
+        """
+        Get the image with only the selected channels.
+
+        Args:
+            element: The image element to select channels from.
+            channels: The channels to select. If None, will use all channels.
+                Can be a string, an int, or a list of strings or ints.
+        """
+        channels = self.get_attr("channels", channels, element_id=element_id)
+        if channels is None:
+            return element
+        if isinstance(channels, int):
+            return element.isel(c=channels)
+        if isinstance(channels, str):
+            return element.sel(c=channels)
+        if not isinstance(channels, (list, tuple)):
+            raise ValueError(
+                f"Channels must be an int, string, or list of ints or strings. "
+                f"Got {channels} of type {type(channels)}."
+            )
+        if all(isinstance(c, int) for c in channels):
+            return element.isel(c=channels)
+        if all(isinstance(c, str) for c in channels):
+            return element.sel(c=channels)
+        raise ValueError(
+            "Channels must be all integers or all strings. Got "
+            f"{channels} of types {[type(c) for c in channels]}"
+        )
+
+    def get_image(
         self,
         element_id: str | None = None,
         scale: str | int | None = None,
+        bbox: (
+            dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+            | bool
+        ) = None,
+        channels: str | int | Sequence[str | int] | None = None,
     ) -> DataArray:
         """
         Crop the image to the bounding box and return the cropped image.
@@ -445,17 +490,17 @@ class ImageHandler(DataHandlerBase):
             scale: The scale to use. If None, will use the default scale if
                 available, otherwise will raise an error.
         """
-        element = self.image_at_scale(element_id, scale)
+        element = self.get_element(element_id)
+        element = self._image_at_scale(element, element_id, scale)
+        element = self._image_from_channels(element, element_id, channels)
         #
-        bbox = self.get_bbox(element_id=element_id)
+        if bbox is False:
+            return element
         #
+        bbox: BBox | None = self.get_bbox(element_id=element_id, bbox=bbox)
         if bbox is None:
             return element
         #
-        scaled_bb = _get_scaled_bb(
-            element, bbox.as_array, self.get_coordinate_system()
+        return element.sel(
+            y=slice(bbox.ymin, bbox.ymax), x=slice(bbox.xmin, bbox.xmax)
         )
-        print(type(element))
-        return element[
-            :, scaled_bb[1] : scaled_bb[3], scaled_bb[0] : scaled_bb[2]
-        ]
