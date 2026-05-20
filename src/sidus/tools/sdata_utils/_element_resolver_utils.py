@@ -27,6 +27,7 @@ from sidus.tools.sdata_utils._elements import (
 from sidus.tools.sdata_utils._utils import (
     lookup_element,
     _validate_transform_attrs,
+    get_sidus_keys,
 )
 
 
@@ -722,6 +723,9 @@ class _ElementParser:
                 )
                 if not (config.get("column", {}) or config.get("groups", {})):
                     return None
+            dtype = config.get("dtype", None)
+            if dtype is not None and get_sidus_keys(element)[0] != dtype:
+                return None
         #
         return self.to_typed_element(
             element_id, element_type, request, **config
@@ -737,6 +741,7 @@ class _ElementParser:
         """
         Convert resolved element requests to typed element.
         """
+        print(kwargs)
         element_cls: BaseElement = ELEMENT_CONFIG_CLASSES.get(element_type)
         if element_cls is None:
             if isinstance(element_type, DataElementType):

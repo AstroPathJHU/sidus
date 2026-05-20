@@ -28,10 +28,10 @@ class TestTablesHandler:
         dview = TablesHandler.from_inputs(adata)
         #
         assert dview.dtype == dtype
-        assert dview.table_keys == ["tables_0"]
+        assert dview.table_keys == ["input_0_tables"]
         assert dview.project_table_name == project_table_name
         table_names = dview.get_tables_to_iter()
-        assert table_names == ["tables_0"]
+        assert table_names == ["input_0_tables"]
 
     def test_properties_sampleid_sets_default_table(self, image_cyx):
         """When only one table exists, sampleid resolves that table."""
