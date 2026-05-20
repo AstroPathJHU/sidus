@@ -2,12 +2,20 @@
 Defines Element Specification classes and related utilities for parsing.
 """
 
-from dataclasses import MISSING, dataclass, field, fields, Field
+from collections.abc import Mapping
+from dataclasses import (
+    MISSING,
+    dataclass,
+    field,
+    fields as dataclass_fields,
+    Field,
+)
 from enum import Enum
 from typing import Any, Self, Callable, Mapping as MappingType, Sequence
 
 from anndata import AnnData
 
+from sidus.tools._utils import _is_seq
 from sidus.tools.sdata_utils._utils import (
     _get_table_value_key,
     _validate_coordinate_system_consistency,
@@ -45,7 +53,7 @@ def _field_default(f: Field) -> Any:
 
 
 @dataclass
-class TargetSpec:
+class TargetConfig:
     """
     Represent one normalized target-selection specification.
 
@@ -70,7 +78,7 @@ class TargetSpec:
         kwargs = dict(kwargs)
         self.key = key
         #
-        for f in fields(self):
+        for f in dataclass_fields(self):
             if f.name in {"vals_key", "key", "vals"}:
                 continue
             if f.name in kwargs:
@@ -82,7 +90,7 @@ class TargetSpec:
         self.vals = self._get_vals(key)
 
     def __str__(self) -> str:
-        o = "TargetSpec:\n"
+        o = "TargetConfig:\n"
         for fld, value in self.to_dict().items():
             if value is not None:
                 o += f"\t{fld}={value!r},\n"
@@ -90,10 +98,10 @@ class TargetSpec:
 
     def _get_vals(self, key: str) -> Any:
         """
-        Get the explicit target values for this spec.
+        Get the explicit target values for this config.
 
         This is a helper to resolve the actual target values when aliases are
-        used in the input spec.
+        used in the input config.
         """
         has_vals_key = self.vals_key in self.kwargs
         has_key_alias = key in self.kwargs
@@ -101,8 +109,9 @@ class TargetSpec:
         if has_vals_key and has_key_alias:
             if self.kwargs[self.vals_key] != self.kwargs[key]:
                 raise ValueError(
-                    f"Target spec for {key!r} received both {self.vals_key!r} "
-                    f"and key alias {key!r} with different values."
+                    f"Target config for {key!r} received both "
+                    f"{self.vals_key!r} and key alias {key!r} "
+                    "with different values."
                 )
 
             vals = self.kwargs.pop(self.vals_key)
@@ -116,7 +125,7 @@ class TargetSpec:
 
     def to_dict(self) -> dict[str, Any]:
         """
-        Convert this spec to a plain dictionary representation.
+        Convert this config to a plain dictionary representation.
         """
         out = {
             "key": self.key,
@@ -145,13 +154,305 @@ class TargetSpec:
         self, element_id: str, table: AnnData, strict: bool = False
     ) -> str | None:
         """
-        Resolve the likely data key in ``table`` represented by this spec.
+        Resolve the likely data key in ``table`` represented by this config.
         """
         if self.table_name is not None and self.table_name != element_id:
             return None
         if not self.validate_dtype(table):
             return None
         return _get_table_value_key(table, self.key, self.var_column, strict)
+
+
+class TargetConfigNormalizer:
+    """
+    Normalize column/group-style target configurations.
+
+    Normalized structure::
+
+        {
+            f"{name}_{i}": {
+                target_name: target_kwargs
+            }
+        }
+
+    Examples:
+        >>> n = TargetConfigNormalizer()
+        >>> n.normalize("phenotype", name="groups")
+        {"groups_0": {"phenotype": {"vals": None}}}
+
+        >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
+        {"groups_0": {"phenotype": {"vals": ["CD8", "Treg"]}}}
+    """
+
+    def __init__(self, *, allow_list: bool = True):
+        self.allow_list = allow_list
+
+    @staticmethod
+    def drop_empty_values(config: MappingType[str, Any]) -> dict[str, Any]:
+        """Drop keys whose values are ``None`` or empty container values."""
+        return {
+            key: value
+            for key, value in config.items()
+            if value not in (None, {}, [])
+        }
+
+    def normalize_one(
+        self, value: str | MappingType[str, Any], name: str
+    ) -> dict[str, dict[str, Any]]:
+        """
+        Normalize one target specification entry.
+
+        Examples:
+            >>> n = TargetConfigNormalizer()
+            >>> n.normalize_one("phenotype", name="groups")
+            {"phenotype": TargetConfig(vals=None, vals_key="phenotype")}
+        """
+        if isinstance(value, str):
+            out = {value: TargetConfig(key=value)}
+
+        elif isinstance(value, Mapping):
+            out = {}
+            for key, config in value.items():
+                if isinstance(config, TargetConfig):
+                    out[str(key)] = config
+                elif isinstance(config, Mapping):
+                    out[str(key)] = TargetConfig(key=str(key), **config)
+                else:
+                    out[str(key)] = TargetConfig(key=str(key), vals=config)
+        else:
+            raise TypeError(
+                f"`{name}` entries must be strings or mappings; "
+                f"got {type(value).__name__}."
+            )
+
+        return out
+
+    def normalize(
+        self,
+        value: (
+            str
+            | MappingType[str, Any]
+            | Sequence[str | MappingType[str, Any]]
+            | None
+        ),
+        name: str,
+        allow_list: bool | None = None,
+    ) -> dict[str, dict[str, dict[str, Any]]]:
+        """
+        Normalize column/group-like input to numbered target configs.
+
+        Returned structure::
+
+            {f"{name}_{i}": {target_name: target_kwargs}}
+
+        Use this for arguments such as ``column`` and ``groups``.
+
+        Examples:
+            >>> n = TargetConfigNormalizer(allow_list=True)
+            >>> n.normalize("phenotype", name="groups")
+            {"groups_0": {"phenotype": TargetConfig(key="phenotype")}}
+
+            >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
+            {
+                "groups_0": {
+                    "phenotype": TargetConfig(
+                        key="phenotype", vals=["CD8", "Treg"]
+                    )
+                }
+            }
+
+            >>> n.normalize(
+            ...     [
+            ...         "phenotype",
+            ...         {"response": None},
+            ...         {"immune": True, "phenotype": "CD8"},
+            ...     ],
+            ...     name="groups",
+            ... )
+            {
+                "groups_0": {
+                    "phenotype": TargetConfig(key="phenotype")
+                },
+                "groups_1": {
+                    "response": TargetConfig(key="response")
+                },
+                "groups_2": {
+                    "immune": TargetConfig(key="immune", vals=True),
+                    "phenotype": TargetConfig(key="phenotype", vals="CD8"),
+                },
+            }
+        """
+        allow_list = self.allow_list if allow_list is None else allow_list
+        #
+        if value is None:
+            return {}
+        if isinstance(value, (str, Mapping)):
+            items = [value]
+        elif _is_seq(value):
+            if not allow_list:
+                raise TypeError(f"`{name}` does not accept list/tuple input.")
+            items = value
+        else:
+            raise TypeError(
+                f"`{name}` must be None, a string, mapping, or list/tuple; "
+                f"got {type(value).__name__}."
+            )
+        #
+        out = {}
+        #
+        for i, item in enumerate(items):
+            if not isinstance(item, (str, Mapping)):
+                raise TypeError(
+                    f"`{name}` entries must be strings or mappings; "
+                    f"got {type(item).__name__}."
+                )
+
+            out[f"{name}_{i}"] = self.normalize_one(item, name=name)
+        #
+        return out
+
+    def normalize_fields(
+        self,
+        config: MappingType[str, Any],
+        *,
+        fields: Sequence[str] = ("column", "groups"),
+    ) -> dict[str, Any]:
+        """
+        Normalize target fields inside a broader sample/element config.
+
+        Normalizes by looking for the specified ``fields`` in the
+        provided ``config`` and normalizes the values to numbered target
+        configs using :meth:`normalize`.
+
+        Examples:
+            >>> n = TargetConfigNormalizer()
+            >>> n.normalize_fields(
+            ...     {"column": "phenotype", "table": "cell_table"}
+            ... )
+            {
+                "column": {
+                    "column_0": {
+                        "phenotype": TargetConfig(key="phenotype")
+                    }
+                },
+                "table": "cell_table",
+            }
+        """
+        config = dict(config)
+
+        for fld in fields:
+            if fld in config:
+                config[fld] = self.normalize(config[fld], name=fld)
+
+        return config
+
+    def annotation(
+        self,
+        *,
+        column=None,
+        groups=None,
+    ) -> dict[str, Any]:
+        """
+        Build a base normalized config used during target-resolution merges.
+        """
+        config = {
+            "column": self.normalize(column, name="column"),
+            "groups": self.normalize(groups, name="groups"),
+        }
+
+        return self.drop_empty_values(config)
+
+    def flatten(
+        self, config: MappingType[str, Any], name: str
+    ) -> dict[str, Any]:
+        """
+        Flatten normalized target configs back to original input format.
+
+        This is used when propagating resolved configs back to users in error
+        messages and other outputs.
+
+        Args:
+            config: Normalized config to flatten and remove top level numbered
+                keys to a key - :class:`~.TargetConfig` mapping.
+
+        Returns:
+            Flattened config with numbered keys removed.
+        """
+        out = {}
+        for numbered_key, targets in config.items():
+            if not numbered_key.startswith(f"{name}_"):
+                continue
+            for target_key, target_config in targets.items():
+                if not isinstance(target_config, TargetConfig):
+                    raise TypeError(
+                        f"Expected TargetConfig in config values but got "
+                        f"{type(target_config).__name__} for key "
+                        f"{target_key!r} in {numbered_key!r}."
+                    )
+                out[target_key] = target_config
+        return out
+
+    def get_table_target_configs(
+        self,
+        element_id: str,
+        table: AnnData,
+        target_configs: MappingType[str, MappingType[str, TargetConfig]],
+        name: str,
+    ) -> dict[str, TargetConfig]:
+        """
+        Resolve where keys come from in ``table`` and return the configs.
+
+        Args:
+            element_id: Element key used for error messages.
+            table: Table to check for target keys.
+            target_configs: Normalized target configs to check against
+                ``table``.
+            name: Top-level target field name for error messages.
+
+        Returns:
+            Subset of ``target_configs`` that can be resolved against ``table``
+            with top-level numbered keys removed.
+        """
+        table_config_matches = {}
+        for numbered_key, numbered_config in target_configs.items():
+            #
+            table_targets = {}
+            for target_key, target_config in numbered_config.items():
+                #
+                data_key = target_config.get_table_target_keys(
+                    element_id, table
+                )
+                if data_key is not None:
+                    table_targets[target_key] = target_config
+                #
+            if len(table_targets) == len(numbered_config):
+                table_config_matches[numbered_key] = table_targets
+        #
+        return self.flatten(table_config_matches, name=name)
+
+    def get_table_target_fields(
+        self,
+        element_id: str,
+        table: AnnData,
+        target_configs: MappingType[str, MappingType[str, TargetConfig]],
+        *,
+        fields: Sequence[str] = ("column", "groups"),
+    ) -> dict[str, dict[str, TargetConfig]]:
+        """
+        Extract target fields that can be resolved in ``table``.
+
+        This is used to provide more specific error messages when requested
+        targets cannot be found in a resolved table.
+        """
+        target_configs = dict(target_configs)
+
+        for fld in fields:
+            if fld in target_configs:
+                target_configs[fld] = self.get_table_target_configs(
+                    element_id, table, target_configs[fld], fld
+                )
+
+        return target_configs
 
 
 @dataclass
@@ -222,7 +523,7 @@ class ElementRequest:
 @dataclass(init=False)
 class BaseElement:
     """
-    Resolved typed element spec.
+    Resolved typed element config.
 
     element_id is the actual resolved sdata key.
     requested_element_id preserves the original requested selector.
@@ -243,7 +544,7 @@ class BaseElement:
         **kwargs: Any,
     ):
         """
-        Initialize a typed element spec.
+        Initialize a typed element config.
 
         Recognized dataclass fields are assigned directly. Unrecognized values
         are stored in ``self.kwargs``.
@@ -259,7 +560,7 @@ class BaseElement:
         #
         kwargs = dict(kwargs or {})
         #
-        for f in fields(self):
+        for f in dataclass_fields(self):
             if f.name in {"name", "element_id", "element_type", "sampleid"}:
                 continue
             if f.name in kwargs:
@@ -291,7 +592,7 @@ class BaseElement:
 
     def _validate(self) -> None:
         """
-        Validate that this element spec has the required fields for its type.
+        Validate that this element config has the required fields for its type.
         """
         if self.element_type not in DataElementType:
             raise ValueError(
@@ -303,7 +604,7 @@ class BaseElement:
 @dataclass(init=False)
 class SpatialElement(BaseElement):
     """
-    Spec for spatially-resolved elements with common spatial context args.
+    Config for spatially-resolved elements with common spatial context args.
     """
 
     bbox: (
@@ -349,8 +650,8 @@ class LabelsElement(RasterElement):
 class ShapesElement(SpatialElement):
     """Specification for shape-based elements."""
 
-    column: MappingType[str, TargetSpec] | None = None
-    groups: MappingType[str, TargetSpec] | None = None
+    column: MappingType[str, TargetConfig] | None = None
+    groups: MappingType[str, TargetConfig] | None = None
     table_name: str | None = None
     instance_key: str | None = None
 
@@ -359,8 +660,8 @@ class ShapesElement(SpatialElement):
 class PointsElement(SpatialElement):
     """Specification for point-based elements."""
 
-    column: MappingType[str, TargetSpec] | None = None
-    groups: MappingType[str, TargetSpec] | None = None
+    column: MappingType[str, TargetConfig] | None = None
+    groups: MappingType[str, TargetConfig] | None = None
     table_name: str | None = None
     instance_key: str | tuple[str, str] | None = None
 
@@ -369,8 +670,8 @@ class PointsElement(SpatialElement):
 class TablesElement(BaseElement):
     """Specification for table-based elements."""
 
-    column: MappingType[str, TargetSpec] | None = None
-    groups: MappingType[str, TargetSpec] | None = None
+    column: MappingType[str, TargetConfig] | None = None
+    groups: MappingType[str, TargetConfig] | None = None
     layer_name: str | None = None
     dtype: str | None = None
 
@@ -386,7 +687,7 @@ class TablesElement(BaseElement):
         return True
 
 
-ELEMENT_SPEC_CLASSES = {
+ELEMENT_CONFIG_CLASSES = {
     DataElementType.IMAGES: ImagesElement,
     DataElementType.LABELS: LabelsElement,
     DataElementType.SHAPES: ShapesElement,
@@ -400,7 +701,7 @@ class SpatialContext:
     """
     Final shared/default spatial context after element resolution.
 
-    Element-specific overrides should live on the spec. Shared defaults live
+    Element-specific overrides should live on the config. Shared defaults live
     here.
     """
 

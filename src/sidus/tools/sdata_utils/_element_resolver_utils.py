@@ -18,295 +18,15 @@ from sidus.tools.sdata_utils._elements import (
     BaseElement,
     ElementRequest,
     DataElementType,
-    ELEMENT_SPEC_CLASSES,
+    ELEMENT_CONFIG_CLASSES,
     SpatialContext,
-    TargetSpec,
+    TargetConfig,
+    TargetConfigNormalizer,
 )
 from sidus.tools.sdata_utils._utils import (
     lookup_element,
     _validate_transform_attrs,
 )
-
-
-class TargetSpecNormalizer:
-    """
-    Normalize column/group-style target specifications.
-
-    Normalized structure::
-
-        {
-            f"{name}_{i}": {
-                target_name: target_kwargs
-            }
-        }
-
-    Examples:
-        >>> n = TargetSpecNormalizer()
-        >>> n.normalize("phenotype", name="groups")
-        {"groups_0": {"phenotype": {"vals": None}}}
-
-        >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
-        {"groups_0": {"phenotype": {"vals": ["CD8", "Treg"]}}}
-    """
-
-    def __init__(self, *, allow_list: bool = True):
-        self.allow_list = allow_list
-
-    @staticmethod
-    def drop_empty_values(spec: MappingType[str, Any]) -> dict[str, Any]:
-        """Drop keys whose values are ``None`` or empty container values."""
-        return {
-            key: value
-            for key, value in spec.items()
-            if value not in (None, {}, [])
-        }
-
-    def normalize_one(
-        self, value: str | MappingType[str, Any], name: str
-    ) -> dict[str, dict[str, Any]]:
-        """
-        Normalize one target specification entry.
-
-        Examples:
-            >>> n = TargetSpecNormalizer()
-            >>> n.normalize_one("phenotype", name="groups")
-            {"phenotype": TargetSpec(vals=None, vals_key="phenotype")}
-        """
-        if isinstance(value, str):
-            out = {value: TargetSpec(key=value)}
-
-        elif isinstance(value, Mapping):
-            out = {}
-            for key, spec in value.items():
-                if isinstance(spec, TargetSpec):
-                    out[str(key)] = spec
-                elif isinstance(spec, Mapping):
-                    out[str(key)] = TargetSpec(key=str(key), **spec)
-                else:
-                    out[str(key)] = TargetSpec(key=str(key), vals=spec)
-        else:
-            raise TypeError(
-                f"`{name}` entries must be strings or mappings; "
-                f"got {type(value).__name__}."
-            )
-
-        return out
-
-    def normalize(
-        self,
-        value: (
-            str
-            | MappingType[str, Any]
-            | Sequence[str | MappingType[str, Any]]
-            | None
-        ),
-        name: str,
-        allow_list: bool | None = None,
-    ) -> dict[str, dict[str, dict[str, Any]]]:
-        """
-        Normalize column/group-like input to numbered target specs.
-
-        Returned structure::
-
-            {f"{name}_{i}": {target_name: target_kwargs}}
-
-        Use this for arguments such as ``column`` and ``groups``.
-
-        Examples:
-            >>> n = TargetSpecNormalizer(allow_list=True)
-            >>> n.normalize("phenotype", name="groups")
-            {"groups_0": {"phenotype": TargetSpec(key="phenotype")}}
-
-            >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
-            {
-                "groups_0": {
-                    "phenotype": TargetSpec(
-                        key="phenotype", vals=["CD8", "Treg"]
-                    )
-                }
-            }
-
-            >>> n.normalize(
-            ...     [
-            ...         "phenotype",
-            ...         {"response": None},
-            ...         {"immune": True, "phenotype": "CD8"},
-            ...     ],
-            ...     name="groups",
-            ... )
-            {
-                "groups_0": {
-                    "phenotype": TargetSpec(key="phenotype")
-                },
-                "groups_1": {
-                    "response": TargetSpec(key="response")
-                },
-                "groups_2": {
-                    "immune": TargetSpec(key="immune", vals=True),
-                    "phenotype": TargetSpec(key="phenotype", vals="CD8"),
-                },
-            }
-        """
-        allow_list = self.allow_list if allow_list is None else allow_list
-        #
-        if value is None:
-            return {}
-        if isinstance(value, (str, Mapping)):
-            items = [value]
-        elif _is_seq(value):
-            if not allow_list:
-                raise TypeError(f"`{name}` does not accept list/tuple input.")
-            items = value
-        else:
-            raise TypeError(
-                f"`{name}` must be None, a string, mapping, or list/tuple; "
-                f"got {type(value).__name__}."
-            )
-        #
-        out = {}
-        #
-        for i, item in enumerate(items):
-            if not isinstance(item, (str, Mapping)):
-                raise TypeError(
-                    f"`{name}` entries must be strings or mappings; "
-                    f"got {type(item).__name__}."
-                )
-
-            out[f"{name}_{i}"] = self.normalize_one(item, name=name)
-        #
-        return out
-
-    def normalize_fields(
-        self,
-        spec: MappingType[str, Any],
-        *,
-        fields: Sequence[str] = ("column", "groups"),
-    ) -> dict[str, Any]:
-        """
-        Normalize target fields inside a broader sample/element spec.
-
-        Examples:
-            >>> n = TargetSpecNormalizer()
-            >>> n.normalize_fields(
-            ...     {"column": "phenotype", "table": "cell_table"}
-            ... )
-            {
-                "column": {
-                    "column_0": {
-                        "phenotype": TargetSpec(key="phenotype")
-                    }
-                },
-                "table": "cell_table",
-            }
-        """
-        spec = dict(spec)
-
-        for fld in fields:
-            if fld in spec:
-                spec[fld] = self.normalize(spec[fld], name=fld)
-
-        return spec
-
-    def annotation(
-        self,
-        *,
-        column=None,
-        groups=None,
-    ) -> dict[str, Any]:
-        """Build a base normalized spec used during target-resolution merges."""
-        spec = {
-            "column": self.normalize(column, name="column"),
-            "groups": self.normalize(groups, name="groups"),
-        }
-
-        return self.drop_empty_values(spec)
-
-    def flatten(self, spec: MappingType[str, Any], name: str) -> dict[str, Any]:
-        """
-        Flatten normalized target specs back to original input format.
-
-        This is used when propagating resolved specs back to users in error
-        messages and other outputs.
-
-        Args:
-            spec: Normalized spec to flatten and remove top level numbered
-                keys to a key - :class:`~.TargetSpec` mapping.
-
-        Returns:
-            Flattened spec with numbered keys removed.
-        """
-        out = {}
-        for numbered_key, targets in spec.items():
-            if not numbered_key.startswith(f"{name}_"):
-                continue
-            for target_key, target_spec in targets.items():
-                if not isinstance(target_spec, TargetSpec):
-                    raise TypeError(
-                        f"Expected TargetSpec in spec values but got "
-                        f"{type(target_spec).__name__} for key "
-                        f"{target_key!r} in {numbered_key!r}."
-                    )
-                out[target_key] = target_spec
-        return out
-
-    def get_table_target_specs(
-        self,
-        element_id: str,
-        table: AnnData,
-        target_specs: MappingType[str, MappingType[str, TargetSpec]],
-        name: str,
-    ) -> dict[str, TargetSpec]:
-        """
-        Resolve where keys come from in ``table`` and return the specs that do.
-
-        Args:
-            element_id: Element key used for error messages.
-            table: Table to check for target keys.
-            target_specs: Normalized target specs to check against ``table``.
-            name: Top-level target field name for error messages.
-
-        Returns:
-            Subset of ``target_specs`` that can be resolved against ``table``
-            with top-level numbered keys removed.
-        """
-        table_spec_matches = {}
-        for numbered_key, numbered_spec in target_specs.items():
-            #
-            table_targets = {}
-            for target_key, target_spec in numbered_spec.items():
-                #
-                data_key = target_spec.get_table_target_keys(element_id, table)
-                if data_key is not None:
-                    table_targets[target_key] = target_spec
-                #
-            if len(table_targets) == len(numbered_spec):
-                table_spec_matches[numbered_key] = table_targets
-        #
-        return self.flatten(table_spec_matches, name=name)
-
-    def get_table_target_fields(
-        self,
-        element_id: str,
-        table: AnnData,
-        target_specs: MappingType[str, MappingType[str, TargetSpec]],
-        *,
-        fields: Sequence[str] = ("column", "groups"),
-    ) -> dict[str, dict[str, TargetSpec]]:
-        """
-        Extract target fields that can be resolved in ``table``.
-
-        This is used to provide more specific error messages when requested
-        targets cannot be found in a resolved table.
-        """
-        target_specs = dict(target_specs)
-
-        for fld in fields:
-            if fld in target_specs:
-                target_specs[fld] = self.get_table_target_specs(
-                    element_id, table, target_specs[fld], fld
-                )
-
-        return target_specs
 
 
 class _ElementInputParser:
@@ -384,12 +104,12 @@ class _ElementInputParser:
         )
 
 
-class _NamedSpecNormalizer:
+class _NamedConfigNormalizer:
     """
-    Normalize sample/element named specs and register direct elements.
+    Normalize sample/element named configs and register direct elements.
 
     This helper mutates the provided :class:`~spatialdata.SpatialData`
-    instance when direct element objects are supplied in named specs.
+    instance when direct element objects are supplied in named configs.
     """
 
     def __init__(
@@ -401,7 +121,7 @@ class _NamedSpecNormalizer:
         self.sdata = sdata
         self.element_type = element_type
         self._coordinate_system = coordinate_system
-        self._target_spec_normalizer = TargetSpecNormalizer()
+        self._target_config_normalizer = TargetConfigNormalizer()
 
     @staticmethod
     def _direct_element_key(
@@ -458,7 +178,7 @@ class _NamedSpecNormalizer:
         sampleid: str | None = None,
         key: str | int | None = None,
     ) -> str:
-        """Register a direct element and optionally attach sample specs."""
+        """Register a direct element and optionally attach sample configs."""
         if element_type is None:
             element_type = self.get_element_type(value)
         #
@@ -470,7 +190,7 @@ class _NamedSpecNormalizer:
 
         return element_key
 
-    def _normalize_one_named_spec(
+    def _normalize_one_named_config(
         self,
         value: Any | None,
         element_type: str | None,
@@ -479,12 +199,12 @@ class _NamedSpecNormalizer:
         as_mapping: bool = True,
     ) -> ElementRequest:
         """
-        Normalize mapping-based named specs for samples or elements.
+        Normalize mapping-based named configs for samples or elements.
 
         Always return an ElementRequest, but when ``as_mapping=False``, use the
         value itself as the request name when it is a string or int, rather than
         using the mapping key as the name. This allows for more flexible parsing
-        of list/tuple-based specs that do not have explicit names.
+        of list/tuple-based configs that do not have explicit names.
         """
         key = str(key) if key is not None else None
         sampleid = str(sampleid) if sampleid is not None else None
@@ -524,7 +244,7 @@ class _NamedSpecNormalizer:
                 element_id=element_id,
                 element_type=element_type,
                 sampleid=value.pop("sampleid", sampleid),
-                kwargs=self._target_spec_normalizer.normalize_fields(value),
+                kwargs=self._target_config_normalizer.normalize_fields(value),
             )
         if isinstance(value, (str, int)):
             return ElementRequest(
@@ -552,7 +272,7 @@ class _NamedSpecNormalizer:
             out = []
             for key, val in value.items():
                 out.append(
-                    self._normalize_one_named_spec(
+                    self._normalize_one_named_config(
                         val, element_type, sampleid, key
                     )
                 )
@@ -562,19 +282,21 @@ class _NamedSpecNormalizer:
             out = []
             for key, val in enumerate(value):
                 out.append(
-                    self._normalize_one_named_spec(
+                    self._normalize_one_named_config(
                         val, element_type, sampleid, key, False
                     )
                 )
             return out
         return [
-            self._normalize_one_named_spec(value, element_type, sampleid, None)
+            self._normalize_one_named_config(
+                value, element_type, sampleid, None
+            )
         ]
 
     def normalize_samples(
         self, value: str | int | Sequence[str] | MappingType[str, Any] | None
     ) -> tuple[dict[str, Any], dict[str, dict[str, ElementRequest]]]:
-        """Normalize sample specs."""
+        """Normalize sample configs."""
         if value is None:
             return {}, {}
         #
@@ -583,20 +305,22 @@ class _NamedSpecNormalizer:
             sample_elements = {}
             samples_base = {}
             #
-            for sample, spec in value.items():
-                spec = {} if spec is None else spec
+            for sample, config in value.items():
+                config = {} if config is None else config
                 #
-                if isinstance(spec, Mapping) and not isinstance(spec, DataTree):
-                    spec = dict(spec)
-                    elements = spec.pop("elements", None)
+                if isinstance(config, Mapping) and not isinstance(
+                    config, DataTree
+                ):
+                    config = dict(config)
+                    elements = config.pop("elements", None)
                 else:
-                    elements = spec
-                    spec = {}
+                    elements = config
+                    config = {}
                 #
                 resolved_elements = self.normalize(elements, sampleid=sample)
                 sample_elements[sample] = {r.name: r for r in resolved_elements}
                 samples_base[sample] = (
-                    self._target_spec_normalizer.normalize_fields(spec)
+                    self._target_config_normalizer.normalize_fields(config)
                 )
             return samples_base, sample_elements
         #
@@ -614,7 +338,7 @@ class _NamedSpecNormalizer:
                         "When sampleids are provided as a list/tuple of "
                         "mappings, each entry must have a sampleid specified "
                         "in the mapping or as a top-level key; found no "
-                        "sampleid values in the provided specs."
+                        "sampleid values in the provided configs."
                     )
             #
             sample_elements = {
@@ -623,20 +347,20 @@ class _NamedSpecNormalizer:
             return {}, sample_elements
         #
         raise TypeError(
-            "Sample specs must be a mapping, string, int, list/tuple, or "
+            "Sample configs must be a mapping, string, int, list/tuple, or "
             f"None; got {type(value).__name__}."
         )
 
     def normalize_elements(
         self, value: MappingType[str, Any] | None
     ) -> tuple[list[ElementRequest], set[str | None]]:
-        """Normalize element specs."""
+        """Normalize element configs."""
         if value is None:
             return [], set()
         # This is already parsed by the ElementInputParser to a dict
         # of element_type to the input request.
         value = dict(value)
-        element_specs: list[ElementRequest] = []
+        element_configs: list[ElementRequest] = []
         for element_type, element in value.items():
             if (
                 self.element_type is not None
@@ -644,17 +368,17 @@ class _NamedSpecNormalizer:
             ):
                 continue
             if element is not None:
-                element_specs.extend(self.normalize(element, element_type))
+                element_configs.extend(self.normalize(element, element_type))
         #
         element_samples = {
-            s.sampleid for s in element_specs if s.sampleid is not None
+            s.sampleid for s in element_configs if s.sampleid is not None
         }
         #
-        return element_specs, element_samples
+        return element_configs, element_samples
 
 
-class _ElementSpecResolver:
-    """Resolve sample-level and element-level selection specs."""
+class _ElementConfigResolver:
+    """Resolve sample-level and element-level selection configs."""
 
     def __init__(self, element_type: str | None = None):
         self.element_type = element_type
@@ -689,20 +413,20 @@ class _ElementSpecResolver:
 
     @staticmethod
     def applies_to_sample(
-        element_spec: ElementRequest, sampleid: str | None
+        element_config: ElementRequest, sampleid: str | None
     ) -> bool:
         """
-        Global element specs with no sampleid apply to all samples.
+        Global element configs with no sampleid apply to all samples.
 
-        Global element specs with sampleid apply only to that sample.
+        Global element configs with sampleid apply only to that sample.
         """
-        if element_spec.sampleid is None:
+        if element_config.sampleid is None:
             return True
 
         if sampleid is None:
             return False
 
-        return str(element_spec.sampleid) == str(sampleid)
+        return str(element_config.sampleid) == str(sampleid)
 
     @staticmethod
     def merge_requests(
@@ -738,7 +462,9 @@ class _ElementSpecResolver:
             ):
                 continue
             #
-            if not any(spec[2].element_type == element_type for spec in out):
+            if not any(
+                config[2].element_type == element_type for config in out
+            ):
                 merged = self.merge_requests(
                     None,
                     sampleid,
@@ -753,7 +479,7 @@ class _ElementSpecResolver:
     def requests_for_sample(
         self,
         sampleid: str | None,
-        element_specs: list[ElementRequest],
+        element_configs: list[ElementRequest],
         sample_elements: dict[str | None, ElementRequest],
     ) -> list[
         tuple[ElementRequest | None, ElementRequest | None, ElementRequest]
@@ -766,7 +492,9 @@ class _ElementSpecResolver:
         """
         #
         applicable_elements = [
-            spec for spec in element_specs if spec.applies_to_sample(sampleid)
+            config
+            for config in element_configs
+            if config.applies_to_sample(sampleid)
         ]
         #
         sample_elements = dict(sample_elements or {})
@@ -785,17 +513,17 @@ class _ElementSpecResolver:
         # scalar global element requests, whose normalized name may be None.
         for name, sample_request in sample_named.items():
             element_request = [
-                spec
-                for spec in applicable_elements
-                if spec.name == name
-                and self._element_types_match(spec, sample_request)
+                config
+                for config in applicable_elements
+                if config.name == name
+                and self._element_types_match(config, sample_request)
             ]
             if len(element_request) == 0:
                 element_request = [
-                    spec
-                    for spec in applicable_elements
-                    if spec.element_id == sample_request.element_id
-                    and self._element_types_match(spec, sample_request)
+                    config
+                    for config in applicable_elements
+                    if config.element_id == sample_request.element_id
+                    and self._element_types_match(config, sample_request)
                 ]
             if len(element_request) > 1:
                 raise ValueError(
@@ -844,7 +572,7 @@ class _ElementSpecResolver:
 
 
 class _ElementSelector:
-    """Lookup concrete element keys from resolved selection specs."""
+    """Lookup concrete element keys from resolved selection configs."""
 
     _DEFAULT_SAMPLE_LABELS = {
         DataElementType.IMAGES: "image",
@@ -859,10 +587,10 @@ class _ElementSelector:
         sdata: SpatialData,
         element_type: str | None,
         context: SpatialContext | None = None,
-        base_spec_kwargs: dict[str, Any] | None = None,
+        base_config_kwargs: dict[str, Any] | None = None,
         column: str | Mapping[str, Any] | list | None = None,
         groups: str | Mapping[str, Any] | list | None = None,
-        sample_specs: MappingType[str, dict[str, Any]] | None = None,
+        sample_configs: MappingType[str, dict[str, Any]] | None = None,
         strict: bool = False,
     ):
         self.sdata = sdata
@@ -870,23 +598,23 @@ class _ElementSelector:
         self.element_type = element_type
         self.strict = strict
         #
-        self._target_normalizer = TargetSpecNormalizer()
-        self._base_spec_kwargs = dict(base_spec_kwargs or {})
+        self._target_normalizer = TargetConfigNormalizer()
+        self._base_config_kwargs = dict(base_config_kwargs or {})
         self._annotation = self._target_normalizer.annotation(
             column=column, groups=groups
         )
-        self._sample_specs = sample_specs or {}
+        self._sample_configs = sample_configs or {}
 
     @staticmethod
-    def merge_specs(*specs: MappingType[str, Any] | None) -> dict[str, Any]:
+    def merge_configs(*configs: MappingType[str, Any] | None) -> dict[str, Any]:
         """
-        Merge multiple sample/element specs with precedence for later specs.
+        Merge multiple sample/element configs with precedence for later configs.
         """
         out = {}
-        for spec in specs:
-            if not spec:
+        for config in configs:
+            if not config:
                 continue
-            for key, value in spec.items():
+            for key, value in config.items():
                 if value is not None:
                     out[key] = value
         return out
@@ -939,9 +667,9 @@ class _ElementSelector:
         request: ElementRequest,
     ) -> BaseElement | None:
         """
-        Parse resolved element requests to typed element specs.
+        Parse resolved element requests to typed element configs.
 
-        This is used to convert resolved element requests to typed specs that
+        This is used to convert resolved element requests to typed configs that
         can be used for downstream processing and error messages.
         """
         element = self.sdata[element_id]
@@ -952,36 +680,40 @@ class _ElementSelector:
         if self.element_type is not None and element_type != self.element_type:
             return None
         #
-        base_spec = dict(self._base_spec_kwargs.copy())
+        base_config = dict(self._base_config_kwargs.copy())
         if element_type != DataElementType.TABLES:
-            base_spec["bbox"] = self.context.bbox
-            base_spec["coordinate_system"] = self.context.coordinate_system
+            base_config["bbox"] = self.context.bbox
+            base_config["coordinate_system"] = self.context.coordinate_system
         #
-        spec = self.merge_specs(
-            base_spec,
+        config = self.merge_configs(
+            base_config,
             (
                 self._annotation
                 if element_type == DataElementType.TABLES
                 else None
             ),
             element_request.kwargs if element_request else None,
-            self._sample_specs.get(sampleid, {}),
+            self._sample_configs.get(sampleid, {}),
             sample_request.kwargs if sample_request else None,
         )
         #
         if element_type == DataElementType.TABLES:
             #
-            if spec.get("column", {}) or spec.get("groups", {}):
-                spec = self._target_normalizer.get_table_target_fields(
-                    element_id, element, spec
+            if config.get("column", {}) or config.get("groups", {}):
+                config = self._target_normalizer.get_table_target_fields(
+                    element_id, element, config
                 )
                 #
-                if not spec.get("column", {}) and not spec.get("groups", {}):
+                if not config.get("column", {}) and not config.get(
+                    "groups", {}
+                ):
                     return None
         #
-        return self.to_typed_spec(element_id, element_type, request, **spec)
+        return self.to_typed_element(
+            element_id, element_type, request, **config
+        )
 
-    def to_typed_spec(
+    def to_typed_element(
         self,
         element_id: str,
         element_type: DataElementType,
@@ -989,31 +721,32 @@ class _ElementSelector:
         **kwargs,
     ) -> BaseElement:
         """
-        Convert resolved element requests to typed element specs.
+        Convert resolved element requests to typed element.
         """
-        spec_cls: BaseElement = ELEMENT_SPEC_CLASSES.get(element_type)
-        if spec_cls is None:
+        element_cls: BaseElement = ELEMENT_CONFIG_CLASSES.get(element_type)
+        if element_cls is None:
             raise ValueError(f"Unsupported element type: {element_type!r}.")
 
-        spec = spec_cls.from_request(
+        element = element_cls.from_request(
             element_id, element_type, request, **kwargs
         )
         #
-        if element_type == DataElementType.TABLES and not spec.validate_dtype(
-            self.sdata[element_id]
+        if (
+            element_type == DataElementType.TABLES
+            and not element.validate_dtype(self.sdata[element_id])
         ):
             return None
-        return spec
+        return element
 
 
 def _validate_table_name_consistency(
-    target_kwargs: dict[str, TargetSpec],
+    target_kwargs: dict[str, TargetConfig],
 ) -> str | None:
     """
     Validate that all requested targets point to a single table name.
 
     Returns:
-        Resolved table name if provided by any target spec, else ``None``.
+        Resolved table name if provided by any target config, else ``None``.
 
     Raises:
         ValueError: If requested targets reference multiple table names.

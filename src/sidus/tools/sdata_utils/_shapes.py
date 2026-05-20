@@ -17,7 +17,7 @@ from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils._element_resolver_utils import (
     _validate_table_name_consistency,
 )
-from sidus.tools.sdata_utils._elements import ShapesElement, TargetSpec
+from sidus.tools.sdata_utils._elements import ShapesElement, TargetConfig
 from sidus.tools.sdata_utils._handler_base import DataHandlerBase
 from sidus.tools.sdata_utils._elements import DataElementType
 from sidus.tools.sdata_utils._tables import TablesFilter
@@ -75,8 +75,8 @@ class ShapesHandler(DataHandlerBase):
         return ganno
 
     def _query_shapes_filters(
-        self, ganno: GeoDataFrame, groups: dict[str, TargetSpec]
-    ) -> tuple[GeoDataFrame, dict[str, TargetSpec]]:
+        self, ganno: GeoDataFrame, groups: dict[str, TargetConfig]
+    ) -> tuple[GeoDataFrame, dict[str, TargetConfig]]:
         """
         Query the shapes filters on the ganno and return rest
         """
@@ -103,8 +103,8 @@ class ShapesHandler(DataHandlerBase):
         self,
         ganno: GeoDataFrame,
         table_name: str,
-        column: dict[str, TargetSpec],
-        table_filters: dict[str, TargetSpec],
+        column: dict[str, TargetConfig],
+        table_filters: dict[str, TargetConfig],
     ) -> GeoDataFrame:
         """
         Get the table annotation for the given column and table filters.
@@ -160,37 +160,37 @@ class ShapesHandler(DataHandlerBase):
         #
         return ganno.dropna(subset=[column])
 
-    def _get_shape(self, element_spec: ShapesElement) -> GeoDataFrame:
+    def _get_shape(self, element_config: ShapesElement) -> GeoDataFrame:
         """
         Get the shape for the given ganno.
         """
-        ganno: GeoDataFrame = self.get_element(element_spec.element_id)
+        ganno: GeoDataFrame = self.get_element(element_config.element_id)
         #
-        if not element_spec.column:
+        if not element_config.column:
             index_names = ganno.index.names
             index_name = "index" if index_names[0] is None else index_names[0]
             self.set_attrs(
-                element_spec.element_id,
-                column={index_name: TargetSpec(index_name)},
+                element_config.element_id,
+                column={index_name: TargetConfig(index_name)},
             )
         #
         table_name = _validate_table_name_consistency(
-            {**element_spec.column, **element_spec.groups}
+            {**element_config.column, **element_config.groups}
         )
         #
         ganno = ganno.reset_index(drop=False)
         #
-        ganno = self._filter_by_bb(element_spec.element_id, ganno)
+        ganno = self._filter_by_bb(element_config.element_id, ganno)
         #
         ganno, table_filters = self._query_shapes_filters(
-            ganno, element_spec.groups
+            ganno, element_config.groups
         )
         #
         if table_name is None:
             return self._reset_index(ganno)
         #
         ganno = self.get_table_annotation(
-            ganno, table_name, element_spec.column, table_filters
+            ganno, table_name, element_config.column, table_filters
         )
         return self._reset_index(ganno)
 

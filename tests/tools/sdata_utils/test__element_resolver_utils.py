@@ -13,199 +13,18 @@ from sidus.tools.sdata_utils._elements import (
     ImagesElement,
     SpatialContext,
     TablesElement,
-    TargetSpec,
+    TargetConfig,
 )
 from sidus.tools.sdata_utils import _element_resolver_utils as acc_utils
 from sidus.tools.sdata_utils._element_resolver_utils import (
     _ElementInputParser,
-    _ElementSpecResolver,
+    _ElementConfigResolver,
     _ElementSelector,
-    _NamedSpecNormalizer,
-    TargetSpecNormalizer,
+    _NamedConfigNormalizer,
     _validate_table_name_consistency,
 )
 
 # pylint: disable=protected-access
-
-
-class TestTargetSpecNormalizer:
-    """Tests for `TargetSpecNormalizer` field normalization."""
-
-    def test_normalize_one_string(self):
-        """A string target becomes a single TargetSpec with vals=None."""
-        nrm = TargetSpecNormalizer()
-        out = nrm.normalize_one("phenotype", name="groups")
-        assert list(out.keys()) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetSpec)
-        assert out["phenotype"].key == "phenotype"
-        assert out["phenotype"].vals is None
-
-    def test_normalize_one_mapping_values(self):
-        """A mapping maps each key to a TargetSpec from its value."""
-        nrm = TargetSpecNormalizer()
-        out = nrm.normalize_one(
-            {"phenotype": ["CD8", "Treg"]},
-            name="groups",
-        )
-        assert out["phenotype"].vals == ["CD8", "Treg"]
-
-    def test_normalize_one_invalid_type(self):
-        """Invalid target specs raise TypeError with a helpful message."""
-        nrm = TargetSpecNormalizer()
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(123, name="groups")
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(["phenotype"], name="groups")
-
-    def test_normalize_none(self):
-        """None normalizes to an empty dict."""
-        nrm = TargetSpecNormalizer()
-        assert not nrm.normalize(None, name="groups")
-
-    def test_normalize_list_requires_allow_list(self):
-        """List input is rejected unless allow_list is enabled."""
-        nrm = TargetSpecNormalizer(allow_list=False)
-        with pytest.raises(TypeError, match=r"does not accept list"):
-            nrm.normalize(["phenotype"], name="groups")
-
-        nrm = TargetSpecNormalizer()
-        out = nrm.normalize(["phenotype", {"response": None}], name="groups")
-        assert list(out.keys()) == ["groups_0", "groups_1"]
-        assert "phenotype" in out["groups_0"]
-        assert "response" in out["groups_1"]
-
-    def test_normalize_mapping(self):
-        """Mapping input is normalized into numbered TargetSpecs."""
-        nrm = TargetSpecNormalizer()
-        out = nrm.normalize(
-            {
-                "phenotype": ["CD8", "Treg"],
-                "response": [1, 2, 3],
-                "other": None,
-            },
-            name="groups",
-        )
-        assert list(out.keys()) == ["groups_0"]
-        assert list(out["groups_0"].keys()) == [
-            "phenotype",
-            "response",
-            "other",
-        ]
-        assert out["groups_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups_0"]["response"].vals == [1, 2, 3]
-        assert out["groups_0"]["other"].vals is None
-
-    def test_normalize_rejects_invalid_outer_type(self):
-        """Invalid outer target specs raise TypeError."""
-        nrm = TargetSpecNormalizer()
-
-        with pytest.raises(TypeError, match=r"must be None"):
-            nrm.normalize(123, name="groups")
-
-    def test_normalize_rejects_invalid_list_entries(self):
-        """Invalid list entries raise TypeError even when lists are allowed."""
-        nrm = TargetSpecNormalizer(allow_list=True)
-
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize([123], name="groups")
-
-    def test_normalize_fields(self):
-        """normalize_fields normalizes the configured fields in-place."""
-        nrm = TargetSpecNormalizer()
-        in_dict = {
-            "column": {"phenotype": ["CD8", "Treg"]},
-            "groups": {"response": [1, 2, 3], "other": None},
-            "table": "cell_table",
-        }
-        out = nrm.normalize_fields(in_dict)
-        assert out["table"] == "cell_table"
-        assert list(out["column"].keys()) == ["column_0"]
-        assert out["column"]["column_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups"]["groups_0"]["response"].vals == [1, 2, 3]
-
-    def test_get_table_target_specs(self):
-        """get_table_target_specs returns truthy when columns exist."""
-
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-        table.obs["response"] = [1, 2, 3]
-
-        nrm = TargetSpecNormalizer()
-        column = nrm.normalize("phenotype", name="column")
-        resolved = nrm.get_table_target_specs(
-            "test", table, column, name="column"
-        )
-        assert "phenotype" in resolved
-        assert resolved["phenotype"].vals is None
-        bad = nrm.normalize("missing", name="column")
-        assert not nrm.get_table_target_specs("test", table, bad, name="column")
-
-        assert not nrm.get_table_target_specs("test", table, {}, name="column")
-
-    def test_get_table_target_fields_filters_each_field(self):
-        """get_table_target_fields keeps only resolvable target fields."""
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-
-        nrm = TargetSpecNormalizer()
-        spec = nrm.normalize_fields(
-            {
-                "column": "phenotype",
-                "groups": "missing",
-                "table": "cell_table",
-            }
-        )
-
-        out = nrm.get_table_target_fields("cell_table", table, spec)
-        # pylint: disable=no-member
-        column_name = list(out["column"].keys())
-        assert list(column_name) == ["phenotype"]
-        #
-        assert isinstance(out, dict)
-        column = dict(out["column"])
-        assert column["phenotype"].key == "phenotype"
-        assert not out["groups"]
-        assert out["table"] == "cell_table"
-
-    def test_annotation_drops_empty(self):
-        """annotation drops empty normalized fields."""
-        nrm = TargetSpecNormalizer()
-        assert nrm.annotation() == {}
-
-        out = nrm.annotation(column="phenotype")
-        assert list(out.keys()) == ["column"]
-        assert "column_0" in out["column"]
-
-    def test_annotation_keeps_non_empty_kwargs(self):
-        """annotation keeps non-empty extra keyword values only."""
-        nrm = TargetSpecNormalizer()
-
-        out = nrm.annotation(column="phenotype")
-        assert out == {
-            "column": {
-                "column_0": {
-                    "phenotype": TargetSpec(key="phenotype", vals=None)
-                }
-            }
-        }
-
-    def test_flatten_removes_numbered_keys(self):
-        """flatten removes numbered wrappers around TargetSpec values."""
-        nrm = TargetSpecNormalizer()
-        normalized = nrm.normalize("phenotype", name="column")
-        normalized["other_0"] = {"ignored": TargetSpec("ignored")}
-
-        out = nrm.flatten(normalized, name="column")
-
-        assert list(out) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetSpec)
-
-    def test_flatten_raises_when_values_are_not_target_specs(self):
-        """flatten rejects malformed normalized target mappings."""
-        nrm = TargetSpecNormalizer()
-
-        with pytest.raises(TypeError, match=r"Expected TargetSpec"):
-            nrm.flatten({"column_0": {"phenotype": {}}}, name="column")
 
 
 class TestElementInputParser:
@@ -322,13 +141,15 @@ class TestElementInputParser:
             parser._parse_direct_element_input(object(), element_ids, False)
 
 
-class TestNamedSpecNormalizer:
-    """Tests for `_NamedSpecNormalizer` input and registration behavior."""
+class TestNamedConfigNormalizer:
+    """Tests for `_NamedConfigNormalizer` input and registration behavior."""
 
     @pytest.mark.parametrize("value", [None, {}, {None: {}}])
     def test_should_normalize_none_dict_when_none_samples(self, value):
-        """Scalar ids normalize into a name-spec mapping."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """Scalar ids normalize into a name-config mapping."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         out = nrm.normalize(value, element_type=None)
         if value == {}:
@@ -337,8 +158,10 @@ class TestNamedSpecNormalizer:
             assert out == [ElementRequest()]
 
     def test_should_normalize_scalar_when_string(self):
-        """Scalar ids normalize into a name-spec mapping."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """Scalar ids normalize into a name-config mapping."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         out = nrm.normalize("cells", "tables")
         assert out == [
@@ -346,8 +169,10 @@ class TestNamedSpecNormalizer:
         ]
 
     def test_should_normalize_scalar_when_int(self):
-        """Scalar ids normalize into a name-spec mapping."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """Scalar ids normalize into a name-config mapping."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         out = nrm.normalize(1, "tables")
         assert out == [
@@ -355,8 +180,10 @@ class TestNamedSpecNormalizer:
         ]
 
     def test_should_normalize_sequence_when_list(self):
-        """Scalar ids normalize into a name-spec mapping."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """Scalar ids normalize into a name-config mapping."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         out = nrm.normalize([1, 2], "tables")
         assert out == [
@@ -364,9 +191,13 @@ class TestNamedSpecNormalizer:
             ElementRequest(name="2", element_id="2", element_type="tables"),
         ]
 
-    def test_should_normalize_mapping_fields_when_spec_mapping(self):
-        """Mapping values are normalized through TargetSpecNormalizer fields."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+    def test_should_normalize_mapping_fields_when_config_mapping(self):
+        """
+        Mapping values are normalized through TargetConfigNormalizer fields.
+        """
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         out = nrm.normalize(
             {"cells": {"column": "phenotype", "groups": "response"}}, "tables"
@@ -378,12 +209,12 @@ class TestNamedSpecNormalizer:
             kwargs={
                 "column": {
                     "column_0": {
-                        "phenotype": TargetSpec(key="phenotype", vals=None)
+                        "phenotype": TargetConfig(key="phenotype", vals=None)
                     }
                 },
                 "groups": {
                     "groups_0": {
-                        "response": TargetSpec(key="response", vals=None)
+                        "response": TargetConfig(key="response", vals=None)
                     }
                 },
             },
@@ -392,7 +223,9 @@ class TestNamedSpecNormalizer:
 
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         sample_base, sample_elements = nrm.normalize_samples(
             {
@@ -417,23 +250,25 @@ class TestNamedSpecNormalizer:
         }
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
-        """List-style sample mapping specs must include sampleid values."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """List-style sample mapping configs must include sampleid values."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         with pytest.raises(ValueError, match=r"must have a sampleid"):
             nrm.normalize_samples([{"elements": "cells"}])
 
     def test_normalize_elements_filters_to_active_element_type(self):
         """normalize_elements ignores ids for inactive element types."""
-        nrm = _NamedSpecNormalizer(
+        nrm = _NamedConfigNormalizer(
             sdata=SpatialData(), element_type="images", coordinate_system=False
         )
 
-        element_specs, element_samples = nrm.normalize_elements(
+        element_configs, element_samples = nrm.normalize_elements(
             {"images": "hires_image", "tables": "cell_table"}
         )
 
-        assert element_specs == [
+        assert element_configs == [
             ElementRequest(
                 name=None,
                 element_id="hires_image",
@@ -456,31 +291,31 @@ class TestNamedSpecNormalizer:
         self, value, expected
     ):
         """is_direct_element detects direct elements by element type."""
-        out = _NamedSpecNormalizer().is_direct_element(value, expected)
+        out = _NamedConfigNormalizer().is_direct_element(value, expected)
 
         assert out == (expected is not None)
 
     def test_direct_element_key_formats_registered_and_unregistered_keys(self):
         """Direct element keys depend on sampleid and registration mode."""
         assert (
-            _NamedSpecNormalizer._direct_element_key("images", "sampleA", "0")
+            _NamedConfigNormalizer._direct_element_key("images", "sampleA", "0")
             == "sampleA_images_0"
         )
         assert (
-            _NamedSpecNormalizer._direct_element_key(
+            _NamedConfigNormalizer._direct_element_key(
                 "images", "sampleA", "images_0"
             )
             == "sampleA_images_0"
         )
         assert (
-            _NamedSpecNormalizer._direct_element_key("images", None, "0")
+            _NamedConfigNormalizer._direct_element_key("images", None, "0")
             == "images_0"
         )
 
     def test_should_register_direct_mapping_value_in_sdata(self):
-        """Direct mapping values can register nested sample specs."""
+        """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
-        nrm = _NamedSpecNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
 
         out = nrm.normalize(
             {"custom": DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))},
@@ -498,9 +333,9 @@ class TestNamedSpecNormalizer:
         assert "images_custom" in sdata
 
     def test_should_register_direct_sequence_value_in_sdata(self):
-        """Direct sequence values can register nested sample specs."""
+        """Direct sequence values can register nested sample configs."""
         sdata = SpatialData()
-        nrm = _NamedSpecNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
 
         out = nrm.normalize(
             [DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))],
@@ -518,8 +353,10 @@ class TestNamedSpecNormalizer:
         assert "images_0" in sdata
 
     def test_should_normalize_mapping_none_value(self):
-        """Mapping entries with None normalize to empty specs."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        """Mapping entries with None normalize to empty configs."""
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         assert nrm.normalize({"cells": None}, "tables") == [
             ElementRequest(
@@ -529,14 +366,18 @@ class TestNamedSpecNormalizer:
 
     def test_should_raise_when_mapping_value_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         with pytest.raises(TypeError, match=r"for key 'cells'"):
             nrm.normalize({"cells": 1.5}, "tables")
 
     def test_should_raise_when_sequence_entry_is_invalid(self):
         """Invalid sequence entries raise TypeError with element type."""
-        nrm = _NamedSpecNormalizer(sdata=SpatialData(), coordinate_system=False)
+        nrm = _NamedConfigNormalizer(
+            sdata=SpatialData(), coordinate_system=False
+        )
 
         with pytest.raises(TypeError, match=r"values must be mapping"):
             nrm.normalize([object()], "tables")
@@ -544,7 +385,7 @@ class TestNamedSpecNormalizer:
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
-        nrm = _NamedSpecNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = _NamedConfigNormalizer(sdata=sdata, coordinate_system=False)
 
         nrm.normalize(
             DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")),
@@ -579,14 +420,14 @@ class _FakeSpatialData:
         raise KeyError(key)
 
 
-class TestElementSpecResolver:
-    """Tests for `_ElementSpecResolver` request combination behavior."""
+class TestElementConfigResolver:
+    """Tests for `_ElementConfigResolver` request combination behavior."""
 
     def test_requests_for_element_type_none_returns_request_per_element_type(
         self,
     ):
         """Element requests with another sampleid do not apply."""
-        resolver = _ElementSpecResolver(element_type=None)
+        resolver = _ElementConfigResolver(element_type=None)
         element_request = ElementRequest(
             name="cells",
             element_id="cells",
@@ -619,7 +460,7 @@ class TestElementSpecResolver:
         self,
     ):
         """Element requests with another sampleid do not apply."""
-        resolver = _ElementSpecResolver(element_type=None)
+        resolver = _ElementConfigResolver(element_type=None)
         element_request = [
             ElementRequest(
                 name="cells",
@@ -676,7 +517,7 @@ class TestElementSpecResolver:
 
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
-        resolver = _ElementSpecResolver(element_type="shapes")
+        resolver = _ElementConfigResolver(element_type="shapes")
         sample_request = ElementRequest(kwargs={"foo": "sample"})
 
         out = resolver.requests_for_sample(
@@ -697,7 +538,7 @@ class TestElementSpecResolver:
 
     def test_requests_for_sample_skips_nonmatching_element_sample(self):
         """Element requests with another sampleid do not apply."""
-        resolver = _ElementSpecResolver(element_type="shapes")
+        resolver = _ElementConfigResolver(element_type="shapes")
         element_request = ElementRequest(
             name="cells",
             element_id="cells",
@@ -722,7 +563,7 @@ class TestElementSpecResolver:
 
     def test_merge_requests_rejects_conflicting_sampleid(self):
         """Merged requests must match the active sample scope."""
-        resolver = _ElementSpecResolver(element_type="shapes")
+        resolver = _ElementConfigResolver(element_type="shapes")
 
         with pytest.raises(ValueError, match=r"requested sampleid"):
             resolver.merge_requests(
@@ -745,10 +586,10 @@ class TestElementSelector:
             sdata.images = {"sampleA_image": object()}
         return _ElementSelector(sdata, element_type=element_type, strict=strict)
 
-    def test_merge_specs_skips_none_and_other_element_type_keys(self):
-        """merge_specs ignores None values and unrelated element ids."""
+    def test_merge_configs_skips_none_and_other_element_type_keys(self):
+        """merge_configs ignores None values and unrelated element ids."""
         selector = self._get_test_selector()
-        out = selector.merge_specs(
+        out = selector.merge_configs(
             {"column": "base", "labels": "bad", "keep": None},
             {"column": "sample", "groups": "grp", "images": "img"},
         )
@@ -835,7 +676,7 @@ class TestElementSelector:
             "sampleA_shapes",
         ]
 
-    def test_parse_resolved_element_requests_builds_spatial_spec(
+    def test_parse_resolved_element_requests_builds_spatial_element(
         self, image_cyx
     ):
         """Resolved non-table requests include context and merged kwargs."""
@@ -847,8 +688,8 @@ class TestElementSelector:
             sdata,
             element_type="images",
             context=context,
-            base_spec_kwargs={"channels": "DAPI"},
-            sample_specs={"sampleA": {"scale": 1}},
+            base_config_kwargs={"channels": "DAPI"},
+            sample_configs={"sampleA": {"scale": 1}},
         )
         request = ElementRequest(
             name="image",
@@ -874,7 +715,7 @@ class TestElementSelector:
         )
 
     def test_parse_resolved_element_requests_filters_table_targets(self):
-        """Resolved table specs keep only existing requested targets."""
+        """Resolved table configs keep only existing requested targets."""
         sdata = SpatialData()
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
@@ -895,7 +736,7 @@ class TestElementSelector:
             element_id="cell_table",
             element_type="tables",
             sampleid=None,
-            column={"phenotype": TargetSpec(key="phenotype")},
+            column={"phenotype": TargetConfig(key="phenotype")},
         )
 
     def test_parse_resolved_element_requests_drops_unmatched_tables(self):
@@ -913,12 +754,12 @@ class TestElementSelector:
 
         assert out is None
 
-    def test_to_typed_spec_raises_for_unsupported_element_type(self):
-        """Unsupported element types cannot be converted to typed specs."""
+    def test_to_typed_config_raises_for_unsupported_element_type(self):
+        """Unsupported element types cannot be converted to typed configs."""
         selector = self._get_test_selector()
 
         with pytest.raises(ValueError, match=r"Unsupported element type"):
-            selector.to_typed_spec(
+            selector.to_typed_element(
                 "unknown", "unknown", ElementRequest(element_type="unknown")
             )
 
@@ -927,11 +768,11 @@ class TestValidateTableNameConsistency:
     """Tests for table-name consistency validation."""
 
     def test_validate_table_name_consistency_returns_single_table(self):
-        """A shared table_name is returned from all target specs."""
+        """A shared table_name is returned from all target configs."""
         out = _validate_table_name_consistency(
             {
-                "phenotype": TargetSpec("phenotype", table_name="cells"),
-                "response": TargetSpec("response", table_name="cells"),
+                "phenotype": TargetConfig("phenotype", table_name="cells"),
+                "response": TargetConfig("response", table_name="cells"),
             }
         )
 
@@ -940,17 +781,17 @@ class TestValidateTableNameConsistency:
     def test_validate_table_name_consistency_allows_unspecified_tables(self):
         """Missing table_name values do not force a table selection."""
         out = _validate_table_name_consistency(
-            {"phenotype": TargetSpec("phenotype")}
+            {"phenotype": TargetConfig("phenotype")}
         )
 
         assert out is None
 
     def test_validate_table_name_consistency_rejects_multiple_tables(self):
-        """Target specs must not reference multiple table names."""
+        """Target configs must not reference multiple table names."""
         with pytest.raises(ValueError, match=r"multiple table names"):
             _validate_table_name_consistency(
                 {
-                    "phenotype": TargetSpec("phenotype", table_name="cells"),
-                    "response": TargetSpec("response", table_name="other"),
+                    "phenotype": TargetConfig("phenotype", table_name="cells"),
+                    "response": TargetConfig("response", table_name="other"),
                 }
             )

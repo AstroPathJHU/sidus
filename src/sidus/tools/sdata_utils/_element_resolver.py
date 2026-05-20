@@ -17,15 +17,15 @@ from sidus.tools.sdata_utils._elements import (
     ElementRequest,
     BaseElement,
     SpatialContext,
-    TargetSpec,
+    TargetConfig,
     ShapesElement,
     DataElementType,
+    TargetConfigNormalizer,
 )
 from sidus.tools.sdata_utils._element_resolver_utils import (
-    TargetSpecNormalizer,
-    _NamedSpecNormalizer,
+    _NamedConfigNormalizer,
     _ElementInputParser,
-    _ElementSpecResolver,
+    _ElementConfigResolver,
     _ElementSelector,
     _validate_table_name_consistency,
 )
@@ -70,7 +70,7 @@ class ElementResolver:
         >>> handler.elements
         ["sampleA_image_hires"]
 
-        Use mapping-based element-id input with per-element specs
+        Use mapping-based element-id input with per-element configs
         and multiple samples.
 
         >>> handler = ElementResolver(
@@ -146,7 +146,9 @@ class ElementResolver:
             element_type, sampleid, element_ids
         )
         #
-        self._spec_resolver = _ElementSpecResolver(element_type=element_type)
+        self._config_resolver = _ElementConfigResolver(
+            element_type=element_type
+        )
         self._selector = _ElementSelector(
             self.sdata,
             element_type,
@@ -163,47 +165,47 @@ class ElementResolver:
         The element keys that match selection criteria.
 
         Structured as a nested mapping of sample ID to element type to
-        element key to resolved target spec.
+        element key to resolved target config.
         """
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
     def _parse_and_validate_input(self, element_type, sampleid, element_ids):
         """
-        Parse and validate input data and selection specifications.
+        Parse and validate input data and selection configurations.
         """
-        named_normalizer = _NamedSpecNormalizer(
+        named_normalizer = _NamedConfigNormalizer(
             self.sdata, element_type, self.context.coordinate_system
         )
-        sample_specs, self._sample_element_specs = (
+        sample_configs, self._sample_element_configs = (
             named_normalizer.normalize_samples(sampleid)
         )
-        self._element_specs, element_samples = (
+        self._element_configs, element_samples = (
             named_normalizer.normalize_elements(element_ids)
         )
         #
-        self._samples = set(self._sample_element_specs) | element_samples
+        self._samples = set(self._sample_element_configs) | element_samples
         #
         if not self._samples:
-            self._sample_element_specs = {None: {None: ElementRequest()}}
+            self._sample_element_configs = {None: {None: ElementRequest()}}
             self._samples = {None}
         #
-        return sample_specs
+        return sample_configs
 
     def parse_elements(self, sampleid: str | None) -> None:
         """
         Resolve and select one element group for one sample scope.
 
         This applies precedence rules across base, sample-level, and
-        element-level specs, then resolves concrete element keys in
+        element-level configs, then resolves concrete element keys in
         :attr:`~.ElementResolver.sdata`.
         """
         sample_elements: dict[str | None, ElementRequest] = (
-            self._sample_element_specs.get(sampleid, {})
+            self._sample_element_configs.get(sampleid, {})
         )
 
-        request_candidates = self._spec_resolver.requests_for_sample(
-            sampleid, self._element_specs, sample_elements
+        request_candidates = self._config_resolver.requests_for_sample(
+            sampleid, self._element_configs, sample_elements
         )
 
         for element_request, sample_request, request in request_candidates:
@@ -266,7 +268,7 @@ class AnnotatedElementResolver:
 
     Args:
         data: A :class:`~spatialdata.SpatialData` object.
-        elements: A list of :class:`~.BaseElementSpec` objects to resolve for
+        elements: A list of :class:`~.BaseElement` objects to resolve for
             annotation-aligned filtering.
         element_type: Element type to resolve for annotation-aligned filters.
             Must be ``"shapes"`` or ``"points"``.
@@ -305,7 +307,7 @@ class AnnotatedElementResolver:
         self.elements = elements
 
         #
-        self._shape_target_normalizer = TargetSpecNormalizer()
+        self._shape_target_normalizer = TargetConfigNormalizer()
 
     @property
     def elements_by_sample(self) -> dict[str, list[ShapesElement]]:
@@ -413,7 +415,7 @@ class AnnotatedElementResolver:
 
     def _get_annotation_target_from_tables(
         self,
-        target_kwargs: dict[str, TargetSpec],
+        target_kwargs: dict[str, TargetConfig],
         sampleid: str | None,
         candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
@@ -496,34 +498,34 @@ class AnnotatedElementResolver:
                 matched.append(element.element_id)
         return matched
 
-    def _set_target(self, target_name, spec, name, base_filters: bool = True):
-        target_spec = [
+    def _set_target(self, target_name, config, name, base_filters: bool = True):
+        target_config = [
             element
             for element in self.elements
             if element.element_id == target_name
         ]
-        if len(target_spec) == 0:
+        if len(target_config) == 0:
             raise ValueError(
-                f"Cannot set filter target {name}={spec} for element "
+                f"Cannot set filter target {name}={config} for element "
                 f"{target_name!r} because it is not among the selected "
                 f"elements: {[e.element_id for e in self.elements]}."
             )
-        if len(target_spec) > 1:
+        if len(target_config) > 1:
             raise ValueError(
                 f"Multiple selected elements have the same element_id "
-                f"{target_name!r}, cannot set filter target {name}={spec}."
+                f"{target_name!r}, cannot set filter target {name}={config}."
             )
-        target_spec = target_spec[0]
+        target_config = target_config[0]
         #
-        old_spec = getattr(target_spec, name)
-        if old_spec is not None and len(old_spec) > 0 and base_filters:
+        old_config = getattr(target_config, name)
+        if old_config is not None and len(old_config) > 0 and base_filters:
             return
-        setattr(target_spec, name, spec)
+        setattr(target_config, name, config)
 
     def _assign_filter_target(
         self,
         val_name: str,
-        spec: dict[str, TargetSpec] | TargetSpec,
+        config: dict[str, TargetConfig] | TargetConfig,
         sampleid: str | None,
         candidate_elements: list[BaseElement],
         base_filters: bool = True,
@@ -532,19 +534,19 @@ class AnnotatedElementResolver:
         Assign one normalized filter specification to resolved targets.
         """
         direct_matches = self._resolve_direct_element_matches(
-            list(spec.keys()), candidate_elements
+            list(config.keys()), candidate_elements
         )
         if direct_matches:
             for element_id in direct_matches:
-                self._set_target(element_id, spec, val_name, base_filters)
+                self._set_target(element_id, config, val_name, base_filters)
             return
 
         table_name, annotation_target = self._get_annotation_target_from_tables(
-            spec, sampleid, candidate_elements
+            config, sampleid, candidate_elements
         )
-        for v in spec.values():
+        for v in config.values():
             v.table_name = table_name
-        self._set_target(annotation_target, spec, val_name, base_filters)
+        self._set_target(annotation_target, config, val_name, base_filters)
 
     def _parse_filter_input(
         self,
@@ -556,19 +558,25 @@ class AnnotatedElementResolver:
         """
         Normalize ``column`` / ``groups`` and dispatch filter assignments.
         """
-        column_specs = self._shape_target_normalizer.normalize(column, "column")
-        group_specs = self._shape_target_normalizer.normalize(groups, "groups")
+        column_configs = self._shape_target_normalizer.normalize(
+            column, "column"
+        )
+        group_configs = self._shape_target_normalizer.normalize(
+            groups, "groups"
+        )
         #
-        for spec in column_specs.values():
+        for config in column_configs.values():
             for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target("column", spec, sampleid, elements)
+                self._assign_filter_target("column", config, sampleid, elements)
 
-        for spec in group_specs.values():
+        for config in group_configs.values():
             for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target("groups", spec, sampleid, elements)
+                self._assign_filter_target("groups", config, sampleid, elements)
 
     def _parse_prelabeled_filters(self) -> None:
-        """Apply resolved sample/element mapping specs to selected elements."""
+        """
+        Apply resolved sample/element mapping configs to selected elements.
+        """
 
         for sampleid, elements in self.elements_by_sample.items():
             for element in elements:
@@ -590,7 +598,9 @@ class AnnotatedElementResolver:
                     )
 
     def _enforce_element_filter_defaults(self) -> None:
-        """Apply resolved sample/element mapping specs to selected elements."""
+        """
+        Apply resolved sample/element mapping configs to selected elements.
+        """
 
         for _, elements in self.elements_by_sample.items():
             for element in elements:

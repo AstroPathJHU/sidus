@@ -15,7 +15,7 @@ from sidus.tools.sdata_utils._element_resolver import (
 from sidus.tools.sdata_utils._elements import (
     PointsElement,
     SpatialContext,
-    TargetSpec,
+    TargetConfig,
     ImagesElement,
     ShapesElement,
     TablesElement,
@@ -54,7 +54,7 @@ class TestElementResolverDirectElementInput:
     """Tests for `ElementResolver`."""
 
     @pytest.mark.parametrize(
-        ("data", "requested", "element", "expected", "spec_cls"),
+        ("data", "requested", "element", "expected", "config_cls"),
         [
             pytest.param(_img_data, None, "images", "images_0", ImagesElement),
             pytest.param(
@@ -71,7 +71,7 @@ class TestElementResolverDirectElementInput:
         ],
     )
     def test_direct_non_points_elements(
-        self, image_cyx, data, requested, element, expected, spec_cls
+        self, image_cyx, data, requested, element, expected, config_cls
     ):
         """Direct image, shapes, and table inputs resolve by type."""
         data = data(image_cyx)
@@ -81,7 +81,7 @@ class TestElementResolverDirectElementInput:
         assert list(elements.keys()) == [expected]
         assert elements[expected] is data
         _ = es.resolve()
-        assert es.elements[0] == spec_cls(
+        assert es.elements[0] == config_cls(
             name=None,
             element_id=expected,
             element_type=element,
@@ -146,7 +146,7 @@ class TestElementResolverTables:
             element_type="tables",
             sampleid=sampleid,
             column=(
-                {"total_counts": TargetSpec(key="total_counts")}
+                {"total_counts": TargetConfig(key="total_counts")}
                 if column == "total_counts"
                 else None
             ),
@@ -242,7 +242,7 @@ class TestElementResolverImages:
         assert {e.element_id for e in elements} == expected_ids
 
     def test_sampleid_mapping_multiple_samples(self, image_cyx):
-        """sampleid may be a mapping of sample keys -> sample specs."""
+        """sampleid may be a mapping of sample keys -> sample configs."""
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_image"] = sdata["test_hires_image"].copy()
         es = ElementResolver(
@@ -262,7 +262,7 @@ class TestElementResolverImages:
         }
 
     def test_sampleid_mapping_nested_element_ids(self, image_cyx):
-        """sample specs may include nested element id selections."""
+        """sample configs may include nested element id selections."""
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver(
             data=sdata,
@@ -275,7 +275,7 @@ class TestElementResolverImages:
         assert {es.elements[0].element_id} == {"test_hires_image"}
 
     def test_element_id_mapping_selects_expected(self, image_cyx):
-        """Element-id args may be mappings of id -> element spec."""
+        """Element-id args may be mappings of id -> element config."""
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver(
             data=sdata,
@@ -327,11 +327,11 @@ class TestElementResolverShapes:
             _ = es.resolve()
 
 
-class TestElementResolverElementSpecMerging:
-    """Tests for merging of element specs from different sources."""
+class TestElementResolverElementConfigMerging:
+    """Tests for merging of element configs from different sources."""
 
-    def test_element_id_mapping_preserves_element_spec(self, image_cyx):
-        """Per-element specs from mappings are merged into final specs."""
+    def test_element_id_mapping_preserves_element_config(self, image_cyx):
+        """Per-element configs from mappings are merged into final configs."""
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver(
             data=sdata,
@@ -345,7 +345,7 @@ class TestElementResolverElementSpecMerging:
         assert es.elements[0].kwargs["foo"] == "bar"
 
     @pytest.mark.parametrize(
-        "sampleid_spec",
+        "sampleid_config",
         [
             pytest.param(
                 {"test": {"elements": "test_shapes", "column": "total_counts"}},
@@ -368,20 +368,20 @@ class TestElementResolverElementSpecMerging:
         ],
     )
     def test_sampleid_mapping_nested_samples_column(
-        self, image_cyx, sampleid_spec
+        self, image_cyx, sampleid_config
     ):
-        """Nested sample element specs propagate column selections."""
+        """Nested sample element configs propagate column selections."""
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver(
             data=sdata,
             element_type="shapes",
-            sampleid=sampleid_spec,
+            sampleid=sampleid_config,
         )
         _ = es.resolve()
 
         assert {es.elements[0].sampleid} == {"test"}
         assert {es.elements[0].element_id} == {"test_shapes"}
-        idx_name = TargetSpec(key="total_counts")
+        idx_name = TargetConfig(key="total_counts")
         assert es.elements[0].column == {"column_0": {"total_counts": idx_name}}
 
     def test_global_element_selector_replicates_across_samples(self, image_cyx):
@@ -502,7 +502,7 @@ class TestElementResolverElementSpecMerging:
         assert es.elements[0].kwargs["foo"] == "sample"
 
     def test_same_element_different_names_preserves_aliases(self, image_cyx):
-        """Different logical names for one element remain separate specs."""
+        """Different logical names for one element remain separate configs."""
         sdata = _dummy_sdata(image_cyx)
 
         es = ElementResolver(
@@ -524,7 +524,7 @@ class TestElementResolverElementSpecMerging:
         }
 
     def test_same_name_and_element_does_not_duplicate(self, image_cyx):
-        """Same named sample/global request resolves to one final spec."""
+        """Same named sample/global request resolves to one final config."""
         sdata = _dummy_sdata(image_cyx)
 
         es = ElementResolver(
@@ -740,7 +740,7 @@ class TestAnnotatedElementResolver:
     def test_should_assign_table_targets_when_column_is_only_in_table(
         self, image_cyx
     ):
-        """Table-derived keys should populate table_name on target specs."""
+        """Table-derived keys should populate table_name on target configs."""
         sdata = _dummy_sdata(image_cyx)
         elements = ElementResolver(
             data=sdata,

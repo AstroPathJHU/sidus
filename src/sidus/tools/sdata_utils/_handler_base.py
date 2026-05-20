@@ -113,24 +113,25 @@ class DataHandlerBase:
         element: BaseElement,
         *,
         as_objects: bool = False,
-        include_specs: bool = False,
+        include_configs: bool = False,
     ) -> Any:
         """
         Return a queried element value in the requested output format.
 
-        If ``include_objects=False``, returns the resolved spec for the
+        If ``include_objects=False``, returns the resolved config for the
         element. If ``include_objects=True``, returns a dict containing the
-        resolved spec and the element object itself under the "element" key.
+        resolved config and the element object itself under the "element" key.
 
         Args:
             element: The element that has been selected.
             as_objects: Whether to return element objects instead of just
-                their specs.
-            include_specs: Whether to include the resolved specs in the output.
+                their configs.
+            include_configs: Whether to include the resolved configs in the
+                output.
         """
         if not as_objects:
             return element
-        if include_specs:
+        if include_configs:
             return {
                 "element": self.sdata[element.element_id],
                 **asdict(element),
@@ -143,13 +144,13 @@ class DataHandlerBase:
         sampleid: str | Sequence[str] | None = None,
         *,
         as_objects: bool = False,
-        include_specs: bool = False,
+        include_configs: bool = False,
     ) -> list[BaseElement] | list[dict[str, Any]]:
         """
         Return nested elements filtered by id, sample, and/or type.
 
         The output format is a nested mapping of sampleid -> element type
-        -> element id -> resolved spec, optionally including element objects
+        -> element id -> resolved config, optionally including element objects
         under the "element" key.
 
         Args:
@@ -158,12 +159,13 @@ class DataHandlerBase:
             sampleid: Sample id(s) to filter by. If ``None``, no filtering is
                 applied on sample ids.
             as_objects: Whether to return element objects instead of just
-                their specs.
-            include_specs: Whether to include the resolved specs in the output.
+                their configs.
+            include_configs: Whether to include the resolved configs in the
+                output.
 
         Returns:
             A nested mapping of sampleid -> element type -> element id ->
-            resolved spec, optionally including element objects
+            resolved config, optionally including element objects
             under the "element" key.
         """
         id_filter = self._normalize_filter_values(element_id)
@@ -183,7 +185,7 @@ class DataHandlerBase:
                 self._validate_element_query(
                     element,
                     as_objects=as_objects,
-                    include_specs=include_specs,
+                    include_configs=include_configs,
                 )
             )
         #
@@ -228,7 +230,7 @@ class DataHandlerBase:
         sampleid: str | Sequence[str] | None = None,
         *,
         as_objects: bool = True,
-        include_specs: bool = False,
+        include_configs: bool = False,
     ) -> list[Any | BaseElement] | list[dict[str, Any]]:
         """
         Return element objects filtered by id, sample, and/or type.
@@ -239,19 +241,20 @@ class DataHandlerBase:
             sampleid: Sample id(s) to filter by. If ``None``, no filtering is
                 applied on sample ids.
             as_objects: Whether to return element objects instead of just
-                their specs.
-            include_specs: Whether to include the resolved specs in the output.
+                their configs.
+            include_configs: Whether to include the resolved configs in the
+                output.
 
         Returns:
             A nested mapping of sampleid -> element type -> element id ->
-            element object, optionally including resolved specs under the
-            "spec" key.
+            element object, optionally including resolved configs under the
+            "config" key.
         """
         queried = self.query_elements(
             element_id,
             sampleid,
             as_objects=as_objects,
-            include_specs=include_specs,
+            include_configs=include_configs,
         )
         return queried
 
@@ -261,7 +264,7 @@ class DataHandlerBase:
         sampleid: str | None = None,
         *,
         as_object: bool = True,
-        include_specs: bool = False,
+        include_configs: bool = False,
     ) -> dict[str, Any] | BaseElement:
         """
         Get the image element to use
@@ -271,7 +274,8 @@ class DataHandlerBase:
                 is applied on element ids.
             sampleid: Sample id to filter by. If ``None``, no filtering is
                 applied on sample ids.
-            include_specs: Whether to include the resolved spec in the output.
+            include_configs: Whether to include the resolved config in the
+                output.
 
         Returns:
             The element object matching the specified filters.
@@ -280,7 +284,7 @@ class DataHandlerBase:
             element_id,
             sampleid,
             as_objects=as_object,
-            include_specs=include_specs,
+            include_configs=include_configs,
         )
         if len(matches) == 0:
             raise ValueError(
@@ -296,10 +300,10 @@ class DataHandlerBase:
 
     def iter_elements(self):
         """
-        Iterate over all elements, yielding their resolved specs and objects.
+        Iterate over all elements, yielding their resolved configs and objects.
         """
-        for spec in self.elements:
-            yield spec, self.get_element(spec)
+        for config in self.elements:
+            yield config, self.get_element(config)
 
     def _compute_property_default(
         self, prop: ElementProperty | None, element_id: str | None = None
@@ -356,7 +360,7 @@ class DataHandlerBase:
         """
         Get an attribute for the element.
 
-        First checks the input, then the element spec,
+        First checks the input, then the element config,
         and finally the shared context.
         """
         prop = ELEMENT_PROPERTY_REGISTRY.get(attr_name)
@@ -402,7 +406,7 @@ class DataHandlerBase:
         """
         Get the bounding box for the element.
 
-        First checks the input, then the element spec,
+        First checks the input, then the element,
         and finally the shared context.
         """
         return self.get_attr("bbox", bbox, element_id, scope=scope)
@@ -416,7 +420,7 @@ class DataHandlerBase:
         """
         Get the coordinate system for the element.
 
-        First checks the input, then the element spec, and finally the shared
+        First checks the input, then the element, and finally the shared
         context.
         """
         return self.get_attr(
@@ -431,7 +435,7 @@ class DataHandlerBase:
         """
         Get the scale for the element.
 
-        First checks the input, then the element spec, and finally the shared
+        First checks the input, then the element, and finally the shared
         context.
         """
         return self.get_attr("scale", scale, element_id)
@@ -479,7 +483,7 @@ class DataHandlerBase:
         """
         Get the default bounding box for an element.
 
-        This is used as a fallback when no bbox is specified in the element spec
+        This is used as a fallback when no bbox is configured in the element
         or the shared context. By default, this returns the bounds of the
         element in the coordinate system.
         """
@@ -534,7 +538,7 @@ class DataHandlerBase:
         Set the default spatial extent for all elements.
 
         This is used as a fallback when no bbox is specified in the element
-        specs or the shared context. By default, this sets the context bbox
+        or the shared context. By default, this sets the context bbox
         to the bounds of all elements in the coordinate system.
         """
         if self.element_type == DataElementType.TABLES:
