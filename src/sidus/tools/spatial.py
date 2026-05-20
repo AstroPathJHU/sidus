@@ -35,7 +35,7 @@ def join_geoms_on_category(
         label: A new label for the shape.
     """
     shape_data = ShapesHandler.from_inputs(
-        sdata, sampleid=sampleid, element_id=element_id, column=column
+        sdata, sampleid=sampleid, shapes_element_id=element_id, column=column
     )
     shapes = shape_data.get_shapes()
     shape_w_col = next(iter(shapes.values()))
