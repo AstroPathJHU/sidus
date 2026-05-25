@@ -155,9 +155,8 @@ class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids = [
         "sidus.tools.handlers._tables.TablesAnalyzer",
         "sidus.io._utils.PathUtils",
-        "sidus.plotting.viz_base.VizBase",
-        "sidus.plotting.hv_base.HVSDataPlotBase",
         "sidus.tools.apply_transforms.ApplyTransforms",
+        "sidus.plotting.hv_base.HVSDataPlotBase",
     ]
 
 
@@ -188,27 +187,55 @@ SUB_PATH_IO_NOTE = """
 SAMPLE_ELEMENTS_SUPPORT = """
 .. note::
 
-    When supported, the ``sampleid`` argument will be used to find elements
-    as a prefix with or without a prepending "sampleid\\_" and an optional
-    ``element`` argument. Furthermore, these arguments accept mapping-based
-    specifications.
+    The `sampleid` and `element` arguments are used to perform an
+    intelligent regex search for elements within the SpatialData object.
+    This allows passing short-hand input to these arguments vs having to
+    specify the full element key or full key for each element.
 
-    For example image elements in ``sampleid`` "sampleA" label "images" the
-    following would resolve to the elements:
+    For example, to find image elements with a `sampleid`\\:"A" and
+    a `image_element_id` "images" the following would resolve to the elements
+    (in order of precedence):
 
-        - ``sampleid = "sampleA"`` and ``images_element_id = "images"``
-        - ``sampleid = {"sampleA": {"images": "images"}}``
-        - ``images_element_id = "images"``
+        - `sampleid_A_images`
+        - `A_images`
+        - `images`
 
-    If the ``sampleid`` element is not found, the label argument will sometimes
-    return all elements with that label.
+    Thus, if we expand this to `sampleid:["A", "B", "C"`] and `image_element_id`
+    "images" we could resolve "images" elements for all three samples
+    conveniently.
+
+    Additionally, mappings can be passed to the arguments with keys that specify
+    either the `sampleid` or the `element`, respectively. `sampleid` - `element`
+    specifics should be provided to a "elements" key under the `sampleid`.
+
+    For example, for `sampleid`\\:
+    ```
+    sampleid = {
+        "A": {"elements": {"images" : {"channels": ["DAPI", "PDL1"]}}}},
+        "B": {"elements": {"images" : {"channels": "DAB"}}}},
+    }
+    ```
+
+    For `element`\\:
+    ```
+    element = {
+        "cell_boundaries": {"column": "PD1"},
+        "nuclei_boundaries": {"column": "phenotype"},
+    }
+    ```
 
     When mappings are resolved, precedence order (lowest to highest):
 
         1. Base spec (applies to all samples/elements)
-        2. Sample-level spec (applies to all elements in one sample)
-        3. Element-level spec (applies to one element across all samples)
+        2. Element-level spec (applies to one element across all samples)
+        3. Sample-level spec (applies to all elements in one sample)
         4. Sample-Element-level spec (applies to one element in one sample)
+
+.. note::
+
+    If an `element` and `sampleid` are passed, and no elements match
+    the `sampleid`, all elements with the `element` label will be returned.
+
 """
 
 PARAM_SUBSTITUTIONS = {
@@ -220,11 +247,95 @@ PARAM_SUBSTITUTIONS = {
         "on_samples: Perform only on the separate sample tables defined by "
         "having the same :term:`datatype_key`."
     ),
-    "element_sampleid": (
-        "sampleid: A specific sampleid to use. This will be used to find "
-        "elements as a prefix with or without a prepending ``sampleid``."
+    "data": (
+        "data: data: A :class:`~spatialdata.SpatialData`, SpatialElement, or "
+        ":class:`~anndata.AnnData` instance containing elements."
     ),
-    "element_coordinate_system": (
+    "sampleid": (
+        "sampleid: A specific sampleid to use. The `sampleid` is used "
+        "with `element` specific arguments to perform a regex search on "
+        " elements in the SpatialData object. The `sampleid` search looks "
+        "for elements that begin with the input string followed by an "
+        "underscore. The `sampleid` search also includes elements prefixed "
+        'with "sampleid\\_" (with preference for direct matches). For '
+        "example, passing `A` would match elements `sampleid_A_images` or "
+        "`A_images`). If `None`, no sampleid-based filtering is "
+        "performed. If a `sampleid` is provided but no elements are found, "
+        "the `sampleid` will be ignored and a warning will be issued. See the "
+        "note below for details on providing different input to these "
+        "arguments."
+    ),
+    "element_type": (
+        'element: One of "images", "labels", "shapes", '
+        '"points", or "tables". When provided, restrict '
+        "selection to that element type. If `None`, all "
+        "element types are resolved."
+    ),
+    # fmt: off
+    "images": (
+        "images: Image element to select in the SpatialData object. Allows "
+        "an element name, an element suffix, sequence of names/suffixes, "
+        "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
+        "or a mapping of a name to specific element variables "
+        "(e.g. `{\"images\": {\"channels\": \"channels\"}}\\}`). See the "
+        "note below for details on providing different input to `sampleid` "
+        "and `element` arguments."
+    ),
+    "labels": (
+        "labels: Label element to select in the SpatialData object. Allows "
+        "an element name, an element suffix, sequence of names/suffixes, "
+        "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
+        "or a mapping of a name to specific element variables "
+        "(e.g. `{\"labels\": {\"channels\": \"channels\"}}\\}`). See the "
+        "note below for details on providing different input to `sampleid` "
+        "and `element` arguments."
+    ),
+    "shapes": (
+        "shapes: Shape element to select in the SpatialData object. Allows "
+        "an element name, an element suffix, sequence of names/suffixes, "
+        "direct :class:`~geopandas.GeoDataFrame` objects, "
+        "or a mapping of a name to specific element variables "
+        "(e.g. `{\"shapes\": {\"column\": \"layer_name\"}}\\}`). See the "
+        "note below for details on providing different input to `sampleid` "
+        "and `element` arguments."
+    ),
+    "points": (
+        "points: Point element to select in the SpatialData object. Allows "
+        "an element name, an element suffix, sequence of names/suffixes, "
+        "direct :class:`~dask.dataframe.DataFrame` objects, "
+        "or a mapping of a name to specific element variables "
+        "(e.g. `{\"points\": {\"column\": \"phenotype\"}}\\}`). See the "
+        "note below for details on providing different input to `sampleid` "
+        "and `element` arguments."
+    ),
+    "tables": (
+        "tables: Table element to select in the SpatialData object. Allows "
+        "an element name, an element suffix, sequence of names/suffixes, "
+        "direct :class:`~pandas.DataFrame` objects, "
+        "or a mapping of a name to specific element variables "
+        "(e.g. `{\"tables\": {\"column\": \"phenotype\"}}\\}`). See the "
+        "note below for details on providing different input to `sampleid` "
+        "and `element` arguments."
+    ),
+    # fmt: on
+    "column": (
+        "column: Column target specification used to resolve table "
+        "annotation values. Accepts a string column name, mapping-based "
+        "target spec, or list (where supported) of those forms. "
+    ),
+    "var_column": (
+        "var_column: Optional ``table.var`` column used to "
+        "resolve values keyed by ``column``. When provided in target specs, "
+        "``column`` values are interpreted against the specified ``var`` "
+        "column."
+    ),
+    "groups": (
+        "groups: Group target specification for table filtering. "
+        "Accepts a mapping of group keys to filter specs, or a list of "
+        "mappings (where supported). Group keys should resolve to valid "
+        "table data keys."
+    ),
+    "coordinate_system": (
         "coordinate_system: Coordinate system selector "
         "or validator for resolved elements. If provided with a "
         ":class:`~spatialdata.SpatialData` input, elements are filtered to "
@@ -232,56 +343,11 @@ PARAM_SUBSTITUTIONS = {
         "systems are considered. If ``False``, coordinate-system consistency "
         "validation is skipped."
     ),
-    "element_images_id": (
-        "images_element_id: Image element selector. Accepts an "
-        "element key, key suffix, sequence of keys/suffixes, or direct "
-        ":class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects."
-    ),
-    "element_labels_id": (
-        "labels_element_id: Label element selector. Accepts an "
-        "element key, key suffix, sequence of keys/suffixes, or direct "
-        ":class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects."
-    ),
-    "element_shapes_id": (
-        "shapes_element_id: Shape element selector. Accepts an "
-        "element key, key suffix, sequence of keys/suffixes, or direct "
-        ":class:`~geopandas.GeoDataFrame` objects."
-    ),
-    "element_points_id": (
-        "points_element_id: Points element selector. Accepts an "
-        "element key, key suffix, sequence of keys/suffixes, or direct "
-        "points elements as a dask DataFrame."
-    ),
-    "element_table_name": (
-        "table_name: Table element selector. Accepts a table "
-        "key, key suffix, sequence of table keys/suffixes, or direct "
-        ":class:`~anndata.AnnData` table objects."
-    ),
-    "element_column": (
-        "column: Column target specification used to resolve table "
-        "annotation values. Accepts a string column name, mapping-based "
-        "target spec, or list (where supported) of those forms. "
-    ),
-    "element_var_column": (
-        "var_column: Optional ``table.var`` column used to "
-        "resolve values keyed by ``column``. When provided in target specs, "
-        "``column`` values are interpreted against the specified ``var`` "
-        "column."
-    ),
-    "element_groups": (
-        "groups: Group target specification for table filtering. "
-        "Accepts a mapping of group keys to filter specs, or a list of "
-        "mappings (where supported). Group keys should resolve to valid "
-        "table data keys."
-    ),
-    "annotated_element_column": (
-        "column: Annotation target specification for annotated shape/point "
-        "selection. Accepts a string, mapping, or list of specifications "
-        "that can resolve either directly on selected elements or through "
-        "their annotating tables."
+    "bbox": (
+        "bbox: A bounding box to use as a spatial filter on selected elements."
     ),
     "set_table_annotation_target": (
-        "set_table_annotation_target: If ``True``, update "
+        "set_table_annotation_target: If `True`, update "
         "table annotation metadata using "
         ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` "
         "when a table-derived annotation target is resolved."

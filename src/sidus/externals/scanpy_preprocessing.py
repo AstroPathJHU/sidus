@@ -2,8 +2,9 @@
 Default pipelines to preprocess the data (filter genes and run qc metrics).
 """
 
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from pandas import Series
 import scanpy as sc

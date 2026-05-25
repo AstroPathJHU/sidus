@@ -24,13 +24,13 @@ class TestTargetConfig:
 
     def test_from_value_none(self):
         """None normalizes to a TargetConfig with vals=None."""
-        config = TargetConfig(key="phenotype")
+        config = TargetConfig.from_inputs(key="phenotype")
         assert isinstance(config, TargetConfig)
         assert config.vals is None
 
     def test_from_value_sequence(self):
         """Sequences normalize to a list stored in vals."""
-        config = TargetConfig(key="phenotype", vals=["CD8", "Treg"])
+        config = TargetConfig.from_inputs(key="phenotype", vals=["CD8", "Treg"])
         assert config.vals == ["CD8", "Treg"]
 
     def test_mapping_known_and_kwargs_keys(self):
@@ -42,7 +42,7 @@ class TestTargetConfig:
             "table_name": "cell_table",
             "unknown": 123,
         }
-        config = TargetConfig(key="phenotype", **value)
+        config = TargetConfig.from_inputs(key="phenotype", vals=value)
         #
         assert config.vals == ["CD8", "Treg"]
         assert config.layer_name == "raw"
@@ -58,7 +58,7 @@ class TestTargetConfig:
             layer_name="raw",
             var_column="phenotype",
             table_name="cell_table",
-            unknown=123,
+            kwargs={"unknown": 123},
         )
         assert config.vals == ["CD8", "Treg"]
         assert config.layer_name == "raw"
@@ -72,7 +72,7 @@ class TestTargetConfig:
             "phenotype": ["CD8", "Treg"],
             "layer_name": "raw",
         }
-        config = TargetConfig(key="phenotype", **value)
+        config = TargetConfig.from_inputs(key="phenotype", vals=value)
         assert config.key == "phenotype"
         assert config.vals == ["CD8", "Treg"]
         assert config.layer_name == "raw"
@@ -81,10 +81,10 @@ class TestTargetConfig:
         """Conflicting vals via alias raises a clear error."""
         value = {"vals": ["CD8"], "phenotype": ["Treg"]}
         with pytest.raises(ValueError, match=r"received both"):
-            TargetConfig(key="phenotype", **value)
+            TargetConfig.from_inputs(key="phenotype", vals=value)
 
         value = {"vals": ["CD8"], "phenotype": ["CD8"]}
-        config = TargetConfig(key="phenotype", **value)
+        config = TargetConfig.from_inputs(key="phenotype", vals=value)
         assert config.vals == ["CD8"]
 
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
@@ -103,13 +103,15 @@ class TestTargetConfig:
 
     def test_from_value_scalar(self):
         """Scalar target values are stored directly as vals."""
-        config = TargetConfig(key="phenotype", vals=True)
+        config = TargetConfig.from_inputs(key="phenotype", vals=True)
 
         assert config.vals is True
 
     def test_str_includes_non_empty_fields(self):
         """String conversion includes visible TargetConfig fields."""
-        config = TargetConfig(key="phenotype", vals="CD8", layer_name="raw")
+        config = TargetConfig.from_inputs(
+            key="phenotype", vals={"vals": "CD8", "layer_name": "raw"}
+        )
 
         out = str(config)
 
@@ -123,7 +125,7 @@ class TestTargetConfig:
         table.obs["phenotype"] = ["A", "B"]
 
         assert (
-            TargetConfig("phenotype").get_table_target_keys("test", table)
+            TargetConfig(key="phenotype").get_table_target_keys("test", table)
             == "obs"
         )
 

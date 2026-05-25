@@ -2,7 +2,8 @@
 Base class for analysis.
 """
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from anndata import AnnData
 import numpy as np
@@ -190,9 +191,7 @@ def score_vars(
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).score_vars(
-        var_sets=var_sets,
-        on_project=on_project,
-        on_samples=on_samples,
+        var_sets=var_sets, on_project=on_project, on_samples=on_samples
     )
 
 
@@ -223,7 +222,5 @@ def count_vars(
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).count_vars(
-        var_sets=var_sets,
-        on_project=on_project,
-        on_samples=on_samples,
+        var_sets=var_sets, on_project=on_project, on_samples=on_samples
     )

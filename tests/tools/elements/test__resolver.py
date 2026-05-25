@@ -11,10 +11,12 @@ from sidus import io
 from sidus.tools.elements._resolver import (
     AnnotatedElementResolver,
     ElementResolver,
+    build_element_requests,
+    resolve_element_requests,
 )
 from sidus.tools.elements._elements import (
+    BaseElement,
     DataElementType,
-    ElementRequest,
     ElementRequestSet,
     PointsElement,
     SpatialContext,
@@ -130,7 +132,7 @@ class TestElementResolverTables:
             data=sdata,
             element_type=element_type,
             sampleid=sampleid,
-            table_name=table_name,
+            tables=table_name,
             column=column,
         )
         _ = es.resolve()
@@ -163,7 +165,7 @@ class TestElementResolverTables:
             data=sdata,
             element_type=element_type,
             sampleid=sampleid,
-            table_name="nonexistent",
+            tables="nonexistent",
             column="total_counts",
         )
         with pytest.raises(
@@ -179,7 +181,7 @@ class TestElementResolverTables:
             data=sdata,
             element_type="tables",
             sampleid="test",
-            table_name="test_rna",
+            tables="test_rna",
             column="nonexistent_column",
         )
         with pytest.raises(
@@ -226,7 +228,7 @@ class TestElementResolverImages:
             data=sdata,
             element_type="images",
             sampleid=sampleid,
-            images_element_id=images_element_id,
+            images=images_element_id,
         )
 
         if should_raise:
@@ -281,7 +283,7 @@ class TestElementResolverImages:
             data=sdata,
             element_type="images",
             sampleid="test",
-            images_element_id={"hires_image": None},
+            images={"hires_image": None},
         )
         _ = es.resolve()
         assert len(es.elements) == 1
@@ -298,26 +300,25 @@ class TestElementResolverShapes:
         keys_to_request = ["test_shapes", "other_shapes"]
         es = ElementResolver.from_inputs(
             data=sdata,
-            shapes_element_id=keys_to_request,
+            shapes=keys_to_request,
             element_type="shapes",
         )
         _ = es.resolve()
         assert {e.element_id for e in es.elements} == set(keys_to_request)
         for k in es.elements:
             assert es.sdata[k.element_id] is sdata[k.element_id]
-
+        # cannot resolve if all elements do not have the coordinate system
         set_transformation(
             sdata["other_shapes"],
             transformation=Identity(),
             to_coordinate_system="test",
         )
         #
-        context = SpatialContext(coordinate_system="test")
         es = ElementResolver.from_inputs(
             data=sdata,
-            shapes_element_id=keys_to_request,
+            shapes=keys_to_request,
             element_type="shapes",
-            context=context,
+            coordinate_system="test",
         )
         #
         with pytest.raises(
@@ -337,7 +338,7 @@ class TestElementResolverElementConfigMerging:
             data=sdata,
             element_type="shapes",
             sampleid="test",
-            shapes_element_id={"shapes": {"foo": "bar"}},
+            shapes={"shapes": {"foo": "bar"}},
         )
         _ = es.resolve()
         assert len(es.elements) == 1
@@ -410,7 +411,7 @@ class TestElementResolverElementConfigMerging:
             data=sdata,
             element_type="shapes",
             sampleid={"test": None},
-            shapes_element_id={"shapes": {"foo": "element"}},
+            shapes={"shapes": {"foo": "element"}},
         )
         _ = es.resolve()
 
@@ -426,7 +427,7 @@ class TestElementResolverElementConfigMerging:
             data=sdata,
             element_type="shapes",
             sampleid={"test": {"elements": None, "foo": "sample"}},
-            shapes_element_id={"shapes": {"foo": "element", "bar": "element"}},
+            shapes={"shapes": {"foo": "element", "bar": "element"}},
         )
         _ = es.resolve()
 
@@ -449,7 +450,7 @@ class TestElementResolverElementConfigMerging:
                     },
                 },
             },
-            shapes_element_id={"shapes": {"foo": "element"}},
+            shapes={"shapes": {"foo": "element"}},
         )
         _ = es.resolve()
 
@@ -490,9 +491,7 @@ class TestElementResolverElementConfigMerging:
                     },
                 },
             },
-            shapes_element_id={
-                "cells": {"element_id": "shapes", "foo": "element"}
-            },
+            shapes={"cells": {"element_id": "shapes", "foo": "element"}},
         )
         _ = es.resolve()
 
@@ -509,7 +508,7 @@ class TestElementResolverElementConfigMerging:
             data=sdata,
             element_type="shapes",
             sampleid="test",
-            shapes_element_id={
+            shapes={
                 "alias_a": {"element_id": "shapes", "foo": "a"},
                 "alias_b": {"element_id": "shapes", "foo": "b"},
             },
@@ -531,7 +530,7 @@ class TestElementResolverElementConfigMerging:
             data=sdata,
             element_type="shapes",
             sampleid={"test": {"elements": "shapes"}},
-            shapes_element_id="shapes",
+            shapes={"shapes": {"element_id": "shapes"}},
         )
         _ = es.resolve()
 
@@ -587,7 +586,7 @@ class TestElementResolverSelectionViews:
             data=sdata,
             element_type="images",
             sampleid=sampleid,
-            images_element_id=images_element_id,
+            images=images_element_id,
         )
         _ = es.resolve()
         assert {e.sampleid for e in es.elements} == expected_sampleids
@@ -612,8 +611,8 @@ class TestElementResolverSelectionViews:
         es = ElementResolver.from_inputs(
             data=sdata,
             element_type=None,
-            shapes_element_id="test_shapes",
-            images_element_id="test_hires_image",
+            shapes="test_shapes",
+            images="test_hires_image",
         )
         _ = es.resolve()
 
@@ -629,12 +628,10 @@ class TestElementResolverSelectionViews:
             data=sdata,
             element_type=None,
             sampleid="test",
-            images_element_id={
+            images={
                 "same_alias": {"element_id": "hires_image", "foo": "image"}
             },
-            shapes_element_id={
-                "same_alias": {"element_id": "shapes", "foo": "shape"}
-            },
+            shapes={"same_alias": {"element_id": "shapes", "foo": "shape"}},
         )
         _ = es.resolve()
 
@@ -687,7 +684,7 @@ class TestElementResolverSelectionViews:
             data=sdata,
             element_type=None,
             sampleid=None,
-            images_element_id="test_hires_image",
+            images="test_hires_image",
         )
         _ = es.resolve()
         assert [e.sampleid for e in es.elements] == [None]
@@ -744,13 +741,12 @@ class TestElementResolverIncrementalRequests:
     def test_should_resolve_pre_normalized_request_set(self, image_cyx):
         """Pre-normalized request sets should be resolvable by resolver."""
         sdata = _dummy_sdata(image_cyx)
-        normalizer = ElementRequestNormalizer(coordinate_system=False)
-        _, request_set = normalizer.normalize_inputs(
-            data=sdata,
+        normalizer = ElementRequestNormalizer(
+            sdata, DataElementType.IMAGES, SpatialContext()
+        )
+        request_set = normalizer.normalize_inputs(
             sampleid="test",
-            images_element_id="hires_image",
-            element_type=DataElementType.IMAGES,
-            coordinate_system=False,
+            element_ids={"images": "hires_image"},
         )
         resolver = ElementResolver.from_inputs(
             data=sdata, element_type=DataElementType.IMAGES
@@ -771,7 +767,7 @@ class TestElementResolverIncrementalRequests:
             data=sdata,
             element_type=DataElementType.IMAGES,
             sampleid="test",
-            images_element_id="hires_image",
+            images="hires_image",
         )
 
         first = resolver.resolve()
@@ -780,24 +776,118 @@ class TestElementResolverIncrementalRequests:
         assert len(first) == len(second) == 1
         assert [e.element_id for e in first] == [e.element_id for e in second]
 
-    def test_should_preserve_direct_request_flag_after_merge(self, image_cyx):
-        """Merged direct requests should keep ``direct=True`` semantics."""
-        direct = image_cyx.copy()
-        resolver = ElementResolver.from_inputs(
-            data=direct, element_type=DataElementType.IMAGES
+
+class TestResolverRequestWorkflow:
+    """Tests for request-first resolver workflow functions."""
+
+    def test_should_build_request_set_without_resolving_when_inputs_are_valid(
+        self, image_cyx
+    ):
+        """Request building returns unresolved request artifacts only."""
+        sdata = _dummy_sdata(image_cyx)
+        out_sdata, request_set, context = build_element_requests(
+            data=sdata,
+            sampleid="test",
+            images="hires_image",
+            element_type="images",
         )
-        resolver.add_requests(
-            [
-                ElementRequest(
-                    element_type=DataElementType.IMAGES,
-                    element_id="input_0_images",
-                    sampleid="input",
-                    direct=True,
-                )
-            ]
+
+        assert out_sdata is sdata
+        assert isinstance(request_set, ElementRequestSet)
+        assert isinstance(context, SpatialContext)
+        assert len(request_set.element_requests) > 0
+
+    def test_should_resolve_prebuilt_request_set_to_resolved_tuple(
+        self, image_cyx
+    ):
+        """Request-set resolution should return resolver tuple output."""
+        sdata = _dummy_sdata(image_cyx)
+        sdata, request_set, context_request = build_element_requests(
+            data=sdata,
+            sampleid="test",
+            images="hires_image",
+            shapes="shapes",
+            element_type=None,
         )
-        out = resolver.resolve()
-        assert out[0].sampleid == "input"
+        out_sdata, elements, context = resolve_element_requests(
+            data=sdata,
+            request_set=request_set,
+            context=context_request,
+            element_type=None,
+        )
+
+        assert out_sdata is sdata
+        assert isinstance(context, SpatialContext)
+        assert all(isinstance(e, BaseElement) for e in elements)
+        assert {e.element_id for e in elements} >= {
+            "test_hires_image",
+            "test_shapes",
+        }
+
+    def test_resolve_element_requests_should_not_mutate_request_lists(
+        self, image_cyx
+    ):
+        """Resolving should not mutate request counts on input request_set."""
+        sdata = _dummy_sdata(image_cyx)
+        sdata, request_set, context_request = build_element_requests(
+            data=sdata,
+            sampleid="test",
+            images="hires_image",
+            element_type="images",
+        )
+        in_sample = len(request_set.sample_requests)
+        in_element = len(request_set.element_requests)
+
+        _ = resolve_element_requests(
+            data=sdata,
+            request_set=request_set,
+            context=context_request,
+            element_type="images",
+        )
+        _ = resolve_element_requests(
+            data=sdata,
+            request_set=request_set,
+            context=context_request,
+            element_type="images",
+        )
+
+        assert len(request_set.sample_requests) == in_sample
+        assert len(request_set.element_requests) == in_element
+
+    def test_resolve_element_requests_should_return_same_sdata_object(
+        self, image_cyx
+    ):
+        """Resolution should return the shared normalized SpatialData object."""
+        sdata = _dummy_sdata(image_cyx)
+        normalized_sdata, request_set, context_request = build_element_requests(
+            data=sdata,
+            sampleid="test",
+            images="hires_image",
+            element_type="images",
+        )
+        out_sdata, _, _ = resolve_element_requests(
+            data=normalized_sdata,
+            request_set=request_set,
+            context=context_request,
+            element_type="images",
+        )
+        assert out_sdata is normalized_sdata
+
+    def test_base_element_alias_should_prefer_name_over_element_id(self):
+        """BaseElement.alias should prioritize logical name if present."""
+        named = BaseElement(
+            name="logical_layer",
+            element_id="sample_shapes",
+            element_type=DataElementType.SHAPES,
+        )
+        unnamed = BaseElement(
+            name=None,
+            element_id="sample_shapes",
+            element_type=DataElementType.SHAPES,
+        )
+
+        assert named.alias == "logical_layer"
+        assert unnamed.alias == "sample_shapes"
 
 
 class TestAnnotatedElementResolver:

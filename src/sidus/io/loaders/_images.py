@@ -6,7 +6,7 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Any, Mapping as MappingType, TypeAlias
+from typing import Any, TypeAlias
 
 import dask.array as da
 import nibabel as nib
@@ -20,7 +20,7 @@ import tifffile
 from xarray import DataArray, DataTree, open_zarr, Dataset
 import zarr
 
-from sidus.tools.handlers._images import (
+from sidus.tools.image_utils import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,
@@ -88,8 +88,8 @@ class ImageReaderBase:
 
     def _to_data_tree(
         self,
-        xarrays: list[DataArray] | MappingType[str, DataArray],
-        transforms: MappingType[str, Any],
+        xarrays: list[DataArray] | Mapping[str, DataArray],
+        transforms: Mapping[str, Any],
     ):
         """
         Convert a list of xarrays to a datatree, and add transformations.

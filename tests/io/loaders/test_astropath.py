@@ -16,13 +16,14 @@ class TestLoadAstroPath:
     def test_astropath_load(self, tmp_path, sampleid, slideid, test_path):
         """Load an astropath sample from a generated layout."""
         # create sample without cells so only annotations are present by default
+
         if test_path == "sampleid" or slideid is None:
             sample_path = create_astropath_sample(
-                tmp_path, str(sampleid), cells=False, dbload=True
+                tmp_path, sampleid, dbload=True
             )
         else:
             sample_path = create_astropath_sample(
-                tmp_path, slideid, cells=False, dbload=True
+                tmp_path, sampleid, slideid=slideid, dbload=True
             )
 
         spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
@@ -59,11 +60,11 @@ class TestLoadAstroPath:
         #
         if cells_table and merge_config:
             assert "sampleid_1_mIF" in spatialobj.tables
-            assert spatialobj["sampleid_1_mIF"].shape == (5, 7)
+            assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
             #
             assert "sampleid_1_cells_positions" in spatialobj.points
             assert spatialobj["sampleid_1_cells_positions"].compute().shape == (
-                5,
+                10,
                 4,
             )
         else:
@@ -71,7 +72,7 @@ class TestLoadAstroPath:
         #
         if cells_boundaries:
             assert "sampleid_1_cells_boundaries" in spatialobj.shapes
-            assert spatialobj["sampleid_1_cells_boundaries"].shape == (5, 2)
+            assert spatialobj["sampleid_1_cells_boundaries"].shape == (10, 2)
         else:
             assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
 

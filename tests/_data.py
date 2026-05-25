@@ -6,6 +6,7 @@ functions to generate test data for tests
 
 import pandas as pd
 import pyarrow as pa
+from shapely.geometry import Polygon
 
 
 class AxesTestData:
@@ -141,10 +142,75 @@ class AstroPathTestData:
     )
 
 
-class DisplacementFieldTestData:
+class SyntheticTestData:
+    """Class to generate synthetic data for testing."""
+
+    POLYGONS = [
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_1",
+            "phenotype": "CD8",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+        },
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_2",
+            "phenotype": "Treg",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(1.5, 0), (2.5, 0), (2.5, 1), (1.5, 1)]),
+        },
+        {
+            "sampleid": "S1",
+            "cell_id": "S1_cell_3",
+            "phenotype": "Tumor",
+            "immune": False,
+            "region": "stroma",
+            "geometry": Polygon([(3, 0), (4, 0), (4, 1), (3, 1)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_1",
+            "phenotype": "CD8",
+            "immune": True,
+            "region": "tumor",
+            "geometry": Polygon([(0, 2), (1, 2), (1, 3), (0, 3)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_2",
+            "phenotype": "Macrophage",
+            "immune": True,
+            "region": "stroma",
+            "geometry": Polygon([(1.5, 2), (2.5, 2), (2.5, 3), (1.5, 3)]),
+        },
+        {
+            "sampleid": "test",
+            "cell_id": "S2_cell_3",
+            "phenotype": "Tumor",
+            "immune": False,
+            "region": "tumor",
+            "geometry": Polygon([(3, 2), (4, 2), (4, 3), (3, 3)]),
+        },
+    ]
+
+
+class TransformsTestData:
     """Class to generate synthetic OME-ZARR metadata for testing displacement fields."""
 
-    OME_METADATA = {
+    AFFINE = {
+        "type": "affine",
+        "affine": [
+            [1.5, 0.0, 10.0],
+            [0.0, 1.5, 10.0],
+        ],
+        "input": "intrinsic",
+        "output": "global",
+    }
+
+    DISPLACEMENTS = {
         "coordinateSystems": [
             {
                 "name": "global",
@@ -171,4 +237,48 @@ class DisplacementFieldTestData:
                 ],
             }
         ],
+    }
+
+    BIJECTION = {
+        "type": "bijection",
+        "forward": {
+            "type": "sequence",
+            "transformations": [
+                {
+                    "type": "displacements",
+                    "path": "displacements",
+                    "input": "intrinsic",
+                    "output": "deformed",
+                },
+                {
+                    "type": "affine",
+                    "affine": [
+                        [1.5, 0.0, 10.0],
+                        [0.0, 1.5, 10.0],
+                    ],
+                    "input": "deformed",
+                    "output": "global",
+                },
+            ],
+        },
+        "inverse": {
+            "type": "sequence",
+            "transformations": [
+                {
+                    "type": "affine",
+                    "affine": [
+                        [1.5, 0.0, 10.0],
+                        [0.0, 1.5, 10.0],
+                    ],
+                    "input": "global",
+                    "output": "deformed",
+                },
+                {
+                    "type": "displacements",
+                    "path": "displacements",
+                    "input": "deformed",
+                    "output": "intrinsic",
+                },
+            ],
+        },
     }

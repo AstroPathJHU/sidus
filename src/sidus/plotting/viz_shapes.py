@@ -2,9 +2,10 @@
 Methods and classes for visualizing shapes
 """
 
+from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Any, Mapping, MutableMapping
+from typing import Any
 
 import datashader as ds
 import datashader.transfer_functions as tf
@@ -17,7 +18,6 @@ from pandas import CategoricalDtype
 
 from sidus.plotting.viz_image import ShowImage
 from sidus.shared._constants import ShowShapesOptions
-from sidus.shared._docs import _docstring
 from sidus.tools._colors import validate_cmap
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.spatial import (
@@ -66,7 +66,10 @@ class ShowShapesBase:
         self._geom_kwargs: dict[str, Any] = geom_kwargs
         self._shape_key: str = shape_key
         self._coordinate_system = coordinate_system
-        self._bb = _get_scaled_bb(geom_data, bb, self._coordinate_system)
+        ymin, xmin, ymax, xmax = _get_scaled_bb(
+            geom_data, bb, self._coordinate_system
+        )
+        self._bb = (xmin, ymin, xmax, ymax)
         self.ax = ax
 
     def _handle_color_defaults(self, backend, categorical=True) -> None:
@@ -355,9 +358,11 @@ class ShowDatashaderShapes(ShowShapesBase):
         #
         if "cmap" in self._geom_kwargs:
             cmap = self._geom_kwargs["cmap"]
+            print(isinstance(cmap, Colormap))
             if isinstance(cmap, Colormap):
                 masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
                 span = np.nanmin(masked_data), np.nanmax(masked_data)
+                print(span)
                 if span[0] == span[1]:
                     raise ValueError(
                         (
@@ -468,7 +473,6 @@ class ShowDatashaderShapes(ShowShapesBase):
             self._datashader_discrete(canvas_size, column)
 
 
-@_docstring.interpd
 class ShowShapes(ShowImage):
     """
     Class for plotting the shapes with or without the images.
@@ -495,7 +499,6 @@ class ShowShapes(ShowImage):
           "lw" from ``shapes_kwargs``.
 
     Args:
-        %(ShowImage:args)s
         shapes_element_id: Specifies the element or list of elements in
             :attr:`~spatialdata.SpatialData.shapes` to plot. If ``None``, all
             shapes for the given ``sampleid`` are plotted. Can also accept a
@@ -700,7 +703,6 @@ class ShowShapes(ShowImage):
             column = next(iter(column_filter.keys()))
             if column in ("cellid", "cell_id", "spot_id"):
                 column = None
-        print(column, geom_data.columns)
         #
         if (
             shape_key == "annos"
@@ -726,7 +728,7 @@ class ShowShapes(ShowImage):
                 geom_kwargs=geom_kwargs,
                 shape_key=shape_key,
                 ax=self.ax,
-                coordinate_system=self.coordinate_system,
+                coordinate_system=self.ehandler.coordinate_system,
                 bb=bbox,
             ).plot_geoms()
         else:
@@ -735,7 +737,7 @@ class ShowShapes(ShowImage):
                 geom_kwargs=geom_kwargs,
                 shape_key=shape_key,
                 ax=self.ax,
-                coordinate_system=self.coordinate_system,
+                coordinate_system=self.ehandler.coordinate_system,
                 bb=bbox,
             ).plot_datashader()
 

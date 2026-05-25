@@ -17,7 +17,6 @@ from sidus.tools.elements._elements import (
     TablesElement,
     TargetConfig,
 )
-from sidus.tools.elements import _resolver_utils as acc_utils
 from sidus.tools.elements._resolver_utils import (
     _ElementInputParser,
     ElementRequestNormalizer,
@@ -221,9 +220,9 @@ class TestElementInputParser:
     def test_parse_input_data_creates_empty_spatialdata_when_none(self):
         """None data becomes an empty SpatialData with explicit ids kept."""
         parser = _ElementInputParser()
-
+        cs = SpatialContext(coordinate_system=False)
         data, element_ids = parser.parse_input_data(
-            None, "img", None, None, None, "table", False
+            None, "img", None, None, None, "table", cs
         )
 
         assert isinstance(data, SpatialData)
@@ -234,15 +233,15 @@ class TestElementInputParser:
         """SpatialData input passes through with explicit element ids."""
         parser = _ElementInputParser()
         sdata = SpatialData()
-
+        cs = SpatialContext(coordinate_system=False)
         data, element_ids = parser.parse_input_data(
-            sdata, None, "lbl", None, None, None, False
+            sdata, None, "lbl", None, None, None, cs
         )
 
         assert data is sdata
         assert element_ids[DataElementType.LABELS] == "lbl"
 
-    def test_parse_input_data_filters_coordinate_system(self, monkeypatch):
+    def test_parse_input_data_filters_coordinate_system(self, mocker):
         """SpatialData input is filtered when a coordinate system is given."""
         parser = _ElementInputParser()
         sdata = SpatialData()
@@ -253,66 +252,78 @@ class TestElementInputParser:
             assert filter_tables is False
             return filtered
 
-        monkeypatch.setattr(sdata, "filter_by_coordinate_system", fake_filter)
-
+        mocker.patch.object(
+            sdata,
+            "filter_by_coordinate_system",
+            side_effect=fake_filter,
+        )
+        cs = SpatialContext(coordinate_system="global")
         data, _ = parser.parse_input_data(
-            sdata, None, None, None, None, None, "global"
+            sdata, None, None, None, None, None, cs
         )
 
         assert data is filtered
 
-    def test_parse_direct_element_input_registers_matching_type(
-        self, monkeypatch
-    ):
+    def test_parse_direct_element_input_registers_matching_type(self, mocker):
         """Direct elements are assigned to their matching element id slot."""
         parser = _ElementInputParser()
         data = DataArray()
         elements = ["images", "labels", "shapes", "points", "tables"]
         element_ids = {e: None for e in elements}
 
-        monkeypatch.setattr(
-            acc_utils, "_validate_transform_attrs", lambda *_: None
+        mocker.patch(
+            "sidus.tools.elements._resolver_utils._validate_transform_attrs",
+            side_effect=lambda *_: None,
         )
-        monkeypatch.setattr(acc_utils, "get_model", lambda _: "image2d")
-        monkeypatch.setitem(
-            acc_utils.SDCONST.MODEL_TO_ELEMENT_TYPE, "image2d", "images"
+        mocker.patch(
+            "sidus.tools.elements._resolver_utils.get_model",
+            side_effect=lambda _: "image2d",
         )
-
-        sdata, out = parser._parse_direct_element_input(
-            data, element_ids, False
+        mocker.patch.dict(
+            "sidus.tools.elements._resolver_utils."
+            "SDCONST.MODEL_TO_ELEMENT_TYPE",
+            {"image2d": "images"},
         )
+        cs = SpatialContext(coordinate_system=False)
+        sdata, out = parser._parse_direct_element_input(data, element_ids, cs)
 
         assert isinstance(sdata, SpatialData)
         assert out["images"] is data
 
-    def test_parse_direct_element_input_rejects_duplicate_id(self, monkeypatch):
+    def test_parse_direct_element_input_rejects_duplicate_id(self, mocker):
         """Direct elements cannot also receive an id for the same type."""
         parser = _ElementInputParser()
         elements = ["images", "labels", "shapes", "points", "tables"]
         element_ids = {e: None for e in elements}
         element_ids["images"] = "existing"
 
-        monkeypatch.setattr(
-            acc_utils, "_validate_transform_attrs", lambda *_: None
+        mocker.patch(
+            "sidus.tools.elements._resolver_utils._validate_transform_attrs",
+            side_effect=lambda *_: None,
         )
-        monkeypatch.setattr(acc_utils, "get_model", lambda _: "image2d")
-        monkeypatch.setitem(
-            acc_utils.SDCONST.MODEL_TO_ELEMENT_TYPE, "image2d", "images"
+        mocker.patch(
+            "sidus.tools.elements._resolver_utils.get_model",
+            side_effect=lambda _: "image2d",
         )
-
+        mocker.patch.dict(
+            "sidus.tools.elements._resolver_utils."
+            "SDCONST.MODEL_TO_ELEMENT_TYPE",
+            {"image2d": "images"},
+        )
+        cs = SpatialContext(coordinate_system=False)
         with pytest.raises(ValueError, match=r"element id was also provided"):
-            parser._parse_direct_element_input(DataArray(), element_ids, False)
+            parser._parse_direct_element_input(DataArray(), element_ids, cs)
 
     def test_parse_direct_element_input_rejects_unsupported_type(self):
         """Unsupported direct element objects raise TypeError."""
         parser = _ElementInputParser()
         elements = ["images", "labels", "shapes", "points", "tables"]
         element_ids = {e: None for e in elements}
-
+        cs = SpatialContext(coordinate_system=False)
         with pytest.raises(
             TypeError, match=r"Expected data to be a SpatialData"
         ):
-            parser._parse_direct_element_input(object(), element_ids, False)
+            parser._parse_direct_element_input(object(), element_ids, cs)
 
 
 class TestElementRequestNormalizerNormalize:
@@ -322,7 +333,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_normalize_none_dict_when_none_samples(self, value):
         """Scalar ids normalize into a name-config mapping."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize(value, element_type=None)
@@ -334,7 +345,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_normalize_scalar_when_string(self):
         """Scalar ids normalize into a name-config mapping."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize("cells", "tables")
@@ -345,7 +356,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_normalize_scalar_when_int(self):
         """Scalar ids normalize into a name-config mapping."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize(1, "tables")
@@ -356,7 +367,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_normalize_sequence_when_list(self):
         """Scalar ids normalize into a name-config mapping."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize([1, 2], "tables")
@@ -370,7 +381,7 @@ class TestElementRequestNormalizerNormalize:
         Mapping values are normalized through TargetConfigNormalizer fields.
         """
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize(
@@ -398,7 +409,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_normalize_mapping_none_value(self):
         """Mapping entries with None normalize to empty configs."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         assert nrm.normalize({"cells": None}, "tables") == [
@@ -410,7 +421,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_raise_when_mapping_value_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         with pytest.raises(TypeError, match=r"for key 'cells'"):
@@ -419,7 +430,7 @@ class TestElementRequestNormalizerNormalize:
     def test_should_raise_when_sequence_entry_is_invalid(self):
         """Invalid sequence entries raise TypeError with element type."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         with pytest.raises(TypeError, match=r"values must be mapping"):
@@ -434,7 +445,7 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         sample_base, sample_elements = nrm.normalize_samples(
@@ -460,7 +471,7 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), coordinate_system=False
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         with pytest.raises(ValueError, match=r"must have a sampleid"):
@@ -469,7 +480,9 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_elements_filters_to_active_element_type(self):
         """normalize_elements ignores ids for inactive element types."""
         nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), element_type="images", coordinate_system=False
+            sdata=SpatialData(),
+            element_type="images",
+            context=SpatialContext(coordinate_system=False),
         )
 
         element_configs = nrm.normalize_elements(
@@ -527,7 +540,9 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_register_direct_in_sdata(self, name):
         """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
-        nrm = ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = ElementRequestNormalizer(
+            sdata=sdata, context=SpatialContext(coordinate_system=False)
+        )
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         if name == "custom":
             input_request = {name: image}
@@ -550,7 +565,9 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
-        nrm = ElementRequestNormalizer(sdata=sdata, coordinate_system=False)
+        nrm = ElementRequestNormalizer(
+            sdata=sdata, context=SpatialContext(coordinate_system=False)
+        )
 
         nrm.normalize(
             DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")),
@@ -574,18 +591,17 @@ class TestElementRequestNormalizerInputs:
         Raw inputs should normalize to SpatialData plus request set payload.
         """
         sdata = _dummy_sdata(image_cyx)
-        normalizer = ElementRequestNormalizer(coordinate_system=False)
-
-        out_sdata, request_set = normalizer.normalize_inputs(
-            data=sdata,
-            sampleid="test",
-            images_element_id="hires_image",
-            element_type=DataElementType.IMAGES,
-            coordinate_system=False,
-            base_config={"scale": 2},
+        normalizer = ElementRequestNormalizer(
+            sdata,
+            DataElementType.IMAGES,
         )
 
-        assert out_sdata is sdata
+        request_set = normalizer.normalize_inputs(
+            sampleid="test",
+            element_ids={"images": "hires_image"},
+            **{"scale": 2},
+        )
+
         assert isinstance(request_set, ElementRequestSet)
         assert request_set.sample_requests == [
             ElementRequest(sampleid="test", element_type=DataElementType.IMAGES)
@@ -757,7 +773,7 @@ class TestElementParser:
             "sampleA_image", "sampleA", request, None, sample_request
         )
 
-        assert out == ImagesElement(
+        assert out == ImagesElement.from_inputs(
             name="image",
             element_id="sampleA_image",
             element_type="images",
@@ -774,7 +790,9 @@ class TestElementParser:
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
         sdata["cell_table"] = table
-        parser = _ElementParser(sdata, column=["phenotype", "missing"])
+        parser = _ElementParser(
+            sdata, base_config={"column": ["phenotype", "missing"]}
+        )
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
         out = parser.parse_resolved_requests(
@@ -793,7 +811,7 @@ class TestElementParser:
         """Tables with no requested target matches are skipped."""
         sdata = SpatialData()
         sdata["cell_table"] = AnnData(np.zeros((3, 1)))
-        parser = _ElementParser(sdata, column="missing")
+        parser = _ElementParser(sdata, base_config={"column": "missing"})
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
         out = parser.parse_resolved_requests(

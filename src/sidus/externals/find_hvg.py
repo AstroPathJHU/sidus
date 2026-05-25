@@ -5,8 +5,9 @@ Two pipelines exist, one for basic workflow in `scanpy` and one using
 `sctransform` with an R extension (R must be installed).
 """
 
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from anndata import AnnData
 import numpy as np

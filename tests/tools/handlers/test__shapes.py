@@ -1,22 +1,28 @@
 """tests for spatial data shapes accessor utilities"""
 
 import pytest
+from spatialdata import get_extent
 
 from sidus.tools.handlers._shapes import ShapesHandler
 
-from ..._helpers_tests import _dummy_sdata
+from ..._helpers_tests import _dummy_sdata, _test_polygons
 
 
 class TestShapesHandler:
     """Tests for `ShapesHandler`."""
 
     @pytest.mark.parametrize("column", [None, "total_counts", "phenotype"])
-    def test_shape_output_when_column_is_specified(self, image_cyx, column):
+    def test_shape_output_when_column_is_specified(self, column):
         """Test basic shape accessor."""
-        sdata = _dummy_sdata(image_cyx)
+        sdata = _dummy_sdata()
         shape_handler = ShapesHandler.from_inputs(sdata, "test", column=column)
+
         shapes = shape_handler.get_shapes()
         shape = shapes["test_shapes"]
+        #
+        bounds = shape_handler.get_bounds()
+        bbox = [int(a) for a in tuple(bounds) if a is not None]
+        assert bbox == [0, 3, 0, 4]
         #
         if column is not None:
             assert column in shape.columns
@@ -32,15 +38,15 @@ class TestShapesHandler:
             assert shape.shape == (r, c + 1)
 
     def test_should_return_shape_outputs_when_multiple_shapes_are_selected(
-        self, image_cyx
+        self,
     ):
         """`get_shapes` returns output for each selected shape."""
-        sdata = _dummy_sdata(image_cyx)
+        sdata = _dummy_sdata()
         sdata["other_shapes"] = sdata["test_shapes"].copy()
 
         shape_handler = ShapesHandler.from_inputs(
             sdata,
-            shapes_element_id=["test_shapes", "other_shapes"],
+            shapes=["test_shapes", "other_shapes"],
             column="phenotype",
         )
         shapes = shape_handler.get_shapes()
@@ -49,12 +55,10 @@ class TestShapesHandler:
             assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
 
-    def test_should_return_shape_outputs_under_each_resolved_sample(
-        self, image_cyx
-    ):
+    def test_should_return_shape_outputs_under_each_resolved_sample(self):
         """`get_shapes` returns results for each resolved sample scope."""
-        sdata = _dummy_sdata(image_cyx)
-        sdata["test2_shapes"] = sdata["test_shapes"].copy()
+        sdata = _dummy_sdata()
+        sdata["test2_shapes"] = _test_polygons(sampleid="test2", offset=5.0)
 
         shape_handler = ShapesHandler.from_inputs(
             sdata,
@@ -65,10 +69,62 @@ class TestShapesHandler:
             column="phenotype",
         )
         shapes = shape_handler.get_shapes()
-
+        extents = []
+        #
         for sampleid in ["test", "test2"]:
+            #
             element_id = f"{sampleid}_shapes"
             assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
-
+            #
+            extent_dict = get_extent(
+                shapes[element_id], shape_handler.get_coordinate_system()
+            )
+            #
+            xs = extent_dict["x"]
+            ys = extent_dict["y"]
+            #
+            bbox = [int(ys[0]), int(ys[1]), int(xs[0]), int(xs[1])]
+            bounds = shape_handler.get_attr("bounds", element_id=element_id)
+            bounds = [int(a) for a in tuple(bounds) if a is not None]
+            assert bbox == bounds
+            #
+            extents.append([int(ys[0]), int(ys[1]), int(xs[0]), int(xs[1])])
+        #
+        extents = [
+            min(e[0] for e in extents),
+            max(e[1] for e in extents),
+            min(e[2] for e in extents),
+            max(e[3] for e in extents),
+        ]
+        #
+        bounds = shape_handler.get_bounds()
+        bbox = [int(a) for a in tuple(bounds) if a is not None]
+        #
+        assert bbox == extents
+        assert bbox == [0, 13, 0, 13]
+        #
         assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")
+
+    def test_should_use_explicit_bbox_if_provided(self):
+        """`get_shapes` uses explicit bounding box if provided."""
+        sdata = _dummy_sdata()
+        bbox = (1, 3, 1, 4)
+        shape_handler = ShapesHandler.from_inputs(
+            sdata,
+            sampleid="test",
+            shapes="test_shapes",
+            column="phenotype",
+            bbox=bbox,
+        )
+        shapes = shape_handler.get_shapes()
+        shape = shapes["test_shapes"]
+        #
+        bbox_out = shape_handler.get_bbox("test_shapes", scope="both")
+        bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
+        assert bbox_out == bbox
+        #
+        assert shape.shape == (6, 7)
+        bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
+        bounds = tuple(a for a in tuple(bounds) if a is not None)
+        assert bounds == bbox

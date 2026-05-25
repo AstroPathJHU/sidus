@@ -2,9 +2,10 @@
 The location of the base handler class for accessing SpatialData elements.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from types import MappingProxyType
-from typing import Any, Sequence, Mapping
+from typing import Any
 
 from spatialdata import SpatialData, get_extent
 
@@ -61,12 +62,13 @@ class DataHandlerBase:
             raise TypeError(
                 "`from_inputs` can only be used on a typed handler class."
             )
-
         sdata, elements, context = resolve_elements(
             *args, element_type=cls.element_type, **kwargs
         )
-        elements = [e for e in elements if e.element_type == cls.element_type]
-
+        if len(elements) == 0:
+            raise ValueError(
+                "No elements found matching the requested filters."
+            )
         return cls(sdata, elements, context, **cls_kwargs)
 
     @staticmethod
@@ -321,12 +323,12 @@ class DataHandlerBase:
         #
         default_setter = getattr(self, default_setter_name)
         #
-        if element_id is not None:
-            default_setter(element_id)
-        else:
-            default_setter()
+        default_setter(element_id)
         #
-        if prop.update_scope == UpdateScope.ELEMENT:
+        if (
+            prop.update_scope in (UpdateScope.ELEMENT, UpdateScope.BOTH)
+            and element_id is not None
+        ):
             element = self.get_element(element_id=element_id, as_object=False)
             return getattr(element, prop.name)
         #
@@ -336,7 +338,7 @@ class DataHandlerBase:
         self,
         prop: ElementProperty,
         scope: UpdateScope | str | None,
-        test_scope: UpdateScope | list[UpdateScope],
+        test_scope: UpdateScope,
     ) -> bool:
         """Check if a property is in scope for the current update."""
         if prop is None:
@@ -344,10 +346,10 @@ class DataHandlerBase:
         #
         update_scope = self._normalize_update_scope(scope, prop.update_scope)
         #
-        if isinstance(test_scope, UpdateScope):
-            test_scope = [test_scope]
+        if update_scope == UpdateScope.BOTH:
+            return True
         #
-        return update_scope in test_scope
+        return update_scope == test_scope
 
     def get_attr(
         self,
@@ -479,61 +481,7 @@ class DataHandlerBase:
         for element in queried_elements:
             self._set_attr(element, updates)
 
-    def _set_default_bbox(self, element_id: str | None) -> None:
-        """
-        Get the default bounding box for an element.
-
-        This is used as a fallback when no bbox is configured in the element
-        or the shared context. By default, this returns the bounds of the
-        element in the coordinate system.
-        """
-        if element_id is None:
-            return
-        element = self.sdata[element_id]
-        shape = get_extent(
-            element, self.get_coordinate_system(element_id=element_id)
-        )
-        self.set_attrs(element_id, bbox=shape)
-
-    def get_spatial_extent(
-        self,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
-        full: bool = False,
-    ) -> BBox | None:
-        """Get the spatial extent for the element."""
-        if bbox is not None:
-            bbox = BBox.from_input(bbox)
-            self.context.bbox = bbox
-            return bbox
-        #
-        if not full and self.context.bbox is not None:
-            return self.context.bbox
-        #
-        if self.context.bounds is not None:
-            return self.context.bounds
-        #
-        if self.context.coordinate_system is not None:
-            self.set_spatial_extent()
-            return self.context.bounds
-        #
-        return None
-
-    def set_spatial_extent(
-        self,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
-    ) -> None:
+    def _set_spatial_extent(self) -> None:
         """
         Set the default spatial extent for all elements.
 
@@ -541,34 +489,96 @@ class DataHandlerBase:
         or the shared context. By default, this sets the context bbox
         to the bounds of all elements in the coordinate system.
         """
-        if self.element_type == DataElementType.TABLES:
-            raise NotImplementedError(
-                "Spatial extent cannot be computed for table elements."
-            )
-        if bbox is not None:
-            self.context.bbox = BBox.from_input(bbox)
-            return
         #
         all_bbs = []
-        #
         for element in self.elements:
-            #
-            element_id = element.element_id
-            bb = self.get_bbox(element_id=element_id)
-            #
-            if bb is not None:
-                all_bbs.append(bb)
+            bb = self.get_bbox(element_id=element.element_id)
+            if bb is None:
+                bb = self.get_attr(
+                    "bounds",
+                    element_id=element.element_id,
+                    scope=UpdateScope.ELEMENT,
+                )
+            if bb is None:
+                raise ValueError(
+                    f"Could not determine spatial extent for element "
+                    f"{element.element_id}. Please specify a bbox or bounds "
+                    "in the element config or the shared context."
+                )
+
+            all_bbs.append(bb)
         #
         if len(all_bbs) == 0:
             return
         #
-        all_bbs = list(zip(*all_bbs))
-        #
-        global_bb = (
-            min(all_bbs[0]),
-            max(all_bbs[1]),
-            min(all_bbs[2]),
-            max(all_bbs[3]),
+        global_bb = BBox(
+            ymin=min(bb.ymin for bb in all_bbs),
+            ymax=max(bb.ymax for bb in all_bbs),
+            xmin=min(bb.xmin for bb in all_bbs),
+            xmax=max(bb.xmax for bb in all_bbs),
         )
         #
-        self.context.bbox = global_bb
+        self.context.bounds = global_bb
+
+    def _set_default_bounds(self, element_id: str | None) -> None:
+        """
+        Get the default bounding box for an element.
+
+        This is used as a fallback when no bbox is configured in the element
+        or the shared context. By default, this returns the bounds of the
+        element in the coordinate system.
+        """
+        if self.element_type == DataElementType.TABLES:
+            raise NotImplementedError(
+                "Spatial extent cannot be computed for table elements."
+            )
+        #
+        if element_id is None:
+            self._set_spatial_extent()
+            return
+        #
+        shape = get_extent(
+            self.sdata[element_id],
+            self.get_coordinate_system(element_id=element_id),
+        )
+        self.set_attrs(element_id, bounds=shape, scope=UpdateScope.ELEMENT)
+
+    def get_bounds(
+        self,
+        element_id: str | None = None,
+        bbox: (
+            BBox
+            | dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+        ) = None,
+        scope: UpdateScope | str = UpdateScope.BOTH,
+    ) -> BBox | None:
+        """
+        Get the output bounding box for the element.
+
+        If a bbox is provided, it will be used directly. Otherwise, it will
+        be inferred from element bounds.
+        """
+        if isinstance(scope, str):
+            scope = UpdateScope(scope)
+        #
+        bbox: BBox | None = self.get_bbox(element_id, bbox, scope=scope)
+        #
+        if bbox is None and scope in (UpdateScope.BOTH, UpdateScope.CONTEXT):
+            bbox = self.get_attr(
+                "bounds", element_id=element_id, scope=UpdateScope.CONTEXT
+            )
+        #
+        if bbox is None:
+            bbox = self.get_attr("bounds", element_id=element_id, scope=scope)
+        #
+        if bbox is None:
+            raise ValueError(
+                "Bounding box could not be computed on the image. "
+                "Please provide a bbox or set bounds in the element "
+                "or context attributes."
+            )
+        #
+        return bbox

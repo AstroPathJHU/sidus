@@ -5,7 +5,7 @@ Utilities for interacting with :class:`~spatialdata.SpatialData`.
 from collections import defaultdict
 from collections.abc import Mapping
 from re import compile as re_compile
-from typing import Mapping as MappingType, NamedTuple, Self
+from typing import NamedTuple, Self
 import warnings
 
 from anndata import AnnData, concat as anndata_concat
@@ -30,7 +30,7 @@ from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import CoordinateSystemError
 from sidus.shared._constants import AnndataCONST, DCONST, SIDUSCONST
 from sidus.tools._math import get_transformed_aabb
-from sidus.tools._utils import _join_list, _as_list, _column_to_category
+from sidus.tools._utils import _join_list, _as_list, _column_to_category, _as_2d
 
 
 def sidus_element_label(
@@ -325,7 +325,7 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
 
 
 def _get_table_groups(
-    sdata: SpatialData | MappingType[str, AnnData],
+    sdata: SpatialData | Mapping[str, AnnData],
     elements: list[str] | None = None,
 ) -> tuple[defaultdict, defaultdict, defaultdict]:
     """
@@ -857,18 +857,36 @@ class BBox(NamedTuple):
     @property
     def as_array(self) -> np.ndarray:
         """
-        Return the bounding box as a numpy array of shape (2, 3) with rows
-        corresponding to (ymin, xmin, zmin) and (ymax, xmax, zmax).
+        Return the bounding box as a numpy array of shape (3, 2).
+
+        Rows corresponding to (ymin, ymax), (xmin, xmax), and (zmin, zmax).
+        Removes dimensions that are None.
         """
-        fields = [
-            self.xmin,
-            self.ymin,
-            self.zmin,
-            self.xmax,
-            self.ymax,
-            self.zmax,
-        ]
-        return np.array([f for f in fields if f is not None])
+        coords = []
+        if self.ymin is not None and self.ymax is not None:
+            coords.append([self.ymin, self.ymax])
+        if self.xmin is not None and self.xmax is not None:
+            coords.append([self.xmin, self.xmax])
+        if self.zmin is not None and self.zmax is not None:
+            coords.append([self.zmin, self.zmax])
+        return np.array(coords)
+
+    def to_output_domain(
+        self, spacing: np.ndarray
+    ) -> tuple[tuple[int, int], tuple[float, float]]:
+        """
+        Return the bounding box in the output domain format of
+        ((output_shape), (output_origin), (spacing)).
+        """
+        #
+        physical_min = np.array([self.ymin, self.xmin])
+        physical_max = np.array([self.ymax, self.xmax])
+        #
+        span = physical_max - physical_min
+        out_shape = np.maximum(np.ceil(span / spacing).astype(np.int64), 1)
+        out_origin = physical_min + spacing / 2.0
+        #
+        return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
 
 
 def _get_scaled_bb(

@@ -2,9 +2,10 @@
 basic class for graphing and visualizing things
 """
 
+from collections.abc import Mapping, MutableMapping
 from math import ceil
 from types import MappingProxyType
-from typing import Any, Mapping, MutableMapping
+from typing import Any, Self
 
 from dask import dataframe as dd
 from cycler import cycler
@@ -15,6 +16,12 @@ from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
+from sidus.plotting._spatial._base_styles import PlotContext
+from sidus.tools.elements._elements import DataElementType, ElementRequest
+from sidus.tools.elements._resolver import (
+    build_element_requests,
+    resolve_element_requests,
+)
 from sidus.tools.handlers._handler import ElementHandler
 
 
@@ -24,10 +31,17 @@ class VizBase:
     class to hold visualization methods
 
     Args:
-        data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
-            :class:`~anndata.AnnData` instance containing elements.
-        %(element_sampleid)s
-        %(element_coordinate_system)s
+        %(data)s
+        %(sampleid)s
+        %(images)s
+        %(labels)s
+        %(shapes)s
+        %(points)s
+        %(tables)s
+        %(coordinate_system)s
+        %(bbox)s
+        %(column)s
+        %(groups)s
         ax: the axis to display on
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
@@ -41,28 +55,90 @@ class VizBase:
 
     def __init__(
         self,
-        data: (
-            SpatialData
-            | DataArray
-            | DataTree
-            | GeoDataFrame
-            | dd.DataFrame
-            | None
+        data: SpatialData | None = None,
+        sampleid: (
+            str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
         ) = None,
-        sampleid: str | int | Mapping[str, Any] | list | None = None,
+        *,
+        images: (
+            str | list | Mapping[str, Any] | DataArray | DataTree | None
+        ) = None,
+        labels: (
+            str | list | Mapping[str, Any] | DataArray | DataTree | None
+        ) = None,
+        shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
+        points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
+        column: (
+            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
+        ) = None,
+        groups: (
+            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
+        ) = None,
         coordinate_system: str | None = None,
+        bbox: tuple | None = None,
+        scale: str | int | None = None,
         ax=None,
+        imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        points_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         axes_visible: bool = True,
         fontsize: int = 6,
+        images_element_id: (
+            str | list | Mapping[str, Any] | DataArray | DataTree | None
+        ) = None,
+        labels_element_id: (
+            str | list | Mapping[str, Any] | DataArray | DataTree | None
+        ) = None,
+        shapes_element_id: (
+            str | list | Mapping[str, Any] | GeoDataFrame | None
+        ) = None,
+        points_element_id: (
+            str | list | Mapping[str, Any] | dd.DataFrame | None
+        ) = None,
+        bb: tuple | None = None,
         **kwargs,
     ):
+        if images is None and images_element_id is not None:
+            images = images_element_id
+        if labels is None and labels_element_id is not None:
+            labels = labels_element_id
+        if shapes is None and shapes_element_id is not None:
+            shapes = shapes_element_id
+        if points is None and points_element_id is not None:
+            points = points_element_id
+        if bbox is None and bb is not None:
+            bbox = bb
         #
-        self.ehandler, kwargs = self._get_element_handler(
-            data, sampleid, coordinate_system, **kwargs
+        sdata, self._requests, self._request_context = build_element_requests(
+            data,
+            sampleid,
+            images=images,
+            labels=labels,
+            shapes=shapes,
+            points=points,
+            column=column,
+            groups=groups,
+            coordinate_system=coordinate_system,
+            bbox=bbox,
+            scale=scale,
         )
         #
+        self.sdata = sdata
+        """
+        The :class:`~spatialdata.SpatialData` containing elements to plot.
+        """
+        self.ehandler: ElementHandler | None = None
+        """
+        The :class:`~.ElementHandler` containing resolved elements.
+
+        Will be ``None`` until elements are resolved for plotting.
+        """
+        self._resolved = False
+        self._imshow_kwargs = dict(imshow_kwargs)
+        self._shapes_kwargs = dict(shapes_kwargs)
+        self._points_kwargs = dict(points_kwargs)
         self._fig_defaults(fig_kwargs)
         self._axes_visible = axes_visible
         self.ax = ax
@@ -70,56 +146,136 @@ class VizBase:
         self._legend_kwargs = dict(legend_kwargs)
         self._axes_defaults(**kwargs)
         self._set_fontsize_dict(fontsize)
-        #
+        self.plot_context = self._build_plot_context(fontsize=fontsize)
+        self.resolve()
 
     @property
-    def coordinate_system(self) -> str:
-        """
-        The validated coordinate system for elements to plot.
-        """
+    def coordinate_system(self) -> str | None:
+        """Return resolved coordinate system for the active plotting context."""
+        if self.ehandler is None:
+            return self._request_context.coordinate_system
         return self.ehandler.coordinate_system
 
-    def _get_element_handler(
-        self,
-        data: (
-            SpatialData
-            | DataArray
-            | DataTree
-            | GeoDataFrame
-            | dd.DataFrame
-            | None
-        ),
-        sampleid: str | int | Mapping[str, Any] | list | None,
-        coordinate_system: str | None,
-        **kwargs,
-    ):
-        """
-        get the elements to plot based on the kwargs and the sdata.
+    @coordinate_system.setter
+    def coordinate_system(self, value: str | None):
+        """Set coordinate system and invalidate resolved state as needed."""
+        self._request_context.coordinate_system = value
+        if self.ehandler is not None:
+            self.ehandler.coordinate_system = value
 
-        Args:
-            data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
-                :class:`~anndata.AnnData` instance containing elements.
-            sampleid: The sample ID for the elements to plot.
-            coordinate_system: The coordinate system for the elements to plot.
-            **kwargs: Additional keyword arguments for element selection.
-        """
-        element_kwargs = {}
-        for element in ["images", "labels", "shapes", "points"]:
-            label = f"{element}_element_id"
-            element_kwargs[label] = kwargs.pop(label, None)
-        #
-        element_kwargs["scale"] = kwargs.pop("scale", None)
-        element_kwargs["bb"] = kwargs.pop("bb", None)
-        element_kwargs["groups"] = kwargs.pop("groups", None)
-        element_kwargs["column"] = kwargs.pop("column", None)
-        #
-        ehandler = ElementHandler(
-            data=data,
+    def _invalidate_resolution(self) -> None:
+        """Reset cached element resolution state."""
+        self._resolved = False
+        self.ehandler = None
+
+    def add_request(
+        self,
+        *,
+        element_type: DataElementType | str | None = None,
+        element_id: str | None = None,
+        sampleid: str | None = None,
+        name: str | None = None,
+        request: ElementRequest | None = None,
+        kwargs: Mapping[str, Any] | None = None,
+    ) -> Self:
+        """Add one request and invalidate resolved plotting state."""
+        if request is None:
+            if isinstance(element_type, str):
+                element_type = DataElementType(element_type)
+            request = ElementRequest(
+                name=name,
+                element_id=element_id,
+                element_type=element_type,
+                sampleid=sampleid,
+                kwargs=dict(kwargs or {}),
+            )
+        self._requests.element_requests.append(request)
+        self._invalidate_resolution()
+        return self
+
+    def add_image(
+        self,
+        element_id: str,
+        *,
+        sampleid: str | None = None,
+        name: str | None = None,
+        kwargs: Mapping[str, Any] | None = None,
+    ) -> Self:
+        """Add an image request and invalidate resolved plotting state."""
+        return self.add_request(
+            element_type=DataElementType.IMAGES,
+            element_id=element_id,
             sampleid=sampleid,
-            coordinate_system=coordinate_system,
-            **element_kwargs,
+            name=name,
+            kwargs=kwargs,
         )
-        return ehandler, kwargs
+
+    def add_shapes(
+        self,
+        element_id: str,
+        *,
+        sampleid: str | None = None,
+        name: str | None = None,
+        kwargs: Mapping[str, Any] | None = None,
+    ) -> Self:
+        """Add a shapes request and invalidate resolved plotting state."""
+        return self.add_request(
+            element_type=DataElementType.SHAPES,
+            element_id=element_id,
+            sampleid=sampleid,
+            name=name,
+            kwargs=kwargs,
+        )
+
+    def resolve(self) -> ElementHandler:
+        """Resolve requests to elements and return idempotent handler."""
+        if self._resolved and self.ehandler is not None:
+            return self.ehandler
+        if self.sdata is None:
+            raise ValueError("No data provided to resolve elements from.")
+        resolved_sdata, resolved_elements, resolved_context = (
+            resolve_element_requests(
+                data=self.sdata,
+                request_set=self._requests,
+                context=self._request_context,
+            )
+        )
+        self.sdata = resolved_sdata
+        self._request_context = resolved_context
+        self.ehandler = ElementHandler(
+            self.sdata,
+            resolved_elements,
+            self._request_context,
+        )
+        if self.ehandler.context.bbox is None:
+            try:
+                self.ehandler.context.bbox = self.ehandler.get_global_bounds()
+            except ValueError:
+                # Keep lazy behavior for cases without computable extents.
+                pass
+        self._resolved = True
+        return self.ehandler
+
+    def _build_plot_context(self, fontsize: int | None = 6) -> PlotContext:
+        """Build a plotting context from current request and style state."""
+        return PlotContext(
+            context=self._request_context,
+            ax=self.ax,
+            fig_kwargs=self._fig_kwargs,
+            axes_kwargs=self._axes_kwargs,
+            legend_kwargs=self._legend_kwargs,
+            imshow_kwargs=self._imshow_kwargs,
+            shapes_kwargs=self._shapes_kwargs,
+            points_kwargs=self._points_kwargs,
+            axes_visible=self._axes_visible,
+            fontsize=fontsize,
+        )
+
+    def _resolve_elements(self):
+        """
+        resolve elements for plotting
+        """
+        self.resolve()
 
     @staticmethod
     def _init_default_kwd_dict(

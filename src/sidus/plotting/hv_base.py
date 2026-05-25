@@ -1,8 +1,9 @@
 """base classes for plotting with HoloViews and Panel."""
 
+from collections.abc import Mapping
 from abc import abstractmethod
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from anndata import AnnData
 import numpy as np

@@ -2,8 +2,9 @@
 Methods and classes for visualizing images
 """
 
+from collections.abc import Mapping, MutableMapping
 from types import MappingProxyType
-from typing import Any, Mapping, MutableMapping
+from typing import Any
 
 import matplotlib.transforms as mtransforms
 from spatialdata import get_extent
@@ -11,12 +12,10 @@ from spatialdata.transformations import get_transformation
 from xarray import DataArray, DataTree
 
 from sidus.plotting.viz_base import VizBase
-from sidus.shared._docs import _docstring
 from sidus.tools._colors import ColorTransform
 from sidus.tools.sdata_utils import _get_scaled_bb
 
 
-@_docstring.interpd
 class ShowImage(VizBase):
     """
     Class to hold image visualization methods.
@@ -31,7 +30,6 @@ class ShowImage(VizBase):
     For plotting images and geometries similarly see :class:`.ShowShapes`.
 
     Args:
-        %(VizBase:args)s
         image_element_id: In the case of more than one ``rgb`` image
             for a ``sampleid`` or if plotting a different image use
             ``image_element_id`` to identify the element to plot.
@@ -141,16 +139,17 @@ class ShowImage(VizBase):
         scale = None
         #
         element = self.ehandler.images.get_element(element_id=element_id)
+        bbox = self.ehandler.images.get_bounds(element_id=element_id)
         #
         for scale in element.groups:
             if scale == "/":
                 continue
-            bb = _get_scaled_bb(
+            ymin, xmin, ymax, xmax = _get_scaled_bb(
                 element[scale].image,
-                self.ehandler.images.get_bbox(element_id=element_id).as_array,
-                self.coordinate_system,
+                bbox.as_array,
+                self.ehandler.coordinate_system,
             )
-            extents = ((bb[3] - bb[1]), (bb[2] - bb[0]))
+            extents = ((ymax - ymin), (xmax - xmin))
             #
             if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
                 return scale
@@ -166,18 +165,20 @@ class ShowImage(VizBase):
         if scale is None and isinstance(element, DataTree):
             scale = self._level_from_bb_and_axes(element_id=element_id)
         extent = get_extent(
-            self.ehandler.images.get_image(element_id, scale),
-            self.coordinate_system,
+            self.ehandler.images.get_image(element_id, scale=scale),
+            self.ehandler.coordinate_system,
         )
-        image_at_scale = self.ehandler.images.get_image(element_id, scale)
-        transform = get_transformation(image_at_scale, self.coordinate_system)
+        image_at_scale = self.ehandler.images.get_image(element_id, scale=scale)
+        transform = get_transformation(
+            image_at_scale, self.ehandler.coordinate_system
+        )
         #
         trans = mtransforms.Affine2D(
             matrix=transform.to_affine_matrix(("x", "y"), ("x", "y"))
         )
         trans_data = trans + self.ax.transData
         self._color_transform.image = self.ehandler.images.get_image(
-            element_id, scale
+            element_id, scale=scale
         )
         rgb_image = self._color_transform.get_display_image()
         #

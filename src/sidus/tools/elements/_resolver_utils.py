@@ -1,7 +1,8 @@
 """Helper classes for selecting elements from SpatialData instances."""
 
-from collections.abc import Mapping
-from typing import Any, Mapping as MappingType, Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from anndata import AnnData
 import dask.dataframe as dd
@@ -21,6 +22,7 @@ from sidus.tools.elements._elements import (
     ElementRequestSet,
     DataElementType,
     ELEMENT_CONFIG_CLASSES,
+    ELEMENT_CONFIG_FIELDS,
     SpatialContext,
     TargetConfig,
 )
@@ -65,7 +67,7 @@ class TargetConfigNormalizer:
         self.allow_list = allow_list
 
     @staticmethod
-    def drop_empty_values(config: MappingType[str, Any]) -> dict[str, Any]:
+    def drop_empty_values(config: Mapping[str, Any]) -> dict[str, Any]:
         """Drop keys whose values are ``None`` or empty container values."""
         return {
             key: value
@@ -74,7 +76,7 @@ class TargetConfigNormalizer:
         }
 
     def normalize_one(
-        self, value: str | MappingType[str, Any], name: str
+        self, value: str | Mapping[str, Any], name: str
     ) -> dict[str, dict[str, Any]]:
         """
         Normalize one target specification entry.
@@ -90,12 +92,9 @@ class TargetConfigNormalizer:
         elif isinstance(value, Mapping):
             out = {}
             for key, config in value.items():
-                if isinstance(config, TargetConfig):
-                    out[str(key)] = config
-                elif isinstance(config, Mapping):
-                    out[str(key)] = TargetConfig(key=str(key), **config)
-                else:
-                    out[str(key)] = TargetConfig(key=str(key), vals=config)
+                out[str(key)] = TargetConfig.from_inputs(
+                    key=str(key), vals=config
+                )
         else:
             raise TypeError(
                 f"`{name}` entries must be strings or mappings; "
@@ -107,10 +106,7 @@ class TargetConfigNormalizer:
     def normalize(
         self,
         value: (
-            str
-            | MappingType[str, Any]
-            | Sequence[str | MappingType[str, Any]]
-            | None
+            str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None
         ),
         name: str,
         allow_list: bool | None = None,
@@ -190,7 +186,7 @@ class TargetConfigNormalizer:
 
     def normalize_fields(
         self,
-        config: MappingType[str, Any],
+        config: Mapping[str, Any],
         *,
         fields: Sequence[str] = ("column", "groups"),
     ) -> dict[str, Any]:
@@ -225,7 +221,6 @@ class TargetConfigNormalizer:
 
     def annotation(
         self,
-        *,
         column=None,
         groups=None,
     ) -> dict[str, Any]:
@@ -239,9 +234,7 @@ class TargetConfigNormalizer:
 
         return self.drop_empty_values(config)
 
-    def flatten(
-        self, config: MappingType[str, Any], name: str
-    ) -> dict[str, Any]:
+    def flatten(self, config: Mapping[str, Any], name: str) -> dict[str, Any]:
         """
         Flatten normalized target configs back to original input format.
 
@@ -273,7 +266,7 @@ class TargetConfigNormalizer:
         self,
         element_id: str,
         table: AnnData,
-        target_configs: MappingType[str, MappingType[str, TargetConfig]],
+        target_configs: Mapping[str, Mapping[str, TargetConfig]],
         name: str,
     ) -> dict[str, TargetConfig]:
         """
@@ -311,7 +304,7 @@ class TargetConfigNormalizer:
         self,
         element_id: str,
         table: AnnData,
-        target_configs: MappingType[str, MappingType[str, TargetConfig]],
+        target_configs: Mapping[str, Mapping[str, TargetConfig]],
         *,
         fields: Sequence[str] = ("column", "groups"),
     ) -> dict[str, dict[str, TargetConfig]]:
@@ -340,8 +333,8 @@ class _ElementInputParser:
     @staticmethod
     def _parse_direct_element_input(
         data,
-        element_ids: MappingType[str, Any],
-        coordinate_system: str | bool | None,
+        element_ids: Mapping[str, Any],
+        context: SpatialContext,
     ) -> tuple[SpatialData, dict[str, Any]]:
         """Return a SpatialData container and normalized element-id mapping."""
 
@@ -354,7 +347,7 @@ class _ElementInputParser:
                 f"{type(data).__name__}."
             )
 
-        _validate_transform_attrs(data, coordinate_system)
+        _validate_transform_attrs(data, context.coordinate_system)
         element_type = _data_to_element_type(data)
         if element_ids[element_type] is not None:
             raise ValueError(
@@ -367,7 +360,14 @@ class _ElementInputParser:
         return SpatialData(), element_ids
 
     def parse_input_data(
-        self, data, images, labels, shapes, points, tables, coordinate_system
+        self,
+        data: SpatialData | None,
+        images: str | list | Mapping[str, Any] | DataArray | DataTree | None,
+        labels: str | list | Mapping[str, Any] | DataArray | DataTree | None,
+        shapes: str | list | Mapping[str, Any] | GeoDataFrame | None,
+        points: str | list | Mapping[str, Any] | dd.DataFrame | None,
+        tables: str | list | Mapping[str, Any] | AnnData | None,
+        context: SpatialContext,
     ):
         """
         Parse input data and explicit element identifiers into one payload.
@@ -386,28 +386,20 @@ class _ElementInputParser:
         #
         if (
             isinstance(data, SpatialData)
-            and coordinate_system is not None
-            and coordinate_system is not False
+            and context.coordinate_system is not None
+            and context.coordinate_system is not False
         ):
             with _suppress_spatialdata_warnings():
                 data = data.filter_by_coordinate_system(
-                    coordinate_system, filter_tables=False
+                    context.coordinate_system, filter_tables=False
                 )
-
+        #
         if data is None:
             data = SpatialData()
         if isinstance(data, SpatialData):
             return data, element_ids
         #
-        return self._parse_direct_element_input(
-            data, element_ids, coordinate_system
-        )
-
-
-ElementIdInputs = Mapping[DataElementType, Any]
-ResolvedCandidate = tuple[
-    ElementRequest | None, ElementRequest | None, ElementRequest
-]
+        return self._parse_direct_element_input(data, element_ids, context)
 
 
 class ElementRequestNormalizer:
@@ -422,11 +414,13 @@ class ElementRequestNormalizer:
         self,
         sdata: SpatialData | None = None,
         element_type: DataElementType | None = None,
-        coordinate_system: str | bool | None = None,
+        context: SpatialContext | None = None,
     ):
         self.sdata = sdata
         self.element_type = element_type
-        self._coordinate_system = coordinate_system
+        if context is None:
+            context = SpatialContext()
+        self._coordinate_system = context.coordinate_system
         self._target_config_normalizer = TargetConfigNormalizer()
 
     @staticmethod
@@ -568,7 +562,7 @@ class ElementRequestNormalizer:
 
     def normalize(
         self,
-        value: str | Sequence[str] | MappingType[str, Any] | None,
+        value: str | Sequence[str] | Mapping[str, Any] | None,
         element_type: DataElementType | None = None,
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
@@ -601,7 +595,7 @@ class ElementRequestNormalizer:
         ]
 
     def _normalize_one_sample_mapping(
-        self, sampleid: str | None, config: MappingType[str, Any] | None
+        self, sampleid: str | None, config: Mapping[str, Any] | None
     ) -> tuple[dict[str, Any], list[ElementRequest]]:
         """Normalize one sample-level config mapping."""
         config = {} if config is None else config
@@ -621,7 +615,7 @@ class ElementRequestNormalizer:
         return sample_base, sample_elements
 
     def _normalize_sample_mappings(
-        self, value: MappingType[str, MappingType[str, Any]] | None
+        self, value: Mapping[str, Mapping[str, Any]] | None
     ) -> tuple[dict[str, dict[str, Any]], list[ElementRequest]]:
         """Normalize sample-level config mappings."""
         #
@@ -638,7 +632,7 @@ class ElementRequestNormalizer:
         return sample_configs, sample_elements
 
     def normalize_samples(
-        self, value: str | int | Sequence[str] | MappingType[str, Any] | None
+        self, value: str | int | Sequence[str] | Mapping[str, Any] | None
     ) -> tuple[dict[str, Any], list[ElementRequest]]:
         """Normalize sample configs."""
         if value is None:
@@ -669,7 +663,7 @@ class ElementRequestNormalizer:
         )
 
     def normalize_elements(
-        self, value: ElementIdInputs | MappingType[str, Any] | None
+        self, value: Mapping[DataElementType, Any] | Mapping[str, Any] | None
     ) -> list[ElementRequest]:
         """Normalize element configs."""
         if value is None:
@@ -689,56 +683,31 @@ class ElementRequestNormalizer:
         #
         return element_configs
 
-    def normalize_requests(
+    def normalize_inputs(
         self,
-        *,
-        sampleid: str | int | Sequence[str] | MappingType[str, Any] | None,
-        element_ids: ElementIdInputs,
-        base_config: MappingType[str, Any] | None = None,
+        sampleid: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any]]
+            | Mapping[str, Any]
+            | None
+        ),
+        element_ids: Mapping[DataElementType, Any],
+        **kwargs,
     ) -> ElementRequestSet:
-        """
-        Normalize parsed sample and element selector inputs to a request set.
-        """
+        """Parse raw resolver inputs into ``SpatialData`` and request set."""
+        #
+        base_config = dict(kwargs)
+        #
         sample_base, sample_requests = self.normalize_samples(sampleid)
         element_requests = self.normalize_elements(element_ids)
+        #
         return ElementRequestSet(
             sample_base=sample_base,
             sample_requests=sample_requests,
             element_requests=element_requests,
             base_config=dict(base_config or {}),
         )
-
-    def normalize_inputs(
-        self,
-        *,
-        data,
-        sampleid: str | int | Sequence[str] | MappingType[str, Any] | None,
-        images_element_id=None,
-        labels_element_id=None,
-        shapes_element_id=None,
-        points_element_id=None,
-        table_name=None,
-        element_type: DataElementType | None = None,
-        coordinate_system: str | bool | None = None,
-        base_config: MappingType[str, Any] | None = None,
-    ) -> tuple[SpatialData, ElementRequestSet]:
-        """Parse raw resolver inputs into ``SpatialData`` and request set."""
-        sdata, element_ids = _ElementInputParser().parse_input_data(
-            data,
-            images_element_id,
-            labels_element_id,
-            shapes_element_id,
-            points_element_id,
-            table_name,
-            coordinate_system,
-        )
-        self.sdata = sdata
-        self.element_type = element_type
-        self._coordinate_system = coordinate_system
-        request_set = self.normalize_requests(
-            sampleid=sampleid, element_ids=element_ids, base_config=base_config
-        )
-        return sdata, request_set
 
 
 class _ElementSelector:
@@ -815,39 +784,48 @@ class _ElementParser:
     def __init__(
         self,
         sdata: SpatialData,
-        column: str | MappingType[str, Any] | list | None = None,
-        groups: str | MappingType[str, Any] | list | None = None,
         context: SpatialContext | None = None,
         base_config: dict[str, Any] | None = None,
         samples_config: dict[str, Any] | None = None,
     ):
         self.sdata = sdata
-        self.context = context or SpatialContext(bbox=None)
+        self.context = context or SpatialContext()
         #
         self._target_normalizer = TargetConfigNormalizer()
         base_config = dict(base_config or {})
-        column = (
-            column if column is not None else base_config.pop("column", None)
-        )
-        groups = (
-            groups if groups is not None else base_config.pop("groups", None)
-        )
-        self._in_base_config = base_config
+        #
+        column = base_config.pop("column", None)
+        groups = base_config.pop("groups", None)
+        #
         self._in_annotation = self._target_normalizer.annotation(
             column=column, groups=groups
         )
         #
+        self._element_kwargs = defaultdict(dict)
+        for element_type, fields in ELEMENT_CONFIG_FIELDS.items():
+            for field in fields:
+                self._element_kwargs[element_type][field] = base_config.pop(
+                    field, None
+                )
+        #
+        self._in_base_config = base_config
         self._samples_config = dict(samples_config or {})
 
     def _base_config(self, element_type: DataElementType) -> dict[str, Any]:
         """Return the base config for an element type."""
         if element_type == DataElementType.TABLES:
-            return self._in_base_config
+            return {
+                **self._in_base_config,
+                **self._in_annotation,
+                **self._element_kwargs[element_type],
+            }
+        #
         return {
             **self._in_base_config,
+            **self._element_kwargs[element_type],
             **{
-                "bbox": self.context.bbox,
                 "coordinate_system": self.context.coordinate_system,
+                "bbox": self.context.bbox,
             },
         }
 
@@ -874,7 +852,6 @@ class _ElementParser:
 
         configs = [
             self._base_config(element_type),
-            self._annotation(element_type),
             element_kwargs,
             sample_configs,
             sample_kwargs,

@@ -1,8 +1,8 @@
 """reference paths for the spatial sample data."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, InitVar
 from glob import glob
-from typing import Callable, Sequence
 from pathlib import Path
 
 from sidus.io._utils import PathUtils

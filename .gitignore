@@ -113,4 +113,5 @@ AGENTS.md
 \.roo
 \.agents
 \.clinerules
-
+.clineignore
+*.md

@@ -4,8 +4,9 @@
 # pylint: disable = too-many-positional-arguments
 # pylint: disable = too-many-locals
 
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 import holoviews as hv
 from mudata import AnnData

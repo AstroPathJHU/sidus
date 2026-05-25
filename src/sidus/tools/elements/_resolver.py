@@ -2,12 +2,15 @@
 Helpers for interacting with :class:`~spatialdata.SpatialData`.
 """
 
-from collections.abc import Iterable
-from typing import Any, Mapping, Self
+from collections.abc import Iterable, Mapping
+from typing import Any, Self
 
+from anndata import AnnData
 from dask import dataframe as dd
+from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
+from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _as_list
@@ -15,13 +18,14 @@ from sidus.tools.elements._elements import (
     ElementRequest,
     ElementRequestSet,
     BaseElement,
+    ResolvedCandidate,
     SpatialContext,
     TargetConfig,
     ShapesElement,
     DataElementType,
-    ResolvedCandidate,
 )
 from sidus.tools.elements._resolver_utils import (
+    _ElementInputParser,
     _ElementParser,
     ElementRequestNormalizer,
     _ElementSelector,
@@ -30,26 +34,71 @@ from sidus.tools.elements._resolver_utils import (
 )
 
 
+def build_element_requests(
+    data: SpatialData | None,
+    sampleid: (
+        str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
+    ) = None,
+    *,
+    images: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
+    labels: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
+    shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
+    points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
+    tables: str | list | Mapping[str, Any] | AnnData | None = None,
+    element_type: DataElementType | str | None = None,
+    coordinate_system: str | bool | None = None,
+    bbox: tuple | None = None,
+    **kwargs,
+) -> tuple[SpatialData, ElementRequestSet, SpatialContext]:
+    """
+    Normalize raw resolver inputs into request objects without resolving.
+
+    Args:
+        %(data)s
+        %(sampleid)s
+        %(element_type)s
+        %(images)s
+        %(labels)s
+        %(shapes)s
+        %(points)s
+        %(tables)s
+        %(coordinate_system)s
+        %(bbox)s
+        %(column)s
+        %(groups)s
+        strict: If ``False``, return all elements of ``element_type`` when
+            neither ``sampleid`` nor an element identifier is provided.
+    """
+    context_request = SpatialContext(
+        bbox=bbox, coordinate_system=coordinate_system
+    )
+    if isinstance(element_type, str):
+        element_type = DataElementType(element_type)
+    #
+    sdata, element_ids = _ElementInputParser().parse_input_data(
+        data, images, labels, shapes, points, tables, context_request
+    )
+    #
+    normalizer = ElementRequestNormalizer(sdata, element_type, context_request)
+    request_set = normalizer.normalize_inputs(sampleid, element_ids, **kwargs)
+    #
+    return normalizer.sdata, request_set, context_request
+
+
 @_docstring.interpd
 class ElementResolver:
     """
     Select SpatialData elements by sample and element-specific constraints.
 
     Args:
-        data: A :class:`~spatialdata.SpatialData`, SpatialElement, or
-            :class:`~anndata.AnnData` instance containing elements.
-        %(element_sampleid)s
-        %(element_images_id)s
-        %(element_labels_id)s
-        %(element_shapes_id)s
-        %(element_points_id)s
-        %(element_table_name)s
-        %(element_column)s
-        %(element_groups)s
-        %(element_coordinate_system)s
-        element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
-            ``"points"``, or ``"tables"``. When provided, restrict selection
-            to that element type. If ``None``, all element types are resolved.
+        %(data)s
+        %(element_type)s
+        context: A :class:`~.SpatialContext` defining global selection filters
+            to apply across all samples and element types.
+        request_set: A :class:`~.ElementRequestSet` containing
+            normalized element selection requests to resolve. Requests
+            are merged with later scopes taking precedence over earlier
+            ones in the case of overlap.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
 
@@ -60,11 +109,11 @@ class ElementResolver:
         Use suffix matching with ``sampleid`` for one element type
         (also works across element types when ``element_type=None``).
 
-        >>> handler = ElementResolver(
+        >>> handler = ElementResolver.from_inputs(
         ...     data=sdata,
         ...     sampleid="sampleA",
         ...     element_type="images",
-        ...     images_element_id="hires",
+        ...     images="hires",
         ... )
         >>> handler.elements
         ["sampleA_image_hires"]
@@ -72,14 +121,14 @@ class ElementResolver:
         Use mapping-based element-id input with per-element configs
         and multiple samples.
 
-        >>> handler = ElementResolver(
+        >>> handler = ElementResolver.from_inputs(
         ...     data=sdata,
         ...     element_type="shapes",
         ...     sampleid={
         ...         "A": {"elements": ["hires"]},
         ...         "B": {"elements": ["hires"]},
         ...     },
-        ...     shapes_element_id={
+        ...     shapes={
         ...         "cells": {"foo": "bar"},
         ...     },
         ... )
@@ -96,9 +145,9 @@ class ElementResolver:
         self,
         data: SpatialData | None = None,
         *,
-        request_set: ElementRequestSet | None = None,
-        context: SpatialContext | None = None,
         element_type: DataElementType | str | None = None,
+        context: SpatialContext | None = None,
+        request_set: ElementRequestSet | None = None,
         strict: bool = True,
     ):
         self.context = context or SpatialContext()
@@ -126,71 +175,49 @@ class ElementResolver:
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
-    @staticmethod
-    def _base_config(
-        base_config: Mapping[str, Any] | None = None,
-        *,
-        column: Any = None,
-        groups: Any = None,
-        extra_config: Mapping[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Fold resolver-level annotations into base config."""
-        out = dict(base_config or {})
-        out.update(dict(extra_config or {}))
-        if column is not None:
-            out["column"] = column
-        if groups is not None:
-            out["groups"] = groups
-        return out
-
     @classmethod
     def from_inputs(
         cls,
-        data=None,
-        sampleid=None,
-        *,
-        images_element_id=None,
-        labels_element_id=None,
-        shapes_element_id=None,
-        points_element_id=None,
-        table_name=None,
-        column=None,
-        groups=None,
-        context: SpatialContext | None = None,
+        *args,
         element_type: DataElementType | str | None = None,
         strict: bool = True,
         request_set: ElementRequestSet | None = None,
-        base_config: Mapping[str, Any] | None = None,
         **kwargs,
     ) -> Self:
-        """Build a resolver from high-level raw input grammar."""
-        context = context or SpatialContext()
-        if isinstance(element_type, str):
-            element_type = DataElementType(element_type)
-        normalizer = ElementRequestNormalizer(
-            coordinate_system=context.coordinate_system
-        )
-        sdata, normalized = normalizer.normalize_inputs(
-            data=data,
-            sampleid=sampleid,
-            images_element_id=images_element_id,
-            labels_element_id=labels_element_id,
-            shapes_element_id=shapes_element_id,
-            points_element_id=points_element_id,
-            table_name=table_name,
-            element_type=element_type,
-            coordinate_system=context.coordinate_system,
-            base_config=cls._base_config(
-                base_config, column=column, groups=groups, extra_config=kwargs
-            ),
+        """
+        Build a resolver from high-level raw input grammar.
+
+        Args:
+            %(data)s
+            %(sampleid)s
+            %(element_type)s
+            %(images)s
+            %(labels)s
+            %(shapes)s
+            %(points)s
+            %(tables)s
+            %(coordinate_system)s
+            %(bbox)s
+            %(column)s
+            %(groups)s
+            strict: If ``False``, return all elements of ``element_type`` when
+                neither ``sampleid`` nor an element identifier is provided.
+            request_set: A :class:`~.ElementRequestSet` containing
+                normalized element selection requests to resolve. Requests
+                provided here are merged with any requests derived from raw
+                inputs to the class method. See the note in the class
+                documenation for details on how requests are merged.
+        """
+        sdata, normalized_request_set, context_request = build_element_requests(
+            *args, element_type=element_type, **kwargs
         )
         if request_set is not None:
-            normalized.extend(request_set)
+            normalized_request_set.extend(request_set)
         return cls(
             data=sdata,
-            request_set=normalized,
-            context=context,
+            context=context_request,
             element_type=element_type,
+            request_set=normalized_request_set,
             strict=strict,
         )
 
@@ -205,13 +232,12 @@ class ElementResolver:
 
     def add_request(
         self,
-        request: ElementRequest | None = None,
         *,
         element_type: DataElementType | str | None = None,
         element_id: str | None = None,
         sampleid: str | None = None,
         name: str | None = None,
-        direct: bool = False,
+        request: ElementRequest | None = None,
         kwargs: Mapping[str, Any] | None = None,
     ) -> Self:
         """Add one explicit request to this resolver."""
@@ -229,7 +255,6 @@ class ElementResolver:
                 element_id=element_id,
                 element_type=element_type,
                 sampleid=sampleid,
-                direct=direct,
                 kwargs=dict(kwargs or {}),
             )
         self.request_set.element_requests.append(request)
@@ -335,8 +360,7 @@ class AnnotatedElementResolver:
         data: A :class:`~spatialdata.SpatialData` object.
         elements: A list of :class:`~.BaseElement` objects to resolve for
             annotation-aligned filtering.
-        element_type: Element type to resolve for annotation-aligned filters.
-            Must be ``"shapes"`` or ``"points"``.
+        %(element_type)s
         %(set_table_annotation_target)s
 
     .. note::
@@ -614,7 +638,9 @@ class AnnotatedElementResolver:
 
     def _parse_filter_input(
         self,
-        column: str | list[str] | Mapping[str, Any] | None = None,
+        column: (
+            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
+        ) = None,
         groups: (
             str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
         ) = None,
@@ -675,7 +701,9 @@ class AnnotatedElementResolver:
 
     def resolve(
         self,
-        column: str | list[str] | Mapping[str, Any] | None = None,
+        column: (
+            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
+        ) = None,
         groups: (
             str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
         ) = None,
@@ -702,52 +730,99 @@ class AnnotatedElementResolver:
         return self.elements
 
 
-def resolve_elements(
-    *args,
+def resolve_element_requests(
+    data: SpatialData,
+    request_set: ElementRequestSet,
     element_type: DataElementType | str | None = None,
-    column: str | list[str] | Mapping[str, Any] | None = None,
-    groups: (
-        str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-    ) = None,
-    bbox=None,
-    coordinate_system: str | bool | None = None,
-    **kwargs,
+    context: SpatialContext | None = None,
+    strict: bool = True,
+    resolve_annotations: bool = True,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
     """
-    Convenience function to resolve elements with :class:`~.ElementResolver`
-    and :class:`~.AnnotatedElementResolver` in one step.
+    Resolve a pre-built request set into typed elements and context.
 
-    See :class:`~.ElementResolver` and :class:`~.AnnotatedElementResolver`
-    documentation for details and examples.
+    Args:
+        data: A :class:`~spatialdata.SpatialData` instance containing elements.
+        request_set: An :class:`~.ElementRequestSet` containing normalized
+            element selection requests.
+        element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
+            ``"points"``, or ``"tables"``. When provided, restrict selection
+            to that element type. If ``None``, all element types are resolved.
+        strict: If ``False``, return all elements of ``element_type`` when
+            neither ``sampleid`` nor an element identifier is provided.
     """
-    context_request = SpatialContext(
-        bbox=bbox, coordinate_system=coordinate_system
-    )
-
-    resolver = ElementResolver.from_inputs(
-        *args,
-        element_type=element_type,
-        column=column,
-        groups=groups,
-        context=context_request,
-        **kwargs,
-    )
-    elements = resolver.resolve()
+    context_request = context or SpatialContext()
     #
     if isinstance(element_type, str):
         element_type = DataElementType(element_type)
-    if (
+    #
+    resolver = ElementResolver(
+        data=data,
+        element_type=element_type,
+        context=context_request,
+        request_set=request_set,
+        strict=strict,
+    )
+    elements = resolver.resolve()
+    #
+    if resolve_annotations and (
         element_type in {DataElementType.SHAPES, DataElementType.POINTS}
         or element_type is None
     ):
         annotated_resolver = AnnotatedElementResolver(
             resolver.sdata, elements, element_type
         )
-        #
-        elements = annotated_resolver.resolve(column, groups)
+        base_config = request_set.base_config
+        elements = annotated_resolver.resolve(
+            column=base_config.get("column"),
+            groups=base_config.get("groups"),
+        )
     #
-    context = SpatialContext.from_resolved_elements(
+    resolved_context = SpatialContext.from_resolved_elements(
         resolver.sdata, elements, context_request
     )
+    return resolver.sdata, elements, resolved_context
+
+
+def resolve_elements(
+    data: SpatialData | None,
+    sampleid: (
+        str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
+    ) = None,
+    *,
+    element_type: DataElementType | str | None = None,
+    strict: bool = True,
+    resolve_annotations: bool = True,
+    **kwargs,
+) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
+    """
+    Convenience function to resolve elements.
+
+    Wraps :class:`~.ElementResolver` and :class:`~.AnnotatedElementResolver`
+    to resolve elements in one step.
+
+    Args:
+        %(data)s
+        %(sampleid)s
+        %(element_type)s
+        %(images)s
+        %(labels)s
+        %(shapes)s
+        %(points)s
+        %(tables)s
+        %(coordinate_system)s
+        %(bbox)s
+        %(column)s
+        %(groups)s
+        strict: If ``False``, return all elements of ``element_type`` when
+            neither ``sampleid`` nor an element identifier is provided.
+
+    %(sample_elements_support)s
+    """
+    sdata, requests, context = build_element_requests(
+        data, sampleid, element_type=element_type, **kwargs
+    )
     #
-    return resolver.sdata, elements, context
+    return resolve_element_requests(
+        sdata, requests, element_type, context, strict, resolve_annotations
+    )

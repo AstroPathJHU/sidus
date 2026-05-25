@@ -2,15 +2,11 @@
 Defines Element Specification classes and related utilities for parsing.
 """
 
-from dataclasses import (
-    MISSING,
-    dataclass,
-    field,
-    fields as dataclass_fields,
-    Field,
-)
+from collections.abc import Callable, Mapping, Sequence
+
+from dataclasses import dataclass, field, fields
 from enum import Enum
-from typing import Any, Self, Callable, Mapping as MappingType, Sequence
+from typing import Any, Self
 
 from anndata import AnnData
 
@@ -36,22 +32,28 @@ class DataElementType(str, Enum):
 ALL_ELEMENT_TYPES = [DataElementType(e) for e in SDCONST.ELEMENT_TYPES]
 
 
-def _field_default(f: Field) -> Any:
+def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
     """
-    Helper to get the default value of a dataclass field.
+    Helper to parse dataclass fields from kwargs.
 
-    This handles both default values and default factories.
+    This assigns recognized dataclass fields directly and collects unrecognized
+    values into a separate kwargs mapping.
 
     Args:
-        f: The dataclass field to get the default value for.
+        cls: The dataclass class to parse fields for.
+        kwargs: The input keyword arguments to parse.
     """
-    if f.default is not MISSING:
-        return f.default
-
-    if f.default_factory is not MISSING:
-        return f.default_factory()
-
-    return None
+    kwargs = dict(kwargs)
+    fld_kwargs = {
+        f.name: kwargs.pop(f.name) for f in fields(cls) if f.name in kwargs
+    }
+    #
+    if "kwargs" in fld_kwargs:
+        fld_kwargs.update(kwargs)
+    else:
+        fld_kwargs["kwargs"] = kwargs
+    #
+    return fld_kwargs
 
 
 @dataclass
@@ -67,7 +69,7 @@ class TargetConfig:
     vals_key: str = field(default="vals", init=False, repr=False)
 
     key: str
-    vals: Any = None
+    vals: Any | None = None
     layer_name: str | None = None
     var_column: str | None = None
     table_name: str | None = None
@@ -75,21 +77,22 @@ class TargetConfig:
     instance_key: str | tuple[str, str] | None = None
     kwargs: dict[str, Any] = field(default_factory=dict)
 
-    def __init__(self, key: str, **kwargs: Any) -> None:
+    def __post_init__(self) -> None:
         #
-        kwargs = dict(kwargs)
-        self.key = key
+        has_vals_key = self.vals is not None
+        has_key_alias = self.key in self.kwargs
         #
-        for f in dataclass_fields(self):
-            if f.name in {"vals_key", "key", "vals"}:
-                continue
-            if f.name in kwargs:
-                setattr(self, f.name, kwargs.pop(f.name))
-            else:
-                setattr(self, f.name, _field_default(f))
-        #
-        self.kwargs.update(kwargs)
-        self.vals = self._get_vals(key)
+        if has_vals_key and has_key_alias:
+            if self.vals != self.kwargs[self.key]:
+                raise ValueError(
+                    f"Target config for {self.key!r} received both "
+                    f"{self.vals_key!r} and key alias {self.key!r} "
+                    "with different values."
+                )
+
+            _ = self.kwargs.pop(self.key)
+        elif has_key_alias:
+            self.vals = self.kwargs.pop(self.key)
 
     def __str__(self) -> str:
         o = "TargetConfig:\n"
@@ -98,32 +101,17 @@ class TargetConfig:
                 o += f"\t{fld}={value!r},\n"
         return o
 
-    def _get_vals(self, key: str) -> Any:
+    @classmethod
+    def from_inputs(cls, key: str, vals: Any | Mapping | None = None) -> Self:
         """
-        Get the explicit target values for this config.
-
-        This is a helper to resolve the actual target values when aliases are
-        used in the input config.
+        Factory method to create an instance from user inputs.
         """
-        has_vals_key = self.vals_key in self.kwargs
-        has_key_alias = key in self.kwargs
-        #
-        if has_vals_key and has_key_alias:
-            if self.kwargs[self.vals_key] != self.kwargs[key]:
-                raise ValueError(
-                    f"Target config for {key!r} received both "
-                    f"{self.vals_key!r} and key alias {key!r} "
-                    "with different values."
-                )
-
-            vals = self.kwargs.pop(self.vals_key)
-            self.kwargs.pop(key)
+        if isinstance(vals, TargetConfig):
             return vals
-        if has_vals_key:
-            return self.kwargs.pop(self.vals_key)
-        if has_key_alias:
-            return self.kwargs.pop(key)
-        return None
+        if isinstance(vals, Mapping):
+            fld_kwargs = _parse_dataclass_fields(cls, vals)
+            return cls(key=str(key), **fld_kwargs)
+        return cls(key=str(key), vals=vals)
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -235,6 +223,15 @@ class ElementRequest:
         return request
 
 
+@dataclass(frozen=True)
+class ResolvedCandidate:
+    """Merged resolution candidate for one sample scope."""
+
+    element_request: ElementRequest | None
+    sample_request: ElementRequest | None
+    request: ElementRequest
+
+
 @dataclass
 class ElementRequestSet:
     """Container for normalized sample and element resolution requests.
@@ -250,51 +247,6 @@ class ElementRequestSet:
     sample_requests: list[ElementRequest] = field(default_factory=list)
     element_requests: list[ElementRequest] = field(default_factory=list)
     base_config: dict[str, Any] = field(default_factory=dict)
-
-    def extend(self, other: Self) -> None:
-        """Merge another request set into this one.
-
-        Later non-``None`` values override earlier values for shared config
-        keys.
-        """
-        for sampleid, config in other.sample_base.items():
-            out = dict(self.sample_base.get(sampleid, {}))
-            for key, value in config.items():
-                if value is not None:
-                    out[key] = value
-            self.sample_base[sampleid] = out
-
-        self.sample_requests.extend(other.sample_requests)
-        self.element_requests.extend(other.element_requests)
-
-        for key, value in other.base_config.items():
-            if value is not None:
-                self.base_config[key] = value
-
-    def copy(self) -> Self:
-        """Return a shallow copy of this request set."""
-        return ElementRequestSet(
-            sample_base={k: dict(v) for k, v in self.sample_base.items()},
-            sample_requests=list(self.sample_requests),
-            element_requests=list(self.element_requests),
-            base_config=dict(self.base_config),
-        )
-
-    def sample_scopes(self) -> list[str | None]:
-        """Return deterministic sample scopes implied by the request set."""
-        samples = {
-            r.sampleid for r in self.sample_requests if r.sampleid is not None
-        }
-        samples.update(
-            {
-                r.sampleid
-                for r in self.element_requests
-                if r.sampleid is not None
-            }
-        )
-        if not samples:
-            return [None]
-        return sorted(samples)
 
     @staticmethod
     def _request_key(
@@ -316,59 +268,19 @@ class ElementRequestSet:
             or element_type == sample_type
         )
 
-    def requests_for_sample(
-        self,
+    @staticmethod
+    def _merge_candidate(
         sampleid: str | None,
-        element_type: DataElementType | None = None,
-    ) -> list[Self]:
-        """Return merged element/sample requests for one sample scope."""
-        sample_requests = self._sample_requests_for_scope(sampleid)
-        element_requests = self._element_requests_for_scope(
-            sampleid, element_type
-        )
-
-        named_sample_requests = self._named_sample_requests(sample_requests)
-        sample_default = self._sample_default_request(sampleid, sample_requests)
-
-        candidates: list[ResolvedCandidate] = []
-        used_element_keys: set[tuple[str | None, DataElementType | None]] = (
-            set()
-        )
-
-        for sample_request in named_sample_requests:
-            global_request = self._find_matching_global_request(
-                sample_request, element_requests
-            )
-            merged = self._merge_candidate(
-                sampleid=sampleid,
-                name=sample_request.name,
-                element_request=global_request,
-                sample_request=sample_request,
-            )
-            candidates.append(
-                ResolvedCandidate(global_request, sample_request, merged)
-            )
-            if global_request is not None:
-                used_element_keys.add(self._request_key(global_request))
-
-        for element_request in element_requests:
-            if self._request_key(element_request) in used_element_keys:
-                continue
-            merged = element_request.merge(sample_default, sampleid=sampleid)
-            candidates.append(
-                ResolvedCandidate(
-                    element_request=element_request,
-                    sample_request=sample_default,
-                    request=merged,
-                )
-            )
-
-        return self._with_missing_type_defaults(
-            sampleid=sampleid,
-            candidates=candidates,
-            sample_default=sample_default,
-            element_type=element_type,
-        )
+        name: str | None,
+        element_request: ElementRequest | None,
+        sample_request: ElementRequest | None,
+    ) -> ElementRequest:
+        """Merge matching element/sample requests into one selector."""
+        if element_request is None and sample_request is None:
+            raise RuntimeError("Expected at least one request.")
+        base = element_request or ElementRequest(name=name)
+        override = sample_request or ElementRequest(name=name)
+        return base.merge(override, name=name, sampleid=sampleid)
 
     def _sample_requests_for_scope(
         self, sampleid: str | None
@@ -450,29 +362,13 @@ class ElementRequestSet:
             )
         return next(iter(matches), None)
 
-    @staticmethod
-    def _merge_candidate(
-        *,
-        sampleid: str | None,
-        name: str | None,
-        element_request: ElementRequest | None,
-        sample_request: ElementRequest | None,
-    ) -> ElementRequest:
-        """Merge matching element/sample requests into one selector."""
-        if element_request is None and sample_request is None:
-            raise RuntimeError("Expected at least one request.")
-        base = element_request or ElementRequest(name=name)
-        override = sample_request or ElementRequest(name=name)
-        return base.merge(override, name=name, sampleid=sampleid)
-
     def _with_missing_type_defaults(
         self,
-        *,
         sampleid: str | None,
-        candidates: list["ResolvedCandidate"],
+        candidates: list[ResolvedCandidate],
         sample_default: ElementRequest | None,
         element_type: DataElementType | None,
-    ) -> list["ResolvedCandidate"]:
+    ) -> list[ResolvedCandidate]:
         """Add default per-type candidates missing from the candidate list."""
         for etype in ALL_ELEMENT_TYPES:
             if element_type is not None and etype != element_type:
@@ -490,17 +386,148 @@ class ElementRequestSet:
                 )
         return candidates
 
+    def requests_for_sample(
+        self,
+        sampleid: str | None,
+        element_type: DataElementType | None = None,
+    ) -> list[Self]:
+        """Return merged element/sample requests for one sample scope."""
+        sample_requests = self._sample_requests_for_scope(sampleid)
+        element_requests = self._element_requests_for_scope(
+            sampleid, element_type
+        )
+
+        named_sample_requests = self._named_sample_requests(sample_requests)
+        sample_default = self._sample_default_request(sampleid, sample_requests)
+
+        candidates: list[ResolvedCandidate] = []
+        used_element_keys: set[tuple[str | None, DataElementType | None]] = (
+            set()
+        )
+
+        for sample_request in named_sample_requests:
+            global_request = self._find_matching_global_request(
+                sample_request, element_requests
+            )
+            merged = self._merge_candidate(
+                sampleid=sampleid,
+                name=sample_request.name,
+                element_request=global_request,
+                sample_request=sample_request,
+            )
+            candidates.append(
+                ResolvedCandidate(global_request, sample_request, merged)
+            )
+            if global_request is not None:
+                used_element_keys.add(self._request_key(global_request))
+
+        for element_request in element_requests:
+            if self._request_key(element_request) in used_element_keys:
+                continue
+            merged = element_request.merge(sample_default, sampleid=sampleid)
+            candidates.append(
+                ResolvedCandidate(
+                    element_request=element_request,
+                    sample_request=sample_default,
+                    request=merged,
+                )
+            )
+
+        return self._with_missing_type_defaults(
+            sampleid=sampleid,
+            candidates=candidates,
+            sample_default=sample_default,
+            element_type=element_type,
+        )
+
+    def extend(self, other: Self) -> None:
+        """Merge another request set into this one.
+
+        Later non-``None`` values override earlier values for shared config
+        keys.
+        """
+        for sampleid, config in other.sample_base.items():
+            out = dict(self.sample_base.get(sampleid, {}))
+            for key, value in config.items():
+                if value is not None:
+                    out[key] = value
+            self.sample_base[sampleid] = out
+
+        self.sample_requests.extend(other.sample_requests)
+        self.element_requests.extend(other.element_requests)
+
+        for key, value in other.base_config.items():
+            if value is not None:
+                self.base_config[key] = value
+
+    def copy(self) -> Self:
+        """Return a shallow copy of this request set."""
+        return ElementRequestSet(
+            sample_base={k: dict(v) for k, v in self.sample_base.items()},
+            sample_requests=list(self.sample_requests),
+            element_requests=list(self.element_requests),
+            base_config=dict(self.base_config),
+        )
+
+    def sample_scopes(self) -> list[str | None]:
+        """Return deterministic sample scopes implied by the request set."""
+        samples = {
+            r.sampleid for r in self.sample_requests if r.sampleid is not None
+        }
+        samples.update(
+            {
+                r.sampleid
+                for r in self.element_requests
+                if r.sampleid is not None
+            }
+        )
+        if not samples:
+            return [None]
+        return sorted(samples)
+
+
+class UpdateScope(str, Enum):
+    """Default source for a property to be updated or returned from."""
+
+    ELEMENT = "element"
+    CONTEXT = "context"
+    BOTH = "both"
+
 
 @dataclass(frozen=True)
-class ResolvedCandidate:
-    """Merged resolution candidate for one sample scope."""
+class ElementProperty:
+    """Resolution, validation, update, and caching rule for a property."""
 
-    element_request: ElementRequest | None
-    sample_request: ElementRequest | None
-    request: ElementRequest
+    name: str
+    update_scope: UpdateScope
+    parser: Callable[[Any], Any] | None = None
 
 
-@dataclass(init=False)
+ELEMENT_PROPERTY_REGISTRY = {
+    "bbox": ElementProperty(
+        name="bbox",
+        update_scope=UpdateScope.ELEMENT,
+        parser=BBox.from_input,
+    ),
+    "bounds": ElementProperty(
+        name="bounds",
+        update_scope=UpdateScope.BOTH,
+        parser=BBox.from_input,
+    ),
+    "coordinate_system": ElementProperty(
+        name="coordinate_system",
+        update_scope=UpdateScope.CONTEXT,
+        parser=lambda x: x,
+    ),
+    "scale": ElementProperty(
+        name="scale",
+        update_scope=UpdateScope.ELEMENT,
+        parser=lambda x: x,
+    ),
+}
+
+
+@dataclass
 class BaseElement:
     """
     Resolved typed element config.
@@ -515,41 +542,16 @@ class BaseElement:
     sampleid: str | None = None
     kwargs: dict[str, Any] = field(default_factory=dict)
 
-    def __init__(
-        self,
-        name: str,
-        element_id: str,
-        element_type: DataElementType,
-        sampleid: str | None = None,
-        **kwargs: Any,
-    ):
+    def __post_init__(self) -> None:
         """
-        Initialize a typed element config.
-
-        Recognized dataclass fields are assigned directly. Unrecognized values
-        are stored in ``self.kwargs``.
-
-        Values passed explicitly as keyword arguments override values present
-        in the ``kwargs`` mapping.
+        Validate that the element config has the required fields for its type.
         """
-        #
-        self.name = name
-        self.element_id = element_id
-        self.element_type = element_type
-        self.sampleid = sampleid
-        #
-        kwargs = dict(kwargs or {})
-        #
-        for f in dataclass_fields(self):
-            if f.name in {"name", "element_id", "element_type", "sampleid"}:
-                continue
-            if f.name in kwargs:
-                setattr(self, f.name, kwargs.pop(f.name))
-            else:
-                setattr(self, f.name, _field_default(f))
-        #
-        self.kwargs.update(kwargs)
         self._validate()
+
+    @property
+    def alias(self) -> str:
+        """Return a stable logical layer identifier for this element."""
+        return self.name or self.element_id
 
     @classmethod
     def from_request(
@@ -557,18 +559,27 @@ class BaseElement:
         element_id: str,
         element_type: DataElementType,
         request: ElementRequest,
-        **kwargs: MappingType[str, Any],
+        **kwargs: Mapping[str, Any],
     ) -> Self:
         """
         Construct an element from a resolved element ID and type.
         """
+        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
         return cls(
             name=request.name,
             element_id=element_id,
             element_type=element_type,
             sampleid=request.sampleid,
-            **kwargs,
+            **fld_kwargs,
         )
+
+    @classmethod
+    def from_inputs(cls, **kwargs) -> Self:
+        """
+        Factory method to create an instance from user inputs.
+        """
+        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
+        return cls(**fld_kwargs)
 
     def _validate(self) -> None:
         """
@@ -581,102 +592,6 @@ class BaseElement:
             )
 
 
-@dataclass(init=False)
-class SpatialElement(BaseElement):
-    """
-    Config for spatially-resolved elements with common spatial context args.
-    """
-
-    bbox: (
-        BBox
-        | dict[str, float | tuple[float, float]]
-        | tuple[float, float, float, float]
-        | tuple[float, float, float, float, float, float]
-        | None
-    ) = None
-    coordinate_system: str | bool | None = None
-
-    def _validate(self) -> None:
-        super()._validate()
-        if self.element_type == DataElementType.TABLES:
-            raise ValueError(
-                f"Spatial element {self.name!r} has invalid type "
-                f"{self.element_type!r}. Cannot be "
-                f"{DataElementType.TABLES!r}."
-            )
-        self.bbox = BBox.from_input(self.bbox)
-
-
-@dataclass(init=False)
-class RasterElement(SpatialElement):
-    """Specification for raster-based elements."""
-
-    scale: int | str | None = None
-
-
-@dataclass(init=False)
-class ImagesElement(RasterElement):
-    """Specification for image-based elements."""
-
-    channels: str | int | Sequence[str | int] | None = None
-
-
-@dataclass(init=False)
-class LabelsElement(RasterElement):
-    """Specification for label-based elements."""
-
-
-@dataclass(init=False)
-class ShapesElement(SpatialElement):
-    """Specification for shape-based elements."""
-
-    column: MappingType[str, TargetConfig] | None = None
-    groups: MappingType[str, TargetConfig] | None = None
-    table_name: str | None = None
-    instance_key: str | None = None
-
-
-@dataclass(init=False)
-class PointsElement(SpatialElement):
-    """Specification for point-based elements."""
-
-    column: MappingType[str, TargetConfig] | None = None
-    groups: MappingType[str, TargetConfig] | None = None
-    table_name: str | None = None
-    instance_key: str | tuple[str, str] | None = None
-
-
-@dataclass(init=False)
-class TablesElement(BaseElement):
-    """Specification for table-based elements."""
-
-    column: MappingType[str, TargetConfig] | None = None
-    groups: MappingType[str, TargetConfig] | None = None
-    layer_name: str | None = None
-    dtype: str | None = None
-
-    def validate_dtype(self, table: AnnData) -> None:
-        """
-        Validate that the resolved data key has an appropriate dtype passed
-        """
-        if self.dtype is None:
-            return True
-        keys = get_sidus_keys(table)
-        if self.dtype != keys[0]:
-            return False
-        return True
-
-
-ELEMENT_CONFIG_CLASSES = {
-    DataElementType.IMAGES: ImagesElement,
-    DataElementType.LABELS: LabelsElement,
-    DataElementType.SHAPES: ShapesElement,
-    DataElementType.POINTS: PointsElement,
-    DataElementType.TABLES: TablesElement,
-}
-
-
-@dataclass
 class SpatialContext:
     """
     Final shared/default spatial context after element resolution.
@@ -685,26 +600,29 @@ class SpatialContext:
     here.
     """
 
-    bbox: (
-        BBox
-        | dict[str, float | tuple[float, float]]
-        | tuple[float, float, float, float]
-        | tuple[float, float, float, float, float, float]
-        | None
-    ) = None
-    coordinate_system: str | bool | None = None
-    scale: str | int | None = None
-    bounds: (
-        BBox
-        | dict[str, float | tuple[float, float]]
-        | tuple[float, float, float, float]
-        | tuple[float, float, float, float, float, float]
-        | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        self.bbox = BBox.from_input(self.bbox)
-        self.bounds = BBox.from_input(self.bounds)
+    def __init__(
+        self,
+        bbox: (
+            BBox
+            | dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+        ) = None,
+        coordinate_system: str | bool | None = None,
+        scale: str | int | None = None,
+        bounds: (
+            BBox
+            | dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+        ) = None,
+    ) -> None:
+        self.bbox = bbox
+        self.scale = scale
+        self.bounds = bounds
+        self._coordinate_system = coordinate_system
 
     @classmethod
     def from_resolved_elements(
@@ -743,42 +661,150 @@ class SpatialContext:
         return cls(
             bbox=context.bbox,
             coordinate_system=coordinate_system,
-            scale=context.scale,
-            bounds=None,
         )
 
+    @property
+    def coordinate_system(self) -> str | None:
+        """Return the resolved coordinate system for this context."""
+        return self._coordinate_system
 
-class UpdateScope(str, Enum):
-    """Default source for a property to be updated or returned from."""
+    @coordinate_system.setter
+    def coordinate_system(self, value: str | bool | None) -> None:
+        """Set the coordinate system for this context."""
+        #
+        if self._coordinate_system == value:
+            return
+        #
+        if value is False:
+            self._coordinate_system = None
+        else:
+            self._coordinate_system = value
+        self.bbox = None
+        self.bounds = None
 
-    ELEMENT = "element"
-    CONTEXT = "context"
-    BOTH = "both"
+    @property
+    def bounds(self) -> BBox | None:
+        """Return the bounds for this context."""
+        if self.bbox is not None:
+            return self.bbox
+        return self._bounds
+
+    @bounds.setter
+    def bounds(self, value: BBox | dict | tuple | None) -> None:
+        """Set the bounds for this context."""
+        self._bounds = BBox.from_input(value)
+
+    @property
+    def bbox(self) -> BBox | None:
+        """Return the bounding box for this context."""
+        return self._bbox
+
+    @bbox.setter
+    def bbox(self, value: BBox | dict | tuple | None) -> None:
+        """Set the bounding box for this context."""
+        self._bbox = BBox.from_input(value)
 
 
-@dataclass(frozen=True)
-class ElementProperty:
-    """Resolution, validation, update, and caching rule for a property."""
+@dataclass
+class SpatialElement(BaseElement):
+    """
+    Config for spatially-resolved elements with common spatial context args.
+    """
 
-    name: str
-    update_scope: UpdateScope
-    parser: Callable[[Any], Any] | None = None
+    bbox: (
+        BBox
+        | dict[str, float | tuple[float, float]]
+        | tuple[float, float, float, float]
+        | tuple[float, float, float, float, float, float]
+        | None
+    ) = None
+    coordinate_system: str | bool | None = None
+    bounds: (
+        BBox
+        | dict[str, float | tuple[float, float]]
+        | tuple[float, float, float, float]
+        | tuple[float, float, float, float, float, float]
+        | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.bbox = BBox.from_input(self.bbox)
+        self.bounds = BBox.from_input(self.bounds)
 
 
-ELEMENT_PROPERTY_REGISTRY = {
-    "bbox": ElementProperty(
-        name="bbox",
-        update_scope=UpdateScope.ELEMENT,
-        parser=BBox.from_input,
-    ),
-    "coordinate_system": ElementProperty(
-        name="coordinate_system",
-        update_scope=UpdateScope.CONTEXT,
-        parser=lambda x: x,
-    ),
-    "scale": ElementProperty(
-        name="scale",
-        update_scope=UpdateScope.ELEMENT,
-        parser=lambda x: x,
-    ),
+@dataclass
+class RasterElement(SpatialElement):
+    """Specification for raster-based elements."""
+
+    scale: int | str | None = None
+
+
+@dataclass
+class ImagesElement(RasterElement):
+    """Specification for image-based elements."""
+
+    channels: str | int | Sequence[str | int] | None = None
+
+
+@dataclass
+class LabelsElement(RasterElement):
+    """Specification for label-based elements."""
+
+
+@dataclass
+class ShapesElement(SpatialElement):
+    """Specification for shape-based elements."""
+
+    column: Mapping[str, TargetConfig] | None = None
+    groups: Mapping[str, TargetConfig] | None = None
+    table_name: str | None = None
+    instance_key: str | None = None
+
+
+@dataclass
+class PointsElement(SpatialElement):
+    """Specification for point-based elements."""
+
+    column: Mapping[str, TargetConfig] | None = None
+    groups: Mapping[str, TargetConfig] | None = None
+    table_name: str | None = None
+    instance_key: str | tuple[str, str] | None = None
+
+
+@dataclass
+class TablesElement(BaseElement):
+    """Specification for table-based elements."""
+
+    column: Mapping[str, TargetConfig] | None = None
+    groups: Mapping[str, TargetConfig] | None = None
+    layer_name: str | None = None
+    dtype: str | None = None
+
+    def validate_dtype(self, table: AnnData) -> None:
+        """
+        Validate that the resolved data key has an appropriate dtype passed
+        """
+        if self.dtype is None:
+            return True
+        keys = get_sidus_keys(table)
+        if self.dtype != keys[0]:
+            return False
+        return True
+
+
+ELEMENT_CONFIG_CLASSES = {
+    DataElementType.IMAGES: ImagesElement,
+    DataElementType.LABELS: LabelsElement,
+    DataElementType.SHAPES: ShapesElement,
+    DataElementType.POINTS: PointsElement,
+    DataElementType.TABLES: TablesElement,
+}
+
+ELEMENT_CONFIG_FIELDS = {
+    DataElementType.TABLES: ["dtype", "layer_name"],
+    DataElementType.SHAPES: ["instance_key"],
+    DataElementType.POINTS: ["instance_key"],
+    DataElementType.IMAGES: ["channels", "scale"],
+    DataElementType.LABELS: ["scale"],
 }

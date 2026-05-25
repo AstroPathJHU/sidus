@@ -13,7 +13,6 @@ from spatialdata.transformations import Identity
 from spatialdata.models import get_table_keys, ShapesModel
 
 from sidus.shared._constants import SpatialDataCONST as SDCONST
-from sidus.shared._docs import _docstring
 from sidus.tools.elements._resolver_utils import (
     _validate_table_name_consistency,
 )
@@ -24,25 +23,9 @@ from sidus.tools.handlers._tables import TablesFilter
 from sidus.tools.sdata_utils import _get_scaled_bb
 
 
-@_docstring.interpd
 class ShapesHandler(DataHandlerBase):
     """
     Handle the shapes when needed, mainly used by plotting methods.
-
-    Args:
-        data: The :class:`~spatialdata.SpatialData` instance or a
-            :class:`~geopandas.GeoDataFrame` containing the shape annotations.
-        %(element_sampleid)s
-        element_id: The element id for the shape annotations. This can be a
-            string, a list of strings, or a :class:`~geopandas.GeoDataFrame`
-            containing the shape annotations with an index that matches the
-            element id.
-        bb: The bounding box for the shapes. If None, it will be determined
-            automatically based on the shapes and the coordinate system.
-        %(element_coordinate_system)s
-        %(annotated_element_column)s
-        %(element_groups)s
-        %(set_table_annotation_target)s
     """
 
     element_type = DataElementType.SHAPES
@@ -61,15 +44,12 @@ class ShapesHandler(DataHandlerBase):
         """
         Filter the shapes by the bounding box.
         """
-        if self.context.bbox is None:
-            self.context.bbox = self.get_bbox(
-                element_id=element_id, bbox=self.context.bbox
-            )
+        bbox = self.get_bounds(element_id)
         #
-        scaled_bb = _get_scaled_bb(
-            ganno, self.context.bbox.as_array, self.get_coordinate_system()
+        ymin, xmin, ymax, xmax = _get_scaled_bb(
+            ganno, bbox.as_array, self.get_coordinate_system()
         )
-        bbox = box(*scaled_bb)
+        bbox = box(xmin, ymin, xmax, ymax)
         ganno = ganno.loc[ganno.intersects(bbox)]
         #
         return ganno
@@ -109,9 +89,7 @@ class ShapesHandler(DataHandlerBase):
         """
         Get the table annotation for the given column and table filters.
         """
-        table_filter = TablesFilter.from_inputs(
-            self.sdata, table_name=table_name
-        )
+        table_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
         column, column_values = next(iter(column.items()))
         common_mask, obsm_mask = table_filter.handle_groups_filter(
             table_filters, column=column
@@ -160,37 +138,38 @@ class ShapesHandler(DataHandlerBase):
         #
         return ganno.dropna(subset=[column])
 
-    def _get_shape(self, element_config: ShapesElement) -> GeoDataFrame:
+    def get_shape(self, element_id: str) -> GeoDataFrame:
         """
-        Get the shape for the given ganno.
+        Get the shape for the given element ID.
         """
-        ganno: GeoDataFrame = self.get_element(element_config.element_id)
+        ganno: GeoDataFrame = self.get_element(element_id)
+        element: ShapesElement = self.get_element(
+            element_id=element_id, as_object=False
+        )
         #
-        if not element_config.column:
+        if not element.column:
             index_names = ganno.index.names
             index_name = "index" if index_names[0] is None else index_names[0]
             self.set_attrs(
-                element_config.element_id,
+                element.element_id,
                 column={index_name: TargetConfig(index_name)},
             )
         #
         table_name = _validate_table_name_consistency(
-            {**element_config.column, **element_config.groups}
+            {**element.column, **element.groups}
         )
         #
         ganno = ganno.reset_index(drop=False)
         #
-        ganno = self._filter_by_bb(element_config.element_id, ganno)
+        ganno = self._filter_by_bb(element.element_id, ganno)
         #
-        ganno, table_filters = self._query_shapes_filters(
-            ganno, element_config.groups
-        )
+        ganno, table_filters = self._query_shapes_filters(ganno, element.groups)
         #
         if table_name is None:
             return self._reset_index(ganno)
         #
         ganno = self.get_table_annotation(
-            ganno, table_name, element_config.column, table_filters
+            ganno, table_name, element.column, table_filters
         )
         return self._reset_index(ganno)
 
@@ -203,7 +182,7 @@ class ShapesHandler(DataHandlerBase):
         for element in sorted(
             elements, key=lambda item: len(self.sdata[item.element_id].index)
         ):
-            ganno = self._get_shape(element)
+            ganno = self.get_shape(element.element_id)
             out[element.element_id] = ganno
         return out
 

@@ -2,8 +2,9 @@
 Default pipelines to cluster expression data.
 """
 
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 from pathlib import Path
 
 from pandas import read_csv as pd_read_csv

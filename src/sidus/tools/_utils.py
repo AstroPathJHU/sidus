@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from itertools import product
 import os
-from typing import Any, Mapping as MappingType
+from typing import Any
 from pathlib import Path
 from random import uniform
 
@@ -146,7 +146,7 @@ def _categorical_col_to_df(
 
 
 def _update_dict_with_defaults(
-    input_dict: MappingType[str, Any], default_dict: MappingType[str, Any]
+    input_dict: Mapping[str, Any], default_dict: Mapping[str, Any]
 ) -> dict[str, Any]:
     """
     Update a dictionary with defaults from another dictionary.
@@ -300,7 +300,7 @@ class StratifiedSampler:
         groups: str | list | None = None,
         n_rows: int = 1000,
         rank_by: str = "None",
-        groupby_groups: MappingType[str, list] | list | None = None,
+        groupby_groups: Mapping[str, list] | list | None = None,
     ):
 
         self.df = df

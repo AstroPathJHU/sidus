@@ -1,8 +1,9 @@
 """Reference paths for the xenium spatial rna data."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, InitVar, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 from pathlib import Path
 
 from sidus.io.paths.sample import SampleSpatialPaths

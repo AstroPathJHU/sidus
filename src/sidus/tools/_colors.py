@@ -1,7 +1,7 @@
 """color mapping and transformation utilities"""
 
 from collections.abc import Mapping
-from typing import Any, Mapping as MappingType
+from typing import Any
 
 import dask.array as da
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
@@ -139,7 +139,7 @@ class ColorMaps:
 
     def __init__(
         self,
-        cmap: str | DataFrame | MappingType[str, Any] | None = None,
+        cmap: str | DataFrame | Mapping[str, Any] | None = None,
         column: str | None = None,
         data_df=None,
         plotting_backend: str = "geopandas",
@@ -283,7 +283,7 @@ class ColorMaps:
 
 
 def validate_cmap(
-    cmap: str | DataFrame | MappingType[str, Any] | None = None,
+    cmap: str | DataFrame | Mapping[str, Any] | None = None,
     column: str | None = None,
     data_df: DataFrame | None = None,
     plotting_backend: str = "geopandas",

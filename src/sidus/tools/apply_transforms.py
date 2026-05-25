@@ -5,33 +5,34 @@ SpatialData-oriented entrypoint that resolves image elements via Sidus
 handlers and retrieves transforms via SpatialData coordinate systems.
 """
 
+from collections.abc import Mapping
+
 from dataclasses import dataclass, asdict
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from dask import delayed
 import dask.array as da
 import numpy as np
 from scipy.ndimage import map_coordinates
 from spatialdata.transformations import (
-    get_transformation,
     BaseTransformation,
-    Identity,
     Sequence,
     Scale,
 )
-from spatialdata.transformations._utils import _set_transformations
 from spatial_image import to_spatial_image
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Displacements, Bijection
-from sidus.tools.image_utils import _get_image_mask_from_datatree
-from sidus.tools.handlers._handler import ElementHandler
-from sidus.tools.handlers._images import ImageProperties
+from sidus.tools.image_utils import (
+    ImageProperties,
+    _get_image_mask_from_datatree,
+)
 from sidus.tools._image_grid import make_image_grid_2d
 from sidus.tools._utils import _as_2d
+from sidus.tools.sdata_utils import BBox
 
 
 @dataclass
@@ -344,7 +345,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         self._properties = ImageProperties.from_spatial_image(self._image)
 
     def _get_bbox_edges(self, min_samples: int, max_samples: int):
-        """Get edge points of the input image bounding box."""
+        """Get edge points of the input image bounding box in physical space."""
         #
         image_shape = np.asarray(self._image.shape[-2:], dtype=np.float64)
 
@@ -387,7 +388,16 @@ class ApplyTransformsToImages(ApplyTransforms):
         min_samples: int = 32,
         max_samples: int = 256,
     ) -> dict[str, np.ndarray | tuple[int, int]]:
-        """Infer output domain by forward-transforming edge-sampled bounds."""
+        """
+        Infer output domain by forward-transforming edge-sampled bounds.
+
+        Results in a tight-fitting output domain that preserves the input
+        spacing.
+
+        Returns:
+            output_shape: (y, x) shape of the output image in pixels
+            output_origin: (y, x) physical-space origin of the output image
+        """
         y_edges, x_edges = self._get_bbox_edges(min_samples, max_samples)
 
         y_trans, x_trans = self.apply_transforms_to_points(
@@ -437,6 +447,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 
     def _get_output_grid(self, output_chunks, mask, overlap, min_coverage):
         """Get output image grid."""
+        print(self._image.shape, self.output_shape)
         if output_chunks is None:
             if hasattr(self._image.data, "chunks") and self._image.data.chunks:
                 output_chunks = tuple(
@@ -449,8 +460,12 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         mask = None if mask is False else mask
         #
-        output_chunks = np.asarray(output_chunks) * self._properties.spacing
-        output_domain = np.asarray(self.output_shape) * self._properties.spacing
+        output_chunks = np.ceil(
+            np.asarray(output_chunks) * self._properties.spacing
+        ).astype(np.int64)
+        output_domain = np.ceil(
+            np.asarray(self.output_shape) * self._properties.spacing
+        ).astype(np.int64)
         #
         self._output_grid = make_image_grid_2d(
             shape=output_domain,
@@ -582,70 +597,23 @@ class ApplyTransformsToImages(ApplyTransforms):
         return image
 
 
-@_docstring.interpd
-def apply_transforms_to_image(
-    data, coordinate_system: str, image_element_id: str = None, **kwargs
-) -> DataArray | DataTree:
-    """Apply SpatialData transforms to a resolved image element.
-
-    This is the SpatialData-oriented v1 API:
-    - selection is performed via Sidus handlers
-    - only images are supported (non-image elements raise NotImplementedError)
-    - linear transforms are converted to 3x3 affines (2D only)
-    - displacement transforms reuse the legacy displacement interpolation
-    - multiscale images are transformed lazily at every level
-
-    Args:
-        data: SpatialData-like input (SpatialData, DataArray, or DataTree).
-        image_element_id: The element id (or direct element) to resolve.
-        coordinate_system: The output coordinate system.
-        inverse: Whether to apply inverse transforms.
-        compute: If True, compute the result and return in-memory arrays.
-            If False, return dask-backed graphs (when possible).
-        displacement_interp: Interpolation kwargs for displacement fields.
-        image_interp: Interpolation kwargs for image sampling.
-        output_shape: Output shape in pixels (y, x).
-        output_origin: Output physical-space origin (y, x).
-        output_chunks: Output tile chunking (pixels).
-        output_mask: Optional mask for output tile coverage filtering.
-        input_mask: Optional mask for input tile coverage filtering.
-        overlap: Tile overlap (fraction or pixels).
-        min_coverage: Minimum tile mask coverage to keep.
-
-    Returns:
-        A transformed image element as a DataArray or multiscale DataTree.
-    """
-
-    # Resolve element across types so we can explicitly error for non-images.
-    ehandler = ElementHandler(
-        data,
-        images_element_id=image_element_id,
-        coordinate_system=coordinate_system,
-        element_type="images",
+def transform_bbox(
+    bbox: BBox, transforms: BaseTransformation, inverse: bool = False
+) -> BBox:
+    """Apply a transform to a bounding box."""
+    ys = np.array(
+        [bbox.ymin, bbox.ymin, bbox.ymax, bbox.ymax], dtype=np.float64
     )
-    element = ehandler.images.get_element()
+    xs = np.array(
+        [bbox.xmin, bbox.xmax, bbox.xmin, bbox.xmax], dtype=np.float64
+    )
     #
-    transforms = get_transformation(element, coordinate_system)
-
-    # Apply lazily using the dask tiling path; compute optionally.
-    if isinstance(element, DataTree):
-        out_levels: dict[str, Any] = {}
-        for group in element.groups:
-            if group == "/":
-                continue
-            img_level = element[group]["image"]
-            transformer = ApplyTransformsToImages(
-                img_level, transforms=transforms, **kwargs
-            )
-            out_img = transformer.transformed_xarray()
-            out_levels[group] = out_img.to_dataset(name="image")
-        out_tree = DataTree.from_dict(out_levels)
-        _set_transformations(out_tree, {coordinate_system: Identity()})
-        return out_tree
-
-    transformer = ApplyTransformsToImages(
-        element, transforms=transforms, **kwargs
+    transformed = apply_transforms_to_points(
+        ys, xs, transforms=transforms, inverse=inverse
     )
-    out_img = transformer.transformed_xarray()
-    _set_transformations(out_img, {coordinate_system: Identity()})
-    return out_img
+    #
+    ys, xs = transformed[:, 0], transformed[:, 1]
+    #
+    return BBox(
+        ymin=np.min(ys), xmin=np.min(xs), ymax=np.max(ys), xmax=np.max(xs)
+    )

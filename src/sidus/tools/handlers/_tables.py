@@ -2,10 +2,11 @@
 Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
 """
 
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from numbers import Number
 from types import MappingProxyType
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from anndata import AnnData
 import awkward as ak
@@ -37,7 +38,6 @@ from sidus.tools.sdata_utils import (
 )
 
 
-@_docstring.interpd
 class TablesHandler(DataHandlerBase):
     """
     General utilities for interacting with the table elements and preprocessing
@@ -381,7 +381,6 @@ class TablesHandler(DataHandlerBase):
                     }
 
 
-@_docstring.interpd
 class TablesFilter(TablesHandler):
     """
     General utilities for filtering table elements and selecting data.
@@ -952,6 +951,7 @@ def add_table_from_dataframe(
     )
 
 
+@_docstring.interpd
 class TablesAnalyzer:
     """
     Mixin class for analyzing tables.
@@ -960,11 +960,10 @@ class TablesAnalyzer:
         data: The :class:`~spatialdata.SpatialData` instance or an
             :class:`~anndata.AnnData` instance containing the table of
             interest.
-        %(element_sampleid)s
-        table_name: The table name for the accessor, specifies essentially
-            that this accessor is for a single table vs an entire `datatype`.
-        %(element_column)s
-        %(element_groups)s
+        %(sampleid)s
+        %(tables)s
+        %(column)s
+        %(groups)s
         dtype: The datatype for the view. By default will be inferred from
             the `table_name` :term:`datatype_key`.
         layer: The layer name of :attr:`~anndata.AnnData.X` for the table of

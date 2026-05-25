@@ -2,8 +2,9 @@
 This module contains functionality for evaluating clustering results.
 """
 
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from anndata import AnnData
 import numpy as np

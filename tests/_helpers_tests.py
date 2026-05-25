@@ -8,17 +8,14 @@ from anndata import AnnData
 import awkward as ak
 import dask.array as da
 import geopandas as gpd
-from shapely.geometry import Polygon
 import numpy as np
 from multiscale_spatial_image import to_multiscale
 import pandas as pd
-import pyarrow.parquet as pq
 import pytest
 from spatialdata import SpatialData
 from spatialdata.transformations._utils import _set_transformations
-from spatialdata.transformations.transformations import Affine, Identity
+from spatialdata.transformations.transformations import Affine
 from spatialdata_io import visium as visum_rna_io
-from spatial_image import to_spatial_image
 from warnings import catch_warnings, simplefilter
 from xarray import DataTree, DataArray
 import zarr
@@ -29,7 +26,18 @@ from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
 from sidus.tools import update_sidus_attrs
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
-from ._data import AstroPathTestData, AxesTestData, DisplacementFieldTestData
+from ._data import TransformsTestData
+from ._factories import (
+    AstroPathConfig,
+    ImageConfig,
+    PolygonConfig,
+    create_astropath_data,
+    create_image,
+    create_polygons,
+    DEFAULT_RANDOM_SEED,
+    materialize_astropath_to_disk,
+    create_axes,
+)
 
 
 def _translated_cs(
@@ -51,15 +59,6 @@ def _translated_cs(
     t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
     _set_transformations(image, {cs: t})
     return image
-
-
-def create_mergeconfig_file(data_path):
-    """A mergeconfig file for testing."""
-    mergeconfig = AstroPathTestData.MERGECONFIG
-    #
-    batch_path = data_path / "Batch" / "MergeConfig_01.csv"
-    batch_path.parent.mkdir(parents=True, exist_ok=True)
-    mergeconfig.to_csv(batch_path, index=False)
 
 
 def _save_multiscales(multiscale_data: DataTree, root, dimension_names):
@@ -89,7 +88,7 @@ def _get_channel_metadata(labels):
     return channels_metadata
 
 
-def _get_scale_transforms(multiscale_data, dims):
+def _get_multiscale_transforms(multiscale_data, dims):
     #
     scale_transforms = []
     #
@@ -127,7 +126,7 @@ def _get_scale_transforms(multiscale_data, dims):
 def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
     #
     channels_metadata = _get_channel_metadata(labels)
-    scale_transforms = _get_scale_transforms(multiscale_data, dims)
+    scale_transforms = _get_multiscale_transforms(multiscale_data, dims)
     scale = [0.5 if d in ("y", "x") else 1.0 for d in dims]
     #
     return {
@@ -153,20 +152,42 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
 def _test_spatial_image(
     shape=None, n_channels=3, ndim=3, with_coordinate_system=False, **kwargs
 ) -> DataArray:
-    """create a test spatial image"""
+    """Create a test spatial image.
+
+    This is a backward-compatible wrapper around the factory function.
+    For new code, use create_image() from _factories directly.
+
+    Args:
+        shape: Spatial dimensions (height, width). Defaults to (512, 512).
+        n_channels: Number of channels. Defaults to 3.
+        ndim: Number of dimensions (3=2D, 4=3D). Defaults to 3.
+        with_coordinate_system: If True, attach translated coordinate system.
+            Defaults to False.
+        **kwargs: Additional arguments passed to to_spatial_image().
+
+    Returns:
+        DataArray spatial image.
+    """
     if n_channels < 0:
         raise ValueError("n_channels must be non-negative")
     if ndim < 3:
         raise ValueError("ndim must be at least 3")
     if shape is None:
         shape = (512, 512)
-    shape = (n_channels, *shape)
-    # add extra dimensions if needed
-    shape = shape + (1,) * (ndim - 3)
-    image = np.random.rand(*shape).astype(np.float32)
-    spatial_image = to_spatial_image(image, **kwargs)
+
+    # Use factory function
+    config = ImageConfig(
+        shape=shape,
+        n_channels=n_channels,
+        ndim=ndim,
+        seed=DEFAULT_RANDOM_SEED,
+        **kwargs,
+    )
+    spatial_image = create_image(config)
+
     if with_coordinate_system:
         spatial_image = _translated_cs(spatial_image, cs="global")
+
     return spatial_image
 
 
@@ -175,10 +196,7 @@ def create_ome_zarr(tmp_path, ndim=3):
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
     #
-    if ndim == 3:
-        ome_axes = AxesTestData.AXES2D
-    else:
-        ome_axes = AxesTestData.AXES3D
+    ome_axes = create_axes(ndim=ndim)
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
@@ -220,7 +238,7 @@ def create_displacement_zarr(zarr_path):
     #
     da.store(field, z, lock=True, compute=True)
 
-    z.attrs["ome"] = DisplacementFieldTestData.OME_METADATA
+    z.attrs["ome"] = TransformsTestData.DISPLACEMENTS
     return Path(zarr_path) / "displacements"
 
 
@@ -229,7 +247,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
 
     The transform is a sequence of displacement followed by affine for forward,
     and affine followed by displacement for inverse, following the structure
-    of DisplacementFieldTestData metadata.
+    of TransformsTestData metadata.
 
     Parameters
     ----------
@@ -246,10 +264,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
     #
-    if ndim == 3:
-        ome_axes = AxesTestData.AXES2D
-    else:
-        ome_axes = AxesTestData.AXES3D
+    ome_axes = create_axes(ndim=ndim)
     dimension_names = [_["name"] for _ in ome_axes]
     #
     n_channels = len(labels)
@@ -269,54 +284,12 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     )  # (y, x, d)
     #
     # Define bijection transform with forward and inverse sequences
-    bijection_transform = {
-        "type": "bijection",
-        "forward": {
-            "type": "sequence",
-            "transformations": [
-                {
-                    "type": "displacements",
-                    "path": "displacements",
-                    "input": "intrinsic",
-                    "output": "deformed",
-                },
-                {
-                    "type": "affine",
-                    "affine": [
-                        [1.5, 0.0, 10.0],
-                        [0.0, 1.5, 10.0],
-                    ],
-                    "input": "deformed",
-                    "output": "global",
-                },
-            ],
-        },
-        "inverse": {
-            "type": "sequence",
-            "transformations": [
-                {
-                    "type": "affine",
-                    "affine": [
-                        [1.5, 0.0, 10.0],
-                        [0.0, 1.5, 10.0],
-                    ],
-                    "input": "global",
-                    "output": "deformed",
-                },
-                {
-                    "type": "displacements",
-                    "path": "displacements",
-                    "input": "deformed",
-                    "output": "intrinsic",
-                },
-            ],
-        },
-    }
+
     #
     # Add bijection transform to OME metadata
     if "multiscales" in ome_metadata and len(ome_metadata["multiscales"]) > 0:
         ome_metadata["multiscales"][0]["coordinateTransformations"] = [
-            bijection_transform
+            TransformsTestData.BIJECTION_OME
         ]
     #
     test_store = tmp_path / "test_ome_bijection.zarr"
@@ -348,17 +321,21 @@ def create_xarray_zarr(
     img_gen = SyntheticTissueImageGenerator(
         n_regions=3, channel_regions=[0, [1], [1, 3], 2]
     )
+    config = ImageConfig(
+        shape=(64, 128),
+        n_channels=3,
+        ndim=3,
+        seed=DEFAULT_RANDOM_SEED,
+        scale=scale,
+        transpose=transpose_dims,
+        image_data=img_gen.image,
+        multiscale=multiscale,
+        transform=None,
+    )
     #
-    if transpose_dims:
-        img = np.moveaxis(img_gen.image, 0, -1)
-        img = to_spatial_image(img, dims=["y", "x", "c"], scale=scale)
-    else:
-        img = to_spatial_image(img_gen.image, dims=["c", "y", "x"], scale=scale)
+    img = create_image(config)
     #
     test_store = tmp_path / "test_image.zarr"
-    #
-    if multiscale:
-        img = to_multiscale(img, [2, 2])
     #
     img.to_zarr(test_store, mode="w", consolidated=False)
     #
@@ -368,6 +345,7 @@ def create_xarray_zarr(
 def create_astropath_sample(
     tmp_path,
     sampleid,
+    slideid=None,
     cells=False,
     dbload=False,
     batchid=True,
@@ -386,48 +364,19 @@ def create_astropath_sample(
     Returns:
         Path: The root sample directory path.
     """
-
-    sample_root = Path(tmp_path) / sampleid
-    sample_root.mkdir()
-
-    # Image
-    # (sample_root / "image.zarr").mkdir()
-    dbload = sample_root / "dbload"
-    dbload.mkdir()
-    AstroPathTestData.REGIONS.to_csv(
-        dbload / f"{sampleid}_regions.csv", index=False
+    slideid = slideid if slideid is not None else sampleid
+    config = AstroPathConfig(sampleid=str(sampleid))
+    sample_data = create_astropath_data(config)
+    sample_path = materialize_astropath_to_disk(
+        sample_data,
+        tmp_path,
+        str(slideid),
+        cells=cells,
+        dbload=dbload,
+        batchid=batchid,
+        mergeconfig=mergeconfig,
     )
-
-    if dbload:
-        # DBload folder with CSV files
-        AstroPathTestData.FIELDS.to_csv(
-            dbload / f"{sampleid}_fields.csv", index=False
-        )
-        AstroPathTestData.ANNOTATIONS.to_csv(
-            dbload / f"{sampleid}_annotations.csv", index=False
-        )
-
-    #
-    if cells:
-        pq.write_table(AstroPathTestData.CELLS, sample_root / "cells.parquet")
-        pq.write_table(
-            AstroPathTestData.BOUNDARIES,
-            sample_root / "cells_boundaries.parquet",
-        )
-        pq.write_table(
-            AstroPathTestData.NUCLEUS_BOUNDARIES,
-            sample_root / "nuclei_boundaries.parquet",
-        )
-    if batchid:
-        # im3/Scan3 structure
-        scan = sample_root / "im3" / "Scan3"
-        scan.mkdir(parents=True)
-        (scan / "batchid.txt").write_text("1")
-    #
-    if mergeconfig:
-        # Batch MergeConfig
-        create_mergeconfig_file(tmp_path)
-    return sample_root
+    return sample_path
 
 
 def load_rna_sdata(sampleid, datafiles, with_attrs=True):
@@ -520,6 +469,15 @@ def preprocessed_sample(
 
 
 def parametrize_with_names(argnames, argvalues, **kwargs):
+    """
+    A helper function to parametrize tests with informative IDs.
+
+    This function allows you to provide a comma-separated string of argument
+    names (e.g., "arg1,arg2") and a list of argument values. It will generate
+    test IDs in the format "arg1:value1,arg2:value2" for each set of argument
+    values, making it easier to identify which test case corresponds to which
+    parameters when running tests.
+    """
     # Split names into a list (e.g., "val,val2" -> ["val", "val2"])
     names = [name.strip() for name in argnames.split(",")]
 
@@ -539,62 +497,31 @@ def parametrize_with_names(argnames, argvalues, **kwargs):
     return pytest.mark.parametrize(argnames, argvalues, **kwargs)
 
 
-def _test_polygons() -> gpd.GeoDataFrame:
-    records = [
-        {
-            "sampleid": "S1",
-            "cell_id": "S1_cell_1",
-            "phenotype": "CD8",
-            "immune": True,
-            "region": "tumor",
-            "geometry": Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
-        },
-        {
-            "sampleid": "S1",
-            "cell_id": "S1_cell_2",
-            "phenotype": "Treg",
-            "immune": True,
-            "region": "tumor",
-            "geometry": Polygon([(1.5, 0), (2.5, 0), (2.5, 1), (1.5, 1)]),
-        },
-        {
-            "sampleid": "S1",
-            "cell_id": "S1_cell_3",
-            "phenotype": "Tumor",
-            "immune": False,
-            "region": "stroma",
-            "geometry": Polygon([(3, 0), (4, 0), (4, 1), (3, 1)]),
-        },
-        {
-            "sampleid": "test",
-            "cell_id": "S2_cell_1",
-            "phenotype": "CD8",
-            "immune": True,
-            "region": "tumor",
-            "geometry": Polygon([(0, 2), (1, 2), (1, 3), (0, 3)]),
-        },
-        {
-            "sampleid": "test",
-            "cell_id": "S2_cell_2",
-            "phenotype": "Macrophage",
-            "immune": True,
-            "region": "stroma",
-            "geometry": Polygon([(1.5, 2), (2.5, 2), (2.5, 3), (1.5, 3)]),
-        },
-        {
-            "sampleid": "test",
-            "cell_id": "S2_cell_3",
-            "phenotype": "Tumor",
-            "immune": False,
-            "region": "tumor",
-            "geometry": Polygon([(3, 2), (4, 2), (4, 3), (3, 3)]),
-        },
-    ]
+def _test_polygons(
+    sampleid="test", count=3, n_extra_samples=1, offset=0.0
+) -> gpd.GeoDataFrame:
+    """Create a GeoDataFrame with synthetic polygon geometries for testing.
 
-    gdf = gpd.GeoDataFrame(records, geometry="geometry")
-    gdf.attrs = {"transform": {"global": Identity()}}
+    This is a backward-compatible wrapper around the factory function.
+    For new code, use create_polygons() from _factories directly.
+
+    Returns:
+        GeoDataFrame with geometry column and cell metadata columns.
+    """
+    sampleids = [sampleid] + [f"S_{i + 1}" for i in range(n_extra_samples)]
     #
-    return gdf
+    polygons = []
+    for i, sample in enumerate(sampleids):
+        config = PolygonConfig(
+            sampleid=sample,
+            count=count,
+            seed=DEFAULT_RANDOM_SEED,
+        )
+        polygons.append(create_polygons(config, offset=float(i) + offset))
+    #
+    return pd.concat(polygons, ignore_index=True).reset_index(
+        drop=True, inplace=False
+    )
 
 
 def _dummy_sdata(
@@ -603,14 +530,24 @@ def _dummy_sdata(
     dtype="rna",
     obs_cols="total_counts",
     with_attrs=True,
+    n_cells=3,
+    n_extra_samples=1,
 ):
     """
     Helper to create a dummy SpatialData with one table, image, shapes.
     """
-    table = AnnData(np.zeros((3, 1)))
+    polygon_config = _test_polygons(
+        sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
+    )
+    #
+    cell_ids = polygon_config.loc[
+        polygon_config["sampleid"] == sampleid, "cell_id"
+    ]
+    #
+    table = AnnData(np.zeros((n_cells, 1)))
     table.obs[obs_cols] = pd.Categorical([10, 20, 5])
-    table.obs["cell_id"] = [f"S2_cell_{i + 1}" for i in range(3)]
-    table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * 3)
+    table.obs["cell_id"] = cell_ids.values
+    table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * n_cells)
     table.uns["spatialdata_attrs"] = {
         "instance_key": "cell_id",
         "region_key": "regions",
@@ -620,7 +557,7 @@ def _dummy_sdata(
     elements = {
         f"{sampleid}_{dtype}": table,
         "dummy": table,
-        f"{sampleid}_shapes": _test_polygons(),
+        f"{sampleid}_shapes": polygon_config,
     }
     if image is not None:
         elements[f"{sampleid}_hires_image"] = image

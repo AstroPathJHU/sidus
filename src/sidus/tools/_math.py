@@ -95,7 +95,7 @@ def get_histogram(
 
 
 def get_transformed_aabb(
-    affine: np.ndarray, bbox: tuple[int, int, int, int]
+    affine: np.ndarray, bbox: np.ndarray
 ) -> tuple[int, int, int, int]:
     """
     Calculate the transformed axis-aligned bounding box (AABB).
@@ -109,7 +109,7 @@ def get_transformed_aabb(
         A tuple of four integers representing the transformed bounding box
         (min_x, min_y, max_x, max_y).
     """
-    x0, y0, x1, y1 = bbox
+    (x0, x1), (y0, y1) = bbox
     corners = np.array(
         [
             [x0, y0, 1],

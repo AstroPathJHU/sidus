@@ -1,10 +1,12 @@
 """Reference paths for the spatial rna data."""
 
-import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 from pathlib import Path
+import re
+
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging import sidus_logger

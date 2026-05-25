@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, Mapping as MappingType, TypeAlias
+from typing import Any, TypeAlias
 
 import dask.array as da
 import numpy as np
@@ -17,7 +17,7 @@ from scipy.io import loadmat
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
-from sidus.tools.handlers._images import ImageProperties
+from sidus.tools.image_utils import ImageProperties
 
 
 class TransformFromPathType(str, Enum):
@@ -478,7 +478,7 @@ def parse_transform_path(
 
 
 def _get_spatial_axes(
-    axes: list[MappingType], use_spatial_axes: bool = True
+    axes: list[Mapping], use_spatial_axes: bool = True
 ) -> list[dict[str, Any]]:
     """Get spatial axes from a list of axis metadata."""
     if not use_spatial_axes:
@@ -504,8 +504,8 @@ def _get_spatial_axes(
 
 
 def _spatial_indices(
-    axes: list[MappingType[str, Any]],
-    spatial_axes: list[MappingType[str, Any]] = None,
+    axes: list[Mapping[str, Any]],
+    spatial_axes: list[Mapping[str, Any]] = None,
 ) -> list[int]:
     """Get indices of spatial axes from a list of axis metadata."""
     if spatial_axes is None:
@@ -517,7 +517,7 @@ def _spatial_indices(
 
 
 def _normalize_transform_parameters(
-    xform: list, transform_type: str, axes: list[MappingType[str, Any]]
+    xform: list, transform_type: str, axes: list[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """
     Drop non-spatial parameters from inline vector/matrix transforms.
@@ -576,8 +576,8 @@ def _normalize_transform_parameters(
 
 
 def _normalize_transform(
-    axes: list[MappingType[str, Any]],
-    transform: MappingType[str, Any],
+    axes: list[Mapping[str, Any]],
+    transform: Mapping[str, Any],
     input_name: str = "intrinsic",
     output_name: str = "global",
     reference_path: str | Path | None = None,
@@ -656,8 +656,8 @@ def _normalize_transform(
 
 def validate_transform_dict(
     image: DataArray | None = None,
-    axes: list[MappingType[str, Any]] | None = None,
-    transform: MappingType[str, Any] | None = None,
+    axes: list[Mapping[str, Any]] | None = None,
+    transform: Mapping[str, Any] | None = None,
     input_name: str = "intrinsic",
     output_name: str = "global",
     reference_path: str | Path | None = None,
