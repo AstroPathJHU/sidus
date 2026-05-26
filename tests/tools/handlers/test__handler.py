@@ -177,7 +177,9 @@ class TestElementHandler:
         """Table-only or empty element selections should raise clear errors."""
         handler = ElementHandler(SpatialData(), [], SpatialContext())
 
-        with pytest.raises(ValueError, match="selected spatial elements"):
+        with pytest.raises(
+            ValueError, match=r"No elements found for provided inputs.*"
+        ):
             handler.set_global_bounds()
 
     def test_coordinate_system_change_should_reset_and_recompute_extent(

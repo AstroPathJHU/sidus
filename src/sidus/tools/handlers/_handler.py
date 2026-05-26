@@ -149,6 +149,12 @@ class ElementHandler:
 
     def set_global_bounds(self) -> None:
         """Compute and cache context bounds across selected spatial elements."""
+        if not self.elements:
+            raise ValueError(
+                "No elements found for provided inputs. Cannot determine "
+                "bounds. Please verify input data and element selection "
+                "parameters."
+            )
         boxes = []
         for element in self.elements:
             bbox = self._get_element_bounds(element)
@@ -157,7 +163,7 @@ class ElementHandler:
 
         if not boxes:
             raise ValueError(
-                "Could not determine spatial extent across selected spatial "
+                "Could not determine bounds across selected spatial "
                 "elements. Please provide bbox or bounds for at least one "
                 "spatial element."
             )

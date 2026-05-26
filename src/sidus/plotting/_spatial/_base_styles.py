@@ -3,20 +3,27 @@ Base Style classes for spatial plotting.
 """
 
 from collections.abc import Mapping
-
-from dataclasses import InitVar, dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, asdict
 from types import MappingProxyType
 from typing import Any, Literal, Self
+import warnings
 
 from cycler import cycler, Cycler
+from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 from matplotlib.typing import ColorType
 
-
-from sidus.tools.elements._elements import SpatialContext
+from sidus.logging.warnings import WARN, sidus_warning
+from sidus.tools.elements._elements import (
+    SpatialContext,
+    BaseElement,
+    TargetConfig,
+    _parse_dataclass_fields,
+)
+from sidus.tools._utils import _get_std_title
 
 
 @dataclass
@@ -56,19 +63,94 @@ class SpatialStyleBase:
     """
 
     @classmethod
-    def from_inputs(cls, **kwargs) -> Self:
+    def from_inputs(cls, data: Any | None = None, **kwargs) -> Self:
         """
         Factory method to create a Style instance from user inputs.
 
         This method can be extended to include logic for resolving styles
         based on user-provided inputs, such as default values or style presets.
         """
-        kwargs = dict(kwargs)
-        fld_kwargs = {
-            f.name: kwargs.pop(f.name) for f in fields(cls) if f.name in kwargs
+        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
+        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
+        return cls(data=data, **fld_kwargs)
+
+    @classmethod
+    def from_element(
+        cls,
+        data: Any | None = None,
+        element: BaseElement | None = None,
+        style: Self | None = None,
+        sub_key: str | None = None,
+    ) -> Self:
+        """
+        Factory method to create a Style from an element and user inputs.
+
+        This method can be used to create a style instance that incorporates
+        properties from a data element (e.g. an image or shape element) along
+        with additional user-provided styling options.
+        """
+        element_dict = asdict(element) if element is not None else {}
+        element_kwargs = element_dict.pop("kwargs", {})
+        #
+        if sub_key is not None and sub_key in element_kwargs:
+            element_kwargs = element_kwargs.get(sub_key)
+        #
+        style_dict = asdict(style) if style is not None else {}
+        style_kwargs = style_dict.pop("kwargs", {})
+        if sub_key is not None and sub_key in style_kwargs:
+            style_kwargs = style_kwargs.get(sub_key)
+        #
+        element_kwargs_in_style = {
+            k: v for k, v in element_dict.items() if k in style_dict
         }
-        fld_kwargs["kwargs"] = kwargs
-        return cls(**fld_kwargs)
+        #
+        merged_kwargs = cls._merge_dicts(
+            style_dict, style_kwargs, element_kwargs, element_kwargs_in_style
+        )
+        fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
+        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
+        #
+        return cls(data=data, **fld_kwargs)
+
+    @staticmethod
+    def _resolve_datakey(
+        data: Any | None, fld_kwargs: dict[str, Any]
+    ) -> tuple[Any | None, dict[str, Any]]:
+        #
+        fld_data = fld_kwargs.pop("data", None)
+        data = data if data is not None else fld_data
+        #
+        return data, fld_kwargs
+
+    @staticmethod
+    def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
+        """Merge multiple dictionaries, giving precedence to earlier ones."""
+        out = {}
+        #
+        for config in dicts:
+            if not config:
+                continue
+            for key, value in config.items():
+                if (
+                    key in out
+                    and key == "column"
+                    and isinstance(value, Mapping)
+                    and next(iter(value)) == "index"
+                ):
+                    continue
+                if value:
+                    out[key] = value
+        return out
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert to a dictionary of keyword arguments for plotting.
+
+        This method can be extended in specific Style subclasses to include
+        logic for converting style attributes into the appropriate format for
+        the plotting backend.
+        """
+        return self.kwargs
 
 
 @dataclass
@@ -192,7 +274,8 @@ class FontSizeStyle:
         self,
         ax: Axes,
         color: ColorType | None = None,
-        max_tick: int | None = None,
+        xmax_tick: int | None = None,
+        ymax_tick: int | None = None,
     ):
         """
         Set font sizes for all elements on the given axes.
@@ -200,11 +283,31 @@ class FontSizeStyle:
         for element in self._used_for:
             if element in ["xticks", "yticks"]:
                 tick_id = element[0]
+                max_tick = xmax_tick if tick_id == "x" else ymax_tick
                 self._handle_tick_fontsize(
                     ax, tick_id, color=color, max_tick=max_tick
                 )
             else:
                 self._set_fontsize(ax, element, color=color)
+
+    def add_arial(self):
+        """
+        add arial font to sys fonts
+        """
+        font_files = font_manager.findSystemFonts(fontpaths=None, fontext="ttf")
+        #
+        prop = None
+        #
+        for font_file in font_files:
+            if "arial.ttf" in font_file:
+                font_manager.fontManager.addfont(font_file)
+                prop = font_manager.FontProperties(fname=font_file)
+        #
+        if prop is None:
+            with sidus_warning():
+                warnings.warn(
+                    "No arial font found in system fonts", stacklevel=2
+                )
 
 
 @dataclass
@@ -283,6 +386,28 @@ class SpatialAxes(SpatialStyleBase):
 
 
 @dataclass
+class LegendStyle(SpatialStyleBase):
+    """
+    Style for legends in spatial plots.
+    """
+
+    legend: bool = False
+    """
+    Whether to display a legend.
+    """
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert to a dictionary of keyword arguments for plotting.
+
+        This method can be extended in specific Style subclasses to include
+        logic for converting style attributes into the appropriate format for
+        the plotting backend.
+        """
+        return {"legend": self.legend, "legend_kwargs": self.kwargs}
+
+
+@dataclass
 class PlotContext:
     """
     Context for spatial plotting, including coordinate system and bounding box.
@@ -305,19 +430,23 @@ class PlotContext:
     """
     Stored SpatialFigure Style for figure properties.
     """
-    axes_style: SpatialAxes = field(default_factory=SpatialAxes, init=False)
-    """
-    Stored SpatialAxes Style for axes properties.
-    """
     fig_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
     Additional keyword arguments for figure creation.
+    """
+    axes_style: SpatialAxes = field(default_factory=SpatialAxes, init=False)
+    """
+    Stored SpatialAxes Style for axes properties.
     """
     axes_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
     Additional keyword arguments for axes creation.
     """
-    legend_kwargs: Mapping[str, Any] = field(default_factory=dict)
+    legend_style: LegendStyle = field(default_factory=LegendStyle, init=False)
+    """
+    Stored LegendStyle for legend properties.
+    """
+    legend_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
     Additional keyword arguments for legend display.
     """
@@ -333,7 +462,7 @@ class PlotContext:
     """
     Additional keyword arguments for point display.
     """
-    axes_visible: bool | None = None
+    axes_visible: InitVar[bool | None] = None
     """
     Optional axes visibility override for this plotting context.
     """
@@ -363,28 +492,69 @@ class PlotContext:
         self,
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         axes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        axes_visible: bool | None = None,
         fontsize: int | None = 6,
     ):
-        self.legend_kwargs = dict(self.legend_kwargs)
         self.imshow_kwargs = dict(self.imshow_kwargs)
         self.shapes_kwargs = dict(self.shapes_kwargs)
         self.points_kwargs = dict(self.points_kwargs)
+        #
+        self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
-        self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
+        self.axes_style = SpatialAxes.from_inputs(
+            axes_visible=axes_visible, **axes_kwargs
+        )
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
 
-    def get_axes(self) -> tuple[Figure, Axes]:
+    def _toggle_axes_visibility(self):
         """
-        Create a Matplotlib Axes with the specified style Style.
+        Toggle axes visibility based on the style setting.
+        """
+        if self.axes_style.axes_visible:
+            self.ax.axis("on")
+        else:
+            self.ax.axis("off")
+
+    def create_axes(self) -> None:
+        """
+        Create Matplotlib Axes for plotting, applying style settings.
         """
         if self.ax is not None:
-            return self.ax.figure, self.ax
+            self._toggle_axes_visibility()
+            if self.figure is None:
+                self.figure = self.ax.figure
+            return
         #
         if self.figure is None:
             self.figure = self.fig_style.create_figure()
         #
         self.ax = self.figure.add_subplot(111)
+        self._toggle_axes_visibility()
+
+    def get_axes(self) -> tuple[Figure, Axes]:
+        """
+        Create a Matplotlib Axes with the specified style Style.
+        """
+        self.create_axes()
+        #
         return self.figure, self.ax
+
+    def handle_fontsizes(
+        self, xmax_tick: int | None = None, ymax_tick: int | None = None
+    ):
+        """
+        Set font sizes for all elements on the current axes based on the
+        FontSizeStyle.
+        """
+        self.create_axes()
+        #
+        facecolor = self.fig_style.facecolor
+        color = "white" if facecolor in ["black", "#000000"] else "black"
+        #
+        self.fontsize_style.handle_fontsizes(
+            self.ax, color=color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
+        )
 
     @property
     def viewport_size(self) -> tuple[float, float]:
@@ -401,18 +571,6 @@ class PlotContext:
 
 
 @dataclass
-class LegendStyle(SpatialStyleBase):
-    """
-    Style for legends in spatial plots.
-    """
-
-    legend_kwargs: dict[str, Any] = field(default_factory=dict)
-    """
-    Additional keyword arguments passed to :func:`matplotlib.axes.Axes.legend`.
-    """
-
-
-@dataclass
 class ShapeStyle(SpatialStyleBase):
     """
     Style for shape display in spatial plots.
@@ -422,19 +580,20 @@ class ShapeStyle(SpatialStyleBase):
     """
     Backend to use for plotting shapes.
 
-    Options include 'geopandas' and 'datashader'.
+    Options include 'geopandas', 'datashader', and 'auto'.
     """
-    categorical: bool = False
+    as_datashader: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+    as_geopandas: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+    categorical: bool | None = None
     """
     Whether to treat shape elements as categorical for coloring.
     """
-
-    shapes_kwargs: dict[str, Any] = field(default_factory=dict)
-    """
-    Additional keyword arguments passed to :func:`matplotlib.axes.Axes.plot`
-    for shape elements.
-    """
-
     cmap: str | Colormap | None = None
     """
     Colormap for coloring shape elements.
@@ -450,3 +609,113 @@ class ShapeStyle(SpatialStyleBase):
             the same name as ``column`` input for the categories.
 
     """
+    column: str | None = None
+    """
+    Optional column name to use for coloring shape elements.
+    """
+    groups: dict[str, TargetConfig] = field(default_factory=dict)
+    """
+    Optional dictionary of group filters to apply to the shape data.
+
+    Keys are column names and values are TargetConfig instances defining
+    the filter values.
+    """
+    color: ColorType | None = None
+    """
+    Color for shape elements. Used when 'column' is not provided.
+    """
+
+    def __post_init__(
+        self, as_datashader: bool = False, as_geopandas: bool = False
+    ):
+        #
+        for name, val in [
+            ("datashader", as_datashader),
+            ("geopandas", as_geopandas),
+        ]:
+            if val:
+                with sidus_warning():
+                    warnings.warn(
+                        WARN.DEPRECATION % (f"as_{name}", "backend"),
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                self.backend = name
+
+    def _get_filter_label(self, filter_dict: dict[str, TargetConfig]) -> str:
+        #
+        column, column_values = next(iter(filter_dict.items()))
+        sub_values = column_values.vals
+        #
+        if sub_values is None:
+            return str(column)
+        #
+        if isinstance(sub_values, (list, tuple)):
+            values_str = ", ".join(map(str, sub_values))
+        else:
+            values_str = str(sub_values)
+        #
+        return f"{column}: {values_str}"
+
+    def plot_title(
+        self, elements: list[BaseElement], samples: list[str] | None = None
+    ) -> str:
+        """
+        The title for a plot based on the elements being plotted
+
+        Uses the input values to create a descriptive title based on input
+        values.
+        """
+        # if self.PLOT_PARENT == "RATIOHEATMAP":
+        #    return
+        #
+        plot_name = []
+        #
+        for element in elements:
+            #
+            column = element.column
+            groups = element.groups
+            #
+            ganno_label = _get_std_title(element.element_id)
+            #
+            if column and next(iter(column.keys())) is not None:
+                column_label = _get_std_title(self._get_filter_label(column))
+                ganno_label += f" -\n color by: {column_label}"
+            #
+            if groups:
+                ganno_label += "; filtered on: "
+                filter_labels = []
+                for group_key, group_val in groups.items():
+                    filter_labels.append(
+                        self._get_filter_label({group_key: group_val})
+                    )
+                ganno_label += _get_std_title("; ".join(filter_labels))
+            #
+            plot_name.append(ganno_label)
+        #
+        if not plot_name and samples is not None:
+            plot_name.append(f"Sample ID: {samples}")
+        #
+        if plot_name:
+            title = "\n".join(plot_name)
+        else:
+            title = None
+        #
+        return title
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert to a dictionary of keyword arguments for plotting.
+        """
+        # shape_type_keys = ["cells_kwargs", "annos_kwargs", "spots_kwargs"]
+        # kwargs = {
+        #    k: v for k, v in self.kwargs.items() if k not in shape_type_keys
+        # }
+        #
+        return {
+            "categorical": self.categorical,
+            "cmap": self.cmap,
+            "column": self.column,
+            "color": self.color,
+            **self.kwargs,
+        }

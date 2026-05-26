@@ -14,7 +14,7 @@ from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants import SpatialDataCONST as SDCONST
-from sidus.tools._utils import _is_seq
+from sidus.tools._utils import _is_seq, _merge_dicts
 from sidus.tools.elements._elements import (
     ALL_ELEMENT_TYPES,
     BaseElement,
@@ -845,7 +845,6 @@ class _ElementParser:
         """
         Merge multiple sample/element configs with precedence for later configs.
         """
-        out = {}
         element_kwargs = element_request.kwargs if element_request else None
         sample_configs = self._samples_config.get(sampleid, {})
         sample_kwargs = sample_request.kwargs if sample_request else None
@@ -856,13 +855,7 @@ class _ElementParser:
             sample_configs,
             sample_kwargs,
         ]
-        for config in configs:
-            if not config:
-                continue
-            for key, value in config.items():
-                if value is not None:
-                    out[key] = value
-        return out
+        return _merge_dicts(*configs)
 
     def parse_resolved_requests(
         self,

@@ -4,7 +4,7 @@ Defines Element Specification classes and related utilities for parsing.
 
 from collections.abc import Callable, Mapping, Sequence
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Self
 
@@ -44,12 +44,14 @@ def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
         kwargs: The input keyword arguments to parse.
     """
     kwargs = dict(kwargs)
-    fld_kwargs = {
-        f.name: kwargs.pop(f.name) for f in fields(cls) if f.name in kwargs
-    }
+    kwargs_kwargs = kwargs.pop("kwargs", {})
+    kwargs = {**kwargs, **kwargs_kwargs}
+    fields = cls.__dataclass_fields__
+    #
+    fld_kwargs = {f: kwargs.pop(f) for f in fields if f in kwargs}
     #
     if "kwargs" in fld_kwargs:
-        fld_kwargs.update(kwargs)
+        fld_kwargs["kwargs"].update(kwargs)
     else:
         fld_kwargs["kwargs"] = kwargs
     #

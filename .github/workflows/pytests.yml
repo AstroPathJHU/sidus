@@ -54,4 +54,4 @@ jobs:
     - name: run pytest
       run: |
         set MPLBACKEND=Agg
-        pytest tests -W ignore::DeprecationWarning
+        pytest tests

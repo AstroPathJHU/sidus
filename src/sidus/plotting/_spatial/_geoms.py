@@ -2,7 +2,10 @@
 Geometry plotting styles and style resolution for spatial plotting.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, InitVar
+from types import MappingProxyType
+from typing import Any
 
 from geopandas import GeoDataFrame
 from matplotlib.typing import ColorType
@@ -67,20 +70,75 @@ class GeomStyle(ShapeStyle):
     """
     Line width for shape elements.
     """
+    edgecolor: ColorType = None
+    """
+    Edge color for cell point elements.
+    """
+    edgealpha: float = 0.7
+    """
+    Alpha (transparency) for edges of cell polygon elements.
+    """
+    edgelw: float | None = None
+    """
+    Line width for edges of cell polygon elements.
+
+    If None, uses 'lw' value.
+    """
     scheme: str | None = None
     """
     Optional scheme for coloring shape elements.
 
     Used when a 'color' column is not present.
     """
-    column: str | None = None
+    legend: bool = False
     """
-    Optional column name to use for coloring shape elements.
+    Whether to include a legend for the shape elements.
+
+    only works with geopandas.
     """
-    color: ColorType | None = None
+    legend_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
-    Color for shape elements. Used when 'column' is not provided.
+    Additional keyword arguments passed to :func:`matplotlib.axes.Axes.legend`.
+
+    These are the arguments passed to the legend kwargs argument.
     """
+    legend_kwds: dict[str, Any] = field(default_factory=dict)
+    """
+    Additional keyword arguments for legend display related to shapes.
+
+    These are the arguments passed to the legend_kwds argument
+    inside the shapes_kwargs argument which is how geopandas receives
+    legend kwargs.
+    """
+
+    def __post_init__(
+        self,
+        as_datashader: bool = False,
+        as_geopandas: bool = False,
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+    ):
+        super().__post_init__(as_datashader, as_geopandas)
+        self.legend_kwds = {**legend_kwargs, **self.legend_kwds}
+        #
+        if self.edgelw is None:
+            self.edgelw = self.lw
+        if self.edgealpha is None:
+            self.edgealpha = self.alpha
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert to a dictionary of keyword arguments for plotting.
+        """
+        kwargs = super().to_kwargs()
+        kwargs.update(
+            {
+                "alpha": self.alpha,
+                "lw": self.lw,
+                "scheme": self.scheme,
+                "legend_kwds": self.legend_kwds,
+            }
+        )
+        return kwargs
 
 
 @dataclass
@@ -157,9 +215,22 @@ class CellsPointsGeomStyle(GeomStyle):
                 0.5, min(10.0, 100.0 / n * self.markerscaling)
             )
 
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert to a dictionary of keyword arguments for plotting.
+        """
+        kwargs = super().to_kwargs()
+        kwargs.update(
+            {
+                "edgecolor": self.edgecolor,
+                "markersize": self.markersize,
+            }
+        )
+        return kwargs
+
 
 @dataclass
-class SpotsGeomsStyle(CellsPointsGeomStyle):
+class SpotsGeomStyle(CellsPointsGeomStyle):
     """
     Style for spot geometry display in spatial plots.
 

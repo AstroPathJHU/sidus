@@ -1,7 +1,7 @@
 """plotting"""
 
-from sidus.plotting.viz_image import ShowImage
-from sidus.plotting.viz_shapes import ShowShapes
+from sidus.plotting.viz_image import ShowImage, SpatialImagePlot
+from sidus.plotting.viz_shapes import ShowShapes, SpatialShapesPlot
 from sidus.plotting.viz_base import SubPlots
 from sidus.plotting.expose_plots import (
     metrics_plot,
@@ -13,7 +13,9 @@ from sidus.plotting.expose_plots import (
 
 __all__ = (
     "ShowImage",
+    "SpatialImagePlot",
     "ShowShapes",
+    "SpatialShapesPlot",
     "SubPlots",
     "metrics_plot",
     "scatter_plot",

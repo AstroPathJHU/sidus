@@ -43,6 +43,19 @@ def _as_list(value, allow_none: bool = False):
     return [value]
 
 
+def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge multiple dictionaries, giving precedence to earlier ones."""
+    out = {}
+    #
+    for config in dicts:
+        if not config:
+            continue
+        for key, value in config.items():
+            if value is not None:
+                out[key] = value
+    return out
+
+
 def _get_std_label(label_id: str, label_exten: str):
     """
     Return a convenient formatted label that is used for naming new fields.

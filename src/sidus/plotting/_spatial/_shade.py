@@ -2,7 +2,7 @@
 Utility functions and classes for spatial plotting.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from dataclasses import dataclass
 from typing import Any
@@ -22,23 +22,23 @@ class DataShadeSpread:
     Style for spreading shaded data in spatial plots.
     """
 
-    spread: int = 1
+    px: int = 1
     """
     Number of pixels to spread shaded data values.
     """
-    spread_shape: str = "circle"
+    shape: str = "circle"
     """
     Shape to use for spreading data values.
 
     Options include 'circle' and 'square'.
     """
-    spread_how: str | None = None
+    how: str | None = None
     """
     Method for spreading data values.
 
     Options include 'eq_hist' for equal histogram bins.
     """
-    spread_mask: Any | None = None
+    mask: Any | None = None
     """
     Optional mask to apply when spreading data values,
     to limit spreading to certain areas.
@@ -51,19 +51,19 @@ class DataShadeDynSpreadStyle:
     Style for dynamic spreading of shaded data in spatial plots.
     """
 
-    dynspread: float = 0.5
+    threshold: float = 0.5
     """
     Threshold for dynamic spreading. Values below this threshold will be spread.
     """
-    dynspread_max_px: int = 3
+    max_px: int = 3
     """
     Maximum number of pixels to spread values when using dynamic spreading.
     """
-    dynspread_shape: str = "circle"
+    shape: str = "circle"
     """
     Shape to use for dynamic spreading. Options include 'circle' and 'square'.
     """
-    dynspread_how: str | None = None
+    how: str | None = None
     """
     Method for determining how to spread values when using dynamic spreading.
 
@@ -119,11 +119,41 @@ class DataShadeStyle(ShapeStyle):
     factor to determine the number of pixels in the x and
     y dimensions of the datashader canvas.
     """
+    color_key: str | None = None
+    """
+    Optional key to use for coloring shaded data when 'column' is provided.
+    """
+    spread: int | DataShadeSpread | dict[str, str | int] | None = None
+    dynspread: float | DataShadeDynSpreadStyle | dict[str, str | int] | None = (
+        None
+    )
+    """
+    Optional styles for spreading shaded data values to improve visibility.
+    """
+    cat_type: bool = False
+    """
+    Whether the data to shade is categorical/discrete.
+    """
 
-    def __post_init__(self):
+    def __post_init__(self, *args, **kwargs):
         """
-        Validate 'agg' setting and set default if needed.
+        Validate 'agg', 'spread', and 'dynspread' settings.
         """
+        super().__post_init__(*args, **kwargs)
+        #
+        self._validate_agg()
+        self.spread = self._validate_spread(
+            self.spread, DataShadeSpread, "spread"
+        )
+        self.dynspread = self._validate_spread(
+            self.dynspread, DataShadeDynSpreadStyle, "dynspread"
+        )
+        #
+        if self.alpha < 1.0:
+            self.alpha = int(self.alpha * 255)
+
+    def _validate_agg(self):
+        #
         valid_aggs = {"mean", "sum", "count"}
         #
         if self.agg is not None:
@@ -138,9 +168,18 @@ class DataShadeStyle(ShapeStyle):
                     f"'agg' must be a string or a callable, "
                     f"got {type(self.agg)}."
                 )
-        #
-        if self.alpha < 1.0:
-            self.alpha = int(self.alpha * 255)
+
+    def _validate_spread(self, val, cls, name):
+        if val is None or isinstance(val, cls):
+            return val
+        if isinstance(val, (int, float)):
+            return cls(val)
+        if isinstance(val, Mapping):
+            return cls(**val)
+        raise ValueError(
+            f"'{name}' must be a {cls.__name__} instance or a dict, "
+            f"got {type(val)}."
+        )
 
     def compute_canvas_size(
         self, ganno: GeoDataFrame
@@ -178,6 +217,22 @@ class DataShadeStyle(ShapeStyle):
             return ganno.get("agg", ds.mean(column))
         return ds.count()
 
+    def to_kwargs(self) -> dict[str, Any]:
+        """
+        Convert the DataShadeStyle to a dictionary of keyword arguments.
+        """
+        return {
+            "how": self.how,
+            "alpha": self.alpha,
+            "min_alpha": self.min_alpha,
+            "span": self.span,
+            "name": self.name,
+            "color_baseline": self.color_baseline,
+            "rescale_discrete_levels": self.rescale_discrete_levels,
+            "color_key": self.color_key,
+            "cmap": self.cmap,
+        }
+
 
 @dataclass
 class DiscreteDataShadeStyle(DataShadeStyle):
@@ -199,6 +254,10 @@ class DiscreteDataShadeStyle(DataShadeStyle):
     """
     Minimum alpha (opacity) value for shaded discrete data.
     """
+    cat_type: bool = True
+    """
+    Whether the data to shade is categorical/discrete.
+    """
 
     def get_agg_func(
         self, ganno: GeoDataFrame, column: str | None = None
@@ -214,5 +273,12 @@ class DiscreteDataShadeStyle(DataShadeStyle):
         column_data = ganno[column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
-            ganno = column_data.astype("category")
+            ganno[column] = column_data.astype("category")
+        #
+        if not isinstance(ganno[column].dtype, CategoricalDtype):
+            raise ValueError(
+                f"Column '{column}' must be of categorical dtype for "
+                f"discrete data shading."
+            )
+        #
         return ganno.get("agg", ds.by(column, ds.count()))

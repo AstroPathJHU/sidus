@@ -74,8 +74,12 @@ class ColorTransform:
         #
         value = _hexcolor_df_to_cmap(value)
         #
-        if self.shape[0] < value.shape[1]:
-            raise ValueError("cmap does not have enough colors")
+        if self.shape[0] > value.shape[0]:
+            raise ValueError(
+                f"cmap does not have enough colors for {self.shape[0]} "
+                f"channels. cmap: {value}, {value.shape[0]} colors, "
+                f"image shape: {self.shape}"
+            )
         self.cmap = value[: self.shape[0]]
 
     def _parse_args(self, ctransform, ctransform_kwargs):

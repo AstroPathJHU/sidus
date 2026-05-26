@@ -730,6 +730,40 @@ class AnnotatedElementResolver:
         return self.elements
 
 
+def resolve_annotated_elements(
+    resolver: ElementResolver, resolve_annotations: bool = True
+) -> list[BaseElement]:
+    """
+    Convenience function to resolve annotated elements from an ElementResolver.
+    """
+    if not resolver.elements:
+        _ = resolver.resolve()
+    #
+    if not resolve_annotations or (
+        resolver.element_type
+        not in {DataElementType.SHAPES, DataElementType.POINTS}
+        and resolver.element_type is not None
+    ):
+        resolved_context = SpatialContext.from_resolved_elements(
+            resolver.sdata, resolver.elements, resolver.context
+        )
+        return resolver.elements, resolved_context
+    #
+    annotated_resolver = AnnotatedElementResolver(
+        resolver.sdata, resolver.elements, resolver.element_type
+    )
+    base_config = resolver.request_set.base_config
+    #
+    elements = annotated_resolver.resolve(
+        column=base_config.get("column"),
+        groups=base_config.get("groups"),
+    )
+    resolved_context = SpatialContext.from_resolved_elements(
+        resolver.sdata, elements, resolver.context
+    )
+    return elements, resolved_context
+
+
 def resolve_element_requests(
     data: SpatialData,
     request_set: ElementRequestSet,
@@ -751,35 +785,16 @@ def resolve_element_requests(
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
     """
-    context_request = context or SpatialContext()
-    #
-    if isinstance(element_type, str):
-        element_type = DataElementType(element_type)
-    #
     resolver = ElementResolver(
         data=data,
         element_type=element_type,
-        context=context_request,
+        context=context,
         request_set=request_set,
         strict=strict,
     )
-    elements = resolver.resolve()
     #
-    if resolve_annotations and (
-        element_type in {DataElementType.SHAPES, DataElementType.POINTS}
-        or element_type is None
-    ):
-        annotated_resolver = AnnotatedElementResolver(
-            resolver.sdata, elements, element_type
-        )
-        base_config = request_set.base_config
-        elements = annotated_resolver.resolve(
-            column=base_config.get("column"),
-            groups=base_config.get("groups"),
-        )
-    #
-    resolved_context = SpatialContext.from_resolved_elements(
-        resolver.sdata, elements, context_request
+    elements, resolved_context = resolve_annotated_elements(
+        resolver, resolve_annotations
     )
     return resolver.sdata, elements, resolved_context
 

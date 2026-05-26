@@ -22,7 +22,7 @@ class WARN:
         "could not find tissue_positions or tissue_positions_list"
     )
     #
-    DEPRCATION = "'%s' is deprecated use '%s' instead."
+    DEPRECATION = "'%s' is deprecated use '%s' instead."
     COLUMN_DEPRECATION = (
         "`column` input as a mapping is deprecated and will be"
         "removed in a future version. Use `groups` instead for"
