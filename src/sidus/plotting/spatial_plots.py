@@ -22,7 +22,11 @@ from sidus.plotting._spatial._spatial_layers import (
     PointsLayer,
     layer,
 )
-from sidus.tools.elements._elements import DataElementType, ElementRequest
+from sidus.tools.elements._elements import (
+    SPATIAL_ELEMENT_TYPES,
+    DataElementType,
+    ElementRequest,
+)
 from sidus.tools.elements._resolver import (
     resolve_annotated_elements,
     ElementResolver,
@@ -207,7 +211,10 @@ class SpatialPlot:
         self.resolve()
         self.plot_context.create_axes()
         #
-        for element_type in set(self.ehandler.element_types):
+        selected_types = set(self.ehandler.element_types)
+        for element_type in SPATIAL_ELEMENT_TYPES:
+            if element_type not in selected_types:
+                continue
             if element_type == DataElementType.IMAGES:
                 self._images.show(self.ehandler, self.plot_context)
             elif element_type == DataElementType.LABELS:

@@ -138,7 +138,7 @@ class SpatialStyleBase:
                     and next(iter(value)) == "index"
                 ):
                     continue
-                if value:
+                if value is not None:
                     out[key] = value
         return out
 
