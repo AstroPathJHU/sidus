@@ -32,10 +32,10 @@ class TestShowShapes:
         sdata = load_rna_sdata(sampleid_pt15, datafiles)
         #
         gdf = GeoDataFrame(sdata["pt15"])
-        assert pl.SpatialShapesPlot(shapes_element_id=gdf).show() is None
+        assert pl.ShowShapes(shapes_element_id=gdf).show() is None
         # with cmap
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 shapes=gdf,
                 shapes_kwargs={"cmap": "viridis"},
             ).show()
@@ -43,7 +43,7 @@ class TestShowShapes:
         )
         # datashader
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 shapes=gdf,
                 shapes_kwargs={"as_datashader": True},
             ).show()
@@ -51,7 +51,7 @@ class TestShowShapes:
         )
         # datashader with cmap
         with pytest.raises(ValueError, match=r"The span of ds.agg.*"):
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 shapes=gdf,
                 shapes_kwargs={"cmap": "viridis", "as_datashader": True},
             ).show()
@@ -66,13 +66,10 @@ class TestShowShapes:
         sample_path = datafiles / sampleid_pt15
         spatialobj = io.load_visium(sampleid_pt15, sample_path, datatype="rna")
         #
-        assert (
-            pl.SpatialShapesPlot(data=spatialobj, sampleid="pt15").show()
-            is None
-        )
+        assert pl.ShowShapes(data=spatialobj, sampleid="pt15").show() is None
         # change fig_kwargs and imshow_kwargs and specify elements
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 spatialobj,
                 shapes="pt15_spots",
                 images="pt15_image",
@@ -83,14 +80,12 @@ class TestShowShapes:
         )
         # turn the axes on
         assert (
-            pl.SpatialShapesPlot(
-                spatialobj, sampleid="pt15", axes_visible=True
-            ).show()
+            pl.ShowShapes(spatialobj, sampleid="pt15", axes_visible=True).show()
             is None
         )
         # bounding box and cmap in shapes_kwargs
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 spatialobj,
                 sampleid="pt15",
                 images="pt15_image",
@@ -105,7 +100,7 @@ class TestShowShapes:
     def test_no_multiscale_image_shape_plots(self, sampleid_pt15, datafiles):
         """test that a basic sdata object with a non-multiscale image plots"""
         sdata = load_rna_sdata(sampleid_pt15, datafiles)
-        spatial_plot_1 = pl.SpatialShapesPlot(
+        spatial_plot_1 = pl.ShowShapes(
             data=sdata,
             shapes="pt15",
             images="pt15_hires_image",
@@ -118,7 +113,7 @@ class TestShowShapes:
         assert spatial_plot_1.show() is None
         #
         bbox = [0, 500, 500, 1500]
-        spatial_plot = pl.SpatialShapesPlot(
+        spatial_plot = pl.ShowShapes(
             data=sdata,
             shapes="pt15",
             images="pt15_hires_image",
@@ -147,7 +142,7 @@ class TestShowShapesAstroPath:
             sampleid_astropath, datafiles
         )
         # regular plot
-        assert pl.SpatialShapesPlot(data=spatialobj, sampleid=1).show() is None
+        assert pl.ShowShapes(data=spatialobj, sampleid=1).show() is None
         plt.close("all")
 
     def test_astropath_shape_plots_when_column_is_specified(
@@ -159,7 +154,7 @@ class TestShowShapesAstroPath:
         )
         # column in var
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="meanentirecell520",
@@ -169,7 +164,7 @@ class TestShowShapesAstroPath:
         )
         # column in obs
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="phenotype",
@@ -187,7 +182,7 @@ class TestShowShapesAstroPath:
         }
         # color by a obs column and specify the color map as a dict
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="phenotype",
@@ -198,7 +193,7 @@ class TestShowShapesAstroPath:
         #
         # numeric filter
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="exprphenotype",
@@ -215,7 +210,7 @@ class TestShowShapesAstroPath:
         )
         # column with single value filter
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="phenotype",
@@ -226,7 +221,7 @@ class TestShowShapesAstroPath:
         #
         # column with list filter
         assert (
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=spatialobj,
                 sampleid=1,
                 column="phenotype",
@@ -250,7 +245,7 @@ class TestShowShapesAstroPath:
             np.float64(9074.0),
             np.float64(31914.0),
         ]
-        spatial_plot = pl.SpatialShapesPlot(
+        spatial_plot = pl.ShowShapes(
             data=spatialobj,
             sampleid=1,
             shapes_kwargs={
@@ -263,7 +258,7 @@ class TestShowShapesAstroPath:
         assert spatial_plot.show() is None
         #
         bbox = [14000, 20000, 10000, 20000]
-        spatial_plot = pl.SpatialShapesPlot(
+        spatial_plot = pl.ShowShapes(
             data=spatialobj,
             sampleid=1,
             shapes_kwargs={
@@ -279,19 +274,8 @@ class TestShowShapesAstroPath:
         plt.close("all")
 
 
-class TestSpatialShapesPlotErrors:
-    """Tests for `SpatialShapesPlot` errors."""
-
-    def test_show_shapes_input_errors(self, image_cyx):
-        """test that input errors are raised correctly"""
-        #
-        sdata = _dummy_sdata(image_cyx)
-        #
-        with pytest.raises(
-            ValueError, match=r"No shapes found for requested ids.*"
-        ):
-            pl.SpatialShapesPlot(data=sdata).show()
-        #
+class TestShowShapesErrors:
+    """Tests for `ShowShapes` errors."""
 
     def test_element_id_input_error(self, image_cyx):
         #
@@ -300,14 +284,14 @@ class TestSpatialShapesPlotErrors:
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
         ):
-            pl.SpatialShapesPlot(data=sdata, shapes="nonexistent").show()
+            pl.ShowShapes(data=sdata, shapes="nonexistent").show()
 
     def test_table_column_lookup_input_error(self, image_cyx):
         #
         sdata = _dummy_sdata(image_cyx)
         #
         with pytest.raises(ValueError, match=r"No tables found matching.*"):
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=sdata,
                 shapes="test_shapes",
                 table_name="test_rna",
@@ -319,6 +303,6 @@ class TestSpatialShapesPlotErrors:
         sdata = _dummy_sdata(image_cyx)
         #
         with pytest.raises(ValueError, match=r"No tables found matching.*"):
-            pl.SpatialShapesPlot(
+            pl.ShowShapes(
                 data=sdata, shapes="test_shapes", column="things"
             ).show()

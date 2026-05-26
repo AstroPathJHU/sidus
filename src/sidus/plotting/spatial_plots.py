@@ -3,7 +3,6 @@ basic class for graphing and visualizing things
 """
 
 from collections.abc import Mapping, MutableMapping
-from dataclasses import asdict
 from math import ceil
 from types import MappingProxyType
 from typing import Any, Self
@@ -17,6 +16,12 @@ from xarray import DataArray, DataTree
 from sidus.logging.warnings import deprecated_arg_name
 from sidus.shared._docs import _docstring
 from sidus.plotting._spatial._base_styles import PlotContext
+from sidus.plotting._spatial._spatial_layers import (
+    ImageLayer,
+    ShapesLayer,
+    PointsLayer,
+    layer,
+)
 from sidus.tools.elements._elements import DataElementType, ElementRequest
 from sidus.tools.elements._resolver import (
     resolve_annotated_elements,
@@ -26,7 +31,7 @@ from sidus.tools.handlers._handler import ElementHandler
 
 
 @_docstring.interpd
-class VizBase:
+class SpatialPlot:
     """
     class to hold visualization methods
 
@@ -61,7 +66,11 @@ class VizBase:
             "points_element_id": "points",
             "table_name": "tables",
             "bb": "bbox",
-        },
+            "cmap": "imshow_kwargs",
+            "ctransform": "imshow_kwargs",
+            "ctransform_kwargs": "imshow_kwargs",
+            "imvisible": "imshow_kwargs",
+        }
     )
     def __init__(
         self,
@@ -89,6 +98,7 @@ class VizBase:
         scale: str | int | None = None,
         ax=None,
         imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        labels_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         points_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
@@ -122,21 +132,26 @@ class VizBase:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        self.plot_context = self._build_plot_context(
+        self.plot_context = PlotContext(
+            context=self._resolver.context,
             ax=ax,
             fig_kwargs=fig_kwargs,
             axes_kwargs=kwargs,
             legend_kwargs=legend_kwargs,
             axes_visible=axes_visible,
             fontsize=fontsize,
-            imshow_kwargs=imshow_kwargs,
-            shapes_kwargs=shapes_kwargs,
-            points_kwargs=points_kwargs,
         )
         #
-        self._fig_kwargs = asdict(self.plot_context.fig_style)
-        self._axes_kwargs = asdict(self.plot_context.axes_style)
-        self._fontsize_dict = asdict(self.plot_context.fontsize_style)
+        self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
+        self._labels = ImageLayer(imshow_kwargs=labels_kwargs)
+        self._shapes = ShapesLayer(
+            legend_kwargs=self.plot_context.legend_style.to_kwargs(),
+            shapes_kwargs=shapes_kwargs,
+        )
+        self._points = PointsLayer(
+            legend_kwargs=self.plot_context.legend_style.to_kwargs(),
+            points_kwargs=points_kwargs,
+        )
 
     @property
     def coordinate_system(self) -> str | None:
@@ -148,38 +163,28 @@ class VizBase:
             )
         return self.ehandler.coordinate_system
 
-    def _add_request(
-        self,
-        element_type: DataElementType | str | None = None,
-        element_id: str | None = None,
-        sampleid: str | None = None,
-        name: str | None = None,
-        *,
-        request: ElementRequest | None = None,
-        **kwargs,
-    ) -> Self:
+    def _add_layer(self, request: ElementRequest) -> Self:
         """Add one request and invalidate resolved plotting state."""
-        self._resolver.add_request(
-            element_type=element_type,
-            element_id=element_id,
-            sampleid=sampleid,
-            name=name,
-            request=request,
-            **kwargs,
-        )
-        #
+        self._resolver.add_request(request=request)
         if self.ehandler is not None:
             self.ehandler = None
-        #
         return self
 
     def add_image(self, *args, **kwargs) -> Self:
         """Add an image request and invalidate resolved plotting state."""
-        return self._add_request(DataElementType.IMAGES, *args, **kwargs)
+        return self._add_layer(layer(DataElementType.IMAGES, *args, **kwargs))
 
     def add_shapes(self, *args, **kwargs) -> Self:
         """Add a shapes request and invalidate resolved plotting state."""
-        return self._add_request(DataElementType.SHAPES, *args, **kwargs)
+        return self._add_layer(layer(DataElementType.SHAPES, *args, **kwargs))
+
+    def add_points(self, *args, **kwargs) -> Self:
+        """Add a points request and invalidate resolved plotting state."""
+        return self._add_layer(layer(DataElementType.POINTS, *args, **kwargs))
+
+    def add_labels(self, *args, **kwargs) -> Self:
+        """Add a labels request and invalidate resolved plotting state."""
+        return self._add_layer(layer(DataElementType.LABELS, *args, **kwargs))
 
     def resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler."""
@@ -189,20 +194,11 @@ class VizBase:
         _ = self._resolver.resolve()
         elements, resolved_context = resolve_annotated_elements(self._resolver)
         self.ehandler = ElementHandler(self.sdata, elements, resolved_context)
-        #
+        # set the plot context
         self.plot_context.context = resolved_context
         if self.plot_context.context.bbox is None:
             bbox = self.ehandler.get_global_bounds()
             self.plot_context.context.bbox = bbox
-
-    def _build_plot_context(self, **kwargs) -> PlotContext:
-        """Build a plotting context from current request and style state."""
-        return PlotContext(context=self._resolver.context, **kwargs)
-
-    def _handle_fonts(self, ymax_def=None, xmax_def=None):
-        self.plot_context.handle_fontsizes(
-            xmax_tick=xmax_def, ymax_tick=ymax_def
-        )
 
     def show(self):
         """
@@ -210,6 +206,19 @@ class VizBase:
         """
         self.resolve()
         self.plot_context.create_axes()
+        #
+        for element_type in set(self.ehandler.element_types):
+            if element_type == DataElementType.IMAGES:
+                self._images.show(self.ehandler, self.plot_context)
+            elif element_type == DataElementType.LABELS:
+                self._labels.show(self.ehandler, self.plot_context)
+            elif element_type == DataElementType.SHAPES:
+                self._shapes.show(self.ehandler, self.plot_context)
+            elif element_type == DataElementType.POINTS:
+                self._points.show(self.ehandler, self.plot_context)
+        #
+        self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
+        self.plot_context.handle_fontsizes()
 
 
 class SubPlots:

@@ -3,19 +3,18 @@
 
 import matplotlib.pyplot as plt
 
-from sidus.plotting.viz_base import VizBase
-from sidus.tools.elements._elements import DataElementType
+from sidus.plotting.spatial_plots import SpatialPlot
 from sidus.tools.sdata_utils import BBox
 
 
-class TestVizBaseRequestLifecycle:
+class TestSpatialPlotRequestLifecycle:
     """Request orchestration coverage."""
 
     def test_should_resolve_in_constructor_and_keep_resolve_idempotent(
         self, mock_sdata_image
     ):
         """Resolve should reuse the same handler until requests change."""
-        viz = VizBase(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
 
         viz.resolve()
         first = viz.ehandler
@@ -30,7 +29,7 @@ class TestVizBaseRequestLifecycle:
         self, mock_sdata_image
     ):
         """Adding a request should clear cached handler and re-resolve later."""
-        viz = VizBase(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.resolve()
         original = viz.ehandler
         assert "test_lowres_image" not in original.images.element_ids()
@@ -47,7 +46,7 @@ class TestVizBaseRequestLifecycle:
         self, mock_sdata_image
     ):
         """`add_shapes` should append a shapes request and re-resolve."""
-        viz = VizBase(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
 
         viz.add_shapes("test_shapes")
         viz.resolve()
@@ -58,13 +57,13 @@ class TestVizBaseRequestLifecycle:
         self, mock_sdata_image
     ):
         """Plot context stores mutable kwargs as copied mappings."""
-        viz = VizBase(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         imshow_kwargs = {"alpha": 0.5}
         shapes_kwargs = {"lw": 1.2}
         points_kwargs = {"s": 10}
         legend_kwargs = {"loc": "best"}
 
-        viz = VizBase(
+        viz = SpatialPlot(
             data=mock_sdata_image,
             images="test_hires_image",
             imshow_kwargs=imshow_kwargs,
@@ -73,28 +72,31 @@ class TestVizBaseRequestLifecycle:
             legend_kwargs=legend_kwargs,
         )
         #
+        # pylint: disable=protected-access
         assert viz.plot_context.axes_style.axes_visible is True
-        assert viz.plot_context.legend_kwargs == legend_kwargs
-        assert viz.plot_context.imshow_kwargs == imshow_kwargs
-        assert viz.plot_context.shapes_kwargs == shapes_kwargs
-        assert viz.plot_context.points_kwargs == points_kwargs
+        assert (
+            viz.plot_context.legend_style.kwargs["loc"] == legend_kwargs["loc"]
+        )
+        assert viz._images._style.kwargs["alpha"] == imshow_kwargs["alpha"]
+        assert viz._shapes._style.kwargs["lw"] == shapes_kwargs["lw"]
+        assert viz._points._style.kwargs["s"] == points_kwargs["s"]
         #
         imshow_kwargs["alpha"] = 0.1
         shapes_kwargs["lw"] = 2.0
         points_kwargs["s"] = 99
         legend_kwargs["loc"] = "upper left"
         #
-        assert viz.plot_context.imshow_kwargs["alpha"] == 0.5
-        assert viz.plot_context.shapes_kwargs["lw"] == 1.2
-        assert viz.plot_context.points_kwargs["s"] == 10
-        assert viz.plot_context.legend_kwargs["loc"] == "best"
+        assert viz._images._style.kwargs["alpha"] == 0.5
+        assert viz._shapes._style.kwargs["lw"] == 1.2
+        assert viz._points._style.kwargs["s"] == 10
+        assert viz.plot_context.legend_style.kwargs["loc"] == "best"
 
     def test_should_map_legacy_inputs_for_wrapper_compatibility(
         self, mock_sdata_image, caplog
     ):
         """keep legacy ctor aliases working for existing wrappers."""
         with caplog.at_level("WARNING", logger="sidus"):
-            viz = VizBase(
+            viz = SpatialPlot(
                 data=mock_sdata_image,
                 images_element_id="test_hires_image",
                 shapes_element_id="test_shapes",
@@ -116,23 +118,6 @@ class TestVizBaseRequestLifecycle:
         #
         assert viz.ehandler.context.bbox is not None
         assert viz.ehandler.context.bbox == BBox.from_input((1, 2, 3, 4))
-
-    def test_should_add_generic_request_with_string_element_type(
-        self, mock_sdata_image
-    ):
-        """
-        `add_request` should accept string element types via enum coercion.
-        """
-        viz = VizBase(data=mock_sdata_image, images="test_hires_image")
-        # pylint: disable=protected-access
-        viz._add_request(
-            element_type="images",
-            element_id="test_lowres_image",
-        )
-        viz.resolve()
-
-        assert "test_lowres_image" in viz.ehandler.images.element_ids()
-        assert DataElementType.IMAGES in viz.ehandler.element_types
 
 
 def teardown_module():

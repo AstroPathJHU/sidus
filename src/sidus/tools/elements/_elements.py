@@ -30,6 +30,12 @@ class DataElementType(str, Enum):
 
 
 ALL_ELEMENT_TYPES = [DataElementType(e) for e in SDCONST.ELEMENT_TYPES]
+SPATIAL_ELEMENT_TYPES = [
+    DataElementType.IMAGES,
+    DataElementType.LABELS,
+    DataElementType.SHAPES,
+    DataElementType.POINTS,
+]
 
 
 def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +184,36 @@ class ElementRequest:
     sampleid: str | None = None
     direct: bool = False
     kwargs: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_inputs(
+        cls,
+        *,
+        element_type: DataElementType | str | None = None,
+        element_id: str | None = None,
+        sampleid: str | None = None,
+        name: str | None = None,
+        request: Self | None = None,
+        kwargs: Mapping[str, Any] | None = None,
+    ) -> Self:
+        """Add one explicit request to this resolver."""
+        if isinstance(sampleid, Mapping):
+            raise TypeError(
+                "`add_request` does not accept nested sample mappings. "
+                "Use `ElementRequestNormalizer.normalize_inputs` or "
+                "`resolve_elements` for nested parsing."
+            )
+        if request is not None:
+            return request
+        if isinstance(element_type, str):
+            element_type = DataElementType(element_type)
+        return cls(
+            name=name,
+            element_id=element_id,
+            element_type=element_type,
+            sampleid=sampleid,
+            kwargs=dict(kwargs or {}),
+        )
 
     def applies_to_sample(self, sampleid: str | None) -> bool:
         """

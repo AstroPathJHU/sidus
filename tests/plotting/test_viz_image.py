@@ -17,7 +17,7 @@ class TestShowImage:
     def _assert_show_image_deprecation_logged(caplog) -> None:
         """Assert ShowImage class deprecation warning was logged."""
         assert (
-            "'ShowImage' is deprecated use 'SpatialImagePlot' instead."
+            "'ShowImage' is deprecated use 'SpatialPlot' instead."
             in caplog.text
         )
 
@@ -68,24 +68,19 @@ class TestShowImage:
         #
         plt.close("all")
 
-
-class TestSpatialImagePlot:
-    """Tests for `SpatialImagePlot`."""
-
     def test_spatial_image_plot_accepts_canonical_images_argument(
         self, image_cyx
     ):
-        """SpatialImagePlot should accept canonical `images` selector input."""
+        """ShowImage should accept canonical `images` selector input."""
         sdata = _dummy_sdata(image_cyx)
         assert (
-            pl.SpatialImagePlot(data=sdata, images="test_hires_image").show()
-            is None
+            pl.ShowImage(data=sdata, images="test_hires_image").show() is None
         )
 
     def test_constructor_does_not_render_before_show(self, image_cyx):
         """Constructor should not render image artists before show()."""
         sdata = _dummy_sdata(image_cyx)
-        out = pl.SpatialImagePlot(data=sdata, images="test_hires_image")
+        out = pl.ShowImage(data=sdata, images="test_hires_image")
         assert out.plot_context.ax is None
 
     def test_image_plots_when_one_image_is_provided(self, mock_sdata_image):
@@ -96,10 +91,10 @@ class TestSpatialImagePlot:
         sdata = mock_sdata_image
         del sdata["test_lowres_image"]
         #
-        assert pl.SpatialImagePlot(data=sdata).show() is None
+        assert pl.ShowImage(data=sdata).show() is None
         # change fig_kwargs and imshow_kwargs
         assert (
-            pl.SpatialImagePlot(
+            pl.ShowImage(
                 sdata,
                 fig_kwargs={"figsize": (4, 3), "dpi": 300},
                 imshow_kwargs={"alpha": 0.5},
@@ -107,13 +102,13 @@ class TestSpatialImagePlot:
             is None
         )
         # turn the axes on
-        assert pl.SpatialImagePlot(sdata, axes_visible=True).show() is None
+        assert pl.ShowImage(sdata, axes_visible=True).show() is None
         plt.close("all")
 
     def test_multiple_images_plot_when_plotted_together(self, mock_sdata_image):
         """test for plotting multiple images together"""
         #
-        show_image = pl.SpatialImagePlot(data=mock_sdata_image)
+        show_image = pl.ShowImage(data=mock_sdata_image)
         assert show_image.show() is None
         #
         assert len(show_image.ehandler.images.element_ids()) == 2
@@ -132,7 +127,7 @@ class TestShowImageCompat:
                 images="test_hires_image",
             )
         assert (
-            "'ShowImage' is deprecated use 'SpatialImagePlot' instead."
+            "'ShowImage' is deprecated use 'SpatialPlot' instead."
             in caplog.text
         )
 
@@ -184,7 +179,7 @@ class TestShowImageErrors:
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
         ):
-            pl.SpatialImagePlot(
+            pl.ShowImage(
                 data=mock_sdata_image,
                 sampleid=None,
                 images_element_id="nonexistent",
@@ -198,9 +193,7 @@ class TestShowImageErrors:
         with pytest.raises(
             ValueError, match=r"No elements found for provided inputs.*"
         ):
-            pl.SpatialImagePlot(
-                data=mock_sdata_image, sampleid="nonexistent"
-            ).show()
+            pl.ShowImage(data=mock_sdata_image, sampleid="nonexistent").show()
 
     def test_no_common_coordinate_system_error_raised_when_not_found(
         self, mock_sdata_image
@@ -215,11 +208,11 @@ class TestShowImageErrors:
         with pytest.raises(
             ValueError, match=r"No common coordinate system found across.*"
         ):
-            pl.SpatialImagePlot(data=mock_sdata_image, sampleid=None).show()
+            pl.ShowImage(data=mock_sdata_image, sampleid=None).show()
 
     def test_empty_input_errors_raised_when_no_images_provided(self):
         """test error is raise on empty input"""
         with pytest.raises(
             ValueError, match=r"No elements found for provided inputs.*"
         ):
-            pl.SpatialImagePlot().show()
+            pl.ShowImage().show()

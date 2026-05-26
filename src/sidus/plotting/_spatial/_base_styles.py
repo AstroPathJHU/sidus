@@ -450,18 +450,6 @@ class PlotContext:
     """
     Additional keyword arguments for legend display.
     """
-    imshow_kwargs: Mapping[str, Any] = field(default_factory=dict)
-    """
-    Additional keyword arguments for image display.
-    """
-    shapes_kwargs: Mapping[str, Any] = field(default_factory=dict)
-    """
-    Additional keyword arguments for shape display.
-    """
-    points_kwargs: Mapping[str, Any] = field(default_factory=dict)
-    """
-    Additional keyword arguments for point display.
-    """
     axes_visible: InitVar[bool | None] = None
     """
     Optional axes visibility override for this plotting context.
@@ -476,17 +464,6 @@ class PlotContext:
     """
     Stored FontSizeStyle for managing font sizes of plot elements.
     """
-    datashader_threshold: int = 5_000
-    """
-    Threshold for number of geometries to switch to datashader
-    """
-    shapes_backend: Literal["geopandas", "datashader", "auto"] = "auto"
-    """
-    Default backend to use for plotting shapes
-
-    Options include 'geopandas', 'datashader', and 'auto',
-    which uses datashader if number of geometries exceeds
-    """
 
     def __post_init__(
         self,
@@ -496,10 +473,6 @@ class PlotContext:
         axes_visible: bool | None = None,
         fontsize: int | None = 6,
     ):
-        self.imshow_kwargs = dict(self.imshow_kwargs)
-        self.shapes_kwargs = dict(self.shapes_kwargs)
-        self.points_kwargs = dict(self.points_kwargs)
-        #
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
         self.axes_style = SpatialAxes.from_inputs(
@@ -571,9 +544,12 @@ class PlotContext:
 
 
 @dataclass
-class ShapeStyle(SpatialStyleBase):
+class SpatialObjectStyle(SpatialStyleBase):
     """
-    Style for shape display in spatial plots.
+    Base Style for spatial objects like shapes and points.
+
+    This class can be extended to include common attributes and methods for
+    styling spatial objects in plots.
     """
 
     backend: Literal["geopandas", "datashader", "auto"] = "auto"
@@ -581,14 +557,6 @@ class ShapeStyle(SpatialStyleBase):
     Backend to use for plotting shapes.
 
     Options include 'geopandas', 'datashader', and 'auto'.
-    """
-    as_datashader: InitVar[bool] = False
-    """
-    Deprecated use `backend` instead.
-    """
-    as_geopandas: InitVar[bool] = False
-    """
-    Deprecated use `backend` instead.
     """
     categorical: bool | None = None
     """
@@ -624,23 +592,10 @@ class ShapeStyle(SpatialStyleBase):
     """
     Color for shape elements. Used when 'column' is not provided.
     """
-
-    def __post_init__(
-        self, as_datashader: bool = False, as_geopandas: bool = False
-    ):
-        #
-        for name, val in [
-            ("datashader", as_datashader),
-            ("geopandas", as_geopandas),
-        ]:
-            if val:
-                with sidus_warning():
-                    warnings.warn(
-                        WARN.DEPRECATION % (f"as_{name}", "backend"),
-                        DeprecationWarning,
-                        stacklevel=2,
-                    )
-                self.backend = name
+    datashader_threshold: int = 5_000
+    """
+    Threshold for number of geometries to switch to datashader
+    """
 
     def _get_filter_label(self, filter_dict: dict[str, TargetConfig]) -> str:
         #
@@ -719,3 +674,43 @@ class ShapeStyle(SpatialStyleBase):
             "color": self.color,
             **self.kwargs,
         }
+
+
+@dataclass
+class ShapeStyle(SpatialObjectStyle):
+    """
+    Style for shape display in spatial plots.
+    """
+
+    as_datashader: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+    as_geopandas: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+
+    def __post_init__(
+        self, as_datashader: bool = False, as_geopandas: bool = False
+    ):
+        #
+        for name, val in [
+            ("datashader", as_datashader),
+            ("geopandas", as_geopandas),
+        ]:
+            if val:
+                with sidus_warning():
+                    warnings.warn(
+                        WARN.DEPRECATION % (f"as_{name}", "backend"),
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                self.backend = name
+
+
+@dataclass
+class PointStyle(SpatialObjectStyle):
+    """
+    Style for point display in spatial plots.
+    """

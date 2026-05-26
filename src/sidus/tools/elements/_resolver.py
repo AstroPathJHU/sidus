@@ -241,22 +241,14 @@ class ElementResolver:
         kwargs: Mapping[str, Any] | None = None,
     ) -> Self:
         """Add one explicit request to this resolver."""
-        if isinstance(sampleid, Mapping):
-            raise TypeError(
-                "`add_request` does not accept nested sample mappings. "
-                "Use `ElementRequestNormalizer.normalize_inputs` or "
-                "`resolve_elements` for nested parsing."
-            )
-        if request is None:
-            if isinstance(element_type, str):
-                element_type = DataElementType(element_type)
-            request = ElementRequest(
-                name=name,
-                element_id=element_id,
-                element_type=element_type,
-                sampleid=sampleid,
-                kwargs=dict(kwargs or {}),
-            )
+        request = ElementRequest.from_inputs(
+            element_type=element_type,
+            element_id=element_id,
+            sampleid=sampleid,
+            name=name,
+            request=request,
+            kwargs=kwargs,
+        )
         self.request_set.element_requests.append(request)
         return self
 
