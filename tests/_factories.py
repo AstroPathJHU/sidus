@@ -229,7 +229,7 @@ def create_image(config: ImageConfig) -> DataArray | DataTree:
     # Determine channel names
     if config.channel_names is None:
         config.channel_names = [
-            f"Channel_{i}" for i in range(config.n_channels)
+            str(f"Channel_{i}") for i in range(config.n_channels)
         ]
 
     # Build shape
@@ -241,13 +241,13 @@ def create_image(config: ImageConfig) -> DataArray | DataTree:
         shape = (config.n_channels, 64, config.shape[0], config.shape[1])
     # Generate random image data
     if config.image_data is None:
-        image_data = rng.random(shape).astype(np.float32)
+        image_data = rng.random(shape)
     else:
         image_data = config.image_data
     #
     if config.transpose:
         image_data = np.moveaxis(image_data, 0, -1)
-    image_data = da.from_array(image_data, chunks="auto")
+    image_data = da.from_array(image_data.astype(np.float64), chunks="auto")
     # Create spatial image
     image = to_spatial_image(
         image_data,

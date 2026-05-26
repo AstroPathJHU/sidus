@@ -321,9 +321,10 @@ def create_xarray_zarr(
     img_gen = SyntheticTissueImageGenerator(
         n_regions=3, channel_regions=[0, [1], [1, 3], 2]
     )
+    print(img_gen.image.shape)
     config = ImageConfig(
-        shape=(64, 128),
-        n_channels=3,
+        shape=(512, 512),
+        n_channels=4,
         ndim=3,
         seed=DEFAULT_RANDOM_SEED,
         scale=scale,
@@ -337,7 +338,13 @@ def create_xarray_zarr(
     #
     test_store = tmp_path / "test_image.zarr"
     #
-    img.to_zarr(test_store, mode="w", consolidated=False)
+    if multiscale:
+        encoding = {
+            i: {"c": {"dtype": "object"}} for i in img.groups if i != "/"
+        }
+    else:
+        encoding = {"c": {"dtype": "object"}}
+    img.to_zarr(test_store, mode="w", consolidated=False, encoding=encoding)
     #
     return test_store
 
