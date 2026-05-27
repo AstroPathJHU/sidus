@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import InitVar, dataclass
-from glob import glob
 from pathlib import Path
 
 from sidus.io._utils import PathUtils
@@ -81,8 +80,20 @@ class SampleSpatialPaths(PathUtils):
         return self._path_join(self.sample, value)
 
     def _search_on_path(self, value, use_dirname: bool = False) -> Path | None:
-        _files = glob(str(value))
-        if len(_files) == 0:
+        path_value = Path(value)
+        if not path_value.name:
+            return None
+
+        parts = path_value.parts
+        if "**" in parts:
+            split_idx = parts.index("**")
+            base_path = Path(*parts[:split_idx])
+            pattern = Path(*parts[split_idx:]).as_posix()
+            _files = list(base_path.glob(pattern))
+        else:
+            _files = list(path_value.parent.glob(path_value.name))
+
+        if not _files:
             return None
         return Path(_files[0]) if not use_dirname else Path(_files[0]).parent
 
@@ -114,7 +125,7 @@ class SampleSpatialPaths(PathUtils):
             search_all = True
         elif value is None:
             search_all = False
-        elif isinstance(value, (Path, str)):
+        elif isinstance(value, Path | str):
             return Path(value)
         else:
             raise InvalidInputPathError(value)

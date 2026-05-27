@@ -3,8 +3,8 @@
 
 # -- Path setup --------------------------------------------------------------
 
-import pathlib
 import os
+import pathlib
 import sys
 from datetime import datetime
 from importlib.metadata import metadata

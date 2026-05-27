@@ -1,16 +1,15 @@
 # pylint: skip-file
 
-"""
-force substitutions for interpreted docstrings
-"""
+"""force substitutions for interpreted docstrings"""
 
 from __future__ import annotations
 
 import inspect
+
 from sphinx.util.docstrings import prepare_docstring
 
-from sidus.shared._docs import _docstring as sdocs
 import sidus
+from sidus.shared._docs import _docstring as sdocs
 
 MODULES, CLASSES, FUNCTIONS, METHODS = sdocs.get_package_index(sidus)
 AMBIGUOUS_NAMES_CACHE = set()
@@ -18,7 +17,6 @@ AMBIGUOUS_NAMES_CACHE = set()
 
 def should_process(what: str, name: str):
     """Find a package object by fully qualified or short name."""
-
     if what == "class":
         all_objects = CLASSES
     elif what == "function":
@@ -60,8 +58,7 @@ def should_process(what: str, name: str):
         AMBIGUOUS_NAMES_CACHE.add(name)
         kwds = {"what": what, "name": name}
         sdocs._docs_logger(
-            "Ambiguous object name, will use first match. "
-            f"matches: {options}.",
+            f"Ambiguous object name, will use first match. matches: {options}.",
             **kwds,
         )
     #
