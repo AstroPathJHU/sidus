@@ -1,11 +1,10 @@
 # pylint: disable=protected-access
-"""tests for plotting the metrics"""
+"""tests for plotting the metrics."""
 
 import holoviews as hv
 
 from sidus import plotting as pl
-
-from .._helpers_tests import preprocessed_sample
+from tests._helpers_tests import preprocessed_sample
 
 
 class TestMetricsPlotClass:
@@ -24,7 +23,7 @@ class TestMetricsPlotClass:
         assert plot_base.column.value[0] is not None
 
     def test_obs_basis_input(self, sampleid_pt15, datafiles):
-        """obs basis exposes expected obs column options."""
+        """Obs basis exposes expected obs column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         plot_base = pl.viz_metrics.MetricsPlot(sample)
         #
@@ -43,7 +42,7 @@ class TestMetricsPlotClass:
         )
 
     def test_var_basis_input(self, sampleid_pt15, datafiles):
-        """var basis exposes expected var index options."""
+        """Var basis exposes expected var index options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         plot_base = pl.viz_metrics.MetricsPlot(sample, basis="var")
         #
@@ -106,7 +105,7 @@ class TestMetricsPlotClass:
         assert plot_base.column.value == ["array_row"]
 
     def test_basis_change(self, sampleid_pt15, datafiles):
-        """basis change updates column options."""
+        """Basis change updates column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         plot_base = pl.viz_metrics.MetricsPlot(sample, basis="obs")
         #
@@ -121,7 +120,7 @@ class TestMetricsPlotClass:
         assert len(plot_base.column.options) == 6
 
     def test_basis_change_multiple_columns(self, sampleid_pt15, datafiles):
-        """basis change drops invalid selected columns."""
+        """Basis change drops invalid selected columns."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         plot_base = pl.viz_metrics.MetricsPlot(
             sample,
@@ -140,7 +139,7 @@ class TestMetricsPlotClass:
         assert plot_base.column_value == ["total_counts"]
 
     def test_basis_change_colorby(self, sampleid_pt15, datafiles):
-        """basis change resets invalid colorby."""
+        """Basis change resets invalid colorby."""
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
@@ -157,7 +156,7 @@ class TestMetricsPlotClass:
         assert plot_base.colorby == "None"
 
     def test_basis_change_groupby(self, sampleid_pt15, datafiles):
-        """basis change resets invalid groupby."""
+        """Basis change resets invalid groupby."""
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )

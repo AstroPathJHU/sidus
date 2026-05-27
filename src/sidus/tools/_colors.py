@@ -1,12 +1,12 @@
-"""color mapping and transformation utilities"""
+"""color mapping and transformation utilities."""
 
 from collections.abc import Mapping
 from typing import Any
 
 import dask.array as da
+import numpy as np
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
 from matplotlib.pyplot import get_cmap
-import numpy as np
 from pandas import DataFrame
 
 from sidus.shared._constants import DCONST, MIFDEFCONST
@@ -15,7 +15,7 @@ from sidus.shared._constants import DCONST, MIFDEFCONST
 def _hexcolor_df_to_cmap(
     hexcolors_df: DataFrame | dict | np.ndarray, layer_name: str = "layer"
 ):
-    """color df to cmap"""
+    """Color df to cmap."""
     if isinstance(hexcolors_df, np.ndarray):
         return hexcolors_df
     if isinstance(hexcolors_df, dict):
@@ -33,9 +33,7 @@ def _hexcolor_df_to_cmap(
 
 
 class ColorTransform:
-    """
-    Used to apply the color transformations, mainly used by plotting methods.
-    """
+    """Used to apply the color transformations."""
 
     def __init__(
         self, image=None, cmap=None, ctransform="asinh", ctransform_kwargs=None
@@ -47,12 +45,11 @@ class ColorTransform:
 
     @property
     def shape(self) -> tuple:
-        """A reference to the shape of the image"""
+        """A reference to the shape of the image."""
         return self.image.shape
 
     def _validate_cmap(self):
-        """
-        Validate the colormap for plotting.
+        """Validate the colormap for plotting.
 
         Raises:
             ValueError: If the colormap is not valid.
@@ -123,7 +120,7 @@ class ColorTransform:
         return rgb_vec.reshape(self.shape[1], self.shape[2], 3)
 
     def get_display_image(self):
-        """emoty"""
+        """Get the display image."""
         # grey scale
         if len(self.shape) == 2:
             return self.image
@@ -137,9 +134,7 @@ class ColorTransform:
 
 
 class ColorMaps:
-    """
-    Initialize colomap handling for plotting. see `validate_cmap`.
-    """
+    """Initialize colomap handling for plotting. see `validate_cmap`."""
 
     def __init__(
         self,
@@ -162,8 +157,8 @@ class ColorMaps:
         if cmap is not None:
             return cmap
         if column is None:
-            np.random.seed(0)
-            return np.random.rand(100, 3).tolist()
+            rng = np.random.default_rng(0)
+            return rng.random((100, 3)).tolist()
         if categorical:
             return "tab10"
         return "viridis"
@@ -177,7 +172,7 @@ class ColorMaps:
         df.columns = df.columns.str.lower()
         df = df.sort_values(by=self._column)
         #
-        self.cmap = dict(zip(df[self._column], df["color"]))
+        self.cmap = dict(zip(df[self._column], df["color"], strict=True))
 
     def _str_cmap_to_list(self):
         #
@@ -233,7 +228,7 @@ class ColorMaps:
         else:
             valid_keys = [
                 key
-                for key in self.cmap.keys()
+                for key in self.cmap
                 if key in self._data_df[self._column].unique()
             ]
             self.cmap = [self.cmap[i] for i in sorted(valid_keys)]
@@ -247,22 +242,22 @@ class ColorMaps:
         #
         if self._plotting_backend == "datashader":
             # fix that error message
-            if self._categorical and not isinstance(self.cmap, (Mapping, list)):
+            if self._categorical and not isinstance(self.cmap, Mapping | list):
                 raise ValueError(err_msg)
             if not self._categorical and not isinstance(
-                self.cmap, (Mapping, Colormap, list)
+                self.cmap, Mapping | Colormap | list
             ):
                 raise ValueError(err_msg)
         #
         if self._plotting_backend == "geopandas" and not isinstance(
-            self.cmap, (Mapping, Colormap, list)
+            self.cmap, Mapping | Colormap | list
         ):
             raise ValueError(err_msg)
 
     def validate_cmap(self):
-        """validate the colormap for plotting"""
+        """Validate the colormap for plotting."""
         #
-        if self._column is None and isinstance(self.cmap, (Mapping, DataFrame)):
+        if self._column is None and isinstance(self.cmap, Mapping | DataFrame):
             raise ValueError(
                 "cmap is a mapping or dataframe but no column is provided."
             )
@@ -273,7 +268,7 @@ class ColorMaps:
         #
         self._handle_mapping_cmap()
         #
-        if isinstance(self.cmap, (tuple, list)):
+        if isinstance(self.cmap, tuple | list):
             self.cmap = [
                 self._validate_rgb_values(color) for color in self.cmap
             ]
@@ -293,8 +288,7 @@ def validate_cmap(
     plotting_backend: str = "geopandas",
     categorical: bool = True,
 ) -> str | list | Colormap | dict[str, Any]:
-    """
-    Validate and prepare a colormap for use in plotting.
+    """Validate and prepare a colormap for use in plotting.
 
     Args:
         cmap: A string representing a colormap name, a DataFrame with color
@@ -308,7 +302,6 @@ def validate_cmap(
     Returns:
         Validated colormap ready for plotting.
     """
-
     color_maps = ColorMaps(cmap, column, data_df, plotting_backend, categorical)
     color_maps.validate_cmap()
 

@@ -1,43 +1,40 @@
-"""
-basic class for graphing and visualizing things
-"""
+"""basic class for graphing and visualizing things."""
 
 from collections.abc import Mapping, MutableMapping
 from math import ceil
 from types import MappingProxyType
 from typing import Any, Self
 
-from dask import dataframe as dd
 import matplotlib.pyplot as plt
+from dask import dataframe as dd
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import deprecated_arg_name
-from sidus.shared._docs import _docstring
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import (
     ImageLayer,
-    ShapesLayer,
     PointsLayer,
+    ShapesLayer,
     layer,
 )
+from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
     SPATIAL_ELEMENT_TYPES,
     DataElementType,
     ElementRequest,
 )
 from sidus.tools.elements._resolver import (
-    resolve_annotated_elements,
     ElementResolver,
+    resolve_annotated_elements,
 )
 from sidus.tools.handlers._handler import ElementHandler
 
 
 @_docstring.interpd
 class SpatialPlot:
-    """
-    class to hold visualization methods
+    """class to hold visualization methods.
 
     Args:
         %(data)s
@@ -64,6 +61,7 @@ class SpatialPlot:
 
     @deprecated_arg_name(
         {
+            "sdata": "data",
             "images_element_id": "images",
             "labels_element_id": "labels",
             "shapes_element_id": "shapes",
@@ -205,9 +203,7 @@ class SpatialPlot:
             self.plot_context.context.bbox = bbox
 
     def show(self):
-        """
-        show the figure
-        """
+        """Show the figure."""
         self.resolve()
         self.plot_context.create_axes()
         #
@@ -229,8 +225,7 @@ class SpatialPlot:
 
 
 class SubPlots:
-    """
-    Class to create subplots and apply formatting.
+    """Class to create subplots and apply formatting.
 
     Args:
         *args: A variable number of plot objects to display as subplots. Each

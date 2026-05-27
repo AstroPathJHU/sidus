@@ -1,13 +1,11 @@
-"""tests for summarize_ir methods"""
+"""tests for summarize_ir methods."""
 
-from sidus import io
 from sidus import analysis as al
+from sidus import io
 
 
 def test_vars_in_sets(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     sp = io.load_project(
         project_path=datafiles, modality="visium", merge_tables=True
     )
@@ -20,9 +18,7 @@ def test_vars_in_sets(datafiles):
 
 
 def test_score_vars(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     sp = io.load_project(
         project_path=datafiles, modality="visium", merge_tables=True
     )

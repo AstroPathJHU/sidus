@@ -1,17 +1,15 @@
-"""utilities unique for loading the data"""
+"""utilities unique for loading the data."""
 
 from spatialdata._io._utils import _get_transformations_from_ngff_dict
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataTree
-
 
 from sidus.io.loaders._images import ImageInputTypes, read_image
 from sidus.io.loaders._transforms import validate_transform_dict
 
 
 def _read_as_spatialdata_image(image_path: ImageInputTypes, prefix=None):
-    """
-    Internal function to read images and convert them to SpatialData format.
+    """Internal function to read images and convert them to SpatialData format.
 
     Args:
         image_path: The path to the image, which can be a string, Path,
@@ -37,10 +35,7 @@ def _read_as_spatialdata_image(image_path: ImageInputTypes, prefix=None):
     if prefix is not None:
         new_tforms = {}
         for name, tform in tforms.items():
-            if name == "global":
-                new_name = prefix
-            else:
-                new_name = f"{prefix}_{name}"
+            new_name = prefix if name == "global" else f"{prefix}_{name}"
             new_tforms[new_name] = tform
         tforms = new_tforms
     #

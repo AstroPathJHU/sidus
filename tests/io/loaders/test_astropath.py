@@ -1,10 +1,9 @@
-"""tests for path methods"""
+"""tests for path methods."""
 
 import pytest
 
 from sidus import io
-
-from ..._helpers_tests import create_astropath_sample
+from tests._helpers_tests import create_astropath_sample
 
 
 class TestLoadAstroPath:

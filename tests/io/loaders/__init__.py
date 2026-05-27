@@ -1,1 +1,1 @@
-"""test spatial object creation"""
+"""test spatial object creation."""

@@ -1,6 +1,4 @@
-"""
-build a visium sample object.
-"""
+"""build an astropath sample object."""
 
 from pathlib import Path
 
@@ -8,21 +6,20 @@ import dask.dataframe as dd
 from geopandas import GeoDataFrame
 from pandas import DataFrame, read_csv
 from pyarrow.parquet import read_table as pq_read_table
-from spatialdata import SpatialData
-from spatialdata.models import ShapesModel, PointsModel
 from shapely import from_wkt
-
+from spatialdata import SpatialData
+from spatialdata.models import PointsModel, ShapesModel
 
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._utils import _read_as_spatialdata_image
 from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
-from sidus.shared._constants import (
-    AstroPathCONST,
-    MODALITYCONST,
-    SpatialDataCONST,
-    SIDUSCONST,
-)
 from sidus.logging import sidus_logger
+from sidus.shared._constants import (
+    MODALITYCONST,
+    SIDUSCONST,
+    AstroPathCONST,
+    SpatialDataCONST,
+)
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _column_to_category
 from sidus.tools.handlers._tables import add_table_from_dataframe
@@ -65,9 +62,7 @@ class MergeConfig(PathUtils):
 
     @property
     def merge_config_data(self) -> DataFrame:
-        """
-        The data from a merge config file read into a dataframe
-        """
+        """The data from a merge config file read into a dataframe."""
         if self.__merge_config_data is None:
             _data = read_csv(self.merge_config)
             _data.columns = map(str.lower, _data.columns)
@@ -76,9 +71,7 @@ class MergeConfig(PathUtils):
         return self.__merge_config_data
 
     def _get_expression_bit_mapping(self) -> dict:
-        """
-        get the expression marker bit mappings for the current file
-        """
+        """Get the expression marker bit mappings for the current file."""
         expr_opals = self.merge_config_data.loc[
             self.merge_config_data[AstroPathCONST.TARGETTYPE]
             == AstroPathCONST.EXPRESSION,
@@ -121,9 +114,7 @@ class MergeConfig(PathUtils):
         return added_combinations
 
     def _get_ptype_mappings(self) -> dict:
-        """
-        get the ptype mapping for the current file
-        """
+        """Get the ptype mapping for the current file."""
         #
         # Extract lineage targets and initialize ptype values
         #
@@ -161,9 +152,7 @@ class MergeConfig(PathUtils):
         return self.merge_config_data[is_numeric]
 
     def _get_expression_columns(self) -> list[str]:
-        """
-        get the expression columns specified to use by the file
-        """
+        """Get the expression columns specified to use by the file."""
         filtered_merge_config_data = self._target_merge_config()
 
         def merge_and_clean(compartment, opal):
@@ -179,9 +168,7 @@ class MergeConfig(PathUtils):
         ).tolist()
 
     def _database_expression_columns(self) -> list[str]:
-        """
-        get the expression columns specified to use by the file
-        """
+        """Get the expression columns specified to use by the file."""
         filtered_merge_config_data = self._target_merge_config()
 
         def merge_and_clean(compartment, opal):
@@ -197,10 +184,8 @@ class MergeConfig(PathUtils):
         ).tolist()
 
     def extract_merge_config_elements(self) -> dict:
-        """
-        extract the expr and ptype mappings and expression columns
-        """
-        elements = {
+        """Extract the expr and ptype mappings and expression columns."""
+        return {
             "expr_bitvalues": self._get_expression_bit_mapping(),
             "ptype_values": self._get_ptype_mappings(),
             "expr_cols": self._get_expression_columns(),
@@ -208,8 +193,6 @@ class MergeConfig(PathUtils):
             "batchid": self.merge_config_data["batchid"].iloc[0],
             "targets": self._target_merge_config()["target"].tolist(),
         }
-        #
-        return elements
 
 
 def filter_primary_area(df):
@@ -240,7 +223,7 @@ def filter_primary_area_geoms(df):
 
 @_docstring.interpd
 class AstroSample(PathUtils):
-    """Base class to load AstroPath mIF data.
+    r"""Base class to load AstroPath mIF data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for data and returns it using :meth:`~.AstroSample.load_astropath`.
@@ -299,9 +282,7 @@ class AstroSample(PathUtils):
 
     @property
     def fields(self):
-        """
-        returns the fields csv file as a dataframe
-        """
+        """Returns the fields csv file as a dataframe."""
         if self.__fields is None:
             fields = read_csv(self.paths.fields)
             fields["sampleid"] = str(self.paths.sampleid)
@@ -325,7 +306,7 @@ class AstroSample(PathUtils):
         }
 
     def _load_astropath_image(self, sdata):
-        """load the astropath image if the path is not ``None``"""
+        """Load the astropath image if the path is not `None`."""
         if self.paths.image is None:
             return
         #
@@ -336,7 +317,7 @@ class AstroSample(PathUtils):
         sdata[image_label] = _read_as_spatialdata_image(self.paths.image, cs)
 
     def _load_ihc_image(self, sdata):
-        """load the astropath ihc image if the path is not ``None``"""
+        """Load the astropath ihc image if the path is not `None`."""
         if self.paths.ihc_image is None:
             return
         #
@@ -349,7 +330,7 @@ class AstroSample(PathUtils):
         )
 
     def _load_he_image(self, sdata):
-        """load the astropath he image if the path is not ``None``"""
+        """Load the astropath he image if the path is not `None`."""
         if self.paths.he_image is None:
             return
         #
@@ -386,7 +367,7 @@ class AstroSample(PathUtils):
         )
 
     def _load_cells_boundaries(self, sdata):
-        """load the astropath cell geoms if the path is not ``None``"""
+        """Load the astropath cell geoms if the path is not `None`."""
         if self.paths.cells_boundaries is not None and "parquet" in str(
             self.paths.cells_boundaries
         ):
@@ -412,7 +393,7 @@ class AstroSample(PathUtils):
         ].astype(int).astype(str).str.zfill(5)
         geoms_ddf = geoms_ddf.map_partitions(
             filter_primary_area_geoms,
-            meta={col: "object" for col in GEOM_COLS_TO_KEEP},
+            meta=dict.fromkeys(GEOM_COLS_TO_KEEP, "object"),
         )
         #
         geoms_df = geoms_ddf.compute()
@@ -453,9 +434,7 @@ class AstroSample(PathUtils):
         )
         expr_df = expr_ddf.compute()
         expr_df["cellid"] = expr_df["cellid"].astype(object)
-        expr_df = expr_df.sort_values("cellid").reset_index(drop=True)
-        #
-        return expr_df
+        return expr_df.sort_values("cellid").reset_index(drop=True)
 
     def _load_cell_points(self, sdata, expr_df, pos_cols):
         #
@@ -463,7 +442,7 @@ class AstroSample(PathUtils):
         cols_to_drop = [col for col in expr_df.columns if col not in pos]
         positions = expr_df.drop(columns=cols_to_drop)
         positions = positions.rename(
-            columns=dict(zip(pos, ["x", "y", "hpfid", "cellid"]))
+            columns=dict(zip(pos, ["x", "y", "hpfid", "cellid"], strict=True))
         )
         points_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, True
@@ -475,8 +454,7 @@ class AstroSample(PathUtils):
         return points_label
 
     def _load_cells_table(self, sdata) -> None:
-        """
-        load the astropath cell expressions if the path is not ``None``
+        """Load the astropath cell expressions if the path is not `None`.
 
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
@@ -546,9 +524,7 @@ class AstroSample(PathUtils):
         )
 
     def load_astropath(self):
-        """
-        load the astropath data into a spatial data object
-        """
+        """Load the astropath data into a spatial data object."""
         sidus_logger.debug(
             "START - loading AstroPath data for sample %s", self.paths.sampleid
         )
@@ -570,9 +546,9 @@ class AstroSample(PathUtils):
         return sdata
 
 
+@_docstring.interpd
 def load_astropath(*args, **kwargs) -> SpatialData:
-    """
-    load a spatial data of type ``datatype``
+    """Load a spatial data of type `datatype`.
 
     Args:
         %(AstroSample:args)s

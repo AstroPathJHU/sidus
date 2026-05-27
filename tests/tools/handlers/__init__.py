@@ -1,1 +1,1 @@
-"""tests for handlers"""
+"""tests for handlers."""

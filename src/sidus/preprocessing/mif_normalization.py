@@ -1,8 +1,6 @@
-"""
-normalizations methods for mIF datasets
-"""
+"""normalizations methods for mIF datasets."""
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -14,13 +12,13 @@ from sidus.tools._math import relative_error
 
 
 def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
-    """
-    Map phenotypes to columns in the adata object.
+    """Map phenotypes to columns in the adata object.
 
     Args:
-        adata: AnnData object containing the data.
-        phenotype_col: Column name in adata.obs containing phenotypes.
-        prefix: Prefix for the new columns.
+        sdata: The SpatialData object containing the data.
+        table_name: The name of the table to process.
+        mapping_source: The source of the mapping, either
+            "phenotype" or "ptype".
     """
     adata = sdata[table_name]
     if mapping_source == "phenotype" or (
@@ -58,8 +56,14 @@ def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
 
 
 class NoiseShiftBase:
-    """
-    Class for performing noise shift correction on mIF data.
+    """Class for performing noise shift correction on mIF data.
+
+    Args:
+        sdata: The AnnData object containing the data.
+        table_name: The name of the table to process.
+        sample_key: The key to use for selecting samples.
+        targets: The target columns for correction.
+        theta: Small value to avoid log(0) errors.
     """
 
     def __init__(
@@ -79,16 +83,7 @@ class NoiseShiftBase:
         inplace: bool = True,
         key_added: str = None,
     ):
-        """
-        Initialize the NoiseShiftCorrection class.
 
-        Args:
-            sdata: The AnnData object containing the data.
-            table_name: The name of the table to process.
-            sample_key: The key to use for selecting samples.
-            targets: The target columns for correction.
-            theta: Small value to avoid log(0) errors.
-        """
         self.adata = sdata[table_name]
         if layer is None:
             self._x_all = self.adata.X.copy()
@@ -110,16 +105,12 @@ class NoiseShiftBase:
 
     @property
     def key_id(self):
-        """
-        Key identifier for storing results in adata.uns.
-        """
+        """Key identifier for storing results in adata.uns."""
         return f"{self.key_added}_" if self.key_added is not None else ""
 
     @property
     def shift_factors_key(self):
-        """
-        Key for storing shift factors results in adata.uns.
-        """
+        """Key for storing shift factors results in adata.uns."""
         return f"{self.key_id}shift_factors"
 
     def _validate_targets_input(self, var_name, targets):
@@ -169,8 +160,7 @@ class NoiseShiftBase:
         self._targets = targets
 
     def _extract_init_data(self, sample_key):
-        """
-        Extract sample information from the AnnData object.
+        """Extract sample information from the AnnData object.
 
         Args:
             sample_key: The key to use for selecting samples.
@@ -239,14 +229,10 @@ class NoiseShiftBase:
 
 
 class DenoiseCorrection(NoiseShiftBase):
-    """
-    Class for performing noise shift correction on mIF data.
-    """
+    """Class for performing noise shift correction on mIF data."""
 
     def _get_sample_data(self, _x_neg, n_j, _neg_sample_idx):
-        """
-        Get data for a specific sample.
-        """
+        """Get data for a specific sample."""
         mu_w = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         sigma_w2 = np.var(_x_neg - mu_w[_neg_sample_idx])
         sigma_j2 = (
@@ -261,9 +247,7 @@ class DenoiseCorrection(NoiseShiftBase):
     def _compute_sample_shift(
         self, _x_neg, _neg_sample_idx, n_j, mu_w, sigma_j2, sigma_w2
     ):
-        """
-        Compute shift for a specific sample.
-        """
+        """Compute shift for a specific sample."""
         sx2 = np.bincount(
             _neg_sample_idx, weights=_x_neg * _x_neg, minlength=self._n_groups
         )
@@ -313,9 +297,7 @@ class DenoiseCorrection(NoiseShiftBase):
 
     # pylint:disable = inconsistent-return-statements
     def denoise_samples(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
-        """
-        Compute noise correction for the data and apply it if specified.
-        """
+        """Compute noise correction for the data and apply it if specified."""
         mu_w, sigma_j2, sigma_w2 = self._get_sample_data(
             _x_neg, n_j, _neg_sample_idx
         )
@@ -338,9 +320,7 @@ class DenoiseCorrection(NoiseShiftBase):
 
 
 class SampleAlignment(NoiseShiftBase):
-    """
-    Class for performing noise shift correction on mIF data.
-    """
+    """Class for performing noise shift correction on mIF data."""
 
     def _update_global(self, data):
         mu_g = np.mean(data)
@@ -373,9 +353,7 @@ class SampleAlignment(NoiseShiftBase):
     def compute_sample_alignment(
         self, _x, _x_neg, n_j, _neg_sample_idx, is_negative
     ):
-        """
-        Compute noise correction for the data and apply it.
-        """
+        """Compute noise correction for the data and apply it."""
         mu2_g, sigma2_g2 = self._update_global(_x_neg)
         mu2_j, sigma2_j2 = self._update_sample(_x_neg, n_j, _neg_sample_idx)
         total_n_j = n_j.sum()
@@ -426,13 +404,10 @@ class SampleAlignment(NoiseShiftBase):
 
 
 class MarkersStandardization(NoiseShiftBase):
-    """
-    Class for standardizing markers in mIF data.
-    """
+    """Class for standardizing markers in mIF data."""
 
     def noise_shift_standard_scalar(self):
-        """
-        Apply standardization with values from the noise alignment to the data.
+        """Apply standardization with values from the noise alignment.
 
         Note precision is lost vs the single pass computations from denoising
         and alignment at ~1e-6.
@@ -458,8 +433,7 @@ class MarkersStandardization(NoiseShiftBase):
         return (self._x_all - mu) / sigma, scale_factors
 
     def standard_scalar(self):
-        """
-        Standardize markers in the AnnData object.
+        """Standardize markers in the AnnData object.
 
         Args:
             adata: The AnnData object containing the data.
@@ -471,8 +445,7 @@ class MarkersStandardization(NoiseShiftBase):
         return scaler.fit_transform(self._x_all), None
 
     def scale_markers(self):
-        """
-        Scale markers in the AnnData object based on the specified method.
+        """Scale markers in the AnnData object based on the specified method.
 
         Returns:
             The scaled data.
@@ -493,14 +466,10 @@ class MarkersStandardization(NoiseShiftBase):
 class NoiseShiftCorrection(
     DenoiseCorrection, SampleAlignment, MarkersStandardization
 ):
-    """
-    Class for performing noise shift correction on mIF data.
-    """
+    """Class for performing noise shift correction on mIF data."""
 
     def _compute_target_shift(self, target, target_index):
-        """
-        Compute noise correction for a specific target.
-        """
+        """Compute noise correction for a specific target."""
         #
         sidus_logger.info(
             "Processing target: %s - index: %d", target, target_index
@@ -558,16 +527,16 @@ class NoiseShiftCorrection(
         }
 
     # pylint:disable = inconsistent-return-statements
-    def compute_noise_correction(self):
-        """
-        Compute noise correction for the data and apply it if specified.
-        """
+    def compute_noise_correction(self):  # noqa: RET503
+        """Compute noise correction for the data and apply it if specified."""
         denoise_factors_all = {}
         align_factors_all = {}
         scale_factors = None
         #
         if self._options["denoise"] or self._options["align_samples"]:
-            for target, target_index in zip(self._targets, self._target_idxs):
+            for target, target_index in zip(
+                self._targets, self._target_idxs, strict=True
+            ):
                 _x, denoise_factors, align_factors = self._compute_target_shift(
                     target, target_index
                 )
@@ -609,12 +578,14 @@ def compute_noise_shift_correction(
     scale_markers_method: str = "noise_shift",
     key_added: str = None,
 ):
-    """
-    Compute noise shift correction for mIF data.
+    """Compute noise shift correction for mIF data.
 
     Args:
         sdata: The AnnData object containing the data.
         table_name: The name of the table to process.
+        layer: The layer to use for correction. If None, uses adata.X.
+        var_name: The column in adata.var to use for selecting targets. If
+            None, uses adata.var_names.
         sample_key: The key to use for selecting samples.
         targets: The target columns for correction.
         theta: Error threshold for exiting EM algorithm.
@@ -623,6 +594,9 @@ def compute_noise_shift_correction(
         align_samples: Whether to apply the sample alignment step.
         inplace: Whether to modify the original AnnData object or return a new
             one.
+        scale_markers: Whether to apply marker scaling after correction.
+        scale_markers_method: The method to use for marker scaling, either
+            "noise_shift" or "standard".
         key_added: Key to store the corrected data in layers.
 
     Returns:
@@ -662,10 +636,7 @@ def normalize_and_scale_mif(
     scale_markers=True,
     **kwargs,
 ):
-    """
-    Preprocess the mIF data by applying log transformation and scaling.
-
-    """
+    """Preprocess the mIF data by applying log transformation and scaling."""
     if map_phenotypes:
         map_phenotypes_to_columns(
             sdata=sdata, table_name=table_name, mapping_source=mapping_source

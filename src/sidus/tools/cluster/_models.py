@@ -1,36 +1,31 @@
-"""
-This module contains nn models for clustering.
-"""
+"""This module contains nn models for clustering."""
 
-from dataclasses import dataclass
 import math
 import random
+from dataclasses import dataclass
 
 import anndata
 import numpy as np
-from sklearn.cluster import KMeans
 import torch
-from torch import nn, optim, no_grad, sparse as torch_sparse
+from sklearn.cluster import KMeans
 from torch import manual_seed as torch_manual_seed
+from torch import nn, no_grad, optim
+from torch import sparse as torch_sparse
 
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.tools._math import cluster_means
 
 
 def _set_rand_seeds(seed: int = 100):
-    """
-    Helper method to set appropriate rand seeds
-    """
+    """Helper method to set appropriate rand seeds."""
     r_seed = t_seed = seed
     random.seed(r_seed)
     torch_manual_seed(t_seed)
-    np.random.seed(seed)
+    _ = np.random.default_rng(seed)
 
 
 class GraphConvolution1L(nn.Module):
-    """
-    Simple GCN layer, similar to https://arxiv.org/abs/1609.02907
-    """
+    """Simple GCN layer, similar to https://arxiv.org/abs/1609.02907."""
 
     def __init__(self, in_features, out_features, bias=True):
         super().__init__()
@@ -43,8 +38,7 @@ class GraphConvolution1L(nn.Module):
         self.reset_parameters()
 
     def reset_parameters(self):
-        """
-        Reset the parameters of the layer.
+        """Reset the parameters of the layer.
 
         Initializes the weights and biases of the layer.
         Does this based on the size of the input features.
@@ -56,12 +50,11 @@ class GraphConvolution1L(nn.Module):
                 self.bias.uniform_(-stdv, stdv)
 
     def forward(self, x, a_hat):
-        """
-        Forward pass for the graph convolution layer.
+        """Forward pass for the graph convolution layer.
 
         Args:
             x: Input feature matrix.
-            adj: Adjacency matrix.
+            a_hat: Adjacency matrix.
 
         Returns:
             torch.Tensor: Output feature matrix.
@@ -78,15 +71,12 @@ class GraphConvolution1L(nn.Module):
 
 
 def _row_l2(x, eps=1e-12):
-    """
-    Compute the row-wise L2 normalization of a tensor.
-    """
+    """Compute the row-wise L2 normalization of a tensor."""
     return x / (x.norm(p=2, dim=1, keepdim=True) + eps)
 
 
 class GCDEC1L(nn.Module):
-    """
-    1-layer GCN encoder + DEC.
+    """1-layer GCN encoder + DEC.
 
     This class wraps a GraphConvolution layer and provides methods for
     DEC-style clustering including target distribution computation and
@@ -125,8 +115,7 @@ class GCDEC1L(nn.Module):
         self.reset_parameters()
 
     def reset_parameters(self):
-        """
-        Reset the parameters of the model.
+        """Reset the parameters of the model.
 
         Initializes the weights of the graph convolution layer and the
         cluster centers.
@@ -135,18 +124,14 @@ class GCDEC1L(nn.Module):
         nn.init.xavier_uniform_(self.mu)
 
     def encode(self, x, a_hat):
-        """
-        Encode input features using GCN layer.
-        """
+        """Encode input features using GCN layer."""
         z = self.gc(x, a_hat)
         if self.skip is not None:
             z = z + self.skip(x)
         return z
 
     def soft_assign(self, z):
-        """
-        Compute soft assignments using Student-t distribution.
-        """
+        """Compute soft assignments using Student-t distribution."""
         if self.row_l2:
             z = _row_l2(z)
             mu = _row_l2(self.mu)
@@ -163,9 +148,7 @@ class GCDEC1L(nn.Module):
         return q / (q.sum(1, keepdim=True) + 1e-12)
 
     def forward(self, x, a_hat):
-        """
-        Forward pass through the model.
-        """
+        """Forward pass through the model."""
         z = self.encode(x, a_hat)
         q = self.soft_assign(z)
         return z, q
@@ -173,9 +156,7 @@ class GCDEC1L(nn.Module):
 
 @dataclass
 class TrainConfig:
-    """
-    Configuration for training DECTrainer.
-    """
+    """Configuration for training DECTrainer."""
 
     optimizer_name: str = "adam"  # "sgd" or "adam"
     row_l2: bool = True
@@ -197,8 +178,7 @@ class TrainConfig:
 
 
 class DECTrainer:
-    """
-    Trainer for Deep Embedded Clustering (DEC) using GCN encoder.
+    """Trainer for Deep Embedded Clustering (DEC) using GCN encoder.
 
     Modeled after SpaGCN's architecture and training procedure with
     bug fixes and improvements. See SpaGCN class for default parameters
@@ -219,25 +199,19 @@ class DECTrainer:
 
     @staticmethod
     def target_distribution(q):
-        """
-        Compute target distribution p from soft assignments q.
-        """
+        """Compute target distribution p from soft assignments q."""
         w = (q**2) / (q.sum(0, keepdim=True) + 1e-12)
         return w / (w.sum(1, keepdim=True) + 1e-12)
 
     @staticmethod
     def kld(p, q):
-        """
-        Kullback-Leibler divergence D_KL(P||Q)
-        """
+        """Kullback-Leibler divergence D_KL(P||Q)."""
         return torch.mean(
             torch.sum(p * (torch.log(p + 1e-12) - torch.log(q + 1e-12)), dim=1)
         )
 
     def _update_p(self, q, epoch):
-        """
-        Update target distribution p using EMA.
-        """
+        """Update target distribution p using EMA."""
         if (epoch - 1) % self.cfg.update_interval == 0:
             p_new = self.target_distribution(q).detach()
             if self._p is None:
@@ -247,9 +221,7 @@ class DECTrainer:
 
     @no_grad()
     def init_centers(self, x, a_hat):
-        """
-        Initialize cluster centers using KMeans on the encoded features.
-        """
+        """Initialize cluster centers using KMeans on the encoded features."""
         z = self.model.encode(x, a_hat)
         if self.cfg.row_l2:
             z = _row_l2(z)
@@ -284,9 +256,7 @@ class DECTrainer:
         self.p_ema = None
 
     def _select_optimizer(self):
-        """
-        Select optimizer based on configuration.
-        """
+        """Select optimizer based on configuration."""
         if self.cfg.optimizer_name == "sgd":
             return optim.SGD(
                 self.model.parameters(), lr=self.cfg.lr, momentum=0.9
@@ -300,9 +270,7 @@ class DECTrainer:
         raise ValueError(f"Unsupported optimizer: {self.cfg.optimizer_name}")
 
     def _early_stop(self, q, epoch):
-        """
-        Check for early stopping criteria.
-        """
+        """Check for early stopping criteria."""
         if epoch % self.cfg.update_interval != 0:
             return False
         y = torch.argmax(q, dim=1)
@@ -312,19 +280,15 @@ class DECTrainer:
         delta = (y != self._y_prev).float().mean().item()
         self._y_prev = y.detach().clone()
         if self.cfg.verbose:
-            print(f"epoch {epoch:4d}  Δlabel {delta:.6f}")
+            pass
         if delta < self.cfg.tol:
             if self.cfg.verbose:
-                print(
-                    f"Early stopping at epoch {epoch:4d} "
-                    f"(Δlabel {delta:.6f} < tol {self.cfg.tol})"
-                )
+                pass
             return True
         return False
 
     def fit(self, x, a_hat):
-        """
-        Train the model using DEC.
+        """Train the model using DEC.
 
         Args:
             x: Input feature matrix.
@@ -339,7 +303,7 @@ class DECTrainer:
         for epoch in range(1, self.cfg.max_epochs + 1):
             #
             if self.cfg.verbose:
-                print(f"Epoch {epoch} of {self.cfg.max_epochs}")
+                pass
             self.model.train()
             _, q = self.model(x, a_hat)
             # compute loss and update
@@ -366,8 +330,7 @@ class DECTrainer:
         self.model.eval()
 
     def predict(self, x, a_hat):
-        """
-        Make predictions with the trained model.
+        """Make predictions with the trained model.
 
         Args:
             x: Input feature matrix.
@@ -384,8 +347,7 @@ class DECTrainer:
         return z.cpu().numpy(), q.cpu().numpy(), y.cpu().numpy()
 
     def fit_predict(self, x, a_hat):
-        """
-        Fit the model and make predictions.
+        """Fit the model and make predictions.
 
         Args:
             x: Input feature matrix.

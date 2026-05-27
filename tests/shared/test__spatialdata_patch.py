@@ -4,12 +4,12 @@ import json
 
 import numpy as np
 import pytest
+from spatialdata.transformations import BaseTransformation
 from spatialdata.transformations.ngff.ngff_transformations import (
-    NgffBaseTransformation,
     NgffAffine,
+    NgffBaseTransformation,
     NgffSequence,
 )
-from spatialdata.transformations import BaseTransformation
 from spatialdata.transformations.transformations import (
     Affine,
     Identity,
@@ -18,16 +18,15 @@ from spatialdata.transformations.transformations import (
 from xarray import DataArray
 
 from sidus.shared._spatialdata_patch import (
-    NgffDisplacements,
-    NgffBijection,
-    Displacements,
     Bijection,
+    Displacements,
+    NgffBijection,
+    NgffDisplacements,
 )
 
 
 def _test_ngff_transformation(transformation):
-    """
-    test the ngff transformation.
+    """Test the ngff transformation.
 
     Code is from the spatialdata tests for transformations.
     """
@@ -139,7 +138,7 @@ class TestDisplacements:
         assert str(t.path).endswith("fake_field.tif")
 
     @pytest.mark.parametrize(
-        "shape, match",
+        ("shape", "match"),
         [
             ((2, 5), "must be 2D with components"),
             ((3, 4, 5), "first axis must be 2"),

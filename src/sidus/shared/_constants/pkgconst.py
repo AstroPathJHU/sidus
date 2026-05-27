@@ -3,18 +3,18 @@
 from dataclasses import dataclass
 
 from spatialdata.models import (
-    TableModel,
     Image2DModel,
-    ShapesModel,
-    PointsModel,
     Labels2DModel,
+    PointsModel,
+    ShapesModel,
+    TableModel,
 )
 from spatialdata.transformations.transformations import Identity
 
 
 @dataclass
 class DCONST:
-    """generic constants used throughout the package"""
+    """generic constants used throughout the package."""
 
     #
     EMPTY_STRING = ""
@@ -61,7 +61,7 @@ class DCONST:
 
 @dataclass
 class SIDUSCONST:
-    """constants for the SpatialData sidus system alignment"""
+    """constants for the SpatialData sidus system alignment."""
 
     #
     ATTRS_KEY = "sidus_attrs"
@@ -119,7 +119,7 @@ class SIDUSCONST:
 
 @dataclass
 class MODALITYCONST:
-    """A list of accepted data modalities"""
+    """A list of accepted data modalities."""
 
     #
     MULTI_MODALITY_ID = "multi"
@@ -142,7 +142,7 @@ class MODALITYCONST:
 
 @dataclass
 class SpatialDataCONST:
-    """constants associated with the SpatialData generic package"""
+    """constants associated with the SpatialData generic package."""
 
     TABLE_ID = "table"
     SCALE0 = "scale0"
@@ -176,7 +176,7 @@ class SpatialDataCONST:
 
 @dataclass
 class AnndataCONST:
-    """constants for working with AnnData elements"""
+    """constants for working with AnnData elements."""
 
     #
     # anndata join variables

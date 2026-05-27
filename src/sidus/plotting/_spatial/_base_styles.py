@@ -1,35 +1,32 @@
-"""
-Base Style classes for spatial plotting.
-"""
+"""Base Style classes for spatial plotting."""
 
+import warnings
 from collections.abc import Mapping
-from dataclasses import InitVar, dataclass, field, asdict
+from dataclasses import InitVar, asdict, dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Self
-import warnings
 
-from cycler import cycler, Cycler
+import matplotlib.pyplot as plt
+from cycler import Cycler, cycler
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
-import matplotlib.pyplot as plt
 from matplotlib.typing import ColorType
 
 from sidus.logging.warnings import WARN, sidus_warning
+from sidus.tools._utils import _get_std_title
 from sidus.tools.elements._elements import (
-    SpatialContext,
     BaseElement,
+    SpatialContext,
     TargetConfig,
     _parse_dataclass_fields,
 )
-from sidus.tools._utils import _get_std_title
 
 
 @dataclass
 class SpatialStyleBase:
-    """
-    Base Style for spatial plotting.
+    """Base Style for spatial plotting.
 
     Provides common attributes and methods for spatial plot styles.
      - See specific Style classes for details on available styling options.
@@ -64,8 +61,7 @@ class SpatialStyleBase:
 
     @classmethod
     def from_inputs(cls, data: Any | None = None, **kwargs) -> Self:
-        """
-        Factory method to create a Style instance from user inputs.
+        """Factory method to create a Style instance from user inputs.
 
         This method can be extended to include logic for resolving styles
         based on user-provided inputs, such as default values or style presets.
@@ -82,8 +78,7 @@ class SpatialStyleBase:
         style: Self | None = None,
         sub_key: str | None = None,
     ) -> Self:
-        """
-        Factory method to create a Style from an element and user inputs.
+        """Factory method to create a Style from an element and user inputs.
 
         This method can be used to create a style instance that incorporates
         properties from a data element (e.g. an image or shape element) along
@@ -143,8 +138,7 @@ class SpatialStyleBase:
         return out
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to a dictionary of keyword arguments for plotting.
+        """Convert to a dictionary of keyword arguments for plotting.
 
         This method can be extended in specific Style subclasses to include
         logic for converting style attributes into the appropriate format for
@@ -155,9 +149,7 @@ class SpatialStyleBase:
 
 @dataclass
 class FontSizeStyle:
-    """
-    Font size Style for spatial plots.
-    """
+    """Font size Style for spatial plots."""
 
     fontsize: int | None = 6
     """
@@ -198,9 +190,7 @@ class FontSizeStyle:
     )
 
     def __post_init__(self):
-        """
-        Set derived font sizes based on the base font size if not provided.
-        """
+        """Set derived font sizes based on the base font size."""
         if self.fontsize is None:
             return
         #
@@ -220,9 +210,7 @@ class FontSizeStyle:
     def _set_fontsize(
         self, ax: Axes, element: str, color: ColorType | None = None
     ):
-        """
-        Set the font size for an element on the given axes.
-        """
+        """Set the font size for an element on the given axes."""
         fontsize_key = self._used_for.get(element)
         fontsize = getattr(self, fontsize_key) if fontsize_key else None
 
@@ -230,7 +218,7 @@ class FontSizeStyle:
             return
         #
         setter = getattr(ax, f"set_{element}", None)
-        element_text = getattr(ax, f"get_{element}", None)
+        element_text = getattr(ax, f"get_{element}", None)()
         #
         if setter is not None and element_text is not None:
             setter(element_text, fontsize=fontsize, color=color)
@@ -242,9 +230,7 @@ class FontSizeStyle:
         color: ColorType | None = None,
         max_tick: int | None = None,
     ):
-        """
-        Handle setting font size for tick labels.
-        """
+        """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
         #
         tick_min, tick_max = getattr(ax, f"get_{tick_id}lim")()
@@ -277,9 +263,7 @@ class FontSizeStyle:
         xmax_tick: int | None = None,
         ymax_tick: int | None = None,
     ):
-        """
-        Set font sizes for all elements on the given axes.
-        """
+        """Set font sizes for all elements on the given axes."""
         for element in self._used_for:
             if element in ["xticks", "yticks"]:
                 tick_id = element[0]
@@ -291,9 +275,7 @@ class FontSizeStyle:
                 self._set_fontsize(ax, element, color=color)
 
     def add_arial(self):
-        """
-        add arial font to sys fonts
-        """
+        """Add arial font to sys fonts."""
         font_files = font_manager.findSystemFonts(fontpaths=None, fontext="ttf")
         #
         prop = None
@@ -312,9 +294,7 @@ class FontSizeStyle:
 
 @dataclass
 class SpatialFigure(SpatialStyleBase):
-    """
-    Style Style for the figure of spatial plots.
-    """
+    """Style Style for the figure of spatial plots."""
 
     figsize: tuple[float, float] = (3, 3)
     """
@@ -334,25 +314,19 @@ class SpatialFigure(SpatialStyleBase):
     """
 
     def create_figure(self) -> Figure:
-        """
-        Create a Matplotlib Figure with the specified style Style.
-        """
-        fig = plt.figure(
+        """Create a Matplotlib Figure with the specified style Style."""
+        return plt.figure(
             figsize=self.figsize,
             dpi=self.dpi,
             facecolor=self.facecolor,
             layout=self.layout,
             **self.kwargs,
         )
-        #
-        return fig
 
 
 @dataclass
 class SpatialAxes(SpatialStyleBase):
-    """
-    Style Style for the axes of spatial plots.
-    """
+    """Style Style for the axes of spatial plots."""
 
     axes_visible: bool = True
     """
@@ -387,9 +361,7 @@ class SpatialAxes(SpatialStyleBase):
 
 @dataclass
 class LegendStyle(SpatialStyleBase):
-    """
-    Style for legends in spatial plots.
-    """
+    """Style for legends in spatial plots."""
 
     legend: bool = False
     """
@@ -397,8 +369,7 @@ class LegendStyle(SpatialStyleBase):
     """
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to a dictionary of keyword arguments for plotting.
+        """Convert to a dictionary of keyword arguments for plotting.
 
         This method can be extended in specific Style subclasses to include
         logic for converting style attributes into the appropriate format for
@@ -409,9 +380,7 @@ class LegendStyle(SpatialStyleBase):
 
 @dataclass
 class PlotContext:
-    """
-    Context for spatial plotting, including coordinate system and bounding box.
-    """
+    """Context for spatial plotting, coordinate system and bounding box."""
 
     context: SpatialContext
     """
@@ -481,18 +450,14 @@ class PlotContext:
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
 
     def _toggle_axes_visibility(self):
-        """
-        Toggle axes visibility based on the style setting.
-        """
+        """Toggle axes visibility based on the style setting."""
         if self.axes_style.axes_visible:
             self.ax.axis("on")
         else:
             self.ax.axis("off")
 
     def create_axes(self) -> None:
-        """
-        Create Matplotlib Axes for plotting, applying style settings.
-        """
+        """Create Matplotlib Axes for plotting, applying style settings."""
         if self.ax is not None:
             self._toggle_axes_visibility()
             if self.figure is None:
@@ -506,9 +471,7 @@ class PlotContext:
         self._toggle_axes_visibility()
 
     def get_axes(self) -> tuple[Figure, Axes]:
-        """
-        Create a Matplotlib Axes with the specified style Style.
-        """
+        """Create a Matplotlib Axes with the specified style Style."""
         self.create_axes()
         #
         return self.figure, self.ax
@@ -516,10 +479,7 @@ class PlotContext:
     def handle_fontsizes(
         self, xmax_tick: int | None = None, ymax_tick: int | None = None
     ):
-        """
-        Set font sizes for all elements on the current axes based on the
-        FontSizeStyle.
-        """
+        """Set font sizes for all elements on the current axes."""
         self.create_axes()
         #
         facecolor = self.fig_style.facecolor
@@ -531,8 +491,7 @@ class PlotContext:
 
     @property
     def viewport_size(self) -> tuple[float, float]:
-        """
-        Compute the viewport size in pixels based on figure size and DPI.
+        """Compute the viewport size in pixels based on figure size and DPI.
 
         Returns:
             Tuple of (height, width) in pixels.
@@ -545,8 +504,7 @@ class PlotContext:
 
 @dataclass
 class SpatialObjectStyle(SpatialStyleBase):
-    """
-    Base Style for spatial objects like shapes and points.
+    """Base Style for spatial objects like shapes and points.
 
     This class can be extended to include common attributes and methods for
     styling spatial objects in plots.
@@ -615,8 +573,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     def plot_title(
         self, elements: list[BaseElement], samples: list[str] | None = None
     ) -> str:
-        """
-        The title for a plot based on the elements being plotted
+        """The title for a plot based on the elements being plotted.
 
         Uses the input values to create a descriptive title based on input
         values.
@@ -651,17 +608,10 @@ class SpatialObjectStyle(SpatialStyleBase):
         if not plot_name and samples is not None:
             plot_name.append(f"Sample ID: {samples}")
         #
-        if plot_name:
-            title = "\n".join(plot_name)
-        else:
-            title = None
-        #
-        return title
+        return "\n".join(plot_name) if plot_name else None
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to a dictionary of keyword arguments for plotting.
-        """
+        """Convert to a dictionary of keyword arguments for plotting."""
         # shape_type_keys = ["cells_kwargs", "annos_kwargs", "spots_kwargs"]
         # kwargs = {
         #    k: v for k, v in self.kwargs.items() if k not in shape_type_keys
@@ -678,9 +628,7 @@ class SpatialObjectStyle(SpatialStyleBase):
 
 @dataclass
 class ShapeStyle(SpatialObjectStyle):
-    """
-    Style for shape display in spatial plots.
-    """
+    """Style for shape display in spatial plots."""
 
     as_datashader: InitVar[bool] = False
     """
@@ -711,6 +659,4 @@ class ShapeStyle(SpatialObjectStyle):
 
 @dataclass
 class PointStyle(SpatialObjectStyle):
-    """
-    Style for point display in spatial plots.
-    """
+    """Style for point display in spatial plots."""

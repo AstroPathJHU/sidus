@@ -1,34 +1,29 @@
-"""
-Utilities for data input and output
-"""
+"""Utilities for data input and output."""
 
 from dataclasses import dataclass
-import os
 from pathlib import Path
 from urllib.parse import urlparse
 
 import dask
-from numpy import nan
-from packaging.version import parse, Version
 import pandas as pd
+import zarr
+from numpy import nan
+from packaging.version import Version, parse
 from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity, Scale, Sequence
 from spatialdata.transformations._utils import compute_coordinates
-from xarray import DataArray, open_zarr, DataTree
-import zarr
+from xarray import DataArray, DataTree, open_zarr
 
-from sidus.shared._constants import SpatialDataCONST as SDCONST
+from sidus.shared._constants import SpatialDataCONST
 
 
 def _readtsv(path, **kwargs):
-    """
-    Uses pandas to read a tsv file and return a pandas df
-    """
+    """Uses pandas to read a tsv file and return a pandas df."""
     return pd.read_csv(path, sep="\t", **kwargs)
 
 
 def _writetsv(data, path, index=False, **kwargs):
-    """write a pandas dataframe to a tsv file"""
+    """Write a pandas dataframe to a tsv file."""
     data.to_csv(path, sep="\t", index=index, **kwargs)
 
 
@@ -40,12 +35,11 @@ def _is_url(path: str) -> bool:
 
 def _is_absolute_path(path: str) -> bool:
     """Check if a path is an absolute filesystem path or a URL."""
-    return _is_url(path) or os.path.isabs(path)
+    return _is_url(path) or Path(path).is_absolute()
 
 
 def _resolve_path(path: str, reference_path: str | Path | None = None) -> str:
-    """
-    Resolve a path with an optional reference path.
+    """Resolve a path with an optional reference path.
 
     Absolute filesystem paths and URLs are returned unchanged.
     Relative paths are interpreted relative to `reference_path`.
@@ -71,8 +65,7 @@ def _resolve_path(path: str, reference_path: str | Path | None = None) -> str:
 
 @dataclass
 class PathUtils:
-    """
-    Base class for utility methods when working with paths classes.
+    """Base class for utility methods when working with paths classes.
 
     This is a metaclass that has some utilities for editing and testing paths,
     wrapping the input into a :class:`~pathlib.Path` call so that the methods
@@ -88,8 +81,7 @@ class PathUtils:
         value1: Path | str,
         value2: Path | str | list[Path | str],
     ) -> Path:
-        """
-        :meth:`~pathlib.PurePath.joinpath` wrapper for convience.
+        """:meth:`~pathlib.PurePath.joinpath` wrapper for convience.
 
         Args:
             value1: left side of path join
@@ -104,8 +96,7 @@ class PathUtils:
 
     @staticmethod
     def _path_name(path: Path | str) -> Path:
-        """
-        wrapper for getting the path name from an input path
+        """Wrapper for getting the path name from an input path.
 
         Args:
             path: the path to extract a path name from
@@ -114,9 +105,7 @@ class PathUtils:
 
     @staticmethod
     def _parse_version(version_number) -> Version:
-        """
-        parse a version number using version.parse to compare two versions
-        as numbers
+        """Parse a version number using version.parse to compare two versions.
 
         Args:
             version_number: the version number to parse into numeric that can
@@ -126,8 +115,7 @@ class PathUtils:
 
     @staticmethod
     def _replace_nan(data: pd.DataFrame, mval: float = 0) -> pd.DataFrame:
-        """
-        replace nans with a value, default it 0
+        """Replace nans with a value, default it 0.
 
         Args:
             data: the data to replace
@@ -138,8 +126,8 @@ class PathUtils:
     def _compare_versions(
         self, version_1: str, version_2: str, is_greater: bool = True
     ) -> bool:
-        """
-        compare two version numbers using ``packaging.version.parse``.
+        """Compare two version numbers using ``packaging.version.parse``.
+
         Will return true if ``version_1`` > ``version_2`` and ``is_greater``
         is ``True``.
 
@@ -160,9 +148,7 @@ class PathUtils:
 def _get_data_from_ome_image(
     image_path: Path | str, level: int
 ) -> tuple[DataArray, list[str]]:
-    """
-    Get data and c_coords from a single OME image scale.
-    """
+    """Get data and c_coords from a single OME image scale."""
     darr = dask.array.from_zarr(image_path, component=str(level))
     xdata = DataArray(darr, dims=("c", "y", "x"), name="image")
     #
@@ -175,9 +161,7 @@ def _get_data_from_ome_image(
 def _get_data_from_image(
     image_path: Path | str, scale_name: str
 ) -> tuple[DataArray, list[str]]:
-    """
-    Get data and c_coords from a single image scale.
-    """
+    """Get data and c_coords from a single image scale."""
     xdata = open_zarr(
         image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
     )
@@ -189,8 +173,7 @@ def _get_data_from_image(
 def _add_image_scale(
     image_path: Path | str, level: int, scale_name: str, is_ome: bool
 ) -> DataArray:
-    """
-    Add a single image scale to the :class:`~xarray.DataTree`.
+    """Add a single image scale to the :class:`~xarray.DataTree`.
 
     This function reads an image from the specified path and creates a
     single scale from the original image. The scale is represented as a
@@ -216,7 +199,7 @@ def _add_image_scale(
     im = Image2DModel.parse(
         xdata,
         scale=im_scale,
-        transformations={SDCONST.GLOBAL_CS: transform},
+        transformations={SpatialDataCONST.GLOBAL_CS: transform},
         c_coords=c_coords,
     )
     im.attrs["source_path"] = str(image_path)
@@ -225,8 +208,7 @@ def _add_image_scale(
 
 
 def read_multiscale_image(image_path: Path | str) -> DataTree:
-    """
-    Read a multiscale :class:`~xarray.DataTree` from a zarr store.
+    """Read a multiscale :class:`~xarray.DataTree` from a zarr store.
 
     This function reads an image from the specified path and creates a
     multiscale representation of the image by generating multiple scales

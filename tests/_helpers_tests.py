@@ -1,24 +1,22 @@
-# pylint: skip-file
-
-"""my conftest"""
+"""my conftest."""
 
 from pathlib import Path
+from warnings import catch_warnings, simplefilter
 
-from anndata import AnnData
 import awkward as ak
 import dask.array as da
 import geopandas as gpd
 import numpy as np
-from multiscale_spatial_image import to_multiscale
 import pandas as pd
 import pytest
+import zarr
+from anndata import AnnData
+from multiscale_spatial_image import to_multiscale
 from spatialdata import SpatialData
 from spatialdata.transformations._utils import _set_transformations
 from spatialdata.transformations.transformations import Affine
 from spatialdata_io import visium as visum_rna_io
-from warnings import catch_warnings, simplefilter
-from xarray import DataTree, DataArray
-import zarr
+from xarray import DataArray, DataTree
 
 from sidus import externals as ext
 from sidus import io
@@ -28,15 +26,15 @@ from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
 from ._data import TransformsTestData
 from ._factories import (
+    DEFAULT_RANDOM_SEED,
     AstroPathConfig,
     ImageConfig,
     PolygonConfig,
     create_astropath_data,
+    create_axes,
     create_image,
     create_polygons,
-    DEFAULT_RANDOM_SEED,
     materialize_astropath_to_disk,
-    create_axes,
 )
 
 
@@ -192,7 +190,7 @@ def _test_spatial_image(
 
 
 def create_ome_zarr(tmp_path, ndim=3):
-    """create a synthetic ome-zarr dataset for testing."""
+    """Create a synthetic ome-zarr dataset for testing."""
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
     #
@@ -221,16 +219,14 @@ def create_ome_zarr(tmp_path, ndim=3):
 
 
 def create_displacement_zarr(zarr_path):
-    """
-    Create a synthetic OME-ZARR dataset with displacement fields for testing.
-    """
+    """Create an OME-ZARR dataset with displacement fields for testing."""
     field = _test_spatial_image(n_channels=2, ndim=3)
     field = da.transpose(field, (1, 2, 0))  # (y, x, d)
 
     root = zarr.open_group(str(zarr_path), mode="w")
     #
     z = root.create_array(
-        name=str("displacements"),
+        name="displacements",
         shape=field.shape,
         dtype=np.float32,
         overwrite=True,
@@ -256,7 +252,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     ndim : int, optional
         Number of dimensions (default 3, meaning 2D spatial + channel).
 
-    Returns
+    Returns:
     -------
     Path
         Path to the created OME-ZARR store.
@@ -289,7 +285,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     # Add bijection transform to OME metadata
     if "multiscales" in ome_metadata and len(ome_metadata["multiscales"]) > 0:
         ome_metadata["multiscales"][0]["coordinateTransformations"] = [
-            TransformsTestData.BIJECTION_OME
+            TransformsTestData.BIJECTION
         ]
     #
     test_store = tmp_path / "test_ome_bijection.zarr"
@@ -315,13 +311,10 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
 def create_xarray_zarr(
     tmp_path, transpose_dims=False, multiscale=False, scale=None
 ):
-    """
-    Create a synthetic image and save it as an xarray DataArray in Zarr format.
-    """
+    """Create a synthetic image and save it as an xarray in Zarr format."""
     img_gen = SyntheticTissueImageGenerator(
         n_regions=3, channel_regions=[0, [1], [1, 3], 2]
     )
-    print(img_gen.image.shape)
     config = ImageConfig(
         shape=(512, 512),
         n_channels=4,
@@ -374,7 +367,7 @@ def create_astropath_sample(
     slideid = slideid if slideid is not None else sampleid
     config = AstroPathConfig(sampleid=str(sampleid))
     sample_data = create_astropath_data(config)
-    sample_path = materialize_astropath_to_disk(
+    return materialize_astropath_to_disk(
         sample_data,
         tmp_path,
         str(slideid),
@@ -383,11 +376,10 @@ def create_astropath_sample(
         batchid=batchid,
         mergeconfig=mergeconfig,
     )
-    return sample_path
 
 
 def load_rna_sdata(sampleid, datafiles, with_attrs=True):
-    """A spatial data object for pt15"""
+    """A spatial data object for pt15."""
     sample_path = datafiles / sampleid
     #
     with catch_warnings():
@@ -410,9 +402,9 @@ def load_rna_sdata(sampleid, datafiles, with_attrs=True):
 
 
 def load_astropath_plotting_sdata(sampleid, datafiles):
-    """Load astropath sdata object"""
+    """Load astropath sdata object."""
     sample_path = datafiles / sampleid
-    spatialobj = io.load_astropath(
+    return io.load_astropath(
         1,
         sample_path,
         slideid=sampleid,
@@ -420,7 +412,6 @@ def load_astropath_plotting_sdata(sampleid, datafiles):
         cells_table=True,
         cells_boundaries=True,
     )
-    return spatialobj
 
 
 def preprocessed_sample(
@@ -431,9 +422,7 @@ def preprocessed_sample(
     rank_groups=False,
     awkward_array=False,
 ):
-    """
-    Load and preprocess the visium sample
-    """
+    """Load and preprocess the visium sample."""
     sample_path = datafiles / sampleid
     sample = io.load_visium(sampleid, sample_path, datatype="rna")
     ext.preprocess(sample)
@@ -476,8 +465,7 @@ def preprocessed_sample(
 
 
 def parametrize_with_names(argnames, argvalues, **kwargs):
-    """
-    A helper function to parametrize tests with informative IDs.
+    """A helper function to parametrize tests with informative IDs.
 
     This function allows you to provide a comma-separated string of argument
     names (e.g., "arg1,arg2") and a list of argument values. It will generate
@@ -540,9 +528,7 @@ def _dummy_sdata(
     n_cells=3,
     n_extra_samples=1,
 ):
-    """
-    Helper to create a dummy SpatialData with one table, image, shapes.
-    """
+    """Helper to create a dummy SpatialData with one table, image, shapes."""
     polygon_config = _test_polygons(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
     )

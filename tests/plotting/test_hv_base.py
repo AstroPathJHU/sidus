@@ -1,13 +1,10 @@
-"""
-tests for base classes for plotting
-"""
+"""tests for base classes for plotting."""
 
 import pytest
 from spatialdata import SpatialData
 
 from sidus import plotting as pl
-
-from .._helpers_tests import preprocessed_sample
+from tests._helpers_tests import preprocessed_sample
 
 
 class TestHVSDataPlotBase:

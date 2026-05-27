@@ -1,12 +1,10 @@
-"""
-Base classes for paths objects at a project level (collection of samples).
-"""
+"""classes for paths objects at a project level (collection of samples)."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, InitVar, field
+from dataclasses import InitVar, dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from pathlib import Path
 
 from sidus.io._utils import PathUtils
 from sidus.shared._constants import PCONST
@@ -14,8 +12,7 @@ from sidus.shared._constants import PCONST
 
 @dataclass(init=False)
 class ProjectSpatialPaths(PathUtils):
-    """
-    The :term:`project` level paths.
+    r"""The :term:`project` level paths.
 
     If a :term:`project_path` is supplied, this path should be a directory
     containing the data for all samples to be analyzed and a
@@ -78,8 +75,7 @@ class ProjectSpatialPaths(PathUtils):
 
     @property
     def project(self) -> Path:
-        """
-        Path to the data for all samples to analyze.
+        """Path to the data for all samples to analyze.
 
         Sample level data is expected to be in named subfolders
         of this directory.
@@ -95,9 +91,7 @@ class ProjectSpatialPaths(PathUtils):
 
     @property
     def samples(self) -> Path:
-        """
-        Path to the :ref:`samples_csv`.
-        """
+        """Path to the :ref:`samples_csv`."""
         return self.__samples
 
     @samples.setter
@@ -111,8 +105,7 @@ class ProjectSpatialPaths(PathUtils):
             self.__samples = None
 
     def append_project_path(self, value: Path | str) -> Path:
-        """
-        Return a new path object of the project_path appended with the value.
+        """Return a new path object of the project_path appended with the value.
 
         Args:
             value: the value to append the path with

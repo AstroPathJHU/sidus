@@ -1,11 +1,8 @@
-"""Helper functions for handling data"""
+"""Helper functions for handling data."""
 
-from sidus.tools import image_utils, sdata_utils
-from sidus.tools.sdata_utils import update_sidus_attrs
-
-from sidus.tools import spatial
-from sidus.tools import cluster
+from sidus.tools import cluster, image_utils, sdata_utils, spatial
 from sidus.tools.cluster.spagcn_method import spagcn
+from sidus.tools.sdata_utils import update_sidus_attrs
 
 __all__ = (
     "spatial",

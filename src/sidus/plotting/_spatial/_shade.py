@@ -1,15 +1,12 @@
-"""
-Utility functions and classes for spatial plotting.
-"""
+"""Utility functions and classes for spatial plotting."""
 
 from collections.abc import Callable, Mapping
-
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import datashader as ds
-from geopandas import GeoDataFrame
 import numpy as np
+from geopandas import GeoDataFrame
 from matplotlib.typing import ColorType
 from pandas import CategoricalDtype
 
@@ -18,9 +15,7 @@ from sidus.plotting._spatial._base_styles import ShapeStyle
 
 @dataclass
 class DataShadeSpread:
-    """
-    Style for spreading shaded data in spatial plots.
-    """
+    """Style for spreading shaded data in spatial plots."""
 
     px: int = 1
     """
@@ -47,9 +42,7 @@ class DataShadeSpread:
 
 @dataclass
 class DataShadeDynSpreadStyle:
-    """
-    Style for dynamic spreading of shaded data in spatial plots.
-    """
+    """Style for dynamic spreading of shaded data in spatial plots."""
 
     threshold: float = 0.5
     """
@@ -73,9 +66,7 @@ class DataShadeDynSpreadStyle:
 
 @dataclass
 class DataShadeStyle(ShapeStyle):
-    """
-    Style for data shading in spatial plots.
-    """
+    """Style for data shading in spatial plots."""
 
     how: str = "eq_hist"
     """
@@ -134,14 +125,13 @@ class DataShadeStyle(ShapeStyle):
     """
     Whether the data to shade is categorical/discrete.
     """
+    valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
 
     def __post_init__(self, *args, **kwargs):
-        """
-        Validate 'agg', 'spread', and 'dynspread' settings.
-        """
+        """Validate 'agg', 'spread', and 'dynspread' settings."""
         super().__post_init__(*args, **kwargs)
         #
-        self._validate_agg()
+        self._validate_agg_function()
         self.spread = self._validate_spread(
             self.spread, DataShadeSpread, "spread"
         )
@@ -152,22 +142,19 @@ class DataShadeStyle(ShapeStyle):
         if self.alpha < 1.0:
             self.alpha = int(self.alpha * 255)
 
-    def _validate_agg(self):
-        #
-        valid_aggs = {"mean", "sum", "count"}
-        #
-        if self.agg is not None:
-            if isinstance(self.agg, str):
-                if self.agg not in valid_aggs:
-                    raise ValueError(
-                        f"Invalid agg method '{self.agg}'. "
-                        f"Valid options are: {valid_aggs} or a callable."
-                    )
-            elif not callable(self.agg):
-                raise ValueError(
-                    f"'agg' must be a string or a callable, "
-                    f"got {type(self.agg)}."
-                )
+    def _validate_agg_function(self):
+        """Validate the 'agg' parameter to ensure it's valid."""
+        if self.agg is None or callable(self.agg):
+            return
+        if not isinstance(self.agg, str):
+            raise TypeError(
+                f"'agg' must be a string or a callable, got {type(self.agg)}."
+            )
+        if self.agg not in self.valid_agg_functions:
+            raise ValueError(
+                f"Invalid agg method '{self.agg}'. Valid options are: "
+                f"{self.valid_agg_functions} or a callable."
+            )
 
     def _validate_spread(self, val, cls, name):
         if val is None or isinstance(val, cls):
@@ -184,8 +171,7 @@ class DataShadeStyle(ShapeStyle):
     def compute_canvas_size(
         self, ganno: GeoDataFrame
     ) -> tuple[int, int, tuple[float, float, float, float]]:
-        """
-        Dynamically compute the canvas size for Datashader plots.
+        """Dynamically compute the canvas size for Datashader plots.
 
         Based on the spatial bounds of the data and the scale factor.
 
@@ -193,8 +179,8 @@ class DataShadeStyle(ShapeStyle):
             tuple: Plot width, height, and original bounds of the data.
         """
         bounds = ganno.total_bounds  # (minx, miny, maxx, maxy)
-        width = int((bounds[2] - bounds[0]))
-        height = int((bounds[3] - bounds[1]))
+        width = int(bounds[2] - bounds[0])
+        height = int(bounds[3] - bounds[1])
         # limits = np.squeeze(
         #    np.array([spatial_width, spatial_height]) / canvas_scale
         # )
@@ -210,17 +196,37 @@ class DataShadeStyle(ShapeStyle):
     def get_agg_func(
         self, ganno: GeoDataFrame, column: str | None = None
     ) -> Callable:
-        """
-        Get the aggregation function for datashader based on the 'agg' setting.
-        """
-        if column:
-            return ganno.get("agg", ds.mean(column))
-        return ds.count()
+        """Get the continuous aggregation function for datashader."""
+        if "agg" in ganno:
+            return ganno.get("agg")
+        #
+        if self.agg is None and column is None:
+            return ds.count()
+        #
+        if self.agg is None:
+            return ds.mean(column)
+        #
+        if callable(self.agg):
+            return self.agg(column) if column is not None else self.agg()
+        #
+        if self.agg == "count":
+            return ds.count()
+        #
+        if column is None:
+            raise ValueError(
+                f"agg='{self.agg}' requires a "
+                f"column for datashader aggregation."
+            )
+        #
+        if self.agg == "mean":
+            return ds.mean(column)
+        if self.agg == "sum":
+            return ds.sum(column)
+        #
+        raise RuntimeError(f"Unsupported validated agg method {self.agg!r}.")
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert the DataShadeStyle to a dictionary of keyword arguments.
-        """
+        """Convert the DataShadeStyle to a dictionary of keyword arguments."""
         return {
             "how": self.how,
             "alpha": self.alpha,
@@ -236,9 +242,7 @@ class DataShadeStyle(ShapeStyle):
 
 @dataclass
 class DiscreteDataShadeStyle(DataShadeStyle):
-    """
-    Style for data shading of discrete data in spatial plots.
-    """
+    """Style for data shading of discrete data in spatial plots."""
 
     rescale_discrete_levels: bool = True
     """
@@ -258,27 +262,33 @@ class DiscreteDataShadeStyle(DataShadeStyle):
     """
     Whether the data to shade is categorical/discrete.
     """
+    valid_agg_functions: ClassVar[set[str]] = {"count"}
 
     def get_agg_func(
         self, ganno: GeoDataFrame, column: str | None = None
     ) -> Callable:
-        """
-        Get the aggregation function for datashader when shading discrete data.
-        """
-        if not column:
-            raise ValueError(
-                "Column name must be provided for discrete data shading."
-            )
+        """Get the discrete aggregation function for datashader."""
+        if "agg" in ganno:
+            return ganno.get("agg")
         #
         column_data = ganno[column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
             ganno[column] = column_data.astype("category")
         #
-        if not isinstance(ganno[column].dtype, CategoricalDtype):
-            raise ValueError(
-                f"Column '{column}' must be of categorical dtype for "
-                f"discrete data shading."
-            )
+        if self.agg is None:
+            return ds.by(column, ds.count())
         #
-        return ganno.get("agg", ds.by(column, ds.count()))
+        if callable(self.agg):
+            out = self.agg(column)
+            if out is None:
+                raise ValueError(
+                    "Custom discrete agg callable must "
+                    "return a datashader reduction."
+                )
+            return out
+        #
+        if self.agg == "count":
+            return ds.by(column, ds.count())
+        #
+        raise RuntimeError(f"Unsupported validated agg method {self.agg!r}.")

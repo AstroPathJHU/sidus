@@ -1,11 +1,11 @@
-"""Constants for the log messages"""
+"""Constants for the log messages."""
 
 from dataclasses import dataclass
 
 
 @dataclass
 class LOGDEFS:
-    """Logging defaults"""
+    """Logging defaults."""
 
     PACKAGE_NAME = "sidus"
     LOGGING_FORMAT = "%(name)s; %(levelname)s: %(message)s; %(asctime)s"
@@ -15,7 +15,7 @@ class LOGDEFS:
 
 @dataclass
 class WARN:
-    """warning messages"""
+    """warning messages."""
 
     #
     SPOTS_FILE_WARNING = (

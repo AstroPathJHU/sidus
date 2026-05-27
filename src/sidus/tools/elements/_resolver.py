@@ -1,6 +1,4 @@
-"""
-Helpers for interacting with :class:`~spatialdata.SpatialData`.
-"""
+"""Helpers for interacting with :class:`~spatialdata.SpatialData`."""
 
 from collections.abc import Iterable, Mapping
 from typing import Any, Self
@@ -15,25 +13,26 @@ from xarray import DataArray, DataTree
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _as_list
 from sidus.tools.elements._elements import (
+    BaseElement,
+    DataElementType,
     ElementRequest,
     ElementRequestSet,
-    BaseElement,
     ResolvedCandidate,
+    ShapesElement,
     SpatialContext,
     TargetConfig,
-    ShapesElement,
-    DataElementType,
 )
 from sidus.tools.elements._resolver_utils import (
+    ElementRequestNormalizer,
+    TargetConfigNormalizer,
     _ElementInputParser,
     _ElementParser,
-    ElementRequestNormalizer,
     _ElementSelector,
     _validate_table_name_consistency,
-    TargetConfigNormalizer,
 )
 
 
+@_docstring.interpd
 def build_element_requests(
     data: SpatialData | None,
     sampleid: (
@@ -50,8 +49,7 @@ def build_element_requests(
     bbox: tuple | None = None,
     **kwargs,
 ) -> tuple[SpatialData, ElementRequestSet, SpatialContext]:
-    """
-    Normalize raw resolver inputs into request objects without resolving.
+    """Normalize raw resolver inputs into request objects without resolving.
 
     Args:
         %(data)s
@@ -87,8 +85,7 @@ def build_element_requests(
 
 @_docstring.interpd
 class ElementResolver:
-    """
-    Select SpatialData elements by sample and element-specific constraints.
+    """Select SpatialData elements by sample and element-specific constraints.
 
     Args:
         %(data)s
@@ -105,7 +102,6 @@ class ElementResolver:
     %(sample_elements_support)s
 
     Examples:
-
         Use suffix matching with ``sampleid`` for one element type
         (also works across element types when ``element_type=None``).
 
@@ -175,6 +171,7 @@ class ElementResolver:
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
+    @_docstring.interpd
     @classmethod
     def from_inputs(
         cls,
@@ -184,8 +181,7 @@ class ElementResolver:
         request_set: ElementRequestSet | None = None,
         **kwargs,
     ) -> Self:
-        """
-        Build a resolver from high-level raw input grammar.
+        """Build a resolver from high-level raw input grammar.
 
         Args:
             %(data)s
@@ -207,6 +203,8 @@ class ElementResolver:
                 provided here are merged with any requests derived from raw
                 inputs to the class method. See the note in the class
                 documenation for details on how requests are merged.
+            **kwargs: Additional keyword arguments passed through to
+                :func:`build_element_requests`.
         """
         sdata, normalized_request_set, context_request = build_element_requests(
             *args, element_type=element_type, **kwargs
@@ -324,9 +322,9 @@ class ElementResolver:
         )
 
     def resolve(self):
-        """
-        Resolve element selections for all samples and validate coordinate
-        system consistency.
+        """Resolve element selections for all samples.
+
+        Validate coordinate-system consistency during resolution.
         """
         self._reset_resolution_state()
         parser = self._build_element_parser()
@@ -345,8 +343,7 @@ class ElementResolver:
 
 @_docstring.interpd
 class AnnotatedElementResolver:
-    """
-    Resolve annotated shapes/points selections and table-derived filters.
+    """Resolve annotated shapes/points selections and table-derived filters.
 
     Args:
         data: A :class:`~spatialdata.SpatialData` object.
@@ -392,15 +389,14 @@ class AnnotatedElementResolver:
 
     @property
     def elements_by_sample(self) -> dict[str, list[ShapesElement]]:
-        """
-        Mapping from sample ID to list of selected elements for that sample.
+        """Mapping from sample ID to list of selected elements for that sample.
 
         Only includes elements of the type(s) this resolver is configured for.
         """
         elements_with_type = [
             e for e in self.elements if e.element_type in self.element_type
         ]
-        samples = set(e.sampleid for e in elements_with_type)
+        samples = {e.sampleid for e in elements_with_type}
         return {
             sample: [e for e in elements_with_type if e.sampleid == sample]
             for sample in samples
@@ -411,8 +407,7 @@ class AnnotatedElementResolver:
         tables_elements: list[BaseElement],
         candidate_elements: list[BaseElement],
     ) -> tuple[list, list]:
-        """
-        Collect candidate annotation targets from selected tables.
+        """Collect candidate annotation targets from selected tables.
 
         Candidates are grouped by stronger region-key matches and fallback
         instance-key matches.
@@ -479,9 +474,7 @@ class AnnotatedElementResolver:
         region_key: str | None,
         instance_key: str | None,
     ):
-        """
-        Set table annotation target metadata when enabled by configuration.
-        """
+        """Set table annotation metadata when enabled."""
         if self._set_table_annotation_target:
             table = self.sdata[table_name]
             regions, _, _ = get_table_keys(table)
@@ -499,8 +492,7 @@ class AnnotatedElementResolver:
         sampleid: str | None,
         candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
-        """
-        Resolve table and target element for table-derived filter keys.
+        """Resolve table and target element for table-derived filter keys.
 
         Resolution priority:
             1. Prefer explicit region key matches in tables
@@ -559,9 +551,7 @@ class AnnotatedElementResolver:
     def _resolve_direct_element_matches(
         self, keys: list[str], candidate_elements: list[BaseElement]
     ) -> list[str]:
-        """
-        Find selected elements that directly contain all requested keys.
-        """
+        """Find selected elements that directly contain all requested keys."""
         matched = []
         key_set = set(keys)
         for element in candidate_elements:
@@ -610,9 +600,7 @@ class AnnotatedElementResolver:
         candidate_elements: list[BaseElement],
         base_filters: bool = True,
     ):
-        """
-        Assign one normalized filter specification to resolved targets.
-        """
+        """Assign one normalized filter specification to resolved targets."""
         direct_matches = self._resolve_direct_element_matches(
             list(config.keys()), candidate_elements
         )
@@ -637,9 +625,7 @@ class AnnotatedElementResolver:
             str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
         ) = None,
     ):
-        """
-        Normalize ``column`` / ``groups`` and dispatch filter assignments.
-        """
+        """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
         column_configs = self._shape_target_normalizer.normalize(
             column, "column"
         )
@@ -656,10 +642,7 @@ class AnnotatedElementResolver:
                 self._assign_filter_target("groups", config, sampleid, elements)
 
     def _parse_prelabeled_filters(self) -> None:
-        """
-        Apply resolved sample/element mapping configs to selected elements.
-        """
-
+        """Apply resolved mapping configs to selected elements."""
         for sampleid, elements in self.elements_by_sample.items():
             for element in elements:
                 #
@@ -680,10 +663,7 @@ class AnnotatedElementResolver:
                     )
 
     def _enforce_element_filter_defaults(self) -> None:
-        """
-        Apply resolved sample/element mapping configs to selected elements.
-        """
-
+        """Ensure selected elements have default filter mappings."""
         for _, elements in self.elements_by_sample.items():
             for element in elements:
                 if not element.column:
@@ -700,9 +680,9 @@ class AnnotatedElementResolver:
             str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
         ) = None,
     ) -> list[BaseElement]:
-        """
-        Resolve annotation-aligned elements and assign table-derived filter
-        targets.
+        """Resolve annotation-aligned elements.
+
+        Assign table-derived filter targets.
 
         Args:
             column: Column name(s) to use as annotation filter targets. Can be a
@@ -725,9 +705,7 @@ class AnnotatedElementResolver:
 def resolve_annotated_elements(
     resolver: ElementResolver, resolve_annotations: bool = True
 ) -> list[BaseElement]:
-    """
-    Convenience function to resolve annotated elements from an ElementResolver.
-    """
+    """Resolve annotated elements from a resolver instance."""
     if not resolver.elements:
         _ = resolver.resolve()
     #
@@ -764,8 +742,7 @@ def resolve_element_requests(
     strict: bool = True,
     resolve_annotations: bool = True,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
-    """
-    Resolve a pre-built request set into typed elements and context.
+    """Resolve a pre-built request set into typed elements and context.
 
     Args:
         data: A :class:`~spatialdata.SpatialData` instance containing elements.
@@ -774,8 +751,11 @@ def resolve_element_requests(
         element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
             ``"points"``, or ``"tables"``. When provided, restrict selection
             to that element type. If ``None``, all element types are resolved.
+        context: Optional spatial context for resolution defaults.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
+        resolve_annotations: Whether to resolve annotation-derived filters for
+            shapes/points selections.
     """
     resolver = ElementResolver(
         data=data,
@@ -791,6 +771,7 @@ def resolve_element_requests(
     return resolver.sdata, elements, resolved_context
 
 
+@_docstring.interpd
 def resolve_elements(
     data: SpatialData | None,
     sampleid: (
@@ -802,8 +783,7 @@ def resolve_elements(
     resolve_annotations: bool = True,
     **kwargs,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
-    """
-    Convenience function to resolve elements.
+    """Convenience function to resolve elements.
 
     Wraps :class:`~.ElementResolver` and :class:`~.AnnotatedElementResolver`
     to resolve elements in one step.
@@ -823,6 +803,10 @@ def resolve_elements(
         %(groups)s
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
+        resolve_annotations: Whether to resolve annotation-derived filters for
+            shapes/points selections.
+        **kwargs: Additional resolver keyword arguments.
+
 
     %(sample_elements_support)s
     """

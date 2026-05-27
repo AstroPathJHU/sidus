@@ -1,32 +1,30 @@
-"""
-constants for different operations
-"""
+"""constants for different operations."""
 
 from sidus.shared._constants.defaultconst import MIFDEFCONST
-from sidus.shared._constants.pkgconst import (
-    AnndataCONST,
-    DCONST,
-    MODALITYCONST,
-    SIDUSCONST,
-    SpatialDataCONST,
-)
 from sidus.shared._constants.pathconst import (
-    AstroPathCONST,
     PCONST,
+    AstroPathCONST,
     VisiumCONST,
     XeniumCONST,
 )
+from sidus.shared._constants.pkgconst import (
+    DCONST,
+    MODALITYCONST,
+    SIDUSCONST,
+    AnndataCONST,
+    SpatialDataCONST,
+)
 from sidus.shared._constants.plotconst import (
-    PlotOptions,
-    PlotDocs,
-    PlotWidgets,
-    MetricWidgets,
-    ScatterWidgets,
     HeatmapWidgets,
+    MetricWidgets,
     PCAHeatmapWidgets,
+    PlotDocs,
+    PlotOptions,
+    PlotWidgets,
+    ScatterWidgets,
     ShowShapesOptions,
 )
-from sidus.shared._constants.rnaconst import RNADCONST, GENESETCONST
+from sidus.shared._constants.rnaconst import GENESETCONST, RNADCONST
 
 __all__ = (
     "MIFDEFCONST",

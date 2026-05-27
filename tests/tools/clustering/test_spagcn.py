@@ -1,16 +1,12 @@
-"""
-tests for clustering module
-"""
+"""tests for clustering module."""
 
-from sidus import io
 from sidus import externals as ext
+from sidus import io
 from sidus import tools as tl
 
 
 def test_basic_spagcn(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     #
     sample = io.load_project(project_path=datafiles, modality="visium")
     ext.preprocess(sample, filter_housekeeping=True)

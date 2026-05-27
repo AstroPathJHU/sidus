@@ -1,6 +1,4 @@
-"""
-The location of the base handler class for accessing SpatialData elements.
-"""
+"""The location of the base handler class for accessing SpatialData elements."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -9,22 +7,20 @@ from typing import Any
 
 from spatialdata import SpatialData, get_extent
 
-from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._elements import (
+    ELEMENT_PROPERTY_REGISTRY,
     BaseElement,
     DataElementType,
     ElementProperty,
-    ELEMENT_PROPERTY_REGISTRY,
     SpatialContext,
     UpdateScope,
 )
+from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.sdata_utils import BBox
 
 
 class DataHandlerBase:
-    """
-    Shared access patterns for type-specific handlers.
-    """
+    """Shared access patterns for type-specific handlers."""
 
     element_type: DataElementType | None = None
 
@@ -51,8 +47,7 @@ class DataHandlerBase:
         cls_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ):
-        """
-        Generate a handler instance by resolving input args with the resolver.
+        """Generate a handler instance from resolver-normalized inputs.
 
         This is a convenience method for creating type-specific handlers
         directly from input arguments, without needing to manually call the
@@ -94,9 +89,7 @@ class DataHandlerBase:
     def _normalize_filter_values(
         value: str | Sequence[str] | None,
     ) -> set[str] | set[None] | None:
-        """
-        Normalize scalar/list query inputs into a set for filtering.
-        """
+        """Normalize scalar/list query inputs into a set for filtering."""
         if value is None:
             return None
         if isinstance(value, str):
@@ -105,9 +98,7 @@ class DataHandlerBase:
 
     @property
     def samples(self) -> list[str | None]:
-        """
-        Return selected sample identifiers.
-        """
+        """Return selected sample identifiers."""
         return list(dict.fromkeys(e.sampleid for e in self.elements))
 
     def _validate_element_query(
@@ -117,8 +108,7 @@ class DataHandlerBase:
         as_objects: bool = False,
         include_configs: bool = False,
     ) -> Any:
-        """
-        Return a queried element value in the requested output format.
+        """Return a queried element value in the requested output format.
 
         If ``include_objects=False``, returns the resolved config for the
         element. If ``include_objects=True``, returns a dict containing the
@@ -148,8 +138,7 @@ class DataHandlerBase:
         as_objects: bool = False,
         include_configs: bool = False,
     ) -> list[BaseElement] | list[dict[str, Any]]:
-        """
-        Return nested elements filtered by id, sample, and/or type.
+        """Return nested elements filtered by id, sample, and/or type.
 
         The output format is a nested mapping of sampleid -> element type
         -> element id -> resolved config, optionally including element objects
@@ -200,8 +189,7 @@ class DataHandlerBase:
         *,
         by_sample: bool = False,
     ) -> list[str] | dict[str | None, list[str]]:
-        """
-        Return element ids filtered by id, sample, and/or type.
+        """Return element ids filtered by id, sample, and/or type.
 
         Args:
             element_id: Element id(s) to filter by. If ``None``, no filtering
@@ -218,7 +206,7 @@ class DataHandlerBase:
         if not by_sample:
             return [eid.element_id for eid in queried]
         #
-        samples = set(e.sampleid for e in queried)
+        samples = {e.sampleid for e in queried}
         out = {}
         for sample in samples:
             out[sample] = [
@@ -234,8 +222,7 @@ class DataHandlerBase:
         as_objects: bool = True,
         include_configs: bool = False,
     ) -> list[Any | BaseElement] | list[dict[str, Any]]:
-        """
-        Return element objects filtered by id, sample, and/or type.
+        """Return element objects filtered by id, sample, and/or type.
 
         Args:
             element_id: Element id(s) to filter by. If ``None``, no filtering
@@ -252,13 +239,12 @@ class DataHandlerBase:
             element object, optionally including resolved configs under the
             "config" key.
         """
-        queried = self.query_elements(
+        return self.query_elements(
             element_id,
             sampleid,
             as_objects=as_objects,
             include_configs=include_configs,
         )
-        return queried
 
     def get_element(
         self,
@@ -268,14 +254,15 @@ class DataHandlerBase:
         as_object: bool = True,
         include_configs: bool = False,
     ) -> dict[str, Any] | BaseElement:
-        """
-        Get the image element to use
+        """Get the image element to use.
 
         Args:
             element_id: Element id to filter by. If ``None``, no filtering
                 is applied on element ids.
             sampleid: Sample id to filter by. If ``None``, no filtering is
                 applied on sample ids.
+            as_object: Whether to return an element object from ``sdata``
+                (``True``) or resolved element config (``False``).
             include_configs: Whether to include the resolved config in the
                 output.
 
@@ -301,9 +288,7 @@ class DataHandlerBase:
         return matches[0]
 
     def iter_elements(self):
-        """
-        Iterate over all elements, yielding their resolved configs and objects.
-        """
+        """Iterate over all elements with config and resolved object pairs."""
         for config in self.elements:
             yield config, self.get_element(config)
 
@@ -359,8 +344,7 @@ class DataHandlerBase:
         *,
         scope: UpdateScope | str | None = None,
     ) -> Any | None:
-        """
-        Get an attribute for the element.
+        """Get an attribute for the element.
 
         First checks the input, then the element config,
         and finally the shared context.
@@ -405,8 +389,7 @@ class DataHandlerBase:
         ) = None,
         scope: UpdateScope | str | None = None,
     ) -> BBox:
-        """
-        Get the bounding box for the element.
+        """Get the bounding box for the element.
 
         First checks the input, then the element,
         and finally the shared context.
@@ -419,8 +402,7 @@ class DataHandlerBase:
         coordinate_system: str | None = None,
         scope: UpdateScope | str | None = None,
     ) -> str | None:
-        """
-        Get the coordinate system for the element.
+        """Get the coordinate system for the element.
 
         First checks the input, then the element, and finally the shared
         context.
@@ -434,8 +416,7 @@ class DataHandlerBase:
         element_id: str | None = None,
         scale: str | None = None,
     ) -> str | None:
-        """
-        Get the scale for the element.
+        """Get the scale for the element.
 
         First checks the input, then the element, and finally the shared
         context.
@@ -450,9 +431,7 @@ class DataHandlerBase:
         scope: UpdateScope | str | None = None,
         **updates: Any,
     ) -> None:
-        """
-        Update all matching elements in place.
-        """
+        """Update all matching elements in place."""
         updates = dict(updates)
         #
         update_keys = list(updates.keys())
@@ -482,8 +461,7 @@ class DataHandlerBase:
             self._set_attr(element, updates)
 
     def _set_spatial_extent(self) -> None:
-        """
-        Set the default spatial extent for all elements.
+        """Set the default spatial extent for all elements.
 
         This is used as a fallback when no bbox is specified in the element
         or the shared context. By default, this sets the context bbox
@@ -521,8 +499,7 @@ class DataHandlerBase:
         self.context.bounds = global_bb
 
     def _set_default_bounds(self, element_id: str | None) -> None:
-        """
-        Get the default bounding box for an element.
+        """Get the default bounding box for an element.
 
         This is used as a fallback when no bbox is configured in the element
         or the shared context. By default, this returns the bounds of the
@@ -555,8 +532,7 @@ class DataHandlerBase:
         ) = None,
         scope: UpdateScope | str = UpdateScope.BOTH,
     ) -> BBox | None:
-        """
-        Get the output bounding box for the element.
+        """Get the output bounding box for the element.
 
         If a bbox is provided, it will be used directly. Otherwise, it will
         be inferred from element bounds.

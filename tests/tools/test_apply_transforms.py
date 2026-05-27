@@ -8,8 +8,7 @@ from spatialdata.transformations.transformations import Affine, Identity
 from xarray import DataArray, DataTree
 
 from sidus.tools.apply_transforms import ApplyTransformsToImages
-
-from .._helpers_tests import _translated_cs
+from tests._helpers_tests import _translated_cs
 
 
 class TestApplyTransformsToImage:
@@ -51,7 +50,8 @@ class TestApplyTransformsToImage:
         dt = DataTree.from_dict(imgs)
         # Attach transforms at the DataTree level so each scale inherits them.
         _set_transformations(dt, {"out": Identity()})
-        assert "/scale0" in dt.groups and "/scale1" in dt.groups
+        assert "/scale0" in dt.groups
+        assert "/scale1" in dt.groups
         assert isinstance(dt["scale0"]["image"].data, da.Array)
         assert isinstance(dt["scale1"]["image"].data, da.Array)
 
@@ -129,3 +129,100 @@ class TestApplyTransformsToImages:
         assert transformer._displacement_interp["mode"] == "nearest"
         assert transformer._image_interp["order"] == 1
         assert transformer._image_interp["cval"] == 2.0
+
+    def test_should_shift_input_grid_when_output_origin_changes(
+        self, image_cyx
+    ):
+        """Input windows should use absolute output edge coordinates."""
+        m = np.array(
+            [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            dtype=np.float64,
+        )
+        transform = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
+
+        first = ApplyTransformsToImages(
+            image_cyx,
+            transforms=transform,
+            output_shape=(20, 20),
+            output_origin=(0.5, 0.5),
+            output_chunks=(20, 20),
+            overlap=0,
+        )
+        shifted = ApplyTransformsToImages(
+            image_cyx,
+            transforms=transform,
+            output_shape=(20, 20),
+            output_origin=(5.5, 5.5),
+            output_chunks=(20, 20),
+            overlap=0,
+        )
+
+        assert first.output_shape == shifted.output_shape
+        assert np.allclose(first.output_origin, (0.5, 0.5))
+        assert np.allclose(shifted.output_origin, (5.5, 5.5))
+        assert np.allclose(first._output_grid.tile(0, 0).core_origin, (0, 0))
+        assert np.allclose(shifted._output_grid.tile(0, 0).core_origin, (0, 0))
+        first_tile_origin = (
+            first.output_origin + first._output_grid.tile(0, 0).core_origin
+        )
+        shifted_tile_origin = (
+            shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
+        )
+
+        assert np.allclose(first_tile_origin, (0.5, 0.5))
+        assert np.allclose(
+            shifted_tile_origin,
+            (5.5, 5.5),
+        )
+        assert np.all(
+            shifted._input_grid.tile(0, 0).core_win
+            > first._input_grid.tile(0, 0).core_win
+        )
+
+    def test_should_use_image_cval_for_background_tiles(self, image_cyx):
+        """Background tiles should use image interpolation cval."""
+        transformer = ApplyTransformsToImages(
+            image_cyx,
+            transforms=Identity(),
+            image_interp={"cval": 7},
+            displacement_interp={"cval": 3},
+        )
+
+        tile = transformer._background_tile((2, 3)).compute()
+
+        assert tile.shape == (2, 3)
+        assert np.all(tile == 7)
+
+    def test_should_not_introduce_background_when_bbox_is_inside_image(self):
+        """Interior shifted bbox transforms should not create cval pixels."""
+        data = da.ones((1, 64, 64), dtype=np.uint8)
+        image = DataArray(
+            data,
+            dims=("c", "y", "x"),
+            coords={
+                "c": ["signal"],
+                "y": np.arange(64, dtype=np.float64) + 0.5,
+                "x": np.arange(64, dtype=np.float64) + 0.5,
+            },
+            name="image",
+        )
+        transformer = ApplyTransformsToImages(
+            image,
+            transforms=Identity(),
+            output_shape=(20, 20),
+            output_origin=(5.5, 5.5),
+            output_chunks=(20, 20),
+            image_interp={"cval": 0},
+            overlap=0,
+        )
+
+        transformed = transformer.transformed_xarray().compute()
+
+        assert transformed.shape == (1, 20, 20)
+        assert np.allclose(transformed.coords["y"].values[0], 5.5)
+        assert np.allclose(transformed.coords["x"].values[0], 5.5)
+        assert np.all(transformed.values == 1)

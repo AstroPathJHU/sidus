@@ -1,1 +1,1 @@
-"""tests for clustering module"""
+"""tests for clustering module."""

@@ -1,4 +1,4 @@
-"""plotting constants for defaults and things"""
+"""plotting constants for defaults and things."""
 
 from dataclasses import dataclass
 
@@ -8,9 +8,7 @@ import panel as pn
 
 @dataclass
 class PlotOptions:
-    """
-    dataclass for the metric plot option defaults
-    """
+    """dataclass for the metric plot option defaults."""
 
     OVERLAY = {"width": 800, "height": 600}
 
@@ -103,7 +101,7 @@ class PlotOptions:
 
 @dataclass
 class PlotDocs:
-    """plot docstrings"""
+    """plot docstrings."""
 
     BASIS = (
         "The basis for the plot, either 'obs', 'var', or 'var_columns'. Only "
@@ -191,7 +189,7 @@ class PlotDocs:
 
 @dataclass
 class PlotWidgets:
-    """define the widgets for the plotting"""
+    """define the widgets for the plotting."""
 
     SELECTOR = {
         "type": pn.widgets.Select,
@@ -246,7 +244,7 @@ class PlotWidgets:
 
 @dataclass
 class MetricWidgets:
-    """define the widgets for the metric plotting"""
+    """define the widgets for the metric plotting."""
 
     TOP = {
         "table_name": PlotWidgets.SELECTOR,
@@ -283,7 +281,7 @@ class MetricWidgets:
 
 @dataclass
 class ScatterWidgets:
-    """define the widgets for the scatter plotting"""
+    """define the widgets for the scatter plotting."""
 
     TOP_LEFT = {
         "table_name": PlotWidgets.SELECTOR,
@@ -311,7 +309,7 @@ class ScatterWidgets:
 
 @dataclass
 class HeatmapWidgets:
-    """define the widgets for the heatmap plotting"""
+    """define the widgets for the heatmap plotting."""
 
     TOP_LEFT = {
         "table_name": PlotWidgets.SELECTOR,
@@ -350,7 +348,7 @@ class HeatmapWidgets:
 
 @dataclass
 class PCAHeatmapWidgets:
-    """define the widgets for the PCA heatmap plotting"""
+    """define the widgets for the PCA heatmap plotting."""
 
     TOP_LEFT = {
         "table_name": PlotWidgets.SELECTOR,
@@ -376,7 +374,7 @@ class PCAHeatmapWidgets:
 
 
 class ShowShapesOptions:
-    """options for showing shapes"""
+    """options for showing shapes."""
 
     DATASHADE = {
         "how": "eq_hist",

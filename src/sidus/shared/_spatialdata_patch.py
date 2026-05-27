@@ -1,29 +1,29 @@
 """Patch SpatialData to add support for displacement field transforms."""
 
-from typing import Any, Self
 from pathlib import Path
+from typing import Any, Self
 
 import numpy as np
-from numpy.typing import NDArray
 
 # from scipy.ndimage import map_coordinates
 import spatialdata
+from numpy.typing import NDArray
 from spatialdata.models._utils import ValidAxis_t
+from spatialdata.transformations import BaseTransformation
 from spatialdata.transformations.ngff.ngff_coordinate_system import (
     NgffCoordinateSystem,
 )
 from spatialdata.transformations.ngff.ngff_transformations import (
-    NgffBaseTransformation,
     NgffAffine,
+    NgffBaseTransformation,
 )
-from spatialdata.transformations import BaseTransformation
 from xarray import DataArray
 
 from sidus.io.loaders._images import read_image
 
 
 def _read_displacement_field(path: str | Path) -> DataArray:
-    """reads the displacement field from the given path and validates it."""
+    """Reads the displacement field from the given path and validates it."""
     x = read_image(path)
     #
     if len(x.shape) != 3:
@@ -49,8 +49,7 @@ class NgffDisplacements(NgffBaseTransformation):
         input_coordinate_system: NgffCoordinateSystem | None = None,
         output_coordinate_system: NgffCoordinateSystem | None = None,
     ) -> None:
-        """
-        Init the NgffAffine object.
+        """Init the NgffAffine object.
 
         Args:
             path: Path to the displacement field.
@@ -102,8 +101,7 @@ class NgffDisplacements(NgffBaseTransformation):
     def transform_points(
         self, points: NDArray[np.floating[Any]]
     ) -> NDArray[np.floating[Any]]:
-        """
-        Apply the displacement field transformation to the given points.
+        """Apply the displacement field transformation to the given points.
 
         Args:
             points: A numpy array of shape (n_points, n_dims) representing the
@@ -118,8 +116,7 @@ class NgffDisplacements(NgffBaseTransformation):
 
 
 class NgffBijection(NgffBaseTransformation):
-    """
-    Class for holding bijection transformations.
+    """Class for holding bijection transformations.
 
     Args:
         forward: The forward transformation.
@@ -191,8 +188,7 @@ class NgffBijection(NgffBaseTransformation):
 
 
 class Displacements(BaseTransformation):
-    """
-    Class for holding the displacement field transformations.
+    """Class for holding the displacement field transformations.
 
     Args:
         path: Path to the displacement field file.
@@ -292,8 +288,7 @@ class Displacements(BaseTransformation):
         #
         # return data + du
         raise NotImplementedError(
-            "Coordinate transformation using displacements not yet "
-            "implemented."
+            "Coordinate transformation using displacements not yet implemented."
         )
 
     @classmethod
@@ -326,13 +321,12 @@ class Displacements(BaseTransformation):
             default_to_global=True,
         )
         #
-        ngff_transformation = NgffDisplacements(
+        return NgffDisplacements(
             path=self.path,
             interpolation=self.interpolation,
             input_coordinate_system=input_cs,
             output_coordinate_system=output_cs,
         )
-        return ngff_transformation
 
     def __eq__(self, other: Any) -> bool:
         return (
@@ -407,13 +401,12 @@ class Bijection(BaseTransformation):
             output_axes=output_axes,
         )
         #
-        ngff_transformation = NgffBijection(
+        return NgffBijection(
             forward=forward_ngff,
             inverse=output_ngff,
             input_coordinate_system=input_cs,
             output_coordinate_system=output_cs,
         )
-        return ngff_transformation
 
     def inverse(self) -> BaseTransformation:
         return self._inverse

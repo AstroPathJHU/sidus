@@ -12,8 +12,7 @@ from sidus.tools.elements._elements import (
     UpdateScope,
 )
 from sidus.tools.handlers._handler_base import DataHandlerBase
-
-from ..._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 
 class _ImagesHandler(DataHandlerBase):

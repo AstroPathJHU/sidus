@@ -1,23 +1,19 @@
-"""
-Geometry plotting styles and style resolution for spatial plotting.
-"""
+"""Geometry plotting styles and style resolution for spatial plotting."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, InitVar
+from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
 from typing import Any
 
 from geopandas import GeoDataFrame
 from matplotlib.typing import ColorType
 
-
 from sidus.plotting._spatial._base_styles import LegendStyle, ShapeStyle
 
 
 @dataclass
 class DiscreteGeomLegend(LegendStyle):
-    """
-    Style for legends of discrete geometry elements in spatial plots.
+    """Style for legends of discrete geometry elements in spatial plots.
 
     Note that the geopandas legend can be in the kwargs as legend_kds,
     but these are the default values for the legend style.
@@ -43,9 +39,7 @@ class DiscreteGeomLegend(LegendStyle):
 
 @dataclass
 class ContinuousGeomLegend(LegendStyle):
-    """
-    Style for legends of continuous geometry elements in spatial plots.
-    """
+    """Style for legends of continuous geometry elements in spatial plots."""
 
     fraction: float = 0.1
     """Fraction of the colorbar to use for the legend."""
@@ -55,8 +49,7 @@ class ContinuousGeomLegend(LegendStyle):
 
 @dataclass
 class GeomStyle(ShapeStyle):
-    """
-    Style for shape display in spatial plots.
+    """Style for shape display in spatial plots.
 
     See the :meth:`geopandas.GeoDataFrame.plot` documentation for
     details on available keyword arguments for shape plotting.
@@ -126,9 +119,7 @@ class GeomStyle(ShapeStyle):
             self.edgealpha = self.alpha
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to a dictionary of keyword arguments for plotting.
-        """
+        """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
         kwargs.update(
             {
@@ -143,9 +134,7 @@ class GeomStyle(ShapeStyle):
 
 @dataclass
 class CellsPolygonGeomStyle(GeomStyle):
-    """
-    Style for cell polygon display in spatial plots.
-    """
+    """Style for cell polygon display in spatial plots."""
 
     alpha: float = 0.25
     """
@@ -169,9 +158,7 @@ class CellsPolygonGeomStyle(GeomStyle):
 
 @dataclass
 class CellsPointsGeomStyle(GeomStyle):
-    """
-    Style for cell point display in spatial plots.
-    """
+    """Style for cell point display in spatial plots."""
 
     alpha: float = 0.75
     """
@@ -195,9 +182,7 @@ class CellsPointsGeomStyle(GeomStyle):
     """
 
     def _set_markersize(self, ganno: GeoDataFrame):
-        """
-        Set the marker size based on the number of geometries.
-        """
+        """Set the marker size based on the number of geometries."""
         if self.markersize is not None:
             return
         #
@@ -216,9 +201,7 @@ class CellsPointsGeomStyle(GeomStyle):
             )
 
     def to_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to a dictionary of keyword arguments for plotting.
-        """
+        """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
         kwargs.update(
             {
@@ -231,8 +214,7 @@ class CellsPointsGeomStyle(GeomStyle):
 
 @dataclass
 class SpotsGeomStyle(CellsPointsGeomStyle):
-    """
-    Style for spot geometry display in spatial plots.
+    """Style for spot geometry display in spatial plots.
 
     Inherits from :class:`.GeomStyle` and adds additional styling
     options specific to spot geometries.

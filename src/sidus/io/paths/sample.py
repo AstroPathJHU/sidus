@@ -1,7 +1,7 @@
 """reference paths for the spatial sample data."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, InitVar
+from dataclasses import InitVar, dataclass
 from glob import glob
 from pathlib import Path
 
@@ -68,8 +68,7 @@ class SampleSpatialPaths(PathUtils):
     def _append_sample_path(
         self, *value: Path | str | Sequence[Path | str]
     ) -> Path:
-        """
-        Returns a new path with ``value`` appended the :term:`sample_path`.
+        """Returns a new path with ``value`` appended the :term:`sample_path`.
 
         Uses the value stored in the :attr:`~.SampleSpatialPaths.sample` to
         generate new paths.
@@ -94,8 +93,7 @@ class SampleSpatialPaths(PathUtils):
         append_to_method: Callable | None = None,
         use_dirname: bool = False,
     ) -> Path | None:
-        """
-        Validate the input args for elements.
+        """Validate the input args for elements.
 
         This allows passing a path, string or a boolean value to element
         input args. By default arguments are typically set to ``None`` or

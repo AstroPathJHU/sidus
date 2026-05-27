@@ -1,24 +1,23 @@
-"""
-Utilities for interacting with :class:`~spatialdata.SpatialData`.
-"""
+"""Utilities for interacting with :class:`~spatialdata.SpatialData`."""
 
+import warnings
 from collections import defaultdict
 from collections.abc import Mapping
 from re import compile as re_compile
 from typing import NamedTuple, Self
-import warnings
 
-from anndata import AnnData, concat as anndata_concat
-from dask import dataframe as dd
 import numpy as np
-from geopandas import GeoDataFrame
 import pandas as pd
+from anndata import AnnData
+from anndata import concat as anndata_concat
+from dask import dataframe as dd
+from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.models import TableModel
 from spatialdata.transformations import (
-    get_transformation,
-    Identity,
     BaseTransformation,
+    Identity,
+    get_transformation,
 )
 from spatialdata.transformations._utils import (
     _get_transformations,
@@ -28,9 +27,9 @@ from xarray import DataArray, DataTree
 
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import CoordinateSystemError
-from sidus.shared._constants import AnndataCONST, DCONST, SIDUSCONST
+from sidus.shared._constants import DCONST, SIDUSCONST, AnndataCONST
 from sidus.tools._math import get_transformed_aabb
-from sidus.tools._utils import _join_list, _as_list, _column_to_category, _as_2d
+from sidus.tools._utils import _as_2d, _as_list, _column_to_category, _join_list
 
 
 def sidus_element_label(
@@ -38,7 +37,7 @@ def sidus_element_label(
     element_label: str,
     sample_label: str | None = None,
 ) -> str:
-    """Generalize element label creation"""
+    """Generalize element label creation."""
     sampleid = str(sampleid) if sampleid is not None else None
     if sample_label is not None:
         if isinstance(sample_label, bool):
@@ -61,7 +60,7 @@ def _set_sidus_attr(
             attrs[key] = default
         else:
             raise ValueError(
-                f"{key} must be supplied on initial attribute " "definition"
+                f"{key} must be supplied on initial attribute definition"
             )
     #
     return attrs
@@ -76,8 +75,7 @@ def update_sidus_attrs(
     sampleid_key: str | None = None,
     sampleid: str | int | list | None = None,
 ) -> SpatialData:
-    """
-    Update or add the :term:`sidus attributes` in *tables* of `sdata`.
+    """Update or add the :term:`sidus attributes` in *tables* of `sdata`.
 
     Add the key input variables (defined in the parameters section below)
     to new named keys in the :term:`sidus attributes` of the
@@ -91,7 +89,7 @@ def update_sidus_attrs(
 
 
     If a `sampleid` is added, rename the :attr:`~spatialdata.SpatialData.tables`
-    `table_key` to ":term:`sampleid`\\_`datatype_key`" if not already set.
+    `table_key` to ":term:`sampleid` _ `datatype_key`" if not already set.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` to update.
@@ -106,9 +104,9 @@ def update_sidus_attrs(
         sampleid_key: A value specifying the column in the
             :attr:`~anndata.AnnData.obs` table indicating the :term:`sampleid`
             of the sample.
-        sampleid: If added will be appended with "_\\ ``datatype_key``" and
-            prepended with "sampleid\\_". The table will be renamed to this
-            if not already set to this or the name without "sampleid\\_".
+        sampleid: If added will be appended with " _  ``datatype_key``" and
+            prepended with "sampleid _ ". The table will be renamed to this
+            if not already set to this or the name without "sampleid _ ".
 
     .. seealso::
 
@@ -126,6 +124,7 @@ def update_sidus_attrs(
     for key, default, input_value in zip(
         *SIDUSCONST.SIDUS_DEFAULT_ATTRS_LIST,
         (datatype_key, modality_key, merged_key, sampleid_key),
+        strict=True,
     ):
         attrs = _set_sidus_attr(attrs, key, default, input_value)
     #
@@ -149,7 +148,7 @@ def update_sidus_attrs(
             #
             if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns or set(
                 table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]].astype(str).unique()
-            ) != set([str(sampleid)]):
+            ) != set(str(sampleid)):
                 table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
     #
     if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns:
@@ -173,9 +172,7 @@ def _validate_lookup_elements(
     sampleid: str | int | None,
     expected: int | None,
 ) -> list:
-    """
-    Validate the output of a lookup function for a given element type.
-    """
+    """Validate the output of a lookup function for a given element type."""
     output = _as_list(output)
     #
     if expected is None or expected is False:
@@ -212,8 +209,7 @@ def lookup_element(
     exclusive_label: bool = False,
     expected: int | None = None,
 ) -> list:
-    """
-    Lookup element keys by full name, suffix-like label, and/or sampleid.
+    """Lookup element keys by full name, suffix-like label, and/or sampleid.
 
     Elements are assumed to follow a naming scheme like
     sampleid_<sampleid>_<label> (e.g., sampleid_1_image,
@@ -224,7 +220,7 @@ def lookup_element(
             (EX: 'images', 'shapes', 'tables') or a list of keys.
         label: Either a full key or the suffix-like label to search for.
         sampleid: A specific sampleid to lookup. This will be used to find
-            as a prefix with or without a prepending "sampleid\\_".
+            as a prefix with or without a prepending "sampleid _ ".
         exclusive_label: If True, the label must be included in the
             element key with no additional characters (other than the sampleid
             prefix if sampleid is provided).
@@ -299,8 +295,7 @@ def lookup_element(
 
 
 def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
-    """
-    Returns the sidus keys for a table.
+    """Returns the sidus keys for a table.
 
     Returns a tuple as :term:`datatype_key`, :term:`merged_key`,
     :term:`sampleid_key`, :term:`modality_key`.
@@ -328,8 +323,7 @@ def _get_table_groups(
     sdata: SpatialData | Mapping[str, AnnData],
     elements: list[str] | None = None,
 ) -> tuple[defaultdict, defaultdict, defaultdict]:
-    """
-    Fill the attributes from :attr:`~spatialdata.SpatialData.tables`.
+    """Fill the attributes from :attr:`~spatialdata.SpatialData.tables`.
 
     Returns:
         tuple: dictionaries with keys for each :term:`merged_key`,
@@ -372,9 +366,7 @@ def _validate_transform_attrs(
     element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame,
     default_transform: str | None = None,
 ):
-    """
-    Validate that the element has the necessary transforms attr for SpatialData
-    """
+    """Validate that the element has the necessary transforms attr."""
     if isinstance(element, AnnData):
         return
     #
@@ -410,8 +402,7 @@ def _validate_coordinate_system(
     element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
     coordinate_system: str | None = None,
 ):
-    """
-    Validate the coordinate system for a given element.
+    """Validate the coordinate system for a given element.
 
     Args:
         element: The element to validate the coordinate system for.
@@ -443,8 +434,7 @@ def _validate_coordinate_system_consistency(
     elements: list[str] | None = None,
     coordinate_system: str | bool | None = None,
 ):
-    """
-    Validate that the coordinate system is consistent across the elements.
+    """Validate that the coordinate system is consistent across the elements.
 
     Args:
         sdata: The SpatialData instance to validate.
@@ -510,8 +500,7 @@ def _validate_transform(
     transform: BaseTransformation | np.ndarray | None = None,
     inverse: bool = False,
 ) -> np.ndarray:
-    """
-    Validates the transformation matrix.
+    """Validates the transformation matrix.
 
     Args:
         element: The element to validate the transformation for.
@@ -557,9 +546,7 @@ def _get_table_value_key(
     var_column: str | None = None,
     required: bool = True,
 ) -> str:
-    """
-    Determine where a requested value is stored in an AnnData table.
-    """
+    """Determine where a requested value is stored in an AnnData table."""
     if column is None:
         if var_column is not None and var_column in table.var.columns:
             return "var"
@@ -599,8 +586,7 @@ def _get_table_value_keys(
     var_column: str | list[str] | None = None,
     required: bool = True,
 ) -> list[str]:
-    """
-    Determine where requested values are stored in an AnnData table.
+    """Determine where requested values are stored in an AnnData table.
 
     Returns a list with one entry per requested column. Possible values
     include: 'obs', 'var', 'var_index', 'obsm', 'obsm_awkward'.
@@ -647,11 +633,12 @@ def _merge_vars(
     how: str = DCONST.OUTER_JOIN,
     on: list[str] | None = None,
 ) -> pd.DataFrame:
-    """
-    merge list of data frames on clone name
+    """Merge list of data frames on clone name.
 
     Args:
-        dfs: a list of data frames to join
+        df1: a list of data frames to join
+        df2: a list of data frames to join
+        suffix: the suffix to add to columns in df2 that are not in df1
         how: the join method
         on: columns to join the tables on
         index: the column to use as the index in the end
@@ -669,7 +656,7 @@ def _merge_vars(
 
 
 # pylint: disable = inconsistent-return-statements
-def concat_tables(
+def concat_tables(  # noqa: RET503
     sdata: SpatialData,
     datatype: str | None = None,
     sampleids: list[str] | None = None,
@@ -678,8 +665,7 @@ def concat_tables(
     inplace: bool = True,
     **concat_kwargs,
 ):
-    """
-    Merge the :class:`~spatialdata.SpatialData` tables with data from ``var``.
+    """Merge the :class:`~spatialdata.SpatialData` tables data from ``var``.
 
     This function enables merging :class:`~anndata.AnnData` tables from
     a :class:`~spatialdata.SpatialData` object while keeping some of
@@ -690,7 +676,13 @@ def concat_tables(
             on.
         datatype: The ``datatype_key`` group to merge. See
             ``update_sidus_attrs`` for details on the key.
+        sampleids: A list of sampleids to merge. If None, will merge all
+            tables with the specified ``datatype``.
+        table_name: The name of the merged table. If None, will be set to
+            the value of the "merged_key" sidus attribute.
         vars_to_keep: A list of columns in ``var`` that should be kept.
+        inplace: Whether to perform the merge in place or return a new
+            :class:`~anndata.AnnData` with the merged table.
         **concat_kwargs: Keyword arguments for :func:`~anndata.concat`.
     """
     _, table_datatypes, datatype_samples = _get_table_groups(sdata)
@@ -750,9 +742,7 @@ def concat_tables(
 
 
 class BBox(NamedTuple):
-    """
-    Bounding box with optional min and max values for x, y, and z coordinates.
-    """
+    """Bounding box with optional min and max values for x, y, and z."""
 
     ymin: float | None = None
     ymax: float | None = None
@@ -763,8 +753,7 @@ class BBox(NamedTuple):
 
     @classmethod
     def from_dict(cls, bbox: float | dict[str, tuple[float, float]]) -> Self:
-        """
-        Create a BBox from a dictionary input.
+        """Create a BBox from a dictionary input.
 
         Args:
             bbox: A dictionary with keys "x" and "y" (optionally "z")
@@ -794,11 +783,10 @@ class BBox(NamedTuple):
             | tuple[float, float, float, float, float, float]
         ),
     ) -> Self:
-        """
-        Create a BBox from a sequence input.
+        """Create a BBox from a sequence input.
 
         Args:
-            seq: A sequence of (ymin, ymax, xmin, xmax) or
+            bbox: A sequence of (ymin, ymax, xmin, xmax) or
                 (ymin, ymax, xmin, xmax, zmin, zmax).
 
         Returns:
@@ -820,8 +808,7 @@ class BBox(NamedTuple):
             | None
         ) = None,
     ) -> Self | None:
-        """
-        Normalize the bounding box input to a named tuple.
+        """Normalize the bounding box input to a named tuple.
 
         Args:
             bbox: The bounding box input to normalize. This can be a dictionary
@@ -856,8 +843,7 @@ class BBox(NamedTuple):
 
     @property
     def as_array(self) -> np.ndarray:
-        """
-        Return the bounding box as a numpy array of shape (3, 2).
+        """Return the bounding box as a numpy array of shape (3, 2).
 
         Rows corresponding to (ymin, ymax), (xmin, xmax), and (zmin, zmax).
         Removes dimensions that are None.
@@ -874,9 +860,9 @@ class BBox(NamedTuple):
     def to_output_domain(
         self, spacing: np.ndarray
     ) -> tuple[tuple[int, int], tuple[float, float]]:
-        """
-        Return the bounding box in the output domain format of
-        ((output_shape), (output_origin), (spacing)).
+        """Return the bounding box in the output domain.
+
+        format of ((output_shape), (output_origin), (spacing)).
         """
         #
         physical_min = np.array([self.ymin, self.xmin])
@@ -895,9 +881,7 @@ def _get_scaled_bb(
     coordinate_system: str | None = None,
     transform: BaseTransformation | np.ndarray | None = None,
 ):
-    """
-    Get the scaled bounding box (xmin, ymin, xmax, ymax) for an element and
-    coordinate system.
+    """Get the scaled bounding box (xmin, ymin, xmax, ymax).
 
     Args:
         element: The element to get the bounding box for.

@@ -1,4 +1,4 @@
-"""irrefs tests"""
+"""irrefs tests."""
 
 from pathlib import Path
 
@@ -19,7 +19,7 @@ class TestSampleSpatialPaths:
     """Tests for SampleSpatialPaths."""
 
     @pytest.mark.parametrize(
-        "sampleid,sample_path",
+        ("sampleid", "sample_path"),
         [
             pytest.param(
                 SAMPLE_ID_1,

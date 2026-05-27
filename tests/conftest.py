@@ -1,62 +1,63 @@
 # pylint: skip-file
-# flake8: noqa
-
-"""my conftest"""
+# flake8: noqa: E402
+"""my conftest."""
 
 import shutil
 from pathlib import Path
 
 import dask
 import dask.array as da
+import geopandas as gpd
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+from shapely.geometry import Point
 from spatialdata.transformations.transformations import Identity
 from xarray import DataArray
 
-from ._factories import (
-    ImageConfig,
-    AstroPathConfig,
-    PolygonConfig,
-    create_axes,
-    create_image,
-    create_astropath_data,
-    create_polygons,
+from tests._factories import (
+    DEFAULT_RANDOM_SEED,
     LARGE_CELL_COUNT,
     LARGE_FIELD_COUNT,
     LARGE_REGION_COUNT,
-    DEFAULT_RANDOM_SEED,
+    AstroPathConfig,
+    ImageConfig,
+    PolygonConfig,
+    create_astropath_data,
+    create_axes,
+    create_image,
+    create_polygons,
     materialize_mergeconfig_file,
 )
-from ._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 
 @pytest.fixture
 def sampleid_pt15():
-    """A visium sampleid to test.
-    has rna data
-    """
+    """A visium sampleid to test, has rna data."""
     return "pt15"
 
 
 @pytest.fixture
 def sampleid_pt19():
-    """A second visium sampleid to test.
-    has rna data
-    """
+    """A second visium sampleid to test, has rna data."""
     return "pt19"
 
 
 @pytest.fixture(params=["pt15", "pt19"])
 def visium_sampleid(request):
+    """Parametrized fixture for visium sample IDs."""
     return request.param
 
 
 @pytest.fixture
 def sampleid_astropath():
-    """An astropath sampleid to test.
-    has mIF data
-    """
+    """An astropath sampleid to test, has mIF data."""
     return "test_astrosample"
 
 
@@ -85,25 +86,23 @@ def create_samples_csv(data_path):
 
 
 @pytest.fixture(scope="session")
-def datafiles(tmp_path_factory, request):
-    """
-    Copy the data files to a temporary directory for testing.
-    """
+def datafiles(tmp_path_factory):
+    """Copy the data files to a temporary directory for testing."""
     dst = tmp_path_factory.mktemp("data")
     shutil.copytree(DATA_DIR, dst, dirs_exist_ok=True)
     #
     create_samples_csv(dst)
     materialize_mergeconfig_file(dst)
 
-    def cleanup():
+    try:
+        yield dst
+    finally:
         shutil.rmtree(dst, ignore_errors=True)
-
-    request.addfinalizer(cleanup)
-    return dst
 
 
 @pytest.fixture
 def mock_image_properties_axes(mocker):
+    """Mock the axes property of ImageProperties.from_spatial_image."""
     axes = create_axes()
     _ = mocker.patch(
         "sidus.tools.handlers._images.ImageProperties.from_spatial_image",
@@ -115,6 +114,7 @@ def mock_image_properties_axes(mocker):
 
 @pytest.fixture
 def image_cyx():
+    """Create a dummy image with dimensions (c, y, x) for testing."""
     data = da.zeros((3, 64, 128), dtype=np.uint16)
 
     return DataArray(
@@ -136,12 +136,14 @@ def image_cyx():
 
 @pytest.fixture
 def axes2d():
+    """Create standard 2D axes configuration for testing."""
     return create_axes()
 
 
 @pytest.fixture
 def axes3d():
-    return create_axes(ndim=4)
+    """Create standard 3D axes configuration for testing."""
+    return create_axes(ndim=3)
 
 
 # ============================================================================
@@ -282,6 +284,26 @@ def astropath_large():
     return create_astropath_data(config)
 
 
+@pytest.fixture
+def points_gdf():
+    """Create simple point geometry data for datashader rendering tests."""
+    gdf = gpd.GeoDataFrame(
+        {
+            "value": [1.0, 2.0, 3.0, 4.0],
+            "group": ["a", "b", "a", "b"],
+            "geometry": [
+                Point(0.0, 0.0),
+                Point(256.0, 0.0),
+                Point(0.0, 256.0),
+                Point(256.0, 256.0),
+            ],
+        },
+        geometry="geometry",
+    )
+    gdf.attrs = {"transform": {"global": Identity()}}
+    return gdf
+
+
 # ============================================================================
 # Polygon Fixtures
 # ============================================================================
@@ -308,11 +330,6 @@ def polygon_large():
     return create_polygons(config)
 
 
-# ============================================================================
-# High-Impact Composite Fixtures (60+ uses in test suite)
-# ============================================================================
-
-
 @pytest.fixture
 def dummy_sdata():
     """Create a dummy SpatialData with one table, image, and shapes.
@@ -326,7 +343,6 @@ def dummy_sdata():
     Returns:
         SpatialData object with minimal configuration.
     """
-
     return _dummy_sdata()
 
 
@@ -346,12 +362,14 @@ def dummy_sdata_parametrized(request):
     - Custom sample IDs
 
     Args:
+        request: Pytest request object containing parameters:
         polygon_small: Pre-configured polygon fixture (6 cells).
+        with_attrs: Whether to include sidus metadata attributes.
+        sampleid: Custom sample ID to use in the SpatialData.
 
     Returns:
         SpatialData object with specified configuration.
     """
-
     return _dummy_sdata(**request.param)
 
 
@@ -368,5 +386,15 @@ def mock_sdata_image(image_medium):
     Returns:
         SpatialData object with image, table, and shapes.
     """
-
     return _dummy_sdata(image=image_medium)
+
+
+@pytest.fixture(autouse=True)
+def close_matplotlib_figures():
+    """Automatically close Matplotlib figures before and after each test.
+
+    prevents resource leaks.
+    """
+    plt.close("all")
+    yield
+    plt.close("all")

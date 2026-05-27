@@ -1,40 +1,37 @@
-"""
-Module to hold classes and functions for reading different types of images.
-"""
+"""Module for classes and functions for reading different types of images."""
 
 from abc import abstractmethod
 from collections.abc import Mapping
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypeAlias
 
 import dask.array as da
 import nibabel as nib
-from nibabel.spatialimages import SpatialImage
 import numpy as np
+import tifffile
+import zarr
 from multiscale_spatial_image import to_multiscale
+from nibabel.spatialimages import SpatialImage
 from ome_zarr.io import ZarrLocation
 from ome_zarr.reader import Multiscales, Reader
 from spatial_image import to_spatial_image
-import tifffile
-from xarray import DataArray, DataTree, open_zarr, Dataset
-import zarr
+from xarray import DataArray, Dataset, DataTree, open_zarr
 
+from sidus.io.loaders._transforms import (
+    _transform_from_xarray,
+    validate_transform_dict,
+)
 from sidus.tools.image_utils import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,
 )
 
-from sidus.io.loaders._transforms import (
-    validate_transform_dict,
-    _transform_from_xarray,
-)
-
 DEFAULT_COORDINATE_SYSTEM = "intrinsic"
 
 
-class ImageType(str, Enum):
+class ImageType(StrEnum):
     """Types of images supported."""
 
     DATAARRAY = "dataarray"
@@ -51,8 +48,7 @@ ImageInputTypes: TypeAlias = (
 
 
 class ImageReaderBase:
-    """
-    Base class for image reading operations.
+    """Base class for image reading operations.
 
     Args:
         image_path: The path to the image, which can be a string, Path,
@@ -71,8 +67,7 @@ class ImageReaderBase:
         return self._type
 
     def _validate_transform_dict(self, *args, **kwargs) -> dict:
-        """
-        Validate the transform dict for the image.
+        """Validate the transform dict for the image.
 
         The wrapper is necessary to pass the ``reference_path``
         argument to the validation function, which is needed
@@ -91,9 +86,7 @@ class ImageReaderBase:
         xarrays: list[DataArray] | Mapping[str, DataArray],
         transforms: Mapping[str, Any],
     ):
-        """
-        Convert a list of xarrays to a datatree, and add transformations.
-        """
+        """Convert a list of xarrays to a datatree, and add transformations."""
         if isinstance(xarrays, Mapping):
             xarrays = list(xarrays.values())
         #
@@ -122,8 +115,7 @@ class ImageReaderBase:
 
 
 class DataArrayImageReader(ImageReaderBase):
-    """
-    Image reader for zarr stores following the xarray DataArray specification.
+    """Image reader for zarr stores following xarray DataArray specification.
 
     Args:
         image_path: The path to the image, which can be a string, Path,
@@ -136,8 +128,7 @@ class DataArrayImageReader(ImageReaderBase):
         super().__init__(image_path)
 
     def _parse_xarray(self, image: DataArray | Dataset) -> DataArray:
-        """parse an xarray object to get the image dataarray"""
-
+        """Parse an xarray object to get the image dataarray."""
         if isinstance(image, Dataset):
             image = image["image"]
         #
@@ -151,9 +142,7 @@ class DataArrayImageReader(ImageReaderBase):
         return _validate_image_dims(image)
 
     def _read_to_dataarray(self, group: str | None = None, **_) -> DataArray:
-        """
-        Read the image and return as a DataArray.
-        """
+        """Read the image and return as a DataArray."""
         #
         if isinstance(self._image_path, (str, Path)):
             image = open_zarr(
@@ -168,10 +157,8 @@ class DataArrayImageReader(ImageReaderBase):
         return self._parse_xarray(image)
 
     def _get_transform(self, image: DataArray) -> dict:
-        """
-        get ome transformation from the xarray coords
-        """
-        transforms = [
+        """Get ome transformation from the xarray coords."""
+        return [
             self._validate_transform_dict(
                 image,
                 transform=_transform_from_xarray(image),
@@ -179,21 +166,16 @@ class DataArrayImageReader(ImageReaderBase):
             ),
             self._validate_transform_dict(image),
         ]
-        #
-        return transforms
 
     def read(self, **kwargs) -> DataArray:
-        """
-        Read the image and return as a DataArray.
-        """
+        """Read the image and return as a DataArray."""
         image = self._read_to_dataarray(**kwargs)
         image.attrs["transform_dict"] = self._get_transform(image)
         return _compute_coordinates(image)
 
 
 class DataTreeImageReader(DataArrayImageReader):
-    """
-    Image reader for zarr stores following the xarray DataTree specification.
+    """Image reader for zarr stores following the xarray DataTree specification.
 
     Args:
         image_path: The path to the image, which can be a string, Path,
@@ -206,9 +188,7 @@ class DataTreeImageReader(DataArrayImageReader):
         super().__init__(image_path)
 
     def _read_to_dataarrays(self) -> list[DataArray]:
-        """
-        Read the image and return as a list of xarrays.
-        """
+        """Read the image and return as a list of xarrays."""
         #
         if isinstance(self._image_path, DataTree):
             return [
@@ -231,9 +211,7 @@ class DataTreeImageReader(DataArrayImageReader):
         return [self._read_to_dataarray(group=scale) for scale in scales]
 
     def read(self, **_) -> DataTree:
-        """
-        Read the image and return as a DataTree.
-        """
+        """Read the image and return as a DataTree."""
         data = self._read_to_dataarrays()
         #
         transforms = self._get_transform(data[0])
@@ -242,8 +220,7 @@ class DataTreeImageReader(DataArrayImageReader):
 
 
 class NIFTIImageReader(ImageReaderBase):
-    """
-    Image reader for nifti images.
+    """Image reader for nifti images.
 
     Args:
         image_path: The path to the image, which can be a string or Path.
@@ -261,13 +238,10 @@ class NIFTIImageReader(ImageReaderBase):
         #
         image = _validate_image_dims(image, input_dims=("y", "x", "c"))
         #
-        scale = dict(zip(["y", "x"], properties.spacing))
-        origin = dict(zip(["y", "x"], properties.origin))
+        scale = dict(zip(["y", "x"], properties.spacing, strict=True))
+        origin = dict(zip(["y", "x"], properties.origin, strict=True))
         #
-        if image.ndim == 2:
-            dims = ("y", "x")
-        else:
-            dims = ("c", "y", "x")
+        dims = ("y", "x") if image.ndim == 2 else ("c", "y", "x")
         #
         image: DataArray = to_spatial_image(
             image, dims=dims, scale=scale, translation=origin
@@ -296,15 +270,12 @@ class NIFTIImageReader(ImageReaderBase):
         return self._to_spatial_image(image)
 
     def read(self, **_) -> DataArray:
-        """
-        Read the image and return as a DataArray.
-        """
+        """Read the image and return as a DataArray."""
         return self._from_nifti(str(self._image_path))
 
 
 class NDPIImageReader(ImageReaderBase):
-    """
-    Image reader for ndpi images.
+    """Image reader for ndpi images.
 
     Args:
         image_path: The path to the image, which can be a string or Path.
@@ -400,8 +371,7 @@ class NDPIImageReader(ImageReaderBase):
 
 
 def _get_astropath_image_version(store) -> str:
-    """
-    Gets the AstroPath ImageVersion from the zarr store.
+    """Gets the AstroPath ImageVersion from the zarr store.
 
     Will return '0.0' if not found.
     """
@@ -411,8 +381,7 @@ def _get_astropath_image_version(store) -> str:
 
 
 class OMEZarrImageReader(ImageReaderBase):
-    """
-    Image reader for OME-Zarr stores.
+    """Image reader for OME-Zarr stores.
 
     Args:
         image_path: The path to the image, which can be a string or Path.
@@ -485,8 +454,7 @@ class OMEZarrImageReader(ImageReaderBase):
         spatial: bool = False,
         fallback: bool = False,
     ) -> list[dict]:
-        """
-        Get the axes for a coordinate system by name.
+        """Get the axes for a coordinate system by name.
 
         By default, the intrinsic coordinate system is used if no name is
         provided. ``Fallback`` can be used to use the intrinsic coordinate
@@ -563,8 +531,7 @@ class OMEZarrImageReader(ImageReaderBase):
     def _validate_output_coordinate_systems(
         self, transforms: list[dict]
     ) -> list[dict]:
-        """
-        Validate the output coordinate systems across all transformations.
+        """Validate the output coordinate systems across all transformations.
 
         Ensures only one transformation with the 'physical' output
         coordinate system (taken to specify the physical coordinate
@@ -617,9 +584,7 @@ class OMEZarrImageReader(ImageReaderBase):
         return [to_spatial_image(sc_data, **kw) for sc_data in self._node.data]
 
     def read(self, **_) -> DataTree:
-        """
-        Read the image and return as a DataTree.
-        """
+        """Read the image and return as a DataTree."""
         if _get_astropath_image_version(self._image_path) != "1.0":
             raise ValueError(
                 "Unsupported AstroPath ImageVersion. Expected '1.0', got "
@@ -637,8 +602,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
 
 class OMEZarrDisplacementFieldReader(ImageReaderBase):
-    """
-    Reader for OME-Zarr displacement-field stores.
+    """Reader for OME-Zarr displacement-field stores.
 
     Returns a DataArray with dims such as ("y", "x", "d").
 
@@ -738,8 +702,8 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         translation = [t + 0.5 for t in translation]
         spatial_axes_names = [axis["name"] for axis in spatial_axes]
         #
-        spacing = dict(zip(spatial_axes_names, scale))
-        origin = dict(zip(spatial_axes_names, translation))
+        spacing = dict(zip(spatial_axes_names, scale, strict=True))
+        origin = dict(zip(spatial_axes_names, translation, strict=True))
 
         return spacing, origin
 
@@ -791,14 +755,11 @@ IMAGE_READER_REGISTRY = {
 
 
 class ImageReader:
-    """
-    Class for reading images from various store formats.
-    """
+    """Class for reading images from various store formats."""
 
     @classmethod
     def create(cls, image_path: ImageInputTypes) -> ImageReaderBase:
-        """
-        Create an image reader based on the type of the input image.
+        """Create an image reader based on the type of the input image.
 
         Args:
             image_path: The path to the image, which can be a string, Path,
@@ -812,9 +773,7 @@ class ImageReader:
         return reader_class(image_path)
 
     def _infer_zarr_type(self, image_path: str | Path) -> str:
-        """
-        Infer the type of a zarr store based on its structure.
-        """
+        """Infer the type of a zarr store based on its structure."""
         z = ZarrLocation(image_path)
         #
         if not z.exists():
@@ -842,8 +801,7 @@ class ImageReader:
         )
 
     def _infer_image_type(self, image_path: ImageInputTypes) -> str:
-        """
-        Infer the type of the input image based on its type and structure.
+        """Infer the type of the input image based on its type and structure.
 
         Args:
             image_path: The path to the image, which can be a string, Path,
@@ -881,8 +839,7 @@ class ImageReader:
         )
 
     def get_image_reader(self, reader_type: str) -> ImageReaderBase:
-        """
-        Get the appropriate image reader class based on the inferred type.
+        """Get the appropriate image reader class based on the inferred type.
 
         Args:
             reader_type: The type of the image reader.
@@ -890,15 +847,14 @@ class ImageReader:
         Returns:
             The class implementing the image reader.
         """
-        reader_class = IMAGE_READER_REGISTRY.get(reader_type, None)
+        reader_class = IMAGE_READER_REGISTRY.get(reader_type)
         if reader_class is None:
             raise ValueError(f"Reader type {reader_type} is not valid.")
         return reader_class
 
 
 def read_image(image_path: ImageInputTypes) -> DataArray | DataTree:
-    """
-    Read an image from the given path and return as a DataArray or DataTree.
+    """Read an image from the given path and return as a DataArray or DataTree.
 
     Args:
         image_path: The path to the image.

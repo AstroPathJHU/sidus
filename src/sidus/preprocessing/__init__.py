@@ -1,9 +1,9 @@
-"""preprocessing module for sidus"""
+"""preprocessing module for sidus."""
 
 from sidus.preprocessing.mif_normalization import (
-    normalize_and_scale_mif,
-    map_phenotypes_to_columns,
     compute_noise_shift_correction,
+    map_phenotypes_to_columns,
+    normalize_and_scale_mif,
 )
 
 __all__ = (

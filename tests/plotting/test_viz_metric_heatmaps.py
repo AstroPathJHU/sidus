@@ -1,22 +1,17 @@
 # pylint: disable=protected-access
-"""
-tests for plotting heatmaps in sidus
-"""
+"""tests for plotting heatmaps in sidus."""
 
 import numpy as np
 import pytest
 
 from sidus import plotting as pl
-
-from .._helpers_tests import preprocessed_sample
+from tests._helpers_tests import preprocessed_sample
 
 
 def check_indices_list(
     indices, n_vals, expected_length, expected_subset=None, expected_start=None
 ):
-    """
-    Check that the indices list has the expected properties.
-    """
+    """Check that the indices list has the expected properties."""
     assert isinstance(indices, list)
     assert len(indices) == expected_length
     assert n_vals == expected_length
@@ -27,9 +22,7 @@ def check_indices_list(
 
 
 def check_indices_dict(indices, n_vals, expected_length, expected_categories):
-    """
-    Check that the indices dictionary has the expected properties.
-    """
+    """Check that the indices dictionary has the expected properties."""
     assert isinstance(indices, dict)
     assert len(indices) == len(expected_categories)
     assert set(indices.keys()) == set(expected_categories)
@@ -275,9 +268,7 @@ class TestVizMetricHeatmaps:
     def test_heatmap_class_init_groupby_var_groups_errors(
         self, sampleid_pt15, datafiles
     ):
-        """
-        Test heatmap initialization errors for groupby_groups and var_groups.
-        """
+        """Test heatmap init errors for groupby_groups and var_groups."""
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
@@ -317,9 +308,7 @@ class TestVizMetricHeatmapsRanked:
     def test_heatmap_class_init_rank_var_by_var_column(
         self, sampleid_pt15, datafiles
     ):
-        """
-        Test heatmap class initialization with rank_var_by and var_column.
-        """
+        """Test heatmap init errors with rank_var_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         #
         hpl = pl.viz_metric_heatmaps.CompositeHeatmap(
@@ -370,9 +359,7 @@ class TestVizMetricHeatmapsRanked:
     def test_heatmap_class_init_rank_var_by_errors(
         self, sampleid_pt15, datafiles
     ):
-        """
-        Test heatmap class initialization errors with rank_var_by parameter.
-        """
+        """Test heatmap init errors with rank_var_by parameter."""
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
@@ -530,9 +517,7 @@ class TestVizMetricHeatmapsRanked:
     def test_heatmap_class_init_rank_obs_by_groupby(
         self, sampleid_pt15, datafiles
     ):
-        """
-        Test heatmap class initialization with rank_obs_by and groupby.
-        """
+        """Test heatmap class initialization with rank_obs_by and groupby."""
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )

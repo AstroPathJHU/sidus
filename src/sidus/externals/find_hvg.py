@@ -1,5 +1,4 @@
-"""
-Default pipelines to transform data and find highly variable genes.
+"""Default pipelines to transform data and find highly variable genes.
 
 Two pipelines exist, one for basic workflow in `scanpy` and one using
 `sctransform` with an R extension (R must be installed).
@@ -9,9 +8,9 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from anndata import AnnData
 import numpy as np
 import scanpy as sc
+from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
@@ -22,8 +21,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 @_docstring.interpd
 class FindHVGScanpy(TablesAnalyzer):
-    """
-    `scanpy` method to normalize data and find hvg iterating on samples.
+    """`scanpy` method to normalize data and find hvg iterating on samples.
 
     Runs the normalize, log1p, and highly variable genes preprocessing
     steps from `scanpy`.
@@ -49,6 +47,7 @@ class FindHVGScanpy(TablesAnalyzer):
         },
     }
 
+    @_docstring.interpd
     def basic_scanpy(
         self,
         on_project: bool = True,
@@ -57,8 +56,7 @@ class FindHVGScanpy(TablesAnalyzer):
         log1p: Mapping[str, Any] = MappingProxyType({}),
         find_hvg: Mapping[str, Any] = MappingProxyType({}),
     ):
-        """
-        Run basic scanpy hvg pipeline
+        """Run basic scanpy hvg pipeline.
 
         Args:
             %(on_project)s
@@ -100,8 +98,7 @@ def basic_scanpy(
     find_hvg: Mapping[str, Any] = True,
     **kwargs,
 ):
-    """
-    `scanpy` method to normalize data and find hvg iterating on samples.
+    """`scanpy` method to normalize data and find hvg iterating on samples.
 
     Runs the normalize, log1p, and highly variable genes preprocessing
     steps from `scanpy`.
@@ -129,8 +126,7 @@ def basic_scanpy(
 
 @_docstring.interpd
 class FindHVGSCTransform(TablesAnalyzer):
-    """
-    `SCTransform` method to normalize data and find hvg iterating on samples.
+    """`SCTransform` method to normalize data and find hvg iterating on samples.
 
     Contains methods to run `SCTransform` from R on the input samples. Sets
     up R and checks for `Seurat` installation on `init`.
@@ -190,8 +186,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         self._mimic_seurat_v3 = mimic_seurat_v3
 
     def _handle_kwargs(self, **kwargs):
-        """
-        Sets default kwargs and create an argument string that can be passed.
+        """Sets default kwargs and create an argument string that can be passed.
 
         Sets `verbose` and `return_only_var_genes` to `False`. Will replace
         any input '_' to '.'.
@@ -201,13 +196,12 @@ class FindHVGSCTransform(TablesAnalyzer):
         # kwargs.setdefault("vars_to_regress", "'percent.mt'")
         #
         kwargs_str = RUtils.r_string_from_kwargs(**kwargs)
-        vtr = kwargs.get("vars_to_regress", None)
+        vtr = kwargs.get("vars_to_regress")
         vtr = [vtr] if isinstance(vtr, str) else vtr
         return kwargs_str, vtr
 
     def run_sctransform(self, layer, cell_names, gene_names, obs, **kwargs):
-        """
-        Run SCTransform on a matrix of genes x cells.
+        """Run SCTransform on a matrix of genes x cells.
 
         work flow adapted from
         https://github.com/scverse/scanpy/issues/1643#issuecomment-1564578200
@@ -229,8 +223,8 @@ class FindHVGSCTransform(TablesAnalyzer):
         """
         # pylint: disable=import-outside-toplevel
         import anndata2ri
-        from rpy2.robjects import r, pandas2ri
         import rpy2.robjects.packages as rpackages
+        from rpy2.robjects import pandas2ri, r
         from rpy2.robjects.conversion import localconverter
 
         kwargs = self._handle_kwargs(**kwargs)
@@ -266,7 +260,7 @@ class FindHVGSCTransform(TablesAnalyzer):
             feature_attrs = f"{self.MODEL_LIST}${a[0]}@{self.FEATURE_ATTRS}"
             #
             var_features = (
-                list((r(f"{self.ASSAY}@var.features"))),
+                list(r(f"{self.ASSAY}@var.features")),
                 r(f"{feature_attrs}$gmean"),
                 r(f"{feature_attrs}$variance"),
                 r(f"{feature_attrs}$residual_variance"),
@@ -280,7 +274,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     ) -> AnnData:
         #
         filtout_genes = list(set(gene_names) - set(sct_gene_names))
-        filtout_indicator = np.in1d(gene_names, filtout_genes)
+        filtout_indicator = np.isin(gene_names, filtout_genes)
         return adata[:, ~filtout_indicator].copy()
 
     def _add_sct_layers(self, adata: AnnData, sct_data: tuple):
@@ -356,8 +350,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         on_samples: bool = True,
         **kwargs,
     ):
-        """
-        Runs SCTransform on a set of samples and adds the result as new tables.
+        """Runs SCTransform on a set of samples, adds the result as new tables.
 
         Will add the corrected counts data and log transformed data as new
         :attr:`~anndata.AnnData.layers`, naming them as `{key_added}_counts`
@@ -397,8 +390,7 @@ def sctransform(
     r_version: str | None = None,
     **kwargs,
 ):
-    """
-    Runs SCTransform on a set of samples and adds the result as new tables.
+    """Runs SCTransform on a set of samples and adds the result as new tables.
 
     Will add the corrected counts data and log transformed data as new
     :attr:`~anndata.AnnData.layers`, naming them as `{key_added}_counts`

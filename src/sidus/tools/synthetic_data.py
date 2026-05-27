@@ -1,5 +1,4 @@
-"""
-Synthetic data generation for testing and demonstration purposes.
+"""Synthetic data generation for testing and demonstration purposes.
 
 This module provides functions to create synthetic
 tissue images with realistic cell shapes, textures,
@@ -51,9 +50,7 @@ class SyntheticDataGenerator:
     def _validate_input_list_param(
         self, param: list | float, n: int, name: str
     ) -> list:
-        """
-        Validate that a parameter is either a list of length or a single value.
-        """
+        """Validate that a parameter is either a list or a single value."""
         #
         if isinstance(param, str):
             raise TypeError(f"{name} cannot be a string.")
@@ -139,7 +136,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
             ]
             #
             for i, (sigma, pct) in enumerate(
-                zip(self.region_sigmas, self.region_pcts)
+                zip(self.region_sigmas, self.region_pcts, strict=True)
             ):
                 # remove any previously assigned regions to ensure
                 # non-overlapping
@@ -164,8 +161,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     def _generate_mask(
         self, sigma: float, pct: float, tissue_mask: np.ndarray = None
     ) -> np.ndarray:
-        """
-        Generate a mask and optionally restrict it to an initial mask.
+        """Generate a mask and optionally restrict it to an initial mask.
 
         Can be used to create sub-regions within the tissue mask. Percentages
         should be relative to the tissue region minus the edge buffer
@@ -193,9 +189,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
 
 
 class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
-    """
-    Render synthetic multi-channel images using a tissue mask as a basis.
-    """
+    """Render synthetic multi-channel images using a tissue mask as a basis."""
 
     def __init__(
         self,

@@ -1,5 +1,4 @@
-"""
-Classes for creating HoloViews elements using the `var` and `obs` nomenclature.
+"""Classes for creating HoloViews elements using the `var` and `obs`.
 
 The classes do not directly take `anndata` objects, but rather a dictionary
 with keys corresponding to the `var` or `obs` groups and values corresponding
@@ -19,8 +18,7 @@ from sidus.shared._constants import PlotDocs
 
 
 class ObsVarElementBase(ParamPlotBase):
-    """
-    Utility class for custom element creation in HoloViews.
+    """Utility class for custom element creation in HoloViews.
 
     Base class providing methods to create custom grouped elements using
     the `var` and `obs` nomenclature used for `anndata` objects, where by
@@ -67,27 +65,21 @@ class ObsVarElementBase(ParamPlotBase):
 
     @property
     def is_horizontal(self) -> bool:
-        """
-        Returns `True` if the data should be plotted horizontally.
-        """
+        """Returns `True` if the data should be plotted horizontally."""
         return (self.element == "obs" and not self.invert_axes) or (
             self.element == "var" and self.invert_axes
         )
 
     @property
     def group_size_order(self):
-        """
-        Returns the order of the categories based on their size.
-        """
+        """Returns the order of the categories based on their size."""
         return np.argsort([len(self.indices[v]) for v in self.groupby_order])[
             ::-1
         ]
 
 
 class CategorySegments(ObsVarElementBase):
-    """
-    Create category segment labels which can be added to a HoloViews plot.
-    """
+    """Create category segment labels which can be added to a HoloViews plot."""
 
     kind = param.Selector(
         default="category_segments", objects=["category_segments"]
@@ -103,9 +95,7 @@ class CategorySegments(ObsVarElementBase):
 
     @property
     def _buffer_positions(self):
-        """
-        Returns the horizontal segment positions for the categories.
-        """
+        """Returns the horizontal segment positions for the categories."""
         x, y, c = [], [], []
         for cat_idx in self.group_size_order:
             cat = self.groupby_order[cat_idx]
@@ -124,9 +114,7 @@ class CategorySegments(ObsVarElementBase):
 
     @property
     def buffer_positions(self):
-        """
-        Returns the segment positions based on the direction.
-        """
+        """Returns the segment positions based on the direction."""
         x, y, c = self._buffer_positions
         if self.is_horizontal:
             return [(x, y, c)]
@@ -134,9 +122,7 @@ class CategorySegments(ObsVarElementBase):
 
     @property
     def positions(self):
-        """
-        Returns the segment positions based on the direction.
-        """
+        """Returns the segment positions based on the direction."""
         paths = []
         for category_idx in self.group_size_order:
             category = self.groupby_order[category_idx]
@@ -166,8 +152,7 @@ class CategorySegments(ObsVarElementBase):
         return hv.Path([(y, x)]).opts(line_width=0, color=None)
 
     def _render_buffers(self):
-        """
-        Renders the buffers based on the current parameters.
+        """Renders the buffers based on the current parameters.
 
         Returns:
             holoviews.Path: The rendered buffers.
@@ -187,8 +172,7 @@ class CategorySegments(ObsVarElementBase):
         )
 
     def render_segments(self):
-        """
-        Renders the segments based on the current parameters.
+        """Renders the segments based on the current parameters.
 
         Returns:
             holoviews.Path: The rendered segments.
@@ -203,8 +187,7 @@ class CategorySegments(ObsVarElementBase):
 
 
 class CategoryLabels(ObsVarElementBase):
-    """
-    Creates category labels which can be added to a HoloViews plot.
+    """Creates category labels which can be added to a HoloViews plot.
 
     This class is used to create labels for categories in a heatmap style plot.
     The labels are positioned based on the indices of the categories and the
@@ -219,9 +202,7 @@ class CategoryLabels(ObsVarElementBase):
 
     @property
     def positions(self):
-        """
-        Returns the segment positions based on the direction.
-        """
+        """Returns the segment positions based on the direction."""
         positions = []
         for cat in self.groupby_order:
             inds = self.indices[cat]
@@ -230,16 +211,13 @@ class CategoryLabels(ObsVarElementBase):
         return positions
 
     def _position(self, cat, ind_label, clbl):
-        """
-        Returns labels positions for categories.
-        """
+        """Returns labels positions for categories."""
         if self.is_horizontal:
             return [(f"{cat}-{ind_label}", self.groupby, clbl)]
         return [(self.groupby, f"{cat}-{ind_label}", clbl)]
 
     def render_labels(self):
-        """
-        Renders the segments based on the current parameters.
+        """Renders the segments based on the current parameters.
 
         Returns:
             holoviews.Segments: The rendered segments.
@@ -251,9 +229,7 @@ class CategoryLabels(ObsVarElementBase):
 
 
 class Dendrogram(ObsVarElementBase):
-    """
-    Basic class for building a dendrogram
-    """
+    """Basic class for building a dendrogram."""
 
     kind = param.Selector(default="dendrogram", objects=["dendrogram"])
     dendrogram_data = param.Dict(
@@ -277,8 +253,7 @@ class Dendrogram(ObsVarElementBase):
         self._get_category_locations()
 
     def _on_dendrogram_data_change(self, dendrogram_data, indices):
-        """
-        Parse the dendrogram data to extract the necessary information.
+        """Parse the dendrogram data to extract the necessary information.
 
         This method sets the `groupby_order`, `dcoord`, and `icoord` attributes
         based on the provided `dendrogram_data` (groupby_order corresponds to
@@ -286,7 +261,6 @@ class Dendrogram(ObsVarElementBase):
         or uses the default structure from scipy to extract the relevant
         information.
         """
-
         if dendrogram_data is None or not isinstance(dendrogram_data, dict):
             raise ValueError(
                 "Dendrogram data must be provided and must be a dictionary,"
@@ -303,7 +277,9 @@ class Dendrogram(ObsVarElementBase):
             self.icoord = dendrogram_data["icoord"]
         #
         if not indices:
-            indices = dict(zip(groupby_order, [None] * len(groupby_order)))
+            indices = dict(
+                zip(groupby_order, [None] * len(groupby_order), strict=True)
+            )
         #
         return groupby_order, indices
 
@@ -332,8 +308,7 @@ class Dendrogram(ObsVarElementBase):
         self.dendro_mid_points = mid_points
 
     def _stack_coords(self, x, y):
-        """
-        Stack the coordinates based on the orientation of the dendrogram.
+        """Stack the coordinates based on the orientation of the dendrogram.
 
         Args:
             x: The x-coordinates.
@@ -351,24 +326,26 @@ class Dendrogram(ObsVarElementBase):
         if self.dendro_locs is None:
             return [
                 self._stack_coords(x, y)
-                for x, y in zip(self.icoord, self.dcoord)
+                for x, y in zip(self.icoord, self.dcoord, strict=True)
             ]
         #
         n_groups = len(self.groupby_order)
         _paths = []
         imax = 10 * math.ceil(np.max(self.icoord) / 10)
         # shift the x-coordinates
-        for x, y in zip(self.icoord, self.dcoord):
+        for x, y in zip(self.icoord, self.dcoord, strict=True):
             _shifted = ((np.array(x) - 5) / imax) * n_groups
             x_new = [
                 self.dendro_locs[_base]
                 + self.dendro_mid_points[_base + 1] * _offset
-                for _base, _offset in zip(_shifted.astype(int), _shifted % 1)
+                for _base, _offset in zip(
+                    _shifted.astype(int), _shifted % 1, strict=True
+                )
             ]
             _paths.append(self._stack_coords(x_new, y))
         #
         return _paths
 
     def render_dendrogram(self):
-        """render the dendrogram"""
+        """Render the dendrogram."""
         return hv.Path(self._get_dendrogram_paths()).opts(**self.plot_options)

@@ -1,17 +1,15 @@
-"""
-Tests for base elements in the resolver module.
-"""
+"""Tests for base elements in the resolver module."""
 
-from anndata import AnnData
 import numpy as np
 import pytest
+from anndata import AnnData
 
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
     ElementRequestSet,
-    SpatialContext,
     ResolvedCandidate,
+    SpatialContext,
     TargetConfig,
 )
 from sidus.tools.sdata_utils import BBox
@@ -136,9 +134,7 @@ class TestElementRequestSet:
     def test_should_extend_request_sets_when_additional_requests_are_added(
         self,
     ):
-        """
-        Extending request sets should merge sample_base and append requests.
-        """
+        """Extending request sets should merge sample_base, append requests."""
         first = ElementRequestSet(
             sample_base={"sampleA": {"foo": "one"}},
             sample_requests=[ElementRequest(sampleid="sampleA")],

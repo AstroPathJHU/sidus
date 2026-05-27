@@ -1,17 +1,15 @@
-"""
-Base class for analysis.
-"""
+"""Base class for analysis."""
 
 from collections.abc import Mapping
 from typing import Any
 
-from anndata import AnnData
 import numpy as np
-from numpy.typing import NDArray
 import scanpy as sc
+from anndata import AnnData
+from numpy.typing import NDArray
 
 from sidus.logging.exceptions import RNAAnalysisInputError
-from sidus.shared._constants import GENESETCONST, DCONST
+from sidus.shared._constants import DCONST, GENESETCONST
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import _get_std_label
 from sidus.tools.handlers._tables import TablesAnalyzer
@@ -19,8 +17,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 @_docstring.interpd
 class GetMetrics(TablesAnalyzer):
-    """
-    Base class for gathering metrics for analysis.
+    """Base class for gathering metrics for analysis.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -31,8 +28,7 @@ class GetMetrics(TablesAnalyzer):
     def validate_var_sets(
         var_sets: str | Mapping[str, Any],
     ) -> dict[str, Any]:
-        """
-        Checks var set inputs and returns defaults if requested.
+        """Checks var set inputs and returns defaults if requested.
 
         Can be used to return the default var set list. If both inputs
         are empty or both are added, will return an error.
@@ -53,8 +49,7 @@ class GetMetrics(TablesAnalyzer):
         var_sets: str | Mapping[str, Any],
         **kwargs,
     ) -> None:
-        """
-        Use :func:`scanpy.tl.score_genes` to score a mapping of var sets.
+        """Use :func:`scanpy.tl.score_genes` to score a mapping of var sets.
 
         Args:
             table_name: The table name to perform the scoring on.
@@ -72,6 +67,7 @@ class GetMetrics(TablesAnalyzer):
             adata = self.thandler.table(table_name)
             sc.tl.score_genes(adata, var_ids, **kwargs)
 
+    @_docstring.interpd
     def score_vars(
         self,
         var_sets: str | Mapping[str, Any],
@@ -79,8 +75,7 @@ class GetMetrics(TablesAnalyzer):
         on_samples: bool = True,
         **kwargs,
     ) -> None:
-        """
-        Scores a mapping of var sets iterating on the datatype tables.
+        """Scores a mapping of var sets iterating on the datatype tables.
 
         Uses :meth:`~.GetMetrics._score_vars` to loop through the mappings
         and run each var set. That method in turn implements
@@ -109,8 +104,7 @@ class GetMetrics(TablesAnalyzer):
     def _index_and_count_vars(
         adata: AnnData, var_names: str | list[str]
     ) -> NDArray[np.floating[Any]]:
-        """
-        Do a summation on the `var_name` columns
+        """Do a summation on the `var_name` columns.
 
         Args:
             adata: The AnnData to perform the counting on.
@@ -129,8 +123,7 @@ class GetMetrics(TablesAnalyzer):
         table_name: str,
         var_sets: str | Mapping[str, Any],
     ) -> None:
-        """
-        Counts the total number of a set of vars and adds a column in obs.
+        """Counts the total number of a set of vars and adds a column in obs.
 
         Args:
             table_name: The table name to perform the counting on.
@@ -144,14 +137,14 @@ class GetMetrics(TablesAnalyzer):
             count_name = _get_std_label(var_set_id, DCONST.COUNTS_EXTEN)
             adata.obs[count_name] = self._index_and_count_vars(adata, var_ids)
 
+    @_docstring.interpd
     def count_vars(
         self,
         var_sets: str | Mapping[str, Any],
         on_project: bool = True,
         on_samples: bool = True,
     ) -> None:
-        """
-        Counts a mapping of var sets iterating on the datatype tables.
+        """Counts a mapping of var sets iterating on the datatype tables.
 
         Args:
             var_sets: A named default var set (i.e. "t_cells" or "b_cells")
@@ -176,8 +169,7 @@ def score_vars(
     on_samples: bool = True,
     **kwargs,
 ):
-    """
-    Counts a mapping of var sets iterating on the datatype tables.
+    """Counts a mapping of var sets iterating on the datatype tables.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -203,8 +195,7 @@ def count_vars(
     on_samples: bool = True,
     **kwargs,
 ):
-    """
-    Scores a mapping of var sets iterating on the datatype tables.
+    """Scores a mapping of var sets iterating on the datatype tables.
 
     Uses :meth:`~.GetMetrics._score_vars` to loop through the mappings
     and run each var set. That method in turn implements

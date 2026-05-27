@@ -1,24 +1,24 @@
-"""
-Image Style classes and related utilities for spatial plotting.
-"""
+"""Image Style classes and related utilities for spatial plotting."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 from matplotlib.colors import Colormap
+from spatialdata.transformations import get_transformation
 from xarray import DataTree
 
-from sidus.plotting._spatial._base_styles import SpatialStyleBase, PlotContext
+from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.tools._colors import ColorTransform
+from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.image_utils import ImageProperties
 
 
 @dataclass
 class ImageStyle(SpatialStyleBase):
-    """
-    Style for image display in spatial plots.
+    """Style for image display in spatial plots.
 
     Previous defaults:
 
@@ -56,8 +56,7 @@ class ImageStyle(SpatialStyleBase):
     def scale_from_bbox_and_axes(
         self, scales: list[str], plot_context: PlotContext
     ) -> str:
-        """
-        Get the best resolution provided a bounding box and viewport size
+        """Get the best resolution provided a bounding box and viewport size.
 
         The viewport size, found by the hxw and dpi, best size around 1024x1024
 
@@ -77,6 +76,11 @@ class ImageStyle(SpatialStyleBase):
                 "rendering images. Internal error if bbox is None at this "
                 "stage."
             )
+        tform = get_transformation(
+            self.data,
+            to_coordinate_system=plot_context.context.coordinate_system,
+        )
+        bbox = transform_bbox(bbox, tform, inverse=True)
         #
         viewport_size = plot_context.viewport_size
         scale = None
@@ -85,11 +89,10 @@ class ImageStyle(SpatialStyleBase):
             if scale == "/":
                 continue
             props = ImageProperties.from_spatial_image(self.data[scale].image)
-            spacing = props.spacing
             #
             extents = (
-                (bbox.ymax - bbox.ymin) / spacing[0],
-                (bbox.xmax - bbox.xmin) / spacing[1],
+                (bbox.ymax - bbox.ymin) / props.spacing[0],
+                (bbox.xmax - bbox.xmin) / props.spacing[1],
             )
             #
             if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
@@ -99,8 +102,7 @@ class ImageStyle(SpatialStyleBase):
 
 
 class ImageRenderer:
-    """
-    Renderer for images in spatial plots.
+    """Renderer for images in spatial plots.
 
     Gets the images at scales for the viewport and bounding box
     Color transform all images
@@ -133,6 +135,27 @@ class ImageRenderer:
         scales = list(self.style.data.groups)
         return self.style.scale_from_bbox_and_axes(scales, self.plot_context)
 
+    @staticmethod
+    def extent_from_center_coords(x, y, origin="upper"):
+        """Calculate the extent for imshow from center coordinates."""
+        x = np.asarray(x)
+        y = np.asarray(y)
+
+        dx = np.median(np.diff(x))
+        dy = np.median(np.diff(y))
+
+        left = x[0] - dx / 2
+        right = x[-1] + dx / 2
+
+        bottom = y[-1] + dy / 2
+        top = y[0] - dy / 2
+
+        if origin == "upper":
+            return [left, right, bottom, top]
+        if origin == "lower":
+            return [left, right, top, bottom]
+        raise ValueError("origin must be 'upper' or 'lower'")
+
     def render_image(self, element_id: str) -> None:
         """Render one image element onto the provided axis."""
         self.update_style(element_id)
@@ -157,10 +180,11 @@ class ImageRenderer:
             rgb_image.compute() if hasattr(rgb_image, "compute") else rgb_image
         )
         #
-        self.plot_context.ax.imshow(rgb_image, **self.style.kwargs)
+        x = image.coords["x"].values
+        y = image.coords["y"].values
+        extent = self.extent_from_center_coords(x, y, origin="upper")
         #
-        bbox = self.plot_context.context.bbox
-        if bbox.xmax > bbox.xmin:
-            self.plot_context.ax.set_xlim((bbox.xmin, bbox.xmax))
-        if bbox.ymax > bbox.ymin:
-            self.plot_context.ax.set_ylim((bbox.ymax, bbox.ymin))
+        self.plot_context.ax.imshow(
+            rgb_image, extent=extent, origin="upper", **self.style.kwargs
+        )
+        #

@@ -1,13 +1,14 @@
-"""
-Default pipelines to preprocess the data (filter genes and run qc metrics).
+"""Default pipelines to preprocess the data.
+
+filter genes and run qc metrics
 """
 
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pandas import Series
 import scanpy as sc
+from pandas import Series
 from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
@@ -16,13 +17,13 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 class PreProcessScanpy(TablesAnalyzer):
-    """
-    Basic preprocessing done by scanpy (filter genes/cells and run qc metrics).
+    """Basic preprocessing done by scanpy.
+
+    Runs filter genes/cells and run qc metrics.
     """
 
     def _sc_qc_metrics(self, table_name: str, **kwargs) -> None:
-        """
-        Get QC metrics on a single qc metric.
+        """Get QC metrics on a single qc metric.
 
         Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
         setting some default values.
@@ -40,14 +41,14 @@ class PreProcessScanpy(TablesAnalyzer):
         #
         sc.pp.calculate_qc_metrics(self.thandler.table(table_name), **kwargs)
 
+    @_docstring.interpd
     def sc_qc_metrics(
         self,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
     ) -> None:
-        """
-        Get QC metrics iterating on the datatype tables.
+        """Get QC metrics iterating on the datatype tables.
 
         Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
         setting some default values.
@@ -64,8 +65,7 @@ class PreProcessScanpy(TablesAnalyzer):
         )
 
     def _validate_qc_metric_exist(self, table_name: str, **kwargs) -> None:
-        """
-        Validate mertics was run on a table by checking for "total_gene_counts"
+        """Validate mertics was run on a table by checking "total_gene_counts".
 
         If not run then the QC metrics will be performed on the table.
 
@@ -120,11 +120,16 @@ class PreProcessScanpy(TablesAnalyzer):
         filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
     ):
-        """
-        Preprocess the data by running qc metrics and filter cells/genes.
+        """Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
             table_name: The table to run
+                :func:`scanpy.pp.calculate_qc_metrics`,
+                :func:`scanpy.pp.filter_genes`, and
+                :func:`scanpy.pp.filter_cells` on.
+            filter_housekeeping: Whether to filter housekeeping genes. If
+                ``False``, the QC metrics will be calculated for the
+                housekeeping genes but they will not be filtered out.
             qc_metrics_kwargs: Keyword argument mapping for
                 :func:`scanpy.pp.calculate_qc_metrics`.
             filter_genes_kwargs: Keyword argument mapping for
@@ -153,14 +158,14 @@ class PreProcessScanpy(TablesAnalyzer):
                 self.thandler.table(table_name), **filter_cells_kwargs
             )
 
+    @_docstring.interpd
     def preprocess(
         self,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
     ):
-        """
-        Preprocess the data by running qc metrics and filter cells/genes.
+        """Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
             %(on_project)s
@@ -182,8 +187,7 @@ def preprocess(
     filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
 ):
-    """
-    Preprocess the data by running qc metrics and filter cells/genes.
+    """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -215,8 +219,7 @@ def sc_qc_metrics(
     layer_name: str | None = None,
     **kwargs,
 ):
-    """
-    Get QC metrics iterating on the datatype tables.
+    """Get QC metrics iterating on the datatype tables.
 
     Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables
     setting some default values.

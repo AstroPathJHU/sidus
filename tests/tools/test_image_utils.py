@@ -1,6 +1,4 @@
-"""
-tests for image utilities
-"""
+"""tests for image utilities."""
 
 import dask.array as da
 import numpy as np
@@ -8,15 +6,15 @@ import pytest
 from xarray import DataArray
 
 from sidus.tools import image_utils as iu
-from .._helpers_tests import _test_spatial_image
+from tests._helpers_tests import _test_spatial_image
 
 
 @pytest.mark.parametrize(
-    "ndim,dims",
+    ("ndim", "dims"),
     [
-        [3, ("c", "y", "x")],
-        [4, ("c", "z", "y", "x")],
-        # [5, ("c", "t", "z", "y", "x")],
+        (3, ("c", "y", "x")),
+        (4, ("c", "z", "y", "x")),
+        # (5, ("c", "t", "z", "y", "x")),
     ],
 )
 def test_imageproperties(ndim, dims):
@@ -55,7 +53,7 @@ class TestImageHelpers:
         assert np.allclose(out.coords["x"].values, [1.0, 3.0, 5.0, 7.0])
 
     @pytest.mark.parametrize(
-        "image,dims,expected_shape",
+        ("image", "dims", "expected_shape"),
         [
             (np.zeros((5, 6, 2)), ["y", "x", "c"], (2, 5, 6)),
             (da.zeros((5, 2, 6)), ["y", "c", "x"], (2, 5, 6)),
@@ -87,7 +85,7 @@ class TestImageHelpers:
             iu._validate_image_dims(np.zeros((1, 2, 3, 4, 5)))
 
     @pytest.mark.parametrize(
-        "scale,expected",
+        ("scale", "expected"),
         [(0, "/scale0"), ("scale1", "scale1"), ("/scale0", "/scale0")],
     )
     def test_validate_image_scale_should_resolve_supported_names(
@@ -148,14 +146,12 @@ class TestGetImageMask:
 
     def test_get_image_mask_all_below_threshold(self):
         """Test get_image_mask when all pixels are below threshold."""
-
         img = np.full((5, 5), 0.2, dtype=np.float32)
         mask = iu.get_image_mask(img, threshold=0.5)
         assert np.all(mask == 0)
 
     def test_get_image_mask_all_above_threshold(self):
         """Test get_image_mask when all pixels are above threshold."""
-
         img = np.full((6, 6), 1.0, dtype=np.float32)
         mask = iu.get_image_mask(
             img,
@@ -234,25 +230,25 @@ class TestWeights:
         assert wt.max() <= 1.0
 
     def test_cosine_weights_non_uniform(self):
-        """Test with non-uniform shape"""
+        """Test with non-uniform shape."""
         s = (16, 1024)
         wt = iu.raised_cosine_weights(s)
         assert wt.shape == s
 
     def test_cosine_weights_non_uniform_with_border(self):
-        """Test with non-uniform shape and border"""
+        """Test with non-uniform shape and border."""
         s = (16, 1024)
         wt = iu.raised_cosine_weights(s, (8, 128))
         assert wt.shape == s
 
     def test_cosine_weights_non_uniform_with_scalar_border(self):
-        """Test with non-uniform shape and scalar border"""
+        """Test with non-uniform shape and scalar border."""
         s = (16, 1024)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"Border must be None.*"):
             _ = iu.raised_cosine_weights(s, 10)
 
     def test_cosine_weights_non_uniform_with_float_border(self):
-        """Test with non-uniform shape and float border"""
+        """Test with non-uniform shape and float border."""
         s = (16, 1024)
         # test with float border
         wt = iu.raised_cosine_weights(s, 0.1)
@@ -267,25 +263,25 @@ class TestWeights:
         assert wt.max() <= 1.0
 
     def test_distance_weights_non_uniform(self):
-        """Test with non-uniform shape"""
+        """Test with non-uniform shape."""
         s = (16, 1024)
         wt = iu.distance_weights(s)
         assert wt.shape == s
 
     def test_distance_weights_non_uniform_with_border(self):
-        """Test with non-uniform shape and border"""
+        """Test with non-uniform shape and border."""
         s = (16, 1024)
         wt = iu.distance_weights(s, (8, 128))
         assert wt.shape == s
 
     def test_distance_weights_non_uniform_with_scalar_border(self):
-        """Test with non-uniform shape and scalar border"""
+        """Test with non-uniform shape and scalar border."""
         s = (16, 1024)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"Border must be None.*"):
             _ = iu.distance_weights(s, 10)
 
     def test_distance_weights_non_uniform_with_float_border(self):
-        """Test with non-uniform shape and float border"""
+        """Test with non-uniform shape and float border."""
         s = (16, 1024)
         wt = iu.distance_weights(s, 0.1)
         assert wt.shape == s

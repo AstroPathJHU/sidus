@@ -1,1 +1,1 @@
-"""code to create and parse uml documents"""
+"""Documentation utilities for the sidus package."""

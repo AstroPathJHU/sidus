@@ -1,8 +1,8 @@
 """Reference paths for the spatial rna data."""
 
-from dataclasses import dataclass, InitVar
-from pathlib import Path
 import re
+from dataclasses import InitVar, dataclass
+from pathlib import Path
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging.exceptions import InvalidAstroPathSampleIDError
@@ -13,8 +13,7 @@ from sidus.shared._docs import _docstring
 @_docstring.interpd
 @dataclass(init=False)
 class AstroPathMxFSpatialPaths(SampleSpatialPaths):
-    """
-    Base class for spatial mIF paths of a single sample for AstroPath datasets.
+    """Base class for spatial mIF paths of a single sample for AstroPath.
 
     Input paths are held in class properties for easier downstream referencing
     with default locations defined relative to the input argument
@@ -110,9 +109,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def batchid(self) -> str:
-        """
-        The batchid for a set of samples
-        """
+        """The batchid for a set of samples."""
         return self.__batchid
 
     @batchid.setter
@@ -122,9 +119,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         self.__batchid = str(value).zfill(2) if value is not None else value
 
     def _lookup_batchid(self) -> str:
-        """
-        Find the batch ID for the sample.
-        """
+        """Find the batch ID for the sample."""
         im3_path = self.sample / AstroPathCONST.IM3_FOLDER
         if not im3_path.exists():
             return None
@@ -156,8 +151,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def annotations(self) -> Path | None:
-        """
-        Annotations file path (e.g. \\*_regions.csv in dbload folder).
+        r"""Annotations file path (e.g. \\*_regions.csv in dbload folder).
 
         Searches the dbload folder for the matching file.
         """
@@ -167,8 +161,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def annotations_metadata(self) -> Path | None:
-        """
-        Annotations metadata file path (e.g. \\*_annotations.csv in dbload).
+        r"""Annotations metadata path (e.g. \\*_annotations.csv in dbload).
 
         Searches the dbload folder for the matching file.
         """
@@ -180,8 +173,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def fields(self) -> Path | None:
-        """
-        Fields file path (e.g. \\*_fields.csv in dbload folder).
+        r"""Fields file path (e.g. \\*_fields.csv in dbload folder).
 
         Searches the dbload folder for the matching file.
         """

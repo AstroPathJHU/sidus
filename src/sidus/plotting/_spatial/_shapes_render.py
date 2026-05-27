@@ -1,6 +1,4 @@
-"""
-Classes for rendering shapes in spatial plots.
-"""
+"""Classes for rendering shapes in spatial plots."""
 
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -8,41 +6,39 @@ from typing import Any
 
 import datashader as ds
 import datashader.transfer_functions as tf
-from geopandas import GeoDataFrame
+import numpy as np
 from datashader.reductions import Reduction
+from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Colormap
-import numpy as np
 
-
-from sidus.tools.handlers._shapes import ShapesHandler
-from sidus.tools.sdata_utils import _get_scaled_bb
-from sidus.tools.spatial import (
-    _is_point,
-    _transform_geoms,
-    _translate_geoms,
-    _geom_to_point,
-)
-from sidus.tools._colors import validate_cmap
-from sidus.tools._utils import _is_discrete, _column_to_category
 from sidus.plotting._spatial._base_styles import PlotContext, ShapeStyle
 from sidus.plotting._spatial._geoms import (
+    CellsPointsGeomStyle,
+    CellsPolygonGeomStyle,
     ContinuousGeomLegend,
     DiscreteGeomLegend,
     GeomStyle,
-    CellsPolygonGeomStyle,
-    CellsPointsGeomStyle,
     SpotsGeomStyle,
 )
 from sidus.plotting._spatial._shade import (
     DataShadeStyle,
     DiscreteDataShadeStyle,
 )
+from sidus.tools._colors import validate_cmap
+from sidus.tools._utils import _column_to_category, _is_discrete
+from sidus.tools.handlers._shapes import ShapesHandler
+from sidus.tools.sdata_utils import _get_scaled_bb
+from sidus.tools.spatial import (
+    _geom_to_point,
+    _is_point,
+    _transform_geoms,
+    _translate_geoms,
+)
 
 
 class ShapesRenderBase:
-    """
-    Base class for shared methods used when plotting as datashader or as geoms.
+    """Base class for shared methods used when plotting datashader or geoms.
 
     Provides methods for handling the shape scaling and handling color map
     inputs.
@@ -82,8 +78,7 @@ class ShapesRenderBase:
         self._bb = (xmin, ymin, xmax, ymax)
 
     def _handle_color_defaults(self, backend, categorical=True) -> None:
-        """
-        Sets up defaults for the colors of all elements
+        """Sets up defaults for the colors of all elements.
 
         If 'color' input is passed, will plot colors normally.
         Otherwise use 'tab10' colormap, also enables use of a list of colors.
@@ -104,9 +99,7 @@ class ShapesRenderBase:
 
 
 class ShapesGeomRender(ShapesRenderBase):
-    """
-    Class for plotting the shapes as geometries
-    """
+    """Class for plotting the shapes as geometries."""
 
     def _check_discrete(self) -> bool:
         #
@@ -150,8 +143,7 @@ class ShapesGeomRender(ShapesRenderBase):
         self._style.legend_kwds = default_legend_style(**legend_kwargs)
 
     def _plot_boundaries(self):
-        """
-        replot the edges to enhance.
+        """Replot the edges to enhance.
 
         skip if edgecolor is provided or geom is POINT data type
         """
@@ -166,6 +158,7 @@ class ShapesGeomRender(ShapesRenderBase):
             for geom, group in zip(
                 self._geom_data.geometry,
                 self._geom_data[self._style.column],
+                strict=True,
             ):
                 if geom.boundary.is_empty:
                     continue
@@ -179,7 +172,7 @@ class ShapesGeomRender(ShapesRenderBase):
                     colors.append(group)
             #
             if isinstance(colors[0], str):
-                unique_groups = sorted(list(set(colors)))
+                unique_groups = sorted(set(colors))
                 group_mapping = {
                     group: idx for idx, group in enumerate(unique_groups)
                 }
@@ -207,9 +200,7 @@ class ShapesGeomRender(ShapesRenderBase):
         self._geom_data.boundary.plot(ax=self.plot_context.ax, **edge_kwargs)
 
     def render(self) -> None:
-        """
-        Plot the geometries on the axis.
-        """
+        """Plot the geometries on the axis."""
         # if > 5000 points plot the centroids
         if len(self._geom_data) > 5000:
             self._geom_data = _geom_to_point(self._geom_data)
@@ -222,17 +213,13 @@ class ShapesGeomRender(ShapesRenderBase):
         )
         # set legend defaults
         self._legend_defaults()
-        # plot
-        print(self._geom_data.columns)
-        print(self._style.to_kwargs())
+        # plot the geometries
         self._geom_data.plot(ax=self.plot_context.ax, **self._style.to_kwargs())
         self._plot_boundaries()
 
 
 class DataShadeShapesRender(ShapesRenderBase):
-    """
-    class for plotting the shapes using datashader
-    """
+    """class for plotting the shapes using datashader."""
 
     def _check_colors(self, agg):
         """Handle colors and check the data span for datashader."""
@@ -243,11 +230,9 @@ class DataShadeShapesRender(ShapesRenderBase):
                 span = np.nanmin(masked_data), np.nanmax(masked_data)
                 if span[0] == span[1]:
                     raise ValueError(
-                        (
-                            "The span of ds.agg was zero, cannot apply"
-                            + " cmap. Use a larger scale, listed cmap, "
-                            + " or as_geometry=True to plot as geoms."
-                        )
+                        "The span of ds.agg was zero, cannot apply cmap. Use "
+                        "a larger scale, listed cmap,  or as_geometry=True to "
+                        "plot as geoms."
                     )
             self._style.cmap = cmap
             self._style.color_key = cmap
@@ -255,18 +240,13 @@ class DataShadeShapesRender(ShapesRenderBase):
     def _get_extent_from_canvas(
         self, canvas_size: tuple[int, int]
     ) -> tuple[float, float, float, float]:
-        """
-        Calculate the extent of the image based on the canvas size and bbox.
-        """
+        """Calculate the extent of the image on the canvas size and bbox."""
         # Translate bounding box based on existing bounds
-        if self._bb is not None:
-            # bb = get_transformed_aabb(
-            #    self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
-            #    self._bb,
-            # )
-            bb = self._bb
-        else:
-            bb = [0, 0]
+        bb = self._bb if self._bb is not None else [0, 0]
+        # bb = get_transformed_aabb(
+        #    self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
+        #    self._bb,
+        # )
         x_offset, y_offset = bb[:2]
         return (
             canvas_size[2][0] - x_offset,
@@ -278,14 +258,12 @@ class DataShadeShapesRender(ShapesRenderBase):
     def _datashader_render(
         self, agg_function: Reduction, canvas_size: tuple[Any]
     ) -> None:
-        """
-        Render the Datashader plot and overlay it on the Matplotlib axis.
+        """Render the Datashader plot and overlay it on the Matplotlib axis.
 
         Args:
             agg_function: A Datashader reduction.
-            shade_args: Argument mapping for Datashader `shade`.
+            canvas_size: The size of the Datashader canvas to create.
         """
-
         # Create Datashader canvas and apply aggregation
         canvas = ds.Canvas(
             plot_width=canvas_size[0], plot_height=canvas_size[1]
@@ -312,9 +290,7 @@ class DataShadeShapesRender(ShapesRenderBase):
         # ax.legend(handles, labels, loc='upper right')
 
     def render(self) -> None:
-        """
-        Handle continuous Datashader plots using numerical data.
-        """
+        """Handle continuous Datashader plots using numerical data."""
         self._geom_data = _transform_geoms(
             self._geom_data, self.plot_context.context.coordinate_system
         )
@@ -339,8 +315,7 @@ class DataShadeShapesRender(ShapesRenderBase):
 
 
 class ShapesRendererFactory:
-    """
-    Factory for resolving style kwargs for shapes plotting.
+    """Factory for resolving style kwargs for shapes plotting.
 
     Args:
         shapes_handler: ShapesHandler instance to access shape elements.
@@ -360,8 +335,7 @@ class ShapesRendererFactory:
         self.style = style
 
     def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
-        """
-        Separates cells and annotation geometries.
+        """Separates cells and annotation geometries.
 
         Cell geometeries are identified by having a "cellid" column and
         annotations by having a "lname" column.
@@ -455,9 +429,11 @@ class ShapesRendererFactory:
         self._update_shapes_style(element_id, shape_clone, shape_type)
         self._resolve_column(shape_type)
         #
-        if self.style.column is not None:
-            if ganno[self.style.column].isnull().all():
-                return None
+        if (
+            self.style.column is not None
+            and ganno[self.style.column].isnull().all()
+        ):
+            return None
         #
         if self.style.backend == "auto":
             if len(ganno.index) >= self.style.datashader_threshold:
@@ -482,6 +458,4 @@ class ShapesRendererFactory:
             )
         #
         style = style_cls.from_inputs(**asdict(self.style))
-        renderer = render_cls(style, shape_type, self.plot_context)
-        #
-        return renderer
+        return render_cls(style, shape_type, self.plot_context)

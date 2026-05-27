@@ -1,17 +1,14 @@
-"""
-Test methods for reading image data.
-"""
+"""Test methods for reading image data."""
 
 import numpy as np
 import pytest
-from xarray import DataTree, DataArray
+from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
-
-from ..._helpers_tests import (
+from tests._helpers_tests import (
+    create_displacement_zarr,
     create_ome_zarr,
     create_xarray_zarr,
-    create_displacement_zarr,
 )
 
 
@@ -22,9 +19,7 @@ class TestImageReader:
         "image_type", ["dataarray", "datatree", "ome_zarr"]
     )
     def test_infer_image_type(self, tmp_path, image_type):
-        """
-        Test inferring image type from xarray DataArray.
-        """
+        """Test inferring image type from xarray DataArray."""
         test_store = None
         #
         if image_type == "ome_zarr":
@@ -117,9 +112,7 @@ class TestReadImage:
     @pytest.mark.parametrize("transpose", [False, True])
     @pytest.mark.parametrize("scale", [None, {"y": [0.49], "x": [0.49]}])
     def test_read_dataarray_image(self, tmp_path, transpose, scale):
-        """
-        Test reading an xarray DataArray image.
-        """
+        """Test reading an xarray DataArray image."""
         test_store = create_xarray_zarr(
             tmp_path, transpose_dims=transpose, scale=scale
         )
@@ -127,18 +120,13 @@ class TestReadImage:
         assert image.dims == ("c", "y", "x")
         assert image.shape == (4, 512, 512)
         #
-        if scale:
-            sf = [scale["y"][0], scale["x"][0]]
-        else:
-            sf = None
+        sf = [scale["y"][0], scale["x"][0]] if scale else None
         self._coordinate_system_assertions(image, sf)
 
     @pytest.mark.parametrize("transpose", [False, True])
     @pytest.mark.parametrize("scale", [None, {"y": [0.49], "x": [0.49]}])
     def test_read_datatree_image(self, tmp_path, transpose, scale):
-        """
-        Test reading a multiscale xarray DataArray image.
-        """
+        """Test reading a multiscale xarray DataArray image."""
         #
         test_store = create_xarray_zarr(
             tmp_path, transpose_dims=transpose, multiscale=True, scale=scale
@@ -146,16 +134,11 @@ class TestReadImage:
         image = read_image(test_store)
         self._datatree_assertions(image)
         #
-        if scale:
-            sf = [scale["y"][0], scale["x"][0]]
-        else:
-            sf = None
+        sf = [scale["y"][0], scale["x"][0]] if scale else None
         self._coordinate_system_assertions(image["scale0"].image, sf)
 
     def test_read_ome_zarr_image(self, tmp_path):
-        """
-        Test reading an OME-ZARR image.
-        """
+        """Test reading an OME-ZARR image."""
         test_store = create_ome_zarr(tmp_path)
         image = read_image(test_store)
         self._datatree_assertions(image)

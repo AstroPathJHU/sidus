@@ -1,5 +1,4 @@
-"""
-Module for loading datasets from a :term:`sample` or :term:`project`.
+r"""Module for loading datasets from a :term:`sample` or :term:`project`.
 
 The *sidus* :mod:`.io` module provides efficient readers for loading spatial
 omics data for a :term:`sample` or multiple :term:`sample`\\s into a

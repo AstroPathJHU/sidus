@@ -1,20 +1,22 @@
-"""utilies or common elements used primarily by tools module"""
+"""utilities or common elements used primarily by tools module."""
 
+import os
 from collections.abc import Mapping, Sequence
 from itertools import product
-import os
-from typing import Any
 from pathlib import Path
 from random import uniform
+from typing import Any
 
 import numpy as np
 from numpy.random import (
     MT19937,
     SeedSequence,
+)
+from numpy.random import (
     RandomState as NumpyRand,
 )
 from packaging.version import Version
-from pandas import DataFrame, CategoricalDtype, Series, concat
+from pandas import CategoricalDtype, DataFrame, Series, concat
 from pandas.api.types import is_string_dtype
 
 from sidus.shared._constants import DCONST
@@ -23,7 +25,7 @@ from sidus.shared._constants import DCONST
 def _is_seq(value: Any) -> bool:
     """Return True for list-like values, excluding strings and mappings."""
     return isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, Mapping)
+        value, str | bytes | Mapping
     )
 
 
@@ -38,7 +40,7 @@ def _as_list(value, allow_none: bool = False):
         if allow_none:
             return [None]
         return []
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return list(value)
     return [value]
 
@@ -57,8 +59,7 @@ def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _get_std_label(label_id: str, label_exten: str):
-    """
-    Return a convenient formatted label that is used for naming new fields.
+    """Return a convenient formatted label that is used for naming new fields.
 
     Converts to lower case, spaces replaced with "_" and
     appended with "_exten".
@@ -69,8 +70,7 @@ def _get_std_label(label_id: str, label_exten: str):
 
 
 def _get_std_title(s):
-    """
-    Return a convenient formatted title for naming things like plots.
+    """Return a convenient formatted title for naming things like plots.
 
     Removes "_" and white space. Also captializes words if they have no
     capital letters.
@@ -88,19 +88,16 @@ def _get_std_title(s):
 
 
 def _series_to_category(series: DataFrame | Series, col: str = None) -> Series:
-    """convert a series to category if not already done"""
+    """Convert a series to category if not already done."""
     if isinstance(series, DataFrame):
-        if col is None:
-            series = series.iloc[:, 0]
-        else:
-            series = series[col]
+        series = series.iloc[:, 0] if col is None else series[col]
     if not isinstance(series.dtype, CategoricalDtype):
         return series.astype(str).astype("category")
     return series
 
 
 def _column_to_category(df: DataFrame, col: str):
-    """convert a data frame columne to category if not already done"""
+    """Convert a data frame columne to category if not already done."""
     if col in df.columns and not isinstance(df[col].dtype, CategoricalDtype):
         df[col] = df[col].astype(str).astype("category")
 
@@ -108,8 +105,7 @@ def _column_to_category(df: DataFrame, col: str):
 def _is_discrete(
     series: DataFrame | Series, nunique: int = 50, col: str = None
 ):
-    """
-    Determine if a pandas Series contains discrete values.
+    """Determine if a pandas Series contains discrete values.
 
     From ChatGPT
     """
@@ -120,17 +116,13 @@ def _is_discrete(
     # or has a small number of unique values
     #
     if isinstance(series, DataFrame):
-        if col is None:
-            series = series.iloc[:, 0]
-        else:
-            series = series[col]
-    if (
+        series = series.iloc[:, 0] if col is None else series[col]
+    #
+    return (
         isinstance(series.dtype, CategoricalDtype)
         or is_string_dtype(series)
         or series.nunique() < nunique
-    ):
-        return True
-    return False
+    )
 
 
 def _categorical_col_to_df(
@@ -139,8 +131,7 @@ def _categorical_col_to_df(
     nunique: int = 50,
     col_name: str = "color",
 ) -> None:
-    """
-    Add a column to a DataFrame and type as category if discrete.
+    """Add a column to a DataFrame and type as category if discrete.
 
     Args:
         df: The DataFrame containing the column.
@@ -161,8 +152,7 @@ def _categorical_col_to_df(
 def _update_dict_with_defaults(
     input_dict: Mapping[str, Any], default_dict: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """
-    Update a dictionary with defaults from another dictionary.
+    """Update a dictionary with defaults from another dictionary.
 
     Args:
         input_dict: The dictionary to update.
@@ -180,11 +170,12 @@ def _update_dict_with_defaults(
 def _as_2d(
     arr: int | float | list | tuple | np.ndarray, dtype=None
 ) -> np.ndarray:
-    """
-    Broadcast scalar/1D to 2D-length int array.
+    """Broadcast scalar/1D to 2D-length int array.
 
     Args:
         arr: Input array to be converted to 2D-length integer array.
+        dtype: Desired data type of the output array. If None, the data type
+            will be inferred from the input array.
     """
     arr = np.asarray(arr, dtype=dtype)
     if arr.ndim == 0 or arr.size == 1:
@@ -193,15 +184,11 @@ def _as_2d(
 
 
 class RUtils:
-    """
-    class for utilties in setting up an R environ in Python
-    """
+    """class for utilties in setting up an R environ in Python."""
 
     @staticmethod
     def setup_r_home(r_path: str | None = None, r_version: str | None = None):
-        """
-        set up the R_HOME in os enivron
-        """
+        """Set up the R_HOME in os enivron."""
         #
         if "R_HOME" in os.environ or os.name != "nt":
             return
@@ -236,22 +223,18 @@ class RUtils:
 
     @staticmethod
     def r_string_from_kwargs(**kwargs):
-        """
-        create an argument string from input arguments for R
-        """
+        """Create an argument string from input arguments for R."""
         kwargs_str = []
         for k, v in kwargs.items():
             if isinstance(v, list):
                 v = "','".join(v)
                 v = f"c('{v}')"
             kwargs_str.append(f"{k.replace('_', '.')}={v}")
-        kwargs_str = ", ".join(kwargs_str)
-        return kwargs_str
+        return ", ".join(kwargs_str)
 
     @staticmethod
     def install_seurat():
-        """
-        Install `Seurat` in an R environment.
+        """Install `Seurat` in an R environment.
 
         Checks if the packages are already installed before installing.
         Also installs `BiocManager` and `glmGamPoi`.
@@ -269,7 +252,6 @@ class RUtils:
 
         #
         if len(names_to_install) > 0:
-            print("installing:", names_to_install)
             utils.install_packages(StrVector(names_to_install))
         #
         if not rpackages.isinstalled("glmGamPoi"):
@@ -278,16 +260,14 @@ class RUtils:
 
 
 class RandomState(NumpyRand):
-    """
-    A subclass to avoid a igraph / scanpy bug
-    """
+    """A subclass to avoid a igraph / scanpy bug."""
 
     def getrandbits(self, k: int) -> int:
-        """create a new bound and run super"""
+        """Create a new bound and run super."""
         return super().tomaxint() & ((1 << k) - 1)
 
     def randint(self, lo: int, hi: int) -> int:
-        """create a new bound and run super"""
+        """Create a new bound and run super."""
         return super().randint(lo, hi + 1)
 
 
@@ -295,8 +275,7 @@ SIDUSRAND = RandomState(MT19937(SeedSequence(0)))
 
 
 class StratifiedSampler:
-    """
-    Stratify sample a dataframe
+    """Stratify sample a dataframe.
 
     Args:
         df: The DataFrame object containing observations.
@@ -322,6 +301,7 @@ class StratifiedSampler:
         self.rank_by = rank_by
         self.groupby_groups = self.__validate_groupby_groups(groupby_groups)
         self.group_sizes = None
+        self._rng = np.random.default_rng()
 
     def __validate_groupby_groups(self, groupby_groups):
         #
@@ -361,9 +341,7 @@ class StratifiedSampler:
         return list(product(*groupby_groups))
 
     def _group_and_summarize_rows(self):
-        """
-        Group the observations by the groupby column and summarize the data.
-        """
+        """Group the observations by groupby column and summarize the data."""
         # Get the indices for each group
         grouping = self.df.groupby(self.groups, observed=False)[self.groups]
         existing = [g for g in grouping.groups if g in self.groupby_groups]
@@ -374,9 +352,7 @@ class StratifiedSampler:
         return group_indices, group_counts, group_counts.sum()
 
     def _allocate_equal_group_sizes(self, group_counts):
-        """
-        Allocate observations group sizes equally.
-        """
+        """Allocate observations group sizes equally."""
         n_groups = len(group_counts)
         base = self.n_rows // n_groups
         allocated = np.minimum(group_counts, base).astype(int)
@@ -400,9 +376,7 @@ class StratifiedSampler:
         return allocated
 
     def _allocate_proportional_group_sizes(self, group_counts, total_n):
-        """
-        Allocate observations group sizes.
-        """
+        """Allocate observations group sizes."""
         # Floor-based proportional targets
         allocated = np.floor(group_counts / total_n * self.n_rows).astype(int)
         to_distribute = self.n_rows - allocated.sum()
@@ -425,9 +399,7 @@ class StratifiedSampler:
         return allocated
 
     def _ranked_indices(self, indices, size):
-        """
-        Selects observation indices based on ranking by a column.
-        """
+        """Selects observation indices based on ranking by a column."""
         return self.df[self.rank_by][indices].nlargest(size).index.to_numpy()
 
     def _allocate_indices(self, group_indices, residual_n, allocated):
@@ -445,7 +417,7 @@ class StratifiedSampler:
                 residual_n -= available
             else:
                 if self.rank_by == "None":
-                    sampled = np.random.choice(idx, size=target, replace=False)
+                    sampled = self._rng.choice(idx, size=target, replace=False)
                 else:
                     sampled = self._ranked_indices(idx, target)
                 result[group] = sampled
@@ -466,7 +438,7 @@ class StratifiedSampler:
                     residual_n,
                 )
                 if self.rank_by == "None":
-                    sampled_extra = np.random.choice(
+                    sampled_extra = self._rng.choice(
                         leftover, size=n_extra, replace=False
                     )
                 else:
@@ -480,8 +452,7 @@ class StratifiedSampler:
         return result
 
     def select_indices(self, as_dict: bool = True, equal: bool = True):
-        """
-        Select observations from each group in the groupby.
+        """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
 
@@ -500,7 +471,7 @@ class StratifiedSampler:
         if self.groups is None or len(self.groups) == 0:
             if self.n_rows >= len(self.df.index):
                 return self.df.index.tolist()
-            return np.random.choice(
+            return self._rng.choice(
                 self.df.index, self.n_rows, replace=False
             ).tolist()
         group_indices, group_counts, total_n = self._group_and_summarize_rows()
@@ -524,8 +495,7 @@ class StratifiedSampler:
         return np.concatenate(list(inds.values()))
 
     def get_sampled_df(self):
-        """
-        Select observations from each group in the groupby.
+        """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
 
@@ -547,9 +517,7 @@ def zero_padded_dataframe(
     jitter=0.000001,
     groupby_groups=None,
 ):
-    """
-    Ensure that each group in the DataFrame has at least two rows.
-    """
+    """Ensure that each group in the DataFrame has at least two rows."""
     if not groups:
         return df
     if value_cols is None:
@@ -567,7 +535,7 @@ def zero_padded_dataframe(
     padding_rows = []
     for key_tuple, count in underfilled.items():
         to_add = n_rows - count
-        group_key = dict(zip(groups, key_tuple))
+        group_key = dict(zip(groups, key_tuple, strict=True))
         for _ in range(to_add):
             padding_rows.append(
                 {

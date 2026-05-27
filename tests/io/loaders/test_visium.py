@@ -1,4 +1,4 @@
-"""tests for loading visium methods"""
+"""tests for loading visium methods."""
 
 import pytest
 from xarray import DataTree
@@ -50,7 +50,7 @@ class TestLoadVisium:
         assert len(spatialproject.tables) == 2
 
     @pytest.mark.parametrize(
-        "kwargs, expected_n_tables",
+        ("kwargs", "expected_n_tables"),
         [
             pytest.param({"project_path": None}, 2, id="project_path"),
             pytest.param(

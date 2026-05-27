@@ -1,4 +1,4 @@
-"""default constants for various data inputs"""
+"""default constants for various data inputs."""
 
 from dataclasses import dataclass
 
@@ -7,9 +7,7 @@ from numpy import array
 
 @dataclass
 class MIFDEFCONST:
-    """
-    Default constants for multiplex immunofluorescence data.
-    """
+    """Default constants for multiplex immunofluorescence data."""
 
     MIXING_MATRIX = {
         9: {

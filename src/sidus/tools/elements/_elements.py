@@ -1,25 +1,22 @@
-"""
-Defines Element Specification classes and related utilities for parsing.
-"""
+"""Defines Element Specification classes and related utilities for parsing."""
 
 from collections.abc import Callable, Mapping, Sequence
-
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Self
 
 from anndata import AnnData
 
-from sidus.shared._constants import SpatialDataCONST as SDCONST
+from sidus.shared._constants import SpatialDataCONST
 from sidus.tools.sdata_utils import (
+    BBox,
     _get_table_value_key,
     _validate_coordinate_system_consistency,
     get_sidus_keys,
-    BBox,
 )
 
 
-class DataElementType(str, Enum):
+class DataElementType(StrEnum):
     """Types of spatialdata elements."""
 
     IMAGES = "images"
@@ -29,7 +26,7 @@ class DataElementType(str, Enum):
     TABLES = "tables"
 
 
-ALL_ELEMENT_TYPES = [DataElementType(e) for e in SDCONST.ELEMENT_TYPES]
+ALL_ELEMENT_TYPES = [DataElementType(e) for e in SpatialDataCONST.ELEMENT_TYPES]
 SPATIAL_ELEMENT_TYPES = [
     DataElementType.IMAGES,
     DataElementType.LABELS,
@@ -39,8 +36,7 @@ SPATIAL_ELEMENT_TYPES = [
 
 
 def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
-    """
-    Helper to parse dataclass fields from kwargs.
+    """Helper to parse dataclass fields from kwargs.
 
     This assigns recognized dataclass fields directly and collects unrecognized
     values into a separate kwargs mapping.
@@ -66,8 +62,7 @@ def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class TargetConfig:
-    """
-    Represent one normalized target-selection specification.
+    """Represent one normalized target-selection specification.
 
     The outer mapping key corresponds to the requested table key (for example
     a column/group key). This object stores how that key should be resolved,
@@ -111,9 +106,7 @@ class TargetConfig:
 
     @classmethod
     def from_inputs(cls, key: str, vals: Any | Mapping | None = None) -> Self:
-        """
-        Factory method to create an instance from user inputs.
-        """
+        """Factory method to create an instance from user inputs."""
         if isinstance(vals, TargetConfig):
             return vals
         if isinstance(vals, Mapping):
@@ -122,9 +115,7 @@ class TargetConfig:
         return cls(key=str(key), vals=vals)
 
     def to_dict(self) -> dict[str, Any]:
-        """
-        Convert this config to a plain dictionary representation.
-        """
+        """Convert this config to a plain dictionary representation."""
         out = {
             "key": self.key,
             self.vals_key: self.vals,
@@ -138,22 +129,16 @@ class TargetConfig:
         return out
 
     def validate_dtype(self, table: AnnData) -> bool:
-        """
-        Validate that the resolved data key has an appropriate dtype passed
-        """
+        """Validate that the resolved data key has an appropriate dtype."""
         if self.dtype is None:
             return True
         keys = get_sidus_keys(table)
-        if self.dtype != keys[0]:
-            return False
-        return True
+        return self.dtype == keys[0]
 
     def get_table_target_keys(
         self, element_id: str, table: AnnData, strict: bool = False
     ) -> str | None:
-        """
-        Resolve the likely data key in ``table`` represented by this config.
-        """
+        """Resolve the likely data key in ``table`` for this config."""
         if self.table_name is not None and self.table_name != element_id:
             return None
         if not self.validate_dtype(table):
@@ -163,8 +148,7 @@ class TargetConfig:
 
 @dataclass
 class ElementRequest:
-    """
-    Type-agnostic request created from user input before sdata lookup.
+    """Type-agnostic request created from user input before sdata lookup.
 
     Args:
         name: User-facing alias or request name.
@@ -216,8 +200,7 @@ class ElementRequest:
         )
 
     def applies_to_sample(self, sampleid: str | None) -> bool:
-        """
-        Check if this request applies to a given sample ID.
+        """Check if this request applies to a given sample ID.
 
         Global requests without sampleid apply to all samples.
         Requests with sampleid apply only to the matching sample.
@@ -235,9 +218,7 @@ class ElementRequest:
         name: str | None = None,
         sampleid: str | None = None,
     ) -> Self:
-        """
-        Merge two requests. ``other`` takes precedence.
-        """
+        """Merge two requests. ``other`` takes precedence."""
         if other is None:
             other = ElementRequest()
         #
@@ -250,13 +231,16 @@ class ElementRequest:
             kwargs={**self.kwargs, **other.kwargs},
         )
 
-        if sampleid is not None and request.sampleid is not None:
-            if str(request.sampleid) != str(sampleid):
-                raise ValueError(
-                    f"Element request {name!r} is being resolved under sample "
-                    f"{sampleid!r}, but requested sampleid "
-                    f"{request.sampleid!r}."
-                )
+        if (
+            sampleid is not None
+            and request.sampleid is not None
+            and str(request.sampleid) != str(sampleid)
+        ):
+            raise ValueError(
+                f"Element request {name!r} is being resolved under sample "
+                f"{sampleid!r}, but requested sampleid "
+                f"{request.sampleid!r}."
+            )
 
         return request
 
@@ -524,7 +508,7 @@ class ElementRequestSet:
         return sorted(samples)
 
 
-class UpdateScope(str, Enum):
+class UpdateScope(StrEnum):
     """Default source for a property to be updated or returned from."""
 
     ELEMENT = "element"
@@ -567,8 +551,7 @@ ELEMENT_PROPERTY_REGISTRY = {
 
 @dataclass
 class BaseElement:
-    """
-    Resolved typed element config.
+    """Resolved typed element config.
 
     element_id is the actual resolved sdata key.
     requested_element_id preserves the original requested selector.
@@ -581,9 +564,7 @@ class BaseElement:
     kwargs: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """
-        Validate that the element config has the required fields for its type.
-        """
+        """Validate that this element config has required fields."""
         self._validate()
 
     @property
@@ -599,9 +580,7 @@ class BaseElement:
         request: ElementRequest,
         **kwargs: Mapping[str, Any],
     ) -> Self:
-        """
-        Construct an element from a resolved element ID and type.
-        """
+        """Construct an element from a resolved element ID and type."""
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
         return cls(
             name=request.name,
@@ -613,16 +592,12 @@ class BaseElement:
 
     @classmethod
     def from_inputs(cls, **kwargs) -> Self:
-        """
-        Factory method to create an instance from user inputs.
-        """
+        """Factory method to create an instance from user inputs."""
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
         return cls(**fld_kwargs)
 
     def _validate(self) -> None:
-        """
-        Validate that this element config has the required fields for its type.
-        """
+        """Validate that this element config has required fields."""
         if self.element_type not in DataElementType:
             raise ValueError(
                 f"Invalid element type {self.element_type!r} for element "
@@ -631,8 +606,7 @@ class BaseElement:
 
 
 class SpatialContext:
-    """
-    Final shared/default spatial context after element resolution.
+    """Final shared/default spatial context after element resolution.
 
     Element-specific overrides should live on the config. Shared defaults live
     here.
@@ -669,8 +643,7 @@ class SpatialContext:
         elements: Sequence[BaseElement],
         context: Self,
     ) -> Self:
-        """
-        Finalize shared context after elements are resolved.
+        """Finalize shared context after elements are resolved.
 
         Args:
             sdata: The SpatialData instance containing selected elements.
@@ -745,9 +718,7 @@ class SpatialContext:
 
 @dataclass
 class SpatialElement(BaseElement):
-    """
-    Config for spatially-resolved elements with common spatial context args.
-    """
+    """Config for spatial elements with shared spatial-context args."""
 
     bbox: (
         BBox
@@ -820,15 +791,11 @@ class TablesElement(BaseElement):
     dtype: str | None = None
 
     def validate_dtype(self, table: AnnData) -> None:
-        """
-        Validate that the resolved data key has an appropriate dtype passed
-        """
+        """Validate that the resolved data key has an appropriate dtype."""
         if self.dtype is None:
             return True
         keys = get_sidus_keys(table)
-        if self.dtype != keys[0]:
-            return False
-        return True
+        return self.dtype == keys[0]
 
 
 ELEMENT_CONFIG_CLASSES = {

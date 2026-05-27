@@ -1,12 +1,11 @@
 """Reference paths for the spatial rna data."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from pathlib import Path
-import re
-
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging import sidus_logger
@@ -18,8 +17,7 @@ from sidus.shared._docs import _docstring
 @_docstring.interpd
 @dataclass(init=False)
 class VisiumSpatialPaths(SampleSpatialPaths):
-    """
-    Base class for spatial RNA sequencing paths of a single sample.
+    r"""Base class for spatial RNA sequencing paths of a single sample.
 
     Input paths are held in class properties for easier downstream referencing
     with default locations defined relative to the input argument
@@ -111,8 +109,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def spaceranger_spatial(self) -> Path:
-        """
-        Path to the spaceranger *spatial* path from :spaceranger:`\\ `.
+        r"""Path to the spaceranger *spatial* path from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -121,8 +118,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def barcodes(self) -> Path:
-        """
-        Path to the *barcodes* file from :spaceranger:`\\ `.
+        r"""Path to the *barcodes* file from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -131,8 +127,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def features(self) -> Path:
-        """
-        Path to the *features* file from :spaceranger:`\\ `.
+        r"""Path to the *features* file from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -141,8 +136,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def filtered_features(self) -> Path:
-        """
-        Path to the *filtered_features* file from :spaceranger:`\\ `.
+        r"""Path to the *filtered_features* file from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -152,8 +146,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def matrix(self) -> Path:
-        """
-        Path to the *matrix.mtx* file from :spaceranger:`\\ `.
+        r"""Path to the *matrix.mtx* file from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -162,8 +155,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def tissue_positions_list(self) -> Path:
-        """
-        Path to the *tissue_positions_list* from :spaceranger:`\\ `.
+        r"""Path to the *tissue_positions_list* from :spaceranger:`\\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spaceranger_spatial`. Logic for building
@@ -189,8 +181,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def counts_file(self) -> Path:
-        """
-        Which file in the spatial directory to use as the count file.
+        """Which file in the spatial directory to use as the count file.
 
         Typically either *filtered_feature_bc_matrix.h5* or
         *raw_feature_bc_matrix.h5*. Must be in the
@@ -216,9 +207,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
             self.__counts_file = VisiumCONST.FILTERED_COUNTS_SPEC
 
     def __append_spatial_rna_path(self, value: Path | str | None) -> Path:
-        """
-        return a new path with ``value`` appended
-            to :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """Return a new path with ``value`` appended.
+
+        to :attr:`~.VisiumSpatialPaths.spatial_rna`.
 
         Args:
             value: the value to append the path with
@@ -228,9 +219,9 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def __append_spaceranger_spatial_path(
         self, value: Path | str | None
     ) -> Path:
-        """
-        return a new path with ``value`` appended
-            to :attr:`~.VisiumSpatialPaths.spaceranger_spatial`.
+        """Return a new path with ``value`` appended.
+
+        to :attr:`~.VisiumSpatialPaths.spaceranger_spatial`.
 
         Args:
             value: the value to append the path with

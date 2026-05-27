@@ -1,11 +1,10 @@
-"""tests for spatial data shapes accessor utilities"""
+"""tests for spatial data shapes accessor utilities."""
 
 import pytest
 from spatialdata import get_extent
 
 from sidus.tools.handlers._shapes import ShapesHandler
-
-from ..._helpers_tests import _dummy_sdata, _test_polygons
+from tests._helpers_tests import _dummy_sdata, _test_polygons
 
 
 class TestShapesHandler:

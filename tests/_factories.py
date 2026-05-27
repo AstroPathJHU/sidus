@@ -1,12 +1,9 @@
-# pylint: skip-file
-# flake8: noqa
+"""Configurable factories for generating deterministic test data.
 
-"""
-Configurable factories for generating deterministic test data.
-
-This module provides dataclass configurations and factory functions for creating
-test data with controlled variations (shapes, channels, scales, sample sizes, etc.).
-All random generation uses a fixed seed for reproducibility.
+This module provides dataclass configurations and factory functions for
+creating test data with controlled variations (shapes, channels, scales,
+sample sizes, etc.). All random generation uses a fixed seed for
+reproducibility.
 """
 
 from dataclasses import dataclass, field
@@ -15,9 +12,11 @@ from pathlib import Path
 import dask.array as da
 import geopandas as gpd
 import numpy as np
-from multiscale_spatial_image import to_multiscale
 import pyarrow as pa
 import pyarrow.parquet as pq
+from multiscale_spatial_image import to_multiscale
+from shapely.geometry import Polygon
+from spatial_image import to_spatial_image
 from spatialdata.transformations import (
     Affine,
     BaseTransformation,
@@ -25,8 +24,6 @@ from spatialdata.transformations import (
     Sequence,
 )
 from spatialdata.transformations._utils import _set_transformations
-from shapely.geometry import Polygon
-from spatial_image import to_spatial_image
 from xarray import DataArray, DataTree
 
 from sidus.shared._spatialdata_patch import Bijection, Displacements
@@ -185,10 +182,7 @@ def create_axes(
         List of axis metadata dictionaries following OME-ZARR format.
     """
     if dim_names is None:
-        if ndim == 3:
-            dim_names = ["c", "y", "x"]
-        else:
-            dim_names = ["c", "z", "y", "x"]
+        dim_names = ["c", "y", "x"] if ndim == 3 else ["c", "z", "y", "x"]
 
     axes = []
     for name in dim_names:
@@ -287,7 +281,7 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
                 m, input_axes=("y", "x"), output_axes=("y", "x")
             )
         }
-    elif config.transform_type == "affine":
+    if config.transform_type == "affine":
         m = np.array(
             [
                 [0.5, 0.2, 10.0],
@@ -301,14 +295,14 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
                 m, input_axes=("y", "x"), output_axes=("y", "x")
             )
         }
-    elif config.transform_type == "displacement":
+    if config.transform_type == "displacement":
         image = create_image(
             ImageConfig(
                 n_channels=2, seed=config.seed, transform={"global": Identity()}
             )
         )
         return {config.name: Displacements(displacements=image)}
-    elif config.transform_type == "bijection":
+    if config.transform_type == "bijection":
         image_fwd = create_image(
             ImageConfig(
                 n_channels=2, seed=config.seed, transform={"global": Identity()}
@@ -321,6 +315,8 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
                 transform={"global": Identity()},
             )
         )
+        input_axes = ("y", "x")
+        output_axes = ("y", "x")
         forward = Sequence(
             [
                 image_fwd,
@@ -331,7 +327,9 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
                             [0.0, 1.0, -5.0],
                             [0.0, 0.0, 1.0],
                         ]
-                    )
+                    ),
+                    input_axes=input_axes,
+                    output_axes=output_axes,
                 ),
             ]
         )
@@ -344,14 +342,15 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
                             [0.0, 1.0, 5.0],
                             [0.0, 0.0, 1.0],
                         ]
-                    )
+                    ),
+                    input_axes=input_axes,
+                    output_axes=output_axes,
                 ),
                 image_inv,
             ]
         )
         return {config.name: Bijection(forward=forward, inverse=inverse)}
-    else:
-        raise ValueError(f"Unknown transform type: {config.transform_type}")
+    raise ValueError(f"Unknown transform type: {config.transform_type}")
 
 
 def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
@@ -362,7 +361,6 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
             and seed.
         field_id: ID to assign to the generated field. Defaults to 100.
     """
-
     rng = np.random.default_rng(seed=config.seed)
 
     # Generate cells
@@ -419,7 +417,7 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
         "cmembrane780",
     ]
     marker_data = {}
-    for i, marker in enumerate(markers):
+    for marker in markers:
         marker_data[marker] = rng.binomial(1, 0.6, size=config.cell_count)
 
     ptypes = rng.integers(1, 3, size=config.cell_count, dtype=np.int64)
@@ -455,7 +453,7 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     for i, _ in enumerate(cell_ids):
         cx, cy = px[i], py[i]
         # Create a simple square boundary
-        geom_wkt = f"POLYGON (({cx-50} {cy-50}, {cx+50} {cy-50}, {cx+50} {cy+50}, {cx-50} {cy+50}, {cx-50} {cy-50}))"
+        geom_wkt = f"POLYGON (({cx - 50} {cy - 50}, {cx + 50} {cy - 50}, {cx + 50} {cy + 50}, {cx - 50} {cy + 50}, {cx - 50} {cy - 50}))"
         boundary_geoms.append(geom_wkt)
 
     boundaries = pa.table(
@@ -471,7 +469,7 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     for i, _ in enumerate(cell_ids):
         cx, cy = px[i], py[i]
         # Create a smaller square for nucleus
-        geom_wkt = f"POLYGON (({cx-25} {cy-25}, {cx+25} {cy-25}, {cx+25} {cy+25}, {cx-25} {cy+25}, {cx-25} {cy-25}))"
+        geom_wkt = f"POLYGON (({cx - 25} {cy - 25}, {cx + 25} {cy - 25}, {cx + 25} {cy + 25}, {cx - 25} {cy + 25}, {cx - 25} {cy - 25}))"
         nucleus_geoms.append(geom_wkt)
 
     nucleus_boundaries = pa.table(
@@ -485,6 +483,8 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     return cells, boundaries, nucleus_boundaries, fields
 
 
+# fmt: off
+# flake8: noqa: E501
 def create_astropath_data(config: AstroPathConfig) -> dict:
     """Create AstroPath test data (cells, boundaries, regions, fields).
 
@@ -584,6 +584,7 @@ def create_polygons(
     Args:
         config: Configuration specifying count, seed, and metadata.
         offset: Offset for randomization.
+
     Returns:
         GeoDataFrame with geometry column and cell metadata columns.
     """
@@ -645,14 +646,13 @@ def create_ome_transforms(config: OMETransformConfig) -> dict:
     if config.transform_type == "affine":
         return TransformsTestData.AFFINE
 
-    elif config.transform_type == "displacement":
+    if config.transform_type == "displacement":
         return TransformsTestData.DISPLACEMENTS
 
-    elif config.transform_type == "bijection":
+    if config.transform_type == "bijection":
         return TransformsTestData.BIJECTION
 
-    else:
-        raise ValueError(f"Unknown transform type: {config.transform_type}")
+    raise ValueError(f"Unknown transform type: {config.transform_type}")
 
 
 # ============================================================================
@@ -685,11 +685,18 @@ def materialize_astropath_to_disk(
             "cells", "boundaries", "nucleus_boundaries", "fields", "regions".
         tmp_path: Temporary path for creating sample data.
         sampleid: Sample ID for file naming. Defaults to "test_sample".
+        cells: Whether to save cells and boundaries as parquet files.
+            Defaults to False.
+        dbload: Whether to save regions, fields, and annotations as CSV files
+            in a dbload directory. Defaults to False.
+        batchid: Whether to create im3/Scan3 structure with batchid.txt. Defaults
+            to True.
+        mergeconfig: Whether to create a Batch/MergeConfig_01.csv file. Defaults
+            to True.
 
     Returns:
         Path to the created sample directory.
     """
-
     sample_root = Path(tmp_path) / sampleid
     sample_root.mkdir(parents=True, exist_ok=True)
 

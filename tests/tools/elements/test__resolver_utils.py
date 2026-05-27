@@ -1,10 +1,10 @@
-"""tests for sdata_utils._accessors_utils"""
+"""tests for sdata_utils._accessors_utils."""
 
-import numpy as np
-from anndata import AnnData
 import dask.array as da
+import numpy as np
 import pandas as pd
 import pytest
+from anndata import AnnData
 from spatialdata import SpatialData
 from xarray import DataArray
 
@@ -18,14 +18,14 @@ from sidus.tools.elements._elements import (
     TargetConfig,
 )
 from sidus.tools.elements._resolver_utils import (
-    _ElementInputParser,
     ElementRequestNormalizer,
-    _ElementSelector,
-    _ElementParser,
-    _validate_table_name_consistency,
     TargetConfigNormalizer,
+    _ElementInputParser,
+    _ElementParser,
+    _ElementSelector,
+    _validate_table_name_consistency,
 )
-from ..._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
 
@@ -127,7 +127,6 @@ class TestTargetConfigNormalizer:
 
     def test_get_table_target_configs(self):
         """get_table_target_configs returns truthy when columns exist."""
-
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
         table.obs["response"] = [1, 2, 3]
@@ -174,7 +173,7 @@ class TestTargetConfigNormalizer:
         assert out["table"] == "cell_table"
 
     def test_annotation_drops_empty(self):
-        """annotation drops empty normalized fields."""
+        """Annotation drops empty normalized fields."""
         nrm = TargetConfigNormalizer()
         assert nrm.annotation() == {}
 
@@ -183,7 +182,7 @@ class TestTargetConfigNormalizer:
         assert "column_0" in out["column"]
 
     def test_annotation_keeps_non_empty_kwargs(self):
-        """annotation keeps non-empty extra keyword values only."""
+        """Annotation keeps non-empty extra keyword values only."""
         nrm = TargetConfigNormalizer()
 
         out = nrm.annotation(column="phenotype")
@@ -196,7 +195,7 @@ class TestTargetConfigNormalizer:
         }
 
     def test_flatten_removes_numbered_keys(self):
-        """flatten removes numbered wrappers around TargetConfig values."""
+        """Flatten removes numbered wrappers around TargetConfig values."""
         nrm = TargetConfigNormalizer()
         normalized = nrm.normalize("phenotype", name="column")
         normalized["other_0"] = {"ignored": TargetConfig("ignored")}
@@ -207,7 +206,7 @@ class TestTargetConfigNormalizer:
         assert isinstance(out["phenotype"], TargetConfig)
 
     def test_flatten_raises_when_values_are_not_target_configs(self):
-        """flatten rejects malformed normalized target mappings."""
+        """Flatten rejects malformed normalized target mappings."""
         nrm = TargetConfigNormalizer()
 
         with pytest.raises(TypeError, match=r"Expected TargetConfig"):
@@ -269,7 +268,7 @@ class TestElementInputParser:
         parser = _ElementInputParser()
         data = DataArray()
         elements = ["images", "labels", "shapes", "points", "tables"]
-        element_ids = {e: None for e in elements}
+        element_ids = dict.fromkeys(elements, None)
 
         mocker.patch(
             "sidus.tools.elements._resolver_utils._validate_transform_attrs",
@@ -281,7 +280,7 @@ class TestElementInputParser:
         )
         mocker.patch.dict(
             "sidus.tools.elements._resolver_utils."
-            "SDCONST.MODEL_TO_ELEMENT_TYPE",
+            "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
             {"image2d": "images"},
         )
         cs = SpatialContext(coordinate_system=False)
@@ -294,7 +293,7 @@ class TestElementInputParser:
         """Direct elements cannot also receive an id for the same type."""
         parser = _ElementInputParser()
         elements = ["images", "labels", "shapes", "points", "tables"]
-        element_ids = {e: None for e in elements}
+        element_ids = dict.fromkeys(elements, None)
         element_ids["images"] = "existing"
 
         mocker.patch(
@@ -307,7 +306,7 @@ class TestElementInputParser:
         )
         mocker.patch.dict(
             "sidus.tools.elements._resolver_utils."
-            "SDCONST.MODEL_TO_ELEMENT_TYPE",
+            "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
             {"image2d": "images"},
         )
         cs = SpatialContext(coordinate_system=False)
@@ -318,7 +317,7 @@ class TestElementInputParser:
         """Unsupported direct element objects raise TypeError."""
         parser = _ElementInputParser()
         elements = ["images", "labels", "shapes", "points", "tables"]
-        element_ids = {e: None for e in elements}
+        element_ids = dict.fromkeys(elements, None)
         cs = SpatialContext(coordinate_system=False)
         with pytest.raises(
             TypeError, match=r"Expected data to be a SpatialData"
@@ -377,9 +376,7 @@ class TestElementRequestNormalizerNormalize:
         ]
 
     def test_should_normalize_mapping_fields_when_config_mapping(self):
-        """
-        Mapping values are normalized through TargetConfigNormalizer fields.
-        """
+        """Mapping values are normalized via target-config fields."""
         nrm = ElementRequestNormalizer(
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
@@ -438,9 +435,7 @@ class TestElementRequestNormalizerNormalize:
 
 
 class TestElementRequestNormalizerSamplesElements:
-    """
-    Tests for `_ElementRequestNormalizer` sample and element normalization.
-    """
+    """Tests for sample/element normalization in request normalizer."""
 
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
@@ -544,10 +539,7 @@ class TestElementRequestNormalizerDirectInput:
             sdata=sdata, context=SpatialContext(coordinate_system=False)
         )
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        if name == "custom":
-            input_request = {name: image}
-        else:
-            input_request = [image]
+        input_request = {name: image} if name == "custom" else [image]
         #
         out = nrm.normalize(input_request, "images")
 
@@ -587,9 +579,7 @@ class TestElementRequestNormalizerInputs:
     """Tests for high-level input normalization into request sets."""
 
     def test_should_normalize_inputs_to_request_set(self, image_cyx):
-        """
-        Raw inputs should normalize to SpatialData plus request set payload.
-        """
+        """Raw inputs should normalize to SpatialData + request-set payload."""
         sdata = _dummy_sdata(image_cyx)
         normalizer = ElementRequestNormalizer(
             sdata,
@@ -674,12 +664,12 @@ class TestElementSelector:
         assert not selector.valid_element_keys(DataElementType.IMAGES)
 
     @pytest.mark.parametrize(
-        "element_type,element_id,sampleid",
+        ("element_type", "element_id", "sampleid"),
         [
-            [DataElementType.IMAGES, "image", "sampleA"],
-            [DataElementType.IMAGES, None, "sampleA"],
-            [DataElementType.IMAGES, "image", None],
-            [DataElementType.IMAGES, None, None],
+            (DataElementType.IMAGES, "image", "sampleA"),
+            (DataElementType.IMAGES, None, "sampleA"),
+            (DataElementType.IMAGES, "image", None),
+            (DataElementType.IMAGES, None, None),
         ],
     )
     def test_safe_lookup_element_uses_explicit_id(

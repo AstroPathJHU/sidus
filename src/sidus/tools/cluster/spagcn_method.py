@@ -1,5 +1,4 @@
-"""
-adapted from https://github.com/jianhuupenn/SpaGCN
+"""adapted from https://github.com/jianhuupenn/SpaGCN.
 
 The original code is licensed under the MIT License Copyright (c) 2020 JianHu,
 but is not longer maintained. This version has been modified to fit into
@@ -9,12 +8,12 @@ the Sidus framework and to use current best practices.
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
+import torch
 from scipy.spatial.distance import cdist
 from skimage import measure
 from spatialdata.models import get_table_keys
 from spatialdata.transformations import get_transformation
-import pandas as pd
-import torch
 from xarray import DataTree
 
 from sidus.shared._constants import DCONST
@@ -26,14 +25,12 @@ from sidus.tools.handlers._tables import (
     _get_regions_in_table,
 )
 from sidus.tools.sdata_utils import lookup_element
-from sidus.tools.spatial import label_matrix_from_points, _transform_geoms
+from sidus.tools.spatial import _transform_geoms, label_matrix_from_points
 
 
 @dataclass
 class SpaGCNTrainConfig:
-    """
-    Configuration for training DECTrainer.
-    """
+    """Configuration for training DECTrainer."""
 
     optimizer_name: str = "adam"  # "sgd" or "adam"
     row_l2: bool = False
@@ -55,9 +52,7 @@ class SpaGCNTrainConfig:
 
 
 class SpaGCNModel(DECTrainer):
-    """
-    SpaGCN model trainer
-    """
+    """SpaGCN model trainer."""
 
     def __init__(self, *args, n_features=50, n_hidden=50, **kwargs):
 
@@ -77,9 +72,7 @@ def _tune_resolution(
     max_epochs=10,
     max_run=100,
 ):
-    """
-    Tune resolution parameter to get desired number of clusters
-    """
+    """Tune resolution parameter to get desired number of clusters."""
     embed = torch.tensor(embed.copy(), dtype=torch.float32)
     adjacency_matrix = torch.tensor(
         adjacency_matrix.copy(), dtype=torch.float32
@@ -117,8 +110,7 @@ def _tune_resolution(
 
 @_docstring.interpd
 class ClusterSpatialSpaGCN(TablesAnalyzer):
-    """
-    Default pipelines to cluster based on expression data (i.e. non-spatial)
+    """Default pipelines to cluster based on expression data (i.e. non-spatial).
 
     Three pipelines exist, one for basic workflow in `scanpy`, one using
     `sctransform` with an R extension (R must be installed), and a third
@@ -276,6 +268,7 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         #
         self._store_results(table_name, y_pred, px)
 
+    @_docstring.interpd
     def spagcn(
         self,
         on_project: bool = False,
@@ -284,13 +277,14 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         image_element_id=None,
         use_rep="X_pca",
     ) -> None:
-        """
-        Run SpaGCN on a set of samples
+        """Run SpaGCN on a set of samples.
 
         Args:
             %(on_project)s
             %(on_samples)s
             n_clusters: Number of clusters to converge on (Defaults to 7).
+            image_element_id: Optional image element selector.
+            use_rep: Table layer or embedding key to use as input.
         """
         table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
         #
@@ -308,8 +302,7 @@ def spagcn(
     use_rep="X_pca",
     **kwargs,
 ):
-    """
-    Preprocess the data by running qc metrics and filter cells/genes.
+    """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
         %(TablesAnalyzer:args)s

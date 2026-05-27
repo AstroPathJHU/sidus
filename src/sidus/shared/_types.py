@@ -1,11 +1,11 @@
-"""
-This module defines shared types used in ``sidus``.
+"""This module defines shared types used in ``sidus``.
 
 It includes type aliases that provide a consistent source for internal
 reusable typing.
 """
 
-from typing import Any, Mapping, TypeAlias
+from collections.abc import Mapping
+from typing import Any, TypeAlias
 
 from anndata import AnnData
 from dask import dataframe as dd

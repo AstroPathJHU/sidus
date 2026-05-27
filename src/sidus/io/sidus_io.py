@@ -1,12 +1,10 @@
-"""
-build a spatial project with multiple sample objects.
-"""
+"""build a spatial project with multiple sample objects."""
 
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
-from sidus.io.loaders import load_visium, load_astropath, load_xenium
+from sidus.io.loaders import load_astropath, load_visium, load_xenium
 from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import PCONST
@@ -63,8 +61,7 @@ LOADERS_ALLOWED_KWARGS = {
 
 @_docstring.interpd
 class BaseProject:
-    """
-    Base class for implementing project level operations.
+    r"""Base class for implementing project level operations.
 
     Args:
         %(ProjectSpatialPaths:args)s
@@ -95,7 +92,7 @@ class BaseProject:
         self.operation_key = ""
 
     def _process_sample(self, sampleid, **input_args):
-        """load a sample"""
+        """Load a sample."""
         sidus_logger.debug(
             "Processing sample %s with %s", sampleid, self.operation_key
         )
@@ -117,9 +114,7 @@ class BaseProject:
         )
 
     def _process_samples_from_list(self, sampleids, **input_args):
-        """
-        If the samples_path is not valid and a list of sampleids are provided
-        """
+        """Process samples from a list of sampleids."""
         sidus_logger.debug("Processing %d samples", len(sampleids))
         return [
             self._process_sample(sampleid, **input_args)
@@ -127,9 +122,7 @@ class BaseProject:
         ]
 
     def _process_samples_from_file(self, **kwargs):
-        """
-        If the samples_path is valid use this file to load the samples
-        """
+        """Process samples from the samples file."""
         sdatas = []
         #
         samples_df = read_csv(self.paths.samples)
@@ -169,8 +162,7 @@ class BaseProject:
 
 @_docstring.interpd
 class LoadProject(BaseProject):
-    """
-    Load a project of samples with optional filtering and merging.
+    r"""Load a project of samples with optional filtering and merging.
 
     This function loads data organized according to the
     :ref:`data_organization_doc`. It supports loading specific datatypes and
@@ -248,9 +240,7 @@ class LoadProject(BaseProject):
             raise ValueError(f"Modality {self.operation_key} is not valid")
 
     def _process_samples_from_list(self, sampleids, **input_args):
-        """
-        If the samples_path is not valid and a list of sampleids are provided
-        """
+        """Process samples from sampleids with modality and datatypes."""
         if self.datatypes:
             return [
                 self._process_sample(sampleid, datatype=datatype, **input_args)
@@ -272,20 +262,19 @@ class LoadProject(BaseProject):
         return super()._process_samples(**kwargs)
 
     def load_project(self) -> SpatialData:
-        """load the project with the given inputs"""
+        """Load the project with the given inputs."""
         sdatas = self._process_samples()
         sdata = sd_concat(sdatas)
         if self.merge_tables:
             _, table_datatypes, _ = _get_table_groups(sdata)
-            for dtype in table_datatypes.keys():
+            for dtype in table_datatypes:
                 concat_tables(sdata, dtype)
         return sdata
 
 
 @_docstring.interpd
 def load_project(*args, **kwargs) -> SpatialData:
-    """
-    Load a project of samples with optional filtering and merging.
+    """Load a project of samples with optional filtering and merging.
 
     This function loads data organized according to the
     :ref:`data_organization_doc` using the various single modality loading

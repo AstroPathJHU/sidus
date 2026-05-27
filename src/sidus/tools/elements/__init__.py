@@ -1,3 +1,1 @@
-"""
-Defines base elements for ``sidus`` and the element registry.
-"""
+"""Defines base elements for ``sidus`` and the element registry."""

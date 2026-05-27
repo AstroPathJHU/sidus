@@ -1,6 +1,4 @@
-"""
-logging class for the package
-"""
+"""logging class for the package."""
 
 import logging
 import warnings
@@ -22,17 +20,13 @@ warnings.filterwarnings(
 
 
 def _set_log_level(log_level=None):
-    """
-    set the log level
-    """
+    """Set the log level."""
     if log_level is not None:
         logging.getLogger(LOGDEFS.PACKAGE_NAME).setLevel(log_level)
 
 
 def _set_log_formatting():
-    """
-    set the log formatting
-    """
+    """Set the log formatting."""
     formatter = logging.Formatter(LOGDEFS.LOGGING_FORMAT)
     handler = logging.StreamHandler()
     handler.setFormatter(formatter)
@@ -43,11 +37,10 @@ sidus_logger = logging.getLogger(LOGDEFS.PACKAGE_NAME)
 
 
 def init_log(log_level):
-    """
-    set up the log for circuss
+    """Set up the log for sidus.
 
     Args:
-        log_level:
+        log_level: the log level to set for the package logger
     """
     _set_log_level(log_level)
     _set_log_formatting()

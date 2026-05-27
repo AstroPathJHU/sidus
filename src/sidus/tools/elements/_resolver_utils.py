@@ -4,55 +4,51 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from anndata import AnnData
 import dask.dataframe as dd
+from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.models import get_model
 from xarray import DataArray, DataTree
 
-
 from sidus.logging.warnings import _suppress_spatialdata_warnings
-from sidus.shared._constants import SpatialDataCONST as SDCONST
+from sidus.shared._constants import SpatialDataCONST
 from sidus.tools._utils import _is_seq, _merge_dicts
 from sidus.tools.elements._elements import (
     ALL_ELEMENT_TYPES,
-    BaseElement,
-    ElementRequest,
-    ElementRequestSet,
-    DataElementType,
     ELEMENT_CONFIG_CLASSES,
     ELEMENT_CONFIG_FIELDS,
+    BaseElement,
+    DataElementType,
+    ElementRequest,
+    ElementRequestSet,
     SpatialContext,
     TargetConfig,
 )
 from sidus.tools.sdata_utils import (
-    lookup_element,
     _validate_transform_attrs,
     get_sidus_keys,
+    lookup_element,
 )
 
 
 def _data_to_element_type(data: Any) -> DataElementType | None:
     """Return the element type for a direct spatial element object."""
     if isinstance(
-        data, (AnnData, DataArray, DataTree, dd.DataFrame, GeoDataFrame)
+        data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
     ):
-        return DataElementType(SDCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)])
+        return DataElementType(
+            SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)]
+        )
     return None
 
 
 class TargetConfigNormalizer:
-    """
-    Normalize column/group-style target configurations.
+    """Normalize column/group-style target configurations.
 
     Normalized structure::
 
-        {
-            f"{name}_{i}": {
-                target_name: target_kwargs
-            }
-        }
+        {f"{name}_{i}": {target_name: target_kwargs}}
 
     Examples:
         >>> n = TargetConfigNormalizer()
@@ -78,8 +74,7 @@ class TargetConfigNormalizer:
     def normalize_one(
         self, value: str | Mapping[str, Any], name: str
     ) -> dict[str, dict[str, Any]]:
-        """
-        Normalize one target specification entry.
+        """Normalize one target specification entry.
 
         Examples:
             >>> n = TargetConfigNormalizer()
@@ -111,8 +106,7 @@ class TargetConfigNormalizer:
         name: str,
         allow_list: bool | None = None,
     ) -> dict[str, dict[str, dict[str, Any]]]:
-        """
-        Normalize column/group-like input to numbered target configs.
+        """Normalize column/group-like input to numbered target configs.
 
         Returned structure::
 
@@ -159,7 +153,7 @@ class TargetConfigNormalizer:
         #
         if value is None:
             return {}
-        if isinstance(value, (str, Mapping)):
+        if isinstance(value, str | Mapping):
             items = [value]
         elif _is_seq(value):
             if not allow_list:
@@ -174,7 +168,7 @@ class TargetConfigNormalizer:
         out = {}
         #
         for i, item in enumerate(items):
-            if not isinstance(item, (str, Mapping)):
+            if not isinstance(item, str | Mapping):
                 raise TypeError(
                     f"`{name}` entries must be strings or mappings; "
                     f"got {type(item).__name__}."
@@ -190,8 +184,7 @@ class TargetConfigNormalizer:
         *,
         fields: Sequence[str] = ("column", "groups"),
     ) -> dict[str, Any]:
-        """
-        Normalize target fields inside a broader sample/element config.
+        """Normalize target fields inside a broader sample/element config.
 
         Normalizes by looking for the specified ``fields`` in the
         provided ``config`` and normalizes the values to numbered target
@@ -200,7 +193,7 @@ class TargetConfigNormalizer:
         Examples:
             >>> n = TargetConfigNormalizer()
             >>> n.normalize_fields(
-            ...     {"column": "phenotype", "table": "cell_table"}
+            ...     {"column": "phenotype", "table": "cell_table"},
             ... )
             {
                 "column": {
@@ -224,9 +217,7 @@ class TargetConfigNormalizer:
         column=None,
         groups=None,
     ) -> dict[str, Any]:
-        """
-        Build a base normalized config used during target-resolution merges.
-        """
+        """Build normalized config used during target-resolution merges."""
         config = {
             "column": self.normalize(column, name="column"),
             "groups": self.normalize(groups, name="groups"),
@@ -235,8 +226,7 @@ class TargetConfigNormalizer:
         return self.drop_empty_values(config)
 
     def flatten(self, config: Mapping[str, Any], name: str) -> dict[str, Any]:
-        """
-        Flatten normalized target configs back to original input format.
+        """Flatten normalized target configs back to original input format.
 
         This is used when propagating resolved configs back to users in error
         messages and other outputs.
@@ -244,6 +234,7 @@ class TargetConfigNormalizer:
         Args:
             config: Normalized config to flatten and remove top level numbered
                 keys to a key - :class:`~.TargetConfig` mapping.
+            name: Target field prefix used for numbered keys.
 
         Returns:
             Flattened config with numbered keys removed.
@@ -269,8 +260,7 @@ class TargetConfigNormalizer:
         target_configs: Mapping[str, Mapping[str, TargetConfig]],
         name: str,
     ) -> dict[str, TargetConfig]:
-        """
-        Resolve where keys come from in ``table`` and return the configs.
+        """Resolve where keys come from in ``table`` and return the configs.
 
         Args:
             element_id: Element key used for error messages.
@@ -308,8 +298,7 @@ class TargetConfigNormalizer:
         *,
         fields: Sequence[str] = ("column", "groups"),
     ) -> dict[str, dict[str, TargetConfig]]:
-        """
-        Extract target fields that can be resolved in ``table``.
+        """Extract target fields that can be resolved in ``table``.
 
         This is used to provide more specific error messages when requested
         targets cannot be found in a resolved table.
@@ -326,9 +315,7 @@ class TargetConfigNormalizer:
 
 
 class _ElementInputParser:
-    """
-    Parse :class:`~.ElementHandler` inputs.
-    """
+    """Parse :class:`~.ElementHandler` inputs."""
 
     @staticmethod
     def _parse_direct_element_input(
@@ -337,9 +324,8 @@ class _ElementInputParser:
         context: SpatialContext,
     ) -> tuple[SpatialData, dict[str, Any]]:
         """Return a SpatialData container and normalized element-id mapping."""
-
         if not isinstance(
-            data, (AnnData, DataArray, DataTree, dd.DataFrame, GeoDataFrame)
+            data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
         ):
             raise TypeError(
                 f"Expected data to be a SpatialData, AnnData, DataArray, "
@@ -369,8 +355,7 @@ class _ElementInputParser:
         tables: str | list | Mapping[str, Any] | AnnData | None,
         context: SpatialContext,
     ):
-        """
-        Parse input data and explicit element identifiers into one payload.
+        """Parse input data and explicit element identifiers into one payload.
 
         This method handles the various ways that users can specify input data
         to element-resolving accessors
@@ -381,7 +366,11 @@ class _ElementInputParser:
             - Explicit element identifiers provided alongside a SpatialData.
         """
         element_ids = dict(
-            zip(ALL_ELEMENT_TYPES, [images, labels, shapes, points, tables])
+            zip(
+                ALL_ELEMENT_TYPES,
+                [images, labels, shapes, points, tables],
+                strict=False,
+            )
         )
         #
         if (
@@ -403,8 +392,7 @@ class _ElementInputParser:
 
 
 class ElementRequestNormalizer:
-    """
-    Normalize sample/element named configs and register direct elements.
+    """Normalize sample/element named configs and register direct elements.
 
     This helper mutates the provided :class:`~spatialdata.SpatialData`
     instance when direct element objects are supplied in named configs.
@@ -440,18 +428,17 @@ class ElementRequestNormalizer:
             key = f"{key}_{element_type}"
 
         sampleid = sampleid if sampleid is not None else "input"
-        key = f"{sampleid}_{key}"
-
-        return key
+        return f"{sampleid}_{key}"
 
     def get_element_type(self, value: Any) -> str | None:
         """Return the element type for a direct spatial element object."""
-
         if value is None or isinstance(value, str):
             return None
         if isinstance(value, AnnData):
             return DataElementType("tables")
-        if isinstance(value, (DataArray, DataTree, dd.DataFrame, GeoDataFrame)):
+        if isinstance(
+            value, DataArray | DataTree | dd.DataFrame | GeoDataFrame
+        ):
             _validate_transform_attrs(value, self._coordinate_system)
             return _data_to_element_type(value)
         return None
@@ -500,8 +487,7 @@ class ElementRequestNormalizer:
         key: str | int | None,
         as_mapping: bool = True,
     ) -> ElementRequest:
-        """
-        Normalize mapping-based named configs for samples or elements.
+        """Normalize mapping-based named configs for samples or elements.
 
         Always return an ElementRequest, but when ``as_mapping=False``, use the
         value itself as the request name when it is a string or int, rather than
@@ -545,7 +531,7 @@ class ElementRequestNormalizer:
                 sampleid=value.pop("sampleid", sampleid),
                 kwargs=self._target_config_normalizer.normalize_fields(value),
             )
-        if isinstance(value, (str, int)):
+        if isinstance(value, str | int):
             return ElementRequest(
                 name=key if as_mapping else str(value),
                 element_id=str(value),
@@ -566,9 +552,7 @@ class ElementRequestNormalizer:
         element_type: DataElementType | None = None,
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
-        """
-        Normalize sample/element-like input to list of mappings.
-        """
+        """Normalize sample/element-like input to list of mappings."""
         if isinstance(value, Mapping) and not isinstance(value, DataTree):
             out = []
             for key, val in value.items():
@@ -641,15 +625,15 @@ class ElementRequestNormalizer:
         if isinstance(value, Mapping):
             return self._normalize_sample_mappings(value)
         #
-        value = [value] if isinstance(value, (str, int)) else value
+        value = [value] if isinstance(value, str | int) else value
         #
         if not _is_seq(value):
             raise TypeError(
                 "Sample configs must be a mapping, string, int, list/tuple, or "
                 f"None; got {type(value).__name__}."
             )
-        if all(isinstance(v, (str, int)) for v in value):
-            return self._normalize_sample_mappings({s: None for s in value})
+        if all(isinstance(v, str | int) for v in value):
+            return self._normalize_sample_mappings(dict.fromkeys(value, None))
         #
         normalized_elements = self.normalize(value)
         if all(r.sampleid is not None for r in normalized_elements):
@@ -732,9 +716,7 @@ class _ElementSelector:
         self.strict = strict
 
     def valid_element_keys(self, element_type: DataElementType) -> list[str]:
-        """
-        Return available element keys for one ``SpatialData`` element type.
-        """
+        """Return available element keys for one ``SpatialData`` type."""
         possible_elements = getattr(self.sdata, element_type)
         if possible_elements:
             return possible_elements
@@ -777,9 +759,7 @@ class _ElementSelector:
 
 
 class _ElementParser:
-    """
-    Parse concrete element keys from resolved selections to typed configs.
-    """
+    """Parse concrete element keys from resolved selections to typed configs."""
 
     def __init__(
         self,
@@ -842,9 +822,7 @@ class _ElementParser:
         element_request: ElementRequest | None,
         sample_request: ElementRequest | None,
     ) -> dict[str, Any]:
-        """
-        Merge multiple sample/element configs with precedence for later configs.
-        """
+        """Merge sample/element configs with later scope precedence."""
         element_kwargs = element_request.kwargs if element_request else None
         sample_configs = self._samples_config.get(sampleid, {})
         sample_kwargs = sample_request.kwargs if sample_request else None
@@ -865,8 +843,7 @@ class _ElementParser:
         element_request: ElementRequest | None = None,
         sample_request: ElementRequest | None = None,
     ) -> BaseElement | None:
-        """
-        Parse resolved element requests to typed element configs.
+        """Parse resolved element requests to typed element configs.
 
         This is used to convert resolved element requests to typed configs that
         can be used for downstream processing and error messages.
@@ -901,27 +878,22 @@ class _ElementParser:
         request: ElementRequest,
         **kwargs,
     ) -> BaseElement:
-        """
-        Convert resolved element requests to typed element.
-        """
+        """Convert resolved element requests to typed element."""
         element_cls: BaseElement = ELEMENT_CONFIG_CLASSES.get(element_type)
         if element_cls is None:
             if isinstance(element_type, DataElementType):
                 element_type = element_type.value
             raise ValueError(f"Unsupported element type: {element_type!r}.")
 
-        element = element_cls.from_request(
+        return element_cls.from_request(
             element_id, element_type, request, **kwargs
         )
-        #
-        return element
 
 
 def _validate_table_name_consistency(
     target_kwargs: dict[str, TargetConfig],
 ) -> str | None:
-    """
-    Validate that all requested targets point to a single table name.
+    """Validate that all requested targets point to a single table name.
 
     Returns:
         Resolved table name if provided by any target config, else ``None``.

@@ -1,1 +1,1 @@
-"""utilies"""
+"""utilities."""

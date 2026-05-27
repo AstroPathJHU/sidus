@@ -1,13 +1,12 @@
-"""circuss warnings"""
+"""circuss warnings."""
 
-from contextlib import contextmanager
 import functools
 import logging
 import warnings
+from contextlib import contextmanager
 
-
-from sidus.logging.sidus_logging import sidus_logger
 from sidus.logging._log_constants import LOGDEFS, WARN
+from sidus.logging.sidus_logging import sidus_logger
 
 
 @contextmanager
@@ -30,7 +29,7 @@ def sidus_warning(_logger=sidus_logger):
 
 
 def deprecated_function(new_function, _logger=sidus_logger):
-    """Decorator to mark a function as deprecated"""
+    """Decorator to mark a function as deprecated."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -49,7 +48,7 @@ def deprecated_function(new_function, _logger=sidus_logger):
 
 
 def deprecated_arg_name(aliases, _logger=sidus_logger):
-    """Decorator to mark a argument as deprecated"""
+    """Decorator to mark a argument as deprecated."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -72,6 +71,8 @@ def deprecated_arg_name(aliases, _logger=sidus_logger):
                             **{name: kwargs.pop(name)},
                             **kwargs[alia],
                         }
+                    elif alia.endswith("kwargs"):
+                        kwargs[alia] = {name: kwargs.pop(name)}
                     else:
                         kwargs[alia] = kwargs.pop(name)
             return func(*args, **kwargs)

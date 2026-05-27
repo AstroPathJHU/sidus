@@ -1,10 +1,10 @@
 """Reference paths for the xenium spatial rna data."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, InitVar, field
+from dataclasses import InitVar, dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from pathlib import Path
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.shared._constants import XeniumCONST
@@ -14,8 +14,7 @@ from sidus.shared._docs import _docstring
 @_docstring.interpd
 @dataclass(init=False)
 class XeniumSpatialPaths(SampleSpatialPaths):
-    """
-    Base class for spatial RNA sequencing paths of a single sample.
+    """Base class for spatial RNA sequencing paths of a single sample.
 
     Input paths are held in class properties for easier downstream referencing
     with default locations defined relative to the input argument
@@ -137,8 +136,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
 
     @property
     def spatial_rna(self) -> Path:
-        """
-        The full path to the spatial rna data folder.
+        """The full path to the spatial rna data folder.
 
         By default the path is built as
         ":attr:`~.SampleSpatialPaths.sample`/spatial_rna". Use the input
@@ -159,17 +157,16 @@ class XeniumSpatialPaths(SampleSpatialPaths):
 
     @property
     def xenium_sdata(self) -> Path:
-        """
-        The path to the xenium spatial data file.
+        """The path to the xenium spatial data file.
 
         This is the path to an exported xenium spatial data zarr store.
         """
         return self._path_join(self.spatial_rna, XeniumCONST.SDATA_ZARR_SPEC)
 
     def __append_spatial_rna_path(self, value: Path | str) -> Path:
-        """
-        return a new path with ``value`` appended
-            to :attr:`~.XeniumSpatialPaths.spatial_rna`.
+        """Return a new path with ``value`` appended.
+
+        to :attr:`~.XeniumSpatialPaths.spatial_rna`.
 
         Args:
             value: the value to append the path with

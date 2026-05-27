@@ -1,39 +1,38 @@
-"""tests for sdata_utlils"""
+"""tests for sdata_utlils."""
 
-import numpy as np
 import dask.dataframe as dd
-from anndata import AnnData
+import numpy as np
 import pandas as pd
 import pytest
-from spatialdata.transformations import set_transformation, Identity
+from anndata import AnnData
+from spatialdata.transformations import Identity, set_transformation
 
 from sidus import io
+from sidus.tools.elements._elements import (
+    BaseElement,
+    DataElementType,
+    ElementRequestSet,
+    ImagesElement,
+    PointsElement,
+    ShapesElement,
+    SpatialContext,
+    TablesElement,
+    TargetConfig,
+)
 from sidus.tools.elements._resolver import (
     AnnotatedElementResolver,
     ElementResolver,
     build_element_requests,
     resolve_element_requests,
 )
-from sidus.tools.elements._elements import (
-    BaseElement,
-    DataElementType,
-    ElementRequestSet,
-    PointsElement,
-    SpatialContext,
-    TargetConfig,
-    ImagesElement,
-    ShapesElement,
-    TablesElement,
-)
 from sidus.tools.elements._resolver_utils import (
     ElementRequestNormalizer,
 )
-
-from ..._helpers_tests import (
+from tests._helpers_tests import (
+    _dummy_sdata,
+    _test_polygons,
     create_astropath_sample,
     parametrize_with_names,
-    _test_polygons,
-    _dummy_sdata,
 )
 
 # pylint: disable=protected-access
@@ -93,7 +92,6 @@ class TestElementResolverDirectElementInput:
     @parametrize_with_names("element_type", (None, "points"))
     def test_direct_points(self, tmp_path, element_type):
         """`data` can be a points element backed by dask.dataframe."""
-
         sample_path = create_astropath_sample(
             tmp_path, "1", cells=True, dbload=True, mergeconfig=True
         )
@@ -244,7 +242,7 @@ class TestElementResolverImages:
         assert {e.element_id for e in elements} == expected_ids
 
     def test_sampleid_mapping_multiple_samples(self, image_cyx):
-        """sampleid may be a mapping of sample keys -> sample configs."""
+        """Sampleid may be a mapping of sample keys -> sample configs."""
         sdata = _dummy_sdata(image_cyx)
         sdata["test2_image"] = sdata["test_hires_image"].copy()
         es = ElementResolver.from_inputs(
@@ -264,7 +262,7 @@ class TestElementResolverImages:
         }
 
     def test_sampleid_mapping_nested_element_ids(self, image_cyx):
-        """sample configs may include nested element id selections."""
+        """Sample configs may include nested element id selections."""
         sdata = _dummy_sdata(image_cyx)
         es = ElementResolver.from_inputs(
             data=sdata,
@@ -570,8 +568,7 @@ class TestElementResolverSelectionViews:
         expected_sampleids,
         expected_element_ids,
     ):
-        """
-        Image selections preserve resolved sample scopes.
+        """Image selections preserve resolved sample scopes.
 
         Params conditions check:
             - sampleid=None with element_id selects

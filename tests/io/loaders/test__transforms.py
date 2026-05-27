@@ -7,8 +7,8 @@ import pytest
 from spatialdata._io._utils import _get_transformations_from_ngff_dict
 
 from sidus.io.loaders._transforms import (
-    _normalize_transform_parameters,
     _normalize_transform,
+    _normalize_transform_parameters,
     validate_transform_dict,
 )
 
@@ -17,7 +17,7 @@ class TestNormalizeTransformParameters:
     """Tests for _normalize_transform_parameters function."""
 
     @pytest.mark.parametrize(
-        "transform,param_name,expected",
+        ("transform", "param_name", "expected"),
         [
             (
                 [2.0, 1.0],
@@ -187,7 +187,7 @@ class TestValidateTransformDict:
         assert ngff_result is not None
 
     @pytest.mark.parametrize(
-        "input_name,output_name",
+        ("input_name", "output_name"),
         [
             ("custom_input", "custom_output"),
             ("source", "target"),

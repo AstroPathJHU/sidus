@@ -1,7 +1,7 @@
 """Tests for ElementHandler resolved-scope behavior."""
 
-from spatialdata import SpatialData
 import pytest
+from spatialdata import SpatialData
 
 from sidus.tools.elements._elements import DataElementType, SpatialContext
 from sidus.tools.elements._resolver import (
@@ -10,8 +10,7 @@ from sidus.tools.elements._resolver import (
 )
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.sdata_utils import BBox
-
-from ..._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 
 class TestElementHandler:

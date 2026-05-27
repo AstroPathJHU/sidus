@@ -5,15 +5,14 @@ from dataclasses import dataclass
 
 @dataclass
 class RNADCONST:
-    """constants used throughout the package for rna data methods"""
+    """constants used throughout the package for rna data methods."""
 
     GENE_SET_COUNTS = "gene_set_counts"
 
 
 @dataclass
 class GENESETCONST:
-    """
-    Gene sets to use.
+    """Gene sets to use.
 
     Genes are from scanpy book tutorial.
     """

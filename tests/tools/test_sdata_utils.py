@@ -1,20 +1,19 @@
-"""tests for sdata_utils._utils"""
+"""tests for sdata_utils._utils."""
 
-from anndata import AnnData
 import pandas as pd
-from pandas import CategoricalDtype
 import pytest
+from anndata import AnnData
+from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
+from sidus.shared._constants import SIDUSCONST
 from sidus.tools.sdata_utils import (
-    update_sidus_attrs,
+    concat_tables,
     get_sidus_keys,
     lookup_element,
-    concat_tables,
+    update_sidus_attrs,
 )
-from sidus.shared._constants import SIDUSCONST
-
-from .._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 
 class TestUpdateSidusAttrs:
@@ -133,7 +132,7 @@ class TestLookupElement:
 
     @pytest.mark.parametrize("label", [None, "spots", "nonexistent"])
     @pytest.mark.parametrize(
-        "sampleid,expected,add_element",
+        ("sampleid", "expected", "add_element"),
         [
             ("test", ["test_shapes"], False),
             ("nonexistent", [], False),
@@ -155,7 +154,7 @@ class TestLookupElement:
         assert elements == expected
 
     @pytest.mark.parametrize(
-        "label,expected",
+        ("label", "expected"),
         [
             ("shapes", ["test_shapes", "test2_shapes"]),
             ("shape", []),

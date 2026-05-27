@@ -1,14 +1,12 @@
-"""
-Default pipelines to cluster expression data.
-"""
+"""Default pipelines to cluster expression data."""
 
 from collections.abc import Mapping
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from pathlib import Path
 
-from pandas import read_csv as pd_read_csv
 import scanpy as sc
+from pandas import read_csv as pd_read_csv
 
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND
@@ -17,8 +15,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 @_docstring.interpd
 class ClusterExprScanpy(TablesAnalyzer):
-    """
-    Default pipelines to cluster based on expression data (i.e. non-spatial)
+    """Default pipelines to cluster based on expression data (non-spatial).
 
     Three pipelines exist, one for basic workflow in `scanpy`, one using
     `sctransform` with an R extension (R must be installed), and a third
@@ -43,6 +40,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         },
     }
 
+    @_docstring.interpd
     def cluster_leiden(
         self,
         on_project: bool = True,
@@ -53,8 +51,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         umap: bool | Mapping[str, Any] = MappingProxyType({}),
         leiden: bool | Mapping[str, Any] = MappingProxyType({}),
     ):
-        """
-        run basic scanpy leiden clustering pipeline, scale to leiden
+        """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
             %(on_project)s
@@ -86,7 +83,7 @@ class ClusterExprScanpy(TablesAnalyzer):
             self.thandler.set_valid_random_state(c_table_name)
 
     def import_clusters(self, table_name: str, clusters_filename: str | Path):
-        """Imports the cluster file and appends it to the provided table"""
+        """Imports the cluster file and appends it to the provided table."""
         clusters = pd_read_csv(clusters_filename)
         clusters_formatted = clusters.set_index("index").drop(
             columns="Unnamed: 0"
@@ -107,8 +104,7 @@ def cluster_leiden(
     leiden: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
-    """
-    Preprocess the data by running qc metrics and filter cells/genes.
+    """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -140,8 +136,7 @@ def apply_umap(
     umap: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
-    """
-    Preprocess the data by running qc metrics and filter cells/genes.
+    """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -167,8 +162,7 @@ def apply_leiden(
     leiden: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
-    """
-    Preprocess the data by running qc metrics and filter cells/genes.
+    """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -190,8 +184,7 @@ def apply_leiden(
 
 @_docstring.interpd
 class RankAndDendrogramScanpy(TablesAnalyzer):
-    """
-    Default pipelines to cluster based on expression data (i.e. non-spatial)
+    """Default pipelines to cluster based on expression data (non-spatial).
 
     Three pipelines exist, one for basic workflow in `scanpy`, one using
     `sctransform` with an R extension (R must be installed), and a third
@@ -213,6 +206,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
         "dendrogram": {"name": sc.tl.dendrogram, "groupby": "leiden"},
     }
 
+    @_docstring.interpd
     def rank_genes_groups(
         self,
         on_project: bool = True,
@@ -220,8 +214,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
         rank_genes_groups: bool | Mapping[str, Any] = MappingProxyType({}),
         dendrogram: bool | Mapping[str, Any] = MappingProxyType({}),
     ):
-        """
-        run basic scanpy leiden clustering pipeline, scale to leiden
+        """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
             %(on_project)s
@@ -253,8 +246,7 @@ def rank_groups_and_get_dendrogram(
     dendrogram: bool | Mapping[str, Any] = True,
     **kwargs,
 ):
-    """
-    rank groups and get dendrogram.
+    """Rank groups and get dendrogram.
 
     Args:
         %(TablesAnalyzer:args)s

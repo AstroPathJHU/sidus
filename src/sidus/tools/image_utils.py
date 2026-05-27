@@ -1,6 +1,4 @@
-"""
-Image processing utilities.
-"""
+"""Image processing utilities."""
 
 import cv2
 import dask.array as da
@@ -14,8 +12,7 @@ from sidus.tools._utils import _as_2d
 def _compute_coordinates(
     image: DataArray, reference_shape: tuple | None = None
 ) -> DataArray:
-    """
-    Compute coordinates for the image based on its shape and a reference.
+    """Compute coordinates for the image based on its shape and a reference.
 
     Args:
         image: The image to compute coordinates for.
@@ -43,8 +40,7 @@ def _validate_image_dims(
     image: np.ndarray | da.Array | DataArray,
     input_dims: list | None = None,
 ) -> DataArray:
-    """
-    Check for the correct number of and the channel dimension is first.
+    """Check for the correct number of and the channel dimension is first.
 
     If the channel dimension is not first, move it to the front.
 
@@ -99,8 +95,7 @@ def _validate_image_scale(
     image: DataTree | DataArray | list | tuple,
     scale: str | int | None = None,
 ) -> str:
-    """
-    Helper function to find a scale in multiscale image groups.
+    """Helper function to find a scale in multiscale image groups.
 
     Args:
         image: The image (DataArray or DataTree) to find the scale in.
@@ -116,10 +111,7 @@ def _validate_image_scale(
             f"image has scales: {list(image.groups)}"
         )
     #
-    if isinstance(image, (list, tuple)):
-        groups = image
-    else:
-        groups = image.groups
+    groups = image if isinstance(image, (list, tuple)) else image.groups
     #
     x_str = str(scale)
     #
@@ -138,8 +130,7 @@ def _validate_image_scale(
 
 
 class ImageProperties:
-    """
-    Class to hold image properties.
+    """Class to hold image properties.
 
     Args:
         spacing: The spacing of the image (tuple of two floats).
@@ -169,13 +160,13 @@ class ImageProperties:
 
     @classmethod
     def from_affine(cls, affine, zooms=None, ndim=2, origin=None):
-        """
-        Create ImageProperties from an affine matrix.
+        """Create ImageProperties from an affine matrix.
 
         Args:
             affine: The affine matrix.
             zooms: Optional zooms to verify spacing against.
             ndim: The number of dimensions (default is 2).
+            origin: Optional origin to use instead of extracting from affine.
         """
         _affine = affine[:3, :3]
         spacing = np.array([np.linalg.norm(_affine[:, i]) for i in range(3)])
@@ -201,8 +192,7 @@ class ImageProperties:
 
     @classmethod
     def from_ras_affine(cls, affine, zooms=None, ndim=2):
-        """
-        Create ImageProperties from a RAS affine matrix.
+        """Create ImageProperties from a RAS affine matrix.
 
         First, convert an index, RAS affine to index, LPS
         Done by left-multiplying diag([-1,-1,1,1]).
@@ -217,8 +207,7 @@ class ImageProperties:
 
     @classmethod
     def from_spatial_image(cls, image: DataArray):
-        """
-        Create ImageProperties from spatial image.
+        """Create ImageProperties from spatial image.
 
         order of properties is determined by the order of
         dimensions in the image.
@@ -299,9 +288,7 @@ class ImageProperties:
 
     @property
     def as_dict(self) -> dict:
-        """
-        Get the image properties as a dictionary.
-        """
+        """Get the image properties as a dictionary."""
         return {
             "spacing": self.spacing.tolist(),
             "origin": self.origin.tolist(),
@@ -310,9 +297,7 @@ class ImageProperties:
 
     @property
     def affine(self) -> np.ndarray:
-        """
-        Get the affine matrix from the image properties.
-        """
+        """Get the affine matrix from the image properties."""
         affine = np.eye(self.ndim + 1)
         for i in range(self.ndim + 1):
             for j in range(self.ndim + 1):
@@ -322,9 +307,7 @@ class ImageProperties:
 
     @property
     def axes(self) -> list[str]:
-        """
-        Get the axes names for the image properties.
-        """
+        """Get the axes names for the image properties."""
         axes = [{"name": "c", "type": "channel"}]
         #
         if self.ndim == 3:
@@ -341,8 +324,7 @@ class ImageProperties:
 
     @property
     def shape(self) -> tuple[int, int] | tuple[int, int, int] | None:
-        """
-        Get the shape of the image based on the spacing and a default size.
+        """Get the shape of the image based on the spacing and a default size.
 
         This is a placeholder implementation and should be replaced with actual
         logic to determine the shape based on the image properties.
@@ -363,8 +345,7 @@ class ImageProperties:
 
     @property
     def bbox_physical(self) -> np.ndarray:
-        """
-        Get the bounding box of the image in physical coordinates.
+        """Get the bounding box of the image in physical coordinates.
 
         Returns:
             A numpy array of shape (ndim, 2) containing the min and max physical
@@ -383,8 +364,7 @@ class ImageProperties:
 
     @property
     def bbox_pixel(self) -> np.ndarray:
-        """
-        Get the bounding box of the image in pixel coordinates.
+        """Get the bounding box of the image in pixel coordinates.
 
         Returns:
             A numpy array of shape (ndim, 2) containing the min and max pixel
@@ -397,9 +377,7 @@ class ImageProperties:
     def __parse_input_to_array(
         self, value, default, element_name, dtype=np.float64
     ):
-        """
-        Parse input value to a list of length ndim.
-        """
+        """Parse input value to a list of length ndim."""
         if value is None:
             return default
         #
@@ -416,9 +394,7 @@ class ImageProperties:
 
 
 def _parse_image_shape(image):
-    """
-    Parse image shape from input to allow either image array or (H,W).
-    """
+    """Parse image shape from input to allow either image array or (H,W)."""
     if isinstance(image, (list, tuple)) and len(image) == 2:
         return tuple(image)
     return image.shape[:2]
@@ -439,8 +415,9 @@ def _get_scale_from_shape(scales, shapes, shape) -> str:
 
 
 def _parse_bounds(bounds):
-    """
-    Sometimes bounds are given as (y0, x0, y1, x1) or
+    """Sometimes bounds are given as (y0, x0, y1, x1).
+
+    This function parses bounds to ensure they are in the format
     ((y0, x0), (y1, x1)). return as y0, y1, x0, x1
     """
     bounds = np.asarray(bounds)
@@ -452,8 +429,7 @@ def _parse_bounds(bounds):
 
 
 def mask_bbox(mask: np.ndarray):
-    """
-    Compute the bounding box of the non-zero region in a 2D boolean mask.
+    """Compute the bounding box of the non-zero region in a 2D boolean mask.
 
     Args:
         mask: A 2D boolean numpy array.
@@ -475,8 +451,7 @@ def mask_bbox(mask: np.ndarray):
 
 
 def get_channel_axis(image):
-    """
-    Determine the channel axis of an image array.
+    """Determine the channel axis of an image array.
 
     Args:
         image: A numpy array representing the image.
@@ -495,8 +470,7 @@ def get_channel_axis(image):
 
 
 def rgb_to_gray(image):
-    """
-    Convert an RGB or RGBA image to grayscale.
+    """Convert an RGB or RGBA image to grayscale.
 
     Args:
         image: A numpy array representing the RGB or RGBA image.
@@ -527,8 +501,7 @@ def _get_image_polarity(
     rng=None,
     image_polarity=None,
 ):
-    """
-    Classify an image as bright (white background) or dark (black background)
+    """Classify an image as bright (white background) or dark (black).
 
     Supports 0 to 255 images and very large images via subsampling.
 
@@ -542,6 +515,8 @@ def _get_image_polarity(
             larger, a random subset of this size is sampled.
         rng: Random generator or seed for reproducible sampling. If None, uses
             a default seed.
+        image_polarity: If provided, must be 'bright' or 'dark'. If not None,
+            this value is returned directly without analysis.
 
     """
     if image_polarity is not None:
@@ -560,7 +535,6 @@ def _get_image_polarity(
 
     if n_pixels > max_pixels:
         #
-        print("sampled")
         if rng is None or isinstance(rng, int):
             rng = np.random.default_rng(rng if isinstance(rng, int) else 0)
         #
@@ -586,8 +560,8 @@ def _get_image_polarity(
 
 
 def imsize_filter(im, size=500):
-    """
-    perform a size filter on an image
+    """Perform a size filter on an image.
+
     https://www.geeksforgeeks.org/python-opencv-connected-component-labeling-and-analysis/
 
     Args:
@@ -612,8 +586,7 @@ def imsize_filter(im, size=500):
 
 
 def _ostu_threshold(image, image_polarity):
-    """
-    Compute Otsu's threshold for an image based on its polarity.
+    """Compute Otsu's threshold for an image based on its polarity.
 
     Args:
         image: The input grayscale image.
@@ -636,8 +609,7 @@ def get_image_mask(
     image_polarity=None,
     expansion=1,
 ):
-    """
-    Create a binary mask from an image.
+    """Create a binary mask from an image.
 
     Starts by converting the image to gray scale (if its not already),
     Next apply a threshold, either using 'ostu' method or using an input
@@ -653,6 +625,15 @@ def get_image_mask(
         threshold: The threshold value for binarization.
         kernel_size: The size of the structuring element for morphological
             closing.
+        size_filter: The minimum size of objects to keep in the mask. If None
+            or 0, no size filtering is applied.
+        ostu_fall_back: If True, will apply Otsu's thresholding if the
+            provided threshold is not effective (e.g. all pixels are above or
+            below the threshold).
+        image_polarity: The polarity of the image, either 'bright' or 'dark'.
+            If None, will be automatically determined based on the image
+            histogram.
+        expansion: The amount to expand the mask by.
 
     Returns:
         A binary mask, with 0s for background and 1s for foreground.
@@ -740,8 +721,7 @@ def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
 
 
 def _parse_rescale_factors(input_scale, output_scale):
-    """
-    Parse input and output scales to compute scale factors.
+    """Parse input and output scales to compute scale factors.
 
     Args:
         input_scale: The scale of the input data. Can be a single float or a
@@ -757,8 +737,7 @@ def _parse_rescale_factors(input_scale, output_scale):
     """
     output_scale = _as_2d(output_scale)
     input_scale = _as_2d(input_scale)
-    scale_factor = input_scale / output_scale
-    return scale_factor
+    return input_scale / output_scale
 
 
 def rescale_image(
@@ -769,15 +748,18 @@ def rescale_image(
     is_mask=True,
     interp=None,
 ):
-    """
-    Scale an image to a desired output scale.
+    """Scale an image to a desired output scale.
 
     Args:
         image: A 2D numpy array representing the low-resolution image.
+        output_shape: The desired shape of the output image as a tuple
+            (new_h, new_w).
         input_scale: The scale of the input image.
         output_scale: The desired scale of the output image.
         is_mask: A boolean indicating if the image is a mask (binary values)
             or a regular image. Default is True.
+        interp: The interpolation method to use for rescaling. If None, it
+            will be determined based on whether the image is a mask or not.
     """
     if output_shape is not None:
         new_h, new_w = output_shape
@@ -811,8 +793,7 @@ def rescale_image(
 
 
 class ImageWeights:
-    """
-    Class to generate 2D image weights based on specified method.
+    """Class to generate 2D image weights based on specified method.
 
     Args:
         image: Input image array to determine shape.
@@ -852,6 +833,7 @@ class ImageWeights:
         )
 
     def __call__(self, method="raised-cosine"):
+        """Generate weights based on the specified method."""
         if method == "raised-cosine":
             return self.raised_cosine_weights()
         if method == "distance":
@@ -872,8 +854,7 @@ class ImageWeights:
         return w
 
     def raised_cosine_weights(self):
-        """
-        2D raised-cosine that is 1.0 in the core and weighted based on input.
+        """2D raised-cosine that is 1.0 in the core and weighted based on input.
 
         1 at the core tapers to 0 across band corresponding to (ho, wo). If
         ho or wo is None, it defaults to h/2 or w/2 respectively. If ho or wo
@@ -886,8 +867,7 @@ class ImageWeights:
         return np.outer(wy, wx)
 
     def distance_weights(self):
-        """
-        2D distance-based weights that is 1.0 in the core and tapers to 0.
+        """2D distance-based weights that is 1.0 in the core and tapers to 0.
 
         The weights are calculated based on the distance from the border.
         The weights are normalized to be between 0 and 1.
@@ -906,8 +886,7 @@ class ImageWeights:
 
 
 def raised_cosine_weights(image, border=None):
-    """
-    Compute raised cosine weights for a 2D image.
+    """Compute raised cosine weights for a 2D image.
 
     Args:
         image: Input image array.
@@ -921,8 +900,7 @@ def raised_cosine_weights(image, border=None):
 
 
 def distance_weights(image, border=None):
-    """
-    Compute distance-based weights for a 2D image.
+    """Compute distance-based weights for a 2D image.
 
     Args:
         image: Input image array.
@@ -936,17 +914,15 @@ def distance_weights(image, border=None):
 
 
 def rect_sum(s, y0, x0, y1, x1):
-    """
-    Rectangle sum via integral image S over [y0:y1, x0:x1), vectorized.
+    """Rectangle sum via integral image S over [y0:y1, x0:x1), vectorized.
+
     y/x arrays are broadcastable to a common shape.
     """
     return s[y1, x1] - s[y0, x1] - s[y1, x0] + s[y0, x0]
 
 
 def compute_coverage(s, sy, sx, ty, tx) -> np.ndarray:
-    """
-    Compute coverage in [0,1] for given ranges with integral image.
-    """
+    """Compute coverage in [0,1] for given ranges with integral image."""
     #
     area = (ty - sy) * (tx - sx)
     covered = rect_sum(s, sy, sx, ty, tx)

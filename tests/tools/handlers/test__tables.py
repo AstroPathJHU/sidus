@@ -1,10 +1,9 @@
-"""tests for spatial data accessor utilities"""
+"""tests for spatial data accessor utilities."""
 
 import pytest
 
 from sidus.tools.handlers._tables import TablesHandler
-
-from ..._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
 
@@ -13,7 +12,7 @@ class TestTablesHandler:
     """Tests for `TablesHandler`."""
 
     @pytest.mark.parametrize(
-        "with_attrs,dtype,project_table_name",
+        ("with_attrs", "dtype", "project_table_name"),
         [
             (False, "unknown", "merged"),
             (True, "rna", "merged_rna"),
@@ -75,7 +74,7 @@ class TestTablesHandler:
         assert dview.search_tables() == ["test_rna", "test_mIF"]
 
     def test_dtype_selects_single_table(self, image_cyx):
-        """dtype can be used to resolve an unambiguous table_name."""
+        """Dtype can be used to resolve an unambiguous table_name."""
         sdata = _dummy_sdata(image_cyx)
         sdata["test_mIF"] = sdata["test_rna"].copy()
         sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"

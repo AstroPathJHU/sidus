@@ -1,13 +1,11 @@
-"""tests for the external cluster expressions modules"""
+"""tests for the external cluster expressions modules."""
 
-from sidus import io
 from sidus import externals as ext
+from sidus import io
 
 
 def test_basic_sc_qc_metrics(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     #
     sp = io.load_project(project_path=datafiles, modality="visium")
     ext.sc_qc_metrics(sp)
@@ -17,9 +15,7 @@ def test_basic_sc_qc_metrics(datafiles):
 
 
 def test_basic_preprocess(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     #
     sp = io.load_project(project_path=datafiles, modality="visium")
     #
@@ -33,9 +29,7 @@ def test_basic_preprocess(datafiles):
 
 
 def test_basic_sc_leiden(datafiles):
-    """
-    Test initialization of spatial sample and check some of the properties.
-    """
+    """Test initialization of spatial sample, check some of the properties."""
     #
     sample = io.load_project(project_path=datafiles, modality="visium")
     #

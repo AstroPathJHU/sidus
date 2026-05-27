@@ -4,22 +4,23 @@
 # pylint: disable = too-many-positional-arguments
 # pylint: disable = too-many-locals
 
+import warnings
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
 import holoviews as hv
+import panel as pn
 from mudata import AnnData
 from spatialdata import SpatialData
-import panel as pn
 
-from sidus.plotting.viz_metrics import MetricsPlot, ScatterPlot
 from sidus.plotting.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
+from sidus.plotting.viz_metrics import MetricsPlot, ScatterPlot
 from sidus.shared._docs import _docstring
 
 
 def ensure_backend(backend="bokeh"):
-    """ensure backend exists"""
+    """Ensure backend exists."""
     if backend not in hv.Store.renderers:
         hv.extension(backend, logo=False)
         pn.extension()
@@ -44,8 +45,7 @@ def metrics_plot(
     debug: bool = False,
     **plot_options,
 ):
-    """
-    Creates a visualization of a table in SpatialData.
+    """Creates a visualization of a table in SpatialData.
 
     Args:
         %(MetricsPlot:args)s
@@ -93,8 +93,7 @@ def scatter_plot(
     debug: bool = False,
     **plot_options,
 ):
-    """
-    A scatter plot using HoloViews from a :class:`~spatialdata.SpatialData`.
+    """A scatter plot using HoloViews from a :class:`~spatialdata.SpatialData`.
 
     Will render single or multiple plots based on the input. If a single plot
     is to be rendered, it will return a ``DynamicMap`` with buttons to change
@@ -174,8 +173,7 @@ def ranked_heatmap(
     dynamic: bool = False,
     **kwargs,
 ):
-    """
-    A heatmap plot using HoloViews from a :class:`~spatialdata.SpatialData`.
+    """A heatmap plot using HoloViews from a :class:`~spatialdata.SpatialData`.
 
     Will render single or multiple plots based on the input. If a single plot
     is to be rendered, it will return a ``DynamicMap`` with buttons to change
@@ -195,7 +193,15 @@ def ranked_heatmap(
             ``basis`` only one ``var_column`` can be provided at a time.
         groupby: A column in ``obs`` to use to group the observations when
             plotting.
-        group_order: An ordering for the groups.
+        groupby_groups: Groups from the ``groupby`` column to plot (only valid
+            if the ``groupby`` column is categorical (defined as having `dtypes`
+            of integer or string or having less than 50 elements)). ``groups``
+            will be cast to all plots.
+        var_groups: A column in ``var`` to use to group the variables when
+            plotting. Groups from the ``var_groups`` column to plot (only valid
+            if the ``var_groups`` column is categorical (defined as having
+            ``dtypes`` of integer or string or having less than 50 elements)).
+            ``var_groups`` will be cast to all plots.
         rank_obs_by: A column in ``obs`` to use for selecting the top
             ``n_obs``. This argument supercedes the ``groupby`` arguement.
         rank_var_by: A column in ``var`` to use for selecting the top
@@ -209,7 +215,16 @@ def ranked_heatmap(
             the table to plot. Defaults to use ``X``.
         uselog: Plot as log, option added to allow for natural log plus 1 and
             changing for log in dynamic mode.
+        var_type: The type of variable to plot, for example 'Genes' or 'Peaks'.
         invert_axes: Invert the var and obs axes.
+        horizontal_padding: The padding in pixels between heatmaps when multiple
+            plots are rendered.
+        vertical_padding: The padding in pixels between the widgets and the
+            heatmap when a single plot is rendered with widgets.
+        segments_options: Custom options for the segment elements that indicate
+            groupings. Only valid if groupby or var_groups are provided.
+        category_label_options: Custom options for the category labels that
+            label groupings. Only valid if groupby or var_groups are provided.
         dynamic: Whether or not to return a DynamicMap with button for changing
             plotted elements or the plot element itself (only valid if a single
             plot is to be rendered).
@@ -227,8 +242,10 @@ def ranked_heatmap(
     var_names = [var_names] if not isinstance(var_names, list) else var_names
     #
     if dynamic:
-        print(
-            "Dynamic heatmap is experimental and may not respond as expected."
+        warnings.warn(
+            "Dynamic heatmap is experimental and may not respond as expected.",
+            UserWarning,
+            stacklevel=2,
         )
     #
     return CompositeHeatmap(
@@ -270,8 +287,7 @@ def pca_heatmap(
     dynamic: bool = True,
     **kwargs,
 ):
-    """
-    A heatmap plot of var vs obs to view PCA reductions using HoloViews.
+    """A heatmap plot of var vs obs to view PCA reductions using HoloViews.
 
     Will render single or multiple plots based on the input. If a single plot
     is to be rendered, it will return a ``DynamicMap`` with buttons to change
@@ -290,6 +306,7 @@ def pca_heatmap(
             the table to plot. Defaults to use ``X``.
         uselog: Plot as log, option added to allow for natural log plus 1 and
             changing for log in dynamic mode.
+        var_type: The type of variable to plot, for example 'Genes' or 'Peaks'.
         dynamic: Whether or not to return a DynamicMap with button for changing
             plotted elements or the plot element itself (only valid if a single
             plot is to be rendered).

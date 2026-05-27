@@ -1,18 +1,23 @@
-"""irrefs tests"""
+"""irrefs tests."""
 
 from pathlib import Path
 
 import pytest
 
-from sidus.shared._constants import PCONST
 from sidus.io.paths.project import ProjectSpatialPaths
+from sidus.shared._constants import PCONST
 
 
 class TestProjectSpatialPaths:
     """Tests for ProjectSpatialPaths."""
 
     @pytest.mark.parametrize(
-        "project_path,samples_csv_path,expected_project,expected_samples",
+        (
+            "project_path",
+            "samples_csv_path",
+            "expected_project",
+            "expected_samples",
+        ),
         [
             pytest.param(
                 "c:/",
@@ -51,9 +56,7 @@ class TestProjectSpatialPaths:
         expected_project,
         expected_samples,
     ):
-        """
-        Test project/sample path resolution and defaults.
-        """
+        """Test project/sample path resolution and defaults."""
         s = ProjectSpatialPaths(
             project_path=project_path,
             samples_csv_path=samples_csv_path,

@@ -1,32 +1,31 @@
 """base classes for plotting with HoloViews and Panel."""
 
-from collections.abc import Mapping
 from abc import abstractmethod
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from anndata import AnnData
 import numpy as np
+import panel as pn
+import param
+from anndata import AnnData
 from matplotlib.colors import LinearSegmentedColormap, rgb2hex
 from matplotlib.pyplot import get_cmap
 from pandas import DataFrame
-import panel as pn
-import param
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from sidus.shared._constants import PlotOptions, PlotDocs, PlotWidgets
+from sidus.shared._constants import PlotDocs, PlotOptions, PlotWidgets
 from sidus.shared._docs import _docstring
-from sidus.tools.handlers._tables import (
-    set_adata_nunique,
-    _select_adata_elements_by_nunique,
-)
 from sidus.tools._utils import _is_discrete
+from sidus.tools.handlers._tables import (
+    _select_adata_elements_by_nunique,
+    set_adata_nunique,
+)
 
 
 class HVRenderBase(param.Parameterized):
-    """
-    Abstract base class for rendering HoloViews plot classes.
+    """Abstract base class for rendering HoloViews plot classes.
 
     The abstract class defines the basic properties and methods required for
     the plot rendering interface which includes logic
@@ -62,40 +61,28 @@ class HVRenderBase(param.Parameterized):
     @property
     @abstractmethod
     def widgets(self):
-        """
-        Returns the widgets for the panel grid.
-        """
+        """Returns the widgets for the panel grid."""
 
     @property
     @abstractmethod
     def as_layout(self) -> bool:
-        """
-        Logical which determines when plotting should be returned as a layout.
-        """
+        """Determines when plot should be returned as a layout."""
 
     @abstractmethod
     def _initialize_params(self):
-        """
-        Initialize the parameters to initial values for plotting.
-        """
+        """Initialize the parameters to initial values for plotting."""
 
     @abstractmethod
     def _get_data_df(self):
-        """
-        Get the data as a DataFrame for plotting.
-        """
+        """Get the data as a DataFrame for plotting."""
 
     @abstractmethod
     def render_graph(self):
-        """
-        Render a single hologviews graph for the plot or panel.
-        """
+        """Render a single hologviews graph for the plot or panel."""
 
     @abstractmethod
     def render_layout(self):
-        """
-        Render a layout of plots.
-        """
+        """Render a layout of plots."""
 
     def _widget_param(
         self,
@@ -107,9 +94,7 @@ class HVRenderBase(param.Parameterized):
         max_height=75,
         **kwargs,
     ):
-        """
-        Create a Panel parameter widget with specified formatting.
-        """
+        """Create a Panel parameter widget with specified formatting."""
         return pn.Param(
             self.param,
             parameters=list(widgets.keys()),
@@ -133,9 +118,7 @@ class HVRenderBase(param.Parameterized):
         )
 
     def _render_panel_grid(self):
-        """
-        Render the plot as a Panel grid.
-        """
+        """Render the plot as a Panel grid."""
         width = 400 + self.width
         if self._debug:
             width += 400
@@ -161,17 +144,14 @@ class HVRenderBase(param.Parameterized):
             self.__panel_grid[:, 2:] = self.render_graph
 
     def _set_watchers(self):
-        """
-        Set watchers for the parameters to trigger refresh on change.
-        """
+        """Set watchers for the parameters to trigger refresh on change."""
         watched_params = [
             p for p in self.param if p not in ("_nrenders", "name")
         ]
         self.watchers = self.param.watch(self._refresh, list(watched_params))
 
     def _set_loading(self, loading: bool):
-        """
-        Set the loading state of the panel grid.
+        """Set the loading state of the panel grid.
 
         Args:
             loading: Whether to set the loading state to True or False.
@@ -185,8 +165,7 @@ class HVRenderBase(param.Parameterized):
                 self._set_watchers()
 
     def _refresh(self, event):
-        """
-        Refresh the plot based on parameter changes.
+        """Refresh the plot based on parameter changes.
 
         Args:
             event: The parameter change event.
@@ -198,9 +177,7 @@ class HVRenderBase(param.Parameterized):
         self._set_loading(False)
 
     def render_output(self):
-        """
-        Render the output of the plot.
-        """
+        """Render the output of the plot."""
         if self.as_layout:
             return self.render_layout()
         if not self._dynamic:
@@ -211,14 +188,10 @@ class HVRenderBase(param.Parameterized):
 
 
 class ParamUtils(param.Parameterized):
-    """
-    Utility class for managing parameters.
-    """
+    """Utility class for managing parameters."""
 
     def _init_iterable_param(self, param_name: str, value: Any):
-        """
-        Set a parameter that will be iterated for layouts.
-        """
+        """Set a parameter that will be iterated for layouts."""
         value = list(value) if isinstance(value, range) else value
         if isinstance(value, list):
             setattr(self, param_name, value)
@@ -227,9 +200,7 @@ class ParamUtils(param.Parameterized):
         return value
 
     def _init_iterable_params(self, **kwargs):
-        """
-        Initialize multiple iterable parameters.
-        """
+        """Initialize multiple iterable parameters."""
         return [
             self._init_iterable_param(param_name, value)
             for param_name, value in kwargs.items()
@@ -241,9 +212,7 @@ class ParamUtils(param.Parameterized):
         return [grouping] if isinstance(grouping, str) else grouping
 
     def _update_param(self, param_name: str, new_params, ndims=2):
-        """
-        Updates a parameters objects and sets the parameter if not valid.
-        """
+        """Updates a parameters objects and sets the parameter if not valid."""
         c_param = getattr(self, param_name)
         c_param_param = getattr(self.param, param_name)
         # set the new options for the parameter
@@ -276,8 +245,7 @@ class ParamUtils(param.Parameterized):
 
 
 class ParamPlotBase(ParamUtils):
-    """
-    Base class for plotting with Param, sets base variables and methods.
+    """Base class for plotting with Param, sets base variables and methods.
 
     The parameters defined here are used to control the basic behavior of
     the plot, not specificially for SpatialData or AnnData objects.
@@ -312,9 +280,7 @@ class ParamPlotBase(ParamUtils):
         self._init_cmap = self.cmap = self.plot_options.pop("cmap", None)
 
     def _init_plot_options(self, plot_options):
-        """
-        Update the plot options based on the plot `kind`
-        """
+        """Update the plot options based on the plot `kind`."""
         self.plot_options = getattr(PlotOptions, self.kind.upper()).copy()
         if plot_options is not None:
             self.plot_options.update(plot_options)
@@ -331,8 +297,7 @@ class ParamPlotBase(ParamUtils):
             self.legend_options = None
 
     def _log(self, *msg):
-        """
-        Send log messages to the debug pane.
+        """Send log messages to the debug pane.
 
         Args:
             msg: The message(s) to log. Can be a single entry or a tuple.
@@ -386,9 +351,7 @@ class ParamPlotBase(ParamUtils):
         return x, y
 
     def _get_discrete_cmap(self, uns, colorby, categories):
-        """
-        Get a discrete colormap for the given column, using the uns dict
-        """
+        """Get a discrete colormap for the given column, using the uns dict."""
         color_key = f"{colorby}_colors"
         categories = list(map(str, categories))
         #
@@ -400,14 +363,14 @@ class ParamPlotBase(ParamUtils):
             colors = uns[color_key]
             if isinstance(colors, dict):
                 return colors
-            return dict(zip(categories, colors))
+            return dict(zip(categories, colors, strict=True))
         colors = [
             rgb2hex(color)
             for color in get_cmap("tab20", lut=len(categories)).colors
         ]
         if uns:
             uns[color_key] = colors
-        return dict(zip(categories, colors))
+        return dict(zip(categories, colors, strict=True))
 
     def _get_cmap(
         self,
@@ -418,9 +381,7 @@ class ParamPlotBase(ParamUtils):
         colorby=None,
         categories=None,
     ):
-        """
-        Check or create a colormapping in the table for a column.
-        """
+        """Check or create a colormapping in the table for a column."""
         if self._init_cmap is not None and use_init:
             return self._init_cmap
         if column is None and default_categorical:
@@ -441,17 +402,13 @@ class ParamPlotBase(ParamUtils):
         color="color",
         group="group",
     ):
-        """
-        Create an empty DataFrame with the same columns as expected data.
-        """
+        """Create an empty DataFrame with the same columns as expected data."""
         return DataFrame(
             [[0, colorby, groupby]], columns=[values, color, group]
         )
 
     def _get_colors_from_cmap(self, cmap, color_groups):
-        """
-        Return a colors list from a dictionary color map or a cmap name.
-        """
+        """Return a colors list from a dictionary color map or a cmap name."""
         if isinstance(cmap, dict):
             return [
                 cmap.get(color, "#000000") for color in sorted(color_groups)
@@ -472,8 +429,7 @@ _docstring.interpd.update(PlotDocs.BASIC)
 
 @_docstring.interpd
 class HVSDataPlotBase(ParamPlotBase):
-    """
-    Base class for plotting SpatialData Tables using param and holoviews.
+    """Base class for plotting SpatialData Tables using param and holoviews.
 
     This sets up the basic parameters and methods for indexing into a
     :class:`~spatialdata.SpatialData` object and plotting the data in
@@ -513,8 +469,8 @@ class HVSDataPlotBase(ParamPlotBase):
         sdata = self._validate_sdata_input(sdata)
         self.column_id, self.columns, self.table_names = None, [None], [None]
         #
-        self._init_column_widget(column, params.get("colorby", None))
-        table_name = table_name or next(iter((sdata.tables.keys())))
+        self._init_column_widget(column, params.get("colorby"))
+        table_name = table_name or next(iter(sdata.tables.keys()))
         #
         super().__init__(
             sdata=sdata,
@@ -533,8 +489,7 @@ class HVSDataPlotBase(ParamPlotBase):
         return self.sdata[self.table_name]
 
     def adata_element(self, adata: AnnData | None = None):
-        """
-        The adata element to use for the plot depending on basis (obs / var).
+        """The adata element to use for the plot depending on basis (obs / var).
 
         This is var for "var_columns" basis and obs for all other bases.
         """
@@ -546,8 +501,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
     @property
     def adata_element_id(self):
-        """
-        The adata element to use for the plot depending on basis (obs / var).
+        """The adata element to use for the plot depending on basis (obs / var).
 
         This is var for "var_columns" basis and obs for all other bases.
         """
@@ -563,8 +517,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
     @property
     def _adata_nunique(self):
-        """
-        ``_adata_nunique`` dict for obs and var nunique elements.
+        """``_adata_nunique`` dict for obs and var nunique elements.
 
         These are referenced later when updating the options for the plot.
         """
@@ -572,8 +525,7 @@ class HVSDataPlotBase(ParamPlotBase):
 
     @property
     def var_column_options(self) -> list[str]:
-        """
-        ``var_column`` options based on the selected ``table_name``.
+        """``var_column`` options based on the selected ``table_name``.
 
         Can use these columns as alternative var_names for the plots
         """
@@ -586,9 +538,7 @@ class HVSDataPlotBase(ParamPlotBase):
     def _validate_sdata_input(
         self, sdata: SpatialData | AnnData
     ) -> SpatialData:
-        """
-        Initialize the SpatialData inputs for the plot.
-        """
+        """Initialize the SpatialData inputs for the plot."""
         if isinstance(sdata, AnnData):
             sdata = SpatialData(tables=sdata)
         #
@@ -602,7 +552,7 @@ class HVSDataPlotBase(ParamPlotBase):
         return sdata
 
     def _init_column_input(self, column, colorby=None):
-        """handle the column input"""
+        """Handle the column input."""
         column = [column] if not column or isinstance(column, str) else column
         self.columns = column
         if isinstance(column, dict):
@@ -647,9 +597,7 @@ class HVSDataPlotBase(ParamPlotBase):
         self._update_param("var_column", self.var_column_options)
 
     def _update_column_options(self, column_options=None):
-        """
-        Update available columns for selection.
-        """
+        """Update available columns for selection."""
         if column_options is None:
             column_options = getattr(
                 self, f"_update_{self.basis}_column_options"
@@ -670,7 +618,7 @@ class HVSDataPlotBase(ParamPlotBase):
             self.column.value = [valid_options[0]]
 
     def _update_obs_column_options(self) -> list[str]:
-        """on obs basis options"""
+        """On obs basis options."""
         obs_cols_numeric = self.adata.obs.select_dtypes(
             include=np.number
         ).columns
@@ -680,18 +628,17 @@ class HVSDataPlotBase(ParamPlotBase):
         return list(set(obs_cols_numeric) & set(obs_cols_nunique))
 
     def _update_var_column_options(self):
-        """on var basis options check for var_column"""
+        """On var basis options check for var_column."""
         if self.var_column not in (None, "None"):
             return list(self.adata.var.loc[:, self.var_column].unique())
         return self.adata.var_names.tolist()
 
     def _update_var_columns_column_options(self):
-        """on var columns basis options"""
+        """On var columns basis options."""
         return self.adata.var.select_dtypes(include=np.number).columns.tolist()
 
     def _filter_adata_on_groups(self, groups=None) -> AnnData:
-        """
-        Filter ``adata`` based on the selected groups.
+        """Filter ``adata`` based on the selected groups.
 
         Groups should be a tuple of (element, column, values) where element
         is the element to filter on (``obs`` or ``var_columns``), column is
@@ -715,9 +662,7 @@ class HVSDataPlotBase(ParamPlotBase):
         return adata
 
     def _get_obs_data(self, column=None, adata: AnnData | None = None, **_):
-        """
-        See method :meth:`~.HVSDataPlotBase._get_data`
-        """
+        """See method :meth:`~.HVSDataPlotBase._get_data`."""
         return self._get_adata(adata).obs.loc[:, column]
 
     def _layer(self, adata: AnnData | None = None, **_):
@@ -747,9 +692,7 @@ class HVSDataPlotBase(ParamPlotBase):
         adata: AnnData | None = None,
         **_,
     ):
-        """
-        See method :meth:`~.HVSDataPlotBase._get_data`
-        """
+        """See method :meth:`~.HVSDataPlotBase._get_data`."""
         adata = self._get_adata(adata)
         #
         if column is not None:
@@ -765,26 +708,20 @@ class HVSDataPlotBase(ParamPlotBase):
         return self._layer(adata)
 
     def _get_var_columns_data(self, column, adata: AnnData | None = None, **_):
-        """
-        See method :meth:`~.HVSDataPlotBase._get_data`
-        """
+        """See method :meth:`~.HVSDataPlotBase._get_data`."""
         return self._get_adata(adata).var.loc[:, column]
 
     def _get_obsm_data(
         self, column, field: str, adata: AnnData | None = None, **_
     ):
-        """
-        See method :meth:`~.HVSDataPlotBase._get_data`
-        """
+        """See method :meth:`~.HVSDataPlotBase._get_data`."""
         _x = self._get_adata(adata).obsm[field][:, column]
         if _x.ndim >= 1 and _x.shape[-1] == 1:
             return np.ravel(_x)
         return _x
 
     def _get_data(self, element=None, column=None, field=None, **kwargs):
-        """
-        Returns the data from the specified element.
-        """
+        """Returns the data from the specified element."""
         column = [column] if not isinstance(column, list) else column
         #
         if element is None:
@@ -830,9 +767,7 @@ class HVSDataPlotBase(ParamPlotBase):
         return list(map(str, col_data.unique().tolist()))
 
     def _get_updated_opts(self, param_name, new_opts):
-        """
-        Update the options for a parameter based on the new options.
-        """
+        """Update the options for a parameter based on the new options."""
         c_param = getattr(self, param_name)
         if (
             len(new_opts) == 0

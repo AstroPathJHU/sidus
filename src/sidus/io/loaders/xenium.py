@@ -1,46 +1,48 @@
-"""
-build a xenium sample object.
-"""
+"""build a xenium sample object."""
 
+import warnings
+from pathlib import Path
+
+import numpy as np
+import zarr
 from anndata import AnnData
 from dask.array import from_zarr
 from dask.dataframe import read_parquet as dd_read_parquet
 from geopandas import GeoDataFrame
 from orjson import loads
-import numpy as np
-from pandas import Series, Index
+from pandas import Index, Series
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData, read_zarr
-from spatialdata.models import ShapesModel, Labels2DModel, TableModel
+from spatialdata.models import Labels2DModel, ShapesModel, TableModel
 from spatialdata.models.models import _parse_transformations
-from spatialdata.transformations import Scale, Identity
+from spatialdata.transformations import Identity, Scale
 from spatialdata_io import xenium as xenium_sdata_io
 from spatialdata_io.readers.xenium import (
-    _parse_version_of_xenium_analyzer,
-    _get_tables_and_circles,
     _decode_cell_id_column,
+    _get_tables_and_circles,
     _initialize_raster_models_kwargs,
+    _parse_version_of_xenium_analyzer,
 )
-import zarr
 
 from sidus.io._utils import PathUtils
 from sidus.io.paths.xenium import XeniumSpatialPaths
+from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import (
-    XeniumCONST,
     MODALITYCONST,
-    SpatialDataCONST as SDCONST,
+    SpatialDataCONST,
+    XeniumCONST,
 )
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils import (
-    update_sidus_attrs,
     sidus_element_label,
+    update_sidus_attrs,
 )
 
 
 @_docstring.interpd
 class XeniumSample(PathUtils):
-    """Base class to load xenium spatial rna data.
+    r"""Base class to load xenium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for xenium data using :func:`spatialdata_io.xenium` and stores it and
@@ -106,8 +108,7 @@ class XeniumSample(PathUtils):
         return self.xenium_version >= self._parse_version(version)
 
     def _load_images(self):
-        """
-        The images are loaded using the :func:`spatialdata_io.xenium`.
+        """The images are loaded using the :func:`spatialdata_io.xenium`.
 
         The rest of the data is loaded using slightly modified methods.
         """
@@ -196,7 +197,7 @@ class XeniumSample(PathUtils):
 
     def _parse_xenium_analyzer_specs(self) -> None:
         """Parse the xenium analyzer specs file and version."""
-        with open(
+        with Path.open(
             self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8"
         ) as f:
             self.specs = loads(f.read())
@@ -229,10 +230,13 @@ class XeniumSample(PathUtils):
         """
         if not self._compare_xenium_version("2.0.0"):
             if self._compare_xenium_version("1.3.0"):
-                print(
-                    f"Xenium version is {self.xenium_version} which "
-                    "has not been tested, please report this."
-                )
+                with sidus_warning():
+                    warnings.warn(
+                        f"Xenium version is {self.xenium_version} which "
+                        "has not been tested, please report this.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
                 return
             return
         store = zarr.storage.ZipStore(
@@ -292,11 +296,11 @@ class XeniumSample(PathUtils):
         if "labels" in target:
             table.uns[TableModel.ATTRS_KEY][TableModel.INSTANCE_KEY] = target
         #
-        sdata[SDCONST.TABLE_ID] = table
+        sdata[SpatialDataCONST.TABLE_ID] = table
         #
         update_sidus_attrs(
             sdata,
-            table_key=SDCONST.TABLE_ID,
+            table_key=SpatialDataCONST.TABLE_ID,
             datatype_key=self._datatype_key,
             modality_key=MODALITYCONST.XENIUM_MODALITY_ID,
             merged_key=self._merged_key,
@@ -304,9 +308,7 @@ class XeniumSample(PathUtils):
         )
 
     def _load_polygons(self, sdata, file, label):
-        """
-        significant performance improvement loading the polygons
-        """
+        """Significant performance improvement loading the polygons."""
         #
         if not file:
             return
@@ -395,7 +397,7 @@ class XeniumSample(PathUtils):
         sdata[points_label] = data
 
     def load_xenium(self) -> SpatialData:
-        """Load the default xenium :class:`~spatialdata.SpatialData`.
+        r"""Load the default xenium :class:`~spatialdata.SpatialData`.
 
         Renames the :attr:`~spatialdata.SpatialData.tables` default ``table``
         field to ":term:`sampleid`\\_rna". Next we add the following key
@@ -426,11 +428,11 @@ class XeniumSample(PathUtils):
         return sdata
 
 
+@_docstring.interpd
 def load_xenium(
     *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
 ) -> SpatialData:
-    """
-    load a spatial data of type ``datatype``
+    """Load a spatial data of type ``datatype``
 
     Args:
         %(XeniumSample:args)s

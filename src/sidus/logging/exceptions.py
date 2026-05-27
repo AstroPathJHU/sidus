@@ -1,12 +1,10 @@
-"""sidus logging exceptions"""
+"""sidus logging exceptions."""
 
 from sidus.logging.sidus_logging import sidus_logger
 
 
 class InvalidInputPathError(TypeError):
-    """
-    Raised when an invalid input path is passed
-    """
+    """Raised when an invalid input path is passed."""
 
     INVALID_INPUT_PATH = (
         "Invalid input path: %s of type %s. "
@@ -19,9 +17,7 @@ class InvalidInputPathError(TypeError):
 
 
 class MissingLowResImageError(ValueError):
-    """
-    Raised when a low res image is missing for multiscale Visium
-    """
+    """Raised when a low res image is missing for multiscale Visium."""
 
     MISSING_LOWRES_IMAGE = (
         "low resolution image is required for multiscale, "
@@ -34,9 +30,7 @@ class MissingLowResImageError(ValueError):
 
 
 class MissingHighResImageError(ValueError):
-    """
-    Raised when a high res image is missing for multiscale Visium
-    """
+    """Raised when a high res image is missing for multiscale Visium."""
 
     MISSING_HIRES_IMAGE = (
         "high resolution image is required for multiscale, "
@@ -49,9 +43,7 @@ class MissingHighResImageError(ValueError):
 
 
 class InvalidAstroPathSampleIDError(ValueError):
-    """
-    Raised when an invalid sampleid is passed
-    """
+    """Raised when an invalid sampleid is passed."""
 
     INVALID_SAMPLEID = (
         "Invalid sampleid: %s. SampleID must be convertable to integer "
@@ -64,9 +56,7 @@ class InvalidAstroPathSampleIDError(ValueError):
 
 
 class RNAAnalysisInputError(Exception):
-    """
-    Either gene_sets or use_default_set must be passed and not both
-    """
+    """Either gene_sets or use_default_set must be passed and not both."""
 
     RNA_ANALYSIS_NO_GENES = (
         "either gene_sets or use_default_set must be passed and not both"
@@ -78,17 +68,14 @@ class RNAAnalysisInputError(Exception):
 
 
 class CoordinateSystemError(ValueError):
-    """
-    Raised when an invalid coordinate system is passed
-    """
+    """Raised when an invalid coordinate system is passed."""
 
     COORDINATE_SYSTEM = (
         "Coordinate system %s not found in SpatialData instance."
     )
 
     COORDINATE_SYSTEM_ELEMENT = (
-        "Coordinate system %s not found in "
-        "SpatialData instance, element: %s."
+        "Coordinate system %s not found in SpatialData instance, element: %s."
     )
 
     def __init__(self, cs, element_id):
@@ -101,8 +88,7 @@ class CoordinateSystemError(ValueError):
 
 
 class ColumnInputError(TypeError):
-    """
-    Raised when an invalid column type is passed in ShapesHandler
+    """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
     """
@@ -115,8 +101,7 @@ class ColumnInputError(TypeError):
 
 
 class ElementLookupError(TypeError):
-    """
-    Raised when an invalid column type is passed in ShapesHandler
+    """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
     """
@@ -127,49 +112,15 @@ class ElementLookupError(TypeError):
     )
 
     ELEMENT_LOOKUP_MISSING_TABLES = (
-        "No %s found for requested ids: %s, sampleid: %s, column: %s, "
-        "var_column: %s, and coordinate system: %s."
+        "No %s found for requested ids: %s, sampleid: %s, "
+        "coordinate system: %s, column: %s, and"
+        "var_column: %s."
     )
 
     def __init__(
-        self,
-        element_type,
-        requested_ids,
-        sampleid,
-        coordinate_system,
-        column,
-        var_column,
+        self, element_type, requested_ids, sampleid, coordinate_system
     ):
-        if element_type != "tables":
-            sidus_logger.error(
-                self.ELEMENT_LOOKUP_MISSING,
-                element_type,
-                requested_ids,
-                sampleid,
-                coordinate_system,
-            )
-            super().__init__(
-                self.ELEMENT_LOOKUP_MISSING
-                % (element_type, requested_ids, sampleid, coordinate_system)
-            )
-        else:
-            sidus_logger.error(
-                self.ELEMENT_LOOKUP_MISSING_TABLES,
-                element_type,
-                requested_ids,
-                sampleid,
-                column,
-                var_column,
-                coordinate_system,
-            )
-            super().__init__(
-                self.ELEMENT_LOOKUP_MISSING_TABLES
-                % (
-                    element_type,
-                    requested_ids,
-                    sampleid,
-                    column,
-                    var_column,
-                    coordinate_system,
-                )
-            )
+        base = (element_type, requested_ids, sampleid, coordinate_system)
+        #
+        sidus_logger.error(self.ELEMENT_LOOKUP_MISSING, *base)
+        super().__init__(self.ELEMENT_LOOKUP_MISSING % base)

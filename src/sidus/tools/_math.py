@@ -1,11 +1,10 @@
-"""common methods for doing math stuff"""
+"""common methods for doing math stuff."""
 
 import numpy as np
 
 
 def _scotts_step_size(data):
-    """
-    Calculate Scott's step size for histogram binning.
+    """Calculate Scott's step size for histogram binning.
 
     Args:
         data: Input data for which to calculate the step size.
@@ -20,9 +19,7 @@ def _scotts_step_size(data):
 
 
 def _freedman_diaconis_step_size(data, clip=0.995):
-    """
-    Calculate Freedman-Diaconis step size for histogram binning.
-    """
+    """Calculate Freedman-Diaconis step size for histogram binning."""
     data = np.asarray(data)
     if len(data) < 2:
         return 1.0  # fallback for tiny input
@@ -43,9 +40,7 @@ def get_histogram_parameters(
     _step_size: float = 0,
     bounds: tuple = None,
 ):
-    """
-    Get the histogram parameters based on Freedman-Diaconis rule
-    """
+    """Get the histogram parameters based on Freedman-Diaconis rule."""
     #
     if bounds is None:
         bounds = (np.min(d), np.max(d))
@@ -70,8 +65,7 @@ def get_histogram(
     _step_size: float = None,
     bounds: tuple = None,
 ) -> tuple:
-    """
-    Calculate histogram data based on the input data.
+    """Calculate histogram data based on the input data.
 
     Args:
         d: Input data for which the histogram is calculated.
@@ -97,8 +91,7 @@ def get_histogram(
 def get_transformed_aabb(
     affine: np.ndarray, bbox: np.ndarray
 ) -> tuple[int, int, int, int]:
-    """
-    Calculate the transformed axis-aligned bounding box (AABB).
+    """Calculate the transformed axis-aligned bounding box (AABB).
 
     Args:
         affine: A 2D numpy array representing the affine transformation matrix.
@@ -124,15 +117,12 @@ def get_transformed_aabb(
 
 
 def relative_error(x, y):
-    """
-    Compute the relative error between two arrays.
-    """
+    """Compute the relative error between two arrays."""
     return np.abs(x - y) / np.maximum(np.abs(x), 1e-10)
 
 
 def _average_degree(adj, bandwidth):
-    """
-    Compute the average degree of the kernelized adjacency matrix.
+    """Compute the average degree of the kernelized adjacency matrix.
 
     Args:
         adj: Adjacency matrix.
@@ -145,8 +135,7 @@ def _average_degree(adj, bandwidth):
 def choose_bandwidth(
     adj, k_target, b_lo=1e-6, b_hi=None, tol=1e-2, max_iter=60
 ):
-    """
-    Choose bandwidth parameter b to achieve target average degree k_target.
+    """Choose bandwidth parameter b to achieve target average degree k_target.
 
     Args:
         adj: Adjacency matrix.
@@ -208,8 +197,8 @@ def choose_bandwidth(
 
 
 def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
-    """
-    z: (N, D) features
+    """z: (N, D) features.
+
     labels: (N,) ints (need not be contiguous)
     returns: (K, D) means ordered by np.unique(labels)
     """

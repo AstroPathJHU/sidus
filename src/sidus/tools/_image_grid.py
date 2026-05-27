@@ -1,6 +1,4 @@
-"""
-Utilities for parsing and applying transformations.
-"""
+"""Utilities for parsing and applying transformations."""
 
 from dataclasses import dataclass
 
@@ -8,15 +6,13 @@ import cv2
 import dask.array as da
 import numpy as np
 
-from sidus.tools.image_utils import _parse_bounds, compute_coverage
 from sidus.tools._utils import _as_2d
+from sidus.tools.image_utils import _parse_bounds, compute_coverage
 
 
 @dataclass(init=False)
 class Tile:
-    """
-    Class to represent a single tile in an overlap grid.
-    """
+    """Class to represent a single tile in an overlap grid."""
 
     def __init__(
         self,
@@ -40,22 +36,22 @@ class Tile:
 
     @property
     def shape(self):
-        """full tile shape (h,w)"""
+        """Full tile shape (h,w)."""
         return np.array((self.y1 - self.y0, self.x1 - self.x0))
 
     @property
     def origin(self):
-        """top-left corner of full tile in full image coordinates"""
+        """top-left corner of full tile in full image coordinates."""
         return np.array([self.y0, self.x0])
 
     @property
     def win(self):
-        """full tile within full image coordinates"""
+        """Full tile within full image coordinates."""
         return np.array((self.y0, self.y1, self.x0, self.x1))
 
     @property
     def overlap(self):
-        """the top, bottom, left, right overlap sizes"""
+        """The top, bottom, left, right overlap sizes."""
         cy0, cy1, cx0, cx1 = self.core
         h, w = self.shape
         #
@@ -63,22 +59,22 @@ class Tile:
 
     @property
     def core_shape(self):
-        """core region shape"""
+        """Core region shape."""
         return np.array((self.cy1 - self.cy0, self.cx1 - self.cx0))
 
     @property
     def core_origin(self):
-        """top-left corner of core region in full image coordinates"""
+        """top-left corner of core region in full image coordinates."""
         return np.array([self.cy0, self.cx0])
 
     @property
     def core_win(self):
-        """core region in full image coordinates"""
+        """Core region in full image coordinates."""
         return np.array((self.cy0, self.cy1, self.cx0, self.cx1))
 
     @property
     def core(self):
-        """core region within tile coordinates"""
+        """Core region within tile coordinates."""
         cy = np.array([self.cy0, self.cy1]) - self.y0
         cx = np.array([self.cx0, self.cx1]) - self.x0
         #
@@ -105,13 +101,14 @@ class Tile:
         return o
 
     def get_slice(self, win="win", extended=None, dim_order=None):
-        """
-        Get slice for the specified window.
+        """Get slice for the specified window.
 
         Args:
             win: which window to get, one of 'core_win', 'core', 'win', or
                 'overlap_coordinates'.
             extended: if True and the image is 3D, return a 3D slice.
+            dim_order: if extended is True, specify the dimension order of
+                the image
 
         Returns:
             A numpy slice object for the specified window.
@@ -130,8 +127,7 @@ class Tile:
         return np.s_[s[0] : s[1], s[2] : s[3]]
 
     def sampled_points(self, step_px=128, window="core_win"):
-        """
-        Choose sampling points in the core window of a tile.
+        """Choose sampling points in the core window of a tile.
 
         Args:
             step_px: approximate step size in pixels
@@ -154,8 +150,7 @@ class Tile:
 
 
 class ImageGrid2D:
-    """
-    Class to build an overlapping grid, primarily used for dask computations.
+    """Class to build an overlapping grid, primarily used for dask computations.
 
     Args:
         shape: Can be passed as an int or (H, W).
@@ -201,8 +196,7 @@ class ImageGrid2D:
 
     @classmethod
     def from_mask(cls, shape, mask: np.ndarray, *args, **kwargs):
-        """
-        Create ImageGrid2D from a binary mask.
+        """Create ImageGrid2D from a binary mask.
 
         Args:
             shape: Can be passed as an int or (H, W).
@@ -210,6 +204,8 @@ class ImageGrid2D:
             output_chunks: (by, bx) in pixels (per-block core size)
             overlap: (oy, ox) in pixels OR fraction (0..1) of output_chunks
             min_coverage: minimum coverage in [0,1] to keep a tile
+            *args: passed to the ImageGrid2D constructor
+            **kwargs: passed to the ImageGrid2D constructor
         """
         mesh = cls(shape, *args, **kwargs)
         mesh.coverages = mask
@@ -219,8 +215,7 @@ class ImageGrid2D:
     def from_cores(
         cls, shape, cores: np.ndarray, mask: np.ndarray = None, **kwargs
     ):
-        """
-        Create ImageGrid2D from core definitions.
+        """Create ImageGrid2D from core definitions.
 
         Args:
             shape: Can be passed as an int or (H, W).
@@ -228,6 +223,8 @@ class ImageGrid2D:
             mask: 2D binary mask to evaluate coverage.
             overlap: (oy, ox) in pixels OR fraction (0..1) of output_chunks
             min_coverage: minimum coverage in [0,1] to keep a tile
+            **kwargs: passed to the ImageGrid2D constructor, except for
+                output_chunks, which is determined by the cores shape.
         """
         if "output_chunks" in kwargs:
             raise ValueError(
@@ -246,8 +243,7 @@ class ImageGrid2D:
 
     @property
     def overlaps(self) -> np.ndarray:
-        """
-        The overlap sizes in pixels as (h, w, (oy0, oy1, ox0, ox1)).
+        """The overlap sizes in pixels as (h, w, (oy0, oy1, ox0, ox1)).
 
         Accepted inputs:
         - scalar or length-1 -> broadcast to (h, w, 4)
@@ -290,9 +286,7 @@ class ImageGrid2D:
 
     @property
     def cores(self) -> np.ndarray:
-        """
-        The core regions as (h, w, (y0, y1, x0, x1)).
-        """
+        """The core regions as (h, w, (y0, y1, x0, x1))."""
         return self._cores
 
     @cores.setter
@@ -330,15 +324,12 @@ class ImageGrid2D:
 
     @property
     def coverages(self) -> np.ndarray:
-        """
-        The core coverages as (h, w) in [0, 1].
-        """
+        """The core coverages as (h, w) in [0, 1]."""
         return self._coverage_core
 
     @coverages.setter
     def coverages(self, mask: np.ndarray) -> None:
-        """
-        Compute core coverages based on input mask.
+        """Compute core coverages based on input mask.
 
         Args:
             mask: 2D binary mask to evaluate coverage.
@@ -357,9 +348,7 @@ class ImageGrid2D:
             self._get_keep_idx()
 
     def _normalize_overlap_corners(self, overlap: np.ndarray) -> None:
-        """
-        Modify `overlap` to have shape (?, ?, 4).
-        """
+        """Modify `overlap` to have shape (?, ?, 4)."""
         if overlap.ndim == 0 or (overlap.ndim == 1 and overlap.size == 1):
             overlap = np.repeat(overlap, 4)
         if overlap.ndim == 1:
@@ -399,9 +388,7 @@ class ImageGrid2D:
         )
 
     def _update_overlaps(self):
-        """
-        Update overlaps based on input specification.
-        """
+        """Update overlaps based on input specification."""
         if self._input_overlap is None:
             return
         #
@@ -451,9 +438,7 @@ class ImageGrid2D:
         )
 
     def _compute_coverages(self, mask: np.ndarray) -> None:
-        """
-        Compute coverage in [0,1] for overlap & core tiles with integral image.
-        """
+        """Compute coverage in [0,1] for overlap & core tiles with integral."""
         #
         s = cv2.integral(mask)
         #
@@ -469,9 +454,7 @@ class ImageGrid2D:
         self._coverage_core = compute_coverage(s, sy, sx, ty, tx)
 
     def _get_keep_idx(self) -> None:
-        """
-        Evaluate mask coverage if mask is provided.
-        """
+        """Evaluate mask coverage if mask is provided."""
         #
         if self.min_coverage == 0:
             keep = self._coverage_core > float(self.min_coverage)
@@ -483,9 +466,7 @@ class ImageGrid2D:
         self._keep = keep
 
     def _create_tile_cache_key(self, iy, ix):
-        """
-        Create a unique cache key for a tile based on its indices.
-        """
+        """Create a unique cache key for a tile based on its indices."""
         key = (iy, ix)
         #
         if (
@@ -509,8 +490,7 @@ class ImageGrid2D:
         )
 
     def tile(self, iy, ix) -> Tile:
-        """
-        Get Tile object for specified tile indices.
+        """Get Tile object for specified tile indices.
 
         Args:
             iy: Tile index in the y-direction.
@@ -525,8 +505,7 @@ class ImageGrid2D:
         return self._tile_cache[key]
 
     def get_tile_property(self, prop):
-        """
-        Get a specific property of all tiles as a 2D array.
+        """Get a specific property of all tiles as a 2D array.
 
         Args:
             prop: The property name to retrieve from each Tile object.
@@ -545,9 +524,7 @@ class ImageGrid2D:
         )
 
     def clear_tile_cache(self):
-        """
-        Clear the internal cache of tile build calls.
-        """
+        """Clear the internal cache of tile build calls."""
         self._tile_cache = {}
 
 
@@ -559,8 +536,7 @@ def make_image_grid_2d(
     overlap=0.2,
     min_coverage=0.2,
 ) -> ImageGrid2D:
-    """
-    Utility function to create a ImageGrid2D object.
+    """Utility function to create a ImageGrid2D object.
 
     Args:
         shape: Can be passed as an int or (H, W).

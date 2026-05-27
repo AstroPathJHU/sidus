@@ -1,6 +1,4 @@
-"""
-Methods for accessing elements in with :class:`~spatialdata.SpatialData`.
-"""
+"""Methods for accessing elements in with :class:`~spatialdata.SpatialData`."""
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
@@ -8,39 +6,38 @@ from numbers import Number
 from types import MappingProxyType
 from typing import Any
 
-from anndata import AnnData
 import awkward as ak
-from geopandas import GeoDataFrame
 import numpy as np
 import pandas as pd
+from anndata import AnnData
+from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
-from spatialdata.models import get_table_keys, TableModel
+from spatialdata.models import TableModel, get_table_keys
 
 from sidus.shared._constants import (
+    MODALITYCONST,
     SIDUSCONST,
     AstroPathCONST,
-    MODALITYCONST,
-    SpatialDataCONST as SDCONST,
+    SpatialDataCONST,
 )
 from sidus.shared._docs import _docstring
 from sidus.tools._utils import SIDUSRAND, _column_to_category
-from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.elements._elements import DataElementType, TargetConfig
+from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.sdata_utils import (
-    sidus_element_label,
-    get_sidus_keys,
-    lookup_element,
     _get_table_groups,
     _get_table_value_keys,
+    get_sidus_keys,
+    lookup_element,
+    sidus_element_label,
     update_sidus_attrs,
 )
 
 
 class TablesHandler(DataHandlerBase):
-    """
-    General utilities for interacting with the table elements and preprocessing
+    """General utilities for table access, filtering, and preprocessing.
 
     This class is used as an accessor for many of the methods that are applied
     to all samples of a particular datatype using the :term:`datatype_key`
@@ -97,34 +94,29 @@ class TablesHandler(DataHandlerBase):
 
     @property
     def project_table(self) -> AnnData:
-        """The primary `project_table` for datatype access"""
+        """The primary `project_table` for datatype access."""
         if self.project_table_name is None:
             return None
         return self.sdata[self.project_table_name]
 
     @property
     def has_project_table(self) -> bool:
-        """Check if the current instance has a project table"""
+        """Check if the current instance has a project table."""
         return self.project_table_name in self.sdata
 
     @property
     def sample_keys(self) -> list:
-        """
-        The :term:`sampleid` values for the :attr:`~.TablesHandler.dtype`.
-        """
+        """The :term:`sampleid` values for the :attr:`~.TablesHandler.dtype`."""
         return self.__get_dtype_keys(self.sidus_key_groups[2])
 
     @property
     def table_keys(self) -> list:
-        """
-        The tables with :term:`datatype_key` for :attr:`~.TablesHandler.dtype`.
-        """
+        """Tables with :term:`datatype_key` for current ``dtype``."""
         return self.__get_dtype_keys(self.sidus_key_groups[1])
 
     @property
     def sampleid(self) -> str | None:
-        """
-        The :term:`sampleid` for the current instance.
+        """The :term:`sampleid` for the current instance.
 
         If there is only one sample key for the dtype group, that is returned.
         Otherwise None is returned and the sampleid should be specified for
@@ -134,9 +126,7 @@ class TablesHandler(DataHandlerBase):
         return sample[0] if len(sample) == 1 else None
 
     def __get_dtype_keys(self, datatype_group: Mapping[str, Any]) -> list[str]:
-        """
-        Get the keys for the specified groups.
-        """
+        """Get the keys for the specified groups."""
         if self.dtype is None:
             dtype_elements = set()
             for samples in datatype_group.values():
@@ -146,8 +136,7 @@ class TablesHandler(DataHandlerBase):
         return datatype_group[self.dtype]
 
     def _find_table_for_keys_inference(self, dtype: str | None = None) -> str:
-        """
-        Infers a table to get the ``project_table_name`` and ``dtype``.
+        """Infers a table to get the ``project_table_name`` and ``dtype``.
 
         If a table name is input or if there is only one table in the instance
         the project table name is inferred from that. If a ``dtype`` is input
@@ -203,8 +192,7 @@ class TablesHandler(DataHandlerBase):
         table_name: str | AnnData | None = None,
         sampleid: str | int | None = None,
     ) -> list[str]:
-        """
-        Search for tables matching the input `table_name` and `sampleid`.
+        """Search for tables matching the input `table_name` and `sampleid`.
 
         Args:
             table_name: The table name to search for.
@@ -228,9 +216,7 @@ class TablesHandler(DataHandlerBase):
         table_name: str | AnnData | None = None,
         sampleid: str | int | None = None,
     ) -> AnnData:
-        """
-        Helper to get a table (:attr:`~.TablesHandler.table_name` default)
-        """
+        """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
         if isinstance(table_name, AnnData):
             return table_name
         if isinstance(table_name, list):
@@ -257,9 +243,7 @@ class TablesHandler(DataHandlerBase):
         on_project: bool = True,
         on_samples: bool = True,
     ) -> list:
-        """
-        Builds a list of tables to iter on based on the input.
-        """
+        """Builds a list of tables to iter on based on the input."""
         if self.table_name is not None:
             return [self.table_name]
         #
@@ -274,6 +258,7 @@ class TablesHandler(DataHandlerBase):
         return list(table_names)
 
     # pylint: disable=keyword-arg-before-vararg
+    @_docstring.interpd
     def apply_method_to_tables(
         self,
         func: Callable[..., None],
@@ -282,8 +267,7 @@ class TablesHandler(DataHandlerBase):
         *args,
         **kwargs,
     ) -> None:
-        """
-        Generalized method to apply on tables returned by _get_tables_to_iter.
+        """Apply a function to tables returned by :meth:`get_tables_to_iter`.
 
         Args:
             func: The function to apply to each table.
@@ -305,9 +289,7 @@ class TablesHandler(DataHandlerBase):
     def apply_method_to_tables_from_dict(
         self, method_kwargs, input_kwargs, table_name
     ):
-        """
-        Generalized method to apply methods from a dictionary on tables returned
-        by _get_tables_to_iter.
+        """Apply method configs from a dictionary to a selected table.
 
         Args:
             method_kwargs: A dictionary of methods to apply to each table
@@ -351,8 +333,7 @@ class TablesHandler(DataHandlerBase):
     def set_valid_random_state(
         self, table_name: str | AnnData | None = None
     ) -> None:
-        """
-        Set the random state for all keys in use of anndata.
+        """Set the random state for all keys in use of anndata.
 
         used to override the random state class generator.
 
@@ -363,7 +344,7 @@ class TablesHandler(DataHandlerBase):
         #
         for key1 in table.uns:
             for key2 in table.uns[key1]:
-                if "params" != key2:
+                if key2 != "params":
                     continue
                 if (
                     "random_state" in table.uns[key1][key2]
@@ -382,19 +363,15 @@ class TablesHandler(DataHandlerBase):
 
 
 class TablesFilter(TablesHandler):
-    """
-    General utilities for filtering table elements and selecting data.
-    """
+    """General utilities for filtering table elements and selecting data."""
 
     @staticmethod
     def __evaluate_obsm_condition(
         obsm_field: ak.Array, value: TargetConfig
     ) -> ak.Array:
-        """
-        Evaluate the condition for awkward obsm fields
-        """
+        """Evaluate the condition for awkward obsm fields."""
         val = value.vals
-        if not isinstance(val, (tuple, list)):
+        if not isinstance(val, tuple | list):
             return obsm_field == val
         #
         if isinstance(val[0], str):
@@ -453,9 +430,7 @@ class TablesFilter(TablesHandler):
         column: str | list[str] | None = None,
         table: str | AnnData | None = None,
     ) -> ak.Array:
-        """
-        Get the awkward field from the table using the obsm_group
-        """
+        """Get the awkward field from the table using the obsm_group."""
         table = self.table(table)
         #
         if isinstance(column, str):
@@ -505,9 +480,7 @@ class TablesFilter(TablesHandler):
         column: str | list[str] | None = None,
         common_mask: np.ndarray | None = None,
     ) -> tuple[np.ndarray | None, ak.Array | None]:
-        """
-        Handle the groups filter input and return a mask for the table and obsm
-        """
+        """Return table and obsm masks from the provided groups filter."""
         groups = dict(groups)
         #
         if not groups:
@@ -560,9 +533,7 @@ class TablesFilter(TablesHandler):
         layer: str | None = None,
         **_,
     ):
-        """
-        Get the layer of the table with optional filtering and subsetting.
-        """
+        """Get the layer of the table with optional filtering and subsetting."""
         #
         table = self.table(table)
         #
@@ -601,9 +572,7 @@ class TablesFilter(TablesHandler):
         common_mask: np.ndarray | None = None,
         **_,
     ):
-        """
-        See method :meth:`~.TablesFilter.get_data`
-        """
+        """See method :meth:`~.TablesFilter.get_data`."""
         if common_mask is not None:
             return self.table(table).obs.loc[common_mask, column]
         return self.table(table).obs.loc[:, column]
@@ -617,9 +586,7 @@ class TablesFilter(TablesHandler):
         var_column: str | None = None,
         **_,
     ):
-        """
-        See method :meth:`~.TablesFilter.get_data`
-        """
+        """See method :meth:`~.TablesFilter.get_data`."""
         table = self.table(table)
         idx = None
         #
@@ -641,9 +608,7 @@ class TablesFilter(TablesHandler):
         layer: str | None = None,
         **_,
     ):
-        """
-        See method :meth:`~.TablesFilter.get_data`
-        """
+        """See method :meth:`~.TablesFilter.get_data`."""
         return self.layer(
             table, common_mask=common_mask, idx=column, layer=layer
         )
@@ -656,8 +621,7 @@ class TablesFilter(TablesHandler):
         awk_mask: ak.Array | None = None,
         **_,
     ):
-        """
-        See method :meth:`~.TablesFilter.get_data`
+        """See method :meth:`~.TablesFilter.get_data`.
 
         Args:
             column: The column to get the data from. If the column is in the
@@ -692,12 +656,10 @@ class TablesFilter(TablesHandler):
         return ak.to_numpy(obsm_field)[common_mask]
 
     def get_data(self, element=None, column=None, field=None, **kwargs):
-        """
-        Returns the data from the specified element.
-        """
+        """Returns the data from the specified element."""
         if element is None:
             #
-            table = kwargs.get("table", None)
+            table = kwargs.get("table")
             var_column = kwargs.get("var_column")
             #
             column_keys = _get_table_value_keys(
@@ -720,8 +682,7 @@ class TablesFilter(TablesHandler):
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
-    """
-    Get the unique values for a specific element in obs and var.
+    """Get the unique values for a specific element in obs and var.
 
     Args:
         adata: AnnData object to get the unique values from.
@@ -738,9 +699,7 @@ def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
 
 
 def set_adata_nunique(adata: AnnData, unique_key: str = "data_nunique") -> None:
-    """
-    Set the nunique for obs and var in adata.
-    """
+    """Set the nunique for obs and var in adata."""
     if unique_key not in adata.uns:
         adata.uns[unique_key] = {}
     #
@@ -761,8 +720,7 @@ def _select_adata_elements_by_nunique(
     max_nunique: int = None,
     unique_key: str = "data_nunique",
 ) -> AnnData:
-    """
-    Select elements in obs or var by their nunique values.
+    """Select elements in obs or var by their nunique values.
 
     Args:
         adata: AnnData object to select elements from.
@@ -774,7 +732,6 @@ def _select_adata_elements_by_nunique(
     Returns:
         The filtered AnnData object.
     """
-
     if unique_key not in adata.uns:
         set_adata_nunique(adata, unique_key=unique_key)
     #
@@ -802,12 +759,12 @@ def _select_adata_elements_by_nunique(
 def _get_regions_in_table(
     table: AnnData, ganno: GeoDataFrame, instance_key: str = None
 ) -> GeoDataFrame:
-    """
-    Get the regions present in a table based on region key.
+    """Get the regions present in a table based on region key.
 
     Args:
         table: The AnnData table to get regions from.
         ganno: The GeoDataFrame with region annotations.
+        instance_key: Optional instance key override for obs/shape alignment.
 
     Returns:
         A GeoDataFrame with regions present in the table.
@@ -829,13 +786,12 @@ def __get_spatial_keys_from_dataframe(
     region_id: str = TableModel.REGION_KEY,
     label: str | None = None,
 ):
-    """
-    Convert columns to correct types and find distinct regions.
+    """Convert columns to correct types and find distinct regions.
 
     Args:
-        data: A pandas DataFrame to get the keys from
-        sampleid: The sampleid column (Defaults to "sampleid").
-        instance_id: The instance key column (Defaults to "cellid").
+        data: A pandas DataFrame to get the keys from.
+        sample_id: The sampleid column (Defaults to ``"sampleid"``).
+        region_id: The region key column (Defaults to ``"region"``).
         label: The label for the element which will be used for the
             element (Defaults to "sampleid_X_mIF").
 
@@ -884,8 +840,7 @@ def add_table_from_dataframe(
     merged_key: str | None = None,
     uns: str | None = None,
 ):
-    """
-    Add a :class:`~pandas.DataFrame` to the tables element.
+    """Add a :class:`~pandas.DataFrame` to the tables element.
 
     The input is converted to a :class:`~anndata.AnnData` which
     is subsequently added to the :class:`~spatialdata.SpatialData`.
@@ -896,6 +851,7 @@ def add_table_from_dataframe(
         cells: A :class:`~pandas.DataFrame` to add to the instance.
         expression_ids: A list of expression columns to use for the
             `var` elements of :class:`~anndata.AnnData`.
+        metadata_ids: Optional metadata columns to retain in ``obs``.
         sample_id: The sampleid column (Defaults to "sampleid").
         region_id: The column to use for the region key (Defaults to "region").
         instance_id: The column used for matching obs to the region key
@@ -907,6 +863,7 @@ def add_table_from_dataframe(
         datatype_key: for :term:`sidus attributes` (Defaults to "misc")
         modality_key: for :term:`sidus attributes` (Defaults to "misc")
         merged_key: for :term:`sidus attributes` (Defaults to "merged")
+        uns: Optional payload stored under ``astropath_keys`` in table ``uns``.
     """
     #
     cells.columns = map(str.lower, cells.columns)
@@ -928,7 +885,7 @@ def add_table_from_dataframe(
         X=cells[expression_ids].to_numpy(),
         obs={"obs_names": cells[instance_id].astype(str)},
         var=pd.DataFrame(index=expression_ids),
-        obsm={SDCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
+        obsm={SpatialDataCONST.SPATIAL: cells[coordinate_ids].to_numpy()},
     )
     cells.index = cells.index.astype(str)
     adata.obs = cells.loc[:, metadata_ids]
@@ -953,8 +910,7 @@ def add_table_from_dataframe(
 
 @_docstring.interpd
 class TablesAnalyzer:
-    """
-    Mixin class for analyzing tables.
+    """Mixin class for analyzing tables.
 
     Args:
         data: The :class:`~spatialdata.SpatialData` instance or an
@@ -977,10 +933,7 @@ class TablesAnalyzer:
         use_tables_filter: bool = False,
         **kwargs,
     ):
-        if use_tables_filter:
-            cls = TablesFilter
-        else:
-            cls = TablesHandler
+        cls = TablesFilter if use_tables_filter else TablesHandler
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)

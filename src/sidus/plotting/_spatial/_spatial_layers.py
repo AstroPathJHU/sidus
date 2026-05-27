@@ -5,10 +5,11 @@ from collections.abc import MutableMapping
 from types import MappingProxyType
 from typing import Any
 
+from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import (
     PlotContext,
-    ShapeStyle,
     PointStyle,
+    ShapeStyle,
 )
 from sidus.plotting._spatial._images import ImageRenderer, ImageStyle
 from sidus.plotting._spatial._shapes_render import ShapesRendererFactory
@@ -53,10 +54,11 @@ class ImageLayer:
             return
         #
         if not ehandler.images:
-            raise ValueError(
-                f"No images found for requested ids: "
-                f"{ehandler.element_ids}. Please verify input data, "
-                "sampleid, and images parameters."
+            raise ElementLookupError(
+                element_type="images",
+                requested_ids=ehandler.element_ids,
+                sampleid=ehandler.samples,
+                coordinate_system=ehandler.coordinate_system,
             )
         #
         image_renderer = self.get_renderer(ehandler, plot_context)
@@ -85,17 +87,17 @@ class ShapesLayer:
         )
 
     def show(self, ehandler: ElementHandler, plot_context: PlotContext):
-        """
-        Display the shapes over the image.
+        """Display the shapes over the image.
 
         Plots shapes, cells, and annotations using the specified configurations.
         """
         #
         if not ehandler.shapes:
-            raise ValueError(
-                f"No shapes found for requested ids: "
-                f"{ehandler.element_ids}. Please verify input data, "
-                "sampleid, and shapes parameters."
+            raise ElementLookupError(
+                element_type="shapes",
+                requested_ids=ehandler.element_ids,
+                sampleid=ehandler.samples,
+                coordinate_system=ehandler.coordinate_system,
             )
         #
         _renderer = self.get_renderer(ehandler, plot_context)
@@ -125,22 +127,20 @@ class PointsLayer:
 
     # pylint: disable=unused-argument
     def show(self, ehandler: ElementHandler, plot_context: PlotContext):
-        """
-        Display the points over the image.
+        """Display the points over the image.
 
         Plots points using the specified configurations.
         """
 
 
 def layer(
-    element_type: DataElementType | str | None = None,
+    element_type: DataElementType | str,
     element_id: str | None = None,
     sampleid: str | None = None,
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """
-    Helper function to create an ElementRequest for a spatial layer.
+    """Helper function to create an ElementRequest for a spatial layer.
 
     This function simplifies the creation of ElementRequest objects for spatial
     layers by allowing users to specify the element type, ID, sample ID, and
@@ -164,19 +164,19 @@ def layer(
 
 def images(*args, **kwargs) -> ElementRequest:
     """Helper function to create an ElementRequest for image layers."""
-    return layer(element_type=DataElementType.IMAGES, *args, **kwargs)
+    return layer(DataElementType.IMAGES, *args, **kwargs)
 
 
 def shapes(*args, **kwargs) -> ElementRequest:
     """Helper function to create an ElementRequest for shapes layers."""
-    return layer(element_type=DataElementType.SHAPES, *args, **kwargs)
+    return layer(DataElementType.SHAPES, *args, **kwargs)
 
 
 def points(*args, **kwargs) -> ElementRequest:
     """Helper function to create an ElementRequest for points layers."""
-    return layer(element_type=DataElementType.POINTS, *args, **kwargs)
+    return layer(DataElementType.POINTS, *args, **kwargs)
 
 
 def labels(*args, **kwargs) -> ElementRequest:
     """Helper function to create an ElementRequest for labels layers."""
-    return layer(element_type=DataElementType.LABELS, *args, **kwargs)
+    return layer(DataElementType.LABELS, *args, **kwargs)

@@ -1,6 +1,4 @@
-"""
-Holds the ElementHandler class for resolved access.
-"""
+"""Holds the ElementHandler class for resolved access."""
 
 from collections.abc import Sequence
 
@@ -20,9 +18,7 @@ from sidus.tools.sdata_utils import BBox
 
 
 class ElementHandler:
-    """
-    Resolved data access object.
-    """
+    """Resolved data access object."""
 
     def __init__(
         self,
@@ -63,39 +59,29 @@ class ElementHandler:
 
     @property
     def samples(self) -> list[str | None]:
-        """
-        Return selected sample identifiers.
-        """
+        """Return selected sample identifiers."""
         return list(
             dict.fromkeys(element.sampleid for element in self.elements)
         )
 
     @property
     def element_ids(self) -> list[str]:
-        """
-        Return selected element identifiers.
-        """
+        """Return selected element identifiers."""
         return [element.element_id for element in self.elements]
 
     @property
     def element_types(self) -> list[DataElementType]:
-        """
-        Return selected element types.
-        """
+        """Return selected element types."""
         return [element.element_type for element in self.elements]
 
     @property
     def coordinate_system(self) -> str | None:
-        """
-        Return the coordinate system for the selected elements.
-        """
+        """Return the coordinate system for the selected elements."""
         return self.context.coordinate_system
 
     @coordinate_system.setter
     def coordinate_system(self, value: str | None):
-        """
-        Set the coordinate system for the selected elements.
-        """
+        """Set the coordinate system for the selected elements."""
         if self.context.coordinate_system == value:
             return
         #

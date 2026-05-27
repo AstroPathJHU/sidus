@@ -1,19 +1,17 @@
-"""
-build a visium sample object.
-"""
+"""build a visium sample object."""
 
-from functools import partial
 import logging
 import warnings
+from functools import partial
 
 from anndata.io import read_h5ad
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 from spatialdata.transformations import (
+    Sequence,
     get_transformation,
     set_transformation,
-    Sequence,
 )
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
@@ -23,26 +21,26 @@ from sidus.io._utils import PathUtils
 from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import (
-    MissingLowResImageError,
     MissingHighResImageError,
+    MissingLowResImageError,
 )
 from sidus.shared._constants import (
-    VisiumCONST,
     MODALITYCONST,
     SIDUSCONST,
-    SpatialDataCONST as SDCONST,
+    SpatialDataCONST,
+    VisiumCONST,
 )
 from sidus.shared._docs import _docstring
 from sidus.tools.sdata_utils import (
     lookup_element,
-    update_sidus_attrs,
     sidus_element_label,
+    update_sidus_attrs,
 )
 
 
 @_docstring.interpd
 class VisiumSample(PathUtils):
-    """Base class to load visium spatial rna data.
+    r"""Base class to load visium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for visium data using :func:`spatialdata_io.visium` and stores it and
@@ -97,7 +95,7 @@ class VisiumSample(PathUtils):
 
     def _update_spot_index_to_string(self, sdata: SpatialData):
         #
-        table = sdata[SDCONST.TABLE_ID]
+        table = sdata[SpatialDataCONST.TABLE_ID]
         region, _, instance_key = get_table_keys(table)
         #
         sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
@@ -106,14 +104,14 @@ class VisiumSample(PathUtils):
     def _get_image_labels(self, sdata):
         #
         lowres_label = lookup_element(
-            sdata.images, SDCONST.LOWRES_IMAGE, self.paths.sampleid
+            sdata.images, SpatialDataCONST.LOWRES_IMAGE, self.paths.sampleid
         )
         if len(lowres_label) == 0:
             raise MissingLowResImageError(self.paths.sampleid)
         lowres_label = lowres_label[0]
         #
         hires_label = lookup_element(
-            sdata.images, SDCONST.HIRES_IMAGE, self.paths.sampleid
+            sdata.images, SpatialDataCONST.HIRES_IMAGE, self.paths.sampleid
         )
         if len(hires_label) == 0:
             raise MissingHighResImageError(self.paths.sampleid)
@@ -128,13 +126,15 @@ class VisiumSample(PathUtils):
         self, sdata, transforms, spots_label, hires_label, lowres_label
     ):
         #
-        tform_low_id = [k for k in transforms if SDCONST.LOWRES_CS in k]
+        tform_low_id = [
+            k for k in transforms if SpatialDataCONST.LOWRES_CS in k
+        ]
         tform_low = transforms[tform_low_id[0]].inverse()
-        tform_hi_id = [k for k in transforms if SDCONST.HIRES_CS in k]
+        tform_hi_id = [k for k in transforms if SpatialDataCONST.HIRES_CS in k]
         tform_hi = transforms[tform_hi_id[0]].inverse()
         tform_low.scale = tform_low.scale / tform_hi.scale
-        if SDCONST.GLOBAL_CS in transforms:
-            base_tform = SDCONST.GLOBAL_CS
+        if SpatialDataCONST.GLOBAL_CS in transforms:
+            base_tform = SpatialDataCONST.GLOBAL_CS
         else:
             base_tform = spots_label
         #
@@ -155,10 +155,10 @@ class VisiumSample(PathUtils):
     def _create_multiscale_datatree(self, sdata, hires, lowres):
         #
         dt = {
-            SDCONST.SCALE0: sdata[hires].to_dataset(
+            SpatialDataCONST.SCALE0: sdata[hires].to_dataset(
                 name="image", promote_attrs=True
             ),
-            SDCONST.SCALE1: sdata[lowres].to_dataset(
+            SpatialDataCONST.SCALE1: sdata[lowres].to_dataset(
                 name="image", promote_attrs=True
             ),
         }
@@ -175,10 +175,10 @@ class VisiumSample(PathUtils):
         self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
 
-    def _add_cell_annotations(self, sdata, table_name: str = SDCONST.TABLE_ID):
-        """
-        Read the visium annotations file and add them to the object in obs.
-        """
+    def _add_cell_annotations(
+        self, sdata, table_name: str = SpatialDataCONST.TABLE_ID
+    ):
+        """Read the visium annotations file, add them to the object in obs."""
         if self.paths.cell_annotations is None:
             return
         annos = read_csv(self.paths.cell_annotations)
@@ -190,7 +190,7 @@ class VisiumSample(PathUtils):
         ] = annos.loc[common_mask, "Anns"].values
 
     def load_visium(self) -> SpatialData:
-        """Load the default visium :class:`~spatialdata.SpatialData`.
+        r"""Load the default visium :class:`~spatialdata.SpatialData`.
 
         Uses :func:`spatialdata_io.visium` to load the data.
 
@@ -231,14 +231,14 @@ class VisiumSample(PathUtils):
             self._update_image_element_to_multiscale(sdata, spots_label)
         #
         if self.paths.h5ad_file is not None:
-            del sdata.tables[SDCONST.TABLE_ID]
-            sdata[SDCONST.TABLE_ID] = read_h5ad(self.paths.h5ad_file)
+            del sdata.tables[SpatialDataCONST.TABLE_ID]
+            sdata[SpatialDataCONST.TABLE_ID] = read_h5ad(self.paths.h5ad_file)
         #
         self._add_cell_annotations(sdata)
         # sidus keys
         return update_sidus_attrs(
             sdata,
-            table_key=SDCONST.TABLE_ID,
+            table_key=SpatialDataCONST.TABLE_ID,
             datatype_key=self._datatype_key,
             modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
             merged_key=self._merged_key,
@@ -247,8 +247,7 @@ class VisiumSample(PathUtils):
 
 
 def _read_tissue_positions_list(path: str):
-    """
-    Read the visium tissue positions list.
+    """Read the visium tissue positions list.
 
     The logic is from :func:`spatialdata_io.visium`
     """
@@ -260,11 +259,11 @@ def _read_tissue_positions_list(path: str):
     return read_coords(path)
 
 
+@_docstring.interpd
 def load_visium(
     *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
 ) -> SpatialData:
-    """
-    load a spatial data of type ``datatype``
+    """Load a spatial data of type ``datatype``
 
     Args:
         %(VisiumSample:args)s

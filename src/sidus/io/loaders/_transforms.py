@@ -1,26 +1,24 @@
-"""
-Docstring for sidus.shared.transform_types
-"""
+"""Docstring for sidus.shared.transform_types."""
 
 from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, TypeAlias
 
 import dask.array as da
 import numpy as np
-from scipy.io.matlab import matfile_version
 from scipy.io import loadmat
+from scipy.io.matlab import matfile_version
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
 from sidus.tools.image_utils import ImageProperties
 
 
-class TransformFromPathType(str, Enum):
+class TransformFromPathType(StrEnum):
     """Types of transforms supported."""
 
     AFFINE = "Affine"
@@ -31,8 +29,7 @@ class TransformFromPathType(str, Enum):
 
 @dataclass(init=False)
 class TransformFromPathBase:
-    """
-    Base class for handling transforms from paths.
+    """Base class for handling transforms from paths.
 
     Args:
         transform_path: Optional path to use for writing transforms.
@@ -101,8 +98,7 @@ TransformInputTypes: TypeAlias = (
 
 @dataclass(init=False)
 class AffineFromPath(TransformFromPathBase):
-    """
-    Supports 2D affine transforms as 3x3 numpy arrays.
+    """Supports 2D affine transforms as 3x3 numpy arrays.
 
     Args:
         x: 3x3 affine matrix as numpy array or path to .mat/.npy file.
@@ -152,8 +148,7 @@ class AffineFromPath(TransformFromPathBase):
 
     @property
     def affine_matrix(self) -> np.ndarray:
-        """
-        Extract the affine transformation matrix from centered transform object.
+        """Extract the affine transformation matrix from centered transform.
 
         The form is described in the ANTs documentation:
         https://github.com/ANTsX/ANTsPy/wiki/ANTs-transform-concepts-and-file-formats
@@ -175,8 +170,7 @@ class AffineFromPath(TransformFromPathBase):
         return x
 
     def _deshear_affine(self, a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
-        """
-        Remove shear and scaling from an affine matrix
+        """Remove shear and scaling from an affine matrix.
 
         Uses column-preserving Gram–Schmidt.
 
@@ -225,8 +219,7 @@ class AffineFromPath(TransformFromPathBase):
     def _from_mat(
         self, transform_path: str | Path
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """
-        Extract the centered transformation matrix from a .mat file.
+        """Extract the centered transformation matrix from a .mat file.
 
         Assumes a center based transform format described by ITK, also
         used in the ANTs library.
@@ -251,15 +244,13 @@ class AffineFromPath(TransformFromPathBase):
             )
         xform = loadmat(str(transform_path))
         #
-        transform_keys = set(list(xform.keys()))
+        transform_keys = set(xform.keys())
         #
         if not transform_keys.issubset(
             set(
-                [
-                    "AffineTransform_double_2_2",
-                    "AffineTransform_float_2_2",
-                    "fixed",
-                ]
+                "AffineTransform_double_2_2",
+                "AffineTransform_float_2_2",
+                "fixed",
             )
         ):
             raise ValueError(
@@ -318,9 +309,7 @@ TRANSFORM_REGISTRY = {
 
 
 class TransformFromPath:
-    """
-    Factory class for handling transforms.
-    """
+    """Factory class for handling transforms."""
 
     _transform_types = TRANSFORM_REGISTRY
 
@@ -332,8 +321,7 @@ class TransformFromPath:
         transform_type: TransformFromPathType | None = None,
         **kwargs,
     ) -> TransformFromPathBase:
-        """
-        Create a TransformFromPathBase instance from input.
+        """Create a TransformFromPathBase instance from input.
 
         Args:
             x: Input transform (path, array, etc).
@@ -351,13 +339,11 @@ class TransformFromPath:
         #
         if isinstance(x, TransformFromPathBase):
             #
-            if transform_type is not None:
-                #
-                if x.type != transform_type:
-                    raise ValueError(
-                        f"Transform type override {transform_type} does not "
-                        f"match input transform type {x.type}"
-                    )
+            if transform_type is not None and x.type != transform_type:
+                raise ValueError(
+                    f"Transform type override {transform_type} does not "
+                    f"match input transform type {x.type}"
+                )
             #
             if transform_path is not None:
                 x.transform_path = transform_path
@@ -381,8 +367,7 @@ class TransformFromPath:
     def get_transform(
         self, transform_type: TransformFromPathType
     ) -> TransformFromPathBase:
-        """
-        Get the transform class for a given transform type.
+        """Get the transform class for a given transform type.
 
         Args:
             transform_type: The type of the transform.
@@ -422,8 +407,7 @@ class TransformFromPath:
         x: TransformInputTypes,
         input_transform_type: TransformFromPathType | None = None,
     ) -> TransformFromPathType:
-        """
-        Infer transform type from input.
+        """Infer transform type from input.
 
         Args:
             x: Input transform (path, array, etc).
@@ -458,8 +442,7 @@ def parse_transform_path(
     transform_path: str | Path | None = None,
     **kwargs,
 ) -> TransformFromPathBase:
-    """
-    Factory function for handling transforms.
+    """Factory function for handling transforms.
 
     Args:
         x: Input transform (path, array, etc).
@@ -519,8 +502,8 @@ def _spatial_indices(
 def _normalize_transform_parameters(
     xform: list, transform_type: str, axes: list[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """
-    Drop non-spatial parameters from inline vector/matrix transforms.
+    """Drop non-spatial parameters from inline vector/matrix transforms.
+
     Path-valued transforms are handled elsewhere.
     """
     if transform_type not in {"scale", "translation", "rotation", "affine"}:
@@ -662,26 +645,18 @@ def validate_transform_dict(
     output_name: str = "global",
     reference_path: str | Path | None = None,
 ) -> dict:
-    """
-    Normalize an NGFF-ish transform dictionary into a SpatialData-compatible
-    transform dictionary.
+    """Normalize transform dictionary into a SpatialData transform dictionary.
 
-    Parameters
-    ----------
-    image
-        Image used to infer axes if `axes` is not provided.
-    axes
-        Full image axes from OME-Zarr metadata.
-    transform
-        Single transform dictionary. If None, identity is used.
-    input_name, output_name
-        Defaults used when the transform does not define input/output.
-    reference_path
-        Zarr group/store path used to resolve relative transform paths.
+    Args:
+        image: Image used to infer axes if `axes` is not provided.
+        axes: Full image axes from OME-Zarr metadata.
+        transform: Single transform dictionary. If None, identity is used.
+        input_name: Name of the input coordinate system.
+        output_name: Name of the output coordinate system.
+        reference_path: Optional path to resolve relative paths in the
+            transform dictionary.
 
-    Returns
-    -------
-    dict
+    Returns:
         SpatialData-compatible transform dictionary.
     """
     if axes is None:
@@ -692,7 +667,7 @@ def validate_transform_dict(
     if transform is None:
         transform = {"type": "identity"}
 
-    output = _normalize_transform(
+    return _normalize_transform(
         axes=axes,
         transform=transform,
         input_name=input_name,
@@ -700,13 +675,9 @@ def validate_transform_dict(
         reference_path=reference_path,
     )
 
-    #
-    return output
-
 
 def _transform_from_xarray(image: DataArray) -> dict:
-    """
-    Get the transformation from a spatial image.
+    """Get the transformation from a spatial image.
 
     Args:
         image: The spatial image.

@@ -1,5 +1,4 @@
-"""
-Access and utility functions for working with images.
+"""Access and utility functions for working with images.
 
 Most methods access images from the xarray.DataTree and xarray.DataArray
 format from SpatialData instances.
@@ -17,24 +16,23 @@ from spatialdata.transformations import (
     get_transformation,
 )
 from spatialdata.transformations._utils import _set_transformations
-from xarray import DataTree, DataArray
+from xarray import DataArray, DataTree
 
-from sidus.shared._constants import SpatialDataCONST as SDCONST
+from sidus.shared._constants import SpatialDataCONST
 from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
 )
-from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.elements._elements import DataElementType, UpdateScope
-from sidus.tools.image_utils import _validate_image_scale, ImageProperties
+from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.image_utils import ImageProperties, _validate_image_scale
 from sidus.tools.sdata_utils import BBox
 
 
 def add_image(
     sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs
 ):
-    """
-    Add an image to the `sdata` setting default coordinate systems and dims.
+    """Add an image to the `sdata` setting default coordinate systems and dims.
 
     This is useful for adding altered images to the object.
 
@@ -52,12 +50,12 @@ def add_image(
     kwargs.setdefault(
         "transformations",
         {
-            SDCONST.SCALE0: Identity(),
-            SDCONST.GLOBAL_CS: Identity(),
+            SpatialDataCONST.SCALE0: Identity(),
+            SpatialDataCONST.GLOBAL_CS: Identity(),
         },
     )
     if not isinstance(image, DataArray):
-        kwargs.setdefault("dims", SDCONST.DEF_IMAGE_DIMS)
+        kwargs.setdefault("dims", SpatialDataCONST.DEF_IMAGE_DIMS)
     #
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
@@ -101,9 +99,7 @@ def _get_bbox_edges(min_samples: int, max_samples: int, props: ImageProperties):
 
 
 class ImageHandler(DataHandlerBase):
-    """
-    Handle the image when needed, mainly used by plotting methods.
-    """
+    """Handle the image when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.IMAGES
 
@@ -112,8 +108,7 @@ class ImageHandler(DataHandlerBase):
         element_id: str | None = None,
         scale: str | int | None = None,
     ) -> DataArray:
-        """
-        Get the full size image at the selected scale
+        """Get the full size image at the selected scale.
 
         Args:
             element_id: The element id to use. If None, will use the first
@@ -131,8 +126,7 @@ class ImageHandler(DataHandlerBase):
     def _get_image_properties(
         self, element_id: str | None = None
     ) -> ImageProperties:
-        """
-        Get the image properties for the image at the selected scale.
+        """Get the image properties for the image at the selected scale.
 
         Args:
             element_id: The element id to use. If None, will use the first
@@ -151,8 +145,7 @@ class ImageHandler(DataHandlerBase):
         min_samples: int = 32,
         max_samples: int = 256,
     ) -> BBox:
-        """
-        Infer output domain by forward-transforming edge-sampled bounds.
+        """Infer output domain by forward-transforming edge-sampled bounds.
 
         Results in a tight-fitting output domain that preserves the input
         spacing.
@@ -195,13 +188,13 @@ class ImageHandler(DataHandlerBase):
         channels: str | int | Sequence[str | int] | None = None,
         scale: str | int | None = None,
     ) -> DataArray:
-        """
-        Get the image with only the selected channels.
+        """Get the image with only the selected channels.
 
         Args:
-            element: The image element to select channels from.
+            element_id: The resolved image element identifier.
             channels: The channels to select. If None, will use all channels.
                 Can be a string, an int, or a list of strings or ints.
+            scale: The image scale level to resolve before channel selection.
         """
         channels = self.get_attr("channels", channels, element_id=element_id)
         #
@@ -210,9 +203,9 @@ class ImageHandler(DataHandlerBase):
         if channels is None:
             return element
         #
-        channels = [channels] if isinstance(channels, (str, int)) else channels
+        channels = [channels] if isinstance(channels, str | int) else channels
         #
-        if not isinstance(channels, (list, tuple)):
+        if not isinstance(channels, list | tuple):
             raise ValueError(
                 f"Channels must be an int, string, or list of ints or "
                 f"strings. Got {channels} of type {type(channels)}."
@@ -236,9 +229,7 @@ class ImageHandler(DataHandlerBase):
         scope: UpdateScope | str = UpdateScope.BOTH,
         **kwargs,
     ) -> DataArray:
-        """
-        Apply transformations to the image element.
-        """
+        """Apply transformations to the image element."""
         element = self._image_from_channels(element_id, channels, scale)
         properties = ImageProperties.from_spatial_image(element)
         #
@@ -254,12 +245,13 @@ class ImageHandler(DataHandlerBase):
                 y=slice(bbox.ymin, bbox.ymax), x=slice(bbox.xmin, bbox.xmax)
             )
         #
-        print(output_shape, output_origin)
         transformer = ApplyTransformsToImages(
             image=element,
             transforms=transforms,
             output_shape=output_shape,
             output_origin=output_origin,
+            inverse=True,
+            # image_interp={"cval": 255},
             **kwargs,
         )
         return transformer.transformed_xarray()
@@ -268,20 +260,23 @@ class ImageHandler(DataHandlerBase):
         self,
         element_id: str | None = None,
         coordinate_system: str | None = None,
+        element: DataArray | None = None,
     ) -> BaseTransformation:
-        """
-        Get the transformations for the image element.
+        """Get the transformations for the image element.
 
         Args:
             element_id: The element id for the image. This can be a
                 string, a list of strings, or a :class:`~xarray.DataArray`
                 containing the image data with an index that matches the
                 element id.
+            coordinate_system: Target coordinate system for lookup.
+            element: Optional pre-resolved image element.
 
         Returns:
             The transformations for the image element.
         """
-        element = self.get_element(element_id)
+        if element is None:
+            element = self.get_element(element_id)
         coordinate_system = self.get_attr(
             "coordinate_system", coordinate_system, element_id=element_id
         )
@@ -305,8 +300,7 @@ class ImageHandler(DataHandlerBase):
         ) = None,
         **kwargs,
     ):
-        """
-        Apply transformations to the image element.
+        """Apply transformations to the image element.
 
         Args:
             element_id: The element id for the image. This can be a
@@ -315,6 +309,7 @@ class ImageHandler(DataHandlerBase):
                 element id.
             channels: The channels to select from the image.
             scale: The scale at which to retrieve the image.
+            coordinate_system: Target coordinate system for transforms.
             transforms: The transformations to apply. Should be in the
                 in physical coordinate system for the output image. If
                 None, it will be determined from the context
@@ -332,6 +327,10 @@ class ImageHandler(DataHandlerBase):
             input_mask: Optional mask for input tile coverage filtering.
             overlap: Tile overlap (fraction or pixels).
             min_coverage: Minimum tile mask coverage to keep.
+            **kwargs: Additional interpolation and tiling keyword arguments
+                forwarded to
+                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
+
         Returns:
             The transformed image element.
         """

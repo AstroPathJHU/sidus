@@ -63,6 +63,7 @@ test = [
     "pytest-datafiles",
     "pytest-mock",
     "pre-commit",
+    "ruff",
     "sidus[r]",
 ]
 
@@ -140,3 +141,51 @@ generated-members = [
     'cv2.*',
     'torch.*'
 ]
+
+[tool.ruff]
+line-length = 80
+include = ["src/**/*.py", "test/**/*.py"]
+
+[tool.ruff.format]
+docstring-code-format = true
+docstring-code-line-length = 70
+
+[tool.ruff.lint]
+ignore = [
+    "D107", # missing docstring in __init__
+    "D400", # First line should end with a period
+    "D105", # missing docstring in magic method
+    "E501"  # line too long
+]
+select = [
+    "D", # flake8-docstrings
+    "I", # isort
+    "E", # pycodestyle
+    "F", # pyflakes
+    "N", # pep8-naming
+    "W", # pycodestyle
+    "Q", # flake8-quotes
+    "SIM", # flake8-simplify
+    "TID",  # flake-8-tidy-imports
+    "NPY",  # NumPy-specific rules
+    "PT",  # flake8-pytest-style
+    "B", # flake8-bugbear
+    "UP", # pyupgrade
+    "C4", # flake8-comprehensions
+    "BLE", # flake8-blind-except
+    "T20",  # flake8-print
+    "RET", # flake8-raise
+    "PGH", # pygrep-hooks
+    "PTH", # flake8-use-pathlib
+]
+unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 80
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
+
+[tool.ruff.lint.per-file-ignores]
+    "tests/_factories.py" = ["E501"]

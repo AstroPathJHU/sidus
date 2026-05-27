@@ -1,8 +1,6 @@
 # pylint: skip-file
 
-"""
-functions to generate test data for tests
-"""
+"""functions to generate test data for tests."""
 
 import pandas as pd
 import pyarrow as pa
@@ -30,10 +28,10 @@ class AstroPathTestData:
     """Class to generate synthetic AstroPath data for testing."""
 
     # fmt: off
-    # flake8: noqa
+    # flake8: noqa: E501
 
     MERGECONFIG = pd.DataFrame(
-        
+
         [
             ["16", "10", "1", "1", "DAPI", "DNA", "Nucleus", "NA", "NA", "0", "0", "0", "NA", "0000FF"],
             ["16", "10", "1", "2", "520", "PDL1", "EntireCell", "Expression", "540,570,620,690", "1", "0", "2", "NA", "7BC043"],

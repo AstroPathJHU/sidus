@@ -1,13 +1,11 @@
-"""
-This module contains functionality for evaluating clustering results.
-"""
+"""This module contains functionality for evaluating clustering results."""
 
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from anndata import AnnData
 import numpy as np
+from anndata import AnnData
 from igraph import Graph
 from pandas import DataFrame
 from scipy.sparse import csr_matrix
@@ -23,8 +21,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 def compute_igraph_modularity(
     adata: AnnData, labels: np.ndarray, graph: csr_matrix | None = None
 ) -> Any:
-    """
-    Compute the modularity of a graph using igraph.
+    """Compute the modularity of a graph using igraph.
 
     If graph is None, it will use the connectivities from the AnnData object.
 
@@ -37,12 +34,11 @@ def compute_igraph_modularity(
     Returns:
         The modularity score of the graph.
     """
-
     if graph is None:
         graph = adata.obsp["connectivities"]
 
     if isinstance(graph, str):
-        if graph in adata.obsp.keys():
+        if graph in adata.obsp:
             graph = adata.obsp[graph]
         else:
             raise ValueError(f"Graph '{graph}' not found in adata.obsp.")
@@ -60,7 +56,7 @@ def compute_igraph_modularity(
     # Create the igraph Graph object
     sources, targets = graph.nonzero()
     weights = graph[sources, targets].A1
-    edges = list(zip(sources.tolist(), targets.tolist()))
+    edges = list(zip(sources.tolist(), targets.tolist(), strict=False))
 
     g = Graph(n=graph.shape[0], edges=edges, edge_attrs={"weight": weights})
     return g.modularity(membership=labels, weights="weight")
@@ -68,8 +64,7 @@ def compute_igraph_modularity(
 
 @_docstring.interpd
 class ClusterEval(TablesAnalyzer):
-    """
-    class for evaluating clustering results.
+    """class for evaluating clustering results.
 
     Args:
         %(TablesAnalyzer:args)s
@@ -98,9 +93,7 @@ class ClusterEval(TablesAnalyzer):
 
     @property
     def param_list(self) -> list:
-        """
-        Get the parameter list for the clustering method.
-        """
+        """Get the parameter list for the clustering method."""
         if self._param_list is not None:
             return self._param_list
         if self._method == "leiden":
@@ -112,9 +105,7 @@ class ClusterEval(TablesAnalyzer):
         )
 
     def cluster_key(self, param: float | int) -> str:
-        """
-        Generate the cluster key based on the method and parameter.
-        """
+        """Generate the cluster key based on the method and parameter."""
         if self._method == "leiden":
             return f"{self._cluster_prefix}_{param:.2f}"
         return f"{self._cluster_prefix}_k{param}"
@@ -145,9 +136,7 @@ class ClusterEval(TablesAnalyzer):
     def _get_metrics(
         self, c_table_name: str, param: float | int, labels: np.ndarray
     ) -> None:
-        """
-        Calculate clustering metrics for the given labels.
-        """
+        """Calculate clustering metrics for the given labels."""
         adata = self.thandler.table(table_name=c_table_name)
         n_clusters = len(np.unique(labels))
         sidus_logger.debug("Number of clusters: %d", n_clusters)
@@ -180,11 +169,11 @@ class ClusterEval(TablesAnalyzer):
             }
         )
 
+    @_docstring.interpd
     def evaluate_clustering(
         self, on_project: bool = True, on_samples: bool = True
     ) -> DataFrame:
-        """
-        Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
+        """Evaluate clustering quality across resolutions or k.
 
         Args:
             %(on_project)s
@@ -225,8 +214,7 @@ def evaluate_clustering(
     leiden_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
 ):
-    """
-    Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
+    """Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
 
     Args:
         %(ClusterEval:args)s

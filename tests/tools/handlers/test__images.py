@@ -9,7 +9,7 @@ from xarray import DataArray, DataTree
 
 from sidus.tools.apply_transforms import ApplyTransformsToImages
 from sidus.tools.handlers._images import ImageHandler
-from ..._helpers_tests import _translated_cs
+from tests._helpers_tests import _translated_cs
 
 
 class TestImageHandler:
@@ -159,7 +159,8 @@ class TestApplyTransformsToImageMigration:
 
         _set_transformations(dt, {"out": Identity()})
 
-        assert "/scale0" in dt.groups and "/scale1" in dt.groups
+        assert "/scale0" in dt.groups
+        assert "/scale1" in dt.groups
         assert isinstance(dt["scale0"]["image"].data, da.Array)
         assert isinstance(dt["scale1"]["image"].data, da.Array)
 

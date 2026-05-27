@@ -1,12 +1,10 @@
-"""
-For spatial tools and stuff.
-"""
+"""For spatial tools and stuff."""
 
 import cv2
+import geopandas as gpd
 import imantics
 import numpy as np
-import geopandas as gpd
-from shapely import unary_union, get_coordinates, geometry, buffer
+from shapely import buffer, geometry, get_coordinates, unary_union
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
@@ -22,8 +20,7 @@ def join_geoms_on_category(
     label=None,
     filter_islands=False,
 ):
-    """
-    Joins multiple geometeries from a spatialdata object into one.
+    """Joins multiple geometeries from a spatialdata object into one.
 
     Args:
         sdata: the spatial data
@@ -31,8 +28,9 @@ def join_geoms_on_category(
             table_name)
         element_id: The shape to start with
         column: A column to group the join on from the table
-        table_name: The table with the column
         label: A new label for the shape.
+        filter_islands: Whether to filter out small islands of geometry that
+            are less than 2 spots in size.
     """
     shape_data = ShapesHandler.from_inputs(
         sdata, sampleid=sampleid, shapes_element_id=element_id, column=column
@@ -100,9 +98,7 @@ def join_geoms_on_category(
 
 
 def _is_point(geom_data) -> bool:
-    """
-    Checks if the geometry column is "Point" or not.
-    """
+    """Checks if the geometry column is "Point" or not."""
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
@@ -113,8 +109,7 @@ def _transform_geoms(
     inverse: bool = False,
     inplace: bool = True,
 ):
-    """
-    Applies an affine transformation from the :class:`.ShapesHandler`.
+    """Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
     the bounds.
@@ -147,8 +142,7 @@ def _transform_geoms(
 
 
 def _translate_geoms(geom_data, bb, inplace=True):
-    """
-    Applies an affine transformation from the :class:`.ShapesHandler`.
+    """Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
     the bounds.
@@ -163,9 +157,7 @@ def _translate_geoms(geom_data, bb, inplace=True):
 
 
 def _geom_to_point(geom_data, inplace=True):
-    """
-    Converts the geometry column to points.
-    """
+    """Converts the geometry column to points."""
     if not _is_point(geom_data):
         if not inplace:
             geom_data = geom_data.copy()
@@ -176,13 +168,14 @@ def _geom_to_point(geom_data, inplace=True):
 def label_matrix_from_points(
     gdf, transformation=None, buffer_size=None, size=None
 ):
-    """
-    Create a label matrix from point geometries in a GeoDataFrame.
+    """Create a label matrix from point geometries in a GeoDataFrame.
 
     Args:
         gdf: GeoDataFrame containing point geometries.
         transformation: Transformation to apply to geometries.
         buffer_size: Buffer distance to create polygons around points.
+        size: Size of the output label matrix. If None, it will be
+            determined based on the bounds of the geometries.
 
     Returns:
         Label matrix where each pixel is labeled according to the point
@@ -216,9 +209,7 @@ def label_matrix_from_points(
 
 
 def mask_to_geom(input_mask):
-    """
-    Convert an image mask (0s, and 1s) to a geopandas dataframe.
-    """
+    """Convert an image mask (0s, and 1s) to a geopandas dataframe."""
     #
     polygons = imantics.Mask(input_mask).polygons()
     #

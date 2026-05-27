@@ -1,4 +1,4 @@
-"""sidus.tools.transforms.apply_transforms
+"""sidus.tools.transforms.apply_transforms.
 
 This module contains legacy transform application utilities plus a newer
 SpatialData-oriented entrypoint that resolves image elements via Sidus
@@ -6,32 +6,31 @@ handlers and retrieves transforms via SpatialData coordinate systems.
 """
 
 from collections.abc import Mapping
-
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from types import MappingProxyType
 from typing import Any
 
-from dask import delayed
 import dask.array as da
 import numpy as np
+from dask import delayed
 from scipy.ndimage import map_coordinates
+from spatial_image import to_spatial_image
 from spatialdata.transformations import (
     BaseTransformation,
-    Sequence,
     Scale,
+    Sequence,
 )
-from spatial_image import to_spatial_image
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.shared._spatialdata_patch import Displacements, Bijection
+from sidus.shared._spatialdata_patch import Bijection, Displacements
+from sidus.tools._image_grid import make_image_grid_2d
+from sidus.tools._utils import _as_2d
 from sidus.tools.image_utils import (
     ImageProperties,
     _get_image_mask_from_datatree,
 )
-from sidus.tools._image_grid import make_image_grid_2d
-from sidus.tools._utils import _as_2d
 from sidus.tools.sdata_utils import BBox
 
 
@@ -46,8 +45,7 @@ class TransformInterpolationArgs:
 
 
 class ApplyTransforms:
-    """
-    Class for applying transforms to points and images.
+    """Class for applying transforms to points and images.
 
     Args:
         transforms: List of transforms or paths to apply.
@@ -115,9 +113,7 @@ class ApplyTransforms:
         affine: BaseTransformation,
         invert: bool = False,
     ):
-        """
-        Apply an affine transform to the input data.
-        """
+        """Apply an affine transform to the input data."""
         affine = affine.to_affine_matrix(("y", "x"), ("y", "x"))
         #
         if isinstance(affine, tuple):
@@ -142,9 +138,7 @@ class ApplyTransforms:
     def _apply_displacement_field_to_points(
         self, coords: np.ndarray, displacement_field: Displacements
     ):
-        """
-        Apply a displacement field to the input data.
-        """
+        """Apply a displacement field to the input data."""
         d_field = displacement_field.displacements
         p = ImageProperties.from_spatial_image(d_field)
         #
@@ -164,9 +158,7 @@ class ApplyTransforms:
         coords: np.ndarray,
         tform: BaseTransformation | Displacements,
     ) -> np.ndarray:
-        """
-        Apply a single transform to the input points.
-        """
+        """Apply a single transform to the input points."""
         if isinstance(tform, Displacements):
             return self._apply_displacement_field_to_points(coords, tform)
         if isinstance(tform, BaseTransformation):
@@ -179,12 +171,13 @@ class ApplyTransforms:
     def apply_transforms_to_points(
         self, y, x, inverse: bool | None = None
     ) -> np.ndarray:
-        """
-        Apply a series of transforms to the input points.
+        """Apply a series of transforms to the input points.
 
         Args:
             y: The y-coordinates to transform.
             x: The x-coordinates to transform.
+            inverse: Whether to apply the inverse transformation. If None,
+                defaults to the value set in the class constructor
 
         Returns:
             Transformed y and x coordinates.
@@ -205,8 +198,7 @@ class ApplyTransforms:
 def apply_transforms_to_points(
     y: np.ndarray, x: np.ndarray, *args, **kwargs
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Apply a series of transforms to the input points.
+    """Apply a series of transforms to the input points.
 
     Args:
         y: The y-coordinates to transform.
@@ -225,8 +217,7 @@ def apply_transforms_to_points(
 def _apply_transforms_to_image(
     image, output_shape, output_origin, image_interp, **kwargs
 ) -> np.ndarray:
-    """
-    Apply a series of transforms to the input image.
+    """Apply a series of transforms to the input image.
 
     Returns:
         Transformed image.
@@ -269,8 +260,7 @@ def _apply_transforms_to_image(
 
 @_docstring.interpd
 class ApplyTransformsToImages(ApplyTransforms):
-    """
-    Class for applying transforms to images.
+    """Class for applying transforms to images.
 
     Args:
         image: The image to transform.
@@ -388,8 +378,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         min_samples: int = 32,
         max_samples: int = 256,
     ) -> dict[str, np.ndarray | tuple[int, int]]:
-        """
-        Infer output domain by forward-transforming edge-sampled bounds.
+        """Infer output domain by forward-transforming edge-sampled bounds.
 
         Results in a tight-fitting output domain that preserves the input
         spacing.
@@ -447,7 +436,6 @@ class ApplyTransformsToImages(ApplyTransforms):
 
     def _get_output_grid(self, output_chunks, mask, overlap, min_coverage):
         """Get output image grid."""
-        print(self._image.shape, self.output_shape)
         if output_chunks is None:
             if hasattr(self._image.data, "chunks") and self._image.data.chunks:
                 output_chunks = tuple(
@@ -477,6 +465,12 @@ class ApplyTransformsToImages(ApplyTransforms):
 
     def _get_input_grid(self, image, mask, min_coverage):
         """Input image grid from transformed output."""
+        # Output grid windows are local edge offsets.
+        # Convert them to absolute
+        # output-coordinate edges before inverse-transforming
+        # to source bounds.
+        # self.output_origin stores the first output pixel center.
+
         input_shape = self._image.shape[-2:] * self._properties.spacing
         #
         mask = _get_image_mask_from_datatree(image, mask)
@@ -486,20 +480,29 @@ class ApplyTransformsToImages(ApplyTransforms):
             np.reshape(block_corners, (-1, 4)), 2, axis=1
         )
         #
+        output_edge_origin = self.output_origin - self._properties.spacing / 2.0
+        #
         y_corners = np.reshape(np.repeat(original_corners[0], 2, axis=1), -1)
         x_corners = np.reshape(np.tile(original_corners[1], (1, 2)), -1)
         #
-        new_corners = self.apply_transforms_to_points(y_corners, x_corners)
+        y_corners = y_corners + output_edge_origin[0]
+        x_corners = x_corners + output_edge_origin[1]
         #
-        new_corners = np.reshape(new_corners[0], (-1, 4)), np.reshape(
-            new_corners[1], (-1, 4)
+        new_corners = self.apply_transforms_to_points(
+            y_corners, x_corners, self.inverse
         )
         #
+        new_corners = (
+            np.reshape(new_corners[0], (-1, 4)),
+            np.reshape(new_corners[1], (-1, 4)),
+        )
+        #
+        pad = max(1, int(np.ceil(self._image_interp.get("order", 1) / 2)))
         aabb_array = (
-            np.min(new_corners[0], axis=1),
-            np.max(new_corners[0], axis=1),
-            np.min(new_corners[1], axis=1),
-            np.max(new_corners[1], axis=1),
+            np.floor(np.min(new_corners[0], axis=1)) - pad,
+            np.ceil(np.max(new_corners[0], axis=1)) + pad,
+            np.floor(np.min(new_corners[1], axis=1)) - pad,
+            np.ceil(np.max(new_corners[1], axis=1)) + pad,
         )
         #
         new_block_corners = np.reshape(
@@ -517,7 +520,9 @@ class ApplyTransformsToImages(ApplyTransforms):
         """Transform tile."""
         s = self._input_grid.tile(iy, ix).get_slice()
         im_slice = self._image.sel(y=s[0], x=s[1])
-        output_origin = self._output_grid.tile(iy, ix).core_origin
+        output_origin = (
+            self.output_origin + self._output_grid.tile(iy, ix).core_origin
+        )
         #
         return delayed(_apply_transforms_to_image)(
             im_slice,
@@ -531,7 +536,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 
     def _background_tile(self, output_shape):
         """Get background tile."""
-        bkg = self._displacement_interp.get("cval")
+        bkg = self._image_interp.get("cval")
         if bkg == 0:
             return delayed(np.zeros)(output_shape, dtype=self._image.dtype)
         if bkg == 1:
@@ -580,13 +585,10 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         out_image = self.transformed_dask_array()
         #
-        scale = dict(zip(["y", "x"], self._properties.spacing))
-        origin = dict(zip(["y", "x"], self.output_origin))
+        scale = dict(zip(["y", "x"], self._properties.spacing, strict=True))
+        origin = dict(zip(["y", "x"], self.output_origin, strict=True))
         #
-        if out_image.ndim == 2:
-            dims = ("y", "x")
-        else:
-            dims = ("c", "y", "x")
+        dims = ("y", "x") if out_image.ndim == 2 else ("c", "y", "x")
         #
         image = to_spatial_image(
             out_image, dims=dims, scale=scale, translation=origin
@@ -612,7 +614,7 @@ def transform_bbox(
         ys, xs, transforms=transforms, inverse=inverse
     )
     #
-    ys, xs = transformed[:, 0], transformed[:, 1]
+    ys, xs = transformed[0], transformed[1]
     #
     return BBox(
         ymin=np.min(ys), xmin=np.min(xs), ymax=np.max(ys), xmax=np.max(xs)

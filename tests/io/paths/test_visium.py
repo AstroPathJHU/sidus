@@ -1,4 +1,4 @@
-"""visisum tests"""
+"""visisum tests."""
 
 from pathlib import Path
 
@@ -35,9 +35,7 @@ class TestVisiumSpatialPathsInit:
     """Tests for VisiumSpatialPaths initialization behavior."""
 
     def test_init(self, tmp_path):
-        """
-        Test visium paths on init with sampleid and sample_path.
-        """
+        """Test visium paths on init with sampleid and sample_path."""
         sample_path = _create_fake_visium_sample(tmp_path, SAMPLE_ID)
         s = VisiumSpatialPaths(SAMPLE_ID, sample_path)
         assert s.sampleid == SAMPLE_ID
@@ -50,9 +48,7 @@ class TestVisiumSpatialPathsInit:
         )
 
     def test_init_rna_spatial_path(self, tmp_path):
-        """
-        Test visium paths on init with sampleid, sample_path, rna_spatial_path.
-        """
+        """Test visium-path init with sampleid/path/rna_spatial_path."""
         # with spatial_rna_path
         sample_path = _create_fake_visium_sample(tmp_path, SAMPLE_ID)
         s = VisiumSpatialPaths(
@@ -84,9 +80,7 @@ class TestVisiumSpatialPathsOptions:
     """Tests for optional VisiumSpatialPaths inputs."""
 
     def test_init_counts_file(self, tmp_path):
-        """
-        Test visium paths on init with counts_file input.
-        """
+        """Test visium paths on init with counts_file input."""
         sample_path = _create_fake_visium_sample(tmp_path, SAMPLE_ID)
         #
         s = VisiumSpatialPaths(
@@ -102,7 +96,7 @@ class TestVisiumSpatialPathsOptions:
         assert s.counts_file == "matrix.mtx"
 
     @pytest.mark.parametrize(
-        "counts_file,expected",
+        ("counts_file", "expected"),
         [
             pytest.param(
                 "barcodes",
@@ -134,9 +128,7 @@ class TestVisiumSpatialPathsOptions:
         assert s.counts_file == VisiumCONST.FILTERED_COUNTS_SPEC
 
     def test_spatial_rna_none(self, tmp_path):
-        """
-        Test visium paths on init with counts_file input.
-        """
+        """Test visium paths on init with counts_file input."""
         sample_path = _create_fake_visium_sample(tmp_path, SAMPLE_ID)
         #
         s = VisiumSpatialPaths(SAMPLE_ID, sample_path, spatial_rna=False)
@@ -144,9 +136,7 @@ class TestVisiumSpatialPathsOptions:
         assert s.spatial_rna is None
 
     def test_spatial_rna_as_base(self, tmp_path):
-        """
-        Test visium paths on init with counts_file input.
-        """
+        """Test visium paths on init with counts_file input."""
         sample_path = _create_fake_visium_base(tmp_path)
         #
         s = VisiumSpatialPaths(SAMPLE_ID, sample_path)

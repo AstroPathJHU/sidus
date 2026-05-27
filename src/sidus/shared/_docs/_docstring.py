@@ -1,5 +1,4 @@
-"""
-Create docstrings for inherited classes kwargs
+r"""Create docstrings for inherited classes kwargs.
 
 Substitution logic is from matplotlib\\:
 https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
@@ -8,25 +7,23 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 # pylint: disable=import-outside-toplevel
 # pylint: disable=super-init-not-called
 
+import inspect
+import pkgutil
+import re
 from collections import OrderedDict
 from dataclasses import InitVar
-import inspect
 from importlib import import_module
 from pathlib import Path
-import pkgutil
 from types import GetSetDescriptorType, MemberDescriptorType
 from typing import MethodDescriptorType, MethodWrapperType
-import re
-
 
 import nbformat as nbf
-from sphinx.util.typing import stringify_annotation
 from sphinx.util import logging
+from sphinx.util.typing import stringify_annotation
 
 
 def recursive_subclasses(cls):
-    """
-    Yield *cls* and direct and indirect subclasses of *cls*.
+    """Yield *cls* and direct and indirect subclasses of *cls*.
 
     Added directly to remove dep. on ``matplotlib``
     version with this function.
@@ -38,9 +35,7 @@ def recursive_subclasses(cls):
 
 
 def _get_type_annotations(obj) -> dict:
-    """
-    Gets the type annotations for an object.
-    """
+    """Gets the type annotations for an object."""
     # return getattr(obj, "__annotations__", {}) or getattr(
     #    obj.__init__, "__annotations__", {}
     # )
@@ -52,8 +47,7 @@ def _get_type_annotations(obj) -> dict:
 
 
 class _KwdocLoader(dict):
-    """
-    Used to get the documentation for the keyword arguments.
+    """Used to get the documentation for the keyword arguments.
 
     Will also remove the ``**kwargs`` argument.
     """
@@ -84,8 +78,7 @@ class _KwdocLoader(dict):
             yield from recursive_subclasses(class_)
 
     def _get_key_target(self, key):
-        """
-        Basic parser to lookup the substitution.
+        """Basic parser to lookup the substitution.
 
         The lookup is for elements before ":args", by default
         this looks up class docstrings but can also be used to lookup
@@ -277,7 +270,7 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
         "or a mapping of a name to specific element variables "
-        "(e.g. `{\"images\": {\"channels\": \"channels\"}}\\}`). See the "
+        '(e.g. `{"images": {"channels": "channels"}}\\}`). See the '
         "note below for details on providing different input to `sampleid` "
         "and `element` arguments."
     ),
@@ -286,7 +279,7 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
         "or a mapping of a name to specific element variables "
-        "(e.g. `{\"labels\": {\"channels\": \"channels\"}}\\}`). See the "
+        '(e.g. `{"labels": {"channels": "channels"}}\\}`). See the '
         "note below for details on providing different input to `sampleid` "
         "and `element` arguments."
     ),
@@ -295,7 +288,7 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~geopandas.GeoDataFrame` objects, "
         "or a mapping of a name to specific element variables "
-        "(e.g. `{\"shapes\": {\"column\": \"layer_name\"}}\\}`). See the "
+        '(e.g. `{"shapes": {"column": "layer_name"}}\\}`). See the '
         "note below for details on providing different input to `sampleid` "
         "and `element` arguments."
     ),
@@ -304,7 +297,7 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~dask.dataframe.DataFrame` objects, "
         "or a mapping of a name to specific element variables "
-        "(e.g. `{\"points\": {\"column\": \"phenotype\"}}\\}`). See the "
+        '(e.g. `{"points": {"column": "phenotype"}}\\}`). See the '
         "note below for details on providing different input to `sampleid` "
         "and `element` arguments."
     ),
@@ -313,7 +306,7 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~pandas.DataFrame` objects, "
         "or a mapping of a name to specific element variables "
-        "(e.g. `{\"tables\": {\"column\": \"phenotype\"}}\\}`). See the "
+        '(e.g. `{"tables": {"column": "phenotype"}}\\}`). See the '
         "note below for details on providing different input to `sampleid` "
         "and `element` arguments."
     ),
@@ -356,8 +349,7 @@ PARAM_SUBSTITUTIONS = {
 
 
 class _KwdocSubstitution:
-    """
-    A `.Substitution` from ``matplotlib``, also includes type annotations.
+    """A `.Substitution` from ``matplotlib``, also includes type annotations.
 
     Was specifically designed for argument documentation, but additional
     subsitutions can be added by passing a named substitution to the
@@ -373,8 +365,8 @@ class _KwdocSubstitution:
     reference and ``_docstring.interpd`` decorator.
     """
 
-    def __init__(self, default_loader=_PathsKwdocLoader()):
-        self.params = default_loader
+    def __init__(self, default_loader=_PathsKwdocLoader):
+        self.params = default_loader()
         self.params["path_io_note"] = SUB_PATH_IO_NOTE
         self.params["sample_elements_support"] = SAMPLE_ELEMENTS_SUPPORT
         self.params.update(PARAM_SUBSTITUTIONS)
@@ -399,9 +391,7 @@ class _KwdocSubstitution:
         return obj
 
     def update(self, *args, **kwargs):
-        """
-        Update ``self.params`` (which must be a dict) with the supplied args.
-        """
+        """Update ``self.params`` (which must be a dict) with supplied args."""
         self.params.update(*args, **kwargs)
 
 
@@ -419,8 +409,7 @@ INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
 
 
 def _validate_doc_obj(obj, name, cls=None):
-    """
-    Check if the object is a valid type for docstring processing
+    """Check if the object is a valid type for docstring processing.
 
     Returns the fully qualified name and object if valid,
     otherwise returns the name and None.
@@ -442,9 +431,7 @@ def _validate_doc_obj(obj, name, cls=None):
 
 
 def get_package_index(pkg):
-    """
-    Get all modules, classes, methods, and functions in a package.
-    """
+    """Get all modules, classes, methods, and functions in a package."""
     pkg_modules = OrderedDict()
     pkg_classes = OrderedDict()
     pkg_methods = OrderedDict()
@@ -495,7 +482,6 @@ def _docs_logger(
     msg, _type="warning", what=None, name=None, obj=None, raise_exception=False
 ):
     """Get a logger for the docs."""
-
     # we don't want to import the sidus logger to avoid circular imports
     # but we need to log things for docstrings, so we will use the root
     # logger and set the level to INFO, this way we can use the logger without
@@ -508,7 +494,7 @@ def _docs_logger(
     obj = qualname if qualname else obj
     #
     additional_info = []
-    for n, val in zip(["what", "name", "obj"], [what, name, obj]):
+    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
         if val is not None:
             additional_info.append(f"{n}={str(val)}")
     #
@@ -532,25 +518,24 @@ def _docs_logger(
 
 # pylint: disable=unused-argument
 def sphinx_elements_to_skip(app, what, name, obj, skip, options):
-    """
-    Skip private and inherited elements from the docs autoapi.
-    """
+    """Skip private and inherited elements from the docs autoapi."""
     #
     if what == "package" and (
         any(module in name for module in MODULES_TO_SKIP)
     ):
         _docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
-    if what in INHERITED_ELEMENTS_TO_SKIP and obj.inherited:
-        if "._" in name or name.endswith("with_traceback"):
-            return True
+    if (
+        what in INHERITED_ELEMENTS_TO_SKIP
+        and obj.inherited
+        and ("._" in name or name.endswith("with_traceback"))
+    ):
+        return True
     return skip
 
 
 def update_arg_line(annotations, line_content, arg_name, kwds):
-    """
-    For the first line of an argument add typing definitions and format.
-    """
+    """For the first line of an argument add typing definitions and format."""
     line_content = line_content[len(f"{arg_name}:") :]
     #
     if arg_name in annotations:
