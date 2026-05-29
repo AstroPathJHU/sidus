@@ -11,7 +11,7 @@ from spatialdata.models import get_table_keys
 from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import _as_list
+from sidus.shared.utils._utils import _as_list
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
@@ -64,8 +64,8 @@ def build_element_requests(
         %(bbox)s
         %(column)s
         %(groups)s
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        strict: If `False`, return all elements of `element_type` when
+            neither `sampleid` nor an element identifier is provided.
     """
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system
@@ -159,7 +159,9 @@ class ElementResolver:
             if request_set is not None
             else ElementRequestSet()
         )
-        self._selector = _ElementSelector(self.sdata, element_type, strict)
+        self._selector = _ElementSelector(
+            self.sdata, element_type, strict=strict
+        )
         #
         self.elements: list[BaseElement] = []
         """
@@ -371,6 +373,7 @@ class AnnotatedElementResolver:
         data: SpatialData,
         elements: list[BaseElement],
         element_type: DataElementType | None = DataElementType.SHAPES,
+        *,
         set_table_annotation_target: bool = False,
     ):
         if isinstance(element_type, str):
@@ -568,7 +571,9 @@ class AnnotatedElementResolver:
                 matched.append(element.element_id)
         return matched
 
-    def _set_target(self, target_name, config, name, base_filters: bool = True):
+    def _set_target(
+        self, target_name, config, name, *, base_filters: bool = True
+    ):
         target_config = [
             element
             for element in self.elements
@@ -598,6 +603,7 @@ class AnnotatedElementResolver:
         config: dict[str, TargetConfig] | TargetConfig,
         sampleid: str | None,
         candidate_elements: list[BaseElement],
+        *,
         base_filters: bool = True,
     ):
         """Assign one normalized filter specification to resolved targets."""
@@ -606,7 +612,9 @@ class AnnotatedElementResolver:
         )
         if direct_matches:
             for element_id in direct_matches:
-                self._set_target(element_id, config, val_name, base_filters)
+                self._set_target(
+                    element_id, config, val_name, base_filters=base_filters
+                )
             return
 
         table_name, annotation_target = self._get_annotation_target_from_tables(
@@ -614,7 +622,9 @@ class AnnotatedElementResolver:
         )
         for v in config.values():
             v.table_name = table_name
-        self._set_target(annotation_target, config, val_name, base_filters)
+        self._set_target(
+            annotation_target, config, val_name, base_filters=base_filters
+        )
 
     def _parse_filter_input(
         self,
@@ -651,7 +661,11 @@ class AnnotatedElementResolver:
                         element.column, "column"
                     )
                     self._assign_filter_target(
-                        "column", column, sampleid, [element], False
+                        "column",
+                        column,
+                        sampleid,
+                        [element],
+                        base_filters=False,
                     )
                 #
                 if element.groups:
@@ -659,17 +673,25 @@ class AnnotatedElementResolver:
                         element.groups, "groups"
                     )
                     self._assign_filter_target(
-                        "groups", groups, sampleid, [element], False
+                        "groups",
+                        groups,
+                        sampleid,
+                        [element],
+                        base_filters=False,
                     )
 
     def _enforce_element_filter_defaults(self) -> None:
         """Ensure selected elements have default filter mappings."""
-        for _, elements in self.elements_by_sample.items():
+        for elements in self.elements_by_sample.values():
             for element in elements:
                 if not element.column:
-                    self._set_target(element.element_id, {}, "column", False)
+                    self._set_target(
+                        element.element_id, {}, "column", base_filters=False
+                    )
                 if not element.groups:
-                    self._set_target(element.element_id, {}, "groups", False)
+                    self._set_target(
+                        element.element_id, {}, "groups", base_filters=False
+                    )
 
     def resolve(
         self,
@@ -703,7 +725,7 @@ class AnnotatedElementResolver:
 
 
 def resolve_annotated_elements(
-    resolver: ElementResolver, resolve_annotations: bool = True
+    resolver: ElementResolver, *, resolve_annotations: bool = True
 ) -> list[BaseElement]:
     """Resolve annotated elements from a resolver instance."""
     if not resolver.elements:
@@ -739,6 +761,7 @@ def resolve_element_requests(
     request_set: ElementRequestSet,
     element_type: DataElementType | str | None = None,
     context: SpatialContext | None = None,
+    *,
     strict: bool = True,
     resolve_annotations: bool = True,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
@@ -766,7 +789,7 @@ def resolve_element_requests(
     )
     #
     elements, resolved_context = resolve_annotated_elements(
-        resolver, resolve_annotations
+        resolver, resolve_annotations=resolve_annotations
     )
     return resolver.sdata, elements, resolved_context
 
@@ -815,5 +838,10 @@ def resolve_elements(
     )
     #
     return resolve_element_requests(
-        sdata, requests, element_type, context, strict, resolve_annotations
+        sdata,
+        requests,
+        element_type,
+        context,
+        strict=strict,
+        resolve_annotations=resolve_annotations,
     )

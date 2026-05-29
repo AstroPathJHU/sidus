@@ -15,9 +15,9 @@ __all__ = (
     "ShowShapes",
     "SpatialPlot",
     "SubPlots",
-    "metrics_plot",
-    "scatter_plot",
-    "ranked_heatmap",
-    "pca_heatmap",
     "ensure_backend",
+    "metrics_plot",
+    "pca_heatmap",
+    "ranked_heatmap",
+    "scatter_plot",
 )

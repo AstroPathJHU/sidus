@@ -81,7 +81,6 @@ class ImageConfig:
     channel_names: list[str] | None = None
     transpose: bool = False
     seed: int = DEFAULT_RANDOM_SEED
-    # {"global": Identity()}
     transform: dict | None = field(default_factory=dict)
     #
     image_data: np.ndarray | None = None
@@ -194,6 +193,16 @@ def create_axes(
     return axes
 
 
+def _get_config_dims(config: ImageConfig) -> list[str]:
+    if config.ndim == 3:
+        if config.transpose:
+            return ["y", "x", "c"]
+        return ["c", "y", "x"]
+    if config.transpose:
+        return ["z", "y", "x", "c"]
+    return ["c", "z", "y", "x"]
+
+
 def create_image(config: ImageConfig) -> DataArray | DataTree:
     """Create a synthetic spatial image as DataArray or multiscale DataTree.
 
@@ -209,16 +218,7 @@ def create_image(config: ImageConfig) -> DataArray | DataTree:
 
     # Determine dimension names
     if config.dims is None:
-        if config.ndim == 3:
-            if config.transpose:
-                config.dims = ["y", "x", "c"]
-            else:
-                config.dims = ["c", "y", "x"]
-        else:
-            if config.transpose:
-                config.dims = ["z", "y", "x", "c"]
-            else:
-                config.dims = ["c", "z", "y", "x"]
+        config.dims = _get_config_dims(config)
 
     # Determine channel names
     if config.channel_names is None:
@@ -371,11 +371,11 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     field_ids = [field_id] * config.cell_count
     # n is cell ids, w and h are field size
     # px and py are field corners (UL) in global coordinates
-    ## should be offset by w and h
+    # should be offset by w and h
     px = config.width * (field_id - 1)
     py = config.height * (field_id - 1)
     # mx1, mx2, my1, my2 are field overlap centers, should be
-    # (px+w/2,px+w/2+w, py+h/2,py+h/2+h)
+    # (px+w/2,px+w/2+w, py+h/2,py+h/2+h) noqa: ERA001
     # file is the file name "sampleid_[mx1, my1].im3"
     field_data = {
         "n": pa.array(cell_ids, type=pa.int64()),
@@ -403,7 +403,8 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
         ),
     }
     fields = pa.table(field_data)
-    # x and y are cell centers in global coordinates (field x+rand, field y+rand)
+    # x and y are cell centers in global coordinates
+    # (field x+rand, field y+rand)
     px = px + rng.uniform(0, config.width, size=config.cell_count)
     py = py + rng.uniform(0, config.height, size=config.cell_count)
     # Generate marker expressions
@@ -453,7 +454,10 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     for i, _ in enumerate(cell_ids):
         cx, cy = px[i], py[i]
         # Create a simple square boundary
-        geom_wkt = f"POLYGON (({cx - 50} {cy - 50}, {cx + 50} {cy - 50}, {cx + 50} {cy + 50}, {cx - 50} {cy + 50}, {cx - 50} {cy - 50}))"
+        geom_wkt = (
+            f"POLYGON (({cx - 50} {cy - 50}, {cx + 50} {cy - 50}, "
+            f"{cx + 50} {cy + 50}, {cx - 50} {cy + 50}, {cx - 50} {cy - 50}))"
+        )
         boundary_geoms.append(geom_wkt)
 
     boundaries = pa.table(
@@ -469,7 +473,10 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     for i, _ in enumerate(cell_ids):
         cx, cy = px[i], py[i]
         # Create a smaller square for nucleus
-        geom_wkt = f"POLYGON (({cx - 25} {cy - 25}, {cx + 25} {cy - 25}, {cx + 25} {cy + 25}, {cx - 25} {cy + 25}, {cx - 25} {cy - 25}))"
+        geom_wkt = (
+            f"POLYGON (({cx - 25} {cy - 25}, {cx + 25} {cy - 25}, "
+            f"{cx + 25} {cy + 25}, {cx - 25} {cy + 25}, {cx - 25} {cy - 25}))"
+        )
         nucleus_geoms.append(geom_wkt)
 
     nucleus_boundaries = pa.table(
@@ -484,7 +491,6 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
 
 
 # fmt: off
-# flake8: noqa: E501
 def create_astropath_data(config: AstroPathConfig) -> dict:
     """Create AstroPath test data (cells, boundaries, regions, fields).
 
@@ -514,7 +520,11 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
     #
     for i in range(config.region_count):
         x_offset = i * 1000
-        geom_wkt = f"POLYGON (({1000 + x_offset} 1000, {2000 + x_offset} 1000, {2000 + x_offset} 2000, {1000 + x_offset} 2000, {1000 + x_offset} 1000))"
+        geom_wkt = (
+            f"POLYGON (({1000 + x_offset} 1000, {2000 + x_offset} 1000, "
+            f"{2000 + x_offset} 2000, {1000 + x_offset} 2000, "
+            f"{1000 + x_offset} 1000))"
+        )
         region_geoms.append(geom_wkt)
     #
     layers = np.array(
@@ -549,7 +559,7 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
         }
     )
     # has columns: sampleid, layer, name (unique layer gets its own name),
-    # color (hex), visible (0/1), poly ("poly")
+    # color is (hex); visible is either (0/1); and poly is ("poly")
     annotations = pa.table(
         {
             "sampleid": pa.array([0] * config.region_count, type=pa.int64()),
@@ -673,6 +683,7 @@ def materialize_astropath_to_disk(
     astropath_data: dict,
     tmp_path: Path,
     sampleid: str = "test_sample",
+    *,
     cells=False,
     dbload=False,
     batchid=True,
@@ -689,8 +700,8 @@ def materialize_astropath_to_disk(
             Defaults to False.
         dbload: Whether to save regions, fields, and annotations as CSV files
             in a dbload directory. Defaults to False.
-        batchid: Whether to create im3/Scan3 structure with batchid.txt. Defaults
-            to True.
+        batchid: Whether to create im3/Scan3 structure with batchid.txt.
+            Defaults to True.
         mergeconfig: Whether to create a Batch/MergeConfig_01.csv file. Defaults
             to True.
 

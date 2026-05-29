@@ -155,30 +155,27 @@ ignore = [
     "D107", # missing docstring in __init__
     "D400", # First line should end with a period
     "D105", # missing docstring in magic method
-    "E501"  # line too long
+    "E501",  # line too long
+    "ANN",
+    "PLR2044",
+    "COM812",
+    "TC002",
+    "S311",
+    "TRY003",
+    "EM101",
+    "EM102",
 ]
-select = [
-    "D", # flake8-docstrings
-    "I", # isort
-    "E", # pycodestyle
-    "F", # pyflakes
-    "N", # pep8-naming
-    "W", # pycodestyle
-    "Q", # flake8-quotes
-    "SIM", # flake8-simplify
-    "TID",  # flake-8-tidy-imports
-    "NPY",  # NumPy-specific rules
-    "PT",  # flake8-pytest-style
-    "B", # flake8-bugbear
-    "UP", # pyupgrade
-    "C4", # flake8-comprehensions
-    "BLE", # flake8-blind-except
-    "T20",  # flake8-print
-    "RET", # flake8-raise
-    "PGH", # pygrep-hooks
-    "PTH", # flake8-use-pathlib
-]
+select = ["ALL"]
 unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-args = 15 # 5
+max-locals = 20 # pipeline functions in image_masking
+max-returns = 8 # 6
+max-positional-args = 15
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 80
@@ -188,4 +185,9 @@ convention = "google"
 ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 
 [tool.ruff.lint.per-file-ignores]
+    "src/sidus/__init__.py" = ["I001"]
+    "src/sidus/shared/_spatialdata_patch.py" = ["SLF001", "PLW1641", "ERA001", "S101"]
     "tests/_factories.py" = ["E501"]
+    "tests/_data.py" = ["E501"]
+    "tests/*" = ["S101", "PLR2004", "SLF001"]
+    "docs/*" = ["ALL"]

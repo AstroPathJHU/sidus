@@ -6,6 +6,7 @@ import warnings
 from contextlib import contextmanager
 
 from sidus.logging._log_constants import LOGDEFS, WARN
+from sidus.logging.exceptions._misc import DeprecatedAndReplacementArgumentError
 from sidus.logging.sidus_logging import sidus_logger
 
 
@@ -15,7 +16,12 @@ def sidus_warning(_logger=sidus_logger):
 
     # pylint: disable=unused-argument
     def sidus_show_warning(
-        message, category, filename, lineno, file=None, line=None
+        message,
+        category,
+        filename,
+        lineno,
+        file=None,  # noqa: ARG001
+        line=None,
     ):
         formatted_warning = warnings.formatwarning(
             message, category, filename, lineno, line
@@ -56,10 +62,7 @@ def deprecated_arg_name(aliases, _logger=sidus_logger):
             for name, alia in aliases.items():
                 if name in kwargs:
                     if alia in kwargs and not alia.endswith("kwargs"):
-                        raise TypeError(
-                            f"Received both deprecated argument {name!r} "
-                            f"and replacement argument {alia!r}."
-                        )
+                        raise DeprecatedAndReplacementArgumentError(name, alia)
                     with sidus_warning(_logger=_logger):
                         warnings.warn(
                             WARN.DEPRECATION % (name, alia),
@@ -68,7 +71,7 @@ def deprecated_arg_name(aliases, _logger=sidus_logger):
                         )
                     if alia in kwargs and alia.endswith("kwargs"):
                         kwargs[alia] = {
-                            **{name: kwargs.pop(name)},
+                            name: kwargs.pop(name),
                             **kwargs[alia],
                         }
                     elif alia.endswith("kwargs"):

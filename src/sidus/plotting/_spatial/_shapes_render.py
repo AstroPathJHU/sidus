@@ -25,10 +25,11 @@ from sidus.plotting._spatial._shade import (
     DataShadeStyle,
     DiscreteDataShadeStyle,
 )
+from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared.utils._utils import _column_to_category, _is_discrete
+from sidus.shared.utils.sdata_utils import _get_scaled_bb
 from sidus.tools._colors import validate_cmap
-from sidus.tools._utils import _column_to_category, _is_discrete
 from sidus.tools.handlers._shapes import ShapesHandler
-from sidus.tools.sdata_utils import _get_scaled_bb
 from sidus.tools.spatial import (
     _geom_to_point,
     _is_point,
@@ -77,7 +78,7 @@ class ShapesRenderBase:
         )
         self._bb = (xmin, ymin, xmax, ymax)
 
-    def _handle_color_defaults(self, backend, categorical=True) -> None:
+    def _handle_color_defaults(self, backend, *, categorical=True) -> None:
         """Sets up defaults for the colors of all elements.
 
         If 'color' input is passed, will plot colors normally.
@@ -133,14 +134,51 @@ class ShapesGeomRender(ShapesRenderBase):
             return
         legend_kwargs = self._style.legend_kwds
         #
-        # if self._fontsize_dict:
-        #    legend_kwargs.setdefault(
-        #        "fontsize", self._fontsize_dict["xx-small"]
-        #    )
-        #
         # for categorical legend
         #
         self._style.legend_kwds = default_legend_style(**legend_kwargs)
+
+    def _column_boundaries(self):
+        """Plot boundaries colored by column values.
+
+        list of colors for groups
+        Prepare boundary lines with their corresponding colors
+        """
+        lines = []
+        colors = []
+        for geom, group in zip(
+            self._geom_data.geometry,
+            self._geom_data[self._style.column],
+            strict=True,
+        ):
+            if geom.boundary.is_empty:
+                continue
+            #
+            if hasattr(geom.boundary, "geoms"):
+                for line in geom.boundary.geoms:
+                    lines.append(list(line.coords))
+                    colors.append(group)
+            else:
+                lines.append(list(geom.boundary.coords))
+                colors.append(group)
+        #
+        if isinstance(colors[0], str):
+            unique_groups = sorted(set(colors))
+            group_mapping = {
+                group: idx for idx, group in enumerate(unique_groups)
+            }
+            colors = [group_mapping[group] for group in colors]
+        #
+        line_collection = LineCollection(
+            lines,
+            cmap=self._style.cmap,
+            linewidth=self._style.edgelw,
+            zorder=0,
+            alpha=self._style.edgealpha + 0.1,
+        )
+        line_collection.set_array(np.array(colors))
+        #
+        self.plot_context.ax.add_collection(line_collection)
 
     def _plot_boundaries(self):
         """Replot the edges to enhance.
@@ -151,43 +189,7 @@ class ShapesGeomRender(ShapesRenderBase):
             return
         #
         if self._style.column:
-            # list of colors for groups
-            # Prepare boundary lines with their corresponding colors
-            lines = []
-            colors = []
-            for geom, group in zip(
-                self._geom_data.geometry,
-                self._geom_data[self._style.column],
-                strict=True,
-            ):
-                if geom.boundary.is_empty:
-                    continue
-                #
-                if hasattr(geom.boundary, "geoms"):
-                    for line in geom.boundary.geoms:
-                        lines.append(list(line.coords))
-                        colors.append(group)
-                else:
-                    lines.append(list(geom.boundary.coords))
-                    colors.append(group)
-            #
-            if isinstance(colors[0], str):
-                unique_groups = sorted(set(colors))
-                group_mapping = {
-                    group: idx for idx, group in enumerate(unique_groups)
-                }
-                colors = [group_mapping[group] for group in colors]
-            #
-            line_collection = LineCollection(
-                lines,
-                cmap=self._style.cmap,
-                linewidth=self._style.edgelw,
-                zorder=0,
-                alpha=self._style.edgealpha + 0.1,
-            )
-            line_collection.set_array(np.array(colors))
-            #
-            self.plot_context.ax.add_collection(line_collection)
+            self._column_boundaries()
             return
         #
         edge_kwargs = {"alpha": self._style.edgealpha, "lw": self._style.edgelw}
@@ -202,9 +204,14 @@ class ShapesGeomRender(ShapesRenderBase):
     def render(self) -> None:
         """Plot the geometries on the axis."""
         # if > 5000 points plot the centroids
-        if len(self._geom_data) > 5000:
+        if len(
+            self._geom_data
+        ) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD and not _is_point(
+            self._geom_data
+        ):
             self._geom_data = _geom_to_point(self._geom_data)
-        # set kwarg defaults
+        #
+        self._style.set_markersize(self._geom_data)
         #
         self._geom_data = _translate_geoms(self._geom_data, self._bb)
         # scale the geometry if needed
@@ -229,11 +236,12 @@ class DataShadeShapesRender(ShapesRenderBase):
                 masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
                 span = np.nanmin(masked_data), np.nanmax(masked_data)
                 if span[0] == span[1]:
-                    raise ValueError(
-                        "The span of ds.agg was zero, cannot apply cmap. Use "
-                        "a larger scale, listed cmap,  or as_geometry=True to "
-                        "plot as geoms."
+                    span_error_msg = (
+                        f"The span of ds.agg was zero (span: {span}), cannot "
+                        "apply cmap. Use a larger scale, listed cmap, or "
+                        "backend='geopandas' to plot as geoms."
                     )
+                    raise ValueError(span_error_msg)
             self._style.cmap = cmap
             self._style.color_key = cmap
 
@@ -243,10 +251,6 @@ class DataShadeShapesRender(ShapesRenderBase):
         """Calculate the extent of the image on the canvas size and bbox."""
         # Translate bounding box based on existing bounds
         bb = self._bb if self._bb is not None else [0, 0]
-        # bb = get_transformed_aabb(
-        #    self._transform.to_affine_matrix(("x", "y"), ("x", "y")),
-        #    self._bb,
-        # )
         x_offset, y_offset = bb[:2]
         return (
             canvas_size[2][0] - x_offset,
@@ -286,8 +290,8 @@ class DataShadeShapesRender(ShapesRenderBase):
         # handles = [plt.Line2D([0], [0], marker='o', color=color,
         #    linestyle='None', markersize=10)
         #    for color in color_list]
-        # labels = groups_list  # Use phenotype labels directly
-        # ax.legend(handles, labels, loc='upper right')
+        # labels = groups_list  # Use phenotype labels directly # noqa: ERA001
+        # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
     def render(self) -> None:
         """Handle continuous Datashader plots using numerical data."""
@@ -371,10 +375,11 @@ class ShapesRendererFactory:
             elif isinstance(column_filter, str):
                 column = column_filter
             else:
-                raise ValueError(
+                msg = (
                     f"Unsupported column filter type: {type(column_filter)}. "
                     f"for column filter - {column_filter}"
                 )
+                raise ValueError(msg)
             if column in ("cellid", "cell_id", "spot_id"):
                 column = None
 
@@ -397,7 +402,8 @@ class ShapesRendererFactory:
     ):
         """Resolve style for geopandas plotting."""
         if shape_type == "cells" and (
-            _is_point(ganno) or len(ganno.index) > 5000
+            _is_point(ganno)
+            or len(ganno.index) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return CellsPointsGeomStyle
         if shape_type == "cells":
@@ -452,10 +458,11 @@ class ShapesRendererFactory:
             render_cls = DataShadeShapesRender
             #
         else:
-            raise ValueError(
+            msg = (
                 f"Unsupported backend '{self.style.backend}' for shapes "
-                f"plotting."
+                "plotting."
             )
+            raise ValueError(msg)
         #
         style = style_cls.from_inputs(**asdict(self.style))
         return render_cls(style, shape_type, self.plot_context)

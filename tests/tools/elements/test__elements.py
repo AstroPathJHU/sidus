@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from anndata import AnnData
 
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
@@ -12,7 +13,6 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TargetConfig,
 )
-from sidus.tools.sdata_utils import BBox
 
 # pylint: disable=protected-access
 
@@ -177,18 +177,18 @@ class TestElementRequestSetCandidates:
         out = request_set.requests_for_sample("sampleA", None)
 
         assert len(out) == 5
-        expected = []
-        for element_type in ("images", "labels", "shapes", "points", "tables"):
-            expected.append(
-                ResolvedCandidate(
-                    None,
-                    sample_request,
-                    ElementRequest(
-                        element_type=element_type,
-                        sampleid="sampleA",
-                    ),
-                )
+        element_types = ["images", "labels", "shapes", "points", "tables"]
+        expected = [
+            ResolvedCandidate(
+                None,
+                sample_request,
+                ElementRequest(
+                    element_type=element_type,
+                    sampleid="sampleA",
+                ),
             )
+            for element_type in element_types
+        ]
         assert out == expected
 
     def test_requests_for_multiple_element_types(self):

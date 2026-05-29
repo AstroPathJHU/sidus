@@ -8,7 +8,7 @@ import scanpy as sc
 from sklearn.preprocessing import StandardScaler
 
 from sidus.logging import sidus_logger
-from sidus.tools._math import relative_error
+from sidus.shared.utils._math import relative_error
 
 
 def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
@@ -70,18 +70,19 @@ class NoiseShiftBase:
         self,
         sdata,
         table_name: str,
-        layer: str = None,
-        var_name: str = None,
-        targets: str | Sequence[str] = None,
+        layer: str | None = None,
+        var_name: str | None = None,
+        targets: str | Sequence[str] | None = None,
         sample_key: str = "sampleid",
         theta: float = 0.01,
         epsilon: float = -2.0,
+        *,
         denoise: bool = True,
         align_samples: bool = True,
         scale_markers: bool = True,
         scale_markers_method: str = "noise_shift",
         inplace: bool = True,
-        key_added: str = None,
+        key_added: str | None = None,
     ):
 
         self.adata = sdata[table_name]
@@ -130,7 +131,7 @@ class NoiseShiftBase:
             targets = [targets]
         #
         if not isinstance(targets, list):
-            raise ValueError("Targets must be a string or list.")
+            raise TypeError("Targets must be a string or list.")
         #
         if not set(targets).issubset(self.adata.obs.columns.tolist()):
             raise ValueError(
@@ -175,7 +176,7 @@ class NoiseShiftBase:
                 f"Sample key '{sample_key}' not found in adata.obs columns."
             )
         #
-        sampleids = self.adata.obs[sample_key].values
+        sampleids = self.adata.obs[sample_key].to_numpy()
         self._unique_samples, self._sample_idx = np.unique(
             sampleids, return_inverse=True
         )
@@ -208,7 +209,7 @@ class NoiseShiftBase:
         return mu_post, var_post
 
     @staticmethod
-    def _update_variance(data, mu_post, var_post, return_mean=True):
+    def _update_variance(data, mu_post, var_post, *, return_mean=True):
         #
         sigma = data**2 - (2 * mu_post * data) + mu_post**2 + var_post
         #
@@ -345,8 +346,8 @@ class SampleAlignment(NoiseShiftBase):
         #
         mu_j_original = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         #
-        # w_j = sigma2_g2 / (sigma2_g2 + sigma2_j2)
-        # delta = (1-w_j) * (mu2_g-mu_j_original)
+        # w_j = sigma2_g2 / (sigma2_g2 + sigma2_j2) noqa: ERA001
+        # delta = (1-w_j) * (mu2_g-mu_j_original) noqa: ERA001
         #
         return mu2_j - mu_j_original
 
@@ -468,6 +469,8 @@ class NoiseShiftCorrection(
 ):
     """Class for performing noise shift correction on mIF data."""
 
+    MIN_NEGATIVE_CELLS = 2
+
     def _compute_target_shift(self, target, target_index):
         """Compute noise correction for a specific target."""
         #
@@ -479,7 +482,7 @@ class NoiseShiftCorrection(
             self._update_target_vectors(target, target_index)
         )
         #
-        if np.sum(is_valid_negative) < 2:
+        if np.sum(is_valid_negative) < self.MIN_NEGATIVE_CELLS:
             sidus_logger.warning(
                 "Not enough negative cells found for target %s. "
                 "Skipping noise correction.",
@@ -565,18 +568,19 @@ class NoiseShiftCorrection(
 def compute_noise_shift_correction(
     sdata,
     table_name: str,
-    layer: str = None,
-    var_name: str = None,
-    targets: str | Sequence[str] = None,
+    layer: str | None = None,
+    var_name: str | None = None,
+    targets: str | Sequence[str] | None = None,
     sample_key: str = "sampleid",
     theta: float = 0.01,
     epsilon: float = -2.0,
+    *,
     denoise: bool = True,
     align_samples: bool = True,
     inplace: bool = True,
     scale_markers: bool = True,
     scale_markers_method: str = "noise_shift",
-    key_added: str = None,
+    key_added: str | None = None,
 ):
     """Compute noise shift correction for mIF data.
 
@@ -625,6 +629,7 @@ def compute_noise_shift_correction(
 def normalize_and_scale_mif(
     sdata,
     table_name,
+    *,
     map_phenotypes=True,
     mapping_source="ptype",
     filter_cells=True,

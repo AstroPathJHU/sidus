@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from sidus.logging.exceptions import RNAAnalysisInputError
 from sidus.shared._constants import DCONST, GENESETCONST
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import _get_std_label
+from sidus.shared.utils._utils import _get_std_label
 from sidus.tools.handlers._tables import TablesAnalyzer
 
 
@@ -40,7 +40,7 @@ class GetMetrics(TablesAnalyzer):
         if isinstance(var_sets, str):
             var_sets = GENESETCONST.DEFAULT_LYMPHOCYTE_GENE_SETS.get(var_sets)
         if len(var_sets) == 0:
-            raise RNAAnalysisInputError()
+            raise RNAAnalysisInputError
         return var_sets
 
     def _score_vars(
@@ -71,6 +71,7 @@ class GetMetrics(TablesAnalyzer):
     def score_vars(
         self,
         var_sets: str | Mapping[str, Any],
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
@@ -97,7 +98,11 @@ class GetMetrics(TablesAnalyzer):
         kwargs.setdefault("layer", self.thandler.layer_name)
         #
         self.thandler.apply_method_to_tables(
-            self._score_vars, on_project, on_samples, var_sets, **kwargs
+            self._score_vars,
+            on_project=on_project,
+            on_samples=on_samples,
+            var_sets=var_sets,
+            **kwargs,
         )
 
     @staticmethod
@@ -141,6 +146,7 @@ class GetMetrics(TablesAnalyzer):
     def count_vars(
         self,
         var_sets: str | Mapping[str, Any],
+        *,
         on_project: bool = True,
         on_samples: bool = True,
     ) -> None:
@@ -157,7 +163,10 @@ class GetMetrics(TablesAnalyzer):
         """
         var_sets = self.validate_var_sets(var_sets)
         self.thandler.apply_method_to_tables(
-            self._count_vars, on_project, on_samples, var_sets
+            self._count_vars,
+            on_project=on_project,
+            on_samples=on_samples,
+            var_sets=var_sets,
         )
 
 

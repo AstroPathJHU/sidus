@@ -1,9 +1,8 @@
-# pylint: skip-file
-# Configuration file for the Sphinx documentation builder.
+"""Configuration file for the Sphinx documentation builder."""
 
+# pylint: disable=invalid-name, redefined-builtin
 # -- Path setup --------------------------------------------------------------
 
-import os
 import pathlib
 import sys
 from datetime import datetime
@@ -13,9 +12,9 @@ pkg_name = "sidus"
 github_url = "https://github.com/AstroPathJHU/sidus"
 #
 sys.path.insert(
-    0, os.path.abspath(f"../src/{pkg_name}")
+    0, str(pathlib.Path(f"../src/{pkg_name}").resolve())
 )  # Source code dir relative to this file
-sys.path.insert(0, os.path.abspath("."))  # For extensions
+sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 #
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -23,7 +22,8 @@ sys.path.insert(0, os.path.abspath("."))  # For extensions
 info = metadata(pkg_name)
 project = info["name"]
 author = info["author"]
-copyright = f"{datetime.now():%Y}, {author}"
+tz = "Eastern"
+copyright = f"{datetime.now(tz=tz):%Y}, {author}"
 release = info["version"]
 version = release.split("+")[0]
 #
@@ -31,35 +31,24 @@ version = release.split("+")[0]
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
 #
 nitpicky = True
-nitpick_ignore = [
-    ("py:class", "datashader.reductions.Reduction"),
-    ("py:class", "dataclasses.InitVar"),
-    ("py:class", "numpy.random.RandomState"),
-    ("py:class", "pandas.core.frame.DataFrame"),
-    ("py:class", "pandas.core.series.Series"),
-    ("py:class", "Parameterized"),
-    ("py:class", "Parameters"),
-    (
-        "py:class",
-        "spatialdata.transformations.ngff.ngff_transformations.NgffAffine",
-    ),
-    (
-        "py:class",
-        "spatialdata.transformations.ngff.ngff_transformations."
-        "NgffBaseTransformation",
-    ),
-    (
-        "py:class",
-        "spatialdata.transformations.ngff.ngff_coordinate_system."
-        "NgffCoordinateSystem",
-    ),
-    (
-        "py:func",
-        "spatialdata_io._get_tables_and_circles",
-    ),
-    ("py:class", "Ellipsis"),
-    ("py:class", "awkward.highlevel.Array"),
-    ("py:class", "numpy.typing.NDArray"),
+classes_to_ignore = [
+    "spatialdata.transformations.ngff.ngff_transformations.NgffAffine",
+    "spatialdata.transformations.ngff.ngff_transformations."
+    "NgffBaseTransformation",
+    "spatialdata.transformations.ngff.ngff_coordinate_system."
+    "NgffCoordinateSystem",
+    "datashader.reductions.Reduction",
+    "matplotlib.typing.ColorType",
+    "Parameterized",
+    "Parameters",
+    "Ellipsis",
+    "numpy.typing.NDArray",
+]
+functions_to_ignore = [
+    "spatialdata_io._get_tables_and_circles",
+]
+nitpick_ignore = [("py:class", name) for name in classes_to_ignore] + [
+    ("py:func", name) for name in functions_to_ignore
 ]
 #
 extensions = [
@@ -78,33 +67,34 @@ autosummary_generate = False  # sphinx.ext.autosummary
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
-intersphinx_mapping = dict(
-    anndata=("https://anndata.readthedocs.io/en/stable", None),
-    astropathdb=(
+intersphinx_mapping = {
+    "anndata": ("https://anndata.readthedocs.io/en/stable", None),
+    "astropathdb": (
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",
     ),
-    awkward=("https://awkward-array.org/doc/main", None),
-    dask=("https://docs.dask.org/en/stable", None),
-    datashader=("https://datashader.org", None),
-    geopandas=("https://geopandas.org/en/stable", None),
-    matplotlib=("https://matplotlib.org/stable", None),
-    numpy=("https://numpy.org/doc/stable/", None),
-    packaging=("https://packaging.pypa.io/en/stable", None),
-    pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
-    param=("https://param.holoviz.org/en/docs/latest", None),
-    python=("https://docs.python.org/3", None),
-    scanpy=("https://scanpy.readthedocs.io/en/stable", None),
-    scipy=("https://docs.scipy.org/doc/scipy", None),
-    sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
-    spatialdata=("https://spatialdata.scverse.org/en/stable", None),
-    spatialdata_io=(
+    "awkward": ("https://awkward-array.org/doc/main", None),
+    "cycler": ("https://matplotlib.org/cycler/", None),
+    "dask": ("https://docs.dask.org/en/stable", None),
+    "datashader": ("https://datashader.org", None),
+    "geopandas": ("https://geopandas.org/en/stable", None),
+    "matplotlib": ("https://matplotlib.org/stable", None),
+    "numpy": ("https://numpy.org/doc/stable/", None),
+    "packaging": ("https://packaging.pypa.io/en/stable", None),
+    "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
+    "param": ("https://param.holoviz.org/en/docs/latest", None),
+    "python": ("https://docs.python.org/3", None),
+    "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
+    "scipy": ("https://docs.scipy.org/doc/scipy", None),
+    "sqlalchemy": ("https://docs.sqlalchemy.org/en/20", None),
+    "spatialdata": ("https://spatialdata.scverse.org/en/stable", None),
+    "spatialdata_io": (
         "https://spatialdata.scverse.org/projects/io/en/stable",
         None,
     ),
-    torch=("https://docs.pytorch.org/docs/stable", None),
-    xarray=("https://docs.xarray.dev/en/stable", None),
-)
+    "torch": ("https://docs.pytorch.org/docs/stable", None),
+    "xarray": ("https://docs.xarray.dev/en/stable", None),
+}
 #
 # -- Options for HTML output ---------------------------
 #
@@ -148,7 +138,7 @@ autodoc_preserve_defaults = False
 #
 # -- Options for autoapi -----------------------------------------------------
 #
-autoapi_root = str("_generated")
+autoapi_root = "_generated"
 autoapi_dirs = [pathlib.Path(f"../src/{pkg_name}")]
 autoapi_own_page_level = "attribute"
 autoapi_keep_files = False
@@ -161,7 +151,7 @@ autoapi_options = [
 ]
 autoapi_generate_api_docs = True
 autoapi_add_toctree_entry = True
-autoapi_template_dir = pathlib.Path(os.path.abspath("./_templates"))
+autoapi_template_dir = pathlib.Path("./_templates").resolve()
 #
 # extlinks
 # for use inside docstrings, links only in rst are

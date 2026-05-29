@@ -74,7 +74,8 @@ class SpatialPlot:
             "imvisible": "imshow_kwargs",
         }
     )
-    def __init__(
+    # pylint: disable=too-many-arguments
+    def __init__(  # noqa: PLR0913
         self,
         data: SpatialData | None = None,
         sampleid: (
@@ -105,8 +106,6 @@ class SpatialPlot:
         points_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        axes_visible: bool = True,
-        fontsize: int = 6,
         **kwargs,
     ):
         #
@@ -138,10 +137,8 @@ class SpatialPlot:
             context=self._resolver.context,
             ax=ax,
             fig_kwargs=fig_kwargs,
-            axes_kwargs=kwargs,
             legend_kwargs=legend_kwargs,
-            axes_visible=axes_visible,
-            fontsize=fontsize,
+            axes_kwargs=kwargs,
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
@@ -159,10 +156,11 @@ class SpatialPlot:
     def coordinate_system(self) -> str | None:
         """Return resolved coordinate system for the active plotting context."""
         if self.ehandler is None:
-            raise ValueError(
-                "Elements are not resolved. Resolve elements "
-                "first to access coordinate system."
+            resolution_error_msg = (
+                "Elements are not resolved. Resolve elements first to access "
+                "coordinate system."
             )
+            raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
 
     def _add_layer(self, request: ElementRequest) -> Self:
@@ -222,6 +220,8 @@ class SpatialPlot:
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.handle_fontsizes()
+        #
+        return self.plot_context.figure, self.plot_context.ax
 
 
 class SubPlots:

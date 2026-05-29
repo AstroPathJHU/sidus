@@ -7,7 +7,7 @@ from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
-from sidus.tools.sdata_utils import (
+from sidus.shared.utils.sdata_utils import (
     concat_tables,
     get_sidus_keys,
     lookup_element,

@@ -19,14 +19,17 @@ from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
+from sidus.shared.utils.image_utils import (
+    ImageProperties,
+    _validate_image_scale,
+)
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
 )
 from sidus.tools.elements._elements import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.image_utils import ImageProperties, _validate_image_scale
-from sidus.tools.sdata_utils import BBox
 
 
 def add_image(
@@ -206,7 +209,7 @@ class ImageHandler(DataHandlerBase):
         channels = [channels] if isinstance(channels, str | int) else channels
         #
         if not isinstance(channels, list | tuple):
-            raise ValueError(
+            raise TypeError(
                 f"Channels must be an int, string, or list of ints or "
                 f"strings. Got {channels} of type {type(channels)}."
             )
@@ -214,7 +217,7 @@ class ImageHandler(DataHandlerBase):
             return element.isel(c=channels)
         if all(isinstance(c, str) for c in channels):
             return element.sel(c=channels)
-        raise ValueError(
+        raise TypeError(
             "Channels must be integer(s) or string(s). Got "
             f"{channels} of types {[type(c) for c in channels]}"
         )
@@ -251,7 +254,6 @@ class ImageHandler(DataHandlerBase):
             output_shape=output_shape,
             output_origin=output_origin,
             inverse=True,
-            # image_interp={"cval": 255},
             **kwargs,
         )
         return transformer.transformed_xarray()
@@ -290,6 +292,7 @@ class ImageHandler(DataHandlerBase):
         channels: str | int | Sequence[str | int] | None = None,
         scale: str | int | None = None,
         coordinate_system: str | None = None,
+        *,
         bbox: (
             BBox
             | dict[str, float | tuple[float, float]]

@@ -15,7 +15,8 @@ from matplotlib.figure import Figure
 from matplotlib.typing import ColorType
 
 from sidus.logging.warnings import WARN, sidus_warning
-from sidus.tools._utils import _get_std_title
+from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared.utils._utils import _get_std_title
 from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
@@ -33,17 +34,17 @@ class SpatialStyleBase:
 
     .. seealso::
 
-        :class:`.FontSizeStyle`
+        :class:`~.FontSizeStyle`
             - For styling font sizes of plot elements.
-        :class:`.SpatialFigure`
+        :class:`~.SpatialFigure`
             - For styling figure properties like size and resolution.
-        :class:`.SpatialAxes`
+        :class:`~.SpatialAxes`
             - For styling axes properties like visibility and color cycle.
-        :class:`.ImageStyle`
+        :class:`~.ImageStyle`
             - For styling image display properties in spatial plots.
-        :class:`.ShapeStyle` and :class:`.GeomStyle`
+        :class:`~.ShapeStyle` and :class:`~.GeomStyle`
             - For styling shape display properties in spatial plots.
-        :class:`.DataShadeStyle` and :class:`.DiscreteDataShadeStyle`
+        :class:`~.DataShadeStyle` and :class:`~.DiscreteDataShadeStyle`
             - For styling data shading properties in spatial plots.
     """
 
@@ -328,7 +329,7 @@ class SpatialFigure(SpatialStyleBase):
 class SpatialAxes(SpatialStyleBase):
     """Style Style for the axes of spatial plots."""
 
-    axes_visible: bool = True
+    axes_visible: bool = False
     """
     Whether to display axes.
     """
@@ -357,6 +358,19 @@ class SpatialAxes(SpatialStyleBase):
     """
     Property cycle for axes, defining default colors for plot elements.
     """
+    fontsize: InitVar[int | None] = SpatialPlotDefaults.FONTSIZE
+    """
+    Base font size for the plot, used to derive other font sizes.
+    """
+    fontsize_style: FontSizeStyle = field(
+        default_factory=FontSizeStyle, init=False
+    )
+    """
+    Stored FontSizeStyle for managing font sizes of plot elements.
+    """
+
+    def __post_init__(self, fontsize: int | None):
+        self.fontsize_style = FontSizeStyle(fontsize=fontsize)
 
 
 @dataclass
@@ -419,35 +433,16 @@ class PlotContext:
     """
     Additional keyword arguments for legend display.
     """
-    axes_visible: InitVar[bool | None] = None
-    """
-    Optional axes visibility override for this plotting context.
-    """
-    fontsize: InitVar[int | None] = 6
-    """
-    Base font size for the plot, used to derive other font sizes.
-    """
-    fontsize_style: FontSizeStyle = field(
-        default_factory=FontSizeStyle, init=False
-    )
-    """
-    Stored FontSizeStyle for managing font sizes of plot elements.
-    """
 
     def __post_init__(
         self,
-        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        axes_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        axes_visible: bool | None = None,
-        fontsize: int | None = 6,
+        fig_kwargs: Mapping[str, Any],
+        legend_kwargs: Mapping[str, Any],
+        axes_kwargs: Mapping[str, Any],
     ):
-        self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
-        self.axes_style = SpatialAxes.from_inputs(
-            axes_visible=axes_visible, **axes_kwargs
-        )
-        self.fontsize_style = FontSizeStyle(fontsize=fontsize)
+        self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
+        self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
 
     def _toggle_axes_visibility(self):
         """Toggle axes visibility based on the style setting."""
@@ -485,7 +480,7 @@ class PlotContext:
         facecolor = self.fig_style.facecolor
         color = "white" if facecolor in ["black", "#000000"] else "black"
         #
-        self.fontsize_style.handle_fontsizes(
+        self.axes_style.fontsize_style.handle_fontsizes(
             self.ax, color=color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
         )
 
@@ -577,9 +572,14 @@ class SpatialObjectStyle(SpatialStyleBase):
 
         Uses the input values to create a descriptive title based on input
         values.
+
+        Args:
+            elements: List of elements being plotted.
+            samples: Optional list of sample IDs being plotted.
+
+        Returns:
+            A string title for the plot.
         """
-        # if self.PLOT_PARENT == "RATIOHEATMAP":
-        #    return
         #
         plot_name = []
         #
@@ -612,10 +612,6 @@ class SpatialObjectStyle(SpatialStyleBase):
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
-        # shape_type_keys = ["cells_kwargs", "annos_kwargs", "spots_kwargs"]
-        # kwargs = {
-        #    k: v for k, v in self.kwargs.items() if k not in shape_type_keys
-        # }
         #
         return {
             "categorical": self.categorical,
@@ -640,7 +636,9 @@ class ShapeStyle(SpatialObjectStyle):
     """
 
     def __post_init__(
-        self, as_datashader: bool = False, as_geopandas: bool = False
+        self,
+        as_datashader: bool = False,  # noqa: RUF033
+        as_geopandas: bool = False,  # noqa: RUF033
     ):
         #
         for name, val in [

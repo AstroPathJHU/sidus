@@ -75,6 +75,8 @@ class SyntheticDataGenerator:
 class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     """Generate synthetic tissue masks."""
 
+    MAX_PCT = 100.0
+
     def __init__(
         self,
         *args,
@@ -100,9 +102,9 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         #
         # equalize region pcts to be relative to the tissue mask
         total_pct = sum(self.region_pcts)
-        if total_pct > 100:
+        if total_pct > self.MAX_PCT:
             self.region_pcts = [
-                100 * pct / total_pct for pct in self.region_pcts
+                self.MAX_PCT * pct / total_pct for pct in self.region_pcts
             ]
         #
         self._tissue_mask = None
@@ -143,9 +145,9 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
                 tissue_mask = tissue_mask & (full_region_mask == 0)
                 # adjust pct so that it reflects the correct pct of the
                 # remaining tissue area relative to the original tissue mask
-                pct = pct * self.tissue_mask.sum() / tissue_mask.sum()
+                tissue_pct = pct * self.tissue_mask.sum() / tissue_mask.sum()
                 region_mask = self._generate_mask(
-                    sigma=sigma, pct=pct, tissue_mask=tissue_mask
+                    sigma=sigma, pct=tissue_pct, tissue_mask=tissue_mask
                 )
                 # label regions starting from 1
                 full_region_mask[region_mask] = i + 1

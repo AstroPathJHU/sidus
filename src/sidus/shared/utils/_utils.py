@@ -34,7 +34,7 @@ def _join_list(*args, sep: str = DCONST.LABEL_SPACER):
     return sep.join(str(arg) for arg in args if arg is not None)
 
 
-def _as_list(value, allow_none: bool = False):
+def _as_list(value, *, allow_none: bool = False):
     """Normalize input to a list, preserving None as an empty list."""
     if value is None or len(value) == 0:
         if allow_none:
@@ -54,7 +54,7 @@ def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
             continue
         for key, value in config.items():
             if value is not None:
-                out[key] = value
+                out[key] = value  # noqa: PERF403
     return out
 
 
@@ -87,7 +87,9 @@ def _get_std_title(s):
     return title.strip()
 
 
-def _series_to_category(series: DataFrame | Series, col: str = None) -> Series:
+def _series_to_category(
+    series: DataFrame | Series, col: str | None = None
+) -> Series:
     """Convert a series to category if not already done."""
     if isinstance(series, DataFrame):
         series = series.iloc[:, 0] if col is None else series[col]
@@ -96,14 +98,14 @@ def _series_to_category(series: DataFrame | Series, col: str = None) -> Series:
     return series
 
 
-def _column_to_category(df: DataFrame, col: str):
+def _column_to_category(df: DataFrame, col: str | None = None) -> None:
     """Convert a data frame columne to category if not already done."""
     if col in df.columns and not isinstance(df[col].dtype, CategoricalDtype):
         df[col] = df[col].astype(str).astype("category")
 
 
 def _is_discrete(
-    series: DataFrame | Series, nunique: int = 50, col: str = None
+    series: DataFrame | Series, nunique: int = 50, col: str | None = None
 ):
     """Determine if a pandas Series contains discrete values.
 
@@ -167,9 +169,7 @@ def _update_dict_with_defaults(
     return default_dict
 
 
-def _as_2d(
-    arr: int | float | list | tuple | np.ndarray, dtype=None
-) -> np.ndarray:
+def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
     """Broadcast scalar/1D to 2D-length int array.
 
     Args:
@@ -207,8 +207,11 @@ class RUtils:
             if Path(r_path, r_version).exists():
                 os.environ["R_HOME"] = str(r_version)
                 return
-
-            raise ValueError(f"R version {r_version}, could not be found")
+            r_version_error_msg = (
+                f"R version {r_version} not found in {r_path}. "
+                "Please check the version and path, or set R_HOME manually."
+            )
+            raise ValueError(r_version_error_msg)
         #
         valid_versions = [
             (file_path, Version(file_path.name.replace("R-", "")))
@@ -217,7 +220,11 @@ class RUtils:
         ]
         #
         if not valid_versions:
-            raise ValueError(f"No valid R installation found in: {r_path}")
+            r_valid_msg = (
+                f"No valid R installation found in {r_path}. "
+                "Please check the path or set R_HOME manually."
+            )
+            raise ValueError(r_valid_msg)
         # Get the directory with the highest version
         os.environ["R_HOME"] = str(max(valid_versions, key=lambda x: x[1])[0])
 
@@ -227,9 +234,12 @@ class RUtils:
         kwargs_str = []
         for k, v in kwargs.items():
             if isinstance(v, list):
-                v = "','".join(v)
-                v = f"c('{v}')"
-            kwargs_str.append(f"{k.replace('_', '.')}={v}")
+                val = "','".join(v)
+                val = f"c('{val}')"
+            else:
+                val = v
+
+            kwargs_str.append(f"{k.replace('_', '.')}={val}")
         return ", ".join(kwargs_str)
 
     @staticmethod
@@ -240,8 +250,8 @@ class RUtils:
         Also installs `BiocManager` and `glmGamPoi`.
         """
         # pylint: disable=import-outside-toplevel
-        import rpy2.robjects.packages as rpackages
-        from rpy2.robjects.vectors import StrVector
+        import rpy2.robjects.packages as rpackages  # noqa: PLC0415
+        from rpy2.robjects.vectors import StrVector  # noqa: PLC0415
 
         utils = rpackages.importr("utils")
         utils.chooseCRANmirror(ind=1)
@@ -317,7 +327,8 @@ class StratifiedSampler:
             groupby_groups = list(groupby_groups.values())
         #
         if not isinstance(groupby_groups, list):
-            raise TypeError("groupby_groups must be a list, dict, or None. ")
+            msg = "groupby_groups must be a list, dict, or None."
+            raise TypeError(msg)
         #
         if len(self.groups) == 1 and not isinstance(groupby_groups[0], list):
             groupby_groups = [groupby_groups]
@@ -331,10 +342,11 @@ class StratifiedSampler:
             )
         #
         if len(groupby_groups) != len(self.groups):
-            raise ValueError(
+            msg = (
                 "If groupby_groups is a list, it must match the "
                 "number of groups."
             )
+            raise ValueError(msg)
         #
         if len(self.groups) == 1:
             return groupby_groups[0]
@@ -451,7 +463,7 @@ class StratifiedSampler:
         # Return the result
         return result
 
-    def select_indices(self, as_dict: bool = True, equal: bool = True):
+    def select_indices(self, *, as_dict: bool = True, equal: bool = True):
         """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
@@ -525,8 +537,6 @@ def zero_padded_dataframe(
     value_cols = value_cols if isinstance(value_cols, list) else [value_cols]
     #
     if group_counts is None:
-        # for group in groups:
-        #     _column_to_category(df, group)
         group_counts = df.groupby(groups, observed=False).size()
         if groupby_groups is not None:
             group_counts = group_counts[groupby_groups]
@@ -537,12 +547,11 @@ def zero_padded_dataframe(
         to_add = n_rows - count
         group_key = dict(zip(groups, key_tuple, strict=True))
         for _ in range(to_add):
-            padding_rows.append(
-                {
-                    **group_key,
-                    **{col: uniform(0, jitter) for col in value_cols},
-                }
-            )
+            padding_row = {
+                **group_key,
+                **{col: uniform(0, jitter) for col in value_cols},
+            }
+            padding_rows.append(padding_row)
 
     # Combine with original
     df = concat([df, DataFrame(padding_rows)], ignore_index=True)

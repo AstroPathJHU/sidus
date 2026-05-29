@@ -7,16 +7,21 @@ from typing import Any
 
 from spatialdata import SpatialData, get_extent
 
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import (
     ELEMENT_PROPERTY_REGISTRY,
     BaseElement,
     DataElementType,
     ElementProperty,
+    ImagesElement,
+    LabelsElement,
+    PointsElement,
+    ShapesElement,
     SpatialContext,
+    TablesElement,
     UpdateScope,
 )
 from sidus.tools.elements._resolver import resolve_elements
-from sidus.tools.sdata_utils import BBox
 
 
 class DataHandlerBase:
@@ -27,11 +32,25 @@ class DataHandlerBase:
     def __init__(
         self,
         sdata: SpatialData,
-        elements: Sequence[BaseElement | None],
+        elements: Sequence[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ],
         context: SpatialContext,
     ):
         self.sdata: SpatialData = sdata
-        self.elements: list[BaseElement] = list(elements)
+        self.elements: list[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ] = list(elements)
         self.context: SpatialContext = context
 
     def __len__(self) -> int:
@@ -67,7 +86,17 @@ class DataHandlerBase:
         return cls(sdata, elements, context, **cls_kwargs)
 
     @staticmethod
-    def _set_attr(element: BaseElement, updates: dict[str, Any]) -> None:
+    def _set_attr(
+        element: (
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ),
+        updates: dict[str, Any],
+    ) -> None:
         for key, value in updates.items():
             if hasattr(element, key):
                 setattr(element, key, value)
@@ -103,7 +132,14 @@ class DataHandlerBase:
 
     def _validate_element_query(
         self,
-        element: BaseElement,
+        element: (
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ),
         *,
         as_objects: bool = False,
         include_configs: bool = False,
@@ -137,7 +173,17 @@ class DataHandlerBase:
         *,
         as_objects: bool = False,
         include_configs: bool = False,
-    ) -> list[BaseElement] | list[dict[str, Any]]:
+    ) -> (
+        list[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ]
+        | list[dict[str, Any]]
+    ):
         """Return nested elements filtered by id, sample, and/or type.
 
         The output format is a nested mapping of sampleid -> element type
@@ -172,13 +218,12 @@ class DataHandlerBase:
         #
         out = []
         for element in elements_to_query:
-            out.append(
-                self._validate_element_query(
-                    element,
-                    as_objects=as_objects,
-                    include_configs=include_configs,
-                )
+            queried = self._validate_element_query(
+                element,
+                as_objects=as_objects,
+                include_configs=include_configs,
             )
+            out.append(queried)
         #
         return out
 
@@ -221,7 +266,18 @@ class DataHandlerBase:
         *,
         as_objects: bool = True,
         include_configs: bool = False,
-    ) -> list[Any | BaseElement] | list[dict[str, Any]]:
+    ) -> (
+        list[
+            Any
+            | ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+            | None
+        ]
+        | list[dict[str, Any]]
+    ):
         """Return element objects filtered by id, sample, and/or type.
 
         Args:
@@ -253,7 +309,15 @@ class DataHandlerBase:
         *,
         as_object: bool = True,
         include_configs: bool = False,
-    ) -> dict[str, Any] | BaseElement:
+    ) -> (
+        dict[str, Any]
+        | ImagesElement
+        | LabelsElement
+        | ShapesElement
+        | PointsElement
+        | TablesElement
+        | None
+    ):
         """Get the image element to use.
 
         Args:
@@ -468,7 +532,7 @@ class DataHandlerBase:
         to the bounds of all elements in the coordinate system.
         """
         #
-        all_bbs = []
+        all_bbs: list[BBox] = []
         for element in self.elements:
             bb = self.get_bbox(element_id=element.element_id)
             if bb is None:

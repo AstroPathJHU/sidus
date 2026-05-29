@@ -4,7 +4,7 @@
 import pytest
 
 from sidus.plotting.spatial_plots import SpatialPlot
-from sidus.tools.sdata_utils import BBox
+from sidus.shared.utils.sdata_utils import BBox
 from tests._helpers_tests import _translated_cs
 
 

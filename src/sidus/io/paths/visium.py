@@ -22,13 +22,13 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     Input paths are held in class properties for easier downstream referencing
     with default locations defined relative to the input argument
     :term:`sample_path` and :term:`sampleid`.The code assumes that the RNA data
-    is in a 'spatial_rna' subdirectory of the :term:`sample_path`. This
+    is in a "spatial_rna" subdirectory of the :term:`sample_path`. This
     location can be modified by the :term:`spatial_rna` argument.
 
     Args:
         %(SampleSpatialPaths:args)s
         spatial_rna: The path to the spatial rna data
-            folder. The folder should have the :spaceranger:`\\ ` data.
+            folder. The folder should have the :spaceranger:`\ ` data.
             This defaults to ":term:`sample_path`/spatial_rna",
             see :term:`spatial_rna` for more details.
         counts_file: Which file in the spatial directory to use as the
@@ -49,8 +49,8 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     .. warning::
 
         From the :term:`spatial_rna` the directory structure must follow
-        the standard :spaceranger:`\\ `. This is because the read functions are
-        derived from :spatialdata_io:`\\ ` which relies on all files being in
+        the standard :spaceranger:`\ `. This is because the read functions are
+        derived from :spatialdata_io:`\ ` which relies on all files being in
         the same directory. The ``counts_file`` to use for the RNA data can be
         configured using the argument of the same name (see the argument
         description below for more details).
@@ -109,7 +109,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def spaceranger_spatial(self) -> Path:
-        r"""Path to the spaceranger *spatial* path from :spaceranger:`\\ `.
+        r"""Path to the spaceranger *spatial* path from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -118,7 +118,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def barcodes(self) -> Path:
-        r"""Path to the *barcodes* file from :spaceranger:`\\ `.
+        r"""Path to the *barcodes* file from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -127,7 +127,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def features(self) -> Path:
-        r"""Path to the *features* file from :spaceranger:`\\ `.
+        r"""Path to the *features* file from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -136,7 +136,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def filtered_features(self) -> Path:
-        r"""Path to the *filtered_features* file from :spaceranger:`\\ `.
+        r"""Path to the *filtered_features* file from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -146,7 +146,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def matrix(self) -> Path:
-        r"""Path to the *matrix.mtx* file from :spaceranger:`\\ `.
+        r"""Path to the *matrix.mtx* file from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spatial_rna`.
@@ -155,7 +155,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
 
     @property
     def tissue_positions_list(self) -> Path:
-        r"""Path to the *tissue_positions_list* from :spaceranger:`\\ `.
+        r"""Path to the *tissue_positions_list* from :spaceranger:`\ `.
 
         The location will be relative to the
         :attr:`~.VisiumSpatialPaths.spaceranger_spatial`. Logic for building
@@ -209,7 +209,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def __append_spatial_rna_path(self, value: Path | str | None) -> Path:
         """Return a new path with ``value`` appended.
 
-        to :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        Appends to the :attr:`~.VisiumSpatialPaths.spatial_rna` path.
 
         Args:
             value: the value to append the path with
@@ -221,7 +221,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     ) -> Path:
         """Return a new path with ``value`` appended.
 
-        to :attr:`~.VisiumSpatialPaths.spaceranger_spatial`.
+        Appends to the :attr:`~.VisiumSpatialPaths.spaceranger_spatial` path.
 
         Args:
             value: the value to append the path with

@@ -3,13 +3,13 @@
 import pytest
 from spatialdata import SpatialData
 
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import DataElementType, SpatialContext
 from sidus.tools.elements._resolver import (
     build_element_requests,
     resolve_element_requests,
 )
 from sidus.tools.handlers._handler import ElementHandler
-from sidus.tools.sdata_utils import BBox
 from tests._helpers_tests import _dummy_sdata
 
 

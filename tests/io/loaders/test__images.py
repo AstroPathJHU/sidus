@@ -2,9 +2,11 @@
 
 import numpy as np
 import pytest
+import zarr
 from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
+from sidus.logging.exceptions import _image_io_errors
 from tests._helpers_tests import (
     create_displacement_zarr,
     create_ome_zarr,
@@ -170,3 +172,56 @@ class TestReadImage:
         assert result.attrs["transform_dict"][0]["type"] == "identity"
         assert result.attrs["transform_dict"][0]["output"]["name"] == "global"
         assert len(result.attrs["transform_dict"]) == 1
+
+
+class TestReadImageErrors:
+    """Regression tests for image-loader exception paths."""
+
+    def test_raise_invalid_omezarr_metadata_when_missing_multiscale(
+        self, tmp_path
+    ):
+        """Should raise combined OME-Zarr metadata-count error."""
+        test_store = create_ome_zarr(tmp_path)
+        root = zarr.open_group(test_store, mode="a")
+        root.attrs["ome"]["multiscales"] = []
+
+        with pytest.raises(
+            _image_io_errors.InvalidOMEZarrMetadataCountError,
+            match="Expected exactly one multiscale definition",
+        ):
+            read_image(test_store)
+
+    def test_raise_multiple_displacement_when_multiple_coordinate_systems(
+        self, tmp_path
+    ):
+        """Should raise displacement metadata multiplicity error."""
+        zarr_path = create_displacement_zarr(tmp_path)
+        store = zarr.open_group(zarr_path.parent, mode="a")
+        ome = store["displacements"].attrs["ome"]
+        ome["coordinateSystems"] = [
+            ome["coordinateSystems"][0],
+            ome["coordinateSystems"][0],
+        ]
+        store["displacements"].attrs["ome"] = ome
+
+        with pytest.raises(
+            _image_io_errors.MultipleDisplacementMetadataEntriesError,
+            match="coordinateSystems",
+        ):
+            read_image(zarr_path)
+
+    def test_raise_missing_transform_when_transform_missing_output(
+        self, tmp_path
+    ):
+        """Should include transform context when output/input is missing."""
+        test_store = create_ome_zarr(tmp_path)
+        root = zarr.open_group(test_store, mode="a")
+        ome = root.attrs["ome"]
+        ome["multiscales"][0]["coordinateTransformations"] = [{"type": "scale"}]
+        root.attrs["ome"] = ome
+
+        with pytest.raises(
+            _image_io_errors.MissingTransformCoordinateSystemsError,
+            match="must define both 'input' and 'output'",
+        ):
+            read_image(test_store)

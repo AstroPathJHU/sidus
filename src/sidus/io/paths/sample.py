@@ -53,7 +53,8 @@ class SampleSpatialPaths(PathUtils):
         self,
         sampleid: str,
         sample_path: Path | str,
-        modality: str = None,
+        modality: str | None = None,
+        *,
         h5ad_file: Path | str | bool | None = False,
         **_,
     ):
@@ -76,10 +77,12 @@ class SampleSpatialPaths(PathUtils):
             value: the value to append the path with
         """
         if self._modality is not None:
-            value = [self._modality] + list(value)
+            value = [self._modality, *value]
         return self._path_join(self.sample, value)
 
-    def _search_on_path(self, value, use_dirname: bool = False) -> Path | None:
+    def _search_on_path(
+        self, value, *, use_dirname: bool = False
+    ) -> Path | None:
         path_value = Path(value)
         if not path_value.name:
             return None
@@ -99,7 +102,7 @@ class SampleSpatialPaths(PathUtils):
 
     def _validate_element_args(
         self,
-        value: bool | Path | str | None,
+        value: bool | Path | str | None,  # noqa: FBT001
         *defaults: str,
         append_to_method: Callable | None = None,
         use_dirname: bool = False,

@@ -22,6 +22,6 @@ def test_score_vars(datafiles):
     sp = io.load_project(
         project_path=datafiles, modality="visium", merge_tables=True
     )
-    # al.score_vars(sp, var_sets="t_cells")
-    # al.score_vars(sp, var_sets="b_cells")
+    # al.score_vars(sp, var_sets="t_cells") # noqa: ERA001
+    # al.score_vars(sp, var_sets="b_cells") # noqa: ERA001
     assert len(sp["merged_rna"].obs.columns.tolist()) == 6

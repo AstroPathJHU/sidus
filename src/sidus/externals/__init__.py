@@ -15,12 +15,12 @@ from sidus.externals.find_hvg import basic_scanpy, sctransform
 from sidus.externals.scanpy_preprocessing import preprocess, sc_qc_metrics
 
 __all__ = (
-    "preprocess",
-    "sc_qc_metrics",
-    "basic_scanpy",
-    "sctransform",
-    "cluster_leiden",
-    "rank_groups_and_get_dendrogram",
     "apply_leiden",
     "apply_umap",
+    "basic_scanpy",
+    "cluster_leiden",
+    "preprocess",
+    "rank_groups_and_get_dendrogram",
+    "sc_qc_metrics",
+    "sctransform",
 )

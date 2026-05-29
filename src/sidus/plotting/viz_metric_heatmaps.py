@@ -8,9 +8,13 @@ from bokeh.models.formatters import CustomJSTickFormatter
 
 from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
 from sidus.plotting.hv_utils import CategoryLabels, CategorySegments, Dendrogram
-from sidus.shared._constants import HeatmapWidgets, PCAHeatmapWidgets
+from sidus.shared._constants import (
+    HeatmapWidgets,
+    PCAHeatmapWidgets,
+    PlotOptions,
+)
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import StratifiedSampler, _column_to_category
+from sidus.shared.utils._utils import StratifiedSampler, _column_to_category
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
 
 
@@ -82,16 +86,23 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _rank_options(self, element):
         """Returns the rank obs or var options for the heatmap."""
-        return ["None"] + getattr(self.adata, element).select_dtypes(
-            include=np.number
-        ).columns.tolist()
+        options = (
+            getattr(self.adata, element)
+            .select_dtypes(include=np.number)
+            .columns.tolist()
+        )
+        return ["None", *options]
 
     def _on_table_name_change(self):
         #
         super()._on_table_name_change()
         #
-        self._update_param("n_obs", (0, min(self.adata.n_obs, 10000)))
-        self._update_param("n_var", (0, min(self.adata.n_vars, 1000)))
+        self._update_param(
+            "n_obs", (0, min(self.adata.n_obs, PlotOptions.HEATMAP_OBS_MAX))
+        )
+        self._update_param(
+            "n_var", (0, min(self.adata.n_vars, PlotOptions.HEATMAP_VAR_MAX))
+        )
         self._update_param("rank_var_by", self._rank_options("var"))
         self._update_param("rank_obs_by", self._rank_options("obs"))
 
@@ -100,7 +111,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _on_var_column_change(self):
         self._update_param(
-            "var_names", ["None"] + self._update_var_column_options()
+            "var_names", ["None", *self._update_var_column_options()]
         )
 
     def _select_var_indices_var_name(self):
@@ -309,9 +320,10 @@ class CompositeHeatmap(HeatmapBase):
     @property
     def groupby_opts(self):
         """Returns the groupby options for the heatmap."""
-        return ["None"] + _select_adata_elements_by_nunique(
-            self.adata, "obs", 1, 50
-        )
+        return [
+            "None",
+            *_select_adata_elements_by_nunique(self.adata, "obs", 1, 50),
+        ]
 
     @property
     def rank_opts(self):
@@ -324,7 +336,7 @@ class CompositeHeatmap(HeatmapBase):
                 and isinstance(value["names"], np.recarray)
             ):
                 rank_opts.append(key)
-        return ["None"] + rank_opts
+        return ["None", *rank_opts]
 
     def _validate_dendrogram_input(self):
         """Validates the group order input parameters."""
@@ -332,15 +344,18 @@ class CompositeHeatmap(HeatmapBase):
             return
         #
         if self.dendrogram_key not in self.adata.uns:
-            raise ValueError(
-                f"dendrogram_key '{self.dendrogram_key}' not found in adata.uns"
+            dendrogram_key_error = (
+                f"dendrogram_key '{self.dendrogram_key}' not found in "
+                "adata.uns. "
             )
+            raise ValueError(dendrogram_key_error)
         if self.groupby != "None":
             if self.adata.uns[self.dendrogram_key]["groupby"] != [self.groupby]:
-                raise ValueError(
+                dendrogram_key_error = (
                     f"dendrogram_key '{self.dendrogram_key}' does not"
                     f" match groupby '{self.groupby}'"
                 )
+                raise ValueError(dendrogram_key_error)
         else:
             self.groupby = self.adata.uns[self.dendrogram_key]["groupby"][0]
         if (
@@ -349,11 +364,12 @@ class CompositeHeatmap(HeatmapBase):
             or self.var_names[0] is not None
             or self.rank_var_by != "None"
         ):
-            raise ValueError(
+            dendrogram_key_error = (
                 f"dendrogram_key '{self.dendrogram_key}' requires "
                 "groupby_groups, var_groups, var_names, and rank_var_by"
                 " to be empty"
             )
+            raise ValueError(dendrogram_key_error)
         self.groupby_groups = self.adata.uns[self.dendrogram_key][
             "categories_ordered"
         ]
@@ -368,28 +384,32 @@ class CompositeHeatmap(HeatmapBase):
         #
         if self.var_groups != ["All"]:
             if not set(self.var_groups).issubset(set(var_groups)):
-                raise ValueError(
+                var_groups_error = (
                     f"var_groups '{self.var_groups}' must be a subset of "
                     f"the keys in rank_key '{self.rank_key}'"
                 )
+                raise ValueError(var_groups_error)
         else:
             self.var_groups = var_groups
         #
         if self.rank_var_by != "None" or self.var_names[0] is not None:
-            raise ValueError(
-                "when rank_key is provided, neither rank_var_by nor"
-                " var_names can be provided."
+            rank_key_error = (
+                f"rank_key '{self.rank_key}' cannot be used with "
+                "rank_var_by or var_names. Please set rank_var_by to "
+                "'None' and var_names to 'None'."
             )
+            raise ValueError(rank_key_error)
 
     def _validate_rank_var_by_input(self):
         """Validates the rank_var_by input parameters."""
         if self.rank_var_by == "None":
             return
         if self.var_names[0] is not None or self.var_groups != ["All"]:
-            raise ValueError(
-                "when rank_var_by is provided neither var_names "
-                "nor var_groups can be set"
+            rank_key_error = (
+                f"rank_var_by '{self.rank_var_by}' cannot be used with "
+                "var_names or var_groups. "
             )
+            raise ValueError(rank_key_error)
 
     def _validate_var_names_input(self):
         """Validates the var_names input parameters."""
@@ -408,11 +428,12 @@ class CompositeHeatmap(HeatmapBase):
                 or len(self.var_groups) != len(self.var_names)
             )
         ):
-            raise ValueError(
-                "var_groups must be provided and have the same length as "
-                "var_names when var_names is provided, found "
-                f"{self.var_groups}."
+            var_groups_error = (
+                "When var_names is provided as a list of lists, "
+                "var_groups must be provided and have the same "
+                "length as var_names."
             )
+            raise ValueError(var_groups_error)
         #
         if (
             self.var_groups != ["All"]
@@ -423,10 +444,10 @@ class CompositeHeatmap(HeatmapBase):
             and self.groupby == "None"
             and self.rank_key == "None"
         ):
-            raise ValueError(
-                "var_groups provided but no groupby, rank_key, or var_names "
-                "provided."
+            var_groups_error = (
+                "var_groups provided without groupby, rank_key, or var_names."
             )
+            raise ValueError(var_groups_error)
 
     def _validate_groupby_input(self):
         """Validates the groupby input parameters."""
@@ -436,10 +457,11 @@ class CompositeHeatmap(HeatmapBase):
         if self.groupby_groups == ["All"]:
             self.groupby_groups = group_options
         elif not set(self.groupby_groups).issubset(group_options):
-            raise ValueError(
+            groupby_groups_error = (
                 f"groupby_groups '{self.groupby_groups}' must be a subset"
                 f" of the unique values in '{self.groupby}'"
             )
+            raise ValueError(groupby_groups_error)
         if (
             self.var_names[0] is not None
             or self.rank_var_by != "None"
@@ -451,10 +473,11 @@ class CompositeHeatmap(HeatmapBase):
         elif self.var_names[0] is None and not set(self.var_groups).issubset(
             group_options
         ):
-            raise ValueError(
+            var_groups_error = (
                 f"var_groups '{self.var_groups}' must be a subset of "
                 f" of the unique values in '{self.groupby}'"
             )
+            raise ValueError(var_groups_error)
 
     def _on_var_groups_change(self):
         """Update the n_var parameter based number of var_groups."""
@@ -732,9 +755,11 @@ class PCAHeatmap(HeatmapBase):
     def update_dimension_options(self):
         """Update ``dimension`` options based on the selected ``table_name``."""
         if "PCs" not in self.adata.varm:
-            raise ValueError(
-                f"table {self.table_name} does not have a 'PCs' field in varsm"
+            dims_error = (
+                f"Selected table '{self.table_name}' does not have 'PCs' in "
+                "varsm. Please select a table with PCA results in varm['PCs']."
             )
+            raise ValueError(dims_error)
         #
         max_dim = self.adata.varm["PCs"].shape[1] - 1
         self._update_param("dimension", (0, max_dim))

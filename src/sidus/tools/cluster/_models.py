@@ -13,7 +13,7 @@ from torch import nn, no_grad, optim
 from torch import sparse as torch_sparse
 
 from sidus.externals.cluster_expression import apply_leiden
-from sidus.tools._math import cluster_means
+from sidus.shared.utils._math import cluster_means
 
 
 def _set_rand_seeds(seed: int = 100):
@@ -27,7 +27,7 @@ def _set_rand_seeds(seed: int = 100):
 class GraphConvolution1L(nn.Module):
     """Simple GCN layer, similar to https://arxiv.org/abs/1609.02907."""
 
-    def __init__(self, in_features, out_features, bias=True):
+    def __init__(self, in_features, out_features, *, bias=True):
         super().__init__()
         self.weight = nn.parameter.Parameter(
             torch.empty(in_features, out_features)
@@ -96,6 +96,7 @@ class GCDEC1L(nn.Module):
         n_features,
         n_hidden,
         alpha=0.2,
+        *,
         use_residual=False,
         row_l2=False,
         update_mu=False,
@@ -119,8 +120,9 @@ class GCDEC1L(nn.Module):
 
         Initializes the weights of the graph convolution layer and the
         cluster centers.
+
+        maybe need self.gc.reset_parameters()
         """
-        # self.gc.reset_parameters()
         nn.init.xavier_uniform_(self.mu)
 
     def encode(self, x, a_hat):
@@ -294,10 +296,10 @@ class DECTrainer:
             x: Input feature matrix.
             a_hat: Adjacency matrix.
         """
-        # dev = x.device
+        # dev = x.device noqa: ERA001
         self.init_centers(x, a_hat)
         optimizer = self._select_optimizer()
-        # sch = torch.optim.lr_scheduler.CosineAnnealingLR(
+        # sch = torch.optim.lr_scheduler.CosineAnnealingLR( noqa: ERA001
         #   optimizer, T_max=self.cfg.max_epochs)
         #
         for epoch in range(1, self.cfg.max_epochs + 1):
@@ -316,7 +318,7 @@ class DECTrainer:
                     self.model.parameters(), self.cfg.grad_clip
                 )
             optimizer.step()
-            # sch.step()
+            # sch.step() noqa: ERA001
             # EMA centers
             with no_grad():
                 self.mu_ema.mul_(self.cfg.ema_mu).add_(

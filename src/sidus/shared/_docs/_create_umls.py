@@ -14,14 +14,16 @@ def create_base_umls(pkg_directory=None, pkg_name="sidus"):
         pkg_directory = pathlib.Path.resolve(pathlib.Path("../../../.."))
     output_directory = pathlib.Path(pkg_directory, "docs/intro/umls")
     cmd = ["pyreverse", pkg_name, "-o", "puml", "-d", output_directory, "-A"]
-    subprocess.run(cmd, check=True, cwd=pkg_directory)
-    proc = subprocess.run(cmd, check=True, cwd=pkg_directory)
+    proc = subprocess.run(  # noqa: S603
+        cmd, check=False, capture_output=True, cwd=pkg_directory
+    )
     if proc.returncode != 0:
-        warnings.warn(
-            f"Command failed with return code {proc.returncode}",
-            RuntimeWarning,
-            stacklevel=2,
+        msg = (
+            f"Command '{' '.join(cmd)}' failed with return code "
+            f"{proc.returncode}.\n Standard output:\n{proc.stdout.decode()}\n"
+            f"Standard error:\n{proc.stderr.decode()}"
         )
+        warnings.warn(msg, RuntimeWarning, stacklevel=2)
     return output_directory
 
 
@@ -71,8 +73,11 @@ def create_class_umls(output_directory, classes):
             class_puml.write(f"@startuml {class_name}\n")
             class_puml.write("set namespaceSeparator none\n")
             class_puml.write(f"package {class_name} {{\n")
-            for class_def_line in class_def:
-                class_puml.write(f"  {create_uml_links(class_def_line)}")
+            class_def_lines = [
+                f"  {create_uml_links(class_def_line)}"
+                for class_def_line in class_def
+            ]
+            class_puml.writelines(class_def_lines)
             class_puml.write("}\n")
             class_puml.write("@enduml")
 
@@ -83,13 +88,15 @@ def create_associations_uml(output_directory, associations):
         "w", encoding="utf-8"
     ) as associations_puml:
         associations_puml.write("@startuml associations\n")
-        for associations_line in associations:
-            associations_puml.write(f"{associations_line}")
+        associations_lines = [
+            f"{association_line}" for association_line in associations
+        ]
+        associations_puml.writelines(associations_lines)
         associations_puml.write("@enduml")
 
 
 def create_pkg_sep_classes_uml(
-    output_directory, classes, associations=None, no_guts=False
+    output_directory, classes, associations_lines=None, no_guts=None
 ):
     """Create a class uml file with classes sep by head pkg names w assos."""
     n = "classes_no_guts_" if no_guts else "classes_"
@@ -112,7 +119,6 @@ def create_pkg_sep_classes_uml(
                     classes_puml.write(f"  {create_uml_links(class_def_line)}")
             classes_puml.write("}\n")
         #
-        if associations is not None:
-            for associations_line in associations:
-                classes_puml.write(f"{associations_line}")
+        if associations_lines is not None:
+            classes_puml.writelines(associations_lines)
         classes_puml.write("@enduml")

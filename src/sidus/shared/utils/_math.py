@@ -18,16 +18,19 @@ def _scotts_step_size(data):
     return _step_size if _step_size > 0 else np.ptp(data) / 10
 
 
+EMPTY_DATA_N = 2
+
+
 def _freedman_diaconis_step_size(data, clip=0.995):
     """Calculate Freedman-Diaconis step size for histogram binning."""
     data = np.asarray(data)
-    if len(data) < 2:
+    if len(data) < EMPTY_DATA_N:
         return 1.0  # fallback for tiny input
 
     # clip outliers (e.g., top/bottom 0.5%)
     lower, upper = np.percentile(data, [(1 - clip) * 100, clip * 100])
     clipped = data[(data >= lower) & (data <= upper)]
-    if len(clipped) < 2:
+    if len(clipped) < EMPTY_DATA_N:
         clipped = data
 
     iqr = np.subtract(*np.percentile(clipped, [75, 25]))
@@ -38,7 +41,7 @@ def _freedman_diaconis_step_size(data, clip=0.995):
 def get_histogram_parameters(
     d: np.ndarray,
     _step_size: float = 0,
-    bounds: tuple = None,
+    bounds: tuple | None = None,
 ):
     """Get the histogram parameters based on Freedman-Diaconis rule."""
     #
@@ -62,8 +65,8 @@ def get_histogram_parameters(
 
 def get_histogram(
     d: np.ndarray,
-    _step_size: float = None,
-    bounds: tuple = None,
+    _step_size: float | None = None,
+    bounds: tuple | None = None,
 ) -> tuple:
     """Calculate histogram data based on the input data.
 
@@ -165,7 +168,7 @@ def choose_bandwidth(
 
     # Expand hi until bracketed or overflow
     expand = 0
-    while fhi < k_target and expand < 60 and np.isfinite(hi):
+    while fhi < k_target and expand < max_iter and np.isfinite(hi):
         hi *= 2.0
         fhi = _average_degree(adj, hi)
         expand += 1

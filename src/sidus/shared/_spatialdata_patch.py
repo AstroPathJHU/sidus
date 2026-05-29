@@ -4,8 +4,6 @@ from pathlib import Path
 from typing import Any, Self
 
 import numpy as np
-
-# from scipy.ndimage import map_coordinates
 import spatialdata
 from numpy.typing import NDArray
 from spatialdata.models._utils import ValidAxis_t
@@ -21,20 +19,27 @@ from xarray import DataArray
 
 from sidus.io.loaders._images import read_image
 
+DISPLACEMENT_SHAPE = 3
+DISPLACEMENT_NDIMS = 2
+
 
 def _read_displacement_field(path: str | Path) -> DataArray:
     """Reads the displacement field from the given path and validates it."""
     x = read_image(path)
     #
-    if len(x.shape) != 3:
-        raise ValueError(
-            f"Displacement field must be 2D with components; got {x.shape}"
+    if len(x.shape) != DISPLACEMENT_SHAPE:
+        msg = (
+            f"Displacement field must be {DISPLACEMENT_SHAPE}D with; "
+            f"got {x.shape}"
         )
+        raise ValueError(msg)
     #
-    if x.shape[0] != 2:
-        raise ValueError(
-            f"Displacement field first axis must be 2 (x,y); got {x.shape}"
+    if x.shape[0] != DISPLACEMENT_NDIMS:
+        msg = (
+            "Displacement field first axis must be "
+            f"{DISPLACEMENT_NDIMS} (x,y); got {x.shape}"
         )
+        raise ValueError(msg)
     #
     return x
 
@@ -67,7 +72,7 @@ class NgffDisplacements(NgffBaseTransformation):
 
     def _repr_transformation_description(self, indent: int = 0) -> str:
         s = ""
-        s += f"{self._indent(indent)}path: {str(self.path)}\n"
+        s += f"{self._indent(indent)}path: {self.path!s}\n"
         s += f"{self._indent(indent)}interpolation: {self.interpolation}\n"
         return s
 
@@ -93,9 +98,8 @@ class NgffDisplacements(NgffBaseTransformation):
     def _get_and_validate_axes(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         input_axes, output_axes = self._get_axes_from_coordinate_systems()
         if input_axes != output_axes:
-            raise ValueError(
-                "Input and output coordinate systems are not compatible"
-            )
+            msg = "Input and output coordinate systems are not compatible"
+            raise ValueError(msg)
         return input_axes, output_axes
 
     def transform_points(
@@ -107,9 +111,7 @@ class NgffDisplacements(NgffBaseTransformation):
             points: A numpy array of shape (n_points, n_dims) representing the
                 coordinates of the points to be transformed.
         """
-        raise NotImplementedError(
-            "Transforming using a displacement field not yet implemented"
-        )
+        raise NotImplementedError
 
     def to_affine(self) -> NgffAffine:
         raise NotImplementedError
@@ -170,9 +172,11 @@ class NgffBijection(NgffBaseTransformation):
     def _get_and_validate_axes(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         input_axes, output_axes = self._get_axes_from_coordinate_systems()
         if input_axes != output_axes:
-            raise ValueError(
-                "Input and output coordinate systems are not compatible"
+            msg = (
+                "Input and output coordinate systems are not compatible: "
+                f"input_axes={input_axes}, output_axes={output_axes}"
             )
+            raise ValueError(msg)
         return input_axes, output_axes
 
     def transform_points(
@@ -206,7 +210,11 @@ class Displacements(BaseTransformation):
     ) -> None:
         #
         if path is None and displacements is None:
-            raise ValueError("Must provide either a path or displacements.")
+            msg = (
+                "Must provide either a path or displacements to set the "
+                "displacements."
+            )
+            raise ValueError(msg)
         self.path = path
         self._displacements = displacements
         #
@@ -227,7 +235,11 @@ class Displacements(BaseTransformation):
     def displacements(self, value: DataArray | str | Path) -> None:
         path = value or self.path
         if path is None:
-            raise ValueError("Must provide either a path or displacements.")
+            msg = (
+                "Must provide either a path or displacements to set the "
+                "displacements."
+            )
+            raise ValueError(msg)
         #
         if isinstance(path, (str, Path)):
             self.path = Path(path)
@@ -287,9 +299,7 @@ class Displacements(BaseTransformation):
         #    )
         #
         # return data + du
-        raise NotImplementedError(
-            "Coordinate transformation using displacements not yet implemented."
-        )
+        raise NotImplementedError
 
     @classmethod
     def _from_ngff(cls, t: NgffBaseTransformation) -> BaseTransformation:
@@ -310,7 +320,11 @@ class Displacements(BaseTransformation):
         output_coordinate_system_name: str | None = None,
     ) -> NgffBaseTransformation:
         if self.path is None:
-            raise ValueError("Must provide a path to convert to NGFF.")
+            ngff_path_error = (
+                "Cannot convert to NGFF without a path to the displacement "
+                "field. "
+            )
+            raise ValueError(ngff_path_error)
         input_cs = self._get_default_coordinate_system(
             axes=input_axes, unit=unit
         )
@@ -328,7 +342,7 @@ class Displacements(BaseTransformation):
             output_coordinate_system=output_cs,
         )
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, Displacements)
             and np.allclose(
@@ -421,7 +435,7 @@ class Bijection(BaseTransformation):
     def _transform_coordinates(self, data: DataArray) -> DataArray:
         raise NotImplementedError
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         raise NotImplementedError
 
 

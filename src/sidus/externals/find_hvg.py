@@ -6,7 +6,7 @@ Two pipelines exist, one for basic workflow in `scanpy` and one using
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import scanpy as sc
@@ -15,7 +15,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import RUtils
+from sidus.shared.utils._utils import RUtils
 from sidus.tools.handlers._tables import TablesAnalyzer
 
 
@@ -31,7 +31,7 @@ class FindHVGScanpy(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    methods = {
+    methods: ClassVar[dict[str, Any]] = {
         "normalize": {
             "name": sc.pp.normalize_total,
             "inplace": True,
@@ -50,6 +50,7 @@ class FindHVGScanpy(TablesAnalyzer):
     @_docstring.interpd
     def basic_scanpy(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         normalize: Mapping[str, Any] = MappingProxyType({}),
@@ -193,7 +194,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         """
         kwargs.setdefault("return_only_var_genes", "FALSE")
         kwargs.setdefault("verbose", "FALSE")
-        # kwargs.setdefault("vars_to_regress", "'percent.mt'")
+        # "vars_to_regress", "'percent.mt'"
         #
         kwargs_str = RUtils.r_string_from_kwargs(**kwargs)
         vtr = kwargs.get("vars_to_regress")
@@ -222,10 +223,10 @@ class FindHVGSCTransform(TablesAnalyzer):
                 names, use '_' instead of '.'.
         """
         # pylint: disable=import-outside-toplevel
-        import anndata2ri
-        import rpy2.robjects.packages as rpackages
-        from rpy2.robjects import pandas2ri, r
-        from rpy2.robjects.conversion import localconverter
+        import anndata2ri  # noqa: PLC0415
+        import rpy2.robjects.packages as rpackages  # noqa: PLC0415
+        from rpy2.robjects import pandas2ri, r  # noqa: PLC0415
+        from rpy2.robjects.conversion import localconverter  # noqa: PLC0415
 
         kwargs = self._handle_kwargs(**kwargs)
         with localconverter(anndata2ri.converter + pandas2ri.converter):
@@ -346,6 +347,7 @@ class FindHVGSCTransform(TablesAnalyzer):
 
     def sctransform(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
@@ -384,10 +386,11 @@ def sctransform(
     dtype: str | None = None,
     layer: str | None = None,
     use_x: str = "raw",
-    key_added: str | bool = False,
-    mimic_seurat_v3: bool = True,
     r_path: str | None = None,
     r_version: str | None = None,
+    *,
+    key_added: str | bool = False,
+    mimic_seurat_v3: bool = True,
     **kwargs,
 ):
     """Runs SCTransform on a set of samples and adds the result as new tables.

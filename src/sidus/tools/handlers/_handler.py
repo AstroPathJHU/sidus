@@ -4,17 +4,21 @@ from collections.abc import Sequence
 
 from spatialdata import SpatialData
 
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import (
-    BaseElement,
     DataElementType,
+    ImagesElement,
+    LabelsElement,
+    PointsElement,
+    ShapesElement,
     SpatialContext,
+    TablesElement,
     UpdateScope,
 )
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._shapes import ShapesHandler
 from sidus.tools.handlers._tables import TablesHandler
-from sidus.tools.sdata_utils import BBox
 
 
 class ElementHandler:
@@ -23,14 +27,26 @@ class ElementHandler:
     def __init__(
         self,
         sdata: SpatialData,
-        elements: Sequence[BaseElement],
+        elements: Sequence[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+        ],
         context: SpatialContext,
     ):
         self.sdata: SpatialData = sdata
         """
         Resolved SpatialData object, which may be a subset of the input data.
         """
-        self.elements: list[BaseElement] = list(elements)
+        self.elements: list[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+        ] = list(elements)
         """List of resolved element specifications from input args."""
         self.context: SpatialContext = context
         """Resolved spatial context for elements selected."""
@@ -94,7 +110,15 @@ class ElementHandler:
             element.bounds = None
             element.bbox = None
 
-    def _elements_for(self, element_type: DataElementType) -> list[BaseElement]:
+    def _elements_for(
+        self, element_type: DataElementType
+    ) -> list[
+        ImagesElement
+        | LabelsElement
+        | ShapesElement
+        | PointsElement
+        | TablesElement
+    ]:
         return [
             element
             for element in self.elements
@@ -107,7 +131,7 @@ class ElementHandler:
         )
 
     def _handler_for_element_type(
-        self, element_type: DataElementType, spatial: bool = False
+        self, element_type: DataElementType, *, spatial: bool = False
     ) -> ImageHandler | ShapesHandler | TablesHandler | None:
         """Return the typed handler for an element type."""
         if element_type == DataElementType.IMAGES:
@@ -122,7 +146,16 @@ class ElementHandler:
             return self.tables
         return None
 
-    def _get_element_bounds(self, element: BaseElement) -> BBox | None:
+    def _get_element_bounds(
+        self,
+        element: (
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+        ),
+    ) -> BBox | None:
         """Return spatial extent for one selected spatial element."""
         handler = self._handler_for_element_type(
             element.element_type, spatial=True
@@ -141,7 +174,7 @@ class ElementHandler:
                 "bounds. Please verify input data and element selection "
                 "parameters."
             )
-        boxes = []
+        boxes: list[BBox] = []
         for element in self.elements:
             bbox = self._get_element_bounds(element)
             if bbox is not None:

@@ -17,7 +17,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import PlotDocs, PlotOptions, PlotWidgets
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import _is_discrete
+from sidus.shared.utils._utils import _is_discrete
 from sidus.tools.handlers._tables import (
     _select_adata_elements_by_nunique,
     set_adata_nunique,
@@ -39,18 +39,15 @@ class HVRenderBase(param.Parameterized):
 
     def __init__(
         self,
+        *,
         dynamic: bool = True,
         debug: bool = False,
-        # height: int = 500,
-        # width: int = 600,
         **params,
     ):
         #
         self._dynamic: bool = dynamic
         self._debug: bool = debug
         #
-        # self.height = height
-        # self.width = width
         self._debug_pane = pn.pane.Str("")
         self.__panel_grid = pn.GridSpec()
         self.watchers = []
@@ -87,8 +84,9 @@ class HVRenderBase(param.Parameterized):
     def _widget_param(
         self,
         widgets,
-        show_name=False,
         margin=5,
+        *,
+        show_name=False,
         sizing_mode="scale_both",
         align="center",
         max_height=75,
@@ -150,7 +148,7 @@ class HVRenderBase(param.Parameterized):
         ]
         self.watchers = self.param.watch(self._refresh, list(watched_params))
 
-    def _set_loading(self, loading: bool):
+    def _set_loading(self, loading: str = "on"):
         """Set the loading state of the panel grid.
 
         Args:
@@ -159,7 +157,7 @@ class HVRenderBase(param.Parameterized):
         if not self.as_layout and self._dynamic:
             self.__panel_grid.loading = loading
             # so we don't retrigger the watchers while loading
-            if loading:
+            if loading == "on":
                 self.param.unwatch(self.watchers)
             else:
                 self._set_watchers()
@@ -170,11 +168,11 @@ class HVRenderBase(param.Parameterized):
         Args:
             event: The parameter change event.
         """
-        self._set_loading(True)
+        self._set_loading("on")
         if hasattr(self, "_on_" + event.name + "_change"):
             getattr(self, "_on_" + event.name + "_change")()
         self._nrenders += 1
-        self._set_loading(False)
+        self._set_loading("off")
 
     def render_output(self):
         """Render the output of the plot."""
@@ -265,11 +263,7 @@ class ParamPlotBase(ParamUtils):
         #
         self.__log_lines = []
         #
-        super().__init__(
-            # height=plot_options.pop("height", 500),
-            # width=plot_options.pop("width", 600),
-            **params,
-        )
+        super().__init__(**params)
         self._debug_pane = pn.pane.Str(
             "",
             height=50,
@@ -375,20 +369,21 @@ class ParamPlotBase(ParamUtils):
     def _get_cmap(
         self,
         column,
-        use_init: bool = True,
-        default_categorical: bool = True,
+        option_type: str = "categorical",
         uns: Mapping[str, Any] = MappingProxyType({}),
         colorby=None,
         categories=None,
+        *,
+        use_init: bool = True,
     ):
         """Check or create a colormapping in the table for a column."""
         if self._init_cmap is not None and use_init:
             return self._init_cmap
-        if column is None and default_categorical:
+        if column is None and option_type == "categorical":
             return "Set1"
-        if column is None and not default_categorical:
+        if column is None and option_type != "categorical":
             return "magma"
-        if categories and len(categories) == 2:
+        if categories and len(categories) == 2:  # noqa: PLR2004
             return "RdBu"
         if categories:
             return self._get_discrete_cmap(uns, colorby, categories)
@@ -543,12 +538,15 @@ class HVSDataPlotBase(ParamPlotBase):
             sdata = SpatialData(tables=sdata)
         #
         if not isinstance(sdata, SpatialData):
-            raise TypeError("sdata must be a SpatialData object")
+            input_error_msg = (
+                f"Expected input of type SpatialData or AnnData, but got "
+                f"{type(sdata).__name__}."
+            )
+            raise TypeError(input_error_msg)
         #
         if not sdata.tables:
-            raise ValueError(
-                "SpatialData object must contain at least one table."
-            )
+            msg = "SpatialData object must contain at least one table."
+            raise ValueError(msg)
         return sdata
 
     def _init_column_input(self, column, colorby=None):
@@ -556,17 +554,21 @@ class HVSDataPlotBase(ParamPlotBase):
         column = [column] if not column or isinstance(column, str) else column
         self.columns = column
         if isinstance(column, dict):
-            self.column_id, column = list(column.items())[0]
+            self.column_id, column = next(iter(column.items()))
         if not isinstance(column, list):
-            raise TypeError("column must be a string, list or dict")
+            column_msg = (
+                "Expected `column` to be a string, list, or dict, but got "
+                f"{type(column).__name__}."
+            )
+            raise TypeError(column_msg)
         if len(column) > 1 and colorby != "columns":
             if self.column_id is not None:
-                raise ValueError(
-                    "Passing a list of `columns` with `colorby`!= `columns` "
-                    "implies rendering multiple plots. When a dictionary is "
-                    "passed to `column`, each key-value pair should correspond "
-                    "to a single plot."
+                column_id_msg = (
+                    "When passing a dictionary to `column` with multiple "
+                    "columns, the `colorby` parameter must be set to "
+                    "`columns`."
                 )
+                raise ValueError(column_id_msg)
             column = [self.columns[0]]
         return column
 
@@ -576,7 +578,6 @@ class HVSDataPlotBase(ParamPlotBase):
 
     # @param.depends("column_value", watch=True)
     def _sync_column_value(self, event):
-        # self.column.value = self.column_value
         self.column_value = event.new
 
     def _init_column_widget(self, column, colorby):
@@ -741,14 +742,17 @@ class HVSDataPlotBase(ParamPlotBase):
             elif set(column).issubset(self.adata.var.columns):
                 element = "var_columns"
             else:
-                raise ValueError(f"{column} is not valid")
+                column_msg = (
+                    f"Column(s) {column} not found in obs, var, or var_columns."
+                )
+                raise ValueError(column_msg)
         if element in ("var", "var_columns", "obs"):
             return getattr(self, f"_get_{element}_data")(
                 column=column, **kwargs
             )
         return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
 
-    def _get_grouping_options(self, grouping_col, default_categorical=True):
+    def _get_grouping_options(self, grouping_col, option_type="categorical"):
         # possible adata_element usage
         if (
             grouping_col not in ("columns", "None")
@@ -761,7 +765,7 @@ class HVSDataPlotBase(ParamPlotBase):
             col_data = None
         #
         if col_data is None or (
-            not default_categorical and not _is_discrete(col_data, 20)
+            option_type == "categorical" and not _is_discrete(col_data, 20)
         ):
             return []
         return list(map(str, col_data.unique().tolist()))

@@ -6,8 +6,8 @@ import cv2
 import dask.array as da
 import numpy as np
 
-from sidus.tools._utils import _as_2d
-from sidus.tools.image_utils import _parse_bounds, compute_coverage
+from sidus.shared.utils._utils import _as_2d
+from sidus.shared.utils.image_utils import _parse_bounds, compute_coverage
 
 
 @dataclass(init=False)
@@ -21,6 +21,7 @@ class Tile:
         core_bounds,
         overlap_bounds=None,
         core_coverage=0,
+        *,
         keep=True,
     ):
         self.iy = iy
@@ -159,6 +160,14 @@ class ImageGrid2D:
         min_coverage: minimum coverage in [0,1] to keep a tile
     """
 
+    COMPUTED_OVERLAP_MIN_NDIM = 2
+    INPUT_ARRAY_NDIM = 3
+    INPUT_ARRAY_SHAPE = 4
+    INPUT_XY_SHAPE = 2
+    INPUT_XXYY_SHAPE = 4
+    INPUT_SCALAR_SHAPE = 1
+    MASK_SIZE_LIMIT = 10000
+
     def __init__(
         self, shape, output_chunks=None, overlap=0.2, min_coverage=0.2
     ):
@@ -187,7 +196,7 @@ class ImageGrid2D:
         o = "ImageGrid2D with:\n"
         o += f"  shape: {self.shape}\n"
         o += f"  grid_shape: {self.grid_shape}\n"
-        if self._input_overlap.ndim < 2:
+        if self._input_overlap.ndim < self.COMPUTED_OVERLAP_MIN_NDIM:
             o += f"  overlap: {self._input_overlap}\n"
         o += f"  min_coverage: {self.min_coverage}\n"
         o += f"  n_tiles: {self.grid_shape[0] * self.grid_shape[1]}\n"
@@ -292,8 +301,11 @@ class ImageGrid2D:
     @cores.setter
     def cores(self, cores):
         #
-        if isinstance(cores, np.ndarray) and cores.ndim == 3:
-            if cores.shape[2] != 4:
+        if (
+            isinstance(cores, np.ndarray)
+            and cores.ndim == self.INPUT_ARRAY_NDIM
+        ):
+            if cores.shape[2] != self.INPUT_ARRAY_SHAPE:
                 raise ValueError(
                     "cores must have shape (?, ?, 4) for h, w, "
                     "(y0, y1, x0, x1) "
@@ -307,7 +319,7 @@ class ImageGrid2D:
         #
         cores = da.core.normalize_chunks(cores, tuple(self.shape))
         #
-        block_offsets = [np.cumsum((0,) + bds[:-1]) for bds in cores]
+        block_offsets = [np.cumsum((0,), *bds[:-1]) for bds in cores]
         cy0, cx0 = np.meshgrid(
             block_offsets[0], block_offsets[1], indexing="ij"
         )
@@ -352,9 +364,9 @@ class ImageGrid2D:
         if overlap.ndim == 0 or (overlap.ndim == 1 and overlap.size == 1):
             overlap = np.repeat(overlap, 4)
         if overlap.ndim == 1:
-            if overlap.size == 2:
+            if overlap.size == self.INPUT_ARRAY_NDIM:
                 return np.repeat(overlap, 2).reshape(1, 1, 4)
-            if overlap.size == 4:
+            if overlap.size == self.INPUT_ARRAY_SHAPE:
                 return overlap.reshape(1, 1, 4)
             raise ValueError(
                 f"1D overlap must have length 1, 2, or 4 (got {overlap.size})."
@@ -365,7 +377,7 @@ class ImageGrid2D:
                     "2D or 3D overlap must have shape (h, w)=("
                     f"{self.grid_shape}, ...), got {overlap.shape}."
                 )
-            if overlap.ndim == 2:
+            if overlap.ndim == self.COMPUTED_OVERLAP_MIN_NDIM:
                 return overlap[:, :, None]
             return overlap
         raise ValueError(
@@ -373,14 +385,14 @@ class ImageGrid2D:
         )
 
     def _normalize_overlap_shape(self, overlap: np.ndarray):
-        overlap_shape = self.grid_shape + (4,)
-        if overlap.shape[2] == 1:
+        overlap_shape = (*self.grid_shape, 4)
+        if overlap.shape[2] == self.INPUT_SCALAR_SHAPE:
             return np.broadcast_to(overlap, overlap_shape).copy()
-        if overlap.shape[2] == 2:
+        if overlap.shape[2] == self.INPUT_XY_SHAPE:
             return np.repeat(
                 overlap, 2, axis=2
             )  # (h,w,2)->(h,w,4) as [a,b]->[a,a,b,b]
-        if overlap.shape[2] == 4:
+        if overlap.shape[2] == self.INPUT_ARRAY_SHAPE:
             return np.broadcast_to(overlap, overlap_shape).copy()
         raise ValueError(
             f"Could not broadcast overlap to shape {overlap_shape}"
@@ -392,7 +404,7 @@ class ImageGrid2D:
         if self._input_overlap is None:
             return
         #
-        if self._input_overlap.ndim == 3:
+        if self._input_overlap.ndim == self.INPUT_ARRAY_NDIM:
             self._input_overlap = 0
         self.overlaps = self._input_overlap
 
@@ -403,12 +415,12 @@ class ImageGrid2D:
         #
         mask = np.asarray(mask)
         #
-        if mask.ndim == 1 and mask.size == 4:
+        if mask.ndim == 1 and mask.size == self.INPUT_XXYY_SHAPE:
             mask = mask.astype(int)
             if mask[2] < mask[0] or mask[3] < mask[1]:
                 raise ValueError("BBox must satisfy y1>=y0 and x1>=x0.")
             # mask for the bbox region, if large, make a downscaled version
-            if np.any(self.shape > 10000):
+            if np.any(self.shape > self.MASK_SIZE_LIMIT):
                 self._mask_scale = 1 / 32
                 mask = mask * self._mask_scale
                 downscaled_shape = self.shape * self._mask_scale
@@ -419,7 +431,7 @@ class ImageGrid2D:
             bbox_mask[mask[0] : mask[2], mask[1] : mask[3]] = 1
             return bbox_mask
         #
-        if not mask.ndim == 2:
+        if not mask.ndim == self.INPUT_XY_SHAPE:
             raise ValueError("Mask must be 2D.")
         #
         if np.all(mask.shape == self.shape):

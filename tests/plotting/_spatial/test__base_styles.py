@@ -14,12 +14,12 @@ from sidus.plotting._spatial._base_styles import (
     SpatialStyleBase,
 )
 from sidus.plotting._spatial._geoms import GeomStyle
+from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
     TargetConfig,
 )
-from sidus.tools.sdata_utils import BBox
 
 # pylint: disable=protected-access
 

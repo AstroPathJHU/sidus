@@ -25,13 +25,15 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
-from sidus.tools._image_grid import make_image_grid_2d
-from sidus.tools._utils import _as_2d
-from sidus.tools.image_utils import (
+from sidus.shared.utils._utils import _as_2d
+from sidus.shared.utils.image_utils import (
+    C_Y_X_NDIMS,
+    X_Y_NDIMS,
     ImageProperties,
     _get_image_mask_from_datatree,
 )
-from sidus.tools.sdata_utils import BBox
+from sidus.shared.utils.sdata_utils import BBox
+from sidus.tools._image_grid import make_image_grid_2d
 
 
 @dataclass
@@ -57,12 +59,12 @@ class ApplyTransforms:
     def __init__(
         self,
         transforms: BaseTransformation,
+        *,
         inverse: bool = False,
         displacement_interp: Mapping[str, Any] = MappingProxyType({}),
     ):
         self.transforms = transforms
         self.inverse = inverse
-        # self._units = units
         self._displacement_interp = asdict(
             TransformInterpolationArgs(
                 **{**DCONST.DISPLACEMENT_INTERP, **displacement_interp}
@@ -80,7 +82,7 @@ class ApplyTransforms:
     def __str__(self):
         return self.__repr__()
 
-    def _resolve_transform(self, inverse: bool | None = None):
+    def _resolve_transform(self, *, inverse: bool | None = None):
         #
         inverse = self.inverse if inverse is None else inverse
         #
@@ -111,6 +113,7 @@ class ApplyTransforms:
         self,
         coords: np.ndarray,
         affine: BaseTransformation,
+        *,
         invert: bool = False,
     ):
         """Apply an affine transform to the input data."""
@@ -169,7 +172,7 @@ class ApplyTransforms:
         )
 
     def apply_transforms_to_points(
-        self, y, x, inverse: bool | None = None
+        self, y, x, *, inverse: bool | None = None
     ) -> np.ndarray:
         """Apply a series of transforms to the input points.
 
@@ -239,10 +242,10 @@ def _apply_transforms_to_image(
         :, None
     ]
     #
-    if image.ndim == 3:
+    if image.ndim == C_Y_X_NDIMS:
         #
         ndims = image.shape[0]
-        out_image = np.empty((ndims,) + output_shape, dtype=np.float64)
+        out_image = np.empty((ndims, *output_shape), dtype=np.float64)
         #
         for d in range(ndims):
             out_image[d] = map_coordinates(
@@ -326,7 +329,7 @@ class ApplyTransformsToImages(ApplyTransforms):
                 "For multiscale, use the SpatialData entrypoints below."
             )
         #
-        if self._image.ndim < 2 or self._image.ndim > 3:
+        if self._image.ndim < X_Y_NDIMS or self._image.ndim > C_Y_X_NDIMS:
             raise ValueError(
                 "Unsupported image shape. Must be 2D or 3D with "
                 f"channel dimension. Got shape {self._image.shape}."
@@ -552,8 +555,8 @@ class ApplyTransformsToImages(ApplyTransforms):
         )
         output_shape = tuple(output_shape.astype(int))
         #
-        if self._image.ndim == 3:
-            output_shape = (self._image.shape[0],) + output_shape
+        if self._image.ndim == C_Y_X_NDIMS:
+            output_shape = (self._image.shape[0], *output_shape)
         #
         if (
             self._output_grid.tile(iy, ix).keep
@@ -573,9 +576,10 @@ class ApplyTransformsToImages(ApplyTransforms):
         tiles = []
         #
         for iy in range(self._output_grid.grid_shape[0]):
-            row_tiles = []
-            for ix in range(self._output_grid.grid_shape[1]):
-                row_tiles.append(self._delayed_tile(iy, ix))
+            row_tiles = [
+                self._delayed_tile(iy, ix)
+                for ix in range(self._output_grid.grid_shape[1])
+            ]
             tiles.append(row_tiles)
         #
         return da.block(tiles)
@@ -588,7 +592,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         scale = dict(zip(["y", "x"], self._properties.spacing, strict=True))
         origin = dict(zip(["y", "x"], self.output_origin, strict=True))
         #
-        dims = ("y", "x") if out_image.ndim == 2 else ("c", "y", "x")
+        dims = ("y", "x") if out_image.ndim == X_Y_NDIMS else ("c", "y", "x")
         #
         image = to_spatial_image(
             out_image, dims=dims, scale=scale, translation=origin
@@ -600,7 +604,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 
 
 def transform_bbox(
-    bbox: BBox, transforms: BaseTransformation, inverse: bool = False
+    bbox: BBox, transforms: BaseTransformation, *, inverse: bool = False
 ) -> BBox:
     """Apply a transform to a bounding box."""
     ys = np.array(

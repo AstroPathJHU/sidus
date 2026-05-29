@@ -23,18 +23,18 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         %(SampleSpatialPaths:args)s
         image: The full path to the sample whole slide image zarr
             directory, see :term:`image` for additional details.
-            Set to `False` to skip loading the image.
+            Set to ``False`` to skip loading the image.
         annotations: The full path to the sample annotations or
             list of annotations files, see :term:`annotations` for
-            additional details. Set to `False` to skip loading the
+            additional details. Set to ``False`` to skip loading the
             annotations.
         cells_boundaries: The full path to the sample cell geoms folder,
             see :term:`cells_boundaries` for additional details. Set to
-            `False` to skip loading the cell geometries and cell tables /
+            ``False`` to skip loading the cell geometries and cell tables /
             expressions.
         cells_table: The full path to the sample cell inform data
             output folder, see :term:`cells_table` for additional
-            details. Set to `False` to skip loading the cell geometries and
+            details. Set to ``False`` to skip loading the cell geometries and
             cell tables / expressions.
         slideid: An optional specifer that will be used in place of the
             :term:`sampleid` for loading the data. This is useful if the
@@ -55,8 +55,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     slideid: InitVar[str | None]
     batchid: str | None
     merge_config: str | Path | None
-    ihc_image: str | Path | bool
-    he_image: str | Path | bool
+    ihc_image: str | Path | bool | None
+    he_image: str | Path | bool | None
 
     def __init__(
         self,
@@ -69,8 +69,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         slideid: str | None = None,
         batchid: str | None = None,
         merge_config: str | Path | None = None,
-        ihc_image: str | Path | bool = None,
-        he_image: str | Path | bool = None,
+        ihc_image: str | Path | bool | None = None,
+        he_image: str | Path | bool | None = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)

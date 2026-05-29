@@ -166,7 +166,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     def __append_spatial_rna_path(self, value: Path | str) -> Path:
         """Return a new path with ``value`` appended.
 
-        to :attr:`~.XeniumSpatialPaths.spatial_rna`.
+        Appends to the :attr:`~.XeniumSpatialPaths.spatial_rna` path.
 
         Args:
             value: the value to append the path with

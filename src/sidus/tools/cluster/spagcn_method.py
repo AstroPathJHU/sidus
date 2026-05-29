@@ -18,13 +18,13 @@ from xarray import DataTree
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.tools._math import choose_bandwidth
+from sidus.shared.utils._math import choose_bandwidth
+from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
 from sidus.tools.handlers._tables import (
     TablesAnalyzer,
     _get_regions_in_table,
 )
-from sidus.tools.sdata_utils import lookup_element
 from sidus.tools.spatial import _transform_geoms, label_matrix_from_points
 
 
@@ -142,12 +142,6 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         )
 
     def _find_shapes(self, table_name: str, image_id):
-        # shapes = lookup_element(
-        #    self.sdata.shapes,
-        #    shapes_element_id,
-        #    sampleid=table_name.rsplit(DCONST.LABEL_SPACER, 1)[0],
-        #    expected_n=1,
-        # )[0]
         #
         table = self.thandler.table(table_name)
         region, _, instance_key = get_table_keys(table)
@@ -271,6 +265,7 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
     @_docstring.interpd
     def spagcn(
         self,
+        *,
         on_project: bool = False,
         on_samples: bool = True,
         n_clusters: int = 7,
@@ -286,10 +281,17 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
             image_element_id: Optional image element selector.
             use_rep: Table layer or embedding key to use as input.
         """
-        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
-            self._spagcn(c_table_name, n_clusters, image_element_id, use_rep)
+            self._spagcn(
+                c_table_name=c_table_name,
+                n_clusters=n_clusters,
+                image_element_id=image_element_id,
+                use_rep=use_rep,
+            )
 
 
 @_docstring.interpd

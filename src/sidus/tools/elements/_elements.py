@@ -8,7 +8,7 @@ from typing import Any, Self
 from anndata import AnnData
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.tools.sdata_utils import (
+from sidus.shared.utils.sdata_utils import (
     BBox,
     _get_table_value_key,
     _validate_coordinate_system_consistency,
@@ -136,14 +136,16 @@ class TargetConfig:
         return self.dtype == keys[0]
 
     def get_table_target_keys(
-        self, element_id: str, table: AnnData, strict: bool = False
+        self, element_id: str, table: AnnData, *, strict: bool = False
     ) -> str | None:
         """Resolve the likely data key in ``table`` for this config."""
         if self.table_name is not None and self.table_name != element_id:
             return None
         if not self.validate_dtype(table):
             return None
-        return _get_table_value_key(table, self.key, self.var_column, strict)
+        return _get_table_value_key(
+            table, self.key, self.var_column, required=strict
+        )
 
 
 @dataclass
@@ -470,9 +472,14 @@ class ElementRequestSet:
         """
         for sampleid, config in other.sample_base.items():
             out = dict(self.sample_base.get(sampleid, {}))
-            for key, value in config.items():
-                if value is not None:
-                    out[key] = value
+            out = {
+                **out,
+                **{
+                    key: value
+                    for key, value in config.items()
+                    if value is not None
+                },
+            }
             self.sample_base[sampleid] = out
 
         self.sample_requests.extend(other.sample_requests)
@@ -621,7 +628,7 @@ class SpatialContext:
             | tuple[float, float, float, float, float, float]
             | None
         ) = None,
-        coordinate_system: str | bool | None = None,
+        coordinate_system: str | None = None,
         scale: str | int | None = None,
         bounds: (
             BBox

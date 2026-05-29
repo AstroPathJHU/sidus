@@ -39,7 +39,7 @@ class TestCellsPointsGeomStyle:
         """Explicit markersize should be preserved by marker-size resolver."""
         gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
         style = CellsPointsGeomStyle(markersize=3.0)
-        style._set_markersize(gdf)
+        style.set_markersize(gdf)
         assert style.markersize == pytest.approx(3.0)
 
     def test_should_compute_markersize_from_radius_column(self):
@@ -52,14 +52,14 @@ class TestCellsPointsGeomStyle:
             geometry="geometry",
         )
         style = CellsPointsGeomStyle(markerscaling=1.5)
-        style._set_markersize(gdf)
+        style.set_markersize(gdf)
         assert list(style.markersize) == [3.0, 6.0]
 
     def test_should_handle_empty_and_non_empty_without_radius(self):
         """Fallback marker size should cover empty and bounded cases."""
         empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry")
         style_empty = CellsPointsGeomStyle()
-        style_empty._set_markersize(empty)
+        style_empty.set_markersize(empty)
         assert style_empty.markersize == pytest.approx(1.0)
 
         gdf = gpd.GeoDataFrame(
@@ -67,7 +67,7 @@ class TestCellsPointsGeomStyle:
             geometry="geometry",
         )
         style = CellsPointsGeomStyle(markerscaling=1.0)
-        style._set_markersize(gdf)
+        style.set_markersize(gdf)
         assert 0.5 <= style.markersize <= 10.0
 
 
@@ -82,5 +82,5 @@ class TestSpotsGeomStyle:
         )
         original_area = gdf.geometry.iloc[0].area
         style = SpotsGeomStyle(markerscaling=2.0)
-        style._set_markersize(gdf)
+        style.set_markersize(gdf)
         assert gdf.geometry.iloc[0].area > original_area

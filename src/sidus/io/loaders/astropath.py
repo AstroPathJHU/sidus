@@ -21,9 +21,9 @@ from sidus.shared._constants import (
     SpatialDataCONST,
 )
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import _column_to_category
-from sidus.tools.handlers._tables import add_table_from_dataframe
-from sidus.tools.sdata_utils import sidus_element_label
+from sidus.shared.utils._tables import add_table_from_dataframe
+from sidus.shared.utils._utils import _column_to_category
+from sidus.shared.utils.sdata_utils import sidus_element_label
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = [
@@ -52,7 +52,7 @@ class MergeConfig(PathUtils):
         merge_config: The path to a merge config file.
     """
 
-    def __init__(self, merge_config_path: str | Path | bool, batchid):
+    def __init__(self, *, merge_config_path: str | Path | bool, batchid):
         self.merge_config = merge_config_path
         self.batchid = batchid
         """
@@ -103,7 +103,7 @@ class MergeConfig(PathUtils):
             target_b = self.merge_config_data.loc[
                 self.merge_config_data[AstroPathCONST.OPAL] == str(int(coex)),
                 AstroPathCONST.TARGET,
-            ].values[0]
+            ].array[0]
 
             # Check if the combination is new
             if not any(
@@ -258,9 +258,7 @@ class AstroSample(PathUtils):
         A dataclass to hold applicable paths for loading the data.
         """
         self.merge_elements = self._get_merge_elements()
-        self._datatype_key = (
-            datatype if datatype else MODALITYCONST.MIF_DATATYPE
-        )
+        self._datatype_key = datatype or MODALITYCONST.MIF_DATATYPE
         self._merged_key = merged_key
         self.__fields = None
 
@@ -359,7 +357,7 @@ class AstroSample(PathUtils):
         sidus_logger.debug("column to cat")
         _column_to_category(geoms_df, "sampleid")
         shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, True
+            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
         )
         sidus_logger.debug("shapes parser")
         sdata[shape_label] = ShapesModel.parse(
@@ -383,7 +381,7 @@ class AstroSample(PathUtils):
         fields = fields.drop(columns=["n"])
         #
         geoms_ddf = dd.read_csv(
-            f"{str(self.paths.cells_boundaries)}/*.csv", assume_missing=True
+            f"{self.paths.cells_boundaries!s}/*.csv", assume_missing=True
         )
         geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
@@ -403,7 +401,7 @@ class AstroSample(PathUtils):
     def _load_from_results_tables(self):
         #
         expr_ddf = dd.read_csv(
-            f"{str(self.paths.cells_table)}/*.csv", assume_missing=True
+            f"{self.paths.cells_table!s}/*.csv", assume_missing=True
         )
         slideid = expr_ddf["SlideID"].astype(str)
         fx = expr_ddf["fx"].astype(int).astype(str)
@@ -430,7 +428,8 @@ class AstroSample(PathUtils):
         ].astype(int).astype(str).str.zfill(5)
         # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
-            filter_primary_area, meta=expr_ddf._meta
+            filter_primary_area,
+            meta=expr_ddf._meta,  # noqa: SLF001
         )
         expr_df = expr_ddf.compute()
         expr_df["cellid"] = expr_df["cellid"].astype(object)
@@ -438,14 +437,14 @@ class AstroSample(PathUtils):
 
     def _load_cell_points(self, sdata, expr_df, pos_cols):
         #
-        pos = pos_cols + ["hpfid", "cellid"]
+        pos = [*pos_cols, "hpfid", "cellid"]
         cols_to_drop = [col for col in expr_df.columns if col not in pos]
         positions = expr_df.drop(columns=cols_to_drop)
         positions = positions.rename(
             columns=dict(zip(pos, ["x", "y", "hpfid", "cellid"], strict=True))
         )
         points_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, True
+            self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, sample_label=True
         )
         sdata[points_label] = PointsModel.parse(
             positions,
@@ -496,7 +495,7 @@ class AstroSample(PathUtils):
         )
         #
         cells_label = sidus_element_label(
-            self.paths.sampleid, self._datatype_key, True
+            self.paths.sampleid, self._datatype_key, sample_label=True
         )
         sdata[cells_label].var["targets"] = self.merge_elements["targets"]
         sdata[cells_label].obs["batchid"] = self.merge_elements["batchid"]
@@ -517,7 +516,7 @@ class AstroSample(PathUtils):
             annos_df.drop(columns="poly"), geometry=from_wkt(annos_df["poly"])
         )
         shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.ANNOTATIONS, True
+            self.paths.sampleid, SIDUSCONST.ANNOTATIONS, sample_label=True
         )
         sdata[shape_label] = ShapesModel.parse(
             annos_df, transformations=self._sample_coordinate_system

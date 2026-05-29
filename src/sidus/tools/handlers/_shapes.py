@@ -12,6 +12,7 @@ from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
+from sidus.shared.utils.sdata_utils import _get_scaled_bb
 from sidus.tools.elements._elements import (
     DataElementType,
     ShapesElement,
@@ -22,7 +23,6 @@ from sidus.tools.elements._resolver_utils import (
 )
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesFilter
-from sidus.tools.sdata_utils import _get_scaled_bb
 
 
 class ShapesHandler(DataHandlerBase):
@@ -122,7 +122,7 @@ class ShapesHandler(DataHandlerBase):
         )
         #
         if isinstance(instances, pd.Series):
-            instances = instances.values
+            instances = instances.to_numpy()
         #
         ganno.loc[table.obs.loc[common_mask, instance_key], column] = instances
         #
@@ -177,6 +177,7 @@ def add_shape(
     sdata: SpatialData,
     shape: GeoDataFrame,
     label: str,
+    *,
     append: bool = False,
     **kwargs,
 ):
@@ -210,8 +211,6 @@ def add_shape(
             SpatialDataCONST.GLOBAL_CS: Identity(),
         },
     )
-    # if AstroPathCONST.CELLID in shape.columns:
-    #    shape[AstroPathCONST.CELLID] = shape[AstroPathCONST.CELLID].astype(str)
     if append and label in sdata.shapes:
         anno = sdata.shapes[label].copy()
         del sdata.shapes[label]

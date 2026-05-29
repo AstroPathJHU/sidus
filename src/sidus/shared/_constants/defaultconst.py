@@ -1,6 +1,7 @@
 """default constants for various data inputs."""
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 from numpy import array
 
@@ -9,7 +10,7 @@ from numpy import array
 class MIFDEFCONST:
     """Default constants for multiplex immunofluorescence data."""
 
-    MIXING_MATRIX = {
+    MIXING_MATRIX: ClassVar[dict[int, dict[int, str]]] = {
         9: {
             1: "#005592",  # "#0000FF" "#89CFF0","#005592"
             2: "#11FF00",  # "#7BC043",
@@ -40,7 +41,7 @@ class MIFDEFCONST:
         },
     }
     #
-    MIXING_MATRIX_B = array(
+    MIXING_MATRIX_B: ClassVar[array] = array(
         [
             [0.53125, 0.53125, 0.53125],
             [0.06640625, 0.99609375, 0.0],

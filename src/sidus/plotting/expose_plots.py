@@ -30,7 +30,9 @@ def ensure_backend(backend="bokeh"):
 def metrics_plot(
     sdata: SpatialData | AnnData,
     table_name: str | list[str] | None = None,
-    column: str | Mapping[str, Any] | list[str | Mapping[str, Any]] = None,
+    column: (
+        str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
+    ) = None,
     basis: str = "obs",
     layer: str | None = None,
     var_column: str | None = None,
@@ -39,8 +41,9 @@ def metrics_plot(
     groupby: str | None = None,
     groupby_groups: str | list[str] | None = None,
     kind: str | None = "histogram",
-    kde: bool | None = True,
     step_size: float | None = 0,
+    *,
+    kde: bool | None = True,
     dynamic: bool = True,
     debug: bool = False,
     **plot_options,
@@ -88,6 +91,7 @@ def scatter_plot(
     colorby: str | list[str] | None = None,
     layer: str | None = None,
     colorby_groups: str | list[str] | None = None,
+    *,
     uselog: bool = False,
     dynamic: bool = True,
     debug: bool = False,
@@ -130,8 +134,6 @@ def scatter_plot(
     """
     ensure_backend()
     #
-    # dimensions = [None, None] if dimensions is None else dimensions
-    #
     return ScatterPlot(
         sdata=sdata,
         table_name=table_name,
@@ -148,7 +150,7 @@ def scatter_plot(
     ).render_output()
 
 
-def ranked_heatmap(
+def ranked_heatmap(  # noqa: PLR0913
     sdata: SpatialData | AnnData,
     table_name: str | list[str] | None = None,
     var_names: list[str] | None = None,
@@ -163,13 +165,14 @@ def ranked_heatmap(
     n_obs: int = 500,
     n_var: int = 50,
     layer: str | None = None,
-    uselog: bool = False,
     var_type: str = "Genes",
-    invert_axes: bool = False,
     horizontal_padding: int = 1,
     vertical_padding: int = 10,
     segments_options: Mapping[str, Any] = MappingProxyType({}),
     category_label_options: Mapping[str, Any] = MappingProxyType({}),
+    *,
+    uselog: bool = False,
+    invert_axes: bool = False,
     dynamic: bool = False,
     **kwargs,
 ):
@@ -235,10 +238,8 @@ def ranked_heatmap(
             or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
-    # obs_positions (group_labels, group_colorbar, dendrogram)
-    # var_positions (group_labels, group_colorbar, dendrogram)
-    # kwargs.setdefault("width", 400)
-    # kwargs.setdefault("height", 300)
+    # obs_positions set with group_labels, group_colorbar, dendrogram
+    # var_positions set with group_labels, group_colorbar, dendrogram
     var_names = [var_names] if not isinstance(var_names, list) else var_names
     #
     if dynamic:
@@ -282,8 +283,9 @@ def pca_heatmap(
     n_obs: int = 500,
     n_var: int = 50,
     layer: str | None = None,
-    uselog: bool = False,
     var_type: str = "Genes",
+    *,
+    uselog: bool = False,
     dynamic: bool = True,
     **kwargs,
 ):

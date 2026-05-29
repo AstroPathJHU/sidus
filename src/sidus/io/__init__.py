@@ -29,8 +29,8 @@ from sidus.io.loaders.xenium import load_xenium
 from sidus.io.sidus_io import load_project
 
 __all__ = (
-    "load_visium",
     "load_astropath",
-    "load_xenium",
     "load_project",
+    "load_visium",
+    "load_xenium",
 )

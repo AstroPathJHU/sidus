@@ -15,7 +15,7 @@ from scipy.io.matlab import matfile_version
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
-from sidus.tools.image_utils import ImageProperties
+from sidus.shared.utils.image_utils import ImageProperties
 
 
 class TransformFromPathType(StrEnum):
@@ -95,6 +95,9 @@ TransformInputTypes: TypeAlias = (
     str | Path | np.ndarray | da.Array | TransformFromPathBase | list | tuple
 )
 
+AFFINE_2D_SHAPE = (3, 3)
+AFFINE_2D_NDIMS = 3
+
 
 @dataclass(init=False)
 class AffineFromPath(TransformFromPathBase):
@@ -125,6 +128,7 @@ class AffineFromPath(TransformFromPathBase):
             | tuple[np.ndarray, np.ndarray, np.ndarray]
         ),
         transform_path: str | Path | None = None,
+        *,
         deshear: bool = False,
         **_,
     ):
@@ -172,7 +176,7 @@ class AffineFromPath(TransformFromPathBase):
     def _deshear_affine(self, a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
         """Remove shear and scaling from an affine matrix.
 
-        Uses column-preserving Gram–Schmidt.
+        Uses column-preserving Gram Schmidt.
 
         Args:
             a: 2x2 affine matrix to deshear.
@@ -199,13 +203,15 @@ class AffineFromPath(TransformFromPathBase):
         if isinstance(x, np.ndarray):
             x = np.asarray(x, dtype=np.float64)
             #
-            if x.shape != (3, 3):
-                raise ValueError(f"Affine must be shape (3,3); got {x.shape}")
+            if x.shape != AFFINE_2D_SHAPE:
+                raise ValueError(
+                    f"Affine must be shape {AFFINE_2D_SHAPE}; got {x.shape}"
+                )
             #
             x[:2, :2] = self._deshear_affine(x[:2, :2])
             return x
         #
-        if len(x) != 3:
+        if len(x) != AFFINE_2D_NDIMS:
             raise ValueError(
                 f"Affine must be a tuple of (a, t, center); got {len(x)} "
                 "elements"
@@ -388,11 +394,7 @@ class TransformFromPath:
         suf = "".join(p.suffixes).lower()
         if suf.endswith(".mat"):
             return TransformFromPathType.AFFINE
-        if (
-            suf.endswith((".nii", ".nii.gz"))
-            or suf.endswith(".zarr")
-            or p.is_dir()
-        ):
+        if suf.endswith((".nii", ".nii.gz", ".zarr")) or p.is_dir():
             return TransformFromPathType.DISPLACEMENT
         if suf.endswith(".npy"):
             # ambiguous; need to load to check shape
@@ -418,9 +420,6 @@ class TransformFromPath:
             return input_transform_type
         if isinstance(x, str) and x.lower() == "identity":
             x = np.eye(3, dtype=np.float64)
-
-        # if isinstance(x, list):
-        #    return TransformFromPathType.COMPOSITE
 
         if isinstance(x, (str, Path)):
             return self._transform_type_from_path(x)
@@ -461,7 +460,7 @@ def parse_transform_path(
 
 
 def _get_spatial_axes(
-    axes: list[Mapping], use_spatial_axes: bool = True
+    axes: list[Mapping], *, use_spatial_axes: bool = True
 ) -> list[dict[str, Any]]:
     """Get spatial axes from a list of axis metadata."""
     if not use_spatial_axes:
@@ -488,7 +487,7 @@ def _get_spatial_axes(
 
 def _spatial_indices(
     axes: list[Mapping[str, Any]],
-    spatial_axes: list[Mapping[str, Any]] = None,
+    spatial_axes: list[Mapping[str, Any]] | None = None,
 ) -> list[int]:
     """Get indices of spatial axes from a list of axis metadata."""
     if spatial_axes is None:

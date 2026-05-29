@@ -8,8 +8,10 @@ from shapely import buffer, geometry, get_coordinates, unary_union
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
+from sidus.shared.utils.sdata_utils import _validate_transform
 from sidus.tools.handlers._shapes import ShapesHandler, add_shape
-from sidus.tools.sdata_utils import _validate_transform
+
+MIN_POINTS_IN_POLYGON = 4
 
 
 def join_geoms_on_category(
@@ -18,6 +20,7 @@ def join_geoms_on_category(
     element_id=None,
     column=None,
     label=None,
+    *,
     filter_islands=False,
 ):
     """Joins multiple geometeries from a spatialdata object into one.
@@ -69,28 +72,7 @@ def join_geoms_on_category(
             .buffer(-radius * 2.5)
         )
     #
-    # final_geometries = []
-    # assigned_spots = set()
-    #
-    # for _, row in merged_gdf.iterrows():
-    #    geom = row.geometry
-    #    remaining_spots = shape_w_col.loc[
-    #        ~shape_w_col.index.isin(assigned_spots), "geometry"
-    #    ]
-    #    contained_spots = remaining_spots[
-    #        remaining_spots.within(geom)
-    #    ].index.tolist()
-    #    if contained_spots:
-    #        assigned_spots.update(contained_spots)
-    #        final_geometries.append(geom)
-    #    else:
-    #        final_geometries.append(None)
-    #
-    # merged_gdf["geometry"] = final_geometries
-    # merged_gdf = merged_gdf.dropna(subset=["geometry"]).reset_index(drop=True)
     merged_gdf = merged_gdf.rename({column: "lname"}, axis=1).set_index("lname")
-    # clean up again... shouldn't be needed
-
     #
     if label is None:
         label = f"{sampleid}_regions"
@@ -106,6 +88,7 @@ def _transform_geoms(
     geom_data: gpd.GeoDataFrame,
     coordinate_system: str | None = None,
     transform: BaseTransformation | np.ndarray | None = None,
+    *,
     inverse: bool = False,
     inplace: bool = True,
 ):
@@ -141,7 +124,7 @@ def _transform_geoms(
     return geom_data
 
 
-def _translate_geoms(geom_data, bb, inplace=True):
+def _translate_geoms(geom_data, bb, *, inplace=True):
     """Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
@@ -156,7 +139,7 @@ def _translate_geoms(geom_data, bb, inplace=True):
     return geom_data
 
 
-def _geom_to_point(geom_data, inplace=True):
+def _geom_to_point(geom_data, *, inplace=True):
     """Converts the geometry column to points."""
     if not _is_point(geom_data):
         if not inplace:
@@ -215,7 +198,7 @@ def mask_to_geom(input_mask):
     #
     points = []
     for poly_set in polygons.points:
-        if np.shape(poly_set)[0] > 4:
+        if np.shape(poly_set)[0] > MIN_POINTS_IN_POLYGON:
             #
             poly = {"type": "Polygon", "coordinates": [poly_set.tolist()]}
             #

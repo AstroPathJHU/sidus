@@ -78,12 +78,7 @@ def _save_multiscales(multiscale_data: DataTree, root, dimension_names):
 
 def _get_channel_metadata(labels):
     #
-    channels_metadata = []
-    #
-    for label in labels:
-        channels_metadata.append({"label": label})
-    #
-    return channels_metadata
+    return [{"label": label} for label in labels]
 
 
 def _get_multiscale_transforms(multiscale_data, dims):
@@ -148,7 +143,7 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
 
 
 def _test_spatial_image(
-    shape=None, n_channels=3, ndim=3, with_coordinate_system=False, **kwargs
+    shape=None, n_channels=3, ndim=3, *, with_coordinate_system=False, **kwargs
 ) -> DataArray:
     """Create a test spatial image.
 
@@ -309,7 +304,7 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
 
 
 def create_xarray_zarr(
-    tmp_path, transpose_dims=False, multiscale=False, scale=None
+    tmp_path, *, transpose_dims=False, multiscale=False, scale=None
 ):
     """Create a synthetic image and save it as an xarray in Zarr format."""
     img_gen = SyntheticTissueImageGenerator(
@@ -346,6 +341,7 @@ def create_astropath_sample(
     tmp_path,
     sampleid,
     slideid=None,
+    *,
     cells=False,
     dbload=False,
     batchid=True,
@@ -378,7 +374,7 @@ def create_astropath_sample(
     )
 
 
-def load_rna_sdata(sampleid, datafiles, with_attrs=True):
+def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
     """A spatial data object for pt15."""
     sample_path = datafiles / sampleid
     #
@@ -417,6 +413,7 @@ def load_astropath_plotting_sdata(sampleid, datafiles):
 def preprocessed_sample(
     sampleid,
     datafiles,
+    *,
     dummy_categories=False,
     dummy_copy=False,
     rank_groups=False,
@@ -524,6 +521,7 @@ def _dummy_sdata(
     sampleid="test",
     dtype="rna",
     obs_cols="total_counts",
+    *,
     with_attrs=True,
     n_cells=3,
     n_extra_samples=1,
@@ -539,7 +537,7 @@ def _dummy_sdata(
     #
     table = AnnData(np.zeros((n_cells, 1)))
     table.obs[obs_cols] = pd.Categorical([10, 20, 5])
-    table.obs["cell_id"] = cell_ids.values
+    table.obs["cell_id"] = cell_ids.array
     table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * n_cells)
     table.uns["spatialdata_attrs"] = {
         "instance_key": "cell_id",

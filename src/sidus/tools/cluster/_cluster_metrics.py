@@ -71,6 +71,8 @@ class ClusterEval(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
+    MIN_CLUSTERS = 2
+
     def __init__(
         self,
         *args,
@@ -104,7 +106,7 @@ class ClusterEval(TablesAnalyzer):
             f"method must be 'leiden' or 'kmeans' not {self._method}"
         )
 
-    def cluster_key(self, param: float | int) -> str:
+    def cluster_key(self, param: float) -> str:
         """Generate the cluster key based on the method and parameter."""
         if self._method == "leiden":
             return f"{self._cluster_prefix}_{param:.2f}"
@@ -134,13 +136,13 @@ class ClusterEval(TablesAnalyzer):
         return labels
 
     def _get_metrics(
-        self, c_table_name: str, param: float | int, labels: np.ndarray
+        self, c_table_name: str, param: float, labels: np.ndarray
     ) -> None:
         """Calculate clustering metrics for the given labels."""
         adata = self.thandler.table(table_name=c_table_name)
         n_clusters = len(np.unique(labels))
         sidus_logger.debug("Number of clusters: %d", n_clusters)
-        if n_clusters < 2:
+        if n_clusters < self.MIN_CLUSTERS:
             return
         ch_index = calinski_harabasz_score(
             self.thandler.layer(adata, layer=self._use_rep), labels
@@ -171,7 +173,7 @@ class ClusterEval(TablesAnalyzer):
 
     @_docstring.interpd
     def evaluate_clustering(
-        self, on_project: bool = True, on_samples: bool = True
+        self, *, on_project: bool = True, on_samples: bool = True
     ) -> DataFrame:
         """Evaluate clustering quality across resolutions or k.
 
@@ -179,7 +181,9 @@ class ClusterEval(TablesAnalyzer):
             %(on_project)s
             %(on_samples)s
         """
-        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             sidus_logger.debug(

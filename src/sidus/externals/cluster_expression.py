@@ -3,13 +3,13 @@
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, ClassVar
 
 import scanpy as sc
 from pandas import read_csv as pd_read_csv
 
 from sidus.shared._docs import _docstring
-from sidus.tools._utils import SIDUSRAND
+from sidus.shared.utils._utils import SIDUSRAND
 from sidus.tools.handlers._tables import TablesAnalyzer
 
 
@@ -26,7 +26,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    methods = {
+    methods: ClassVar[dict[str, Any]] = {
         "scale": {"name": sc.pp.scale, "layer": "<layer_name>"},
         "pca": {"name": sc.pp.pca, "layer": "<layer_name>"},
         "neighbors": {"name": sc.pp.neighbors},
@@ -43,6 +43,7 @@ class ClusterExprScanpy(TablesAnalyzer):
     @_docstring.interpd
     def cluster_leiden(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         scale: bool | Mapping[str, Any] = MappingProxyType({}),
@@ -195,7 +196,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    methods = {
+    methods: ClassVar[dict[str, Any]] = {
         "rank_genes_groups": {
             "name": sc.tl.rank_genes_groups,
             "layer": "<layer_name>",
@@ -209,6 +210,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
     @_docstring.interpd
     def rank_genes_groups(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         rank_genes_groups: bool | Mapping[str, Any] = MappingProxyType({}),

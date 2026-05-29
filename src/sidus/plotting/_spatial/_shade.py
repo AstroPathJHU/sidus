@@ -147,14 +147,16 @@ class DataShadeStyle(ShapeStyle):
         if self.agg is None or callable(self.agg):
             return
         if not isinstance(self.agg, str):
-            raise TypeError(
+            agg_error_msg = (
                 f"'agg' must be a string or a callable, got {type(self.agg)}."
             )
+            raise TypeError(agg_error_msg)
         if self.agg not in self.valid_agg_functions:
-            raise ValueError(
+            agg_error_msg = (
                 f"Invalid agg method '{self.agg}'. Valid options are: "
                 f"{self.valid_agg_functions} or a callable."
             )
+            raise ValueError(agg_error_msg)
 
     def _validate_spread(self, val, cls, name):
         if val is None or isinstance(val, cls):
@@ -163,10 +165,11 @@ class DataShadeStyle(ShapeStyle):
             return cls(val)
         if isinstance(val, Mapping):
             return cls(**val)
-        raise ValueError(
-            f"'{name}' must be a {cls.__name__} instance or a dict, "
-            f"got {type(val)}."
+        spread_error_msg = (
+            f"'{name}' must be an int, float, {cls.__name__} "
+            f"instance, or a dict, got {type(val)}."
         )
+        raise ValueError(spread_error_msg)
 
     def compute_canvas_size(
         self, ganno: GeoDataFrame
@@ -181,12 +184,6 @@ class DataShadeStyle(ShapeStyle):
         bounds = ganno.total_bounds  # (minx, miny, maxx, maxy)
         width = int(bounds[2] - bounds[0])
         height = int(bounds[3] - bounds[1])
-        # limits = np.squeeze(
-        #    np.array([spatial_width, spatial_height]) / canvas_scale
-        # )
-        # bins = (
-        #    (np.floor(limits / (canvas_scale / 2)) + 1) * (canvas_scale / 2)
-        # ).astype("int32")
         limits = np.ceil(
             np.array([width, height]) / self.canvas_scaling
         ).astype("int32")
@@ -213,17 +210,21 @@ class DataShadeStyle(ShapeStyle):
             return ds.count()
         #
         if column is None:
-            raise ValueError(
-                f"agg='{self.agg}' requires a "
-                f"column for datashader aggregation."
+            missing_column_error_msg = (
+                f"agg='{self.agg}' requires a column for datashader "
+                "aggregation, but no column was provided."
             )
+            raise ValueError(missing_column_error_msg)
         #
         if self.agg == "mean":
             return ds.mean(column)
         if self.agg == "sum":
             return ds.sum(column)
         #
-        raise RuntimeError(f"Unsupported validated agg method {self.agg!r}.")
+        agg_function_error_msg = (
+            f"Unsupported validated agg method {self.agg!r}."
+        )
+        raise RuntimeError(agg_function_error_msg)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert the DataShadeStyle to a dictionary of keyword arguments."""
@@ -282,13 +283,17 @@ class DiscreteDataShadeStyle(DataShadeStyle):
         if callable(self.agg):
             out = self.agg(column)
             if out is None:
-                raise ValueError(
-                    "Custom discrete agg callable must "
-                    "return a datashader reduction."
+                agg_return_error_msg = (
+                    "Custom agg callable must return a datashader reduction, "
+                    "but it returned None."
                 )
+                raise ValueError(agg_return_error_msg)
             return out
         #
         if self.agg == "count":
             return ds.by(column, ds.count())
         #
-        raise RuntimeError(f"Unsupported validated agg method {self.agg!r}.")
+        agg_function_error_msg = (
+            f"Unsupported validated agg method {self.agg!r} for discrete data."
+        )
+        raise RuntimeError(agg_function_error_msg)

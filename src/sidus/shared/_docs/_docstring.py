@@ -15,11 +15,13 @@ from dataclasses import InitVar
 from importlib import import_module
 from pathlib import Path
 from types import GetSetDescriptorType, MemberDescriptorType
-from typing import MethodDescriptorType, MethodWrapperType
+from typing import ClassVar, MethodDescriptorType, MethodWrapperType
 
 import nbformat as nbf
 from sphinx.util import logging
 from sphinx.util.typing import stringify_annotation
+
+from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
 
 def recursive_subclasses(cls):
@@ -34,16 +36,16 @@ def recursive_subclasses(cls):
         yield from recursive_subclasses(subcls)
 
 
-def _get_type_annotations(obj) -> dict:
+def get_type_annotations(obj) -> dict:
     """Gets the type annotations for an object."""
-    # return getattr(obj, "__annotations__", {}) or getattr(
-    #    obj.__init__, "__annotations__", {}
-    # )
     annotations = {}
     if inspect.getattr_static(obj, "__init__", None) is not None:
         annotations = getattr(obj.__init__, "__annotations__", {}).copy()
     annotations.update(getattr(obj, "__annotations__", {}).copy())
     return annotations
+
+
+INDENT = 4
 
 
 class _KwdocLoader(dict):
@@ -52,13 +54,13 @@ class _KwdocLoader(dict):
     Will also remove the ``**kwargs`` argument.
     """
 
-    _base_class_ids = []
-    types = {}
+    _base_class_ids: ClassVar[list[str]] = []
+    types: ClassVar[dict[str, type]] = {}
 
     def __missing__(self, key):
         #
         obj = self._get_key_target(key)
-        self.types.setdefault(key, _get_type_annotations(obj))
+        self.types.setdefault(key, get_type_annotations(obj))
         return self.setdefault(key, self.extract_kwdoc_for_kwargs(obj))
 
     def _get_key_id(self, key):
@@ -134,7 +136,7 @@ class _KwdocLoader(dict):
             indent = len(line) - len(line.lstrip())
             #
             if in_kwargs_section:
-                if indent == 4:  # indent 4 indicates a new parameter
+                if indent == INDENT:  # indent INDENT indicates a new parameter
                     in_kwargs_section = False
                 else:
                     continue
@@ -145,207 +147,12 @@ class _KwdocLoader(dict):
 
 
 class _PathsKwdocLoader(_KwdocLoader):
-    _base_class_ids = [
-        "sidus.tools.handlers._tables.TablesAnalyzer",
+    _base_class_ids: ClassVar[list[str]] = [
         "sidus.io._utils.PathUtils",
+        "sidus.tools.handlers._tables.TablesAnalyzer",
         "sidus.tools.apply_transforms.ApplyTransforms",
         "sidus.plotting.hv_base.HVSDataPlotBase",
     ]
-
-
-SUB_PATH_IO_NOTE = """
-.. note::
-
-    Always provide fully qualified paths when providing path arguments.
-    Paths downstream of provided arguments will be referenced from the
-    provided argument in the :ref:`data_structure_diagram_doc` but paths
-    upstream will remain unchanged. The exception are *paths* that exist
-    as properties but not arguments (most of the :spaceranger:`\\ ` files),
-    only file names should be provided.
-
-.. seealso::
-
-    :ref:`data_structure_diagram_doc`:
-        - Diagram of the directory structure with path delination and
-          descriptions.
-
-    :spaceranger:`\\ `:
-        - Description of the :spaceranger:`\\ ` output.
-
-    :ref:`examples`:
-        - For examples on how to load the data with our default
-          readers.
-"""
-
-SAMPLE_ELEMENTS_SUPPORT = """
-.. note::
-
-    The `sampleid` and `element` arguments are used to perform an
-    intelligent regex search for elements within the SpatialData object.
-    This allows passing short-hand input to these arguments vs having to
-    specify the full element key or full key for each element.
-
-    For example, to find image elements with a `sampleid`\\:"A" and
-    a `image_element_id` "images" the following would resolve to the elements
-    (in order of precedence):
-
-        - `sampleid_A_images`
-        - `A_images`
-        - `images`
-
-    Thus, if we expand this to `sampleid:["A", "B", "C"`] and `image_element_id`
-    "images" we could resolve "images" elements for all three samples
-    conveniently.
-
-    Additionally, mappings can be passed to the arguments with keys that specify
-    either the `sampleid` or the `element`, respectively. `sampleid` - `element`
-    specifics should be provided to a "elements" key under the `sampleid`.
-
-    For example, for `sampleid`\\:
-    ```
-    sampleid = {
-        "A": {"elements": {"images" : {"channels": ["DAPI", "PDL1"]}}}},
-        "B": {"elements": {"images" : {"channels": "DAB"}}}},
-    }
-    ```
-
-    For `element`\\:
-    ```
-    element = {
-        "cell_boundaries": {"column": "PD1"},
-        "nuclei_boundaries": {"column": "phenotype"},
-    }
-    ```
-
-    When mappings are resolved, precedence order (lowest to highest):
-
-        1. Base spec (applies to all samples/elements)
-        2. Element-level spec (applies to one element across all samples)
-        3. Sample-level spec (applies to all elements in one sample)
-        4. Sample-Element-level spec (applies to one element in one sample)
-
-.. note::
-
-    If an `element` and `sampleid` are passed, and no elements match
-    the `sampleid`, all elements with the `element` label will be returned.
-
-"""
-
-PARAM_SUBSTITUTIONS = {
-    "on_project": (
-        "on_project: Perform only on the :term:`merged_key` of the "
-        ":term:`datatype_key` group."
-    ),
-    "on_samples": (
-        "on_samples: Perform only on the separate sample tables defined by "
-        "having the same :term:`datatype_key`."
-    ),
-    "data": (
-        "data: data: A :class:`~spatialdata.SpatialData`, SpatialElement, or "
-        ":class:`~anndata.AnnData` instance containing elements."
-    ),
-    "sampleid": (
-        "sampleid: A specific sampleid to use. The `sampleid` is used "
-        "with `element` specific arguments to perform a regex search on "
-        " elements in the SpatialData object. The `sampleid` search looks "
-        "for elements that begin with the input string followed by an "
-        "underscore. The `sampleid` search also includes elements prefixed "
-        'with "sampleid\\_" (with preference for direct matches). For '
-        "example, passing `A` would match elements `sampleid_A_images` or "
-        "`A_images`). If `None`, no sampleid-based filtering is "
-        "performed. If a `sampleid` is provided but no elements are found, "
-        "the `sampleid` will be ignored and a warning will be issued. See the "
-        "note below for details on providing different input to these "
-        "arguments."
-    ),
-    "element_type": (
-        'element: One of "images", "labels", "shapes", '
-        '"points", or "tables". When provided, restrict '
-        "selection to that element type. If `None`, all "
-        "element types are resolved."
-    ),
-    # fmt: off
-    "images": (
-        "images: Image element to select in the SpatialData object. Allows "
-        "an element name, an element suffix, sequence of names/suffixes, "
-        "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
-        "or a mapping of a name to specific element variables "
-        '(e.g. `{"images": {"channels": "channels"}}\\}`). See the '
-        "note below for details on providing different input to `sampleid` "
-        "and `element` arguments."
-    ),
-    "labels": (
-        "labels: Label element to select in the SpatialData object. Allows "
-        "an element name, an element suffix, sequence of names/suffixes, "
-        "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
-        "or a mapping of a name to specific element variables "
-        '(e.g. `{"labels": {"channels": "channels"}}\\}`). See the '
-        "note below for details on providing different input to `sampleid` "
-        "and `element` arguments."
-    ),
-    "shapes": (
-        "shapes: Shape element to select in the SpatialData object. Allows "
-        "an element name, an element suffix, sequence of names/suffixes, "
-        "direct :class:`~geopandas.GeoDataFrame` objects, "
-        "or a mapping of a name to specific element variables "
-        '(e.g. `{"shapes": {"column": "layer_name"}}\\}`). See the '
-        "note below for details on providing different input to `sampleid` "
-        "and `element` arguments."
-    ),
-    "points": (
-        "points: Point element to select in the SpatialData object. Allows "
-        "an element name, an element suffix, sequence of names/suffixes, "
-        "direct :class:`~dask.dataframe.DataFrame` objects, "
-        "or a mapping of a name to specific element variables "
-        '(e.g. `{"points": {"column": "phenotype"}}\\}`). See the '
-        "note below for details on providing different input to `sampleid` "
-        "and `element` arguments."
-    ),
-    "tables": (
-        "tables: Table element to select in the SpatialData object. Allows "
-        "an element name, an element suffix, sequence of names/suffixes, "
-        "direct :class:`~pandas.DataFrame` objects, "
-        "or a mapping of a name to specific element variables "
-        '(e.g. `{"tables": {"column": "phenotype"}}\\}`). See the '
-        "note below for details on providing different input to `sampleid` "
-        "and `element` arguments."
-    ),
-    # fmt: on
-    "column": (
-        "column: Column target specification used to resolve table "
-        "annotation values. Accepts a string column name, mapping-based "
-        "target spec, or list (where supported) of those forms. "
-    ),
-    "var_column": (
-        "var_column: Optional ``table.var`` column used to "
-        "resolve values keyed by ``column``. When provided in target specs, "
-        "``column`` values are interpreted against the specified ``var`` "
-        "column."
-    ),
-    "groups": (
-        "groups: Group target specification for table filtering. "
-        "Accepts a mapping of group keys to filter specs, or a list of "
-        "mappings (where supported). Group keys should resolve to valid "
-        "table data keys."
-    ),
-    "coordinate_system": (
-        "coordinate_system: Coordinate system selector "
-        "or validator for resolved elements. If provided with a "
-        ":class:`~spatialdata.SpatialData` input, elements are filtered to "
-        "that coordinate system before selection. If ``None``, all coordinate "
-        "systems are considered. If ``False``, coordinate-system consistency "
-        "validation is skipped."
-    ),
-    "bbox": (
-        "bbox: A bounding box to use as a spatial filter on selected elements."
-    ),
-    "set_table_annotation_target": (
-        "set_table_annotation_target: If `True`, update "
-        "table annotation metadata using "
-        ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` "
-        "when a table-derived annotation target is resolved."
-    ),
-}
 
 
 class _KwdocSubstitution:
@@ -367,9 +174,7 @@ class _KwdocSubstitution:
 
     def __init__(self, default_loader=_PathsKwdocLoader):
         self.params = default_loader()
-        self.params["path_io_note"] = SUB_PATH_IO_NOTE
-        self.params["sample_elements_support"] = SAMPLE_ELEMENTS_SUPPORT
-        self.params.update(PARAM_SUBSTITUTIONS)
+        self.params.update(SUBSTITUTION_REFS)
 
     def __call__(self, obj):
         #
@@ -383,7 +188,7 @@ class _KwdocSubstitution:
         if not arg_substitutions:
             return obj
         #
-        annotations = _get_type_annotations(obj)
+        annotations = get_type_annotations(obj)
         for key in arg_substitutions:
             annotations.update(self.params.types[key])
         obj.__annotations__ = annotations
@@ -452,8 +257,10 @@ def get_package_index(pkg):
             ):
                 continue
             #
-            key, obj = _validate_doc_obj(_obj, name)
-            pkg_classes[key] = obj
+            key, valid_obj = _validate_doc_obj(_obj, name)
+            if valid_obj is None:
+                continue
+            pkg_classes[key] = valid_obj
 
         #
         for name, obj in inspect.getmembers(mod, inspect.isfunction):
@@ -463,8 +270,10 @@ def get_package_index(pkg):
                 or func_mod.startswith(pkg.__name__ + ".")
             ):
                 continue
-            key, obj = _validate_doc_obj(obj, name)
-            pkg_functions[key] = obj
+            key, valid_obj = _validate_doc_obj(obj, name)
+            if valid_obj is None:
+                continue
+            pkg_functions[key] = valid_obj
     #
     for cls in pkg_classes.values():
         if cls is None:
@@ -472,14 +281,22 @@ def get_package_index(pkg):
         for name, obj in inspect.getmembers(cls):
             if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
                 continue
-            key, obj = _validate_doc_obj(obj, name, cls)
-            pkg_methods[key] = obj
+            key, valid_obj = _validate_doc_obj(obj, name, cls)
+            if valid_obj is None:
+                continue
+            pkg_methods[key] = valid_obj
     #
     return pkg_modules, pkg_classes, pkg_functions, pkg_methods
 
 
-def _docs_logger(
-    msg, _type="warning", what=None, name=None, obj=None, raise_exception=False
+def docs_logger(
+    msg,
+    _type="warning",
+    what=None,
+    name=None,
+    obj=None,
+    *,
+    raise_exception=False,
 ):
     """Get a logger for the docs."""
     # we don't want to import the sidus logger to avoid circular imports
@@ -491,12 +308,12 @@ def _docs_logger(
     prefix = "[SIDUS DOCS]:"
     #
     qualname = getattr(obj, "__qualname__", None)
-    obj = qualname if qualname else obj
+    obj = qualname or obj
     #
     additional_info = []
     for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
         if val is not None:
-            additional_info.append(f"{n}={str(val)}")
+            additional_info.append(f"{n}={val!s}")
     #
     if additional_info:
         msg = msg + " " + ", ".join(additional_info)
@@ -513,17 +330,25 @@ def _docs_logger(
         logger.error(
             "%s Invalid log type: %s - message: %s", prefix, _type, msg
         )
-        raise ValueError(f"Invalid log type: {_type}")
+        msg = f"Invalid log type: {_type}"
+        raise ValueError(msg)
 
 
 # pylint: disable=unused-argument
-def sphinx_elements_to_skip(app, what, name, obj, skip, options):
+def sphinx_elements_to_skip(
+    app,  # noqa: ARG001
+    what,
+    name,
+    obj,
+    skip,
+    options,  # noqa: ARG001
+):
     """Skip private and inherited elements from the docs autoapi."""
     #
     if what == "package" and (
         any(module in name for module in MODULES_TO_SKIP)
     ):
-        _docs_logger(f"Skipping module {name}", "info", what, name, obj)
+        docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
     if (
         what in INHERITED_ELEMENTS_TO_SKIP
@@ -534,9 +359,25 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):
     return skip
 
 
-def update_arg_line(annotations, line_content, arg_name, kwds):
+TYPE_ALIASES = {
+    "pandas.core.frame.DataFrame": "pandas.DataFrame",
+    "pandas.core.series.Series": "pandas.Series",
+    "awkward.highlevel.Array": "ak.Array",
+}
+
+
+def _check_registered_types(typestring):
+    """Check if a typestring contains any registered type aliases."""
+    for full_name, short_name in TYPE_ALIASES.items():
+        if full_name in typestring:
+            typestring = typestring.replace(full_name, short_name)
+    return typestring
+
+
+def update_arg_line(annotations, line_content, arg_name, kwds):  # noqa: ARG001
     """For the first line of an argument add typing definitions and format."""
-    line_content = line_content[len(f"{arg_name}:") :]
+    arg_len = len(f"{arg_name}:")
+    line_content = line_content[arg_len:]
     #
     if arg_name in annotations:
         #
@@ -549,6 +390,8 @@ def update_arg_line(annotations, line_content, arg_name, kwds):
             typestring = arg_type
         else:
             typestring = stringify_annotation(arg_type, "smart")
+        #
+        typestring = _check_registered_types(typestring)
         #
         typestring = f":type {arg_name}: {typestring}\n"
     else:
@@ -574,7 +417,7 @@ def preprocess_notebooks(app):
             metadata = cell.setdefault("metadata", {})
             if "raw_mimetype" not in metadata:
                 cellid = cell.get("id", "<no-id>")
-                _docs_logger(
+                docs_logger(
                     f"Adding raw_mimetype to {ipath} cell {cellid}", "info"
                 )
                 metadata["raw_mimetype"] = "text/restructuredtext"

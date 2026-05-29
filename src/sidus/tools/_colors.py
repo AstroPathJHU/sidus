@@ -1,6 +1,7 @@
 """color mapping and transformation utilities."""
 
 from collections.abc import Mapping
+from enum import Enum
 from typing import Any
 
 import dask.array as da
@@ -8,6 +9,7 @@ import numpy as np
 from matplotlib.colors import Colormap, ListedColormap, to_rgb
 from matplotlib.pyplot import get_cmap
 from pandas import DataFrame
+from xarray import DataArray
 
 from sidus.shared._constants import DCONST, MIFDEFCONST
 
@@ -32,13 +34,22 @@ def _hexcolor_df_to_cmap(
     return m / 256
 
 
+class ColorShapes(Enum):
+    """Color shapes for plotting."""
+
+    RGB = 3
+    MAX_DEFAULT_COLORS = 9
+    EMPTY = 0
+    GREY_SCALE_NDIMS = 2
+
+
 class ColorTransform:
     """Used to apply the color transformations."""
 
     def __init__(
         self, image=None, cmap=None, ctransform="asinh", ctransform_kwargs=None
     ):
-        self.image = image
+        self.image: DataArray = image
         self.cmap = cmap
         self.ctransform = ctransform
         self.ctransform_kwargs = self._parse_args(ctransform, ctransform_kwargs)
@@ -54,14 +65,16 @@ class ColorTransform:
         Raises:
             ValueError: If the colormap is not valid.
         """
-        if self.image is None or self.shape[0] == 3:
+        if self.image is None or self.shape[0] == ColorShapes.RGB.value:
             return
         if self.cmap is None:
-            if self.shape[0] > 9:
-                raise ValueError(
-                    "cmap  must be provided for an image with more than 9",
-                    " channels.",
+            if self.shape[0] > ColorShapes.MAX_DEFAULT_COLORS.value:
+                color_error_msg = (
+                    f"Image has {self.shape[0]} channels but no cmap provided. "
+                    f"Default cmaps only support up to "
+                    f"{ColorShapes.MAX_DEFAULT_COLORS.value} channels."
                 )
+                raise ValueError(color_error_msg)
             if self.shape[0] in MIFDEFCONST.MIXING_MATRIX:
                 value = MIFDEFCONST.MIXING_MATRIX.get(self.shape[0])
             else:
@@ -72,11 +85,12 @@ class ColorTransform:
         value = _hexcolor_df_to_cmap(value)
         #
         if self.shape[0] > value.shape[0]:
-            raise ValueError(
+            cmap_error_msg = (
                 f"cmap does not have enough colors for {self.shape[0]} "
-                f"channels. cmap: {value}, {value.shape[0]} colors, "
+                f"channels. cmap: {self.cmap}, {value.shape[0]} colors, "
                 f"image shape: {self.shape}"
             )
+            raise ValueError(cmap_error_msg)
         self.cmap = value[: self.shape[0]]
 
     def _parse_args(self, ctransform, ctransform_kwargs):
@@ -94,7 +108,7 @@ class ColorTransform:
 
     def _apply_multi_channel_scaling(self):
         #
-        colvector = self.image.stack(spatial=["y", "x"]).transpose(
+        colvector = self.image.melt(spatial=["y", "x"]).transpose(
             "spatial", "c"
         )
         max_vals = colvector.max(dim="spatial")
@@ -122,10 +136,10 @@ class ColorTransform:
     def get_display_image(self):
         """Get the display image."""
         # grey scale
-        if len(self.shape) == 2:
+        if len(self.shape) == ColorShapes.GREY_SCALE_NDIMS.value:
             return self.image
         # rgb image
-        if self.shape[0] == 3:
+        if self.shape[0] == ColorShapes.RGB.value:
             return self.image.transpose("y", "x", "c")
         # multi-channel
         rgb_vec = self._apply_multi_channel_scaling()
@@ -142,6 +156,7 @@ class ColorMaps:
         column: str | None = None,
         data_df=None,
         plotting_backend: str = "geopandas",
+        *,
         categorical=True,
     ):
 
@@ -237,7 +252,7 @@ class ColorMaps:
         #
         err_msg = (
             f"cmap {type(self.cmap)} is not valid "
-            + f"for {self._plotting_backend} plotting backend."
+            f"for {self._plotting_backend} plotting backend."
         )
         #
         if self._plotting_backend == "datashader":
@@ -258,9 +273,10 @@ class ColorMaps:
         """Validate the colormap for plotting."""
         #
         if self._column is None and isinstance(self.cmap, Mapping | DataFrame):
-            raise ValueError(
+            cmap_error_msg = (
                 "cmap is a mapping or dataframe but no column is provided."
             )
+            raise ValueError(cmap_error_msg)
         #
         self._df_cmap_to_dict()
         #
@@ -286,6 +302,7 @@ def validate_cmap(
     column: str | None = None,
     data_df: DataFrame | None = None,
     plotting_backend: str = "geopandas",
+    *,
     categorical: bool = True,
 ) -> str | list | Colormap | dict[str, Any]:
     """Validate and prepare a colormap for use in plotting.

@@ -10,10 +10,10 @@ from spatialdata.transformations import get_transformation
 from xarray import DataTree
 
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
+from sidus.shared.utils.image_utils import ImageProperties
 from sidus.tools._colors import ColorTransform
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.handlers._images import ImageHandler
-from sidus.tools.image_utils import ImageProperties
 
 
 @dataclass
@@ -71,11 +71,13 @@ class ImageStyle(SpatialStyleBase):
         #
         bbox = plot_context.context.bbox
         if bbox is None:
-            raise ValueError(
-                "Bounding box should be resolved in plot context before "
-                "rendering images. Internal error if bbox is None at this "
-                "stage."
+            bbox_internal_error_msg = (
+                "Bounding box should be provided in plot context for scale "
+                "determination, but it is None. This should have been "
+                "resolved in plot context before rendering images. Internal "
+                "error if bbox is None at this stage."
             )
+            raise ValueError(bbox_internal_error_msg)
         tform = get_transformation(
             self.data,
             to_coordinate_system=plot_context.context.coordinate_system,
@@ -154,7 +156,10 @@ class ImageRenderer:
             return [left, right, bottom, top]
         if origin == "lower":
             return [left, right, top, bottom]
-        raise ValueError("origin must be 'upper' or 'lower'")
+        origin_error_msg = (
+            f"Invalid origin '{origin}'. Must be 'upper' or 'lower'."
+        )
+        raise ValueError(origin_error_msg)
 
     def render_image(self, element_id: str) -> None:
         """Render one image element onto the provided axis."""
@@ -176,9 +181,6 @@ class ImageRenderer:
             ctransform_kwargs=self.style.ctransform_kwargs,
         )
         rgb_image = ctransform.get_display_image()
-        rgb_image = (
-            rgb_image.compute() if hasattr(rgb_image, "compute") else rgb_image
-        )
         #
         x = image.coords["x"].values
         y = image.coords["y"].values

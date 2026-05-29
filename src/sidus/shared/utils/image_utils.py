@@ -6,7 +6,14 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from xarray import DataArray, DataTree
 
-from sidus.tools._utils import _as_2d
+from sidus.shared.utils._utils import _as_2d
+
+X_Y_NDIMS = 2
+C_Y_X_NDIMS = 3
+C_Z_Y_X_NDIMS = 4
+RGB_N_CHANNELS = 3
+RGBA_N_CHANNELS = 4
+SMALL_IMAGE_SIZE = 4_000
 
 
 def _compute_coordinates(
@@ -25,7 +32,7 @@ def _compute_coordinates(
     x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
     # if a tuple was passed, use it as the original shape and compute
     # spacing then recompute coordinates
-    if reference_shape is not None and len(reference_shape) == 2:
+    if reference_shape is not None and len(reference_shape) == X_Y_NDIMS:
         spacing = (
             reference_shape[0] / img_shape[0],
             reference_shape[1] / img_shape[1],
@@ -50,29 +57,29 @@ def _validate_image_dims(
             attempt to infer the channel dimension as the smallest
             dimension.
     """
-    if image.ndim < 2 or image.ndim > 4:
+    if image.ndim < X_Y_NDIMS or image.ndim > C_Z_Y_X_NDIMS:
         raise ValueError(
             "Unsupported image shape. Must be 2D or 3D with channel "
             f"dimension or 4D with z dimension. Got shape {image.shape}."
         )
     #
-    if image.ndim == 2:
+    if image.ndim == X_Y_NDIMS:
         return image
     #
     if isinstance(image, DataArray):
         #
-        if image.ndim == 3:
+        if image.ndim == C_Y_X_NDIMS:
             if image.dims == ("c", "y", "x"):
                 return image
             return image.transpose("c", "y", "x")
         #
-        if image.ndim == 4:
+        if image.ndim == C_Z_Y_X_NDIMS:
             if image.dims == ("c", "z", "y", "x"):
                 return image
             return image.transpose("c", "z", "y", "x")
     #
     if not isinstance(image, (np.ndarray, da.Array)):
-        raise ValueError(
+        raise TypeError(
             f"Unsupported image type {type(image)}. Expected a numpy "
             "array, dask array, or xarray DataArray."
         )
@@ -302,7 +309,6 @@ class ImageProperties:
         for i in range(self.ndim + 1):
             for j in range(self.ndim + 1):
                 affine[i, j] = self.direction[i][j] * self.spacing[j]
-            # affine[i, self.ndim] = self.origin[i]
         return affine
 
     @property
@@ -310,7 +316,7 @@ class ImageProperties:
         """Get the axes names for the image properties."""
         axes = [{"name": "c", "type": "channel"}]
         #
-        if self.ndim == 3:
+        if self.ndim == C_Z_Y_X_NDIMS - 1:
             axes.append({"name": "z", "type": "space", "unit": "micrometer"})
 
         axes.extend(
@@ -395,7 +401,7 @@ class ImageProperties:
 
 def _parse_image_shape(image):
     """Parse image shape from input to allow either image array or (H,W)."""
-    if isinstance(image, (list, tuple)) and len(image) == 2:
+    if isinstance(image, (list, tuple)) and len(image) == X_Y_NDIMS:
         return tuple(image)
     return image.shape[:2]
 
@@ -421,7 +427,7 @@ def _parse_bounds(bounds):
     ((y0, x0), (y1, x1)). return as y0, y1, x0, x1
     """
     bounds = np.asarray(bounds)
-    if bounds.ndim == 2:
+    if bounds.ndim == X_Y_NDIMS:
         (y0, x0), (y1, x1) = bounds
     else:
         y0, y1, x0, x1 = bounds
@@ -458,9 +464,11 @@ def get_channel_axis(image):
     """
     axis_sizes = image.shape
     # for rgb images, channel axis is usually the one with size 3 or 4
-    channel_candidates = [i for i, s in enumerate(axis_sizes) if s <= 4]
+    channel_candidates = [
+        i for i, s in enumerate(axis_sizes) if s <= RGBA_N_CHANNELS
+    ]
     # return the minimum axis if no candidates found
-    if len(channel_candidates) == 0:
+    if not channel_candidates:
         return np.argmin(axis_sizes)
     # if only one candidate, return it
     if len(channel_candidates) == 1:
@@ -475,13 +483,13 @@ def rgb_to_gray(image):
     Args:
         image: A numpy array representing the RGB or RGBA image.
     """
-    if image.ndim < 3:
+    if image.ndim < C_Y_X_NDIMS:
         return image
     channel_axis = get_channel_axis(image)
-    if image.shape[channel_axis] == 3:
+    if image.shape[channel_axis] == RGB_N_CHANNELS:
         # RGB to grayscale conversion
         weights = np.array([0.2989, 0.5870, 0.1140])
-    elif image.shape[channel_axis] == 4:
+    elif image.shape[channel_axis] == RGBA_N_CHANNELS:
         # RGBA to grayscale conversion (ignore alpha channel)
         weights = np.array([0.2989, 0.5870, 0.1140, 0.0])
     else:
@@ -605,9 +613,10 @@ def get_image_mask(
     threshold="otsu",
     kernel_size=10,
     size_filter=50,
-    ostu_fall_back=False,
     image_polarity=None,
     expansion=1,
+    *,
+    ostu_fall_back=False,
 ):
     """Create a binary mask from an image.
 
@@ -659,11 +668,10 @@ def get_image_mask(
             mask = _ostu_fall_back(img_gray, image_polarity)
         else:
             mask = img_gray < threshold
+    elif image_like.max() <= threshold:
+        mask = _ostu_fall_back(img_gray, image_polarity)
     else:
-        if image_like.max() <= threshold:
-            mask = _ostu_fall_back(img_gray, image_polarity)
-        else:
-            mask = image_like > threshold
+        mask = image_like > threshold
     #
     mask = mask.astype(np.uint8)
     #
@@ -703,18 +711,21 @@ def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
             scales = image.groups[1:]
             scale = scales[-1]
             for s in scales:
-                if max(image[s]["y"].shape + image[s]["x"].shape) < 4_000:
+                if (
+                    max(image[s]["y"].shape + image[s]["x"].shape)
+                    < SMALL_IMAGE_SIZE
+                ):
                     scale = s
                     break
         #
         image_to_mask = image[scale].image
     #
-    if image_to_mask.ndim > 2:
+    if image_to_mask.ndim > X_Y_NDIMS:
         if channel is None:
             channel = 0
         image_to_mask = image_to_mask.isel(c=channel)
     #
-    if mask is None and max(image_to_mask.shape) > 4_000:
+    if mask is None and max(image_to_mask.shape) > SMALL_IMAGE_SIZE:
         return None
     #
     return get_image_mask(image_to_mask.values, **kwargs)
@@ -745,8 +756,9 @@ def rescale_image(
     output_shape=None,
     input_scale=None,
     output_scale=None,
-    is_mask=True,
     interp=None,
+    *,
+    is_mask=True,
 ):
     """Scale an image to a desired output scale.
 
@@ -766,8 +778,8 @@ def rescale_image(
     elif input_scale is not None and output_scale is not None:
         sy, sx = _parse_rescale_factors(input_scale, output_scale)
         #
-        new_w = int(round(image.shape[1] * sx))
-        new_h = int(round(image.shape[0] * sy))
+        new_w = round(image.shape[1] * sx)
+        new_h = round(image.shape[0] * sy)
     else:
         raise ValueError(
             "Either output_shape or both input_scale and output_scale "
@@ -803,6 +815,9 @@ class ImageWeights:
             'raised-cosine' and 'distance'.
     """
 
+    BORDER_AS_XY = 2
+    BORDER_AS_XXYY = 4
+
     def __init__(self, image, border=None):
         self.shape = _parse_image_shape(image)
         self.border = self.__parse_border(border)
@@ -818,9 +833,9 @@ class ImageWeights:
         #
         if isinstance(border, (list, tuple, np.ndarray)):
             border = np.array(border)
-            if border.size == 2:
+            if border.size == self.BORDER_AS_XY:
                 return np.stack([border, border], axis=-1).flatten()
-            if border.size != 4:
+            if border.size != self.BORDER_AS_XXYY:
                 raise ValueError(
                     "Border must be None, a number less than or equal to 1,"
                     f"or a list/tuple of two or four elements. Got {border}"

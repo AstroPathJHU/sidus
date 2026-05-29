@@ -1,6 +1,4 @@
-# pylint: skip-file
-
-"""force substitutions for interpreted docstrings"""
+"""force substitutions for interpreted docstrings."""
 
 from __future__ import annotations
 
@@ -12,59 +10,49 @@ import sidus
 from sidus.shared._docs import _docstring as sdocs
 
 MODULES, CLASSES, FUNCTIONS, METHODS = sdocs.get_package_index(sidus)
-AMBIGUOUS_NAMES_CACHE = set()
 
 
 def should_process(what: str, name: str):
     """Find a package object by fully qualified or short name."""
     if what == "class":
-        all_objects = CLASSES
+        objects = CLASSES
     elif what == "function":
-        all_objects = FUNCTIONS
+        objects = FUNCTIONS
     elif what == "method":
-        all_objects = METHODS
+        objects = METHODS
     else:
         return False
-
     # Prefer exact fully qualified lookup.
-    if name in all_objects:
-        return all_objects[name]
-
+    if name in objects:
+        return objects[name]
     # Fall back to short-name lookup.
-    matches = []
-
-    for qualname, obj in all_objects.items():
+    match = None
+    obj = None
+    # Modules should be processed in alphabetic order so we should
+    # be able to get the first one that matches the short name.
+    for qualname in objects:
         if qualname.endswith("." + name):
-            matches.append(obj)
-
-    # check if any returned None and return bool instead of None
-    if any(match is None for match in matches):
+            match = qualname
+            break
+    #
+    if match is None:
         return False
-
-    if not matches:
-        return None
-
-    if len(matches) == 1:
-        return matches[0]
     #
-    options = set(
-        [
-            f"{obj.__module__}.{getattr(obj, '__qualname__', name)}"
-            for obj in matches
-        ]
-    )
-    #
-    if len(options) > 1 and name not in AMBIGUOUS_NAMES_CACHE:
-        AMBIGUOUS_NAMES_CACHE.add(name)
-        kwds = {"what": what, "name": name}
-        sdocs._docs_logger(
-            f"Ambiguous object name, will use first match. matches: {options}.",
-            **kwds,
+    if name not in match:
+        raise ValueError(
+            f"EXPECTED match for {what} '{name}' in {match}, but not found"
+            "in match."
         )
     #
-    return should_process(what, list(options)[0])
+    obj = objects.pop(match)
+    #
+    if obj is None:
+        return False
+    #
+    return obj
 
 
+# pylint: disable=too-many-branches, unused-argument
 def process_args_docstring(app, what, name, obj, options, lines):
     """Process the docstring to replace arg sections."""
     #
@@ -86,13 +74,13 @@ def process_args_docstring(app, what, name, obj, options, lines):
         ):
             obj = sdocs.interpd(obj)
     except Exception as e:
-        sdocs._docs_logger(
+        sdocs.docs_logger(
             f"Error processing docstring for {obj}: {e}", _type="error", **kwds
         )
         raise ValueError(f"Error processing docstring for {obj}: {e}") from e
     #
     lines[:] = prepare_docstring(obj.__doc__)
-    annotations = sdocs._get_type_annotations(obj)
+    annotations = sdocs.get_type_annotations(obj)
     #
     is_args_section = False
     lines_to_remove = []
@@ -145,6 +133,7 @@ def process_args_docstring(app, what, name, obj, options, lines):
 
 
 def setup(sphinx):
+    """Sphinx extension setup."""
     sphinx.connect("autoapi-skip-member", sdocs.sphinx_elements_to_skip)
     sphinx.connect("autodoc-process-docstring", process_args_docstring)
     sphinx.connect("builder-inited", sdocs.preprocess_notebooks)

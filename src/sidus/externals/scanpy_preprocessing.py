@@ -44,6 +44,7 @@ class PreProcessScanpy(TablesAnalyzer):
     @_docstring.interpd
     def sc_qc_metrics(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
@@ -61,7 +62,10 @@ class PreProcessScanpy(TablesAnalyzer):
                 are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
         """
         self.thandler.apply_method_to_tables(
-            self._sc_qc_metrics, on_project, on_samples, **kwargs
+            self._sc_qc_metrics,
+            on_project=on_project,
+            on_samples=on_samples,
+            **kwargs,
         )
 
     def _validate_qc_metric_exist(self, table_name: str, **kwargs) -> None:
@@ -93,13 +97,14 @@ class PreProcessScanpy(TablesAnalyzer):
     def _filter_housekeeping_genes(
         self,
         table_name: str,
+        *,
         filter_mt: bool = True,
         filter_ribo: bool = True,
         filter_hb: bool = True,
     ):
         adata = self.thandler.sdata[table_name]
         #
-        _filt = Series(False, index=adata.var.index)
+        _filt = Series(data=False, index=adata.var.index)
         #
         if filter_mt:
             _filt = _filt | adata.var_names.str.startswith("MT-")
@@ -115,6 +120,7 @@ class PreProcessScanpy(TablesAnalyzer):
     def _preprocess(
         self,
         table_name: str,
+        *,
         filter_housekeeping: bool = True,
         qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -161,6 +167,7 @@ class PreProcessScanpy(TablesAnalyzer):
     @_docstring.interpd
     def preprocess(
         self,
+        *,
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
@@ -172,7 +179,10 @@ class PreProcessScanpy(TablesAnalyzer):
             %(on_samples)s
         """
         self.thandler.apply_method_to_tables(
-            self._preprocess, on_project, on_samples, **kwargs
+            self._preprocess,
+            on_project=on_project,
+            on_samples=on_samples,
+            **kwargs,
         )
 
 

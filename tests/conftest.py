@@ -1,5 +1,4 @@
 # pylint: skip-file
-# flake8: noqa: E402
 """my conftest."""
 
 import shutil
@@ -8,9 +7,9 @@ from pathlib import Path
 import dask
 import dask.array as da
 import geopandas as gpd
-import matplotlib
+import matplotlib as mpl
 
-matplotlib.use("Agg")
+mpl.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np

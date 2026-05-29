@@ -2,6 +2,8 @@
 
 """functions to generate test data for tests."""
 
+from typing import ClassVar
+
 import pandas as pd
 import pyarrow as pa
 from shapely.geometry import Polygon
@@ -10,13 +12,13 @@ from shapely.geometry import Polygon
 class AxesTestData:
     """Class to generate synthetic axes data for testing."""
 
-    AXES2D = [
+    AXES2D: ClassVar[list[dict]] = [
         {"name": "c", "type": "channel"},
         {"name": "y", "type": "space", "unit": "micrometer"},
         {"name": "x", "type": "space", "unit": "micrometer"},
     ]
 
-    AXES3D = [
+    AXES3D: ClassVar[list[dict]] = [
         {"name": "c", "type": "channel"},
         {"name": "z", "type": "space", "unit": "micrometer"},
         {"name": "y", "type": "space", "unit": "micrometer"},
@@ -24,13 +26,13 @@ class AxesTestData:
     ]
 
 
+# fmt: off
+
+
 class AstroPathTestData:
     """Class to generate synthetic AstroPath data for testing."""
 
-    # fmt: off
-    # flake8: noqa: E501
-
-    MERGECONFIG = pd.DataFrame(
+    MERGECONFIG: ClassVar[pd.DataFrame] = pd.DataFrame(
 
         [
             ["16", "10", "1", "1", "DAPI", "DNA", "Nucleus", "NA", "NA", "0", "0", "0", "NA", "0000FF"],
@@ -48,7 +50,7 @@ class AstroPathTestData:
         ]
     )
 
-    ANNOTATIONS =  pd.DataFrame(
+    ANNOTATIONS: ClassVar[pd.DataFrame] = pd.DataFrame(
         [
             ["0", "1", "tissue", "FFFF00", "1", "poly"],
             ["0", "2", "disease", "00FF00", "1", "poly"],
@@ -57,17 +59,17 @@ class AstroPathTestData:
         columns=["sampleid", "layer", "name", "color", "visible", "poly"],
     )
 
-    FIELDS = pd.DataFrame(
+    FIELDS: ClassVar[pd.DataFrame] = pd.DataFrame(
         [
-            ["1","1000","2000","500","400","1250","2200","1638673174","test_[1250,2200].im3", "10000", "20000", "1", "1500", "2400", "0.145", "0.001", "0.123", "1250", "1750", "2200", "2600", "1", "1"],
-            ["2","1500","2000","500","400","1750","2200","1638673214","test_[1750,2200].im3", "11000", "20000", "1", "2000", "2400", "0.146", "0.001", "0.125", "1750", "2250", "2200", "2600", "2", "1"],
+            ["1", "1000", "2000", "500", "400", "1250", "2200", "1638673174", "test_[1250,2200].im3", "10000", "20000", "1", "1500", "2400", "0.145", "0.001", "0.123", "1250", "1750", "2200", "2600", "1", "1"],
+            ["2", "1500", "2000", "500", "400", "1750", "2200", "1638673214", "test_[1750,2200].im3", "11000", "20000", "1", "2000", "2400", "0.146", "0.001", "0.125", "1750", "2250", "2200", "2600", "2", "1"],
         ],
         columns=[
             "n", "x", "y", "w", "h", "cx", "cy", "t", "file", "ix", "iy", "gc", "px", "py", "cov_x_x", "cov_x_y", "cov_y_y", "mx1", "mx2", "my1", "my2", "gx", "gy"
         ]
     )
 
-    REGIONS = pd.DataFrame(
+    REGIONS: ClassVar[pd.DataFrame] = pd.DataFrame(
         [
             ["101", "0", "1", "1", "0", "Polygon", "4", "POLYGON ((1000 1000,2000 1000,2000 2000,1000 2000,1000 1000))"],
             ["102", "0", "1", "2", "0", "Polygon", "4", "POLYGON ((2000 1000,3000 1000,3000 2000,2000 2000,2000 1000))"]
@@ -77,7 +79,7 @@ class AstroPathTestData:
         ]
     )
 
-    CELLS = pa.table(
+    CELLS: ClassVar[pa.Table] = pa.table(
         {
             "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
             "sampleid": pa.array([1, 1, 1, 1, 1], type=pa.int64()),
@@ -105,7 +107,7 @@ class AstroPathTestData:
         }
     )
     #
-    BOUNDARIES = pa.table(
+    BOUNDARIES: ClassVar[pa.Table] = pa.table(
         {
             "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
             "hpfid": pa.array([100, 100, 100, 200, 200], type=pa.int64()),
@@ -122,7 +124,7 @@ class AstroPathTestData:
         }
     )
     #
-    NUCLEUS_BOUNDARIES = pa.table(
+    NUCLEUS_BOUNDARIES: ClassVar[pa.Table] = pa.table(
         {
             "cellid": pa.array([1, 2, 3, 4, 5], type=pa.int64()),
             "hpfid": pa.array([100, 100, 100, 200, 200], type=pa.int64()),
@@ -143,7 +145,7 @@ class AstroPathTestData:
 class SyntheticTestData:
     """Class to generate synthetic data for testing."""
 
-    POLYGONS = [
+    POLYGONS: ClassVar[list[dict]] = [
         {
             "sampleid": "S1",
             "cell_id": "S1_cell_1",
@@ -194,11 +196,13 @@ class SyntheticTestData:
         },
     ]
 
+# fmt: on
+
 
 class TransformsTestData:
-    """Class to generate synthetic OME-ZARR metadata for testing displacement fields."""
+    """Class to generate synthetic OME-ZARR metadata for testing transforms."""
 
-    AFFINE = {
+    AFFINE: ClassVar[dict] = {
         "type": "affine",
         "affine": [
             [1.5, 0.0, 10.0],
@@ -208,7 +212,7 @@ class TransformsTestData:
         "output": "global",
     }
 
-    DISPLACEMENTS = {
+    DISPLACEMENTS: ClassVar[dict] = {
         "coordinateSystems": [
             {
                 "name": "global",
@@ -237,7 +241,7 @@ class TransformsTestData:
         ],
     }
 
-    BIJECTION = {
+    BIJECTION: ClassVar[dict] = {
         "type": "bijection",
         "forward": {
             "type": "sequence",

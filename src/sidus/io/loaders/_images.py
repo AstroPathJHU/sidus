@@ -4,7 +4,7 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, TypeAlias
+from typing import Any, ClassVar, TypeAlias
 
 import dask.array as da
 import nibabel as nib
@@ -22,7 +22,8 @@ from sidus.io.loaders._transforms import (
     _transform_from_xarray,
     validate_transform_dict,
 )
-from sidus.tools.image_utils import (
+from sidus.logging.exceptions import _image_io_errors
+from sidus.shared.utils.image_utils import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,
@@ -91,11 +92,7 @@ class ImageReaderBase:
             xarrays = list(xarrays.values())
         #
         if not all(isinstance(arr, DataArray) for arr in xarrays):
-            raise ValueError(
-                "Expected a list of xarrays or a mapping of name to xarray, "
-                f"got {type(xarrays)} with elements of types "
-                f"{[type(arr) for arr in xarrays]}."
-            )
+            raise _image_io_errors.InvalidDataTreeConversionInputError(xarrays)
         #
         ref_shape = xarrays[0].shape[-2:]
         #
@@ -133,11 +130,7 @@ class DataArrayImageReader(ImageReaderBase):
             image = image["image"]
         #
         if not isinstance(image, DataArray):
-            raise ValueError(
-                "Expected a DataArray or Dataset with 'image' variable, "
-                f"got {type(image)}. This is likely an internal error, "
-                "please report this issue."
-            )
+            raise _image_io_errors.InvalidXArrayInputError(image)
         #
         return _validate_image_dims(image)
 
@@ -201,10 +194,7 @@ class DataTreeImageReader(DataArrayImageReader):
         scales = [k for k in z.group_keys() if k.startswith("scale")]
         #
         if not scales:
-            raise ValueError(
-                "Expected a datatree store with groups named as 'scaleN', "
-                f"got {z.group_keys()}."
-            )
+            raise _image_io_errors.InvalidDataTreeStoreError(z.group_keys())
         #
         scales = sorted(scales, key=lambda x: int(x.replace("scale", "")))
         #
@@ -217,6 +207,11 @@ class DataTreeImageReader(DataArrayImageReader):
         transforms = self._get_transform(data[0])
         #
         return self._to_data_tree(data, transforms=transforms)
+
+
+LABEL_NDIMS = 2
+IMAGE_DIMS = 3
+NIFTI_DIMS = 5
 
 
 class NIFTIImageReader(ImageReaderBase):
@@ -241,7 +236,7 @@ class NIFTIImageReader(ImageReaderBase):
         scale = dict(zip(["y", "x"], properties.spacing, strict=True))
         origin = dict(zip(["y", "x"], properties.origin, strict=True))
         #
-        dims = ("y", "x") if image.ndim == 2 else ("c", "y", "x")
+        dims = ("y", "x") if image.ndim == LABEL_NDIMS else ("c", "y", "x")
         #
         image: DataArray = to_spatial_image(
             image, dims=dims, scale=scale, translation=origin
@@ -256,15 +251,15 @@ class NIFTIImageReader(ImageReaderBase):
         nib_image: SpatialImage = nib.load(filepath)
         ndim = nib_image.ndim
         #
-        if ndim not in (3, 5):
-            raise ValueError("Conversion only supported for 3D, or 5D images")
+        if ndim not in (IMAGE_DIMS, NIFTI_DIMS):
+            raise _image_io_errors.UnsupportedNiftiDimensionsError(ndim)
         #
         image = da.from_array(
             nib_image.get_fdata(caching="unchanged", dtype=np.float64),
             chunks="auto",
         )
         #
-        if ndim == 5:
+        if ndim == NIFTI_DIMS:
             image = da.squeeze(image)
         #
         return self._to_spatial_image(image)
@@ -285,7 +280,7 @@ class NDPIImageReader(ImageReaderBase):
     YRESOLUTION_TAG = "YResolution"
     RESOLUTIONUNIT_TAG = "ResolutionUnit"
     #
-    RESOLUTION_UNIT_TO_UM = {
+    RESOLUTION_UNIT_TO_UM: ClassVar[dict[int, float | None]] = {
         1: None,
         2: 25_400,  # inches
         3: 10_000,  # centimeters
@@ -306,9 +301,8 @@ class NDPIImageReader(ImageReaderBase):
             for i, level in enumerate(ndpi_tiff.series[0].levels):
                 #
                 if len(level.pages) != 1:
-                    raise ValueError(
-                        "Internal error reading ndpi, expected one page per "
-                        f"level got {len(level.pages)} pages in level {i}",
+                    raise _image_io_errors.InvalidNdpiLevelPagesError(
+                        len(level.pages), i
                     )
                 #
                 store = tifffile.imread(
@@ -396,8 +390,9 @@ class OMEZarrImageReader(ImageReaderBase):
         image_node_list = list(Reader(image_loc)())
         #
         if len(image_node_list) != 1:
-            raise ValueError(
-                f"Expected exactly one root node, found {len(image_node_list)}"
+            error_type = "root node"
+            raise _image_io_errors.InvalidOMEZarrMetadataCountError(
+                error_type, len(image_node_list)
             )
         #
         self._loaded_node = image_node_list[0].load(Multiscales)
@@ -412,9 +407,9 @@ class OMEZarrImageReader(ImageReaderBase):
         )
         #
         if len(multiscale_attrs) != 1:
-            raise ValueError(
-                "Expected exactly one multiscale definition, "
-                f"found {len(multiscale_attrs)}"
+            error_type = "multiscale definition"
+            raise _image_io_errors.InvalidOMEZarrMetadataCountError(
+                error_type, len(multiscale_attrs)
             )
         return multiscale_attrs
 
@@ -430,16 +425,13 @@ class OMEZarrImageReader(ImageReaderBase):
         axes = self._node.metadata.get("axes", None)
         #
         if axes is None and default_coordinate_system is None:
-            raise ValueError(
-                "No axes defined in metadata or coordinate systems. This is "
-                "likely an error in the zarr store."
-            )
+            raise _image_io_errors.MissingAxesMetadataError
         if axes is not None and default_coordinate_system is not None:
             if default_coordinate_system["axes"] != axes:
-                raise ValueError(
-                    "Axes defined in coordinate systems do not match "
-                    "axes defined in metadata. This is likely an error in "
-                    "the zarr store."
+                raise _image_io_errors.TransformAxesCountMismatchError(
+                    len(default_coordinate_system["axes"]),
+                    len(axes),
+                    coordinate_systems,
                 )
         elif axes is not None and default_coordinate_system is None:
             coordinate_systems[DEFAULT_COORDINATE_SYSTEM] = {
@@ -451,6 +443,7 @@ class OMEZarrImageReader(ImageReaderBase):
     def _get_coordinate_system_axes(
         self,
         name: str | None = None,
+        *,
         spatial: bool = False,
         fallback: bool = False,
     ) -> list[dict]:
@@ -475,11 +468,7 @@ class OMEZarrImageReader(ImageReaderBase):
             axes = coordinate_system.get("axes", [])
         #
         if not axes:
-            raise ValueError(
-                f"Could not find axes for coordinate system {name} in "
-                "provided coordinate systems. Please ensure the coordinate "
-                "system is defined with axes or provide a default definition."
-            )
+            raise _image_io_errors.MissingCoordinateSystemAxesError(name)
         #
         if spatial:
             return [axis for axis in axes if axis["type"] == "space"]
@@ -502,9 +491,8 @@ class OMEZarrImageReader(ImageReaderBase):
         for transform in transforms:
             #
             if "input" not in transform or "output" not in transform:
-                raise ValueError(
-                    "Each transform must have 'input' and 'output' "
-                    "coordinate systems defined."
+                raise _image_io_errors.MissingTransformCoordinateSystemsError(
+                    transform
                 )
             #
             input_axes = self._get_coordinate_system_axes(transform["input"])
@@ -513,11 +501,8 @@ class OMEZarrImageReader(ImageReaderBase):
             )
             #
             if len(input_axes) != len(output_axes):
-                raise ValueError(
-                    "Input and output coordinate systems for a transform must "
-                    "have the same number of axes. Found "
-                    f"{len(input_axes)} input axes and {len(output_axes)} "
-                    f"output axes for transform {transform}."
+                raise _image_io_errors.TransformAxesCountMismatchError(
+                    len(input_axes), len(output_axes), transform
                 )
             #
             new_transforms.append(
@@ -543,19 +528,11 @@ class OMEZarrImageReader(ImageReaderBase):
         output_cs = [t["output"]["name"] for t in transforms]
         #
         if output_cs.count("physical") > 1:
-            raise ValueError(
-                "Multiple transformations have the 'physical' output "
-                "coordinate system defined. This may be a result of "
-                "multiple transformations missing output coordinate system "
-                "definitions. Only one output coordinate transformation can "
-                "have a missing definition, which is taken "
-                "to specify the physical coordinate system."
-            )
+            raise _image_io_errors.MultiplePhysicalTransformError
         #
         if len(set(output_cs)) != len(output_cs):
-            raise ValueError(
-                "output coordinate systems must be unique across "
-                f"transformations, found duplicates in {output_cs}."
+            raise _image_io_errors.DuplicateOutputCoordinateSystemsError(
+                output_cs
             )
         #
         if "global" not in output_cs:
@@ -585,12 +562,10 @@ class OMEZarrImageReader(ImageReaderBase):
 
     def read(self, **_) -> DataTree:
         """Read the image and return as a DataTree."""
-        if _get_astropath_image_version(self._image_path) != "1.0":
-            raise ValueError(
-                "Unsupported AstroPath ImageVersion. Expected '1.0', got "
-                f"{_get_astropath_image_version(self._image_path)} (Note a "
-                "value of 0.0 may indicate this is not an AstroPath OME ZARR "
-                "image which is not yet implemented)."
+        image_version = _get_astropath_image_version(self._image_path)
+        if image_version != "1.0":
+            raise _image_io_errors.UnsupportedAstroPathImageVersionError(
+                image_version
             )
         #
         transforms = self._get_transforms()
@@ -622,16 +597,11 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         coordinate_systems = self.attrs.get("coordinateSystems", [])
         if not coordinate_systems:
-            raise ValueError(
-                "No coordinate transformations found in attributes. This is "
-                "required to define the coordinate system for a displacement "
-                "field store."
-            )
+            raise _image_io_errors.MissingDisplacementCoordinateSystemsError
         if len(coordinate_systems) > 1:
-            raise ValueError(
-                "Multiple coordinate transformations found in attributes. "
-                "This is not currently supported for displacement field "
-                "images."
+            error_type = "coordinateSystems"
+            raise _image_io_errors.MultipleDisplacementMetadataEntriesError(
+                error_type, coordinate_systems
             )
         #
         coordinate_system = coordinate_systems[0]
@@ -648,9 +618,8 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         ]
         #
         if len(displacement_axes) != 1:
-            raise ValueError(
-                "Expected exactly one displacement axis. "
-                f"Found {len(displacement_axes)}."
+            raise _image_io_errors.InvalidDisplacementAxisCountError(
+                len(displacement_axes)
             )
         return coordinate_system
 
@@ -659,10 +628,9 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         transforms = self.attrs.get("coordinateTransformations", [])
         #
         if len(transforms) > 1:
-            raise ValueError(
-                "Multiple coordinate transformations found in attributes. "
-                "This is not currently supported for displacement field "
-                "images."
+            error_type = "coordinateTransformations"
+            raise _image_io_errors.MultipleDisplacementMetadataEntriesError(
+                error_type, transforms
             )
         #
         if not transforms:
@@ -695,8 +663,8 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
                 translation = list(step["translation"])
 
         if len(scale) != ndim or len(translation) != ndim:
-            raise ValueError(
-                "Scale and translation must have one value per spatial axis."
+            raise _image_io_errors.InvalidScaleTranslationLengthError(
+                scale, translation, ndim
             )
         #
         translation = [t + 0.5 for t in translation]
@@ -721,9 +689,8 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         ]
         #
         if data.ndim != len(dims):
-            raise ValueError(
-                f"Data has {data.ndim} dimensions but metadata defines "
-                f"{len(dims)} axes: {dims}."
+            raise _image_io_errors.DisplacementDataAxesMismatchError(
+                data.ndim, len(dims), dims
             )
         #
         data = _validate_image_dims(data, input_dims=dims)
@@ -753,6 +720,8 @@ IMAGE_READER_REGISTRY = {
     ImageType.DISPLACEMENTS: OMEZarrDisplacementFieldReader,
 }
 
+ZARR_ARRAY_KEYS = 4
+
 
 class ImageReader:
     """Class for reading images from various store formats."""
@@ -777,7 +746,7 @@ class ImageReader:
         z = ZarrLocation(image_path)
         #
         if not z.exists():
-            raise ValueError(f"Provided store {image_path} does not exist.")
+            raise _image_io_errors.MissingZarrStoreError(image_path)
         #
         if z.zgroup:
             return ImageType.OMEZARR
@@ -785,20 +754,14 @@ class ImageReader:
         zstore = zarr.open(z.path, mode="r")
         #
         array_keys = list(zstore.array_keys())
-        if len(array_keys) == 4:
+        if len(array_keys) == ZARR_ARRAY_KEYS:
             return ImageType.DATAARRAY
         #
         group_keys = list(zstore.group_keys())
         if group_keys and all(k.startswith("scale") for k in group_keys):
             return ImageType.DATATREE
         #
-        raise ValueError(
-            "Could not infer zarr type for the given location: "
-            f"{z.path}. Expected an ome-zarr, dataarray, or "
-            "datatree store. If the store appears to follow the, "
-            "documented specifications please report this issue "
-            "on GitHub with a reproducible example."
-        )
+        raise _image_io_errors.UnrecognizedZarrTypeError(z.path)
 
     def _infer_image_type(self, image_path: ImageInputTypes) -> str:
         """Infer the type of the input image based on its type and structure.
@@ -815,9 +778,7 @@ class ImageReader:
             return ImageType.DATATREE
         #
         if not isinstance(image_path, (str, Path)):
-            raise TypeError(
-                f"Expected a string or Path, got {type(image_path)}"
-            )
+            raise _image_io_errors.InvalidImagePathTypeError(image_path)
         suf = "".join(Path(image_path).suffixes).lower()
         #
         if suf.endswith((".nii", ".nii.gz")):
@@ -833,10 +794,7 @@ class ImageReader:
             return ImageType.DISPLACEMENTS
 
         #
-        raise ValueError(
-            f"Unsupported image path: {image_path}. "
-            "Expected a path to a .zarr store or .ndpi file."
-        )
+        raise _image_io_errors.InvalidImageInputError(image_path)
 
     def get_image_reader(self, reader_type: str) -> ImageReaderBase:
         """Get the appropriate image reader class based on the inferred type.
@@ -849,7 +807,7 @@ class ImageReader:
         """
         reader_class = IMAGE_READER_REGISTRY.get(reader_type)
         if reader_class is None:
-            raise ValueError(f"Reader type {reader_type} is not valid.")
+            raise _image_io_errors.InvalidImageReaderTypeError(reader_type)
         return reader_class
 
 

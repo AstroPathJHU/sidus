@@ -1,6 +1,7 @@
 """plotting constants for defaults and things."""
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 import panel as pn
@@ -10,13 +11,16 @@ import panel as pn
 class PlotOptions:
     """dataclass for the metric plot option defaults."""
 
-    OVERLAY = {"width": 800, "height": 600}
+    OVERLAY: ClassVar[dict[str, int]] = {"width": 800, "height": 600}
 
-    BASE = {"framewise": True}
+    BASE: ClassVar[dict[str, bool]] = {"framewise": True}
 
     #
-    COLORBAR = {"colorbar": True, "colorbar_opts": {"width": 15}}
-    CATEGORICAL_LEGEND = {
+    COLORBAR: ClassVar[dict[str, bool | dict[str, int]]] = {
+        "colorbar": True,
+        "colorbar_opts": {"width": 15},
+    }
+    CATEGORICAL_LEGEND: ClassVar[dict[str, dict[str, str | int]]] = {
         "legend_opts": {
             "label_text_font_size": "11px",
             "label_standoff": 3,
@@ -26,27 +30,34 @@ class PlotOptions:
         }
     }
     #
-    BASE_METRICS_OPTIONS = BASE.copy()
+    BASE_METRICS_OPTIONS: ClassVar[dict[str, bool | dict[str, int]]] = (
+        BASE.copy()
+    )
     BASE_METRICS_OPTIONS.update(CATEGORICAL_LEGEND.copy())
-    HISTOGRAM = BASE_METRICS_OPTIONS.copy()
+    HISTOGRAM: ClassVar[dict[str, bool | dict[str, int]]] = (
+        BASE_METRICS_OPTIONS.copy()
+    )
     HISTOGRAM.update({"alpha": 0.45})
-    VIOLIN = BASE_METRICS_OPTIONS.copy()
+    VIOLIN: ClassVar[dict[str, bool | dict[str, int]]] = (
+        BASE_METRICS_OPTIONS.copy()
+    )
     VIOLIN.update({"violin_fill_alpha": 0.75, "inner": None})
-    BAR = BASE_METRICS_OPTIONS.copy()
+    BAR: ClassVar[dict[str, bool | dict[str, int]]] = (
+        BASE_METRICS_OPTIONS.copy()
+    )
     BAR.update({"alpha": 0.75})
-    #
-    SCATTER = BASE.copy()
+    # scatter options (also previously used width and height of 400).
+    SCATTER: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
     SCATTER.update(COLORBAR.copy())
     SCATTER.update(CATEGORICAL_LEGEND.copy())
     SCATTER.update({"legend_offset": (10, 100), "legend_position": "right"})
     #
-    DYNAMIC_SCATTER = BASE.copy()
-    # SCATTER.update({"width": 400, "height": 400})
+    DYNAMIC_SCATTER: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
     #
-    CATEGORY = SCATTER.copy()
-    CONTINOUS = SCATTER.copy()
+    CATEGORY: ClassVar[dict[str, bool | dict[str, int]]] = SCATTER.copy()
+    CONTINOUS: ClassVar[dict[str, bool | dict[str, int]]] = SCATTER.copy()
     #
-    HEATMAP = {
+    HEATMAP: ClassVar[dict[str, bool | dict[str, int]]] = {
         "framewise": True,
         "xaxis": "bare",
         "height": 400,
@@ -57,7 +68,9 @@ class PlotOptions:
     }
     HEATMAP.update(COLORBAR.copy())
     #
-    HEATMAP_DENDROGRAM = HEATMAP.copy()
+    HEATMAP_DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = (
+        HEATMAP.copy()
+    )
     HEATMAP_DENDROGRAM.update(
         {
             "xaxis": None,
@@ -65,7 +78,7 @@ class PlotOptions:
         }
     )
     #
-    DENDROGRAM = {
+    DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = {
         "xlabel": "",
         "ylabel": "",
         "xaxis": None,
@@ -85,18 +98,25 @@ class PlotOptions:
     # line_join does not seem to have effect
     # line_dash as "solid" seems to improve visibility of overlaid labels
     #
-    CATEGORY_SEGMENTS = {
+    CATEGORY_SEGMENTS: ClassVar[dict[str, bool | dict[str, int]]] = {
         "show_legend": False,
-        # "line_cap": "square",
         "line_dash": "solid",
         "line_width": 20,
     }
-    CATEGORY_LABELS = {"text_font_size": "10pt", "text_color": "black"}
-    BAR_AGGERGATE_OPTIONS = {
+    CATEGORY_LABELS: ClassVar[dict[str, str | int]] = {
+        "text_font_size": "10pt",
+        "text_color": "black",
+    }
+    BAR_AGGERGATE_OPTIONS: ClassVar[dict[str, np.ufunc]] = {
         "mean": np.mean,
         "median": np.median,
         "sum": np.sum,
     }
+    #
+    SAMPLING_N_ROWS = 100000
+    DATASHADER_THRESHOLD = 10000
+    HEATMAP_OBS_MAX = 10000
+    HEATMAP_VAR_MAX = 1000
 
 
 @dataclass
@@ -169,7 +189,7 @@ class PlotDocs:
         "``var_column`` can be provided at a time."
     )
 
-    BASIC = {
+    BASIC: ClassVar[dict[str, str]] = {
         "BASIS": BASIS,
         "COLORBY": COLORBY,
         "COLUMN": COLUMN,
@@ -191,20 +211,19 @@ class PlotDocs:
 class PlotWidgets:
     """define the widgets for the plotting."""
 
-    SELECTOR = {
+    SELECTOR: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.Select,
         "align": "center",
         "sizing_mode": "scale_both",
     }
-    AUTOCOMPLETE = {
+    AUTOCOMPLETE: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.AutocompleteInput,
-        # "width": 125,
         "align": "center",
         "case_sensitive": False,
         "sizing_mode": "scale_both",
     }
 
-    MULTI_SELECT = {
+    MULTI_SELECT: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.MultiSelect,
         "size": 2,
         "min_width": 10,
@@ -212,19 +231,19 @@ class PlotWidgets:
         "width": 125,
         "align": "center",
     }
-    INT_INPUT = {
+    INT_INPUT: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.IntInput,
         "width": 125,
         "align": "center",
     }
-    CHECKBOX = {
+    CHECKBOX: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.Checkbox,
     }
-    FLOAT_INPUT = {
+    FLOAT_INPUT: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.FloatInput,
         "width": 125,
     }
-    MULTI_CHOICE_PARAMS = {
+    MULTI_CHOICE_PARAMS: ClassVar[dict[str, str | int]] = {
         "name": "Column",
         "option_limit": 5,
         "search_option_limit": 5,
@@ -234,7 +253,7 @@ class PlotWidgets:
         "sizing_mode": "scale_both",
         "align": "center",
     }
-    DEBUG_STYLES = {
+    DEBUG_STYLES: ClassVar[dict[str, str]] = {
         "background": "#332E2E",
         "padding": "20px",
         "border": "1px solid black",
@@ -246,7 +265,7 @@ class PlotWidgets:
 class MetricWidgets:
     """define the widgets for the metric plotting."""
 
-    TOP = {
+    TOP: ClassVar[dict[str, str | int]] = {
         "table_name": PlotWidgets.SELECTOR,
         "basis": {
             "type": pn.widgets.RadioButtonGroup,
@@ -256,18 +275,18 @@ class MetricWidgets:
         },
     }
     #
-    BOTTOM_LEFT = {
+    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {
         "var_column": PlotWidgets.SELECTOR,
         "colorby": PlotWidgets.SELECTOR,
         "colorby_groups": PlotWidgets.MULTI_SELECT,
     }
     #
-    BOTTOM_RIGHT = {
+    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
         "layer": PlotWidgets.SELECTOR,
         "groupby": PlotWidgets.SELECTOR,
         "groupby_groups": PlotWidgets.MULTI_SELECT,
     }
-    BOTTOM_RIGHT_HISTOGRAM = {
+    BOTTOM_RIGHT_HISTOGRAM: ClassVar[dict[str, str | int]] = {
         "layer": PlotWidgets.SELECTOR,
         "kde": {
             "type": pn.widgets.Checkbox,
@@ -283,26 +302,26 @@ class MetricWidgets:
 class ScatterWidgets:
     """define the widgets for the scatter plotting."""
 
-    TOP_LEFT = {
+    TOP_LEFT: ClassVar[dict[str, str | int]] = {
         "table_name": PlotWidgets.SELECTOR,
         "layer": PlotWidgets.SELECTOR,
         "x_dimension": PlotWidgets.SELECTOR,
     }
     #
-    TOP_RIGHT = {
+    TOP_RIGHT: ClassVar[dict[str, str | int]] = {
         "basis": PlotWidgets.SELECTOR,
         "var_column": PlotWidgets.SELECTOR,
         "y_dimension": PlotWidgets.SELECTOR,
     }
     #
-    BOTTOM_LEFT = {
+    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {
         "colorby": PlotWidgets.SELECTOR,
         "uselog": {
             "type": pn.widgets.Checkbox,
         },
     }
     #
-    BOTTOM_RIGHT = {
+    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
         "colorby_groups": PlotWidgets.MULTI_SELECT,
     }
 
@@ -311,26 +330,24 @@ class ScatterWidgets:
 class HeatmapWidgets:
     """define the widgets for the heatmap plotting."""
 
-    TOP_LEFT = {
+    TOP_LEFT: ClassVar[dict[str, str | int]] = {
         "table_name": PlotWidgets.SELECTOR,
         "layer": PlotWidgets.SELECTOR,
         "groupby": PlotWidgets.SELECTOR,
     }
     #
-    TOP_RIGHT = {
+    TOP_RIGHT: ClassVar[dict[str, str | int]] = {
         "var_column": PlotWidgets.SELECTOR,
         "var_names": PlotWidgets.SELECTOR,
-        # "groupby_groups": PlotWidgets.SELECTOR,
-        # "var_groups": PlotWidgets.SELECTOR,
     }
     #
-    BOTTOM_LEFT = {
+    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {
         "rank_obs_by": PlotWidgets.SELECTOR,
         "rank_var_by": PlotWidgets.SELECTOR,
         "rank_key": PlotWidgets.SELECTOR,
     }
     #
-    BOTTOM_RIGHT = {
+    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
         "n_obs": {
             "type": pn.widgets.IntSlider,
         },
@@ -350,78 +367,30 @@ class HeatmapWidgets:
 class PCAHeatmapWidgets:
     """define the widgets for the PCA heatmap plotting."""
 
-    TOP_LEFT = {
+    TOP_LEFT: ClassVar[dict[str, str | int]] = {
         "table_name": PlotWidgets.SELECTOR,
         "dimension": PlotWidgets.INT_INPUT,
     }
     #
-    TOP_RIGHT = {
+    TOP_RIGHT: ClassVar[dict[str, str | int]] = {
         "layer": PlotWidgets.SELECTOR,
         "uselog": {
             "type": pn.widgets.Checkbox,
         },
-        # "groupby_groups": PlotWidgets.SELECTOR,
-        # "var_groups": PlotWidgets.SELECTOR,
     }
     #
-    BOTTOM_LEFT = {
+    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {
         "n_obs": PlotWidgets.INT_INPUT,
     }
     #
-    BOTTOM_RIGHT = {
+    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
         "n_var": PlotWidgets.INT_INPUT,
     }
 
 
-class ShowShapesOptions:
+@dataclass
+class SpatialPlotDefaults:
     """options for showing shapes."""
 
-    DATASHADE = {
-        "how": "eq_hist",
-        "alpha": 255,
-        "min_alpha": 40,
-        "span": None,
-        "name": None,
-        "color_baseline": None,
-        "rescale_discrete_levels": False,
-    }
-    DATASHADE_DISCRETE = DATASHADE.copy()
-    DATASHADE_DISCRETE.update(
-        {
-            "rescale_discrete_levels": True,
-            "color_baseline": 0,
-            "min_alpha": 125,
-        }
-    )
-    #
-    DATASHADE_SPREAD = {
-        "spread": 1,
-        "spread_shape": "circle",
-        "spread_how": None,
-        "spread_mask": None,
-    }
-    #
-    DATASHADE_DYNSPREAD = {
-        "dynspread": 0.5,
-        "dynspread_max_px": 3,
-        "dynspread_shape": "circle",
-        "dynspread_how": None,
-    }
-    #
-    GEOM_CELLS_POINTS = {"alpha": 0.75, "edgecolor": "none", "lw": 0.25}
-    #
-    GEOM_CELLS_POLY = {"alpha": 0.25, "lw": 0.45}
-    #
-    GEOM_SHAPES = {"alpha": 0.05, "lw": 1}
-    #
-    DISCRETE_GEO_LEGEND = {
-        "ncols": 1,
-        "loc": "center left",
-        "bbox_to_anchor": (1, 0.5),
-        "framealpha": 0.9,
-        "fancybox": True,
-        "markerscale": 0.6,
-        "fontsize": "xx-small",
-    }
-    #
-    CONTINOUS_GEO_LEGEND = {"fraction": 0.1, "shrink": 0.6}
+    FONTSIZE = 6
+    CELLS_AS_POINTS_THRESHOLD = 5000

@@ -56,10 +56,12 @@ class ObsVarElementBase(ParamPlotBase):
     def __init__(self, **params):
         super().__init__(**params)
         if not self.indices or not isinstance(self.indices, dict):
-            raise ValueError(
-                f"Indices must be provided to create {self.kind} "
-                f"and must be a dictionary not {type(self.indices)}."
+            no_indices = (
+                "No indices provided. Indices provided are not a dictionary. "
+                f"Got type {type(self.indices)}."
             )
+
+            raise TypeError(no_indices)
         if not self.groupby_order:
             self.groupby_order = list(self.indices.keys())
 
@@ -262,10 +264,12 @@ class Dendrogram(ObsVarElementBase):
         information.
         """
         if dendrogram_data is None or not isinstance(dendrogram_data, dict):
-            raise ValueError(
-                "Dendrogram data must be provided and must be a dictionary,"
-                f" but got {type(dendrogram_data)}."
+            invalid_dendrogram_data = (
+                "Invalid dendrogram data provided. Dendrogram data must be a "
+                "dictionary containing the necessary coordinates and "
+                f"categories. Got type {type(dendrogram_data)}."
             )
+            raise TypeError(invalid_dendrogram_data)
         #
         if "dendrogram_info" in dendrogram_data:
             groupby_order = dendrogram_data["categories_ordered"]

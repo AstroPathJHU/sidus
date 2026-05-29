@@ -91,7 +91,7 @@ class GeomStyle(ShapeStyle):
     """
     legend_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
-    Additional keyword arguments passed to :func:`matplotlib.axes.Axes.legend`.
+    Additional arguments passed to :meth:`~matplotlib.axes.Axes.legend`.
 
     These are the arguments passed to the legend kwargs argument.
     """
@@ -106,9 +106,9 @@ class GeomStyle(ShapeStyle):
 
     def __post_init__(
         self,
-        as_datashader: bool = False,
-        as_geopandas: bool = False,
-        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        as_datashader: bool,
+        as_geopandas: bool,
+        legend_kwargs: Mapping[str, Any],
     ):
         super().__post_init__(as_datashader, as_geopandas)
         self.legend_kwds = {**legend_kwargs, **self.legend_kwds}
@@ -117,6 +117,9 @@ class GeomStyle(ShapeStyle):
             self.edgelw = self.lw
         if self.edgealpha is None:
             self.edgealpha = self.alpha
+
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
+        """Set the marker size based on the number of geometries."""
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -181,7 +184,7 @@ class CellsPointsGeomStyle(GeomStyle):
     Scaling factor for marker size of cell point elements.
     """
 
-    def _set_markersize(self, ganno: GeoDataFrame):
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
         """Set the marker size based on the number of geometries."""
         if self.markersize is not None:
             return
@@ -216,7 +219,7 @@ class CellsPointsGeomStyle(GeomStyle):
 class SpotsGeomStyle(CellsPointsGeomStyle):
     """Style for spot geometry display in spatial plots.
 
-    Inherits from :class:`.GeomStyle` and adds additional styling
+    Inherits from :class:`~.GeomStyle` and adds additional styling
     options specific to spot geometries.
     """
 
@@ -225,7 +228,8 @@ class SpotsGeomStyle(CellsPointsGeomStyle):
     Scaling factor for marker size of spot elements.
     """
 
-    def _set_markersize(self, ganno: GeoDataFrame):
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
+        """Set the marker size based on the radius of the geometries."""
         if "radius" in ganno.columns:
             ganno["geometry"] = ganno["geometry"].buffer(
                 ganno.radius * self.markerscaling

@@ -19,8 +19,8 @@ from sidus.shared._constants import (
     ScatterWidgets,
 )
 from sidus.shared._docs import _docstring
-from sidus.tools._math import get_histogram, get_histogram_parameters
-from sidus.tools._utils import (
+from sidus.shared.utils._math import get_histogram, get_histogram_parameters
+from sidus.shared.utils._utils import (
     StratifiedSampler,
     _get_std_title,
     _is_discrete,
@@ -74,13 +74,13 @@ class MetricsPlotBase(HVSDataPlotBase):
     def _column_name(self):
         """The label for the column to be plotted."""
 
-    def _default_grouping_categories(self, with_columns=False):
+    def _default_grouping_categories(self, *, with_columns=False):
         """Used to get the grouping categories for colorby or groupby."""
         elem = "var" if self.basis == "var_columns" else "obs"
         gopts = _select_adata_elements_by_nunique(self.adata, elem, 1, 100)
         if with_columns:
-            return ["None", "columns"] + gopts
-        return ["None"] + gopts
+            return ["None", "columns", *gopts]
+        return ["None", *gopts]
 
     def _on_basis_change(self):
         #
@@ -196,7 +196,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         cols = len(self.groupby_groups)
         #
         for group in sorted(self.groupby_groups):
-            group_id = f"{self.groupby}: {str(group)} - "
+            group_id = f"{self.groupby}: {group!s} - "
             group_df = df.loc[df["group"] == group]
             unique_colors = sorted(group_df["color"].unique())
             overlay = self._render_histogram_overlay(
@@ -240,11 +240,12 @@ class MetricsPlotBase(HVSDataPlotBase):
     def _render_bar(self, df):
         #
         if self.agg_func not in PlotOptions.BAR_AGGERGATE_OPTIONS:
-            raise ValueError(
+            invalid_agg_func_error = (
                 f"Invalid aggregation function: {self.agg_func}. "
                 "Available options are: "
                 f"{', '.join(PlotOptions.BAR_AGGERGATE_OPTIONS.keys())}."
             )
+            raise ValueError(invalid_agg_func_error)
         agg_func = PlotOptions.BAR_AGGERGATE_OPTIONS.get(self.agg_func)
         #
         kdims, vdims, group = self._get_dims()
@@ -284,20 +285,21 @@ class MetricsPlotBase(HVSDataPlotBase):
         if column is None:
             return
         if not isinstance(column, (str, list)):
-            raise TypeError(
+            invalid_input_error = (
                 f"Invalid column type: {type(column)}, column "
-                "should be None, a string, list of strings, or"
-                " a set of mappings."
+                "should be None, a string, or a list of strings."
             )
+            raise TypeError(invalid_input_error)
         column = [column] if isinstance(column, str) else column
         if len(column) > 1 and self.colorby != "columns":
-            raise ValueError(
+            invalid_input_error = (
                 "Passing a list of `columns` with `colorby`!= `columns` "
                 "implies rendering multiple plots. When rendering as a "
                 "layout all plots rendered together should use `colorby` "
                 "as `columns` or `columns` should be a list of strings or "
                 "a mapping of plot ids to single columns."
             )
+            raise ValueError(invalid_input_error)
         self.column.value = column
 
     def _render_layout(self, column, table_name):
@@ -327,7 +329,9 @@ class MetricsPlotBase(HVSDataPlotBase):
                 self._on_table_name_change()
             if isinstance(self.columns, list):
                 for column in self.columns:
-                    layouts.append(self._render_layout(column, table_name))
+                    layouts.append(  # noqa: PERF401
+                        self._render_layout(column, table_name)
+                    )
             elif isinstance(self.columns, dict):
                 for (
                     self.column_id,  # noqa: B020
@@ -403,7 +407,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
             return f"{_get_std_title(self.column_value[0])} "
         return "Values"
 
-    def _sample_adata(self, n_rows=100000):
+    def _sample_adata(self, n_rows=PlotOptions.SAMPLING_N_ROWS):
         """Sample the adata object to reduce the number of rows for plotting."""
         sampling_groupby_groups = {}
         #
@@ -444,10 +448,12 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
                 index=self.adata_element(adata).index,
             )
         if not isinstance(df, DataFrame):
-            raise TypeError(
-                f"Expected data to be a DataFrame, got {type(df)}"
-                "internal error, please report."
+            internal_return_error = (
+                "Expected data to be a DataFrame, got "
+                f"{type(df)}. This is an internal error, "
+                "please report this issue."
             )
+            raise TypeError(internal_return_error)
         #
         if self.groupby != "None":
             df["group"] = (
@@ -541,7 +547,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             return self._update_var_column_options()
         if self.basis == "var_columns":
             return self._update_var_columns_column_options()
-        return list(range(0, self.adata.obsm[self.basis].shape[1]))
+        return list(range(self.adata.obsm[self.basis].shape[1]))
 
     @staticmethod
     def _parse_dimensions(dimensions, ndim):
@@ -615,10 +621,12 @@ class ScatterPlotBase(HVSDataPlotBase):
             )
         #
         if not isinstance(color, (Series, DataFrame)):
-            raise TypeError(
-                "Internal error, colorby should be a Series or DataFrame "
-                f"but got {type(color)}, please report this issue."
+            internal_return_error = (
+                "Expected color data to be a Series or DataFrame, got "
+                f"{type(color)}. This is an internal error, "
+                "please report this issue."
             )
+            raise TypeError(internal_return_error)
         #
         df["color"] = color
         #
@@ -684,14 +692,14 @@ class ScatterPlotBase(HVSDataPlotBase):
                 del plot_opts[k]
         return plot_opts
 
-    def _get_cmap_sp(self, df=None, check_as_dict=False):
+    def _get_cmap_sp(self, df=None, *, check_as_dict=False):
         #
         if df is None:
-            return self._get_cmap(None, default_categorical=False)
+            return self._get_cmap(None, option_type="continuous")
         #
         cmap = self._get_cmap(
             df["color"],
-            default_categorical=False,
+            option_type="continuous",
             uns=self.adata.uns,
             colorby=self.colorby,
             categories=self.param.colorby_groups.objects,
@@ -715,7 +723,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         plot = hv.Points(df, kdims=kdims)
         #
-        if df.shape[0] > 10000:
+        if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD:
             _plot_opts = self._clean_plot_options(_plot_opts)
             plot = rasterize(plot, dynamic=False)
         #
@@ -754,10 +762,11 @@ class ScatterPlotBase(HVSDataPlotBase):
                 hv.NdOverlay(plots, kdims=["color"]), dynamic=False
             ).opts(cmap=[cmap[colors[0]]])
         else:
-            raise ValueError(
+            internal_error = (
                 "Internal error, please report this issue. "
                 "No data available for the selected color groups."
             )
+            raise ValueError(internal_error)
         #
         plot_opts = self._clean_plot_options(
             plot_opts, ["colorbar", "colorbar_opts"]
@@ -774,7 +783,9 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         _plot_opts = self.plot_options.copy()
         #
-        if df.shape[0] > 10000 and not _is_discrete(df["color"], 20):
+        if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD and not _is_discrete(
+            df["color"], 20
+        ):
             #
             _plot_opts = self._clean_plot_options(_plot_opts)
             # pylint: disable = no-member
@@ -784,7 +795,7 @@ class ScatterPlotBase(HVSDataPlotBase):
                 dynamic=False,
             ).opts(cmap=self._get_cmap_sp(df), **_plot_opts)
         #
-        if df.shape[0] > 10000:
+        if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD:
             return self._render_scatter_color_large(
                 df, kdims, vdims, _plot_opts
             )
@@ -869,16 +880,16 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
     def colorby_opts(self):
         """Collect available ``colorby`` options for selection."""
         if self.basis == "var_columns":
-            return ["None"] + self.adata.var.columns.tolist()
-        return (
-            ["None"]
-            + self.adata.obs.columns.tolist()
-            + self._update_var_column_options()
-        )
+            return ["None", *self.adata.var.columns.tolist()]
+        return [
+            ["None"],
+            *self.adata.obs.columns.tolist(),
+            *self._update_var_column_options(),
+        ]
 
     def _on_colorby_change(self):
         """Update available ``colorby`` options for selection."""
-        self._sync_group_options("colorby", default_categorical=False)
+        self._sync_group_options("colorby", option_type="continuous")
 
     def _get_default_basis_data(self):
         """Get data method for the default basis options."""

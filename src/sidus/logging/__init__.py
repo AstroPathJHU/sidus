@@ -4,7 +4,7 @@ from ._log_constants import LOGDEFS, WARN
 from .sidus_logging import sidus_logger
 
 __all__ = (
-    "sidus_logger",
-    "WARN",
     "LOGDEFS",
+    "WARN",
+    "sidus_logger",
 )

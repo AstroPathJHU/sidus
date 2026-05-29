@@ -22,7 +22,7 @@ def _readtsv(path, **kwargs):
     return pd.read_csv(path, sep="\t", **kwargs)
 
 
-def _writetsv(data, path, index=False, **kwargs):
+def _writetsv(data, path, *, index=False, **kwargs):
     """Write a pandas dataframe to a tsv file."""
     data.to_csv(path, sep="\t", index=index, **kwargs)
 
@@ -124,7 +124,7 @@ class PathUtils:
         return data.replace(nan, mval)
 
     def _compare_versions(
-        self, version_1: str, version_2: str, is_greater: bool = True
+        self, version_1: str, version_2: str, *, is_greater: bool = True
     ) -> bool:
         """Compare two version numbers using ``packaging.version.parse``.
 
@@ -166,12 +166,12 @@ def _get_data_from_image(
         image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
     )
     #
-    c_coords = xdata.coords["c"].values.tolist()
+    c_coords = xdata.coords["c"].array.tolist()
     return xdata["image"].transpose("c", "y", "x"), c_coords
 
 
 def _add_image_scale(
-    image_path: Path | str, level: int, scale_name: str, is_ome: bool
+    image_path: Path | str, level: int, scale_name: str, *, is_ome: bool
 ) -> DataArray:
     """Add a single image scale to the :class:`~xarray.DataTree`.
 
@@ -227,7 +227,7 @@ def read_multiscale_image(image_path: Path | str) -> DataTree:
     for level, scale_name in enumerate(z.keys()):
         scale_id = scale_name if "scale" in scale_name else f"scale{level}"
         data_objects[scale_id] = _add_image_scale(
-            image_path, level, scale_name, is_ome
+            image_path, level, scale_name, is_ome=is_ome
         )
     img = compute_coordinates(DataTree.from_dict(data_objects))
     img.attrs["source_path"] = str(image_path)

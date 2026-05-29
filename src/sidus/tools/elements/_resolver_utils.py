@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 import dask.dataframe as dd
 from anndata import AnnData
@@ -13,7 +13,12 @@ from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants import SpatialDataCONST
-from sidus.tools._utils import _is_seq, _merge_dicts
+from sidus.shared.utils._utils import _is_seq, _merge_dicts
+from sidus.shared.utils.sdata_utils import (
+    _validate_transform_attrs,
+    get_sidus_keys,
+    lookup_element,
+)
 from sidus.tools.elements._elements import (
     ALL_ELEMENT_TYPES,
     ELEMENT_CONFIG_CLASSES,
@@ -24,11 +29,6 @@ from sidus.tools.elements._elements import (
     ElementRequestSet,
     SpatialContext,
     TargetConfig,
-)
-from sidus.tools.sdata_utils import (
-    _validate_transform_attrs,
-    get_sidus_keys,
-    lookup_element,
 )
 
 
@@ -104,6 +104,7 @@ class TargetConfigNormalizer:
             str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None
         ),
         name: str,
+        *,
         allow_list: bool | None = None,
     ) -> dict[str, dict[str, dict[str, Any]]]:
         """Normalize column/group-like input to numbered target configs.
@@ -485,6 +486,7 @@ class ElementRequestNormalizer:
         element_type: DataElementType | None,
         sampleid: str | None,
         key: str | int | None,
+        *,
         as_mapping: bool = True,
     ) -> ElementRequest:
         """Normalize mapping-based named configs for samples or elements.
@@ -538,6 +540,23 @@ class ElementRequestNormalizer:
                 element_type=element_type or self.element_type,
                 sampleid=sampleid,
             )
+        if isinstance(value, ElementRequest):
+            #
+            element_type = (
+                element_type
+                if value.element_type is None
+                else value.element_type
+            )
+            sampleid = sampleid if value.sampleid is None else value.sampleid
+            #
+            return ElementRequest(
+                name=value.name,
+                element_id=value.element_id,
+                element_type=element_type or self.element_type,
+                sampleid=sampleid,
+                kwargs=value.kwargs,
+                direct=value.direct,
+            )
         if isinstance(element_type, DataElementType):
             element_type = element_type.value
         raise TypeError(
@@ -568,7 +587,7 @@ class ElementRequestNormalizer:
             for key, val in enumerate(value):
                 out.append(
                     self._normalize_one_named_config(
-                        val, element_type, sampleid, key, False
+                        val, element_type, sampleid, key, as_mapping=False
                     )
                 )
             return out
@@ -697,7 +716,7 @@ class ElementRequestNormalizer:
 class _ElementSelector:
     """Lookup concrete element keys from resolved selection configs."""
 
-    _DEFAULT_SAMPLE_LABELS = {
+    _DEFAULT_SAMPLE_LABELS: ClassVar[dict[DataElementType, str | None]] = {
         DataElementType.IMAGES: "image",
         DataElementType.LABELS: "labels",
         DataElementType.SHAPES: None,
@@ -709,6 +728,7 @@ class _ElementSelector:
         self,
         sdata: SpatialData,
         element_type: DataElementType | None,
+        *,
         strict: bool = False,
     ):
         self.sdata = sdata
@@ -803,10 +823,8 @@ class _ElementParser:
         return {
             **self._in_base_config,
             **self._element_kwargs[element_type],
-            **{
-                "coordinate_system": self.context.coordinate_system,
-                "bbox": self.context.bbox,
-            },
+            "coordinate_system": self.context.coordinate_system,
+            "bbox": self.context.bbox,
         }
 
     def _annotation(self, element_type: DataElementType) -> dict[str, Any]:

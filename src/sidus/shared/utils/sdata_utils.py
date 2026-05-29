@@ -28,8 +28,13 @@ from xarray import DataArray, DataTree
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import CoordinateSystemError
 from sidus.shared._constants import DCONST, SIDUSCONST, AnndataCONST
-from sidus.tools._math import get_transformed_aabb
-from sidus.tools._utils import _as_2d, _as_list, _column_to_category, _join_list
+from sidus.shared.utils._math import get_transformed_aabb
+from sidus.shared.utils._utils import (
+    _as_2d,
+    _as_list,
+    _column_to_category,
+    _join_list,
+)
 
 
 def sidus_element_label(
@@ -115,7 +120,7 @@ def update_sidus_attrs(
     table = sdata[table_key] if table_key is not None else sdata
     #
     if not isinstance(table, AnnData):
-        raise ValueError(
+        raise TypeError(
             "input must be a SpatialData instance with a `table_key` or an"
             "AnnData instance to update sidus attrs"
         )
@@ -137,7 +142,7 @@ def update_sidus_attrs(
                 sampleid, attrs[SIDUSCONST.DATATYPE_KEY]
             )
             labeled_key = sidus_element_label(
-                sampleid, attrs[SIDUSCONST.DATATYPE_KEY], True
+                sampleid, attrs[SIDUSCONST.DATATYPE_KEY], sample_label=True
             )
             #
             if table_key is not None and table_key not in [
@@ -206,8 +211,9 @@ def lookup_element(
     element,
     label: str | None = None,
     sampleid: str | int | None = None,
-    exclusive_label: bool = False,
     expected: int | None = None,
+    *,
+    exclusive_label: bool = False,
 ) -> list:
     """Lookup element keys by full name, suffix-like label, and/or sampleid.
 
@@ -301,7 +307,7 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     :term:`sampleid_key`, :term:`modality_key`.
     """
     if not isinstance(table, AnnData):
-        raise ValueError("input must be a AnnData instance to get keys")
+        raise TypeError("input must be a AnnData instance to get keys")
     #
     if SIDUSCONST.ATTRS_KEY not in table.uns:
         update_sidus_attrs(
@@ -340,7 +346,7 @@ def _get_table_groups(
     elif isinstance(sdata, Mapping):
         tables = sdata
     else:
-        raise ValueError(
+        raise TypeError(
             f"Input must be a SpatialData instance or a mapping of tables, got "
             f"{type(sdata)}"
         )
@@ -432,6 +438,7 @@ def _validate_coordinate_system(
 def _validate_coordinate_system_consistency(
     sdata: SpatialData,
     elements: list[str] | None = None,
+    *,
     coordinate_system: str | bool | None = None,
 ):
     """Validate that the coordinate system is consistent across the elements.
@@ -498,6 +505,7 @@ def _validate_transform(
     element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
     coordinate_system: str | None = None,
     transform: BaseTransformation | np.ndarray | None = None,
+    *,
     inverse: bool = False,
 ) -> np.ndarray:
     """Validates the transformation matrix.
@@ -540,10 +548,11 @@ def _validate_transform(
 
 
 # pylint: disable = too-many-return-statements
-def _get_table_value_key(
+def _get_table_value_key(  # noqa: PLR0911
     table: AnnData,
     column: str | None,
     var_column: str | None = None,
+    *,
     required: bool = True,
 ) -> str:
     """Determine where a requested value is stored in an AnnData table."""
@@ -554,7 +563,7 @@ def _get_table_value_key(
     if column in table.obs.columns:
         return "obs"
     if var_column is not None and var_column in table.var.columns:
-        if column in table.var[var_column].values:
+        if column in table.var[var_column].unique():
             return "var"
         if required:
             raise ValueError(
@@ -584,6 +593,7 @@ def _get_table_value_keys(
     table: AnnData,
     column: str | list[str] | None = None,
     var_column: str | list[str] | None = None,
+    *,
     required: bool = True,
 ) -> list[str]:
     """Determine where requested values are stored in an AnnData table.
@@ -611,7 +621,9 @@ def _get_table_value_keys(
         return column_keys
     #
     for i, col in enumerate(column):
-        column_key = _get_table_value_key(table, col, var_column[i], required)
+        column_key = _get_table_value_key(
+            table, col, var_column[i], required=required
+        )
         if column_key is not None:
             column_keys.append(column_key)
     #
@@ -643,14 +655,11 @@ def _merge_vars(
         on: columns to join the tables on
         index: the column to use as the index in the end
     """
-    # if on is None:
-    # on = ['']
     if len(df1) == 0:
-        df2.rename(
+        df2 = df2.rename(
             columns={
                 c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns
-            },
-            inplace=True,
+            }
         )
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
@@ -662,6 +671,7 @@ def concat_tables(  # noqa: RET503
     sampleids: list[str] | None = None,
     table_name: str | None = None,
     vars_to_keep: list[str] | None = None,
+    *,
     inplace: bool = True,
     **concat_kwargs,
 ):
@@ -698,9 +708,11 @@ def concat_tables(  # noqa: RET503
     else:
         sampleids = [str(sample) for sample in sampleids]
     #
-    for sid in sampleids:
-        if sid not in sdata.tables:
-            sid = lookup_element(sdata.tables, sampleid=sid, expected=1)[0]
+    for sampleid in sampleids:
+        if sampleid not in sdata.tables:
+            sid = lookup_element(sdata.tables, sampleid=sampleid, expected=1)[0]
+        else:
+            sid = sampleid
         #
         adatas.append(sdata[sid])
         #

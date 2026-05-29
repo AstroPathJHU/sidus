@@ -34,7 +34,7 @@ from sidus.shared._constants import (
     XeniumCONST,
 )
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils import (
+from sidus.shared.utils.sdata_utils import (
     sidus_element_label,
     update_sidus_attrs,
 )
@@ -184,7 +184,7 @@ class XeniumSample(PathUtils):
             elements_not_in_zarr = [
                 eid
                 for elem, eid, _ in sdata.gen_elements()
-                if ("/").join((elem, eid)) not in sdata.elements_paths_on_disk()
+                if f"{elem}/{eid}" not in sdata.elements_paths_on_disk()
             ]
             if len(elements_not_in_zarr) > 0:
                 sdata.write_element(elements_not_in_zarr)
@@ -213,7 +213,7 @@ class XeniumSample(PathUtils):
         # are multiple nuclei per cell, sdata needs the instance key
         # to be a string... I am storing these as a list right now
         # if self.paths.nucleus_labels:
-        #    return XeniumCONST.NUCLEUS_LABELS
+        #    return XeniumCONST.NUCLEUS_LABELS noqa: ERA001
         if self.paths.nucleus_boundaries:
             return XeniumCONST.NUCLEUS_BOUNDARIES
         if self.paths.cells_labels:
@@ -283,11 +283,11 @@ class XeniumSample(PathUtils):
         #
         target = self._get_table_target()
         self.specs["region"] = sidus_element_label(self.paths.sampleid, target)
-        # cells_zarr_ctx = _XeniumCells.open(
-        #    self.paths.spatial_rna, self.xenium_version
-        # )
+        # cells_zarr_ctx = _XeniumCells.open( noqa: ERA001
+        #    self.paths.spatial_rna, self.xenium_version noqa: ERA001
+        # ) noqa: ERA001
         table = _get_tables_and_circles(
-            self.paths.spatial_rna, self.specs, False, False
+            self.paths.spatial_rna, self.specs, specs=False, gex_only=False
         )
         if isinstance(table, tuple):
             table = table[0]
@@ -441,8 +441,6 @@ def load_xenium(
 
     %(path_io_note)s
     """
-    # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
-    #    return XeniumIRSample(*args, **kwargs).spatial
     if datatype == MODALITYCONST.RNA_DATATYPE:
         return XeniumSample(*args, **kwargs).load_xenium()
     raise ValueError(f"{datatype} not valid")

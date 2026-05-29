@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from xarray import DataArray
 
-from sidus.tools import image_utils as iu
+from sidus.shared.utils import image_utils as iu
 from tests._helpers_tests import _test_spatial_image
 
 
@@ -14,7 +14,6 @@ from tests._helpers_tests import _test_spatial_image
     [
         (3, ("c", "y", "x")),
         (4, ("c", "z", "y", "x")),
-        # (5, ("c", "t", "z", "y", "x")),
     ],
 )
 def test_imageproperties(ndim, dims):

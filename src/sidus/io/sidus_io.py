@@ -1,5 +1,8 @@
 """build a spatial project with multiple sample objects."""
 
+from collections.abc import Callable
+from typing import ClassVar
+
 from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
@@ -9,7 +12,7 @@ from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import PCONST
 from sidus.shared._docs import _docstring
-from sidus.tools.sdata_utils import _get_table_groups, concat_tables
+from sidus.shared.utils.sdata_utils import _get_table_groups, concat_tables
 
 LOADERS_MAPPING = {
     "astropath": load_astropath,
@@ -72,8 +75,8 @@ class BaseProject:
             (namely: ``project_path``, ``samples_path``).
     """
 
-    OPERATION_MAPPING = {}
-    OPERATION_ALLOWED_KWARGS = {}
+    OPERATION_MAPPING: ClassVar[dict[str, Callable]] = {}
+    OPERATION_ALLOWED_KWARGS: ClassVar[dict[str, list[str]]] = {}
 
     def __init__(
         self,
