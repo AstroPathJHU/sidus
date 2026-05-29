@@ -6,7 +6,7 @@ per-file-ignores =
     src/sidus/__init__.py: I001
     src/sidus/shared/_spatialdata_patch.py: SLF001, PLW1641, ERA001, S101
     src/sidus/tools/cluster/_models.py: ERA001
-    tests/_factories.py: E501, E231
+    tests/_factories.py: E501
     tests/_data.py: E501
     tests/*: S101, PLR2004, SLF001
     tests/conftest.py: E402
