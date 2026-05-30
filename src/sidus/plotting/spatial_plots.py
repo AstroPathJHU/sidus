@@ -17,13 +17,13 @@ from sidus.plotting._spatial._spatial_layers import (
     ImageLayer,
     PointsLayer,
     ShapesLayer,
-    layer,
 )
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
     SPATIAL_ELEMENT_TYPES,
     DataElementType,
     ElementRequest,
+    element,
 )
 from sidus.tools.elements._resolver import (
     ElementResolver,
@@ -37,17 +37,17 @@ class SpatialPlot:
     """class to hold visualization methods.
 
     Args:
-        %(data)s
-        %(sampleid)s
-        %(images)s
-        %(labels)s
-        %(shapes)s
-        %(points)s
-        %(tables)s
-        %(coordinate_system)s
-        %(bbox)s
-        %(column)s
-        %(groups)s
+        %(data_args)s
+        %(sampleid_args)s
+        %(images_args)s
+        %(labels_args)s
+        %(shapes_args)s
+        %(points_args)s
+        %(tables_args)s
+        %(coordinate_system_args)s
+        %(bbox_args)s
+        %(column_args)s
+        %(groups_args)s
         ax: the axis to display on
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
@@ -106,6 +106,7 @@ class SpatialPlot:
         points_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        elements_to_plot: list[DataElementType | str] | None = None,
         **kwargs,
     ):
         #
@@ -137,8 +138,8 @@ class SpatialPlot:
             context=self._resolver.context,
             ax=ax,
             fig_kwargs=fig_kwargs,
-            legend_kwargs=legend_kwargs,
             axes_kwargs=kwargs,
+            legend_kwargs=legend_kwargs,
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
@@ -150,6 +151,12 @@ class SpatialPlot:
         self._points = PointsLayer(
             legend_kwargs=self.plot_context.legend_style.to_kwargs(),
             points_kwargs=points_kwargs,
+        )
+        #
+        self._element_types_to_plot = (
+            [DataElementType(et) for et in elements_to_plot]
+            if elements_to_plot is not None
+            else SPATIAL_ELEMENT_TYPES
         )
 
     @property
@@ -172,19 +179,19 @@ class SpatialPlot:
 
     def add_image(self, *args, **kwargs) -> Self:
         """Add an image request and invalidate resolved plotting state."""
-        return self._add_layer(layer(DataElementType.IMAGES, *args, **kwargs))
+        return self._add_layer(element(DataElementType.IMAGES, *args, **kwargs))
 
     def add_shapes(self, *args, **kwargs) -> Self:
         """Add a shapes request and invalidate resolved plotting state."""
-        return self._add_layer(layer(DataElementType.SHAPES, *args, **kwargs))
+        return self._add_layer(element(DataElementType.SHAPES, *args, **kwargs))
 
     def add_points(self, *args, **kwargs) -> Self:
         """Add a points request and invalidate resolved plotting state."""
-        return self._add_layer(layer(DataElementType.POINTS, *args, **kwargs))
+        return self._add_layer(element(DataElementType.POINTS, *args, **kwargs))
 
     def add_labels(self, *args, **kwargs) -> Self:
         """Add a labels request and invalidate resolved plotting state."""
-        return self._add_layer(layer(DataElementType.LABELS, *args, **kwargs))
+        return self._add_layer(element(DataElementType.LABELS, *args, **kwargs))
 
     def resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler."""
@@ -200,13 +207,70 @@ class SpatialPlot:
             bbox = self.ehandler.get_global_bounds()
             self.plot_context.context.bbox = bbox
 
+    def _repr_pretty_(self, p, cycle):
+        """Pretty print the plot object."""
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        self.resolve()
+        #
+        p.text(f"{self.__class__.__name__}(")
+        p.breakable()
+        #
+        with p.indent(2):
+            p.breakable()
+            p.text("with Elements:")
+        #
+        selected_types = set(self.ehandler.element_types)
+        #
+        for element_type in self._element_types_to_plot:
+            if element_type not in selected_types:
+                continue
+            with p.indent(6):
+                for elem in self.ehandler.elements_for(element_type):
+                    p.breakable()
+                    p.pretty(elem)
+        #
+        p.breakable()
+        with p.indent(2):
+            p.breakable()
+            p.text("with Spatial Context:")
+        #
+        with p.indent(6):
+            p.breakable()
+            p.text(f"|- Coordinate System: '{self.coordinate_system}'")
+            p.breakable()
+            p.text("|- BBox: ")
+            p.pretty(self.plot_context.context.bbox)
+        #
+        p.breakable()
+        with p.indent(2):
+            p.breakable()
+            p.text("with Settings:")
+        #
+        with p.indent(6):
+            for style in [
+                self.plot_context.fig_style,
+                self.plot_context.axes_style,
+                self.plot_context.legend_style,
+                self._images.style,
+                self._shapes.style,
+                self._points.style,
+            ]:
+                p.breakable()
+                p.text("|- ")
+                p.pretty(style)
+        p.breakable()
+        p.text(")")
+
     def show(self):
         """Show the figure."""
         self.resolve()
         self.plot_context.create_axes()
         #
         selected_types = set(self.ehandler.element_types)
-        for element_type in SPATIAL_ELEMENT_TYPES:
+        for element_type in self._element_types_to_plot:
             if element_type not in selected_types:
                 continue
             if element_type == DataElementType.IMAGES:

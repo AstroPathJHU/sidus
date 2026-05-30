@@ -21,7 +21,7 @@ from xarray import DataArray, DataTree
 from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
-from sidus.tools import update_sidus_attrs
+from sidus.shared.utils.sdata_utils import update_sidus_attrs
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
 from ._data import TransformsTestData

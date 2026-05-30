@@ -7,6 +7,7 @@ import pathlib
 import sys
 from datetime import datetime
 from importlib.metadata import metadata
+from zoneinfo import ZoneInfo
 
 pkg_name = "sidus"
 github_url = "https://github.com/AstroPathJHU/sidus"
@@ -22,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 info = metadata(pkg_name)
 project = info["name"]
 author = info["author"]
-tz = "Eastern"
+tz = ZoneInfo("US/Eastern")
 copyright = f"{datetime.now(tz=tz):%Y}, {author}"
 release = info["version"]
 version = release.split("+")[0]
@@ -132,7 +133,7 @@ autosectionlabel_prefix_document = True
 # -- Options for autodoc -----------------------------------------------------
 #
 python_use_unqualified_type_names = True
-napoleon_preprocess_types = True
+napoleon_preprocess_types = False
 autodoc_typehints = "description"
 autodoc_preserve_defaults = False
 #

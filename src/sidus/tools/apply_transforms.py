@@ -492,7 +492,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         x_corners = x_corners + output_edge_origin[1]
         #
         new_corners = self.apply_transforms_to_points(
-            y_corners, x_corners, self.inverse
+            y_corners, x_corners, inverse=self.inverse
         )
         #
         new_corners = (

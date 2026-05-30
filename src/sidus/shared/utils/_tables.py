@@ -2,6 +2,7 @@
 
 import pandas as pd
 from anndata import AnnData
+from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
 from spatialdata.models import TableModel
 
@@ -11,7 +12,7 @@ from sidus.shared._constants import (
     AstroPathCONST,
     SpatialDataCONST,
 )
-from sidus.shared.utils._utils import _column_to_category, is_string_dtype
+from sidus.shared.utils._utils import _column_to_category
 from sidus.shared.utils.sdata_utils import (
     sidus_element_label,
     update_sidus_attrs,

@@ -33,9 +33,9 @@ class ProjectSpatialPaths(PathUtils):
             :term:`project_path` and named :ref:`samples_csv`. If a
             :term:`samples_csv_path` is supplied without a
             :term:`project_path`, the :term:`samples_csv_path` will be taken
-            as the root when trying to load the :term:`sample`\\s.
+            as the root when trying to load the :term:`sample`\s.
 
-    .. see also::
+    .. seealso::
 
         :ref:`data_structure_diagram_doc`:
             - Diagram of the directory structure with path delination and
@@ -44,7 +44,7 @@ class ProjectSpatialPaths(PathUtils):
         :func:`.load_project`:
             - Implentation of loading the :term:`project`\\.
 
-        :ref:`.loading_data`:
+        :ref:`loading_data`:
             - For examples of loading the data for a :term:`project`\\.
     """
 

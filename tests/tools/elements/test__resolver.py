@@ -17,10 +17,9 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     SpatialContext,
     TablesElement,
-    TargetConfig,
 )
 from sidus.tools.elements._resolver import (
-    AnnotatedElementResolver,
+    AnnotatedResolver,
     ElementResolver,
     build_element_requests,
     resolve_element_requests,
@@ -28,6 +27,7 @@ from sidus.tools.elements._resolver import (
 from sidus.tools.elements._resolver_utils import (
     ElementRequestNormalizer,
 )
+from sidus.tools.elements._targetconfig import TargetConfig
 from tests._helpers_tests import (
     _dummy_sdata,
     _test_polygons,
@@ -887,7 +887,7 @@ class TestResolverRequestWorkflow:
         assert unnamed.alias == "sample_shapes"
 
 
-class TestAnnotatedElementResolver:
+class TestAnnotatedResolver:
     """Tests for annotated resolver filter-target assignment behavior."""
 
     def test_should_group_elements_by_sample_for_active_types(self, image_cyx):
@@ -899,7 +899,7 @@ class TestAnnotatedElementResolver:
             sampleid="test",
         ).resolve()
 
-        resolver = AnnotatedElementResolver(
+        resolver = AnnotatedResolver(
             data=sdata,
             elements=elements,
             element_type="shapes",
@@ -920,7 +920,7 @@ class TestAnnotatedElementResolver:
             sampleid="test",
         ).resolve()
 
-        out = AnnotatedElementResolver(
+        out = AnnotatedResolver(
             data=sdata,
             elements=elements,
             element_type="shapes",
@@ -941,7 +941,7 @@ class TestAnnotatedElementResolver:
             sampleid="test",
         ).resolve()
 
-        out = AnnotatedElementResolver(
+        out = AnnotatedResolver(
             data=sdata,
             elements=elements,
             element_type="shapes",
@@ -975,7 +975,7 @@ class TestAnnotatedElementResolver:
             ValueError,
             match=r"maps to multiple selected elements via regions",
         ):
-            _ = AnnotatedElementResolver(
+            _ = AnnotatedResolver(
                 data=sdata,
                 elements=elements,
                 element_type="shapes",

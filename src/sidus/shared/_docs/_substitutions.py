@@ -86,11 +86,11 @@ PARAM_SUBSTITUTIONS = {
         "on_samples: Perform only on the separate sample tables defined by "
         "having the same :term:`datatype_key`."
     ),
-    "data": (
-        "data: data: A :class:`~spatialdata.SpatialData`, ``SpatialElement``, "
+    "data_args": (
+        "data: A :class:`~spatialdata.SpatialData`, ``SpatialElement``, "
         "or :class:`~anndata.AnnData` instance containing elements."
     ),
-    "sampleid": (
+    "sampleid_args": (
         "sampleid: A specific sampleid to use. The ``sampleid`` is used "
         "with ``element`` specific arguments to perform a regex search on "
         " elements in the SpatialData object. The ``sampleid`` search looks "
@@ -104,14 +104,13 @@ PARAM_SUBSTITUTIONS = {
         "the note below for details on providing different input to these "
         "arguments."
     ),
-    "element_type": (
-        'element: One of "images", "labels", "shapes", '
+    "element_type_args": (
+        'element_type: One of "images", "labels", "shapes", '
         '"points", or "tables". When provided, restrict '
         "selection to that element type. If ``None``, all "
         "element types are resolved."
     ),
-
-    "images": (
+    "images_args": (
         "images: Image element to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
@@ -120,7 +119,7 @@ PARAM_SUBSTITUTIONS = {
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
-    "labels": (
+    "labels_args": (
         "labels: Label element to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
@@ -129,7 +128,7 @@ PARAM_SUBSTITUTIONS = {
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
-    "shapes": (
+    "shapes_args": (
         "shapes: Shape element to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~geopandas.GeoDataFrame` objects, "
@@ -138,7 +137,7 @@ PARAM_SUBSTITUTIONS = {
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
-    "points": (
+    "points_args": (
         "points: Point element to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~dask.dataframe.DataFrame` objects, "
@@ -147,7 +146,7 @@ PARAM_SUBSTITUTIONS = {
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
-    "tables": (
+    "tables_args": (
         "tables: Table element to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~pandas.DataFrame` objects, "
@@ -157,24 +156,24 @@ PARAM_SUBSTITUTIONS = {
         "and ``element`` arguments."
     ),
 
-    "column": (
+    "column_args": (
         "column: Column target specification used to resolve table "
         "annotation values. Accepts a string column name, mapping-based "
         "target spec, or list (where supported) of those forms. "
     ),
-    "var_column": (
+    "var_column_args": (
         "var_column: Optional ``table.var`` column used to "
         "resolve values keyed by ``column``. When provided in target specs, "
         "``column`` values are interpreted against the specified ``var`` "
         "column."
     ),
-    "groups": (
+    "groups_args": (
         "groups: Group target specification for table filtering. "
         "Accepts a mapping of group keys to filter specs, or a list of "
         "mappings (where supported). Group keys should resolve to valid "
         "table data keys."
     ),
-    "coordinate_system": (
+    "coordinate_system_args": (
         "coordinate_system: Coordinate system selector "
         "or validator for resolved elements. If provided with a "
         ":class:`~spatialdata.SpatialData` input, elements are filtered to "
@@ -182,10 +181,10 @@ PARAM_SUBSTITUTIONS = {
         "systems are considered. If ``False``, coordinate-system consistency "
         "validation is skipped."
     ),
-    "bbox": (
+    "bbox_args": (
         "bbox: A bounding box to use as a spatial filter on selected elements."
     ),
-    "set_table_annotation_target": (
+    "set_table_annotation_target_args": (
         "set_table_annotation_target: If ``True``, update "
         "table annotation metadata using "
         ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` "

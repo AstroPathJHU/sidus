@@ -319,7 +319,7 @@ class ImageGrid2D:
         #
         cores = da.core.normalize_chunks(cores, tuple(self.shape))
         #
-        block_offsets = [np.cumsum((0,), *bds[:-1]) for bds in cores]
+        block_offsets = [np.cumsum((0, *bds[:-1])) for bds in cores]
         cy0, cx0 = np.meshgrid(
             block_offsets[0], block_offsets[1], indexing="ij"
         )

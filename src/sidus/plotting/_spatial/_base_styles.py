@@ -2,7 +2,7 @@
 
 import warnings
 from collections.abc import Mapping
-from dataclasses import InitVar, asdict, dataclass, field
+from dataclasses import InitVar, asdict, dataclass, field, fields
 from types import MappingProxyType
 from typing import Any, Literal, Self
 
@@ -16,16 +16,12 @@ from matplotlib.typing import ColorType
 
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import SpatialPlotDefaults
-from sidus.shared.utils._utils import _get_std_title
-from sidus.tools.elements._elements import (
-    BaseElement,
-    SpatialContext,
-    TargetConfig,
-    _parse_dataclass_fields,
-)
+from sidus.shared.utils._utils import _get_std_title, _parse_dataclass_fields
+from sidus.tools.elements._elements import BaseElement, SpatialContext
+from sidus.tools.elements._targetconfig import TargetConfig
 
 
-@dataclass
+@dataclass(repr=False)
 class SpatialStyleBase:
     """Base Style for spatial plotting.
 
@@ -137,6 +133,28 @@ class SpatialStyleBase:
                 if value is not None:
                     out[key] = value
         return out
+
+    def _repr_pretty_(self, p, cycle):
+        """Return a detailed string representation of this element."""
+        #
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        p.text(f"{self.__class__.__name__}(")
+        #
+        flds_dict = {fld.name: getattr(self, fld.name) for fld in fields(self)}
+        valid_flds = {
+            k: v
+            for k, v in flds_dict.items()
+            if v is not None and not (isinstance(v, Mapping) and not v)
+        }
+        #
+        for idx, (fld, value) in enumerate(valid_flds.items()):
+            if idx:
+                p.text(", ")
+            p.text(f"{fld}={value!r}")
+        p.text(")")
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting.
@@ -293,7 +311,7 @@ class FontSizeStyle:
                 )
 
 
-@dataclass
+@dataclass(repr=False)
 class SpatialFigure(SpatialStyleBase):
     """Style Style for the figure of spatial plots."""
 
@@ -325,7 +343,7 @@ class SpatialFigure(SpatialStyleBase):
         )
 
 
-@dataclass
+@dataclass(repr=False)
 class SpatialAxes(SpatialStyleBase):
     """Style Style for the axes of spatial plots."""
 
@@ -373,7 +391,7 @@ class SpatialAxes(SpatialStyleBase):
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
 
 
-@dataclass
+@dataclass(repr=False)
 class LegendStyle(SpatialStyleBase):
     """Style for legends in spatial plots."""
 
@@ -437,8 +455,8 @@ class PlotContext:
     def __post_init__(
         self,
         fig_kwargs: Mapping[str, Any],
-        legend_kwargs: Mapping[str, Any],
         axes_kwargs: Mapping[str, Any],
+        legend_kwargs: Mapping[str, Any],
     ):
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
@@ -497,7 +515,7 @@ class PlotContext:
         return (h * dpi, w * dpi)
 
 
-@dataclass
+@dataclass(repr=False)
 class SpatialObjectStyle(SpatialStyleBase):
     """Base Style for spatial objects like shapes and points.
 
@@ -622,7 +640,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         }
 
 
-@dataclass
+@dataclass(repr=False)
 class ShapeStyle(SpatialObjectStyle):
     """Style for shape display in spatial plots."""
 
@@ -655,6 +673,6 @@ class ShapeStyle(SpatialObjectStyle):
                 self.backend = name
 
 
-@dataclass
+@dataclass(repr=False)
 class PointStyle(SpatialObjectStyle):
     """Style for point display in spatial plots."""

@@ -63,7 +63,7 @@ class ImageReaderBase:
         self._image_path = image_path
 
     @property
-    def type(self) -> ImageType:
+    def type_of(self) -> ImageType:
         """Image type."""
         return self._type
 

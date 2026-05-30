@@ -16,7 +16,7 @@ from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.handlers._images import ImageHandler
 
 
-@dataclass
+@dataclass(repr=False)
 class ImageStyle(SpatialStyleBase):
     """Style for image display in spatial plots.
 

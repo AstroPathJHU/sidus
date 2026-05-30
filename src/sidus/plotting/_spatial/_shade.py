@@ -64,7 +64,7 @@ class DataShadeDynSpreadStyle:
     """
 
 
-@dataclass
+@dataclass(repr=False)
 class DataShadeStyle(ShapeStyle):
     """Style for data shading in spatial plots."""
 
@@ -241,7 +241,7 @@ class DataShadeStyle(ShapeStyle):
         }
 
 
-@dataclass
+@dataclass(repr=False)
 class DiscreteDataShadeStyle(DataShadeStyle):
     """Style for data shading of discrete data in spatial plots."""
 

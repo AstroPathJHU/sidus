@@ -169,7 +169,7 @@ class TestValidateTransformDict:
         result = validate_transform_dict(
             image=image_cyx,
             transform=transform,
-            reference_path="/tmp/test.zarr",
+            reference_path="/test/test.zarr",
         )
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "deformed"
@@ -177,10 +177,8 @@ class TestValidateTransformDict:
         assert result["input"]["axes"] == axs[1:]
         assert result["output"]["axes"] == axs[1:]
         #
-        assert (
-            Path(result["path"]).resolve()
-            == Path("/tmp/test.zarr/transforms/field.zarr").resolve()
-        )
+        zarr_path = "/test/test.zarr/transforms/field.zarr"
+        assert Path(result["path"]).resolve() == Path(zarr_path).resolve()
         assert result["type"] == "displacements"
         #
         ngff_result = _get_transformations_from_ngff_dict([result])
@@ -328,8 +326,6 @@ class TestAffineTransformFromPath:
     def write_minimal_itk_affine_mat(self, path: Path, affine) -> None:
         """Write a minimal ITK-style affine matrix file for testing."""
         # Identity + translation (tx(i)=3, ty(j)=-2), center (0,0)
-        # a = affine[:2, :2]
-        # t = affine[:2, 2]  # b = t when center = 0
 
         np.save(path, affine)
 

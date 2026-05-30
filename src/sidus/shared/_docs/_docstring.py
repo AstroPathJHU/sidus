@@ -24,6 +24,51 @@ from sphinx.util.typing import stringify_annotation
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
 
+def docs_logger(
+    msg,
+    _type="warning",
+    what=None,
+    name=None,
+    obj=None,
+    *,
+    raise_exception=False,
+):
+    """Get a logger for the docs."""
+    # we don't want to import the sidus logger to avoid circular imports
+    # but we need to log things for docstrings, so we will use the root
+    # logger and set the level to INFO, this way we can use the logger without
+    # worrying about circular imports and we can still see the logs if needed
+
+    logger = logging.getLogger(__name__)
+    prefix = "[SIDUS DOCS]:"
+    #
+    qualname = getattr(obj, "__qualname__", None)
+    obj = qualname or obj
+    #
+    additional_info = []
+    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
+        if val is not None:
+            additional_info.append(f"{n}={val!s}")
+    #
+    if additional_info:
+        msg = msg + " " + ", ".join(additional_info)
+    #
+    if _type.lower() == "info":
+        logger.info("%s %s", prefix, msg)
+    elif _type.lower() == "warning":
+        logger.warning("%s %s", prefix, msg)
+    elif _type.lower() == "error":
+        logger.error("%s %s", prefix, msg)
+        if raise_exception:
+            raise ValueError(msg)
+    else:
+        logger.error(
+            "%s Invalid log type: %s - message: %s", prefix, _type, msg
+        )
+        msg = f"Invalid log type: {_type}"
+        raise ValueError(msg)
+
+
 def recursive_subclasses(cls):
     """Yield *cls* and direct and indirect subclasses of *cls*.
 
@@ -289,51 +334,6 @@ def get_package_index(pkg):
     return pkg_modules, pkg_classes, pkg_functions, pkg_methods
 
 
-def docs_logger(
-    msg,
-    _type="warning",
-    what=None,
-    name=None,
-    obj=None,
-    *,
-    raise_exception=False,
-):
-    """Get a logger for the docs."""
-    # we don't want to import the sidus logger to avoid circular imports
-    # but we need to log things for docstrings, so we will use the root
-    # logger and set the level to INFO, this way we can use the logger without
-    # worrying about circular imports and we can still see the logs if needed
-
-    logger = logging.getLogger(__name__)
-    prefix = "[SIDUS DOCS]:"
-    #
-    qualname = getattr(obj, "__qualname__", None)
-    obj = qualname or obj
-    #
-    additional_info = []
-    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
-        if val is not None:
-            additional_info.append(f"{n}={val!s}")
-    #
-    if additional_info:
-        msg = msg + " " + ", ".join(additional_info)
-    #
-    if _type.lower() == "info":
-        logger.info("%s %s", prefix, msg)
-    elif _type.lower() == "warning":
-        logger.warning("%s %s", prefix, msg)
-    elif _type.lower() == "error":
-        logger.error("%s %s", prefix, msg)
-        if raise_exception:
-            raise ValueError(msg)
-    else:
-        logger.error(
-            "%s Invalid log type: %s - message: %s", prefix, _type, msg
-        )
-        msg = f"Invalid log type: {_type}"
-        raise ValueError(msg)
-
-
 # pylint: disable=unused-argument
 def sphinx_elements_to_skip(
     app,  # noqa: ARG001
@@ -361,17 +361,30 @@ def sphinx_elements_to_skip(
 
 TYPE_ALIASES = {
     "pandas.core.frame.DataFrame": "pandas.DataFrame",
+    "pd.DataFrame": "pandas.DataFrame",
     "pandas.core.series.Series": "pandas.Series",
+    "pd.Series": "pandas.Series",
     "awkward.highlevel.Array": "ak.Array",
 }
 
 
-def _check_registered_types(typestring):
+def _get_type_string(annotations, arg_name):
     """Check if a typestring contains any registered type aliases."""
+    arg_type = annotations[arg_name]
+    #
+    if isinstance(arg_type, InitVar):
+        arg_type = arg_type.type
+    #
+    if isinstance(arg_type, str):
+        typestring = arg_type
+    else:
+        typestring = stringify_annotation(arg_type, "smart")
+    #
     for full_name, short_name in TYPE_ALIASES.items():
         if full_name in typestring:
             typestring = typestring.replace(full_name, short_name)
-    return typestring
+    #
+    return f":type {arg_name}: {typestring}\n"
 
 
 def update_arg_line(annotations, line_content, arg_name, kwds):  # noqa: ARG001
@@ -379,23 +392,11 @@ def update_arg_line(annotations, line_content, arg_name, kwds):  # noqa: ARG001
     arg_len = len(f"{arg_name}:")
     line_content = line_content[arg_len:]
     #
-    if arg_name in annotations:
-        #
-        arg_type = annotations[arg_name]
-        #
-        if isinstance(arg_type, InitVar):
-            arg_type = arg_type.type
-        #
-        if isinstance(arg_type, str):
-            typestring = arg_type
-        else:
-            typestring = stringify_annotation(arg_type, "smart")
-        #
-        typestring = _check_registered_types(typestring)
-        #
-        typestring = f":type {arg_name}: {typestring}\n"
-    else:
-        typestring = ""
+    typestring = (
+        _get_type_string(annotations, arg_name)
+        if arg_name in annotations
+        else ""
+    )
     #
     arg_name = arg_name.replace("*", "\\*")
     #

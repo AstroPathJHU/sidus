@@ -15,202 +15,18 @@ from sidus.tools.elements._elements import (
     ImagesElement,
     SpatialContext,
     TablesElement,
-    TargetConfig,
 )
 from sidus.tools.elements._resolver_utils import (
     ElementRequestNormalizer,
-    TargetConfigNormalizer,
     _ElementInputParser,
     _ElementParser,
     _ElementSelector,
     _validate_table_name_consistency,
 )
+from sidus.tools.elements._targetconfig import TargetConfig
 from tests._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
-
-
-class TestTargetConfigNormalizer:
-    """Tests for `TargetConfigNormalizer` field normalization."""
-
-    def test_normalize_one_string(self):
-        """A string target becomes a single TargetConfig with vals=None."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize_one("phenotype", name="groups")
-        assert list(out.keys()) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetConfig)
-        assert out["phenotype"].key == "phenotype"
-        assert out["phenotype"].vals is None
-
-    def test_normalize_one_mapping_values(self):
-        """A mapping maps each key to a TargetConfig from its value."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize_one(
-            {"phenotype": ["CD8", "Treg"]},
-            name="groups",
-        )
-        assert out["phenotype"].vals == ["CD8", "Treg"]
-
-    def test_normalize_one_invalid_type(self):
-        """Invalid target configs raise TypeError with a helpful message."""
-        nrm = TargetConfigNormalizer()
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(123, name="groups")
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(["phenotype"], name="groups")
-
-    def test_normalize_none(self):
-        """None normalizes to an empty dict."""
-        nrm = TargetConfigNormalizer()
-        assert not nrm.normalize(None, name="groups")
-
-    def test_normalize_list_requires_allow_list(self):
-        """List input is rejected unless allow_list is enabled."""
-        nrm = TargetConfigNormalizer(allow_list=False)
-        with pytest.raises(TypeError, match=r"does not accept list"):
-            nrm.normalize(["phenotype"], name="groups")
-
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize(["phenotype", {"response": None}], name="groups")
-        assert list(out.keys()) == ["groups_0", "groups_1"]
-        assert "phenotype" in out["groups_0"]
-        assert "response" in out["groups_1"]
-
-    def test_normalize_mapping(self):
-        """Mapping input is normalized into numbered TargetConfigs."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize(
-            {
-                "phenotype": ["CD8", "Treg"],
-                "response": [1, 2, 3],
-                "other": None,
-            },
-            name="groups",
-        )
-        assert list(out.keys()) == ["groups_0"]
-        assert list(out["groups_0"].keys()) == [
-            "phenotype",
-            "response",
-            "other",
-        ]
-        assert out["groups_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups_0"]["response"].vals == [1, 2, 3]
-        assert out["groups_0"]["other"].vals is None
-
-    def test_normalize_rejects_invalid_outer_type(self):
-        """Invalid outer target configs raise TypeError."""
-        nrm = TargetConfigNormalizer()
-
-        with pytest.raises(TypeError, match=r"must be None"):
-            nrm.normalize(123, name="groups")
-
-    def test_normalize_rejects_invalid_list_entries(self):
-        """Invalid list entries raise TypeError even when lists are allowed."""
-        nrm = TargetConfigNormalizer(allow_list=True)
-
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize([123], name="groups")
-
-    def test_normalize_fields(self):
-        """normalize_fields normalizes the configured fields in-place."""
-        nrm = TargetConfigNormalizer()
-        in_dict = {
-            "column": {"phenotype": ["CD8", "Treg"]},
-            "groups": {"response": [1, 2, 3], "other": None},
-            "table": "cell_table",
-        }
-        out = nrm.normalize_fields(in_dict)
-        assert out["table"] == "cell_table"
-        assert list(out["column"].keys()) == ["column_0"]
-        assert out["column"]["column_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups"]["groups_0"]["response"].vals == [1, 2, 3]
-
-    def test_get_table_target_configs(self):
-        """get_table_target_configs returns truthy when columns exist."""
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-        table.obs["response"] = [1, 2, 3]
-
-        nrm = TargetConfigNormalizer()
-        column = nrm.normalize("phenotype", name="column")
-        resolved = nrm.get_table_target_configs(
-            "test", table, column, name="column"
-        )
-        assert "phenotype" in resolved
-        assert resolved["phenotype"].vals is None
-        bad = nrm.normalize("missing", name="column")
-        assert not nrm.get_table_target_configs(
-            "test", table, bad, name="column"
-        )
-
-        assert not nrm.get_table_target_configs(
-            "test", table, {}, name="column"
-        )
-
-    def test_get_table_target_fields_filters_each_field(self):
-        """get_table_target_fields keeps only resolvable target fields."""
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-
-        nrm = TargetConfigNormalizer()
-        config = nrm.normalize_fields(
-            {
-                "column": "phenotype",
-                "groups": "missing",
-                "table": "cell_table",
-            }
-        )
-
-        out = nrm.get_table_target_fields("cell_table", table, config)
-        # pylint: disable=no-member
-        column_name = list(out["column"].keys())
-        assert list(column_name) == ["phenotype"]
-        #
-        assert isinstance(out, dict)
-        column = dict(out["column"])
-        assert column["phenotype"].key == "phenotype"
-        assert not out["groups"]
-        assert out["table"] == "cell_table"
-
-    def test_annotation_drops_empty(self):
-        """Annotation drops empty normalized fields."""
-        nrm = TargetConfigNormalizer()
-        assert nrm.annotation() == {}
-
-        out = nrm.annotation(column="phenotype")
-        assert list(out.keys()) == ["column"]
-        assert "column_0" in out["column"]
-
-    def test_annotation_keeps_non_empty_kwargs(self):
-        """Annotation keeps non-empty extra keyword values only."""
-        nrm = TargetConfigNormalizer()
-
-        out = nrm.annotation(column="phenotype")
-        assert out == {
-            "column": {
-                "column_0": {
-                    "phenotype": TargetConfig(key="phenotype", vals=None)
-                }
-            }
-        }
-
-    def test_flatten_removes_numbered_keys(self):
-        """Flatten removes numbered wrappers around TargetConfig values."""
-        nrm = TargetConfigNormalizer()
-        normalized = nrm.normalize("phenotype", name="column")
-        normalized["other_0"] = {"ignored": TargetConfig("ignored")}
-
-        out = nrm.flatten(normalized, name="column")
-
-        assert list(out) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetConfig)
-
-    def test_flatten_raises_when_values_are_not_target_configs(self):
-        """Flatten rejects malformed normalized target mappings."""
-        nrm = TargetConfigNormalizer()
-
-        with pytest.raises(TypeError, match=r"Expected TargetConfig"):
-            nrm.flatten({"column_0": {"phenotype": {}}}, name="column")
 
 
 class TestElementInputParser:
@@ -589,7 +405,7 @@ class TestElementRequestNormalizerInputs:
         request_set = normalizer.normalize_inputs(
             sampleid="test",
             element_ids={"images": "hires_image"},
-            **{"scale": 2},
+            scale=2,
         )
 
         assert isinstance(request_set, ElementRequestSet)
@@ -630,6 +446,7 @@ class TestElementSelector:
     def _get_test_selector(
         self,
         element_type=DataElementType.IMAGES,
+        *,
         strict=True,
         with_images=False,
     ):
@@ -730,7 +547,7 @@ class TestElementSelector:
 class TestElementParser:
     """Tests for `_ElementParser` element request parsing behavior."""
 
-    def _get_test_parser(self, with_images=False):
+    def _get_test_parser(self, *, with_images=False):
         """Helper to create a parser with a fake SpatialData."""
         sdata = _FakeSpatialData()
         if with_images:

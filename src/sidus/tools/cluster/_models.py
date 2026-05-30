@@ -339,9 +339,8 @@ class DECTrainer:
             a_hat: Adjacency matrix.
 
         Returns:
-            z: Latent representations.
-            q: Soft assignments.
-            y: Hard cluster assignments.
+            tuple of Latent representations, Soft assignments,
+            and Hard cluster assignments.
         """
         with no_grad():
             z, q = self.model(x, a_hat)
@@ -356,9 +355,8 @@ class DECTrainer:
             a_hat: Adjacency matrix.
 
         Returns:
-            z: Latent representations.
-            q: Soft assignments.
-            y: Hard cluster assignments.
+            tuple of Latent representations, Soft assignments,
+            and Hard cluster assignments.
         """
         self.fit(x, a_hat)
         return self.predict(x, a_hat)

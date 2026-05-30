@@ -11,7 +11,7 @@ from matplotlib.typing import ColorType
 from sidus.plotting._spatial._base_styles import LegendStyle, ShapeStyle
 
 
-@dataclass
+@dataclass(repr=False)
 class DiscreteGeomLegend(LegendStyle):
     """Style for legends of discrete geometry elements in spatial plots.
 
@@ -37,7 +37,7 @@ class DiscreteGeomLegend(LegendStyle):
     """Font size for legend text."""
 
 
-@dataclass
+@dataclass(repr=False)
 class ContinuousGeomLegend(LegendStyle):
     """Style for legends of continuous geometry elements in spatial plots."""
 
@@ -47,7 +47,7 @@ class ContinuousGeomLegend(LegendStyle):
     """Shrink factor for the colorbar."""
 
 
-@dataclass
+@dataclass(repr=False)
 class GeomStyle(ShapeStyle):
     """Style for shape display in spatial plots.
 
@@ -104,6 +104,7 @@ class GeomStyle(ShapeStyle):
     legend kwargs.
     """
 
+    # pylint: disable=arguments-differ
     def __post_init__(
         self,
         as_datashader: bool,
@@ -135,7 +136,7 @@ class GeomStyle(ShapeStyle):
         return kwargs
 
 
-@dataclass
+@dataclass(repr=False)
 class CellsPolygonGeomStyle(GeomStyle):
     """Style for cell polygon display in spatial plots."""
 
@@ -159,7 +160,7 @@ class CellsPolygonGeomStyle(GeomStyle):
     """
 
 
-@dataclass
+@dataclass(repr=False)
 class CellsPointsGeomStyle(GeomStyle):
     """Style for cell point display in spatial plots."""
 
@@ -215,7 +216,7 @@ class CellsPointsGeomStyle(GeomStyle):
         return kwargs
 
 
-@dataclass
+@dataclass(repr=False)
 class SpotsGeomStyle(CellsPointsGeomStyle):
     """Style for spot geometry display in spatial plots.
 

@@ -319,7 +319,9 @@ def validate_cmap(
     Returns:
         Validated colormap ready for plotting.
     """
-    color_maps = ColorMaps(cmap, column, data_df, plotting_backend, categorical)
+    color_maps = ColorMaps(
+        cmap, column, data_df, plotting_backend, categorical=categorical
+    )
     color_maps.validate_cmap()
 
     return color_maps.cmap

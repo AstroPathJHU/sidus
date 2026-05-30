@@ -1,8 +1,6 @@
 """Tests for base elements in the resolver module."""
 
-import numpy as np
 import pytest
-from anndata import AnnData
 
 from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.elements._elements import (
@@ -11,121 +9,47 @@ from sidus.tools.elements._elements import (
     ElementRequestSet,
     ResolvedCandidate,
     SpatialContext,
-    TargetConfig,
+    element,
+    images,
+    labels,
+    points,
+    shapes,
 )
 
 # pylint: disable=protected-access
 
 
-class TestTargetConfig:
-    """Tests for `TargetConfig` normalization helpers."""
+class TestLayerHelpers:
+    """Coverage for helper constructors returning ElementRequest objects."""
 
-    def test_from_value_none(self):
-        """None normalizes to a TargetConfig with vals=None."""
-        config = TargetConfig.from_inputs(key="phenotype")
-        assert isinstance(config, TargetConfig)
-        assert config.vals is None
-
-    def test_from_value_sequence(self):
-        """Sequences normalize to a list stored in vals."""
-        config = TargetConfig.from_inputs(key="phenotype", vals=["CD8", "Treg"])
-        assert config.vals == ["CD8", "Treg"]
-
-    def test_mapping_known_and_kwargs_keys(self):
-        """Mappings populate known fields and store unknown keys in kwargs."""
-        value = {
-            "vals": ["CD8", "Treg"],
-            "layer_name": "raw",
-            "var_column": "phenotype",
-            "table_name": "cell_table",
-            "unknown": 123,
-        }
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
-        #
-        assert config.vals == ["CD8", "Treg"]
-        assert config.layer_name == "raw"
-        assert config.var_column == "phenotype"
-        assert config.table_name == "cell_table"
-        assert config.kwargs == {"unknown": 123}
-
-    def test_input_fields_and_kwargs_keys(self):
-        """Mappings populate known fields and store unknown keys in kwargs."""
-        config = TargetConfig(
-            key="phenotype",
-            vals=["CD8", "Treg"],
-            layer_name="raw",
-            var_column="phenotype",
-            table_name="cell_table",
-            kwargs={"unknown": 123},
+    def test_should_build_generic_layer_request_with_kwargs(self):
+        """Layer helper should preserve selector fields and kwargs."""
+        req = element(
+            element_type=DataElementType.IMAGES,
+            element_id="sampleid_test_hires_image",
+            sampleid="pt15",
+            name="main",
+            alpha=0.5,
         )
-        assert config.vals == ["CD8", "Treg"]
-        assert config.layer_name == "raw"
-        assert config.var_column == "phenotype"
-        assert config.table_name == "cell_table"
-        assert config.kwargs == {"unknown": 123}
+        assert req.element_type == DataElementType.IMAGES
+        assert req.element_id == "sampleid_test_hires_image"
+        assert req.sampleid == "pt15"
+        assert req.name == "main"
+        assert req.kwargs["alpha"] == pytest.approx(0.5)
 
-    def test_mapping_allows_vals_in_key_field(self):
-        """A mapping may provide vals under the target key itself."""
-        value = {
-            "phenotype": ["CD8", "Treg"],
-            "layer_name": "raw",
-        }
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
-        assert config.key == "phenotype"
-        assert config.vals == ["CD8", "Treg"]
-        assert config.layer_name == "raw"
-
-    def test_mapping_vals_and_key_alias_must_match(self):
-        """Conflicting vals via alias raises a clear error."""
-        value = {"vals": ["CD8"], "phenotype": ["Treg"]}
-        with pytest.raises(ValueError, match=r"received both"):
-            TargetConfig.from_inputs(key="phenotype", vals=value)
-
-        value = {"vals": ["CD8"], "phenotype": ["CD8"]}
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
-        assert config.vals == ["CD8"]
-
-    def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
-        """to_dict omits None fields and merges in kwargs keys."""
-        config = TargetConfig(key="phenotype", vals=None, kwargs={"x": 1})
-        assert config.to_dict() == {"key": "phenotype", "x": 1}
-
-        config = TargetConfig(
-            key="phenotype", vals=["a"], layer_name="raw", kwargs={"x": 1}
-        )
-        out = config.to_dict()
-        assert out["key"] == "phenotype"
-        assert out["vals"] == ["a"]
-        assert out["layer_name"] == "raw"
-        assert out["x"] == 1
-
-    def test_from_value_scalar(self):
-        """Scalar target values are stored directly as vals."""
-        config = TargetConfig.from_inputs(key="phenotype", vals=True)
-
-        assert config.vals is True
-
-    def test_str_includes_non_empty_fields(self):
-        """String conversion includes visible TargetConfig fields."""
-        config = TargetConfig.from_inputs(
-            key="phenotype", vals={"vals": "CD8", "layer_name": "raw"}
-        )
-
-        out = str(config)
-
-        assert "TargetConfig" in out
-        assert "key='phenotype'" in out
-        assert "vals='CD8'" in out
-
-    def test_get_table_target_keys_resolves_obs_column(self):
-        """get_table_target_keys resolves existing AnnData table columns."""
-        table = AnnData(np.zeros((2, 1)))
-        table.obs["phenotype"] = ["A", "B"]
-
-        assert (
-            TargetConfig(key="phenotype").get_table_target_keys("test", table)
-            == "obs"
-        )
+    @pytest.mark.parametrize(
+        ("helper", "expected_type"),
+        [
+            (images, DataElementType.IMAGES),
+            (shapes, DataElementType.SHAPES),
+            (points, DataElementType.POINTS),
+            (labels, DataElementType.LABELS),
+        ],
+    )
+    def test_should_build_typed_layer_requests(self, helper, expected_type):
+        """Typed helper wrappers should set the expected element type."""
+        req = helper(element_id="x")
+        assert req.element_type == expected_type
 
 
 class TestElementRequestSet:

@@ -63,7 +63,9 @@ class ClusterExprScanpy(TablesAnalyzer):
             umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
             leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
         """
-        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             self.thandler.apply_method_to_tables_from_dict(
@@ -226,7 +228,9 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
             dendrogram: Keyword argument mapping for
                 :func:`scanpy.tl.dendrogram`.
         """
-        table_names = self.thandler.get_tables_to_iter(on_project, on_samples)
+        table_names = self.thandler.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             self.thandler.apply_method_to_tables_from_dict(

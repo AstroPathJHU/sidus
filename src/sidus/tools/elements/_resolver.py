@@ -20,15 +20,17 @@ from sidus.tools.elements._elements import (
     ResolvedCandidate,
     ShapesElement,
     SpatialContext,
-    TargetConfig,
 )
 from sidus.tools.elements._resolver_utils import (
     ElementRequestNormalizer,
-    TargetConfigNormalizer,
     _ElementInputParser,
     _ElementParser,
     _ElementSelector,
     _validate_table_name_consistency,
+)
+from sidus.tools.elements._targetconfig import (
+    TargetConfig,
+    TargetConfigNormalizer,
 )
 
 
@@ -52,18 +54,18 @@ def build_element_requests(
     """Normalize raw resolver inputs into request objects without resolving.
 
     Args:
-        %(data)s
-        %(sampleid)s
-        %(element_type)s
-        %(images)s
-        %(labels)s
-        %(shapes)s
-        %(points)s
-        %(tables)s
-        %(coordinate_system)s
-        %(bbox)s
-        %(column)s
-        %(groups)s
+        %(data_args)s
+        %(sampleid_args)s
+        %(element_type_args)s
+        %(images_args)s
+        %(labels_args)s
+        %(shapes_args)s
+        %(points_args)s
+        %(tables_args)s
+        %(coordinate_system_args)s
+        %(bbox_args)s
+        %(column_args)s
+        %(groups_args)s
         strict: If `False`, return all elements of `element_type` when
             neither `sampleid` nor an element identifier is provided.
     """
@@ -87,9 +89,15 @@ def build_element_requests(
 class ElementResolver:
     """Select SpatialData elements by sample and element-specific constraints.
 
+    This class provides methods for building element resolvers from high-level
+    raw input grammar and for resolving selected elements to typed element
+    objects.
+
     Args:
-        %(data)s
-        %(element_type)s
+        data: A :class:`~spatialdata.SpatialData` object to resolve elements
+            from.
+        elements: A list of :class:`~.BaseElement` objects to resolve for
+            annotation-aligned filtering.
         context: A :class:`~.SpatialContext` defining global selection filters
             to apply across all samples and element types.
         request_set: A :class:`~.ElementRequestSet` containing
@@ -151,9 +159,6 @@ class ElementResolver:
             element_type = DataElementType(element_type)
         self.element_type = element_type
         self.sdata: SpatialData = data or SpatialData()
-        """
-        The SpatialData instance this handler operates on.
-        """
         self.request_set = (
             request_set.copy()
             if request_set is not None
@@ -164,12 +169,6 @@ class ElementResolver:
         )
         #
         self.elements: list[BaseElement] = []
-        """
-        The element keys that match selection criteria.
-
-        Structured as a nested mapping of sample ID to element type to
-        element key to resolved target config.
-        """
         self._requested_element_ids: set[str] = set()
         self._resolved_requested_element_ids: set[str] = set()
 
@@ -182,22 +181,22 @@ class ElementResolver:
         strict: bool = True,
         request_set: ElementRequestSet | None = None,
         **kwargs,
-    ) -> Self:
+    ):
         """Build a resolver from high-level raw input grammar.
 
         Args:
-            %(data)s
-            %(sampleid)s
-            %(element_type)s
-            %(images)s
-            %(labels)s
-            %(shapes)s
-            %(points)s
-            %(tables)s
-            %(coordinate_system)s
-            %(bbox)s
-            %(column)s
-            %(groups)s
+            %(data_args)s
+            %(sampleid_args)s
+            %(element_type_args)s
+            %(images_args)s
+            %(labels_args)s
+            %(shapes_args)s
+            %(points_args)s
+            %(tables_args)s
+            %(coordinate_system_args)s
+            %(bbox_args)s
+            %(column_args)s
+            %(groups_args)s
             strict: If ``False``, return all elements of ``element_type`` when
                 neither ``sampleid`` nor an element identifier is provided.
             request_set: A :class:`~.ElementRequestSet` containing
@@ -206,7 +205,7 @@ class ElementResolver:
                 inputs to the class method. See the note in the class
                 documenation for details on how requests are merged.
             **kwargs: Additional keyword arguments passed through to
-                :func:`build_element_requests`.
+                :func:`~.build_element_requests`.
         """
         sdata, normalized_request_set, context_request = build_element_requests(
             *args, element_type=element_type, **kwargs
@@ -344,15 +343,15 @@ class ElementResolver:
 
 
 @_docstring.interpd
-class AnnotatedElementResolver:
+class AnnotatedResolver:
     """Resolve annotated shapes/points selections and table-derived filters.
 
     Args:
         data: A :class:`~spatialdata.SpatialData` object.
         elements: A list of :class:`~.BaseElement` objects to resolve for
             annotation-aligned filtering.
-        %(element_type)s
-        %(set_table_annotation_target)s
+        %(element_type_args)s
+        %(set_table_annotation_target_args)s
 
     .. note::
 
@@ -741,7 +740,7 @@ def resolve_annotated_elements(
         )
         return resolver.elements, resolved_context
     #
-    annotated_resolver = AnnotatedElementResolver(
+    annotated_resolver = AnnotatedResolver(
         resolver.sdata, resolver.elements, resolver.element_type
     )
     base_config = resolver.request_set.base_config
@@ -808,22 +807,22 @@ def resolve_elements(
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
     """Convenience function to resolve elements.
 
-    Wraps :class:`~.ElementResolver` and :class:`~.AnnotatedElementResolver`
+    Wraps :class:`~.ElementResolver` and :class:`~.AnnotatedResolver`
     to resolve elements in one step.
 
     Args:
-        %(data)s
-        %(sampleid)s
-        %(element_type)s
-        %(images)s
-        %(labels)s
-        %(shapes)s
-        %(points)s
-        %(tables)s
-        %(coordinate_system)s
-        %(bbox)s
-        %(column)s
-        %(groups)s
+        %(data_args)s
+        %(sampleid_args)s
+        %(element_type_args)s
+        %(images_args)s
+        %(labels_args)s
+        %(shapes_args)s
+        %(points_args)s
+        %(tables_args)s
+        %(coordinate_system_args)s
+        %(bbox_args)s
+        %(column_args)s
+        %(groups_args)s
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
         resolve_annotations: Whether to resolve annotation-derived filters for

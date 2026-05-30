@@ -12,7 +12,40 @@ from sidus.shared._docs import _docstring as sdocs
 MODULES, CLASSES, FUNCTIONS, METHODS = sdocs.get_package_index(sidus)
 
 
-def should_process(what: str, name: str):
+def _docstring_match_score(obj, target):
+    """Score how well *obj*'s docstring matches incoming Sphinx lines."""
+    candidate = prepare_docstring(getattr(obj, "__doc__", None) or "")
+    if candidate == target:
+        return len(candidate)
+    if len(candidate) > len(target):
+        return len(
+            [line for line in candidate if line in target and line.strip()]
+        )
+    return len([line for line in target if line in candidate and line.strip()])
+
+
+def _select_best_match(matches, lines=None):
+    """Select the best object match for a Sphinx docstring event."""
+    #
+    target = prepare_docstring("\n".join(lines or []))
+    scored = [
+        (_docstring_match_score(obj, target), qualname, obj)
+        for qualname, obj in matches
+    ]
+    #
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score = scored[0][0]
+    best_matches = [item for item in scored if item[0] == best_score]
+    # the best next improvement here would probably be to validate that
+    # all matches are indeed the same vs just comparing to the target
+    # But I think its okay to assume that they are. If we are using the
+    # same method name all over the place, especially without
+    # significantly different docstrings, then we are doing
+    # something wrong.
+    return best_matches[0][2]
+
+
+def should_process(what: str, name: str, lines=None):
     """Find a package object by fully qualified or short name."""
     if what == "class":
         objects = CLASSES
@@ -22,34 +55,29 @@ def should_process(what: str, name: str):
         objects = METHODS
     else:
         return False
-    # Prefer exact fully qualified lookup.
-    if name in objects:
-        return objects[name]
-    # Fall back to short-name lookup.
-    match = None
-    obj = None
-    # Modules should be processed in alphabetic order so we should
-    # be able to get the first one that matches the short name.
-    for qualname in objects:
-        if qualname.endswith("." + name):
-            match = qualname
-            break
     #
-    if match is None:
+    if name in objects:
+        matches = [(name, objects[name])]
+    else:
+        matches = [
+            (qualname, obj)
+            for qualname, obj in objects.items()
+            if qualname.endswith("." + name)
+        ]
+    #
+    if len(matches) == 0:
         return False
     #
-    if name not in match:
+    if len(matches) == 1:
+        return matches[0][1]
+    #
+    if what != "method":
         raise ValueError(
-            f"EXPECTED match for {what} '{name}' in {match}, but not found"
-            "in match."
+            f"Ambiguous {what} {name!r}; found: "
+            f"{', '.join(qualname for qualname, _ in matches)}"
         )
     #
-    obj = objects.pop(match)
-    #
-    if obj is None:
-        return False
-    #
-    return obj
+    return _select_best_match(matches, lines)
 
 
 # pylint: disable=too-many-branches, unused-argument
@@ -60,7 +88,7 @@ def process_args_docstring(app, what, name, obj, options, lines):
         raise ValueError(
             f"Expected obj to be None, got {str(obj)} - ({type(obj)})"
         )
-    obj = should_process(what, name)
+    obj = should_process(what, name, lines)
     #
     if not obj:
         return
@@ -109,13 +137,13 @@ def process_args_docstring(app, what, name, obj, options, lines):
         line_content = line.lstrip()
         #
         if in_kwargs_section:
-            if indent == 4:
+            if indent == sdocs.INDENT:
                 in_kwargs_section = False
             else:
                 lines_to_remove.append(idx)
                 continue
         #
-        if indent == 4:
+        if indent == sdocs.INDENT:
             arg_name = line_content.split(":", 1)[0]
             if arg_name in arg_names:
                 in_kwargs_section = True

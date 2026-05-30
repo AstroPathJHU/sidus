@@ -183,6 +183,33 @@ def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
     return arr
 
 
+def _parse_dataclass_fields(
+    cls: type, kwargs: dict[str, Any]
+) -> dict[str, Any]:
+    """Helper to parse dataclass fields from kwargs.
+
+    This assigns recognized dataclass fields directly and collects unrecognized
+    values into a separate kwargs mapping.
+
+    Args:
+        cls: The dataclass class to parse fields for.
+        kwargs: The input keyword arguments to parse.
+    """
+    kwargs = dict(kwargs)
+    kwargs_kwargs = kwargs.pop("kwargs", {})
+    kwargs = {**kwargs, **kwargs_kwargs}
+    flds = cls.__dataclass_fields__
+    #
+    fld_kwargs = {f: kwargs.pop(f) for f in flds if f in kwargs}
+    #
+    if "kwargs" in fld_kwargs:
+        fld_kwargs["kwargs"].update(kwargs)
+    else:
+        fld_kwargs["kwargs"] = kwargs
+    #
+    return fld_kwargs
+
+
 class RUtils:
     """class for utilties in setting up an R environ in Python."""
 

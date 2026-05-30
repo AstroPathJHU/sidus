@@ -52,7 +52,7 @@ class TransformFromPathBase:
         )
 
     @property
-    def type(self) -> TransformFromPathType:
+    def type_of(self) -> TransformFromPathType:
         """Transform type."""
         return self._type
 

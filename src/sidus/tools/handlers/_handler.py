@@ -110,7 +110,7 @@ class ElementHandler:
             element.bounds = None
             element.bbox = None
 
-    def _elements_for(
+    def elements_for(
         self, element_type: DataElementType
     ) -> list[
         ImagesElement
@@ -119,6 +119,7 @@ class ElementHandler:
         | PointsElement
         | TablesElement
     ]:
+        """Return list of elements for a given element type."""
         return [
             element
             for element in self.elements
@@ -127,7 +128,7 @@ class ElementHandler:
 
     def _make_handler(self, element_type, handler_cls):
         return handler_cls(
-            self.sdata, self._elements_for(element_type), context=self.context
+            self.sdata, self.elements_for(element_type), context=self.context
         )
 
     def _handler_for_element_type(

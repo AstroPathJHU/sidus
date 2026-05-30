@@ -13,14 +13,11 @@ from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared.utils.sdata_utils import _get_scaled_bb
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ShapesElement,
-    TargetConfig,
-)
+from sidus.tools.elements._elements import DataElementType, ShapesElement
 from sidus.tools.elements._resolver_utils import (
     _validate_table_name_consistency,
 )
+from sidus.tools.elements._targetconfig import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesFilter
 

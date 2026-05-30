@@ -1,18 +1,22 @@
 """Defines Element Specification classes and related utilities for parsing."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from typing import Any, Self
 
 from anndata import AnnData
 
 from sidus.shared._constants import SpatialDataCONST
+from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.shared.utils.sdata_utils import (
     BBox,
-    _get_table_value_key,
     _validate_coordinate_system_consistency,
     get_sidus_keys,
+)
+from sidus.tools.elements._targetconfig import (
+    TargetConfig,
+    TargetConfigNormalizer,
 )
 
 
@@ -33,119 +37,6 @@ SPATIAL_ELEMENT_TYPES = [
     DataElementType.SHAPES,
     DataElementType.POINTS,
 ]
-
-
-def _parse_dataclass_fields(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Helper to parse dataclass fields from kwargs.
-
-    This assigns recognized dataclass fields directly and collects unrecognized
-    values into a separate kwargs mapping.
-
-    Args:
-        cls: The dataclass class to parse fields for.
-        kwargs: The input keyword arguments to parse.
-    """
-    kwargs = dict(kwargs)
-    kwargs_kwargs = kwargs.pop("kwargs", {})
-    kwargs = {**kwargs, **kwargs_kwargs}
-    fields = cls.__dataclass_fields__
-    #
-    fld_kwargs = {f: kwargs.pop(f) for f in fields if f in kwargs}
-    #
-    if "kwargs" in fld_kwargs:
-        fld_kwargs["kwargs"].update(kwargs)
-    else:
-        fld_kwargs["kwargs"] = kwargs
-    #
-    return fld_kwargs
-
-
-@dataclass
-class TargetConfig:
-    """Represent one normalized target-selection specification.
-
-    The outer mapping key corresponds to the requested table key (for example
-    a column/group key). This object stores how that key should be resolved,
-    including optional table context and lookup modifiers.
-    """
-
-    vals_key: str = field(default="vals", init=False, repr=False)
-
-    key: str
-    vals: Any | None = None
-    layer_name: str | None = None
-    var_column: str | None = None
-    table_name: str | None = None
-    dtype: str | None = None
-    instance_key: str | tuple[str, str] | None = None
-    kwargs: dict[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        #
-        has_vals_key = self.vals is not None
-        has_key_alias = self.key in self.kwargs
-        #
-        if has_vals_key and has_key_alias:
-            if self.vals != self.kwargs[self.key]:
-                raise ValueError(
-                    f"Target config for {self.key!r} received both "
-                    f"{self.vals_key!r} and key alias {self.key!r} "
-                    "with different values."
-                )
-
-            _ = self.kwargs.pop(self.key)
-        elif has_key_alias:
-            self.vals = self.kwargs.pop(self.key)
-
-    def __str__(self) -> str:
-        o = "TargetConfig:\n"
-        for fld, value in self.to_dict().items():
-            if value is not None:
-                o += f"\t{fld}={value!r},\n"
-        return o
-
-    @classmethod
-    def from_inputs(cls, key: str, vals: Any | Mapping | None = None) -> Self:
-        """Factory method to create an instance from user inputs."""
-        if isinstance(vals, TargetConfig):
-            return vals
-        if isinstance(vals, Mapping):
-            fld_kwargs = _parse_dataclass_fields(cls, vals)
-            return cls(key=str(key), **fld_kwargs)
-        return cls(key=str(key), vals=vals)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert this config to a plain dictionary representation."""
-        out = {
-            "key": self.key,
-            self.vals_key: self.vals,
-            "layer_name": self.layer_name,
-            "var_column": self.var_column,
-            "table_name": self.table_name,
-        }
-
-        out = {k: v for k, v in out.items() if v is not None}
-        out.update(self.kwargs)
-        return out
-
-    def validate_dtype(self, table: AnnData) -> bool:
-        """Validate that the resolved data key has an appropriate dtype."""
-        if self.dtype is None:
-            return True
-        keys = get_sidus_keys(table)
-        return self.dtype == keys[0]
-
-    def get_table_target_keys(
-        self, element_id: str, table: AnnData, *, strict: bool = False
-    ) -> str | None:
-        """Resolve the likely data key in ``table`` for this config."""
-        if self.table_name is not None and self.table_name != element_id:
-            return None
-        if not self.validate_dtype(table):
-            return None
-        return _get_table_value_key(
-            table, self.key, self.var_column, required=strict
-        )
 
 
 @dataclass
@@ -170,6 +61,9 @@ class ElementRequest:
     sampleid: str | None = None
     direct: bool = False
     kwargs: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.kwargs = TargetConfigNormalizer().normalize_fields(self.kwargs)
 
     @classmethod
     def from_inputs(
@@ -245,6 +139,55 @@ class ElementRequest:
             )
 
         return request
+
+
+def element(
+    element_type: DataElementType | str,
+    element_id: str | None = None,
+    sampleid: str | None = None,
+    name: str | None = None,
+    **kwargs,
+) -> ElementRequest:
+    """Helper function to create an ElementRequest for a spatial layer.
+
+    This function simplifies the creation of ElementRequest objects for spatial
+    layers by allowing users to specify the element type, ID, sample ID, and
+    name directly, along with any additional keyword arguments for the layer.
+
+    Args:
+        element_type: The type of data element (e.g., 'image', 'shapes').
+        element_id: The specific ID of the element to plot.
+        sampleid: The sample ID associated with the element.
+        name: An optional name for the layer.
+        **kwargs: Additional keyword arguments to include in the ElementRequest.
+    """
+    return ElementRequest.from_inputs(
+        element_type=element_type,
+        element_id=element_id,
+        sampleid=sampleid,
+        name=name,
+        kwargs=kwargs,
+    )
+
+
+def images(*args, **kwargs) -> ElementRequest:
+    """Helper function to create an ElementRequest for image layers."""
+    return element(DataElementType.IMAGES, *args, **kwargs)
+
+
+def shapes(*args, **kwargs) -> ElementRequest:
+    """Helper function to create an ElementRequest for shapes layers."""
+    return element(DataElementType.SHAPES, *args, **kwargs)
+
+
+def points(*args, **kwargs) -> ElementRequest:
+    """Helper function to create an ElementRequest for points layers."""
+    return element(DataElementType.POINTS, *args, **kwargs)
+
+
+def labels(*args, **kwargs) -> ElementRequest:
+    """Helper function to create an ElementRequest for labels layers."""
+    return element(DataElementType.LABELS, *args, **kwargs)
 
 
 @dataclass(frozen=True)
@@ -556,7 +499,7 @@ ELEMENT_PROPERTY_REGISTRY = {
 }
 
 
-@dataclass
+@dataclass(repr=False)
 class BaseElement:
     """Resolved typed element config.
 
@@ -573,6 +516,72 @@ class BaseElement:
     def __post_init__(self) -> None:
         """Validate that this element config has required fields."""
         self._validate()
+
+    def _repr_pretty_(self, p, cycle):
+        """Return a detailed string representation of this element."""
+        #
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        p.text(f"{self.__class__.__name__}:")
+        #
+        with p.indent(4):
+            p.breakable()
+            p.text(f"|- Keys: [id={self.element_id!r}")
+            if self.sampleid is not None:
+                p.text(f", sampleid={self.sampleid!r}")
+            if self.name is not None:
+                p.text(f", alias={self.name!r}")
+            p.text("]")
+        #
+        with p.indent(4):
+            p.breakable()
+            p.text("|- Properties: [")
+            _show = [
+                f.name for f in fields(self) if f.name not in self._repr_skip
+            ]
+            for i, fld in enumerate(sorted(_show)):
+                value = getattr(self, fld)
+                if i:
+                    p.text(", ")
+                p.text(f"{fld}: {value!r}")
+            p.text("]")
+        #
+        if self.kwargs:
+            with p.indent(4):
+                p.breakable()
+                p.text("|- Keyword Arguments: [")
+                for i, (key, value) in enumerate(self.kwargs.items()):
+                    if i:
+                        p.text(", ")
+                    p.text(f"{key}: {value!r}")
+                p.text("]")
+        #
+        if self._context:
+            context = ", ".join(
+                f"{k}: {getattr(self, k)!r}" for k in self._context
+            )
+            with p.indent(4):
+                p.breakable()
+                p.text(f"|- Spatial Context: [{context}]")
+
+    @property
+    def _context(self) -> set[str]:
+        """Return the subset names of this element relevant for context."""
+        context = {"coordinate_system", "bbox", "bounds"}
+        return {k for k in context if hasattr(self, k)}
+
+    @property
+    def _repr_skip(self) -> set[str]:
+        return {
+            *self._context,
+            "element_id",
+            "sampleid",
+            "name",
+            "kwargs",
+            "element_type",
+        }
 
     @property
     def alias(self) -> str:
@@ -723,7 +732,7 @@ class SpatialContext:
         self._bbox = BBox.from_input(value)
 
 
-@dataclass
+@dataclass(repr=False)
 class SpatialElement(BaseElement):
     """Config for spatial elements with shared spatial-context args."""
 
@@ -749,26 +758,26 @@ class SpatialElement(BaseElement):
         self.bounds = BBox.from_input(self.bounds)
 
 
-@dataclass
+@dataclass(repr=False)
 class RasterElement(SpatialElement):
     """Specification for raster-based elements."""
 
     scale: int | str | None = None
 
 
-@dataclass
+@dataclass(repr=False)
 class ImagesElement(RasterElement):
     """Specification for image-based elements."""
 
     channels: str | int | Sequence[str | int] | None = None
 
 
-@dataclass
+@dataclass(repr=False)
 class LabelsElement(RasterElement):
     """Specification for label-based elements."""
 
 
-@dataclass
+@dataclass(repr=False)
 class ShapesElement(SpatialElement):
     """Specification for shape-based elements."""
 
@@ -778,7 +787,7 @@ class ShapesElement(SpatialElement):
     instance_key: str | None = None
 
 
-@dataclass
+@dataclass(repr=False)
 class PointsElement(SpatialElement):
     """Specification for point-based elements."""
 
@@ -788,7 +797,7 @@ class PointsElement(SpatialElement):
     instance_key: str | tuple[str, str] | None = None
 
 
-@dataclass
+@dataclass(repr=False)
 class TablesElement(BaseElement):
     """Specification for table-based elements."""
 

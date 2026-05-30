@@ -14,20 +14,6 @@ from tests._helpers_tests import _translated_cs
 class TestApplyTransformsToImage:
     """Tests for `apply_transforms_to_image`."""
 
-    def test_apply_affine_returns_lazy_dask(self, image_cyx):
-        """Applying a simple affine should be lazy and compute cleanly."""
-        img = _translated_cs(image_cyx, cs="out", tx=3.0, ty=2.0)
-        assert img is not None
-        # out = apply_transforms_to_image(img, coordinate_system="out")
-
-        # assert isinstance(out, DataArray)
-        # assert isinstance(out.data, da.Array)
-
-        # Ensure the graph can compute.
-        # computed = out.compute()
-        # assert isinstance(computed.data, np.ndarray)
-        # assert computed.shape == img.shape
-
     def test_multiscale_transforms_all_levels_lazily(self, image_cyx):
         """Multiscale images should retain laziness across all scales."""
         img0 = _translated_cs(image_cyx, cs="out", tx=1.0, ty=0.0)
@@ -54,13 +40,6 @@ class TestApplyTransformsToImage:
         assert "/scale1" in dt.groups
         assert isinstance(dt["scale0"]["image"].data, da.Array)
         assert isinstance(dt["scale1"]["image"].data, da.Array)
-
-        # out = apply_transforms_to_image(dt, coordinate_system="out")
-
-        # assert isinstance(out, DataTree)
-        # assert "/scale0" in out.groups and "/scale1" in out.groups
-        # assert isinstance(out["scale0"]["image"].data, da.Array)
-        # assert isinstance(out["scale1"]["image"].data, da.Array)
 
 
 class TestApplyTransformsToImages:

@@ -104,7 +104,7 @@ class TestImageHandler:
             bbox=(10, 29, 5, 24),
         )
 
-        with pytest.raises(ValueError, match="Channels must be integer"):
+        with pytest.raises(TypeError, match="Channels must be integer"):
             image_handler.get_image()
 
     def test_get_image_should_raise_for_non_sequence_channels(
@@ -122,7 +122,7 @@ class TestImageHandler:
             bbox=(10, 29, 5, 24),
         )
 
-        with pytest.raises(ValueError, match="Channels must be an int, string"):
+        with pytest.raises(TypeError, match="Channels must be an int, string"):
             image_handler.get_image()
 
 

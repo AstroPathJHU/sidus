@@ -22,7 +22,8 @@ from sidus.shared.utils.sdata_utils import (
     get_sidus_keys,
     lookup_element,
 )
-from sidus.tools.elements._elements import DataElementType, TargetConfig
+from sidus.tools.elements._elements import DataElementType
+from sidus.tools.elements._targetconfig import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
@@ -786,10 +787,10 @@ class TablesAnalyzer:
         data: The :class:`~spatialdata.SpatialData` instance or an
             :class:`~anndata.AnnData` instance containing the table of
             interest.
-        %(sampleid)s
-        %(tables)s
-        %(column)s
-        %(groups)s
+        %(sampleid_args)s
+        %(tables_args)s
+        %(column_args)s
+        %(groups_args)s
         dtype: The datatype for the view. By default will be inferred from
             the `table_name` :term:`datatype_key`.
         layer: The layer name of :attr:`~anndata.AnnData.X` for the table of

@@ -286,12 +286,7 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         )
         #
         for c_table_name in table_names:
-            self._spagcn(
-                c_table_name=c_table_name,
-                n_clusters=n_clusters,
-                image_element_id=image_element_id,
-                use_rep=use_rep,
-            )
+            self._spagcn(c_table_name, n_clusters, image_element_id, use_rep)
 
 
 @_docstring.interpd
