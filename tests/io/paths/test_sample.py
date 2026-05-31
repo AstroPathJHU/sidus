@@ -129,10 +129,13 @@ class TestSampleSpatialPaths:
         new_path = s._validate_element_args(None, "spatial_rna")
         assert spatial_rna_path == new_path
         # boolean True input, should find default
-        new_path = s._validate_element_args(True, "spatial_rna")
+        new_path = s._validate_element_args(True, "spatial_rna")  # noqa: FBT003
         assert spatial_rna_path == new_path
         # boolean False input, should return None
-        new_path = s._validate_element_args(False, "spatial_rna")
+        new_path = s._validate_element_args(
+            False,  # noqa: FBT003
+            "spatial_rna",
+        )
         assert new_path is None
         # string input, should return Path of string
         new_path = s._validate_element_args("a/b/c", "spatial_rna")
@@ -180,7 +183,7 @@ class TestSampleSpatialPaths:
 
         s = SampleSpatialPaths(SAMPLE_ID_1, sample_path)
         new_path = s._validate_element_args(
-            True,
+            True,  # noqa: FBT003
             "thing.txt",
             append_to_method=lambda p: alt_root / p,
         )

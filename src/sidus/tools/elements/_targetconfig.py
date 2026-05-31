@@ -6,8 +6,8 @@ from typing import Any, Self
 
 from anndata import AnnData
 
+from sidus.shared.utils._tables import _get_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _parse_dataclass_fields
-from sidus.shared.utils.sdata_utils import _get_table_value_key, get_sidus_keys
 
 
 @dataclass

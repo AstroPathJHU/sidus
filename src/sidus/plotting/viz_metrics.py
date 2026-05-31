@@ -882,7 +882,7 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
         if self.basis == "var_columns":
             return ["None", *self.adata.var.columns.tolist()]
         return [
-            ["None"],
+            "None",
             *self.adata.obs.columns.tolist(),
             *self._update_var_column_options(),
         ]

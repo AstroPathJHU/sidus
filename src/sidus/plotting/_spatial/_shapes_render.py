@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import asdict
-from typing import Any
 
 import datashader as ds
 import datashader.transfer_functions as tf
@@ -12,6 +11,7 @@ from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Colormap
+from spatialdata.transformations import get_transformation
 
 from sidus.plotting._spatial._base_styles import PlotContext, ShapeStyle
 from sidus.plotting._spatial._geoms import (
@@ -30,7 +30,11 @@ from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _column_to_category, _is_discrete
 from sidus.tools._colors import validate_cmap
 from sidus.tools.handlers._shapes import ShapesHandler
-from sidus.tools.spatial import _geom_to_point, _is_point, _transform_geoms
+from sidus.tools.spatial import (
+    _geom_to_point,
+    _is_point,
+    apply_transform_to_geodataframe,
+)
 
 
 class ShapesRenderBase:
@@ -65,12 +69,6 @@ class ShapesRenderBase:
         self._geom_data = self._style.data
         self._shape_key = shape_key
         self.plot_context = plot_context
-        self._bb = (
-            plot_context.context.bbox.xmin,
-            plot_context.context.bbox.ymin,
-            plot_context.context.bbox.xmax,
-            plot_context.context.bbox.ymax,
-        )
 
     def _handle_color_defaults(self, backend, *, categorical=True) -> None:
         """Sets up defaults for the colors of all elements.
@@ -208,8 +206,11 @@ class ShapesGeomRender(ShapesRenderBase):
         self._style.set_markersize(self._geom_data)
         #
         # scale the geometry if needed
-        self._geom_data = _transform_geoms(
+        transform = get_transformation(
             self._geom_data, self.plot_context.context.coordinate_system
+        )
+        self._geom_data = apply_transform_to_geodataframe(
+            self._geom_data, transform
         )
         # set legend defaults
         self._legend_defaults()
@@ -238,36 +239,52 @@ class DataShadeShapesRender(ShapesRenderBase):
             self._style.cmap = cmap
             self._style.color_key = cmap
 
-    def _get_extent_from_canvas(
-        self, canvas_size: tuple[int, int]
-    ) -> tuple[float, float, float, float]:
-        """Calculate the extent of the image on the canvas size and bbox."""
-        # Translate bounding box based on existing bounds
-        bb = self._bb if self._bb is not None else [0, 0]
+    def transform_geoms(self):
+        """Apply coordinate transformation to geometries for datashader."""
+        if self._style.column:
+            self._geom_data.dropna(subset=[self._style.column], inplace=True)
         #
-        x_offset, y_offset = bb[:2]
-        return (
-            canvas_size[2][0] - x_offset,
-            canvas_size[2][2] - x_offset,
-            canvas_size[2][3] - y_offset,
-            canvas_size[2][1] - y_offset,
+        self._geom_data = _geom_to_point(self._geom_data)
+        #
+        transform = get_transformation(
+            self._geom_data, self.plot_context.context.coordinate_system
+        )
+        self._geom_data = apply_transform_to_geodataframe(
+            self._geom_data, transform
         )
 
-    def _datashader_render(
-        self, agg_function: Reduction, canvas_size: tuple[Any]
-    ) -> None:
+    def compute_canvas_size(self) -> tuple[int, int]:
+        """Dynamically compute the canvas size for Datashader plots.
+
+        Based on the spatial bounds of the data and the scale factor.
+
+        Returns:
+            tuple: Plot width and height.
+        """
+        bounds = self._geom_data.total_bounds  # (minx, miny, maxx, maxy)
+        width = int(bounds[2] - bounds[0])
+        height = int(bounds[3] - bounds[1])
+        limits = np.ceil(
+            np.array([width, height]) / self._style.canvas_scaling
+        ).astype("int32")
+        #
+        return limits[0].astype("int32"), limits[1].astype("int32")
+
+    def _datashader_render(self, agg_function: Reduction) -> None:
         """Render the Datashader plot and overlay it on the Matplotlib axis.
 
         Args:
             agg_function: A Datashader reduction.
             canvas_size: The size of the Datashader canvas to create.
         """
+        bbox = self.plot_context.context.bbox
         # Create Datashader canvas and apply aggregation
+        width, height = self.compute_canvas_size()
         canvas = ds.Canvas(
-            plot_width=canvas_size[0],
-            plot_height=canvas_size[1],
-            x_range=(self._bb[0], self._bb[2]),
-            y_range=(self._bb[1], self._bb[3]),
+            plot_width=width,
+            plot_height=height,
+            x_range=(bbox.xmin, bbox.xmax),
+            y_range=(bbox.ymin, bbox.ymax),
         )
         agg = canvas.points(
             self._geom_data, geometry="geometry", agg=agg_function
@@ -281,7 +298,7 @@ class DataShadeShapesRender(ShapesRenderBase):
         #
         shaded = tf.shade(agg, **self._style.to_kwargs())
         rgba = uint32_to_uint8(shaded.data)
-        extent = (self._bb[0], self._bb[2], self._bb[3], self._bb[1])
+        extent = (bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin)
         #
         self.plot_context.ax.imshow(
             rgba, alpha=1, extent=extent, origin="upper"
@@ -294,27 +311,15 @@ class DataShadeShapesRender(ShapesRenderBase):
 
     def render(self) -> None:
         """Handle continuous Datashader plots using numerical data."""
+        self.transform_geoms()
         #
-        column = self._style.column
-        #
-        if column:
-            self._geom_data.dropna(subset=[column], inplace=True)
-        #
-        self._geom_data = _geom_to_point(self._geom_data)
-        #
-        self._geom_data = _transform_geoms(
-            self._geom_data, self.plot_context.context.coordinate_system
-        )
-        # get canvas size and bounds
-        canvas_size = self._style.compute_canvas_size(self._geom_data)
-        #
-        agg_function = self._style.get_agg_func(self._geom_data, column)
+        agg_function = self._style.get_agg_func(self._geom_data)
         #
         self._handle_color_defaults(
             "datashader", categorical=self._style.cat_type
         )
         #
-        self._datashader_render(agg_function, canvas_size)
+        self._datashader_render(agg_function)
 
 
 class ShapesRendererFactory:

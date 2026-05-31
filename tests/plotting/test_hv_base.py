@@ -77,13 +77,11 @@ class TestHVSDataPlotBase:
         )
         assert plot_base.column.value == multi_columns
         assert plot_base.column_id == "thing"
-        with pytest.raises(
-            ValueError, match=r"Passing a list of `columns` with*"
-        ):
+        with pytest.raises(ValueError, match=r"When passing a dictionary to*"):
             pl.hv_base.HVSDataPlotBase(sample, column={"thing": multi_columns})
         # numeric
         with pytest.raises(
-            TypeError, match=r"column must be a string, list or dict"
+            TypeError, match=r"Expected `column` to be a string,*"
         ):
             pl.hv_base.HVSDataPlotBase(sample, column=123)
 

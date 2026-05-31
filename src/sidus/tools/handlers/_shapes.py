@@ -12,8 +12,13 @@ from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils.sdata_utils import _get_scaled_bb
-from sidus.tools.elements._elements import DataElementType, ShapesElement
+from sidus.shared.utils._spatial import BBox
+from sidus.tools.apply_transforms import transform_bbox
+from sidus.tools.elements._elements import (
+    DataElementType,
+    ShapesElement,
+    UpdateScope,
+)
 from sidus.tools.elements._resolver_utils import (
     _validate_table_name_consistency,
 )
@@ -27,6 +32,23 @@ class ShapesHandler(DataHandlerBase):
 
     element_type = DataElementType.SHAPES
 
+    def _set_default_bounds(self, element_id: str | None = None) -> None:
+        #
+        if element_id is None:
+            self._set_spatial_extent()
+            return
+        #
+        element: GeoDataFrame = self.get_element(element_id=element_id)
+        xmin, ymin, xmax, ymax = element.total_bounds
+        bbox = BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+        transforms = self.get_transformation(
+            element_id,
+            self.get_coordinate_system(element_id=element_id),
+        )
+        #
+        bbox = transform_bbox(bbox, transforms)
+        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
+
     def _reset_index(self, ganno: GeoDataFrame) -> GeoDataFrame:
         """Reset the index if the index name is not in the columns."""
         if ganno.index.name and ganno.index.name not in ganno.columns:
@@ -39,10 +61,12 @@ class ShapesHandler(DataHandlerBase):
         """Filter the shapes by the bounding box."""
         bbox = self.get_bounds(element_id)
         #
-        ymin, xmin, ymax, xmax = _get_scaled_bb(
-            ganno, bbox.as_array, self.get_coordinate_system()
+        transforms = self.get_transformation(
+            element_id, self.get_coordinate_system()
         )
-        bbox = box(xmin, ymin, xmax, ymax)
+        bbox = transform_bbox(bbox, transforms, inverse=True)
+        #
+        bbox = box(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
         return ganno.loc[ganno.intersects(bbox)]
 
     def _query_shapes_filters(

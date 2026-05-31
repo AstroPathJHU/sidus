@@ -34,10 +34,8 @@ from sidus.shared._constants import (
     XeniumCONST,
 )
 from sidus.shared._docs import _docstring
-from sidus.shared.utils.sdata_utils import (
-    sidus_element_label,
-    update_sidus_attrs,
-)
+from sidus.shared.utils._tables import update_sidus_attrs
+from sidus.shared.utils.sdata_utils import sidus_element_label
 
 
 @_docstring.interpd

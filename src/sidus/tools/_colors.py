@@ -108,9 +108,9 @@ class ColorTransform:
 
     def _apply_multi_channel_scaling(self):
         #
-        colvector = self.image.melt(spatial=["y", "x"]).transpose(
-            "spatial", "c"
-        )
+        colvector = self.image.stack(  # noqa: PD013
+            spatial=["y", "x"]
+        ).transpose("spatial", "c")
         max_vals = colvector.max(dim="spatial")
         #
         if self.ctransform == "asinh":

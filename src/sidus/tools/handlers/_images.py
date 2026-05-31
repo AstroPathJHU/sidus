@@ -11,19 +11,17 @@ import numpy as np
 from spatialdata import SpatialData
 from spatialdata.models import Image2DModel
 from spatialdata.transformations import (
-    BaseTransformation,
     Identity,
-    get_transformation,
 )
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
+from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.image_utils import (
     ImageProperties,
     _validate_image_scale,
 )
-from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
@@ -257,34 +255,6 @@ class ImageHandler(DataHandlerBase):
             **kwargs,
         )
         return transformer.transformed_xarray()
-
-    def get_transformation(
-        self,
-        element_id: str | None = None,
-        coordinate_system: str | None = None,
-        element: DataArray | None = None,
-    ) -> BaseTransformation:
-        """Get the transformations for the image element.
-
-        Args:
-            element_id: The element id for the image. This can be a
-                string, a list of strings, or a :class:`~xarray.DataArray`
-                containing the image data with an index that matches the
-                element id.
-            coordinate_system: Target coordinate system for lookup.
-            element: Optional pre-resolved image element.
-
-        Returns:
-            The transformations for the image element.
-        """
-        if element is None:
-            element = self.get_element(element_id)
-        coordinate_system = self.get_attr(
-            "coordinate_system", coordinate_system, element_id=element_id
-        )
-        if coordinate_system is None:
-            return Identity()
-        return get_transformation(element, coordinate_system)
 
     def get_image(
         self,

@@ -15,13 +15,13 @@ from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata.models import get_table_keys
 
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import SIDUSRAND
-from sidus.shared.utils.sdata_utils import (
+from sidus.shared.utils._tables import (
     _get_table_groups,
     _get_table_value_keys,
     get_sidus_keys,
-    lookup_element,
 )
+from sidus.shared.utils._utils import SIDUSRAND
+from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
 from sidus.tools.elements._targetconfig import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase

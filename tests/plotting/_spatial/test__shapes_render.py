@@ -20,6 +20,27 @@ from sidus.tools.elements._elements import ShapesElement
 # pylint: disable=protected-access
 
 
+class TestDataShadeShapesRenderMethods:
+    """Validate continuous aggregation renderer behavior."""
+
+    def test_transform_geoms(self, points_gdf, plot_context):
+        """Continuous column data should render as an image on the axis."""
+        style = DataShadeStyle(data=points_gdf, column="value")
+        render = DataShadeShapesRender(style, "shapes", plot_context)
+        #
+        render.transform_geoms()
+        assert render._geom_data.equals(points_gdf)
+
+    def test_shapes_get_canvas(self, points_gdf, plot_context):
+        """Continuous column data should render as an image on the axis."""
+        style = DataShadeStyle(data=points_gdf, column="value")
+        render = DataShadeShapesRender(style, "shapes", plot_context)
+        #
+        width, height = render.compute_canvas_size()
+        assert width == 2
+        assert height == 2
+
+
 class TestDataShadeShapesRenderContinuous:
     """Validate continuous aggregation renderer behavior."""
 
@@ -28,6 +49,7 @@ class TestDataShadeShapesRenderContinuous:
     ):
         """Continuous column data should render as an image on the axis."""
         style = DataShadeStyle(data=points_gdf, column="value")
+        plot_context.context.bbox = (0, 256, 0, 256)
         render = DataShadeShapesRender(style, "shapes", plot_context)
 
         render.render()
@@ -41,6 +63,7 @@ class TestDataShadeShapesRenderContinuous:
         """Continuous agg=None should render without raising errors."""
         style = DataShadeStyle(data=points_gdf, column="value", agg=agg_func)
         render = DataShadeShapesRender(style, "shapes", plot_context)
+        plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
@@ -54,6 +77,7 @@ class TestDataShadeShapesRenderContinuous:
 
         style = DataShadeStyle(data=points_gdf, column="value", agg="count")
         render = DataShadeShapesRender(style, "shapes", plot_context)
+        plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
@@ -68,6 +92,7 @@ class TestDataShadeShapesRenderDiscrete:
         """Discrete column data should render and coerce group dtype."""
         style = DiscreteDataShadeStyle(data=points_gdf, column="group")
         render = DataShadeShapesRender(style, "shapes", plot_context)
+        plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
 
@@ -83,6 +108,7 @@ class TestDataShadeShapesRenderDiscrete:
             data=points_gdf, column="group", agg=agg_func
         )
         render = DataShadeShapesRender(style, "shapes", plot_context)
+        plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
@@ -100,6 +126,7 @@ class TestDataShadeShapesRenderEdgeCases:
 
         style = DataShadeStyle(data=points_gdf, column="value")
         render = DataShadeShapesRender(style, "shapes", plot_context)
+        plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
 

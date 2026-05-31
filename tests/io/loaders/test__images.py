@@ -31,7 +31,7 @@ class TestImageReader:
         elif image_type == "datatree":
             test_store = create_xarray_zarr(tmp_path, multiscale=True)
         #
-        assert ImageReader.create(test_store).type == image_type
+        assert ImageReader.create(test_store).type_of == image_type
 
     def _coordinate_system_assertions(self, image, sf):
         #
@@ -181,9 +181,7 @@ class TestReadImageErrors:
         self, tmp_path
     ):
         """Should raise combined OME-Zarr metadata-count error."""
-        test_store = create_ome_zarr(tmp_path)
-        root = zarr.open_group(test_store, mode="a")
-        root.attrs["ome"]["multiscales"] = []
+        test_store = create_ome_zarr(tmp_path, use_multiscales=False)
 
         with pytest.raises(
             _image_io_errors.InvalidOMEZarrMetadataCountError,
@@ -217,7 +215,10 @@ class TestReadImageErrors:
         test_store = create_ome_zarr(tmp_path)
         root = zarr.open_group(test_store, mode="a")
         ome = root.attrs["ome"]
-        ome["multiscales"][0]["coordinateTransformations"] = [{"type": "scale"}]
+        ome["multiscales"][0]["coordinateTransformations"] = [
+            {"type": "scale", "scale": [2.0, 2.0]},
+            {"type": "scale", "scale": [2.0, 2.0]},
+        ]
         root.attrs["ome"] = ome
 
         with pytest.raises(

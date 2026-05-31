@@ -566,7 +566,7 @@ class HVSDataPlotBase(ParamPlotBase):
                 column_id_msg = (
                     "When passing a dictionary to `column` with multiple "
                     "columns, the `colorby` parameter must be set to "
-                    "`columns`."
+                    "`columns` and `column_id` must not be specified."
                 )
                 raise ValueError(column_id_msg)
             column = [self.columns[0]]
@@ -765,7 +765,7 @@ class HVSDataPlotBase(ParamPlotBase):
             col_data = None
         #
         if col_data is None or (
-            option_type == "categorical" and not _is_discrete(col_data, 20)
+            option_type != "categorical" and not _is_discrete(col_data, 20)
         ):
             return []
         return list(map(str, col_data.unique().tolist()))

@@ -365,9 +365,8 @@ class CompositeHeatmap(HeatmapBase):
             or self.rank_var_by != "None"
         ):
             dendrogram_key_error = (
-                f"dendrogram_key '{self.dendrogram_key}' requires "
-                "groupby_groups, var_groups, var_names, and rank_var_by"
-                " to be empty"
+                "dendrogram_key cannot be passed with groupby_groups, "
+                "var_groups, var_names, or rank_var_by."
             )
             raise ValueError(dendrogram_key_error)
         self.groupby_groups = self.adata.uns[self.dendrogram_key][
@@ -394,8 +393,8 @@ class CompositeHeatmap(HeatmapBase):
         #
         if self.rank_var_by != "None" or self.var_names[0] is not None:
             rank_key_error = (
-                f"rank_key '{self.rank_key}' cannot be used with "
-                "rank_var_by or var_names. Please set rank_var_by to "
+                "rank_key cannot be passed with rank_var_by or "
+                "var_names. Please set rank_var_by to "
                 "'None' and var_names to 'None'."
             )
             raise ValueError(rank_key_error)
@@ -406,8 +405,7 @@ class CompositeHeatmap(HeatmapBase):
             return
         if self.var_names[0] is not None or self.var_groups != ["All"]:
             rank_key_error = (
-                f"rank_var_by '{self.rank_var_by}' cannot be used with "
-                "var_names or var_groups. "
+                "rank_var_by cannot be passed with var_names or var_groups."
             )
             raise ValueError(rank_key_error)
 

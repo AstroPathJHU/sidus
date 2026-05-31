@@ -8,12 +8,12 @@ from typing import Any, Self
 from anndata import AnnData
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._utils import _parse_dataclass_fields
-from sidus.shared.utils.sdata_utils import (
+from sidus.shared.utils._spatial import (
     BBox,
     _validate_coordinate_system_consistency,
-    get_sidus_keys,
 )
+from sidus.shared.utils._tables import get_sidus_keys
+from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._targetconfig import (
     TargetConfig,
     TargetConfigNormalizer,

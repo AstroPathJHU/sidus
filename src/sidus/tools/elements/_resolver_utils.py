@@ -13,12 +13,10 @@ from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants import SpatialDataCONST
+from sidus.shared.utils._spatial import _validate_transform_attrs
+from sidus.shared.utils._tables import get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _merge_dicts
-from sidus.shared.utils.sdata_utils import (
-    _validate_transform_attrs,
-    get_sidus_keys,
-    lookup_element,
-)
+from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     ALL_ELEMENT_TYPES,
     ELEMENT_CONFIG_CLASSES,

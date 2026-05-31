@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import datashader as ds
-import numpy as np
 from geopandas import GeoDataFrame
 from matplotlib.typing import ColorType
 from pandas import CategoricalDtype
@@ -171,45 +170,26 @@ class DataShadeStyle(ShapeStyle):
         )
         raise ValueError(spread_error_msg)
 
-    def compute_canvas_size(
-        self, ganno: GeoDataFrame
-    ) -> tuple[int, int, tuple[float, float, float, float]]:
-        """Dynamically compute the canvas size for Datashader plots.
-
-        Based on the spatial bounds of the data and the scale factor.
-
-        Returns:
-            tuple: Plot width, height, and original bounds of the data.
-        """
-        bounds = ganno.total_bounds  # (minx, miny, maxx, maxy)
-        width = int(bounds[2] - bounds[0])
-        height = int(bounds[3] - bounds[1])
-        limits = np.ceil(
-            np.array([width, height]) / self.canvas_scaling
-        ).astype("int32")
-        #
-        return limits[1].astype("int32"), limits[0].astype("int32"), bounds
-
-    def get_agg_func(
-        self, ganno: GeoDataFrame, column: str | None = None
-    ) -> Callable:
+    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""
         if "agg" in ganno:
             return ganno.get("agg")
         #
-        if self.agg is None and column is None:
+        if self.agg is None and self.column is None:
             return ds.count()
         #
         if self.agg is None:
-            return ds.mean(column)
+            return ds.mean(self.column)
         #
         if callable(self.agg):
-            return self.agg(column) if column is not None else self.agg()
+            return (
+                self.agg(self.column) if self.column is not None else self.agg()
+            )
         #
         if self.agg == "count":
             return ds.count()
         #
-        if column is None:
+        if self.column is None:
             missing_column_error_msg = (
                 f"agg='{self.agg}' requires a column for datashader "
                 "aggregation, but no column was provided."
@@ -217,9 +197,9 @@ class DataShadeStyle(ShapeStyle):
             raise ValueError(missing_column_error_msg)
         #
         if self.agg == "mean":
-            return ds.mean(column)
+            return ds.mean(self.column)
         if self.agg == "sum":
-            return ds.sum(column)
+            return ds.sum(self.column)
         #
         agg_function_error_msg = (
             f"Unsupported validated agg method {self.agg!r}."
@@ -265,23 +245,21 @@ class DiscreteDataShadeStyle(DataShadeStyle):
     """
     valid_agg_functions: ClassVar[set[str]] = {"count"}
 
-    def get_agg_func(
-        self, ganno: GeoDataFrame, column: str | None = None
-    ) -> Callable:
+    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
         """Get the discrete aggregation function for datashader."""
         if "agg" in ganno:
             return ganno.get("agg")
         #
-        column_data = ganno[column]
+        column_data = ganno[self.column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
-            ganno[column] = column_data.astype("category")
+            ganno[self.column] = column_data.astype("category")
         #
         if self.agg is None:
-            return ds.by(column, ds.count())
+            return ds.by(self.column, ds.count())
         #
         if callable(self.agg):
-            out = self.agg(column)
+            out = self.agg(self.column)
             if out is None:
                 agg_return_error_msg = (
                     "Custom agg callable must return a datashader reduction, "
@@ -291,7 +269,7 @@ class DiscreteDataShadeStyle(DataShadeStyle):
             return out
         #
         if self.agg == "count":
-            return ds.by(column, ds.count())
+            return ds.by(self.column, ds.count())
         #
         agg_function_error_msg = (
             f"Unsupported validated agg method {self.agg!r} for discrete data."

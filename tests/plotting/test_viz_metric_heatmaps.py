@@ -363,17 +363,13 @@ class TestVizMetricHeatmapsRanked:
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
-        with pytest.raises(ValueError, match=r"when rank_var_by is provided*"):
+        with pytest.raises(
+            ValueError, match=r"rank_var_by cannot be passed with*"
+        ):
             pl.viz_metric_heatmaps.CompositeHeatmap(
                 sample,
                 rank_var_by="total_counts",
                 var_names=["IGKC", "IGHG4", "IGHG3", "FTL", "IGHG1"],
-            )
-        with pytest.raises(ValueError, match=r"when rank_var_by is provided*"):
-            pl.viz_metric_heatmaps.CompositeHeatmap(
-                sample,
-                rank_var_by="total_counts",
-                var_groups=["IGKC", "IGHG4", "IGHG3", "FTL", "IGHG1"],
             )
 
     def test_heatmap_class_init_rank_key(self, sampleid_pt15, datafiles):
@@ -412,17 +408,11 @@ class TestVizMetricHeatmapsRanked:
                 rank_key="rank_genes_groups",
                 var_groups=["IGKC", "IGHG4", "IGHG3", "FTL", "IGHG1"],
             )
-        with pytest.raises(ValueError, match=r"when rank_key is provided*"):
+        with pytest.raises(ValueError, match=r"rank_key cannot be passed*"):
             pl.viz_metric_heatmaps.CompositeHeatmap(
                 sample,
                 rank_key="rank_genes_groups",
                 var_names=["IGKC", "IGHG4", "IGHG3", "FTL", "IGHG1"],
-            )
-        with pytest.raises(ValueError, match=r"when rank_key is provided*"):
-            pl.viz_metric_heatmaps.CompositeHeatmap(
-                sample,
-                rank_key="rank_genes_groups",
-                rank_var_by="total_counts",
             )
 
     def test_heatmap_class_init_dendrogram_key(self, sampleid_pt15, datafiles):

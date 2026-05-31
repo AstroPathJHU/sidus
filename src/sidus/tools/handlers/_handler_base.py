@@ -6,8 +6,13 @@ from types import MappingProxyType
 from typing import Any
 
 from spatialdata import SpatialData, get_extent
+from spatialdata.transformations import (
+    BaseTransformation,
+    Identity,
+    get_transformation,
+)
 
-from sidus.shared.utils.sdata_utils import BBox
+from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     ELEMENT_PROPERTY_REGISTRY,
     BaseElement,
@@ -474,6 +479,34 @@ class DataHandlerBase:
         return self.get_attr(
             "coordinate_system", coordinate_system, element_id, scope=scope
         )
+
+    def get_transformation(
+        self,
+        element_id: str | None = None,
+        coordinate_system: str | None = None,
+        element_object: Any | None = None,
+    ) -> BaseTransformation:
+        """Get the transformations for the image element.
+
+        Args:
+            element_id: The element id for the image. This can be a
+                string, a list of strings, or a :class:`~xarray.DataArray`
+                containing the image data with an index that matches the
+                element id.
+            coordinate_system: Target coordinate system for lookup.
+            element_object: Optional pre-resolved element.
+
+        Returns:
+            The transformations for the image element.
+        """
+        if element_object is None:
+            element_object = self.get_element(element_id)
+        coordinate_system = self.get_attr(
+            "coordinate_system", coordinate_system, element_id=element_id
+        )
+        if coordinate_system is None:
+            return Identity()
+        return get_transformation(element_object, coordinate_system)
 
     def get_scale(
         self,

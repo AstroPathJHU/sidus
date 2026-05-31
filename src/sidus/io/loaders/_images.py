@@ -396,6 +396,11 @@ class OMEZarrImageReader(ImageReaderBase):
             )
         #
         self._loaded_node = image_node_list[0].load(Multiscales)
+        if self._loaded_node is None:
+            error_type = "multiscale definition"
+            raise _image_io_errors.InvalidOMEZarrMetadataCountError(
+                error_type, 0
+            )
         self._node = self._loaded_node.node
         self._multiscale_attrs = self._get_multiscale_attrs()
         self.coordinate_systems = self._get_coordinate_systems()

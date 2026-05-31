@@ -4,14 +4,14 @@
 import pytest
 
 from sidus.plotting.spatial_plots import SpatialPlot
-from sidus.shared.utils.sdata_utils import BBox
+from sidus.shared.utils._spatial import BBox
 from tests._helpers_tests import _translated_cs
 
 
 class TestSpatialPlotRequestLifecycle:
     """Request orchestration coverage."""
 
-    def test_should_resolve_in_constructor_and_keep_resolve_idempotent(
+    def test_resolve_in_constructor_and_keep_resolve_idempotent(
         self, mock_sdata_image
     ):
         """Resolve should reuse the same handler until requests change."""
@@ -26,7 +26,7 @@ class TestSpatialPlotRequestLifecycle:
         assert first is second
         assert viz.ehandler is first
 
-    def test_should_invalidate_resolved_state_when_adding_requests(
+    def test_invalidate_resolved_state_when_adding_requests(
         self, mock_sdata_image
     ):
         """Adding a request should clear cached handler and re-resolve later."""
@@ -43,9 +43,7 @@ class TestSpatialPlotRequestLifecycle:
         assert viz.ehandler is not original
         assert "test_lowres_image" in viz.ehandler.images.element_ids()
 
-    def test_should_add_shapes_request_with_helper_method(
-        self, mock_sdata_image
-    ):
+    def test_add_shapes_request_with_helper_method(self, mock_sdata_image):
         """`add_shapes` should append a shapes request and re-resolve."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
 
@@ -54,7 +52,7 @@ class TestSpatialPlotRequestLifecycle:
 
         assert "test_shapes" in viz.ehandler.shapes.element_ids()
 
-    def test_should_add_points_and_labels_requests_with_helper_methods(
+    def test_add_points_and_labels_requests_with_helper_methods(
         self, mock_sdata_image
     ):
         """add_points/add_labels should append requests and invalidate state."""
@@ -70,7 +68,7 @@ class TestSpatialPlotRequestLifecycle:
         assert out_labels is viz
         assert viz.ehandler is None
 
-    def test_should_build_properties_with_copied_kwarg_mappings(
+    def test_build_properties_with_copied_kwarg_mappings(
         self, mock_sdata_image
     ):
         """Plot context stores mutable kwargs as copied mappings."""
@@ -90,29 +88,29 @@ class TestSpatialPlotRequestLifecycle:
         )
         #
         # pylint: disable=protected-access
-        assert viz.plot_context.axes_style.axes_visible is True
+        assert viz.plot_context.axes_style.axes_visible is False
         assert (
             viz.plot_context.legend_style.kwargs["loc"] == legend_kwargs["loc"]
         )
-        assert viz._images._style.kwargs["alpha"] == imshow_kwargs["alpha"]
-        assert viz._shapes._style.kwargs["lw"] == shapes_kwargs["lw"]
-        assert viz._points._style.kwargs["s"] == points_kwargs["s"]
+        assert viz._images.style.kwargs["alpha"] == imshow_kwargs["alpha"]
+        assert viz._shapes.style.kwargs["lw"] == shapes_kwargs["lw"]
+        assert viz._points.style.kwargs["s"] == points_kwargs["s"]
         #
         imshow_kwargs["alpha"] = 0.1
         shapes_kwargs["lw"] = 2.0
         points_kwargs["s"] = 99
         legend_kwargs["loc"] = "upper left"
         #
-        assert viz._images._style.kwargs["alpha"] == 0.5
-        assert viz._shapes._style.kwargs["lw"] == 1.2
-        assert viz._points._style.kwargs["s"] == 10
+        assert viz._images.style.kwargs["alpha"] == 0.5
+        assert viz._shapes.style.kwargs["lw"] == 1.2
+        assert viz._points.style.kwargs["s"] == 10
         assert viz.plot_context.legend_style.kwargs["loc"] == "best"
 
 
 class TestSpatialPlotDeprecationHandling:
     """Deprecation handling coverage for legacy input aliases."""
 
-    def test_should_map_legacy_inputs_for_wrapper_compatibility(
+    def test_map_legacy_inputs_for_wrapper_compatibility(
         self, mock_sdata_image, caplog
     ):
         """Keep legacy ctor aliases working for existing wrappers."""
@@ -140,7 +138,7 @@ class TestSpatialPlotDeprecationHandling:
         assert viz.ehandler.context.bbox is not None
         assert viz.ehandler.context.bbox == BBox.from_input((1, 2, 3, 4))
 
-    def test_should_map_legacy_cmap_alias_to_image_style(
+    def test_map_legacy_cmap_alias_to_image_style(
         self, mock_sdata_image, caplog
     ):
         """Map deprecated cmap input onto image style colormap handling."""
@@ -153,9 +151,9 @@ class TestSpatialPlotDeprecationHandling:
         assert (
             "'cmap' is deprecated use 'imshow_kwargs' instead." in caplog.text
         )
-        assert viz._images._style.cmap == "magma"
+        assert viz._images.style.cmap == "magma"
 
-    def test_should_map_legacy_ctransform_alias_to_image_style(
+    def test_map_legacy_ctransform_alias_to_image_style(
         self, mock_sdata_image, caplog
     ):
         """Map deprecated ctransform input onto image transform style."""
@@ -169,9 +167,9 @@ class TestSpatialPlotDeprecationHandling:
             "'ctransform' is deprecated use 'imshow_kwargs' instead."
             in caplog.text
         )
-        assert viz._images._style.ctransform is None
+        assert viz._images.style.ctransform is None
 
-    def test_should_map_legacy_ctransform_kwargs_alias_to_image_style(
+    def test_map_legacy_ctransform_kwargs_alias_to_image_style(
         self, mock_sdata_image, caplog
     ):
         """Map deprecated ctransform kwargs onto image transform kwargs."""
@@ -185,9 +183,9 @@ class TestSpatialPlotDeprecationHandling:
             "'ctransform_kwargs' is deprecated use 'imshow_kwargs' instead."
             in caplog.text
         )
-        assert viz._images._style.ctransform_kwargs == {"a": 1}
+        assert viz._images.style.ctransform_kwargs == {"a": 1}
 
-    def test_should_map_legacy_imvisible_alias_to_image_style(
+    def test_map_legacy_imvisible_alias_to_image_style(
         self, mock_sdata_image, caplog
     ):
         """Map deprecated imvisible input onto image visibility style."""
@@ -201,15 +199,13 @@ class TestSpatialPlotDeprecationHandling:
             "'imvisible' is deprecated use 'imshow_kwargs' instead."
             in caplog.text
         )
-        assert viz._images._style.imvisible is False
+        assert viz._images.style.imvisible is False
 
 
 class TestSpatialPlotErrorHandling:
     """Error handling coverage for common user mistakes."""
 
-    def test_should_raise_for_nonexistent_image_selector(
-        self, mock_sdata_image
-    ):
+    def test_raise_for_nonexistent_image_selector(self, mock_sdata_image):
         """Raise a helpful error when selector matches no image elements."""
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
@@ -219,9 +215,7 @@ class TestSpatialPlotErrorHandling:
                 images_element_id="nonexistent",
             ).show()
 
-    def test_should_raise_for_missing_common_coordinate_system(
-        self, mock_sdata_image
-    ):
+    def test_raise_for_missing_common_coordinate_system(self, mock_sdata_image):
         """Raise when selected elements share no common coordinate system."""
         mock_sdata_image["test2_image"] = mock_sdata_image[
             "test_hires_image"
@@ -237,7 +231,7 @@ class TestSpatialPlotErrorHandling:
 class TestSpatialPlotShowAndContext:
     """Show orchestration and coordinate-system behavior."""
 
-    def test_should_raise_when_accessing_coordinate_system_before_resolve(
+    def test_raise_when_accessing_coordinate_system_before_resolve(
         self, mock_sdata_image
     ):
         """Coordinate system property should read from resolved handler."""
@@ -245,15 +239,13 @@ class TestSpatialPlotShowAndContext:
         with pytest.raises(ValueError, match="Elements are not resolved"):
             _ = viz.coordinate_system
 
-    def test_should_return_coordinate_system_after_resolve(
-        self, mock_sdata_image
-    ):
+    def test_return_coordinate_system_after_resolve(self, mock_sdata_image):
         """Coordinate system property should read from resolved handler."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.resolve()
         assert viz.coordinate_system == "global"
 
-    def test_should_render_smoke_show_with_image_layer(self, mock_sdata_image):
+    def test_render_smoke_show_with_image_layer(self, mock_sdata_image):
         """Show should run headlessly and draw an image."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.show()
@@ -261,7 +253,7 @@ class TestSpatialPlotShowAndContext:
         assert len(viz.plot_context.ax.images) >= 1
 
     # pylint: disable=protected-access
-    def test_should_call_only_selected_layer_show_methods(
+    def test_call_only_selected_layer_show_methods(
         self, mock_sdata_image, mocker
     ):
         """Show should call only renderers for selected types."""

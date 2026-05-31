@@ -75,19 +75,6 @@ class TestLoadAstroPath:
         else:
             assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
 
-    # def test_load_astropath_image(tmp_path, mocker, image_cyx):
-    #    """Test image loading by mocking the image reader.
-    #
-    #    The image reader is mocked to return `image_cyx`.
-    #    """
-    #    sample_path = create_astropath_sample(tmp_path, "1")
-    #    _ = mocker.patch(
-    #        "sidus.io.loaders.astropath._read_as_spatialdata_image",
-    #        return_value=image_cyx,
-    #    )
-    #    spatialobj = io.load_astropath(1, sample_path)
-    #    assert "sampleid_1_images" in spatialobj.images
-
     def test_astropath_load_inform_cells(self, datafiles, sampleid_astropath):
         """Cells table loads correctly for mIF samples."""
         sample_path = datafiles / sampleid_astropath

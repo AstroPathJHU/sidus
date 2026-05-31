@@ -113,22 +113,18 @@ class TestNgffBijection:
 class TestDisplacements:
     """Tests for runtime Displacements BaseTransformation."""
 
-    def test_reads_and_validates(self, monkeypatch):
+    def test_reads_and_validates(self, mocker):
         """Test that the displacement field is loaded and validated."""
-        # pylint: disable=import-outside-toplevel
-        from sidus.shared import _spatialdata_patch
-
         expected = DataArray(
             np.zeros((2, 4, 5), dtype=np.float32),
             dims=("d", "y", "x"),
             coords={"y": np.arange(4), "x": np.arange(5)},
             name="displacements",
         )
-
-        def _fake_read_image(_path):
-            return expected
-
-        monkeypatch.setattr(_spatialdata_patch, "read_image", _fake_read_image)
+        mocker.patch(
+            "sidus.shared._spatialdata_patch.read_image",
+            return_value=expected,
+        )
 
         t = Displacements(path="fake_field.tif", interpolation="linear")
         disp = t.displacements
@@ -140,25 +136,21 @@ class TestDisplacements:
     @pytest.mark.parametrize(
         ("shape", "match"),
         [
-            ((2, 5), "must be 2D with components"),
+            ((2, 5), "Displacement field must"),
             ((3, 4, 5), "first axis must be 2"),
         ],
     )
-    def test_invalid_field_raises(self, monkeypatch, shape, match):
+    def test_invalid_field_raises(self, mocker, shape, match):
         """Test that invalid displacement field shapes raise helpful errors."""
-        # pylint: disable=import-outside-toplevel
-        from sidus.shared import _spatialdata_patch
-
         bad = DataArray(
             np.zeros(shape, dtype=np.float32),
             dims=tuple(f"d{i}" for i in range(len(shape))),
             name="displacements",
         )
-
-        def _fake_read_image(_path):
-            return bad
-
-        monkeypatch.setattr(_spatialdata_patch, "read_image", _fake_read_image)
+        mocker.patch(
+            "sidus.shared._spatialdata_patch.read_image",
+            return_value=bad,
+        )
 
         t = Displacements(path="fake_field.tif")
         with pytest.raises(ValueError, match=match):

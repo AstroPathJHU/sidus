@@ -21,7 +21,7 @@ from xarray import DataArray, DataTree
 from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
-from sidus.shared.utils.sdata_utils import update_sidus_attrs
+from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
 from ._data import TransformsTestData
@@ -116,12 +116,26 @@ def _get_multiscale_transforms(multiscale_data, dims):
     return scale_transforms
 
 
-def _get_ome_metadata(labels, multiscale_data, ome_axes, dims):
+def _get_ome_metadata(
+    labels, multiscale_data, ome_axes, dims, *, use_multiscales=True
+):
     #
     channels_metadata = _get_channel_metadata(labels)
     scale_transforms = _get_multiscale_transforms(multiscale_data, dims)
     scale = [0.5 if d in ("y", "x") else 1.0 for d in dims]
     #
+    if not use_multiscales:
+        return {
+            "omero": {"channels": channels_metadata},
+            "version": "0.5",
+            "axes": ome_axes,
+            "coordinateTransformations": [
+                {
+                    "type": "scale",
+                    "scale": scale,
+                },
+            ],
+        }
     return {
         "omero": {"channels": channels_metadata},
         "version": "0.5",
@@ -184,7 +198,7 @@ def _test_spatial_image(
     return spatial_image
 
 
-def create_ome_zarr(tmp_path, ndim=3):
+def create_ome_zarr(tmp_path, ndim=3, *, use_multiscales=True):
     """Create a synthetic ome-zarr dataset for testing."""
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
@@ -199,7 +213,11 @@ def create_ome_zarr(tmp_path, ndim=3):
     #
     multiscale_data = to_multiscale(data, scale_factors=scale_factors)
     ome_metadata = _get_ome_metadata(
-        labels, multiscale_data, ome_axes, dimension_names
+        labels,
+        multiscale_data,
+        ome_axes,
+        dimension_names,
+        use_multiscales=use_multiscales,
     )
     #
     test_store = tmp_path / "test_ome_image.zarr"

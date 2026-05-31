@@ -17,6 +17,7 @@ from scipy.ndimage import map_coordinates
 from spatial_image import to_spatial_image
 from spatialdata.transformations import (
     BaseTransformation,
+    Identity,
     Scale,
     Sequence,
 )
@@ -25,6 +26,7 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
+from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils._utils import _as_2d
 from sidus.shared.utils.image_utils import (
     C_Y_X_NDIMS,
@@ -32,7 +34,6 @@ from sidus.shared.utils.image_utils import (
     ImageProperties,
     _get_image_mask_from_datatree,
 )
-from sidus.shared.utils.sdata_utils import BBox
 from sidus.tools._image_grid import make_image_grid_2d
 
 
@@ -607,6 +608,9 @@ def transform_bbox(
     bbox: BBox, transforms: BaseTransformation, *, inverse: bool = False
 ) -> BBox:
     """Apply a transform to a bounding box."""
+    if isinstance(transforms, Identity):
+        return bbox
+    #
     ys = np.array(
         [bbox.ymin, bbox.ymin, bbox.ymax, bbox.ymax], dtype=np.float64
     )

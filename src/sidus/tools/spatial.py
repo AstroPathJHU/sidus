@@ -4,11 +4,13 @@ import cv2
 import geopandas as gpd
 import imantics
 import numpy as np
+import shapely
 from shapely import buffer, geometry, get_coordinates, unary_union
 from shapely.affinity import affine_transform, translate
 from spatialdata.transformations import BaseTransformation, Identity
 
-from sidus.shared.utils.sdata_utils import _validate_transform
+from sidus.shared.utils._spatial import _validate_transform
+from sidus.tools.apply_transforms import apply_transforms_to_points
 from sidus.tools.handlers._shapes import ShapesHandler, add_shape
 
 MIN_POINTS_IN_POLYGON = 4
@@ -122,6 +124,124 @@ def _transform_geoms(
         lambda geom: affine_transform(geom, transform)
     )
     return geom_data
+
+
+def apply_transform_to_geometry(
+    geoms,
+    transformation,
+    *,
+    inverse: bool = False,
+    max_segment_length=None,
+    simplify_tolerance=None,
+    preserve_topology: bool = True,
+):
+    """Apply a coordinate transform to a geometry or array of geometries.
+
+    Allows for nonlinear transformations, it is recommended to use
+    segmentization for better results. If segmentization is used,
+    there is an option to simplify the geometry after transformation
+    to reduce the number of vertices.
+
+    Args:
+        geoms: A shapely geometry or array of geometries to transform.
+        transformation: The transformation to apply.
+        inverse: Whether to apply the inverse of the transformation.
+        max_segment_length: If not None, the maximum length of segments to use
+            when segmentizing the geometry before transformation. This can help
+            improve the accuracy of nonlinear transformations.
+        simplify_tolerance: If not None, the tolerance to use when simplifying
+            the geometry after transformation.
+        preserve_topology: Whether to preserve the topology of the geometry
+            during simplification.
+    """
+    was_segmentized = max_segment_length is not None
+
+    if was_segmentized:
+        geoms = shapely.segmentize(
+            geoms,
+            max_segment_length=max_segment_length,
+        )
+
+    def _transform(coords):
+        x = coords[:, 0]
+        y = coords[:, 1]
+
+        y_t, x_t = apply_transforms_to_points(
+            y, x, transformation, inverse=inverse
+        )
+
+        return np.column_stack([x_t, y_t])
+
+    geoms_t = shapely.transform(geoms, _transform)
+
+    if was_segmentized and simplify_tolerance is not None:
+        geoms_t = shapely.simplify(
+            geoms_t,
+            tolerance=simplify_tolerance,
+            preserve_topology=preserve_topology,
+        )
+
+    return geoms_t
+
+
+def apply_transform_to_geodataframe(
+    gdf: gpd.GeoDataFrame,
+    transformation,
+    *,
+    inverse: bool = False,
+    geometry_col: str | None = None,
+    max_segment_length=None,
+    simplify_tolerance=None,
+    preserve_topology: bool = True,
+    copy: bool = True,
+) -> gpd.GeoDataFrame:
+    """Apply a coordinate transform to a GeoDataFrame geometry column.
+
+    Allows for nonlinear transformations, it is recommended to use
+    segmentization for better results. If segmentization is used,
+    there is an option to simplify the geometry after transformation
+    to reduce the number of vertices.
+
+    None and empty geometries are preserved unchanged.
+
+    Args:
+        gdf: The GeoDataFrame to transform.
+        transformation: The transformation to apply.
+        inverse: Whether to apply the inverse of the transformation.
+        geometry_col: The name of the geometry column to transform. If None, the
+            active geometry column will be used.
+        max_segment_length: If not None, the maximum length of segments to use
+            when segmentizing the geometry before transformation. This can help
+            improve the accuracy of nonlinear transformations.
+        simplify_tolerance: If not None, the tolerance to use when simplifying
+            the geometry after transformation.
+        preserve_topology: Whether to preserve the topology of the geometry
+            during simplification.
+        copy: Whether to return a copy of the GeoDataFrame or modify in place.
+    """
+    if copy:
+        gdf = gdf.copy()
+
+    geometry_col = geometry_col or gdf.geometry.name
+    geom = gdf[geometry_col]
+
+    mask = geom.notna() & ~geom.is_empty
+
+    if not mask.any():
+        return gdf
+
+    transformed = apply_transform_to_geometry(
+        geom.loc[mask].array,
+        transformation,
+        inverse=inverse,
+        max_segment_length=max_segment_length,
+        simplify_tolerance=simplify_tolerance,
+        preserve_topology=preserve_topology,
+    )
+
+    gdf.loc[mask, geometry_col] = transformed
+
+    return gdf
 
 
 def _translate_geoms(geom_data, bb, *, inplace=True):

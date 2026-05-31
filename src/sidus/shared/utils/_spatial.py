@@ -1,0 +1,336 @@
+"""transformation, coordinate system and bounding box utilities."""
+
+from collections.abc import Mapping
+from typing import NamedTuple, Self
+
+import numpy as np
+from anndata import AnnData
+from dask import dataframe as dd
+from geopandas import GeoDataFrame
+from spatialdata import SpatialData
+from spatialdata.transformations import (
+    BaseTransformation,
+    Identity,
+    get_transformation,
+)
+from spatialdata.transformations._utils import (
+    _get_transformations,
+    _set_transformations,
+)
+from xarray import DataArray, DataTree
+
+from sidus.logging.exceptions import CoordinateSystemError
+from sidus.shared.utils._utils import _as_2d
+
+
+def _validate_transform_attrs(
+    element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    default_transform: str | None = None,
+):
+    """Validate that the element has the necessary transforms attr."""
+    if isinstance(element, AnnData):
+        return
+    #
+    transforms = _get_transformations(element)
+    #
+    if transforms is not None and (
+        default_transform is None
+        or (
+            isinstance(default_transform, str)
+            and default_transform in transforms
+        )
+    ):
+        return
+    #
+    if transforms is None:
+        transforms = {}
+    #
+    if default_transform is None:
+        transforms["global"] = Identity()
+    elif isinstance(default_transform, str):
+        transforms[default_transform] = Identity()
+    #
+    if not isinstance(transforms, Mapping):
+        raise TypeError(
+            f"unsupported transform type, got {type(transforms)}, "
+            "must be a string, a dictionary, or None."
+        )
+
+    _set_transformations(element, transforms)
+
+
+def _validate_coordinate_system(
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
+    coordinate_system: str | None = None,
+):
+    """Validate the coordinate system for a given element.
+
+    Args:
+        element: The element to validate the coordinate system for.
+        coordinate_system: The coordinate system to validate. If None, it will
+            be set to "global" if it exists in the element, or to the first
+            coordinate system in the list of coordinate systems.
+    """
+    if element is None:
+        return None
+    #
+    coordinate_systems = list(get_transformation(element, get_all=True).keys())
+    #
+    if coordinate_system is not None:
+        if coordinate_system not in coordinate_systems:
+            raise CoordinateSystemError(coordinate_system, element)
+        return coordinate_system
+    #
+    if len(coordinate_systems) == 0:
+        return None
+    #
+    if "global" in coordinate_systems:
+        return "global"
+    #
+    return coordinate_systems[0]
+
+
+def _validate_coordinate_system_consistency(
+    sdata: SpatialData,
+    elements: list[str] | None = None,
+    *,
+    coordinate_system: str | bool | None = None,
+):
+    """Validate that the coordinate system is consistent across the elements.
+
+    Args:
+        sdata: The SpatialData instance to validate.
+        elements: The list of elements to validate. If None, it will validate
+            all elements in the SpatialData instance.
+        coordinate_system: The coordinate system to validate. If None, it will
+            be set to "global" if it exists in the SpatialData instance, or to
+            the first coordinate system in the list of coordinate systems.
+
+    Raises:
+        CoordinateSystemError: If the coordinate system is not consistent
+            across the elements.
+    """
+    if sdata is None or coordinate_system is False:
+        return None
+    #
+    if elements is None:
+        elements = []
+        for element in ["labels", "images", "shapes", "points"]:
+            elements.extend(list(getattr(sdata, element).keys()))
+    #
+    if not elements:
+        return None
+    #
+    element_coordinate_systems = {}
+    #
+    for element_id in elements:
+        element = sdata[element_id]
+        element_coordinate_systems[element_id] = list(
+            get_transformation(element, get_all=True).keys()
+        )
+    #
+    if coordinate_system is not None:
+        for (
+            element_id,
+            coordinate_systems,
+        ) in element_coordinate_systems.items():
+            if coordinate_system not in coordinate_systems:
+                raise CoordinateSystemError(coordinate_system, element_id)
+        return coordinate_system
+    # find common coordinate systems across all elements
+    common_coordinate_systems = set.intersection(
+        *[
+            set(coordinate_systems)
+            for coordinate_systems in element_coordinate_systems.values()
+        ]
+    )
+    #
+    if len(common_coordinate_systems) == 0:
+        raise ValueError(
+            "No common coordinate system found across elements; found the "
+            f"following coordinate systems: {element_coordinate_systems}"
+        )
+    if "global" in common_coordinate_systems:
+        return "global"
+    common_cs = list(common_coordinate_systems)
+    return common_cs[0] if len(common_cs) == 1 else common_cs
+
+
+def _validate_transform(
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    coordinate_system: str | None = None,
+    transform: BaseTransformation | np.ndarray | None = None,
+    *,
+    inverse: bool = False,
+) -> np.ndarray:
+    """Validates the transformation matrix.
+
+    Args:
+        element: The element to validate the transformation for.
+        coordinate_system: The coordinate system to validate the transformation
+            for.
+        transform: The transformation matrix to validate.
+        inverse: Whether to validate the inverse transformation.
+
+    Returns:
+        The validated transformation matrix.
+    """
+    if transform is None:
+        if coordinate_system is not None:
+            coordinate_system = _validate_coordinate_system(
+                element, coordinate_system
+            )
+            transform = get_transformation(element, coordinate_system)
+        else:
+            raise ValueError(
+                "Must provide either a coordinate system or a transform."
+            )
+    #
+    if isinstance(transform, BaseTransformation):
+        if inverse:
+            transform = transform.inverse()
+        return transform.to_affine_matrix(("x", "y"), ("x", "y"))
+    #
+    if not isinstance(transform, np.ndarray) and transform.shape != (3, 3):
+        raise ValueError(
+            "Transform must be a `BaseTransformation` or a 3x3 numpy array."
+        )
+    #
+    if inverse:
+        return np.linalg.inv(transform)
+    #
+    return transform
+
+
+class BBox(NamedTuple):
+    """Bounding box with optional min and max values for x, y, and z."""
+
+    ymin: float | None = None
+    ymax: float | None = None
+    xmin: float | None = None
+    xmax: float | None = None
+    zmin: float | None = None
+    zmax: float | None = None
+
+    @classmethod
+    def from_dict(cls, bbox: float | dict[str, tuple[float, float]]) -> Self:
+        """Create a BBox from a dictionary input.
+
+        Args:
+            bbox: A dictionary with keys "x" and "y" (optionally "z")
+                containing tuples of (min, max) or keys for "ymin", "ymax",
+                "xmin", "xmax", "zmin", and "zmax".
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
+        """
+        if {"x", "y"} <= set(bbox):
+            z = bbox.get("z", (None, None))
+            return cls(*bbox["y"], *bbox["x"], *z)
+        return cls(
+            ymin=bbox.get("ymin"),
+            ymax=bbox.get("ymax"),
+            xmin=bbox.get("xmin"),
+            xmax=bbox.get("xmax"),
+            zmin=bbox.get("zmin"),
+            zmax=bbox.get("zmax"),
+        )
+
+    @classmethod
+    def from_sequence(
+        cls,
+        bbox: (
+            tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+        ),
+    ) -> Self:
+        """Create a BBox from a sequence input.
+
+        Args:
+            bbox: A sequence of (ymin, ymax, xmin, xmax) or
+                (ymin, ymax, xmin, xmax, zmin, zmax).
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
+        """
+        if len(bbox) not in (4, 6):
+            raise ValueError(
+                f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
+            )
+        return cls(*bbox)
+
+    @classmethod
+    def from_input(
+        cls,
+        bbox: (
+            dict[str, float | tuple[float, float]]
+            | tuple[float, float, float, float]
+            | tuple[float, float, float, float, float, float]
+            | None
+        ) = None,
+    ) -> Self | None:
+        """Normalize the bounding box input to a named tuple.
+
+        Args:
+            bbox: The bounding box input to normalize. This can be a dictionary
+                with keys "x" and "y" (optionally "z") containing tuples of
+                (min, max) or keys for "ymin", "ymax", "xmin", "xmax", "zmin",
+                and "zmax". Could also be a tuple of
+                (ymin, ymax, xmin, xmax, (zmin, zmax)).
+
+        Returns:
+            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
+            None if the input is None.
+        """
+        if bbox is None:
+            return None
+        #
+        if isinstance(bbox, cls):
+            return bbox
+        #
+        if isinstance(bbox, dict):
+            return cls.from_dict(bbox)
+        #
+        if isinstance(bbox, (tuple, list)):
+            return cls.from_sequence(bbox)
+        #
+        raise ValueError(
+            f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
+            "'y' and optionally 'z' containing tuples of (min, max) or keys "
+            "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
+            "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
+            "'zmin', 'zmax'))."
+        )
+
+    @property
+    def as_array(self) -> np.ndarray:
+        """Return the bounding box as a numpy array of shape (3, 2).
+
+        Rows corresponding to (ymin, ymax), (xmin, xmax), and (zmin, zmax).
+        Removes dimensions that are None.
+        """
+        coords = []
+        if self.ymin is not None and self.ymax is not None:
+            coords.append([self.ymin, self.ymax])
+        if self.xmin is not None and self.xmax is not None:
+            coords.append([self.xmin, self.xmax])
+        if self.zmin is not None and self.zmax is not None:
+            coords.append([self.zmin, self.zmax])
+        return np.array(coords)
+
+    def to_output_domain(
+        self, spacing: np.ndarray
+    ) -> tuple[tuple[int, int], tuple[float, float]]:
+        """Return the bounding box in the output domain.
+
+        format of ((output_shape), (output_origin), (spacing)).
+        """
+        #
+        physical_min = np.array([self.ymin, self.xmin])
+        physical_max = np.array([self.ymax, self.xmax])
+        #
+        span = physical_max - physical_min
+        out_shape = np.maximum(np.ceil(span / spacing).astype(np.int64), 1)
+        out_origin = physical_min + spacing / 2.0
+        #
+        return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)

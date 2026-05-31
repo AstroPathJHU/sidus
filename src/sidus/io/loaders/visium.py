@@ -32,10 +32,10 @@ from sidus.shared._constants import (
     VisiumCONST,
 )
 from sidus.shared._docs import _docstring
+from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.shared.utils.sdata_utils import (
     lookup_element,
     sidus_element_label,
-    update_sidus_attrs,
 )
 
 

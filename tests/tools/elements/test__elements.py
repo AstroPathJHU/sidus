@@ -2,7 +2,7 @@
 
 import pytest
 
-from sidus.shared.utils.sdata_utils import BBox
+from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,

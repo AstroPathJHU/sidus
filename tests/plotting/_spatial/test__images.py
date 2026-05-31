@@ -31,23 +31,23 @@ class _FakeDataTree:
 class TestImageStyle:
     """Coverage for image scale selection behavior."""
 
-    def test_should_return_explicit_scale_when_set(self, plot_context):
+    def test_return_explicit_scale_when_set(self, plot_context):
         """Explicit style scale should bypass viewport-based scale discovery."""
         style = ImageStyle(scale="scale1")
         out = style.scale_from_bbox_and_axes(["/", "scale0"], plot_context)
         assert out == "scale1"
 
-    def test_should_raise_when_bbox_missing_for_scale_resolution(self):
+    def test_raise_when_bbox_missing_for_scale_resolution(self):
         """Scale resolution should fail fast when plot bbox is unavailable."""
         context = SpatialContext(coordinate_system="global", bbox=None)
         plot_context = PlotContext(context=context)
         style = ImageStyle(data={})
-        with pytest.raises(ValueError, match="Bounding box should be resolved"):
+        with pytest.raises(
+            ValueError, match=r"Bounding box should be provided.*"
+        ):
             style.scale_from_bbox_and_axes(["scale0"], plot_context)
 
-    def test_should_pick_first_matching_scale_by_viewport(
-        self, mocker, plot_context
-    ):
+    def test_pick_first_matching_scale_by_viewport(self, mocker, plot_context):
         """Viewport-based selection should return first fitting scale."""
         mocker.patch(
             "sidus.plotting._spatial._images.get_transformation",
@@ -80,7 +80,7 @@ class TestImageStyle:
 class TestImageRenderer:
     """Coverage for image renderer integration flow."""
 
-    def test_should_return_none_scale_for_non_datatree_data(
+    def test_return_none_scale_for_non_datatree_data(
         self, mocker, plot_context
     ):
         """Renderer scale lookup should return None for non-DataTree style."""
@@ -90,7 +90,7 @@ class TestImageRenderer:
         )
         assert renderer.get_scale() is None
 
-    def test_should_render_image_and_apply_limits(self, mocker, plot_context):
+    def test_render_image_and_apply_limits(self, mocker, plot_context):
         """Render should fetch image, transform colors, and draw with limits."""
         image_handler = mocker.Mock()
         image_data = DataArray(

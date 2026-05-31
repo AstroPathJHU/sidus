@@ -3,7 +3,7 @@
 import pytest
 
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.shared.utils.sdata_utils import BBox
+from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import SpatialContext
 
 
