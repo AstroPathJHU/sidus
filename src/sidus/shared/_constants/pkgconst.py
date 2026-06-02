@@ -40,6 +40,7 @@ class DCONST:
     #
     LEVENSHTIEN_DISTANCE: ClassVar[str] = "levenshtein"
     #
+    LAYER: ClassVar[str] = "layer"
     COLOR: ClassVar[str] = "color"
     #
     TOTAL_COUNTS: ClassVar[str] = "total_counts"

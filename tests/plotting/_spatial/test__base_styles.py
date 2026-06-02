@@ -13,7 +13,7 @@ from sidus.plotting._spatial._base_styles import (
     SpatialObjectStyle,
     SpatialStyleBase,
 )
-from sidus.plotting._spatial._geoms import GeomStyle
+from sidus.plotting._spatial._shapes_styles import GeomStyle
 from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     BaseElement,

@@ -6,7 +6,6 @@ from dataclasses import asdict
 import datashader as ds
 import datashader.transfer_functions as tf
 import numpy as np
-from datashader.reductions import Reduction
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
@@ -14,21 +13,19 @@ from matplotlib.colors import Colormap
 from spatialdata.transformations import get_transformation
 
 from sidus.plotting._spatial._base_styles import PlotContext, ShapeStyle
-from sidus.plotting._spatial._geoms import (
+from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     CellsPolygonGeomStyle,
     ContinuousGeomLegend,
+    DatashaderStyle,
+    DiscreteDatashaderStyle,
     DiscreteGeomLegend,
     GeomStyle,
     SpotsGeomStyle,
 )
-from sidus.plotting._spatial._shade import (
-    DataShadeStyle,
-    DiscreteDataShadeStyle,
-)
 from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _column_to_category, _is_discrete
-from sidus.tools._colors import validate_cmap
+from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.handlers._shapes import ShapesHandler
 from sidus.tools.spatial import (
     _geom_to_point,
@@ -60,75 +57,41 @@ class ShapesRenderBase:
             | CellsPolygonGeomStyle
             | CellsPointsGeomStyle
             | SpotsGeomStyle
-            | DataShadeStyle
+            | DatashaderStyle
         ),
         shape_key: str,
         plot_context: PlotContext,
     ):
-        self._style = style
-        self._geom_data = self._style.data
-        self._shape_key = shape_key
+        self.style = style
+        self.shape_key = shape_key
         self.plot_context = plot_context
 
-    def _handle_color_defaults(self, backend, *, categorical=True) -> None:
-        """Sets up defaults for the colors of all elements.
-
-        If 'color' input is passed, will plot colors normally.
-        Otherwise use 'tab10' colormap, also enables use of a list of colors.
-        """
-        #
-        # either color or column can be used, color supercedes
-        #
-        if self._style.color is not None:
-            return
-        #
-        self._style.cmap = validate_cmap(
-            cmap=self._style.cmap,
-            column=self._style.column,
-            data_df=self._geom_data,
-            plotting_backend=backend,
-            categorical=categorical,
+    def _transform_geometries(self):
+        """Apply coordinate transformation to geometries for plotting."""
+        transform = get_transformation(
+            self.style.data, self.plot_context.context.coordinate_system
+        )
+        self.style.data = apply_transform_to_geodataframe(
+            self.style.data, transform
         )
 
 
 class ShapesGeomRender(ShapesRenderBase):
     """Class for plotting the shapes as geometries."""
 
-    def _check_discrete(self) -> bool:
-        #
-        if not self._style.column:
-            # no column provided, use default discrete legend
-            self._handle_color_defaults("geopandas", categorical=False)
-            return ContinuousGeomLegend
-        #
-        column_data = self._geom_data[self._style.column]
-        #
-        if (
-            self._style.categorical is not False
-            and self._style.column is not None
-            and (
-                self._style.scheme == "quantiles"
-                or self._style.categorical
-                or _is_discrete(column_data)
-            )
+    def resolve_geometries(self):
+        """Apply coordinate transformation to geometries for plotting."""
+        # if > 5000 points plot the centroids
+        if len(
+            self.style.data
+        ) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD and not _is_point(
+            self.style.data
         ):
-            _column_to_category(self._geom_data, self._style.column)
-            self._handle_color_defaults("geopandas")
-            return DiscreteGeomLegend
+            self.style.data = _geom_to_point(self.style.data)
         #
-        self._handle_color_defaults("geopandas", categorical=False)
-        return ContinuousGeomLegend
-
-    def _legend_defaults(self):
-        #
-        default_legend_style = self._check_discrete()
-        if not self._style.legend:
-            return
-        legend_kwargs = self._style.legend_kwds
-        #
-        # for categorical legend
-        #
-        self._style.legend_kwds = default_legend_style(**legend_kwargs)
+        self.style.set_markersize(self.style.data)
+        # scale the geometry if needed
+        self._transform_geometries()
 
     def _column_boundaries(self):
         """Plot boundaries colored by column values.
@@ -139,8 +102,8 @@ class ShapesGeomRender(ShapesRenderBase):
         lines = []
         colors = []
         for geom, group in zip(
-            self._geom_data.geometry,
-            self._geom_data[self._style.column],
+            self.style.data.geometry,
+            self.style.data[self.style.column],
             strict=True,
         ):
             if geom.boundary.is_empty:
@@ -163,10 +126,10 @@ class ShapesGeomRender(ShapesRenderBase):
         #
         line_collection = LineCollection(
             lines,
-            cmap=self._style.cmap,
-            linewidth=self._style.edgelw,
+            cmap=self.style.cmap,
+            linewidth=self.style.edgelw,
             zorder=0,
-            alpha=self._style.edgealpha + 0.1,
+            alpha=self.style.edgealpha + 0.1,
         )
         line_collection.set_array(np.array(colors))
         #
@@ -177,128 +140,97 @@ class ShapesGeomRender(ShapesRenderBase):
 
         skip if edgecolor is provided or geom is POINT data type
         """
-        if self._style.edgecolor or _is_point(self._geom_data):
+        if self.style.edgecolor or _is_point(self.style.data):
             return
         #
-        if self._style.column:
+        if self.style.column:
             self._column_boundaries()
             return
         #
-        edge_kwargs = {"alpha": self._style.edgealpha, "lw": self._style.edgelw}
+        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.edgelw}
         #
-        if self._style.color is not None:
-            edge_kwargs["color"] = self._style.color
+        if self.style.color is not None:
+            edge_kwargs["color"] = self.style.color
         else:
-            edge_kwargs["cmap"] = self._style.cmap
+            edge_kwargs["cmap"] = self.style.cmap
         #
-        self._geom_data.boundary.plot(ax=self.plot_context.ax, **edge_kwargs)
+        self.style.data.boundary.plot(ax=self.plot_context.ax, **edge_kwargs)
 
     def render(self) -> None:
         """Plot the geometries on the axis."""
-        # if > 5000 points plot the centroids
-        if len(
-            self._geom_data
-        ) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD and not _is_point(
-            self._geom_data
-        ):
-            self._geom_data = _geom_to_point(self._geom_data)
-        #
-        self._style.set_markersize(self._geom_data)
-        #
-        # scale the geometry if needed
-        transform = get_transformation(
-            self._geom_data, self.plot_context.context.coordinate_system
-        )
-        self._geom_data = apply_transform_to_geodataframe(
-            self._geom_data, transform
-        )
-        # set legend defaults
-        self._legend_defaults()
+        self.resolve_geometries()
         # plot the geometries
-        self._geom_data.plot(ax=self.plot_context.ax, **self._style.to_kwargs())
+        self.style.data.plot(ax=self.plot_context.ax, **self.style.to_kwargs())
         self._plot_boundaries()
 
 
-class DataShadeShapesRender(ShapesRenderBase):
+class ShapesDatashaderRender(ShapesRenderBase):
     """class for plotting the shapes using datashader."""
 
-    def _check_colors(self, agg):
+    def _validate_span_for_colorize(self, agg):
         """Handle colors and check the data span for datashader."""
-        if self._style.cmap is not None:
-            cmap = self._style.cmap
+        if self.style.cmap is not None:
+            cmap = self.style.cmap
             if isinstance(cmap, Colormap):
                 masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
                 span = np.nanmin(masked_data), np.nanmax(masked_data)
                 if span[0] == span[1]:
                     span_error_msg = (
-                        f"The span of ds.agg was zero (span: {span}), cannot "
+                        f"The span of ds.agg was zero ({span=}), cannot "
                         "apply cmap. Use a larger scale, listed cmap, or "
                         "backend='geopandas' to plot as geoms."
                     )
                     raise ValueError(span_error_msg)
-            self._style.cmap = cmap
-            self._style.color_key = cmap
+            self.style.cmap = cmap
+            self.style.color_key = cmap
 
-    def transform_geoms(self):
+    def resolve_geometries(self):
         """Apply coordinate transformation to geometries for datashader."""
-        if self._style.column:
-            self._geom_data.dropna(subset=[self._style.column], inplace=True)
+        if self.style.column:
+            self.style.data.dropna(subset=[self.style.column], inplace=True)
         #
-        self._geom_data = _geom_to_point(self._geom_data)
+        self.style.data = _geom_to_point(self.style.data)
         #
-        transform = get_transformation(
-            self._geom_data, self.plot_context.context.coordinate_system
-        )
-        self._geom_data = apply_transform_to_geodataframe(
-            self._geom_data, transform
-        )
+        self._transform_geometries()
 
-    def compute_canvas_size(self) -> tuple[int, int]:
-        """Dynamically compute the canvas size for Datashader plots.
-
-        Based on the spatial bounds of the data and the scale factor.
-
-        Returns:
-            tuple: Plot width and height.
-        """
-        bounds = self._geom_data.total_bounds  # (minx, miny, maxx, maxy)
-        width = int(bounds[2] - bounds[0])
-        height = int(bounds[3] - bounds[1])
-        limits = np.ceil(
-            np.array([width, height]) / self._style.canvas_scaling
-        ).astype("int32")
-        #
-        return limits[0].astype("int32"), limits[1].astype("int32")
-
-    def _datashader_render(self, agg_function: Reduction) -> None:
-        """Render the Datashader plot and overlay it on the Matplotlib axis.
-
-        Args:
-            agg_function: A Datashader reduction.
-            canvas_size: The size of the Datashader canvas to create.
-        """
+    def _get_canvas(
+        self,
+    ) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
+        """Create a Datashader canvas based on bounding box."""
         bbox = self.plot_context.context.bbox
-        # Create Datashader canvas and apply aggregation
-        width, height = self.compute_canvas_size()
-        canvas = ds.Canvas(
-            plot_width=width,
-            plot_height=height,
-            x_range=(bbox.xmin, bbox.xmax),
-            y_range=(bbox.ymin, bbox.ymax),
-        )
-        agg = canvas.points(
-            self._geom_data, geometry="geometry", agg=agg_function
-        )
-        if self._style.spread is not None:
-            agg = tf.spread(agg, **asdict(self._style.spread))
-        if self._style.dynspread is not None:
-            agg = tf.dynspread(agg, **asdict(self._style.dynspread))
-        #
-        self._check_colors(agg)
-        #
-        shaded = tf.shade(agg, **self._style.to_kwargs())
-        rgba = uint32_to_uint8(shaded.data)
         extent = (bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin)
+        #
+        width, height = self.style.compute_canvas_size(self.style.data)
+        return (
+            ds.Canvas(
+                plot_width=width,
+                plot_height=height,
+                x_range=(bbox.xmin, bbox.xmax),
+                y_range=(bbox.ymin, bbox.ymax),
+            ),
+            extent,
+        )
+
+    def render(self) -> None:
+        """Render the Datashader plot and overlay it on the Matplotlib axis."""
+        self.resolve_geometries()
+        #
+        agg_function = self.style.get_agg_func(self.style.data)
+        # Create Datashader canvas and apply aggregation
+        canvas, extent = self._get_canvas()
+        #
+        agg = canvas.points(
+            self.style.data, geometry="geometry", agg=agg_function
+        )
+        if self.style.spread is not None:
+            agg = tf.spread(agg, **asdict(self.style.spread))
+        if self.style.dynspread is not None:
+            agg = tf.dynspread(agg, **asdict(self.style.dynspread))
+        #
+        self._validate_span_for_colorize(agg)
+        #
+        shaded = tf.shade(agg, **self.style.to_kwargs())
+        rgba = uint32_to_uint8(shaded.data)
         #
         self.plot_context.ax.imshow(
             rgba, alpha=1, extent=extent, origin="upper"
@@ -308,18 +240,6 @@ class DataShadeShapesRender(ShapesRenderBase):
         #    for color in color_list]
         # labels = groups_list  # Use phenotype labels directly # noqa: ERA001
         # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
-
-    def render(self) -> None:
-        """Handle continuous Datashader plots using numerical data."""
-        self.transform_geoms()
-        #
-        agg_function = self._style.get_agg_func(self._geom_data)
-        #
-        self._handle_color_defaults(
-            "datashader", categorical=self._style.cat_type
-        )
-        #
-        self._datashader_render(agg_function)
 
 
 class ShapesRendererFactory:
@@ -396,6 +316,41 @@ class ShapesRendererFactory:
         #
         self.style.column = column
 
+    def _is_discrete(self, ganno: GeoDataFrame) -> bool:
+        column = self.style.column
+        #
+        if column is None:
+            return False
+        #
+        if self.style.categorical is not None:
+            return self.style.categorical
+        #
+        return (
+            hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
+        ) or _is_discrete(ganno[column])
+
+    def _resolve_cmap(
+        self, ganno: GeoDataFrame, backend: str, *, discrete=True
+    ) -> None:
+        """Sets up defaults for the colors of all elements.
+
+        If 'color' input is passed, will plot colors normally.
+        Otherwise use 'tab10' colormap, also enables use of a list of colors.
+        """
+        #
+        # either color or column can be used, color supercedes
+        #
+        if backend == "geopandas" and self.style.color is not None:
+            return
+        #
+        self.style.cmap = validate_dataframe_cmap(
+            cmap=self.style.cmap,
+            column=self.style.column,
+            data_df=ganno,
+            plotting_backend=backend,
+            categorical=discrete,
+        )
+
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: str
     ) -> (
@@ -416,23 +371,21 @@ class ShapesRendererFactory:
             return SpotsGeomStyle
         return GeomStyle
 
+    def _resolve_geopandas_legend(
+        self, *, discrete: bool
+    ) -> type[ContinuousGeomLegend] | type[DiscreteGeomLegend]:
+        """Resolve legend style."""
+        return DiscreteGeomLegend if discrete else ContinuousGeomLegend
+
     def _resolve_datashader_style(
-        self, ganno: GeoDataFrame
-    ) -> DataShadeStyle | DiscreteDataShadeStyle:
+        self, *, discrete: bool
+    ) -> DatashaderStyle | DiscreteDatashaderStyle:
         """Resolve style for datashader plotting."""
-        if not self.style.column:
-            return DataShadeStyle
-        #
-        if self.style.categorical is False or not _is_discrete(
-            ganno[self.style.column]
-        ):
-            return DataShadeStyle
-        #
-        return DiscreteDataShadeStyle
+        return DiscreteDatashaderStyle if discrete else DatashaderStyle
 
     def resolve_shape_renderer(
         self, element_id: str, ganno: GeoDataFrame
-    ) -> ShapesGeomRender | DataShadeShapesRender | None:
+    ) -> ShapesGeomRender | ShapesDatashaderRender | None:
         """Resolve shape key, style, and merged kwargs for one element."""
         shape_clone, shape_type = self._get_shape_key(ganno)
         #
@@ -445,6 +398,9 @@ class ShapesRendererFactory:
         ):
             return None
         #
+        discrete = self._is_discrete(ganno)
+        self._resolve_cmap(ganno, self.style.backend, discrete=discrete)
+        #
         if self.style.backend == "auto":
             if len(ganno.index) >= self.style.datashader_threshold:
                 self.style.backend = "datashader"
@@ -455,11 +411,17 @@ class ShapesRendererFactory:
             #
             style_cls = self._resolve_geopandas_style(ganno, shape_type)
             render_cls = ShapesGeomRender
+            self.style.kwargs["legend_cls"] = self._resolve_geopandas_legend(
+                discrete=discrete
+            )
+            #
+            if discrete:
+                _column_to_category(ganno, self.style.column)
             #
         elif self.style.backend == "datashader":
             #
-            style_cls = self._resolve_datashader_style(ganno)
-            render_cls = DataShadeShapesRender
+            style_cls = self._resolve_datashader_style(discrete=discrete)
+            render_cls = ShapesDatashaderRender
             #
         else:
             msg = (

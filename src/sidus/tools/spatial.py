@@ -5,11 +5,11 @@ import geopandas as gpd
 import imantics
 import numpy as np
 import shapely
-from shapely import buffer, geometry, get_coordinates, unary_union
-from shapely.affinity import affine_transform, translate
-from spatialdata.transformations import BaseTransformation, Identity
+from shapely.affinity import translate
+from shapely.geometry.base import BaseGeometry
+from spatialdata.transformations import BaseTransformation
+from xarray import DataArray
 
-from sidus.shared.utils._spatial import _validate_transform
 from sidus.tools.apply_transforms import apply_transforms_to_points
 from sidus.tools.handlers._shapes import ShapesHandler, add_shape
 
@@ -48,7 +48,7 @@ def join_geoms_on_category(
     #
     merged_gdf = (
         shape_w_col.groupby(column, observed=True)
-        .agg({"geometry": unary_union})
+        .agg({"geometry": shapely.unary_union})
         .reset_index()
     )
     #
@@ -86,49 +86,9 @@ def _is_point(geom_data) -> bool:
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
-def _transform_geoms(
-    geom_data: gpd.GeoDataFrame,
-    coordinate_system: str | None = None,
-    transform: BaseTransformation | np.ndarray | None = None,
-    *,
-    inverse: bool = False,
-    inplace: bool = True,
-):
-    """Applies an affine transformation from the :class:`.ShapesHandler`.
-
-    The affine transformations should usually be applied after updating
-    the bounds.
-    """
-    #
-    if isinstance(transform, Identity):
-        return geom_data
-    #
-    transform = _validate_transform(
-        geom_data,
-        coordinate_system=coordinate_system,
-        transform=transform,
-        inverse=inverse,
-    )
-    #
-    if np.equal(transform, np.eye(3)).all():
-        return geom_data
-    #
-    if not inplace:
-        geom_data = geom_data.copy()
-    #
-    transform = (
-        transform[0:2, 0:2].flatten().tolist() + transform[0:2, 2].tolist()
-    )
-    #
-    geom_data["geometry"] = geom_data["geometry"].apply(
-        lambda geom: affine_transform(geom, transform)
-    )
-    return geom_data
-
-
 def apply_transform_to_geometry(
     geoms,
-    transformation,
+    transforms: BaseTransformation | None = None,
     *,
     inverse: bool = False,
     max_segment_length=None,
@@ -144,7 +104,7 @@ def apply_transform_to_geometry(
 
     Args:
         geoms: A shapely geometry or array of geometries to transform.
-        transformation: The transformation to apply.
+        transforms: The transformation to apply.
         inverse: Whether to apply the inverse of the transformation.
         max_segment_length: If not None, the maximum length of segments to use
             when segmentizing the geometry before transformation. This can help
@@ -166,9 +126,7 @@ def apply_transform_to_geometry(
         x = coords[:, 0]
         y = coords[:, 1]
 
-        y_t, x_t = apply_transforms_to_points(
-            y, x, transformation, inverse=inverse
-        )
+        y_t, x_t = apply_transforms_to_points(y, x, transforms, inverse=inverse)
 
         return np.column_stack([x_t, y_t])
 
@@ -186,7 +144,7 @@ def apply_transform_to_geometry(
 
 def apply_transform_to_geodataframe(
     gdf: gpd.GeoDataFrame,
-    transformation,
+    transforms: BaseTransformation | None = None,
     *,
     inverse: bool = False,
     geometry_col: str | None = None,
@@ -206,7 +164,7 @@ def apply_transform_to_geodataframe(
 
     Args:
         gdf: The GeoDataFrame to transform.
-        transformation: The transformation to apply.
+        transforms: The transformation to apply.
         inverse: Whether to apply the inverse of the transformation.
         geometry_col: The name of the geometry column to transform. If None, the
             active geometry column will be used.
@@ -232,7 +190,7 @@ def apply_transform_to_geodataframe(
 
     transformed = apply_transform_to_geometry(
         geom.loc[mask].array,
-        transformation,
+        transforms=transforms,
         inverse=inverse,
         max_segment_length=max_segment_length,
         simplify_tolerance=simplify_tolerance,
@@ -268,47 +226,172 @@ def _geom_to_point(geom_data, *, inplace=True):
     return geom_data
 
 
-def label_matrix_from_points(
-    gdf, transformation=None, buffer_size=None, size=None
+def _as_polygon_parts(geom: BaseGeometry):
+    """Yield Polygon parts from Polygon, MultiPolygon, or GeometryCollection."""
+    if geom is None or geom.is_empty:
+        return
+
+    if geom.geom_type == "Polygon":
+        yield geom
+
+    elif geom.geom_type == "MultiPolygon":
+        yield from geom.geoms
+
+    elif geom.geom_type == "GeometryCollection":
+        for part in geom.geoms:
+            if part.geom_type == "Polygon":
+                yield part
+            elif part.geom_type == "MultiPolygon":
+                yield from part.geoms
+
+
+def _polygon_to_contours(poly, xoff=0, yoff=0):
+    """Convert a shapely Polygon to contours in local pixel coordinates."""
+    exterior = np.asarray(poly.exterior.coords, dtype=np.float64)
+    exterior[:, 0] -= xoff
+    exterior[:, 1] -= yoff
+
+    exterior = np.round(exterior).astype(np.int32).reshape(-1, 1, 2)
+
+    interiors = []
+    for ring in poly.interiors:
+        hole = np.asarray(ring.coords, dtype=np.float64)
+        hole[:, 0] -= xoff
+        hole[:, 1] -= yoff
+        interiors.append(np.round(hole).astype(np.int32).reshape(-1, 1, 2))
+
+    return exterior, interiors
+
+
+def _infer_size_from_gdf(gdf: gpd.GeoDataFrame):
+    """Infer size of output label matrix from the bounds of the geometries."""
+    _, _, maxx, maxy = gdf.total_bounds
+    return int(np.ceil(maxy)) + 1, int(np.ceil(maxx)) + 1
+
+
+def _label_values(gdf: gpd.GeoDataFrame, label_col=None, dtype=np.int32):
+    """Get labels from GeoDataFrame or generate if no column specified."""
+    if label_col is None:
+        return np.arange(1, len(gdf) + 1, dtype=dtype)
+
+    return gdf[label_col].to_numpy().astype(dtype)
+
+
+def _points_to_polygons(
+    gdf: gpd.GeoDataFrame, buffer_size: float, *, copy=True
 ):
-    """Create a label matrix from point geometries in a GeoDataFrame.
-
-    Args:
-        gdf: GeoDataFrame containing point geometries.
-        transformation: Transformation to apply to geometries.
-        buffer_size: Buffer distance to create polygons around points.
-        size: Size of the output label matrix. If None, it will be
-            determined based on the bounds of the geometries.
-
-    Returns:
-        Label matrix where each pixel is labeled according to the point
-        geometries.
-    """
-    gdf = gdf.copy()
+    """Convert point geometries to polygons by buffering."""
+    if copy:
+        gdf = gdf.copy()
     #
     if _is_point(gdf):
         if buffer_size is None and "radius" in gdf.columns:
             gdf["geometry"] = gdf["geometry"].buffer(gdf["radius"])
         elif buffer_size is not None:
             gdf["geometry"] = gdf["geometry"].buffer(buffer_size)
+    return gdf
+
+
+def _render_shapes_to_mask(gdf, labels, dtype, shape, bounds, *, clip=False):
+    """Render geometries to a mask using OpenCV."""
     #
-    if transformation is not None:
-        _transform_geoms(gdf, transform=transformation, inverse=True)
+    out = np.zeros(shape, dtype=dtype)
     #
-    if size is None:
-        _, _, maxx, maxy = gdf.total_bounds  # (minx, miny, maxx, maxy)
-        size = (int(maxy) + 1, int(maxx) + 1)
-    # Compute grid size
-    img_mask = np.zeros(size, dtype=np.int32)
-    label_values = gdf.index.to_numpy(dtype=int)
+    draw_window = shapely.geometry.box(*bounds) if clip else None
     #
-    for i, polygon in enumerate(gdf.geometry):
-        coordinates = np.round(get_coordinates(polygon)).astype(np.int64)
-        img_mask = cv2.fillPoly(
-            img_mask, np.array([coordinates]), color=int(label_values[i] + 1)
+    for geom, lab in zip(gdf.geometry.values, labels, strict=True):
+        if geom is None or geom.is_empty:
+            continue
+
+        polys = geom.intersection(draw_window) if clip else geom
+
+        for poly in _as_polygon_parts(polys):
+            minx, miny, maxx, maxy = poly.bounds
+
+            xs = (
+                max(int(np.floor(minx)), 0),
+                min(int(np.ceil(maxx)) + 1, shape[1]),
+            )
+            ys = (
+                max(int(np.floor(miny)), 0),
+                min(int(np.ceil(maxy)) + 1, shape[0]),
+            )
+
+            if xs[0] >= xs[1] or ys[0] >= ys[1]:
+                continue
+
+            view = out[ys[0] : ys[1], xs[0] : xs[1]]
+
+            contours = _polygon_to_contours(
+                poly, xoff=xs[0] + bounds[0], yoff=ys[0] + bounds[1]
+            )
+
+            cv2.fillPoly(view, [contours[0]], color=int(lab))
+
+            if contours[1]:
+                cv2.fillPoly(view, contours[1], color=0)
+    #
+    return out
+
+
+def label_matrix_from_geometries(
+    gdf: gpd.GeoDataFrame,
+    *,
+    buffer_size: float | None = None,
+    transforms: BaseTransformation | None = None,
+    inverse: bool = False,
+    label_col: str | None = None,
+    shape: tuple[int, int] | None = None,
+    dtype=np.int32,
+    copy: bool = True,
+):
+    """Convert a GeoDataFrame of geometries to a label matrix.
+
+    Converts the geometries to polygons if they are points, applies an optional
+    transformation, and rasterizes the geometries to a label matrix of the
+    given size and dtype. The label values are taken from the specified column
+    or generated as a sequence if no column is specified.
+
+    Args:
+        gdf: The GeoDataFrame containing the geometries to convert.
+        buffer_size: If the geometries are points, the size of the buffer to
+            apply to convert them to polygons. If None, it will look for a
+            "radius" column in the GeoDataFrame to use as the buffer size. If
+            the geometries are not points, this parameter is ignored.
+        transforms: An optional affine transformation to apply to the
+            geometries before rasterization. Should be a BaseTransformation.
+        inverse: Whether to apply the inverse of the transformation.
+        label_col: The name of the column to use for label values. If None,
+            labels will be generated as a sequence starting from 1.
+        shape: The size of the output label matrix as (height, width). If None,
+            the size will be inferred from the bounds of the geometries.
+        dtype: The data type of the output label matrix.
+        copy: Whether to copy the input GeoDataFrame or modify in place.
+
+    Returns:
+        An xarray DataArray containing the label matrix with dimensions (y, x)
+        and coordinates corresponding to pixel indices.
+    """
+    if copy:
+        gdf = gdf.copy()
+    #
+    gdf = _points_to_polygons(gdf, buffer_size=buffer_size, copy=False)
+    #
+    if transforms is not None:
+        apply_transform_to_geodataframe(
+            gdf, transforms=transforms, inverse=inverse, copy=False
         )
-    #
-    return img_mask
+
+    shape = shape if shape is not None else _infer_size_from_gdf(gdf)
+    labels = _label_values(gdf, label_col=label_col, dtype=dtype)
+    out = _render_shapes_to_mask(gdf, labels, dtype, shape, gdf.total_bounds)
+
+    return DataArray(
+        out,
+        dims=("y", "x"),
+        coords={"y": np.arange(shape[0]), "x": np.arange(shape[1])},
+        name="image",
+    )
 
 
 def mask_to_geom(input_mask):
@@ -322,8 +405,8 @@ def mask_to_geom(input_mask):
             #
             poly = {"type": "Polygon", "coordinates": [poly_set.tolist()]}
             #
-            points.append(geometry.shape(poly))
+            points.append(shapely.geometry.shape(poly))
     #
-    geo = unary_union(buffer(points, 0))
+    geo = shapely.unary_union(shapely.buffer(points, 0))
     #
     return gpd.GeoDataFrame(index=[0], geometry=[geo])

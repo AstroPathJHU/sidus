@@ -16,19 +16,23 @@ from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
     ElementRequest,
-    ElementRequestSet,
-    ResolvedCandidate,
     ShapesElement,
     SpatialContext,
 )
-from sidus.tools.elements._resolver_utils import (
+from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     _ElementInputParser,
+)
+from sidus.tools.elements._request_parsers import (
     _ElementParser,
     _ElementSelector,
     _validate_table_name_consistency,
 )
-from sidus.tools.elements._targetconfig import (
+from sidus.tools.elements._request_set import (
+    ElementRequestSet,
+    ResolvedCandidate,
+)
+from sidus.tools.elements._target_config import (
     TargetConfig,
     TargetConfigNormalizer,
 )

@@ -147,12 +147,19 @@ class ImageProperties:
     """
 
     def __init__(
-        self, spacing=None, origin=None, direction=None, ndim=2, shape=None
+        self,
+        spacing=None,
+        origin=None,
+        direction=None,
+        ndim=2,
+        shape=None,
+        channels=None,
     ):
         self.ndim = ndim
         self.spacing = spacing
         self.origin = origin
         self.direction = direction
+        self.channels = channels
         self.shape = shape
 
     def __repr__(self):
@@ -162,7 +169,8 @@ class ImageProperties:
             f"  spacing={self.spacing},\n"
             f"  origin={self.origin},\n"
             f"  direction={self.direction},\n"
-            f"  shape={self.shape}\n)"
+            f"  shape={self.shape},\n"
+            f"  channels={self.channels}\n)"
         )
 
     @classmethod
@@ -213,7 +221,7 @@ class ImageProperties:
         return cls.from_affine(lps_affine, zooms, ndim)
 
     @classmethod
-    def from_spatial_image(cls, image: DataArray):
+    def from_spatial_image(cls, image: DataArray | None):
         """Create ImageProperties from spatial image.
 
         order of properties is determined by the order of
@@ -222,6 +230,8 @@ class ImageProperties:
         Args:
             image: The spatial image.
         """
+        if image is None:
+            return cls()
         #
         dims = [d for d in image.dims if d != "c"]
         origin = [image[i].values[0] for i in dims]
@@ -240,12 +250,16 @@ class ImageProperties:
         if np.allclose(np.array(origin), np.array([0.0] * ndim)):
             origin = [0.5] * ndim
         #
-        # need shape to be all axes except channel for
-        # correct bbox calculations
-        #
         shape = tuple(image.sizes[d] for d in dims)
         #
-        return cls(spacing, origin, ndim=ndim, shape=shape)
+        if "c" in image.dims and "c" in image.coords:
+            channels = tuple(image.coords["c"].values.tolist())
+        elif "c" in image.dims:
+            channels = tuple(range(image.sizes["c"]))
+        else:
+            channels = None
+        #
+        return cls(spacing, origin, ndim=ndim, shape=shape, channels=channels)
 
     @property
     def spacing(self) -> np.ndarray:
@@ -397,6 +411,17 @@ class ImageProperties:
             )
         #
         return np.asarray(value, dtype=dtype)[: self.ndim]
+
+
+def cache_display_limits(image: DataArray):
+    """Cache limits for channels as coordinates on the channel dimension."""
+    spatial_dims = [dim for dim in image.dims if dim != "c"]
+    vmin = image.min(dim=spatial_dims).compute()
+    vmax = image.max(dim=spatial_dims).compute()
+
+    return image.assign_coords(
+        {"vmin": ("c", vmin.data), "vmax": ("c", vmax.data)}
+    )
 
 
 def _parse_image_shape(image):

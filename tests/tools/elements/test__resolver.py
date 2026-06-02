@@ -1,4 +1,4 @@
-"""tests for sdata_utlils."""
+"""tests for tools.elements._resolver."""
 
 import dask.dataframe as dd
 import numpy as np
@@ -11,23 +11,21 @@ from sidus import io
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
-    ElementRequestSet,
     ImagesElement,
     PointsElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
 )
+from sidus.tools.elements._input_parsers import ElementRequestNormalizer
+from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._resolver import (
     AnnotatedResolver,
     ElementResolver,
     build_element_requests,
     resolve_element_requests,
 )
-from sidus.tools.elements._resolver_utils import (
-    ElementRequestNormalizer,
-)
-from sidus.tools.elements._targetconfig import TargetConfig
+from sidus.tools.elements._target_config import TargetConfig
 from tests._helpers_tests import (
     _dummy_sdata,
     _test_polygons,

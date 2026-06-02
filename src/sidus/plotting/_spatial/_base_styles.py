@@ -8,17 +8,20 @@ from typing import Any, Literal, Self
 
 import matplotlib.pyplot as plt
 from cycler import Cycler, cycler
+from dask import dataframe as dd
+from geopandas import GeoDataFrame
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
 from matplotlib.typing import ColorType
+from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _get_std_title, _parse_dataclass_fields
 from sidus.tools.elements._elements import BaseElement, SpatialContext
-from sidus.tools.elements._targetconfig import TargetConfig
+from sidus.tools.elements._target_config import TargetConfig
 
 
 @dataclass(repr=False)
@@ -44,7 +47,7 @@ class SpatialStyleBase:
             - For styling data shading properties in spatial plots.
     """
 
-    data: Any = None
+    data: GeoDataFrame | DataArray | DataTree | dd.DataFrame = None
     """
     Field to hold data relevant to the style.
 

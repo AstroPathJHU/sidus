@@ -1,0 +1,562 @@
+"""Shapes plotting styles and style resolution for spatial plotting."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import InitVar, asdict, dataclass, field
+from types import MappingProxyType
+from typing import Any, ClassVar
+
+import datashader as ds
+from geopandas import GeoDataFrame
+from matplotlib.typing import ColorType
+from pandas import CategoricalDtype
+
+from sidus.plotting._spatial._base_styles import (
+    LegendStyle,
+    ShapeStyle,
+)
+from sidus.shared.utils._math import estimate_2d_grid_size
+
+
+@dataclass(repr=False)
+class DiscreteGeomLegend(LegendStyle):
+    """Style for legends of discrete geometry elements in spatial plots.
+
+    Note that the geopandas legend can be in the kwargs as legend_kds,
+    but these are the default values for the legend style.
+
+    e.g. `self._geom_kwargs["legend_kwds"] = legend_kwargs`
+    """
+
+    ncols: int = 1
+    """Number of columns in the legend."""
+    loc: str = "center left"
+    """Location of the legend on the plot."""
+    bbox_to_anchor: tuple[float, float] = (1, 0.5)
+    """Bounding box anchor for the legend."""
+    framealpha: float = 0.9
+    """Alpha value for the legend frame."""
+    fancybox: bool = True
+    """Whether to use a fancy box for the legend."""
+    markerscale: float = 0.6
+    """Scale factor for legend markers."""
+    fontsize: str | float = "xx-small"
+    """Font size for legend text."""
+
+
+@dataclass(repr=False)
+class ContinuousGeomLegend(LegendStyle):
+    """Style for legends of continuous geometry elements in spatial plots."""
+
+    fraction: float = 0.1
+    """Fraction of the colorbar to use for the legend."""
+    shrink: float = 0.6
+    """Shrink factor for the colorbar."""
+
+
+@dataclass(repr=False)
+class GeomStyle(ShapeStyle):
+    """Style for shape display in spatial plots.
+
+    See the :meth:`geopandas.GeoDataFrame.plot` documentation for
+    details on available keyword arguments for shape plotting.
+    """
+
+    alpha: float = 0.75
+    """
+    Alpha (transparency) for shape elements.
+    """
+    lw: float = 1.0
+    """
+    Line width for shape elements.
+    """
+    edgecolor: ColorType = None
+    """
+    Edge color for cell point elements.
+    """
+    edgealpha: float = 0.7
+    """
+    Alpha (transparency) for edges of cell polygon elements.
+    """
+    edgelw: float | None = None
+    """
+    Line width for edges of cell polygon elements.
+
+    If None, uses 'lw' value.
+    """
+    scheme: str | None = None
+    """
+    Optional scheme for coloring shape elements.
+
+    Used when a 'color' column is not present.
+    """
+    legend: bool = False
+    """
+    Whether to include a legend for the shape elements.
+
+    only works with geopandas.
+    """
+    legend_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
+    """
+    Additional arguments passed to :meth:`~matplotlib.axes.Axes.legend`.
+
+    These are the arguments passed to the legend kwargs argument.
+    """
+    legend_kwds: dict[str, Any] = field(default_factory=dict)
+    """
+    Additional keyword arguments for legend display related to shapes.
+
+    These are the arguments passed to the legend_kwds argument
+    inside the shapes_kwargs argument which is how geopandas receives
+    legend kwargs.
+    """
+    legend_cls: type[ContinuousGeomLegend] | type[DiscreteGeomLegend] = (
+        ContinuousGeomLegend
+    )
+    """
+    class for legend styling when using geopandas plotting.
+    """
+
+    # pylint: disable=arguments-differ
+    def __post_init__(
+        self,
+        as_datashader: bool,
+        as_geopandas: bool,
+        legend_kwargs: Mapping[str, Any],
+    ):
+        super().__post_init__(as_datashader, as_geopandas)
+        legend_kwds = {**legend_kwargs, **self.legend_kwds}
+        #
+        self.legend_kwds = (
+            asdict(self.legend_cls(**legend_kwargs))
+            if self.legend
+            else legend_kwds
+        )
+        #
+        if self.edgelw is None:
+            self.edgelw = self.lw
+        if self.edgealpha is None:
+            self.edgealpha = self.alpha
+
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
+        """Set the marker size based on the number of geometries."""
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """Convert to a dictionary of keyword arguments for plotting."""
+        kwargs = super().to_kwargs()
+        kwargs.update(
+            {
+                "alpha": self.alpha,
+                "lw": self.lw,
+                "scheme": self.scheme,
+                "legend_kwds": self.legend_kwds,
+            }
+        )
+        return kwargs
+
+
+@dataclass(repr=False)
+class CellsPolygonGeomStyle(GeomStyle):
+    """Style for cell polygon display in spatial plots."""
+
+    alpha: float = 0.25
+    """
+    Alpha (transparency) for cell polygon elements.
+    """
+    lw: float = 0.45
+    """
+    Line width for cell polygon elements.
+    """
+    edgealpha: float = 0.7
+    """
+    Alpha (transparency) for edges of cell polygon elements.
+    """
+    edgelw: float | None = None
+    """
+    Line width for edges of cell polygon elements.
+
+    If None, uses 'lw' value.
+    """
+
+
+@dataclass(repr=False)
+class CellsPointsGeomStyle(GeomStyle):
+    """Style for cell point display in spatial plots."""
+
+    alpha: float = 0.75
+    """
+    Alpha (transparency) for cell point elements.
+    """
+    edgecolor: ColorType = "none"
+    """
+    Edge color for cell point elements.
+    """
+    lw: float = 0.25
+    """
+    Line width for cell point elements.
+    """
+    markersize: float | None = None
+    """
+    Marker size for cell point elements. If None, uses default size.
+    """
+    markerscaling: float = 1.0
+    """
+    Scaling factor for marker size of cell point elements.
+    """
+
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
+        """Set the marker size based on the number of geometries."""
+        if self.markersize is not None:
+            return
+        #
+        if "radius" in ganno.columns:
+            self.markersize = ganno.radius * self.markerscaling
+            return
+        # otherwise, set based on number of geometries
+        n = len(ganno.index)
+        #
+        if n == 0:
+            self.markersize = 1.0
+        else:
+            # 5 * markerscaling
+            self.markersize = max(
+                0.5, min(10.0, 100.0 / n * self.markerscaling)
+            )
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """Convert to a dictionary of keyword arguments for plotting."""
+        kwargs = super().to_kwargs()
+        kwargs.update(
+            {
+                "edgecolor": self.edgecolor,
+                "markersize": self.markersize,
+            }
+        )
+        return kwargs
+
+
+@dataclass(repr=False)
+class SpotsGeomStyle(CellsPointsGeomStyle):
+    """Style for spot geometry display in spatial plots.
+
+    Inherits from :class:`~.GeomStyle` and adds additional styling
+    options specific to spot geometries.
+    """
+
+    markerscaling: float = 1.25
+    """
+    Scaling factor for marker size of spot elements.
+    """
+
+    def set_markersize(self, ganno: GeoDataFrame) -> None:
+        """Set the marker size based on the radius of the geometries."""
+        if "radius" in ganno.columns:
+            ganno["geometry"] = ganno["geometry"].buffer(
+                ganno.radius * self.markerscaling
+            )
+
+
+@dataclass
+class DatashaderSpread:
+    """Style for spreading shaded data in spatial plots."""
+
+    px: int = 1
+    """
+    Number of pixels to spread shaded data values.
+    """
+    shape: str = "circle"
+    """
+    Shape to use for spreading data values.
+
+    Options include 'circle' and 'square'.
+    """
+    how: str | None = None
+    """
+    Method for spreading data values.
+
+    Options include 'eq_hist' for equal histogram bins.
+    """
+    mask: Any | None = None
+    """
+    Optional mask to apply when spreading data values,
+    to limit spreading to certain areas.
+    """
+
+
+@dataclass
+class DatashaderDynSpreadStyle:
+    """Style for dynamic spreading of shaded data in spatial plots."""
+
+    threshold: float = 0.5
+    """
+    Threshold for dynamic spreading. Values below this threshold will be spread.
+    """
+    max_px: int = 3
+    """
+    Maximum number of pixels to spread values when using dynamic spreading.
+    """
+    shape: str = "circle"
+    """
+    Shape to use for dynamic spreading. Options include 'circle' and 'square'.
+    """
+    how: str | None = None
+    """
+    Method for determining how to spread values when using dynamic spreading.
+
+    Options include 'eq_hist' for equal histogram bins.
+    """
+
+
+@dataclass(repr=False)
+class DatashaderStyle(ShapeStyle):
+    """Style for data shading in spatial plots."""
+
+    how: str = "eq_hist"
+    """
+    Method for data shading. Options include 'eq_hist' for equal histogram bins.
+    """
+    alpha: int = 255
+    """
+    Maximum alpha (opacity) value for shaded data.
+    """
+    min_alpha: int = 40
+    """
+    Minimum alpha (opacity) value for shaded data.
+    """
+    span: tuple[float, float] | None = None
+    """
+    Span (min, max) for data values to shade. If None, uses data range.
+    """
+    name: str | None = None
+    """
+    Name for the shaded data, used in legends.
+    """
+    color_baseline: ColorType | None = None
+    """
+    Baseline color for shading, used when data values are at the minimum.
+    """
+    rescale_discrete_levels: bool = False
+    """
+    Whether to rescale discrete levels to the alpha range when shading.
+    """
+    agg: str | Callable | None = None
+    """
+    Aggregation method for datashader when shading data.
+
+    Options include 'mean', 'sum', 'count', or a custom callable.
+    """
+    canvas_scaling_method: str = "power"
+    """
+    Method to use for estimating grid size.
+
+    Options include 'constant', 'power', 'log', 'sqrt'.
+    """
+    resolution: float = 1.0
+    """
+    Base resolution for estimating grid size for datashader.
+    """
+    canvas_exponent: float = 0.1
+    """
+    Exponent to use for the 'power' method when estimating grid size.
+    """
+    max_points: int = 500
+    """
+    Maximum number of points per bin when estimating grid size.
+    """
+    maintain_aspect: bool = True
+    """
+    Whether to maintain aspect ratio of bins when estimating grid size.
+    """
+    color_key: str | None = None
+    """
+    Optional key to use for coloring shaded data when 'column' is provided.
+    """
+    spread: int | DatashaderSpread | dict[str, str | int] | None = None
+    dynspread: (
+        float | DatashaderDynSpreadStyle | dict[str, str | int] | None
+    ) = None
+    """
+    Optional styles for spreading shaded data values to improve visibility.
+    """
+    cat_type: bool = False
+    """
+    Whether the data to shade is categorical/discrete.
+    """
+    valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
+
+    def __post_init__(self, *args, **kwargs):
+        """Validate 'agg', 'spread', and 'dynspread' settings."""
+        super().__post_init__(*args, **kwargs)
+        #
+        self._validate_agg_function()
+        self.spread = self._validate_spread(
+            self.spread, DatashaderSpread, "spread"
+        )
+        self.dynspread = self._validate_spread(
+            self.dynspread, DatashaderDynSpreadStyle, "dynspread"
+        )
+        #
+        if self.alpha < 1.0:
+            self.alpha = int(self.alpha * 255)
+
+    def _validate_agg_function(self):
+        """Validate the 'agg' parameter to ensure it's valid."""
+        if self.agg is None or callable(self.agg):
+            return
+        if not isinstance(self.agg, str):
+            agg_error_msg = (
+                f"'agg' must be a string or a callable, got {type(self.agg)}."
+            )
+            raise TypeError(agg_error_msg)
+        if self.agg not in self.valid_agg_functions:
+            agg_error_msg = (
+                f"Invalid agg method '{self.agg}'. Valid options are: "
+                f"{self.valid_agg_functions} or a callable."
+            )
+            raise ValueError(agg_error_msg)
+
+    def _validate_spread(self, val, cls, name):
+        if val is None or isinstance(val, cls):
+            return val
+        if isinstance(val, (int, float)):
+            return cls(val)
+        if isinstance(val, Mapping):
+            return cls(**val)
+        spread_error_msg = (
+            f"'{name}' must be an int, float, {cls.__name__} "
+            f"instance, or a dict, got {type(val)}."
+        )
+        raise ValueError(spread_error_msg)
+
+    def compute_canvas_size(
+        self,
+        ganno: GeoDataFrame,
+        bounds: tuple[float, float, float, float] | None = None,
+    ) -> tuple[int, int]:
+        """Dynamically compute the canvas size for Datashader plots.
+
+        Based on the spatial bounds of the data and the scale factor.
+
+        Returns:
+            tuple: Plot width and height.
+        """
+        # width = int(bounds[2] - bounds[0]) noqa: ERA001
+        # height = int(bounds[3] - bounds[1]) noqa: ERA001
+        # limits = np.ceil( noqa: ERA001
+        #    np.array([width, height]) / self._style.canvas_scaling noqa: ERA001
+        # ).astype("int32") noqa: ERA001
+        #
+        return estimate_2d_grid_size(
+            len(ganno.index),
+            total_bounds=ganno.total_bounds if bounds is None else bounds,
+            method=self.canvas_scaling_method,
+            resolution=self.resolution,
+            exponent=self.canvas_exponent,
+            max_count=self.max_points,
+            maintain_aspect=self.maintain_aspect,
+        )
+
+    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
+        """Get the continuous aggregation function for datashader."""
+        if "agg" in ganno:
+            return ganno.get("agg")
+        #
+        if self.agg is None and self.column is None:
+            return ds.count()
+        #
+        if self.agg is None:
+            return ds.mean(self.column)
+        #
+        if callable(self.agg):
+            return (
+                self.agg(self.column) if self.column is not None else self.agg()
+            )
+        #
+        if self.agg == "count":
+            return ds.count()
+        #
+        if self.column is None:
+            missing_column_error_msg = (
+                f"agg='{self.agg}' requires a column for datashader "
+                "aggregation, but no column was provided."
+            )
+            raise ValueError(missing_column_error_msg)
+        #
+        if self.agg == "mean":
+            return ds.mean(self.column)
+        if self.agg == "sum":
+            return ds.sum(self.column)
+        #
+        agg_function_error_msg = (
+            f"Unsupported validated agg method {self.agg!r}."
+        )
+        raise RuntimeError(agg_function_error_msg)
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """Convert the DatashaderStyle to a dictionary of keyword arguments."""
+        return {
+            "how": self.how,
+            "alpha": self.alpha,
+            "min_alpha": self.min_alpha,
+            "span": self.span,
+            "name": self.name,
+            "color_baseline": self.color_baseline,
+            "rescale_discrete_levels": self.rescale_discrete_levels,
+            "color_key": self.color_key,
+            "cmap": self.cmap,
+        }
+
+
+@dataclass(repr=False)
+class DiscreteDatashaderStyle(DatashaderStyle):
+    """Style for data shading of discrete data in spatial plots."""
+
+    rescale_discrete_levels: bool = True
+    """
+    Whether to rescale discrete levels to the alpha range.
+    """
+    color_baseline: ColorType = 0
+    """
+    Baseline color for shading discrete data.
+
+    Used when data values are at the minimum.
+    """
+    min_alpha: int = 125
+    """
+    Minimum alpha (opacity) value for shaded discrete data.
+    """
+    cat_type: bool = True
+    """
+    Whether the data to shade is categorical/discrete.
+    """
+    valid_agg_functions: ClassVar[set[str]] = {"count"}
+
+    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
+        """Get the discrete aggregation function for datashader."""
+        if "agg" in ganno:
+            return ganno.get("agg")
+        #
+        column_data = ganno[self.column]
+        #
+        if not isinstance(column_data.dtype, CategoricalDtype):
+            ganno[self.column] = column_data.astype("category")
+        #
+        if self.agg is None:
+            return ds.by(self.column, ds.count())
+        #
+        if callable(self.agg):
+            out = self.agg(self.column)
+            if out is None:
+                agg_return_error_msg = (
+                    "Custom agg callable must return a datashader reduction, "
+                    "but it returned None."
+                )
+                raise ValueError(agg_return_error_msg)
+            return out
+        #
+        if self.agg == "count":
+            return ds.by(self.column, ds.count())
+        #
+        agg_function_error_msg = (
+            f"Unsupported validated agg method {self.agg!r} for discrete data."
+        )
+        raise RuntimeError(agg_function_error_msg)

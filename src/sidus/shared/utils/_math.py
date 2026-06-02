@@ -40,7 +40,7 @@ def _freedman_diaconis_step_size(data, clip=0.995):
 
 def get_histogram_parameters(
     d: np.ndarray,
-    _step_size: float = 0,
+    step_size: float = 0,
     bounds: tuple | None = None,
 ):
     """Get the histogram parameters based on Freedman-Diaconis rule."""
@@ -48,31 +48,31 @@ def get_histogram_parameters(
     if bounds is None:
         bounds = (np.min(d), np.max(d))
     #
-    if _step_size > bounds[1] - bounds[0]:
-        _step_size = 0
+    if step_size > bounds[1] - bounds[0]:
+        step_size = 0
     #
-    if round(_step_size, 5) == 0:
-        _step_size = _scotts_step_size(d)
+    if round(step_size, 5) == 0:
+        step_size = _scotts_step_size(d)
     #
-    if round(_step_size, 5) == 0:
-        _step_size = _freedman_diaconis_step_size(d)
+    if round(step_size, 5) == 0:
+        step_size = _freedman_diaconis_step_size(d)
     #
-    if round(_step_size, 5) == 0:
-        _step_size = 1.0
+    if round(step_size, 5) == 0:
+        step_size = 1.0
     #
-    return _step_size, bounds
+    return step_size, bounds
 
 
 def get_histogram(
     d: np.ndarray,
-    _step_size: float | None = None,
+    step_size: float | None = None,
     bounds: tuple | None = None,
 ) -> tuple:
     """Calculate histogram data based on the input data.
 
     Args:
         d: Input data for which the histogram is calculated.
-        _step_size: Step size for the histogram bins. Default is 0.05.
+        step_size: Step size for the histogram bins. Default is 0.05.
         bounds: tuple of minimum and maximum boundary for the histogram range.
             Default is None.
 
@@ -80,10 +80,10 @@ def get_histogram(
         A tuple containing midpoints of bins, normalized density values,
         and raw counts.
     """
-    _step_size, bounds = get_histogram_parameters(d, _step_size, bounds)
+    step_size, bounds = get_histogram_parameters(d, step_size, bounds)
     #
     limits = np.array([bounds[0], bounds[1]])
-    bins = np.floor((limits[1] - limits[0] + 1) / _step_size).astype("int32")
+    bins = np.floor((limits[1] - limits[0] + 1) / step_size).astype("int32")
     #
     counts, edges = np.histogram(d, bins=bins, range=limits, density=False)
     ediff = abs(edges[1] - edges[0]) / 2
@@ -214,3 +214,105 @@ def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
     counts = np.bincount(lab, minlength=k).astype(z.dtype)
 
     return sums / counts[:, None]
+
+
+def _estimate_points_per_bin(n_points, method, resolution, exponent):
+    """Estimate the target number of points per cell based on the method.
+
+    This function provides a flexible way to estimate the number of points per
+    cell for spatial binning, allowing for different scaling methods based on
+    the total number of points in the dataset.
+
+    Args:
+        n_points: Total number of points in the dataset.
+        method: Method to use for estimation ('constant', 'power', 'log',
+            'sqrt').
+        resolution: Base resolution for the estimation.
+        exponent: Exponent to use for the 'power' method.
+    """
+    n = max(int(n_points), 1)
+
+    if method == "constant":
+        return resolution
+
+    if method == "power":
+        # Mildly increase expected points per cell with n.
+        # Small exponent is important when spatial area also changes a lot.
+        return resolution * (n**exponent)
+
+    if method == "log":
+        # Fully agnostic log version without n_bounds.
+        # log10(n) grows slowly and works across broad n ranges.
+        return resolution * np.log10(n)
+
+    if method == "sqrt":
+        # Usually too aggressive for your case, but included for comparison.
+        return resolution * np.sqrt(n)
+    raise ValueError(
+        "method must be one of {'constant', 'power', 'log', 'sqrt'}."
+    )
+
+
+def estimate_2d_grid_size(
+    n_points,
+    total_bounds,
+    method="log",
+    resolution=10.0,
+    exponent=0.60,
+    min_count=1,
+    max_count=500,
+    *,
+    maintain_aspect=True,
+):
+    """Estimate number of bins in x and y directions for 2D spatial binning.
+
+    This function estimates the optimal number of bins in the x and y
+    directions for spatial binning based on the total number of points,
+    the spatial extent of the data, and the desired method for estimating
+    points per bin. It also allows for maintaining the aspect ratio of the
+    bins if desired.
+
+    Args:
+        n_points: Total number of points in the dataset.
+        total_bounds: Tuple of (x_min, y_min, x_max, y_max) representing
+            the spatial extent of the data.
+        method: Method to use for estimation ('constant', 'power',
+            'log', 'sqrt').
+        resolution: Base resolution for the estimation.
+        exponent: Exponent to use for the 'power' method.
+        min_count: Minimum number of points per bin.
+        max_count: Maximum number of points per bin.
+        maintain_aspect: Whether to maintain the aspect ratio of the bins.
+
+    Returns:
+        Tuple of (nx, ny) representing the number of bins in the x and y
+        directions.
+    """
+    xspan = total_bounds[2] - total_bounds[0]
+    yspan = total_bounds[3] - total_bounds[1]
+    #
+    target_count = _estimate_points_per_bin(
+        n_points=n_points,
+        method=method,
+        resolution=resolution,
+        exponent=exponent,
+    )
+    target_count = float(np.clip(target_count, min_count, max_count))
+    #
+    point_area = (xspan * yspan * target_count) / n_points
+    #
+    if maintain_aspect:
+        x_width = np.sqrt(point_area)
+        y_width = np.sqrt(point_area)
+    else:
+        aspect = xspan / yspan
+        y_width = np.sqrt(point_area / aspect)
+        x_width = aspect * y_width
+    #
+    width = np.clip(x_width, 0, total_bounds[2])
+    height = np.clip(y_width, 0, total_bounds[3])
+    #
+    nx = int(np.ceil(xspan / width))
+    ny = int(np.ceil(yspan / height))
+    #
+    return nx, ny

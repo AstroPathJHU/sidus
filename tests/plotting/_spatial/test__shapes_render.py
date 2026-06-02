@@ -7,50 +7,41 @@ from shapely.geometry import Point
 from spatialdata.transformations.transformations import Identity
 
 from sidus.plotting._spatial._base_styles import ShapeStyle
-from sidus.plotting._spatial._shade import (
-    DataShadeStyle,
-    DiscreteDataShadeStyle,
-)
 from sidus.plotting._spatial._shapes_render import (
-    DataShadeShapesRender,
+    ShapesDatashaderRender,
     ShapesRendererFactory,
+)
+from sidus.plotting._spatial._shapes_styles import (
+    DatashaderStyle,
+    DiscreteDatashaderStyle,
 )
 from sidus.tools.elements._elements import ShapesElement
 
 # pylint: disable=protected-access
 
 
-class TestDataShadeShapesRenderMethods:
+class TestShapesDatashaderRenderMethods:
     """Validate continuous aggregation renderer behavior."""
 
     def test_transform_geoms(self, points_gdf, plot_context):
         """Continuous column data should render as an image on the axis."""
-        style = DataShadeStyle(data=points_gdf, column="value")
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        style = DatashaderStyle(data=points_gdf, column="value")
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         #
         render.transform_geoms()
         assert render._geom_data.equals(points_gdf)
 
-    def test_shapes_get_canvas(self, points_gdf, plot_context):
-        """Continuous column data should render as an image on the axis."""
-        style = DataShadeStyle(data=points_gdf, column="value")
-        render = DataShadeShapesRender(style, "shapes", plot_context)
-        #
-        width, height = render.compute_canvas_size()
-        assert width == 2
-        assert height == 2
 
-
-class TestDataShadeShapesRenderContinuous:
+class TestShapesDatashaderRenderContinuous:
     """Validate continuous aggregation renderer behavior."""
 
     def test_should_render_continuous_column_with_datashader(
         self, points_gdf, plot_context
     ):
         """Continuous column data should render as an image on the axis."""
-        style = DataShadeStyle(data=points_gdf, column="value")
+        style = DatashaderStyle(data=points_gdf, column="value")
         plot_context.context.bbox = (0, 256, 0, 256)
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
 
         render.render()
 
@@ -61,8 +52,8 @@ class TestDataShadeShapesRenderContinuous:
         self, points_gdf, plot_context, agg_func
     ):
         """Continuous agg=None should render without raising errors."""
-        style = DataShadeStyle(data=points_gdf, column="value", agg=agg_func)
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        style = DatashaderStyle(data=points_gdf, column="value", agg=agg_func)
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
@@ -75,14 +66,14 @@ class TestDataShadeShapesRenderContinuous:
         # Create non-uniform bin counts so count aggregation has non-zero span.
         points_gdf.loc[1, "geometry"] = points_gdf.loc[0, "geometry"]
 
-        style = DataShadeStyle(data=points_gdf, column="value", agg="count")
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        style = DatashaderStyle(data=points_gdf, column="value", agg="count")
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
 
-class TestDataShadeShapesRenderDiscrete:
+class TestShapesDatashaderRenderDiscrete:
     """Validate discrete aggregation renderer behavior."""
 
     # pylint: disable=protected-access
@@ -90,8 +81,8 @@ class TestDataShadeShapesRenderDiscrete:
         self, points_gdf, plot_context
     ):
         """Discrete column data should render and coerce group dtype."""
-        style = DiscreteDataShadeStyle(data=points_gdf, column="group")
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        style = DiscreteDatashaderStyle(data=points_gdf, column="group")
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
@@ -104,16 +95,16 @@ class TestDataShadeShapesRenderDiscrete:
         self, points_gdf, plot_context, agg_func
     ):
         """Discrete agg=None should render without raising errors."""
-        style = DiscreteDataShadeStyle(
+        style = DiscreteDatashaderStyle(
             data=points_gdf, column="group", agg=agg_func
         )
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
 
-class TestDataShadeShapesRenderEdgeCases:
+class TestShapesDatashaderRenderEdgeCases:
     """Validate edge cases for datashader shapes rendering."""
 
     # pylint: disable=protected-access
@@ -124,8 +115,8 @@ class TestDataShadeShapesRenderEdgeCases:
         points_gdf = points_gdf.copy()
         points_gdf.loc[0, "value"] = pd.NA
 
-        style = DataShadeStyle(data=points_gdf, column="value")
-        render = DataShadeShapesRender(style, "shapes", plot_context)
+        style = DatashaderStyle(data=points_gdf, column="value")
+        render = ShapesDatashaderRender(style, "shapes", plot_context)
         plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
@@ -209,7 +200,7 @@ class TestShapesRendererFactory:
         )
         gdf.attrs = {"transform": {"global": Identity()}}
         renderer = factory.resolve_shape_renderer("shape_id", gdf)
-        assert isinstance(renderer, DataShadeShapesRender)
+        assert isinstance(renderer, ShapesDatashaderRender)
 
     def test_should_return_none_when_selected_column_is_all_nan(
         self, mocker, plot_context

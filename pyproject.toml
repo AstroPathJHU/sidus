@@ -164,6 +164,8 @@ ignore = [
     "TRY003",
     "EM101",
     "EM102",
+    "TC003",
+    "PD",
 ]
 select = ["ALL"]
 unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]

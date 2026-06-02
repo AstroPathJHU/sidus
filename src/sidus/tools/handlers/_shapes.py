@@ -19,10 +19,10 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     UpdateScope,
 )
-from sidus.tools.elements._resolver_utils import (
+from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
-from sidus.tools.elements._targetconfig import TargetConfig
+from sidus.tools.elements._target_config import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesFilter
 

@@ -23,7 +23,7 @@ from sidus.shared.utils._tables import (
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
-from sidus.tools.elements._targetconfig import TargetConfig
+from sidus.tools.elements._target_config import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 

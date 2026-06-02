@@ -1,11 +1,11 @@
-"""Tests for TargetConfig."""
+"""Tests for tools.elements._target_config."""
 
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.elements._targetconfig import (
+from sidus.tools.elements._target_config import (
     TargetConfig,
     TargetConfigNormalizer,
 )

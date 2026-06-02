@@ -25,7 +25,10 @@ from sidus.tools.handlers._tables import (
     TablesAnalyzer,
     _get_regions_in_table,
 )
-from sidus.tools.spatial import _transform_geoms, label_matrix_from_points
+from sidus.tools.spatial import (
+    apply_transform_to_geodataframe,
+    label_matrix_from_geometries,
+)
 
 
 @dataclass
@@ -180,16 +183,16 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         #
         image_data = image["image"].transpose("y", "x", "c").data.compute()
         #
-        gdf = _transform_geoms(
-            shapes, transform=tform, inverse=True, inplace=False
+        label_matrix = label_matrix_from_geometries(
+            shapes, transforms=tform, inverse=True, shape=image_data.shape[:2]
+        )
+        #
+        gdf = apply_transform_to_geodataframe(
+            shapes, transforms=tform, inverse=True, copy=True
         )
         #
         y = gdf.geometry.x.to_numpy()
         x = gdf.geometry.y.to_numpy()
-        #
-        label_matrix = label_matrix_from_points(
-            shapes, tform, size=image_data.shape[:2]
-        )
         #
         adj = self._label_to_adjacency(label_matrix, image_data, x, y)
         #
