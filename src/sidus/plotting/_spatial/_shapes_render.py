@@ -26,6 +26,11 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _column_to_category, _is_discrete
 from sidus.tools._colors import validate_dataframe_cmap
+from sidus.tools.elements._elements import (
+    DataElementType,
+    ElementRequest,
+    ShapesElement,
+)
 from sidus.tools.handlers._shapes import ShapesHandler
 from sidus.tools.spatial import (
     _geom_to_point,
@@ -74,6 +79,9 @@ class ShapesRenderBase:
         self.style.data = apply_transform_to_geodataframe(
             self.style.data, transform
         )
+
+    def resolve_geometries(self):
+        """Apply coordinate transformation to geometries for plotting."""
 
 
 class ShapesGeomRender(ShapesRenderBase):
@@ -242,7 +250,7 @@ class ShapesDatashaderRender(ShapesRenderBase):
         # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
 
-class ShapesRendererFactory:
+class ShapesRenderer:
     """Factory for resolving style kwargs for shapes plotting.
 
     Args:
@@ -253,11 +261,12 @@ class ShapesRendererFactory:
 
     def __init__(
         self,
-        shapes_handler: ShapesHandler,
+        shapes: ShapesHandler | ElementRequest,
         plot_context: PlotContext,
         style: ShapeStyle,
     ):
-        self.handler = shapes_handler
+
+        self.shapes = shapes
         self.plot_context = plot_context
         self._init_style = style
         self.style = style
@@ -283,7 +292,12 @@ class ShapesRendererFactory:
     ):
         """Update style and optionally re-resolve image properties."""
         #
-        shape_element = self.handler.get_element(element_id, as_object=False)
+        if isinstance(self.shapes, ElementRequest):
+            shape_element = ShapesElement.from_request(
+                element_id, DataElementType.SHAPES, self.shapes
+            )
+        else:
+            shape_element = self.shapes.get_element(element_id, as_object=False)
         self.style = ShapeStyle.from_element(
             ganno, shape_element, self._init_style, f"{shape_type}_kwargs"
         )
@@ -398,14 +412,14 @@ class ShapesRendererFactory:
         ):
             return None
         #
-        discrete = self._is_discrete(ganno)
-        self._resolve_cmap(ganno, self.style.backend, discrete=discrete)
-        #
         if self.style.backend == "auto":
             if len(ganno.index) >= self.style.datashader_threshold:
                 self.style.backend = "datashader"
             else:
                 self.style.backend = "geopandas"
+        #
+        discrete = self._is_discrete(ganno)
+        self._resolve_cmap(ganno, self.style.backend, discrete=discrete)
         #
         if self.style.backend == "geopandas":
             #

@@ -190,6 +190,11 @@ def labels(*args, **kwargs) -> ElementRequest:
     return element(DataElementType.LABELS, *args, **kwargs)
 
 
+def tables(*args, **kwargs) -> ElementRequest:
+    """Helper function to create an ElementRequest for tables layers."""
+    return element(DataElementType.TABLES, *args, **kwargs)
+
+
 class UpdateScope(StrEnum):
     """Default source for a property to be updated or returned from."""
 

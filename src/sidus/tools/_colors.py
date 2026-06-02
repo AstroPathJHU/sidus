@@ -91,6 +91,11 @@ class PlotBackend(StrEnum):
     IMAGE = "image"
 
 
+DEFAULT_FALLBACK_CMAP = "cet_glasbey_dark"
+DEFAULT_CATEGORICAL: str = "tab10"
+DEFAULT_CONTINUOUS: str = "viridis"
+
+
 class ColorShapes(Enum):
     """Color shapes for plotting."""
 
@@ -161,7 +166,7 @@ class ColorSelector:
         self,
         n_colors: int | None = 3,
         cmap: list[ColorType | np.ndarray] | str | None = None,
-        fallback_cmap: str | None = "cet_glasbey_dark",
+        fallback_cmap: str | None = DEFAULT_FALLBACK_CMAP,
     ) -> list[str]:
         """Select distinct hex colors from a colormap."""
         selected = cmap if cmap is not None else []
@@ -225,8 +230,8 @@ class ColorMapNormalizer:
     array of floats in the range [0, 1].
     """
 
-    CATEGORICAL: str = "tab10"
-    CONTINUOUS: str = "viridis"
+    COLOR_KEY = "color"
+    MATPLOTLIB_COLORS_ATTR = "colors"
 
     def __init__(
         self,
@@ -284,9 +289,9 @@ class ColorMapNormalizer:
             return rng.random((100, 3)).tolist()
         #
         if categorical:
-            return self.CATEGORICAL
+            return DEFAULT_CATEGORICAL
         #
-        return self.CONTINUOUS
+        return DEFAULT_CONTINUOUS
 
     def _dataframe_to_mapping(
         self, cmap: DataFrame
@@ -308,7 +313,7 @@ class ColorMapNormalizer:
         #
         df.columns = df.columns.str.lower()
         #
-        if "color" not in df or self._column_name not in df.columns:
+        if self.COLOR_KEY not in df or self._column_name not in df.columns:
             msg = (
                 "'cmap' DataFrame must contain a 'color' column and a column "
                 f"specified by column_name={self._column_name!r}. "
@@ -318,7 +323,7 @@ class ColorMapNormalizer:
         #
         df = df.sort_values(by=self._column_name)
         #
-        return dict(zip(df[self._column_name], df["color"], strict=True))
+        return dict(zip(df[self._column_name], df[self.COLOR_KEY], strict=True))
 
     def _mapping_to_colormap(
         self, cmap: Mapping[str, ColorType | np.ndarray]
@@ -363,10 +368,14 @@ class ColorMapNormalizer:
         """
         n_colors = (
             len(cmap.colors)
-            if self.n_colors is None and hasattr(cmap, "colors")
+            if self.n_colors is None
+            and hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
             else self.n_colors
         )
-        if hasattr(cmap, "colors") and len(cmap.colors) >= n_colors:
+        if (
+            hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
+            and len(cmap.colors) >= n_colors
+        ):
             colors = _normalize_to_colors(cmap.colors[:n_colors])
         else:
             colors = _normalize_to_colors(
@@ -538,7 +547,7 @@ class DataFrameColorMapNormalizer:
         normalizer = ColorMapNormalizer(
             self.cmap,
             values=self._values,
-            n_colors=len(self._data_df.index),
+            n_colors=self._n_colors(),
             categorical=self._categorical,
             column_name=self._column,
         )
@@ -599,7 +608,7 @@ class ImageColorMapNormalizer:
         values: tuple[str, float],
         n_channels: int | None = None,
         layer_column: str = DCONST.LAYER,
-        fallback_cmap: str | mcolors.Colormap | None = "cet_glasbey_dark",
+        fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
     ):
         self.values = values
         self.n_channels = len(values) if n_channels is None else n_channels
@@ -634,7 +643,7 @@ class ImageColorMapNormalizer:
         key = (
             self.n_channels
             if self.n_channels in MIFDEFCONST.MIXING_MATRIX
-            else 9
+            else ColorShapes.MAX_DEFAULT_COLORS.value
         )
         cmap = list(MIFDEFCONST.MIXING_MATRIX[key].values())
         #
@@ -668,7 +677,7 @@ def validate_image_cmap(
     values: tuple[str, float] | None = None,
     n_colors: int | None = None,
     layer_column: str = DCONST.LAYER,
-    fallback_cmap: str | mcolors.Colormap | None = "cet_glasbey_dark",
+    fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
 ) -> np.ndarray:
     """Validate and return an image color mixing matrix."""
     return ImageColorMapNormalizer(

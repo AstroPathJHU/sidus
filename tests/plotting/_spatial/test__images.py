@@ -117,7 +117,7 @@ class TestImageRenderer:
         )
 
         renderer = ImageRenderer(
-            image_handler=image_handler,
+            images=image_handler,
             plot_context=plot_context,
             style=ImageStyle(kwargs={"alpha": 0.8}),
         )

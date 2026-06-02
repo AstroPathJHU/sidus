@@ -12,7 +12,7 @@ from sidus.plotting._spatial._base_styles import (
     ShapeStyle,
 )
 from sidus.plotting._spatial._images import ImageRenderer, ImageStyle
-from sidus.plotting._spatial._shapes_render import ShapesRendererFactory
+from sidus.plotting._spatial._shapes_render import ShapesRenderer
 from sidus.tools.handlers._handler import ElementHandler
 
 
@@ -42,9 +42,7 @@ class ImageLayer:
         """Helper method to resolve an image by ID."""
         #
         return ImageRenderer(
-            image_handler=ehandler.images,
-            plot_context=plot_context,
-            style=self.style,
+            images=ehandler.images, plot_context=plot_context, style=self.style
         )
 
     def show(self, ehandler: ElementHandler, plot_context: PlotContext):
@@ -79,10 +77,8 @@ class ShapesLayer:
     def get_renderer(self, ehandler: ElementHandler, plot_context: PlotContext):
         """Helper method to resolve a shapes renderer by ID."""
         #
-        return ShapesRendererFactory(
-            shapes_handler=ehandler.shapes,
-            plot_context=plot_context,
-            style=self.style,
+        return ShapesRenderer(
+            shapes=ehandler.shapes, plot_context=plot_context, style=self.style
         )
 
     def show(self, ehandler: ElementHandler, plot_context: PlotContext):

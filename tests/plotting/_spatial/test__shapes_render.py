@@ -9,7 +9,7 @@ from spatialdata.transformations.transformations import Identity
 from sidus.plotting._spatial._base_styles import ShapeStyle
 from sidus.plotting._spatial._shapes_render import (
     ShapesDatashaderRender,
-    ShapesRendererFactory,
+    ShapesRenderer,
 )
 from sidus.plotting._spatial._shapes_styles import (
     DatashaderStyle,
@@ -20,46 +20,87 @@ from sidus.tools.elements._elements import ShapesElement
 # pylint: disable=protected-access
 
 
+def _factory(mocker, plot_context, style=None):
+    """Build a ShapesRenderer with mocked shape handlers."""
+    shapes_handler = mocker.Mock()
+    shapes_handler.get_element.return_value = ShapesElement.from_inputs(
+        name="shape",
+        element_id="shape_id",
+        element_type="shapes",
+    )
+    return ShapesRenderer(
+        shapes=shapes_handler,
+        plot_context=plot_context,
+        style=style or ShapeStyle(),
+    )
+
+
+def _datashader_factory(
+    mocker, plot_context, ganno, style=None, categorical=None
+):
+    """Build a ShapesRenderer with mocked shape handlers."""
+    shapes_handler = mocker.Mock()
+    shapes_handler.get_element.return_value = ShapesElement.from_inputs(
+        name="shape",
+        element_id="shape_id",
+        element_type="shapes",
+    )
+    #
+    style = style or ShapeStyle()
+    style.backend = "datashader"
+    style.categorical = categorical
+    #
+    return ShapesRenderer(
+        shapes=shapes_handler,
+        plot_context=plot_context,
+        style=style,
+    ).resolve_shape_renderer("shape_id", ganno)
+
+
 class TestShapesDatashaderRenderMethods:
     """Validate continuous aggregation renderer behavior."""
 
-    def test_transform_geoms(self, points_gdf, plot_context):
+    def test_transform_geoms(self, points_gdf, plot_context, mocker):
         """Continuous column data should render as an image on the axis."""
         style = DatashaderStyle(data=points_gdf, column="value")
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style
+        )
         #
-        render.transform_geoms()
-        assert render._geom_data.equals(points_gdf)
+        render._transform_geometries()
+        assert render.style.data.equals(points_gdf)
 
 
 class TestShapesDatashaderRenderContinuous:
     """Validate continuous aggregation renderer behavior."""
 
     def test_should_render_continuous_column_with_datashader(
-        self, points_gdf, plot_context
+        self, points_gdf, plot_context, mocker
     ):
         """Continuous column data should render as an image on the axis."""
         style = DatashaderStyle(data=points_gdf, column="value")
         plot_context.context.bbox = (0, 256, 0, 256)
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
-
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style, categorical=False
+        )
         render.render()
-
         assert len(plot_context.ax.images) == 1
 
     @pytest.mark.parametrize("agg_func", [None, "mean", "sum"])
     def test_should_render_continuous_agg_without_error(
-        self, points_gdf, plot_context, agg_func
+        self, points_gdf, plot_context, agg_func, mocker
     ):
         """Continuous agg=None should render without raising errors."""
         style = DatashaderStyle(data=points_gdf, column="value", agg=agg_func)
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style, categorical=False
+        )
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
 
     def test_should_render_continuous_agg_count_without_error(
-        self, points_gdf, plot_context
+        self, points_gdf, plot_context, mocker
     ):
         """Continuous agg='count' should render without raising errors."""
         points_gdf = points_gdf.copy()
@@ -67,7 +108,9 @@ class TestShapesDatashaderRenderContinuous:
         points_gdf.loc[1, "geometry"] = points_gdf.loc[0, "geometry"]
 
         style = DatashaderStyle(data=points_gdf, column="value", agg="count")
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style, categorical=False
+        )
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
@@ -78,27 +121,31 @@ class TestShapesDatashaderRenderDiscrete:
 
     # pylint: disable=protected-access
     def test_should_render_discrete_column_with_datashader(
-        self, points_gdf, plot_context
+        self, points_gdf, plot_context, mocker
     ):
         """Discrete column data should render and coerce group dtype."""
         style = DiscreteDatashaderStyle(data=points_gdf, column="group")
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style, categorical=True
+        )
         plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
 
         assert len(plot_context.ax.images) == 1
-        assert str(render._geom_data["group"].dtype) == "category"
+        assert str(render.style.data["group"].dtype) == "category"
 
     @pytest.mark.parametrize("agg_func", [None, "count"])
     def test_should_render_discrete_agg_without_error(
-        self, points_gdf, plot_context, agg_func
+        self, points_gdf, plot_context, agg_func, mocker
     ):
         """Discrete agg=None should render without raising errors."""
         style = DiscreteDatashaderStyle(
             data=points_gdf, column="group", agg=agg_func
         )
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style, categorical=True
+        )
         plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
         assert len(plot_context.ax.images) >= 1
@@ -107,39 +154,26 @@ class TestShapesDatashaderRenderDiscrete:
 class TestShapesDatashaderRenderEdgeCases:
     """Validate edge cases for datashader shapes rendering."""
 
-    # pylint: disable=protected-access
     def test_should_drop_na_before_building_agg_for_column(
-        self, points_gdf, plot_context
+        self, points_gdf, plot_context, mocker
     ):
         """Renderer should remove NA rows from selected aggregation column."""
         points_gdf = points_gdf.copy()
         points_gdf.loc[0, "value"] = pd.NA
 
         style = DatashaderStyle(data=points_gdf, column="value")
-        render = ShapesDatashaderRender(style, "shapes", plot_context)
+        render = _datashader_factory(
+            mocker, plot_context, points_gdf, style=style
+        )
         plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
 
-        assert len(render._geom_data) == 3
+        assert len(render.style.data) == 3
 
 
 class TestShapesRendererFactory:
     """Validate renderer selection and shape key resolution behavior."""
-
-    def _factory(self, mocker, plot_context, style=None):
-        """Build a ShapesRendererFactory with mocked shape handlers."""
-        shapes_handler = mocker.Mock()
-        shapes_handler.get_element.return_value = ShapesElement.from_inputs(
-            name="shape",
-            element_id="shape_id",
-            element_type="shapes",
-        )
-        return ShapesRendererFactory(
-            shapes_handler=shapes_handler,
-            plot_context=plot_context,
-            style=style or ShapeStyle(),
-        )
 
     @pytest.mark.parametrize(
         ("column_name", "expected"),
@@ -155,7 +189,7 @@ class TestShapesRendererFactory:
         self, mocker, plot_context, column_name, expected
     ):
         """Factory should classify shape types from standard id columns."""
-        factory = self._factory(mocker, plot_context)
+        factory = _factory(mocker, plot_context)
         data = {"geometry": [Point(0.0, 0.0)]}
         if column_name is not None:
             data[column_name] = ["x"]
@@ -167,9 +201,7 @@ class TestShapesRendererFactory:
         self, mocker, plot_context
     ):
         """Annotation shapes should default plotting column to lname."""
-        factory = self._factory(
-            mocker, plot_context, style=ShapeStyle(column=None)
-        )
+        factory = _factory(mocker, plot_context, style=ShapeStyle(column=None))
         factory._resolve_column("annos")
         assert factory.style.column == "lname"
 
@@ -177,9 +209,7 @@ class TestShapesRendererFactory:
         self, mocker, plot_context
     ):
         """Unsupported column filter types should raise a clear ValueError."""
-        factory = self._factory(
-            mocker, plot_context, style=ShapeStyle(column=["x"])
-        )
+        factory = _factory(mocker, plot_context, style=ShapeStyle(column=["x"]))
         with pytest.raises(ValueError, match="Unsupported column filter type"):
             factory._resolve_column("shapes")
 
@@ -190,7 +220,7 @@ class TestShapesRendererFactory:
         style = ShapeStyle(
             backend="auto", datashader_threshold=1, column="value"
         )
-        factory = self._factory(mocker, plot_context, style=style)
+        factory = _factory(mocker, plot_context, style=style)
         gdf = gpd.GeoDataFrame(
             {
                 "value": [1.0, 2.0],
@@ -207,7 +237,7 @@ class TestShapesRendererFactory:
     ):
         """Factory should skip rendering when color column is all NA."""
         style = ShapeStyle(column="value", backend="geopandas")
-        factory = self._factory(mocker, plot_context, style=style)
+        factory = _factory(mocker, plot_context, style=style)
         gdf = gpd.GeoDataFrame(
             {"value": [pd.NA], "geometry": [Point(0.0, 0.0)]},
             geometry="geometry",

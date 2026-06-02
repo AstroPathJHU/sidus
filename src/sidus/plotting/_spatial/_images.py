@@ -13,6 +13,11 @@ from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared.utils.image_utils import ImageProperties
 from sidus.tools._colors import ColorTransform
 from sidus.tools.apply_transforms import transform_bbox
+from sidus.tools.elements._elements import (
+    DataElementType,
+    ElementRequest,
+    ImagesElement,
+)
 from sidus.tools.handlers._images import ImageHandler
 
 
@@ -112,19 +117,24 @@ class ImageRenderer:
 
     def __init__(
         self,
-        image_handler: ImageHandler,
+        images: ImageHandler | ElementRequest,
         plot_context: PlotContext,
         style: ImageStyle,
     ):
-        self.handler = image_handler
+        self.images = images
         self.plot_context = plot_context
         self._init_style = style
         self.style = style
 
-    def update_style(self, element_id: str):
+    def update_style(self, element_id: str, image_data: DataTree | None = None):
         """Update style and optionally re-resolve image properties."""
-        image_element = self.handler.get_element(element_id, as_object=False)
-        image_data = self.handler.get_element(element_id)
+        if isinstance(self.images, ElementRequest):
+            image_element = ImagesElement.from_request(
+                element_id, DataElementType.IMAGES, self.images
+            )
+        else:
+            image_element = self.images.get_element(element_id, as_object=False)
+            image_data = self.images.get_element(element_id)
         #
         self.style = ImageStyle.from_element(
             image_data, image_element, self._init_style
@@ -161,12 +171,14 @@ class ImageRenderer:
         )
         raise ValueError(origin_error_msg)
 
-    def render_image(self, element_id: str) -> None:
+    def render_image(
+        self, element_id: str, image_data: DataTree | None = None
+    ) -> None:
         """Render one image element onto the provided axis."""
-        self.update_style(element_id)
+        self.update_style(element_id, image_data)
         scale = self.get_scale()
         #
-        image = self.handler.get_image(
+        image = self.images.get_image(
             element_id=element_id,
             channels=self.style.channels,
             scale=scale,

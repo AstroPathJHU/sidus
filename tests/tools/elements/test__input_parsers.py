@@ -81,15 +81,15 @@ class TestElementInputParser:
         element_ids = dict.fromkeys(elements, None)
 
         mocker.patch(
-            "sidus.tools.elements._resolver_utils._validate_transform_attrs",
+            "sidus.tools.elements._input_parsers._validate_transform_attrs",
             side_effect=lambda *_: None,
         )
         mocker.patch(
-            "sidus.tools.elements._resolver_utils.get_model",
+            "sidus.tools.elements._input_parsers.get_model",
             side_effect=lambda _: "image2d",
         )
         mocker.patch.dict(
-            "sidus.tools.elements._resolver_utils."
+            "sidus.tools.elements._input_parsers."
             "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
             {"image2d": "images"},
         )
@@ -107,15 +107,15 @@ class TestElementInputParser:
         element_ids["images"] = "existing"
 
         mocker.patch(
-            "sidus.tools.elements._resolver_utils._validate_transform_attrs",
+            "sidus.tools.elements._input_parsers._validate_transform_attrs",
             side_effect=lambda *_: None,
         )
         mocker.patch(
-            "sidus.tools.elements._resolver_utils.get_model",
+            "sidus.tools.elements._input_parsers.get_model",
             side_effect=lambda _: "image2d",
         )
         mocker.patch.dict(
-            "sidus.tools.elements._resolver_utils."
+            "sidus.tools.elements._input_parsers."
             "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
             {"image2d": "images"},
         )
