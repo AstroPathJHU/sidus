@@ -5,6 +5,8 @@ import pytest
 from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     DataElementType,
+    ImagesElement,
+    LabelsElement,
     SpatialContext,
     element,
     images,
@@ -49,6 +51,25 @@ class TestLayerHelpers:
         assert req.element_type == expected_type
 
 
+class _FakeSpatialData:
+    """Small object exposing SpatialData-like element collections."""
+
+    def __init__(self):
+        self.images = {}
+        self.labels = {}
+        self.shapes = {}
+        self.points = {}
+        self.tables = {}
+
+    def __getitem__(self, key):
+        """Return a fake element by key from any element collection."""
+        for element_type in ("images", "labels", "shapes", "points", "tables"):
+            elements = getattr(self, element_type)
+            if key in elements:
+                return elements[key]
+        raise KeyError(key)
+
+
 class TestSpatialContext:
     """Tests for `SpatialContext` normalization and validation."""
 
@@ -57,3 +78,19 @@ class TestSpatialContext:
         context = SpatialContext(coordinate_system="test", bbox=[0, 0, 10, 10])
         assert context.coordinate_system == "test"
         assert context.bbox == BBox.from_input([0, 0, 10, 10])
+
+    def test_create_spatial_context_without_coordinate_system(self):
+        """Spatial context is created and bbox is normalized."""
+        sdata = _FakeSpatialData()
+        #
+        sdata.images = {"z_image": object()}
+        sdata.labels = {"z_labels": object()}
+        #
+        elements = [
+            ImagesElement.from_inputs(name="y", element_id="z_image"),
+            LabelsElement.from_inputs(name="y", element_id="z_labels"),
+        ]
+        context = SpatialContext.from_resolved_elements(
+            sdata=sdata, elements=elements, coordinate_system=False
+        )
+        assert context.coordinate_system is None

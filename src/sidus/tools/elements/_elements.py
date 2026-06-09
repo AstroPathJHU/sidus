@@ -3,9 +3,15 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
+import dask.dataframe as dd
 from anndata import AnnData
+from geopandas import GeoDataFrame
+from spatialdata import SpatialData
+from spatialdata.models import get_model
+from spatialdata.transformations import Identity, get_transformation
+from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared.utils._spatial import (
@@ -29,14 +35,44 @@ class DataElementType(StrEnum):
     POINTS = "points"
     TABLES = "tables"
 
+    def __format__(self, format_spec: str) -> str:
+        if format_spec == "lower":
+            return self.value
+        if format_spec == "upper":
+            return self.value.upper()
+        return str(self.value)
 
-ALL_ELEMENT_TYPES = [DataElementType(e) for e in SpatialDataCONST.ELEMENT_TYPES]
-SPATIAL_ELEMENT_TYPES = [
-    DataElementType.IMAGES,
-    DataElementType.LABELS,
-    DataElementType.SHAPES,
-    DataElementType.POINTS,
-]
+    @classmethod
+    def spatial(cls) -> tuple[Self, ...]:
+        """Return the spatial element types."""
+        return (cls.IMAGES, cls.LABELS, cls.SHAPES, cls.POINTS)
+
+    @classmethod
+    def from_data(cls, data) -> Self | None:
+        """Return the element type for a direct spatial element object."""
+        if isinstance(
+            data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
+        ):
+            return cls(SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)])
+        return None
+
+    @classmethod
+    def normalize_to_list(
+        cls, element_type: str | Self | list[Self] | None
+    ) -> list[Self] | None:
+        """Normalize an element type or list of element types to a list."""
+        #
+        if element_type is None:
+            return None
+        if isinstance(element_type, str | DataElementType):
+            element_type = [element_type]
+        if isinstance(element_type, list):
+            return [DataElementType(et) for et in element_type]
+        raise TypeError(
+            f"Invalid element_type {element_type!r}. Must be a string, "
+            "DataElementType, or list of DataElementTypes."
+            f"Got type {type(element_type)!r}."
+        )
 
 
 @dataclass
@@ -85,7 +121,7 @@ class ElementRequest:
             )
         if request is not None:
             return request
-        if isinstance(element_type, str):
+        if element_type is not None:
             element_type = DataElementType(element_type)
         return cls(
             name=name,
@@ -244,15 +280,83 @@ class BaseElement:
     requested_element_id preserves the original requested selector.
     """
 
+    element_type: ClassVar[DataElementType]
+    _repr_skip: ClassVar[set[str]] = {
+        "element_id",
+        "sampleid",
+        "name",
+        "kwargs",
+        "element_type",
+    }
+    registry: ClassVar[dict[DataElementType, type[Self]]] = {}
+
     name: str
     element_id: str
-    element_type: DataElementType
     sampleid: str | None = None
     kwargs: dict[str, Any] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
-        """Validate that this element config has required fields."""
-        self._validate()
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+
+        kind = getattr(cls, "element_type", None)
+        if kind is None:
+            return
+
+        if kind in BaseElement.registry:
+            raise ValueError(f"Duplicate class registered for kind {kind!r}")
+
+        BaseElement.registry[kind] = cls
+
+    @classmethod
+    def matches(cls, kind: DataElementType | str) -> bool:
+        """Check if this element class matches a given element type."""
+        return cls.element_type == DataElementType(kind)
+
+    @classmethod
+    def from_request(
+        cls,
+        element_id: str,
+        element_type: DataElementType | str,
+        request: ElementRequest,
+        **kwargs: Mapping[str, Any],
+    ) -> Self:
+        """Construct an element from a resolved element ID and type."""
+        fld_kwargs = _parse_dataclass_fields(
+            cls.registry[DataElementType(element_type)], kwargs
+        )
+        return cls.registry[DataElementType(element_type)](
+            name=request.name,
+            element_id=element_id,
+            sampleid=request.sampleid,
+            **fld_kwargs,
+        )
+
+    @classmethod
+    def from_inputs(
+        cls, element_type: DataElementType | str | None = None, **kwargs
+    ) -> Self:
+        """Factory method to create an instance from user inputs."""
+        if element_type is not None:
+            element_type = DataElementType(element_type)
+            fld_kwargs = _parse_dataclass_fields(
+                cls.registry[element_type], kwargs
+            )
+            return cls.registry[element_type](**fld_kwargs)
+        #
+        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
+        return cls(**fld_kwargs)
+
+    @classmethod
+    def config_fields(
+        cls, element_type: DataElementType | str | None = None
+    ) -> set[str]:
+        """Return the set of field names for this element config."""
+        if element_type is None:
+            flds = fields(cls)
+            skips = list(cls._repr_skip)
+            return {f.name for f in flds if f.name not in skips}
+        #
+        return cls.registry[DataElementType(element_type)].config_fields()
 
     def _repr_pretty_(self, p, cycle):
         """Return a detailed string representation of this element."""
@@ -310,52 +414,31 @@ class BaseElement:
         return {k for k in context if hasattr(self, k)}
 
     @property
-    def _repr_skip(self) -> set[str]:
-        return {
-            *self._context,
-            "element_id",
-            "sampleid",
-            "name",
-            "kwargs",
-            "element_type",
-        }
-
-    @property
     def alias(self) -> str:
         """Return a stable logical layer identifier for this element."""
         return self.name or self.element_id
 
-    @classmethod
-    def from_request(
-        cls,
-        element_id: str,
-        element_type: DataElementType,
-        request: ElementRequest,
-        **kwargs: Mapping[str, Any],
-    ) -> Self:
-        """Construct an element from a resolved element ID and type."""
-        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        return cls(
-            name=request.name,
-            element_id=element_id,
-            element_type=element_type,
-            sampleid=request.sampleid,
-            **fld_kwargs,
-        )
 
-    @classmethod
-    def from_inputs(cls, **kwargs) -> Self:
-        """Factory method to create an instance from user inputs."""
-        fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        return cls(**fld_kwargs)
-
-    def _validate(self) -> None:
-        """Validate that this element config has required fields."""
-        if self.element_type not in DataElementType:
-            raise ValueError(
-                f"Invalid element type {self.element_type!r} for element "
-                f"{self.name!r} with ID {self.element_id!r}."
-            )
+def _preferred_coordinate_system_from_list(
+    sdata: SpatialData,
+    element_ids: Sequence[str],
+    coordinate_systems: str | Sequence[str] | None,
+) -> str | list[str] | None:
+    """Determine the preferred coordinate system from a list of options."""
+    if not coordinate_systems:
+        return None
+    if not isinstance(coordinate_systems, list):
+        return coordinate_systems
+    for element_type in SpatialDataCONST.ELEMENT_TYPES:
+        model_elements = [
+            eid for eid in getattr(sdata, element_type) if eid in element_ids
+        ]
+        for element_id in model_elements:
+            for cs in coordinate_systems:
+                transform = get_transformation(sdata[element_id], cs)
+                if isinstance(transform, Identity):
+                    return cs
+    return coordinate_systems[0]
 
 
 class SpatialContext:
@@ -394,7 +477,9 @@ class SpatialContext:
         cls,
         sdata,
         elements: Sequence[BaseElement],
-        context: Self,
+        context: Self | None = None,
+        *,
+        coordinate_system: str | bool | None = None,
     ) -> Self:
         """Finalize shared context after elements are resolved.
 
@@ -402,6 +487,9 @@ class SpatialContext:
             sdata: The SpatialData instance containing selected elements.
             elements: A sequence of resolved element specifications.
             context: The context request containing resolution parameters.
+            coordinate_system: An optional coordinate system to use as a
+                preference or override during resolution. If False, coordinate
+                system resolution will be skipped and set to None.
 
         Returns:
             A resolved resolution context.
@@ -411,19 +499,27 @@ class SpatialContext:
             for e in elements
             if e.element_type != DataElementType.TABLES
         ]
-
-        if context.coordinate_system is False or len(elements) == 0:
+        #
+        context_coordinate_system = (
+            context.coordinate_system if context else coordinate_system
+        )
+        #
+        if context_coordinate_system is False or len(elements) == 0:
             cs = None
         else:
-            coordinate_system = context.coordinate_system
+            coordinate_system = context_coordinate_system
             cs = _validate_coordinate_system_consistency(
                 sdata,
                 elements=element_ids,
-                coordinate_system=context.coordinate_system,
+                coordinate_system=context_coordinate_system,
             )
-        coordinate_system = cs[0] if isinstance(cs, list) else cs
+        #
+        coordinate_system = _preferred_coordinate_system_from_list(
+            sdata, element_ids, coordinate_systems=cs
+        )
+        #
         return cls(
-            bbox=context.bbox,
+            bbox=None if context is None else context.bbox,
             coordinate_system=coordinate_system,
         )
 
@@ -490,7 +586,6 @@ class SpatialElement(BaseElement):
     ) = None
 
     def __post_init__(self) -> None:
-        super().__post_init__()
         self.bbox = BBox.from_input(self.bbox)
         self.bounds = BBox.from_input(self.bounds)
 
@@ -506,17 +601,24 @@ class RasterElement(SpatialElement):
 class ImagesElement(RasterElement):
     """Specification for image-based elements."""
 
+    element_type: ClassVar[DataElementType] = DataElementType.IMAGES
+
     channels: str | int | Sequence[str | int] | None = None
+    use_autofluorescence: bool = False
 
 
 @dataclass(repr=False)
 class LabelsElement(RasterElement):
     """Specification for label-based elements."""
 
+    element_type: ClassVar[DataElementType] = DataElementType.LABELS
+
 
 @dataclass(repr=False)
 class ShapesElement(SpatialElement):
     """Specification for shape-based elements."""
+
+    element_type: ClassVar[DataElementType] = DataElementType.SHAPES
 
     column: Mapping[str, TargetConfig] | None = None
     groups: Mapping[str, TargetConfig] | None = None
@@ -528,6 +630,8 @@ class ShapesElement(SpatialElement):
 class PointsElement(SpatialElement):
     """Specification for point-based elements."""
 
+    element_type: ClassVar[DataElementType] = DataElementType.POINTS
+
     column: Mapping[str, TargetConfig] | None = None
     groups: Mapping[str, TargetConfig] | None = None
     table_name: str | None = None
@@ -537,6 +641,8 @@ class PointsElement(SpatialElement):
 @dataclass(repr=False)
 class TablesElement(BaseElement):
     """Specification for table-based elements."""
+
+    element_type: ClassVar[DataElementType] = DataElementType.TABLES
 
     column: Mapping[str, TargetConfig] | None = None
     groups: Mapping[str, TargetConfig] | None = None
@@ -560,9 +666,9 @@ ELEMENT_CONFIG_CLASSES = {
 }
 
 ELEMENT_CONFIG_FIELDS = {
-    DataElementType.TABLES: ["dtype", "layer_name"],
+    DataElementType.IMAGES: ["channels", "scale", "use_autofluorescence"],
+    DataElementType.LABELS: ["scale"],
     DataElementType.SHAPES: ["instance_key"],
     DataElementType.POINTS: ["instance_key"],
-    DataElementType.IMAGES: ["channels", "scale"],
-    DataElementType.LABELS: ["scale"],
+    DataElementType.TABLES: ["dtype", "layer_name"],
 }

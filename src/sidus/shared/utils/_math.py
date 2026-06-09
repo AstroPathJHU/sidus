@@ -260,7 +260,7 @@ def estimate_2d_grid_size(
     resolution=10.0,
     exponent=0.60,
     min_count=1,
-    max_count=500,
+    max_count=1000,
     *,
     maintain_aspect=True,
 ):
@@ -309,8 +309,22 @@ def estimate_2d_grid_size(
         y_width = np.sqrt(point_area / aspect)
         x_width = aspect * y_width
     #
-    width = np.clip(x_width, 0, total_bounds[2])
-    height = np.clip(y_width, 0, total_bounds[3])
+    width = np.clip(x_width, 1, total_bounds[2])
+    height = np.clip(y_width, 1, total_bounds[3])
+    if width <= 0 or height <= 0:
+        msg = (
+            f"Invalid bin width/height: width={width}, height={height}. "
+            f"Check {total_bounds=} and {resolution=} settings. You may "
+            "need to adjust the resolution or method for estimating points "
+            "per bin. Higher resolution will lead to smaller bins, while "
+            "lower resolution will lead to larger bins. This error can "
+            "also occur if the spatial extent is very small or if the "
+            "number of points is xx-large. Consider adjusting the "
+            "resolution or method to achieve a valid bin size. Use linear "
+            "scaling (method='constant') for very small datasets, and log "
+            "scaling (method='log') for very large datasets."
+        )
+        raise ValueError(msg)
     #
     nx = int(np.ceil(xspan / width))
     ny = int(np.ceil(yspan / height))

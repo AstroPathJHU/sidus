@@ -6,14 +6,14 @@ import pytest
 from shapely.geometry import Point
 from spatialdata.transformations.transformations import Identity
 
-from sidus.plotting._spatial._base_styles import ShapeStyle
 from sidus.plotting._spatial._shapes_render import (
-    ShapesDatashaderRender,
-    ShapesRenderer,
+    DatashaderRender,
+    ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import (
     DatashaderStyle,
     DiscreteDatashaderStyle,
+    ShapeStyle,
 )
 from sidus.tools.elements._elements import ShapesElement
 
@@ -26,9 +26,8 @@ def _factory(mocker, plot_context, style=None):
     shapes_handler.get_element.return_value = ShapesElement.from_inputs(
         name="shape",
         element_id="shape_id",
-        element_type="shapes",
     )
-    return ShapesRenderer(
+    return ShapesRendererFactory(
         shapes=shapes_handler,
         plot_context=plot_context,
         style=style or ShapeStyle(),
@@ -43,35 +42,20 @@ def _datashader_factory(
     shapes_handler.get_element.return_value = ShapesElement.from_inputs(
         name="shape",
         element_id="shape_id",
-        element_type="shapes",
     )
     #
     style = style or ShapeStyle()
     style.backend = "datashader"
     style.categorical = categorical
     #
-    return ShapesRenderer(
+    return ShapesRendererFactory(
         shapes=shapes_handler,
         plot_context=plot_context,
         style=style,
-    ).resolve_shape_renderer("shape_id", ganno)
+    ).resolve_renderer("shape_id", ganno)
 
 
-class TestShapesDatashaderRenderMethods:
-    """Validate continuous aggregation renderer behavior."""
-
-    def test_transform_geoms(self, points_gdf, plot_context, mocker):
-        """Continuous column data should render as an image on the axis."""
-        style = DatashaderStyle(data=points_gdf, column="value")
-        render = _datashader_factory(
-            mocker, plot_context, points_gdf, style=style
-        )
-        #
-        render._transform_geometries()
-        assert render.style.data.equals(points_gdf)
-
-
-class TestShapesDatashaderRenderContinuous:
+class TestDatashaderRenderContinuous:
     """Validate continuous aggregation renderer behavior."""
 
     def test_should_render_continuous_column_with_datashader(
@@ -116,7 +100,7 @@ class TestShapesDatashaderRenderContinuous:
         assert len(plot_context.ax.images) >= 1
 
 
-class TestShapesDatashaderRenderDiscrete:
+class TestDatashaderRenderDiscrete:
     """Validate discrete aggregation renderer behavior."""
 
     # pylint: disable=protected-access
@@ -151,7 +135,7 @@ class TestShapesDatashaderRenderDiscrete:
         assert len(plot_context.ax.images) >= 1
 
 
-class TestShapesDatashaderRenderEdgeCases:
+class TestDatashaderRenderEdgeCases:
     """Validate edge cases for datashader shapes rendering."""
 
     def test_should_drop_na_before_building_agg_for_column(
@@ -202,7 +186,7 @@ class TestShapesRendererFactory:
     ):
         """Annotation shapes should default plotting column to lname."""
         factory = _factory(mocker, plot_context, style=ShapeStyle(column=None))
-        factory._resolve_column("annos")
+        factory._resolve_column_for_shapes("annos")
         assert factory.style.column == "lname"
 
     def test_should_raise_for_unsupported_column_filter_type(
@@ -211,7 +195,7 @@ class TestShapesRendererFactory:
         """Unsupported column filter types should raise a clear ValueError."""
         factory = _factory(mocker, plot_context, style=ShapeStyle(column=["x"]))
         with pytest.raises(ValueError, match="Unsupported column filter type"):
-            factory._resolve_column("shapes")
+            factory._resolve_column_for_shapes("shapes")
 
     def test_should_choose_datashader_backend_when_over_threshold(
         self, mocker, plot_context
@@ -229,8 +213,8 @@ class TestShapesRendererFactory:
             geometry="geometry",
         )
         gdf.attrs = {"transform": {"global": Identity()}}
-        renderer = factory.resolve_shape_renderer("shape_id", gdf)
-        assert isinstance(renderer, ShapesDatashaderRender)
+        renderer = factory.resolve_renderer("shape_id", gdf)
+        assert isinstance(renderer, DatashaderRender)
 
     def test_should_return_none_when_selected_column_is_all_nan(
         self, mocker, plot_context
@@ -242,5 +226,5 @@ class TestShapesRendererFactory:
             {"value": [pd.NA], "geometry": [Point(0.0, 0.0)]},
             geometry="geometry",
         )
-        out = factory.resolve_shape_renderer("shape_id", gdf)
+        out = factory.resolve_renderer("shape_id", gdf)
         assert out is None

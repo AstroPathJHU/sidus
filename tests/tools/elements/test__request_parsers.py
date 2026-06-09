@@ -72,7 +72,8 @@ class TestElementSelector:
 
     def test_valid_element_keys_raises_for_requested_empty_type(self):
         """Requested element types must exist in the data."""
-        selector = self._get_test_selector()
+        sdata = _FakeSpatialData()
+        selector = _ElementSelector(sdata, element_type=DataElementType.IMAGES)
 
         with pytest.raises(ValueError, match=r"No images elements"):
             selector.valid_element_keys(DataElementType.IMAGES)
@@ -211,7 +212,6 @@ class TestElementParser:
         assert out == TablesElement(
             name=None,
             element_id="cell_table",
-            element_type="tables",
             sampleid=None,
             column={"phenotype": TargetConfig(key="phenotype")},
         )
@@ -228,15 +228,6 @@ class TestElementParser:
         )
 
         assert out is None
-
-    def test_to_typed_config_raises_for_unsupported_element_type(self):
-        """Unsupported element types cannot be converted to typed configs."""
-        parser = self._get_test_parser()
-
-        with pytest.raises(ValueError, match=r"Unsupported element type"):
-            parser.to_typed_element(
-                "unknown", "unknown", ElementRequest(element_type="unknown")
-            )
 
 
 class TestValidateTableNameConsistency:

@@ -7,17 +7,12 @@ import dask.dataframe as dd
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
-from spatialdata.models import get_model
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
-from sidus.shared._constants import SpatialDataCONST
 from sidus.shared.utils._spatial import _validate_transform_attrs
-from sidus.shared.utils._utils import (
-    _is_seq,
-)
+from sidus.shared.utils._utils import _is_seq
 from sidus.tools.elements._elements import (
-    ALL_ELEMENT_TYPES,
     DataElementType,
     ElementRequest,
     SpatialContext,
@@ -26,25 +21,12 @@ from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._target_config import TargetConfigNormalizer
 
 
-def _data_to_element_type(data: Any) -> DataElementType | None:
-    """Return the element type for a direct spatial element object."""
-    if isinstance(
-        data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
-    ):
-        return DataElementType(
-            SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)]
-        )
-    return None
-
-
 class _ElementInputParser:
     """Parse :class:`~.ElementHandler` inputs."""
 
     @staticmethod
     def _parse_direct_element_input(
-        data,
-        element_ids: Mapping[str, Any],
-        context: SpatialContext,
+        data, element_ids: Mapping[str, Any], context: SpatialContext
     ) -> tuple[SpatialData, dict[str, Any]]:
         """Return a SpatialData container and normalized element-id mapping."""
         if not isinstance(
@@ -55,9 +37,10 @@ class _ElementInputParser:
                 f"DataTree, GeoDataFrame, or dask DataFrame; got "
                 f"{type(data).__name__}."
             )
-
+        #
         _validate_transform_attrs(data, context.coordinate_system)
-        element_type = _data_to_element_type(data)
+        element_type = DataElementType.from_data(data)
+        #
         if element_ids[element_type] is not None:
             raise ValueError(
                 f"Received data of type {type(data).__name__}, which "
@@ -65,6 +48,7 @@ class _ElementInputParser:
                 f"element id was also provided for that type: "
                 f"{element_ids[element_type]!r}."
             )
+        #
         element_ids[element_type] = data
         return SpatialData(), element_ids
 
@@ -90,7 +74,7 @@ class _ElementInputParser:
         """
         element_ids = dict(
             zip(
-                ALL_ELEMENT_TYPES,
+                DataElementType,
                 [images, labels, shapes, points, tables],
                 strict=False,
             )
@@ -108,6 +92,7 @@ class _ElementInputParser:
         #
         if data is None:
             data = SpatialData()
+        #
         if isinstance(data, SpatialData):
             return data, element_ids
         #
@@ -124,11 +109,11 @@ class ElementRequestNormalizer:
     def __init__(
         self,
         sdata: SpatialData | None = None,
-        element_type: DataElementType | None = None,
+        element_type: DataElementType | list[DataElementType] | None = None,
         context: SpatialContext | None = None,
     ):
         self.sdata = sdata
-        self.element_type = element_type
+        self.element_type = DataElementType.normalize_to_list(element_type)
         if context is None:
             context = SpatialContext()
         self._coordinate_system = context.coordinate_system
@@ -144,8 +129,6 @@ class ElementRequestNormalizer:
         key = "0" if key is None else key
         key = str(key)
         element_type = "samples" if element_type is None else element_type
-        if isinstance(element_type, DataElementType):
-            element_type = element_type.value
         #
         if not key.endswith(f"_{element_type}"):
             key = f"{key}_{element_type}"
@@ -153,35 +136,25 @@ class ElementRequestNormalizer:
         sampleid = sampleid if sampleid is not None else "input"
         return f"{sampleid}_{key}"
 
-    def get_element_type(self, value: Any) -> str | None:
-        """Return the element type for a direct spatial element object."""
-        if value is None or isinstance(value, str):
-            return None
-        if isinstance(value, AnnData):
-            return DataElementType("tables")
-        if isinstance(
-            value, DataArray | DataTree | dd.DataFrame | GeoDataFrame
-        ):
-            _validate_transform_attrs(value, self._coordinate_system)
-            return _data_to_element_type(value)
-        return None
-
     def is_direct_element(
         self, value: Any, element_type: DataElementType | None = None
     ) -> bool:
         """Return ``True`` when ``value`` is a direct spatial element object."""
-        found_type = self.get_element_type(value)
-        if found_type is None or (
-            self.element_type is not None and found_type != self.element_type
+        if not isinstance(
+            value, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
         ):
             return False
-        if element_type is not None and found_type != element_type:
-            raise ValueError(
-                f"Expected direct element of type {element_type!r} but "
-                f"got type {found_type!r} for value of type "
-                f"{type(value).__name__}."
+        _validate_transform_attrs(value, self._coordinate_system)
+        found_type = DataElementType.from_data(value)
+        #
+        return not (
+            found_type is None
+            or (
+                self.element_type is not None
+                and found_type not in self.element_type
             )
-        return True
+            or (element_type is not None and found_type != element_type)
+        )
 
     def _assign_direct_element(
         self,
@@ -192,15 +165,29 @@ class ElementRequestNormalizer:
     ) -> str:
         """Register a direct element and optionally attach sample configs."""
         if element_type is None:
-            element_type = self.get_element_type(value)
+            element_type = DataElementType.from_data(value)
         #
         element_key = self._direct_element_key(element_type, sampleid, key)
         if element_key in self.sdata:
-            raise ValueError(f"Element key {element_key!r} already exists.")
+            msg = (
+                f"Cannot assign direct element to key {element_key!r} because "
+                "it already exists in the data. This  generated key "
+                f"{element_key!r} conflicts with an existing key"
+                " in the data. To fix this, provide an explicit name or"
+                "element_id. "
+            )
+            raise ValueError(msg)
 
         self.sdata[element_key] = value
 
         return element_key
+
+    def _get_element_type(
+        self, element_type: DataElementType | None
+    ) -> DataElementType | None:
+        if self.element_type is not None and len(self.element_type) == 1:
+            return element_type or self.element_type[0]
+        return element_type
 
     def _normalize_one_named_config(
         self,
@@ -220,48 +207,32 @@ class ElementRequestNormalizer:
         """
         key = str(key) if key is not None else None
         sampleid = str(sampleid) if sampleid is not None else None
-        if value is None:
-            return ElementRequest(
-                name=key,
-                element_id=key if sampleid is None else None,
-                element_type=element_type or self.element_type,
-                sampleid=sampleid,
-            )
         #
         if self.is_direct_element(value, element_type):
             element_id = self._assign_direct_element(
                 value, element_type, sampleid, key
             )
-            #
             sampleid = sampleid if sampleid is not None else "input"
-            #
             return ElementRequest(
                 name=key,
                 element_id=element_id,
-                element_type=self.get_element_type(value),
+                element_type=DataElementType.from_data(value),
                 sampleid=sampleid,
                 direct=True,
             )
+        #
         if isinstance(value, Mapping):
             value = dict(value)
             element_id = value.pop("element_id", key)
-            element_type = (
-                value.pop("element_type", element_type) or self.element_type
-            )
+            element_type = value.pop("element_type", element_type)
             return ElementRequest(
                 name=value.pop("name", key),
                 element_id=element_id,
-                element_type=element_type,
+                element_type=self._get_element_type(element_type),
                 sampleid=value.pop("sampleid", sampleid),
                 kwargs=value,
             )
-        if isinstance(value, str | int):
-            return ElementRequest(
-                name=key if as_mapping else str(value),
-                element_id=str(value),
-                element_type=element_type or self.element_type,
-                sampleid=sampleid,
-            )
+        #
         if isinstance(value, ElementRequest):
             #
             element_type = (
@@ -270,17 +241,31 @@ class ElementRequestNormalizer:
                 else value.element_type
             )
             sampleid = sampleid if value.sampleid is None else value.sampleid
-            #
             return ElementRequest(
                 name=value.name,
                 element_id=value.element_id,
-                element_type=element_type or self.element_type,
+                element_type=self._get_element_type(element_type),
                 sampleid=sampleid,
                 kwargs=value.kwargs,
                 direct=value.direct,
             )
-        if isinstance(element_type, DataElementType):
-            element_type = element_type.value
+        #
+        if value is None:
+            return ElementRequest(
+                name=key,
+                element_id=key if sampleid is None else None,
+                element_type=self._get_element_type(element_type),
+                sampleid=sampleid,
+            )
+        #
+        if isinstance(value, str | int):
+            return ElementRequest(
+                name=key if as_mapping else str(value),
+                element_id=str(value),
+                element_type=self._get_element_type(element_type),
+                sampleid=sampleid,
+            )
+        #
         raise TypeError(
             f"`{element_type}` values must be mappings, str, int, "
             f"direct elements, or None; got {type(value).__name__} "
@@ -397,14 +382,14 @@ class ElementRequestNormalizer:
         # of element_type to the input request.
         value = dict(value)
         element_configs: list[ElementRequest] = []
+        #
         for element_type, element in value.items():
             if (
                 self.element_type is not None
-                and element_type != self.element_type
-            ):
+                and element_type not in self.element_type
+            ) or element is None:
                 continue
-            if element is not None:
-                element_configs.extend(self.normalize(element, element_type))
+            element_configs.extend(self.normalize(element, element_type))
         #
         return element_configs
 
@@ -422,14 +407,7 @@ class ElementRequestNormalizer:
     ) -> ElementRequestSet:
         """Parse raw resolver inputs into ``SpatialData`` and request set."""
         #
-        base_config = dict(kwargs)
+        sample_base, sample = self.normalize_samples(sampleid)
+        element = self.normalize_elements(element_ids)
         #
-        sample_base, sample_requests = self.normalize_samples(sampleid)
-        element_requests = self.normalize_elements(element_ids)
-        #
-        return ElementRequestSet(
-            sample_base=sample_base,
-            sample_requests=sample_requests,
-            element_requests=element_requests,
-            base_config=dict(base_config or {}),
-        )
+        return ElementRequestSet(sample_base, sample, element, dict(kwargs))

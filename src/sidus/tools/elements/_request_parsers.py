@@ -9,15 +9,11 @@ from sidus.shared.utils._tables import get_sidus_keys
 from sidus.shared.utils._utils import _merge_dicts
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
-    ALL_ELEMENT_TYPES,
-    ELEMENT_CONFIG_CLASSES,
-    ELEMENT_CONFIG_FIELDS,
     BaseElement,
     DataElementType,
     ElementRequest,
     SpatialContext,
 )
-from sidus.tools.elements._input_parsers import _data_to_element_type
 from sidus.tools.elements._target_config import (
     TargetConfig,
     TargetConfigNormalizer,
@@ -38,23 +34,25 @@ class _ElementSelector:
     def __init__(
         self,
         sdata: SpatialData,
-        element_type: DataElementType | None,
+        element_type: DataElementType | list[DataElementType] | None,
         *,
         strict: bool = False,
     ):
         self.sdata = sdata
-        self.element_type = element_type
+        self.element_type = DataElementType.normalize_to_list(element_type)
         self.strict = strict
 
     def valid_element_keys(self, element_type: DataElementType) -> list[str]:
         """Return available element keys for one ``SpatialData`` type."""
         possible_elements = getattr(self.sdata, element_type)
+        #
         if possible_elements:
             return possible_elements
-        if self.element_type == element_type:
-            if isinstance(element_type, DataElementType):
-                element_type = element_type.value
-            raise ValueError(f"No {element_type} elements found in the data.")
+        #
+        if self.element_type is not None and element_type in self.element_type:
+            msg = f"No {element_type} elements found in the data."
+            raise ValueError(msg)
+        #
         return []
 
     def safe_lookup_element(
@@ -66,26 +64,33 @@ class _ElementSelector:
         """Lookup matching element keys using fallback label rules."""
         if element_type is None:
             out = []
-            for et in ALL_ELEMENT_TYPES:
+            for et in DataElementType:
                 out.extend(self.safe_lookup_element(et, element_id, sampleid))
             return out
         #
-        if self.element_type is not None and element_type != self.element_type:
+        if (
+            self.element_type is not None
+            and element_type not in self.element_type
+        ):
             return []
         #
         keys = self.valid_element_keys(element_type)
         fallback_label = self._DEFAULT_SAMPLE_LABELS[element_type]
-
+        #
         if element_id is not None:
             return lookup_element(
                 keys, element_id, sampleid=sampleid, exclusive_label=True
             )
+        #
         if sampleid is not None:
             return lookup_element(keys, fallback_label, sampleid=sampleid)
+        #
         if fallback_label is not None:
             return lookup_element(keys, fallback_label)
+        #
         if not self.strict:
             return list(keys)
+        #
         return []
 
 
@@ -113,11 +118,12 @@ class _ElementParser:
         )
         #
         self._element_kwargs = defaultdict(dict)
-        for element_type, fields in ELEMENT_CONFIG_FIELDS.items():
-            for field in fields:
-                self._element_kwargs[element_type][field] = base_config.pop(
-                    field, None
-                )
+        for element_type in DataElementType:
+            for field in BaseElement.config_fields(element_type):
+                if field in base_config:
+                    self._element_kwargs[element_type][field] = base_config.pop(
+                        field, None
+                    )
         #
         self._in_base_config = base_config
         self._samples_config = dict(samples_config or {})
@@ -148,14 +154,13 @@ class _ElementParser:
         self,
         sampleid: str | None,
         element_type: DataElementType,
-        element_request: ElementRequest | None,
-        sample_request: ElementRequest | None,
+        element: ElementRequest | None,
+        sample: ElementRequest | None,
     ) -> dict[str, Any]:
         """Merge sample/element configs with later scope precedence."""
-        element_kwargs = element_request.kwargs if element_request else None
+        element_kwargs = element.kwargs if element else None
         sample_configs = self._samples_config.get(sampleid, {})
-        sample_kwargs = sample_request.kwargs if sample_request else None
-
+        sample_kwargs = sample.kwargs if sample else None
         configs = [
             self._base_config(element_type),
             element_kwargs,
@@ -164,58 +169,45 @@ class _ElementParser:
         ]
         return _merge_dicts(*configs)
 
+    def _is_table_invalid(self, element_id: str, element_data, config) -> bool:
+        """Validate that a resolved table element is consistent with request."""
+        if config.get("column", {}) or config.get("groups", {}):
+            config = self._target_normalizer.get_table_target_fields(
+                element_id, element_data, config
+            )
+            if not (config.get("column", {}) or config.get("groups", {})):
+                return None
+        #
+        dtype = config.get("dtype", None)
+        if dtype is not None and get_sidus_keys(element_data)[0] != dtype:
+            return None
+        return config
+
     def parse_resolved_requests(
         self,
         element_id: str,
         sampleid: str | None,
         request: ElementRequest,
-        element_request: ElementRequest | None = None,
-        sample_request: ElementRequest | None = None,
+        element: ElementRequest | None = None,
+        sample: ElementRequest | None = None,
     ) -> BaseElement | None:
         """Parse resolved element requests to typed element configs.
 
         This is used to convert resolved element requests to typed configs that
         can be used for downstream processing and error messages.
         """
-        element = self.sdata[element_id]
-        element_type = _data_to_element_type(element)
+        element_data = self.sdata[element_id]
+        element_type = DataElementType.from_data(element_data)
         #
-        config = self.merge_configs(
-            sampleid, element_type, element_request, sample_request
-        )
+        config = self.merge_configs(sampleid, element_type, element, sample)
         #
         if not request.direct and element_type == DataElementType.TABLES:
-            #
-            if config.get("column", {}) or config.get("groups", {}):
-                config = self._target_normalizer.get_table_target_fields(
-                    element_id, element, config
-                )
-                if not (config.get("column", {}) or config.get("groups", {})):
-                    return None
-            dtype = config.get("dtype", None)
-            if dtype is not None and get_sidus_keys(element)[0] != dtype:
+            config = self._is_table_invalid(element_id, element_data, config)
+            if config is None:
                 return None
         #
-        return self.to_typed_element(
+        return BaseElement.from_request(
             element_id, element_type, request, **config
-        )
-
-    def to_typed_element(
-        self,
-        element_id: str,
-        element_type: DataElementType,
-        request: ElementRequest,
-        **kwargs,
-    ) -> BaseElement:
-        """Convert resolved element requests to typed element."""
-        element_cls: BaseElement = ELEMENT_CONFIG_CLASSES.get(element_type)
-        if element_cls is None:
-            if isinstance(element_type, DataElementType):
-                element_type = element_type.value
-            raise ValueError(f"Unsupported element type: {element_type!r}.")
-
-        return element_cls.from_request(
-            element_id, element_type, request, **kwargs
         )
 
 
@@ -233,11 +225,12 @@ def _validate_table_name_consistency(
     table_names = {
         t.table_name for t in target_kwargs.values() if t.table_name is not None
     }
-
+    #
     if len(table_names) > 1:
         raise ValueError(
             f"All requested columns must resolve against the same table, "
             f"got multiple table names: {table_names} "
             f"for columns {list(target_kwargs.keys())}."
         )
+    #
     return next(iter(table_names), None)

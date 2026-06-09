@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from typing import NamedTuple, Self
 
+import dask.dataframe as dd
 import numpy as np
 from anndata import AnnData
-from dask import dataframe as dd
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.transformations import (
@@ -28,7 +28,7 @@ def _validate_transform_attrs(
     default_transform: str | None = None,
 ):
     """Validate that the element has the necessary transforms attr."""
-    if isinstance(element, AnnData):
+    if isinstance(element, AnnData) or element is None:
         return
     #
     transforms = _get_transformations(element)
@@ -62,19 +62,38 @@ def _validate_transform_attrs(
 def _validate_coordinate_system(
     element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
     coordinate_system: str | None = None,
-):
+) -> str | None:
     """Validate the coordinate system for a given element.
+
+    Similar behavior to get_transformation, if coordinate system is None,
+    it will return "global" if it exists in the element. Deviates in that
+    it will still return a coordinate system vs throwing an error.
+
+    If only one coordinate system exists, it will return that one. If multiple
+    coordinate systems exist, it will return the first one that has an
+    Identity transform, or the first one in the list if none have an Identity
+    transform.
+
+    May pass a warning in the future.
 
     Args:
         element: The element to validate the coordinate system for.
         coordinate_system: The coordinate system to validate. If None, it will
             be set to "global" if it exists in the element, or to the first
             coordinate system in the list of coordinate systems.
+
+    Raises:
+        CoordinateSystemError: If the coordinate system is not found in the
+            element.
+
+    Returns:
+        The validated coordinate system.
     """
     if element is None:
         return None
     #
-    coordinate_systems = list(get_transformation(element, get_all=True).keys())
+    transforms = get_transformation(element, get_all=True)
+    coordinate_systems = list(transforms.keys())
     #
     if coordinate_system is not None:
         if coordinate_system not in coordinate_systems:
@@ -84,8 +103,15 @@ def _validate_coordinate_system(
     if len(coordinate_systems) == 0:
         return None
     #
+    if len(coordinate_systems) == 1:
+        return coordinate_systems[0]
+    #
     if "global" in coordinate_systems:
         return "global"
+    #
+    for cs, transform in transforms.items():
+        if isinstance(transform, Identity):
+            return cs
     #
     return coordinate_systems[0]
 
@@ -95,7 +121,7 @@ def _validate_coordinate_system_consistency(
     elements: list[str] | None = None,
     *,
     coordinate_system: str | bool | None = None,
-):
+) -> str | None:
     """Validate that the coordinate system is consistent across the elements.
 
     Args:
@@ -115,7 +141,7 @@ def _validate_coordinate_system_consistency(
     #
     if elements is None:
         elements = []
-        for element in ["labels", "images", "shapes", "points"]:
+        for element in ["images", "labels", "shapes", "points"]:
             elements.extend(list(getattr(sdata, element).keys()))
     #
     if not elements:
@@ -153,53 +179,51 @@ def _validate_coordinate_system_consistency(
     if "global" in common_coordinate_systems:
         return "global"
     common_cs = list(common_coordinate_systems)
+    #
     return common_cs[0] if len(common_cs) == 1 else common_cs
 
 
-def _validate_transform(
+def _validate_transforms(
     element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
     coordinate_system: str | None = None,
-    transform: BaseTransformation | np.ndarray | None = None,
     *,
-    inverse: bool = False,
-) -> np.ndarray:
+    transforms: BaseTransformation | np.ndarray | None = None,
+) -> BaseTransformation:
     """Validates the transformation matrix.
+
+    See :func:`~._validate_coordinate_system` for coordinate system
+    validation behavior and deviations from
+    :func:`spatialdata.transformation.get_transformation.
+
 
     Args:
         element: The element to validate the transformation for.
         coordinate_system: The coordinate system to validate the transformation
             for.
-        transform: The transformation matrix to validate.
-        inverse: Whether to validate the inverse transformation.
+        transforms: The transformation matrix to validate.
 
     Returns:
-        The validated transformation matrix.
+        The valid BaseTransformation.
     """
-    if transform is None:
-        if coordinate_system is not None:
-            coordinate_system = _validate_coordinate_system(
-                element, coordinate_system
-            )
-            transform = get_transformation(element, coordinate_system)
-        else:
-            raise ValueError(
-                "Must provide either a coordinate system or a transform."
-            )
+    if transforms is None and coordinate_system is not None:
+        coordinate_system = _validate_coordinate_system(
+            element, coordinate_system
+        )
+        transforms = get_transformation(element, coordinate_system)
     #
-    if isinstance(transform, BaseTransformation):
-        if inverse:
-            transform = transform.inverse()
-        return transform.to_affine_matrix(("x", "y"), ("x", "y"))
-    #
-    if not isinstance(transform, np.ndarray) and transform.shape != (3, 3):
+    if transforms is None:
         raise ValueError(
-            "Transform must be a `BaseTransformation` or a 3x3 numpy array."
+            "Could not find transformation for the given coordinate system. "
+            "Please provide a valid coordinate system."
         )
     #
-    if inverse:
-        return np.linalg.inv(transform)
+    if not isinstance(transforms, BaseTransformation):
+        raise TypeError(
+            f"Unsupported transform type, got {type(transforms)}, must be a "
+            "BaseTransformation instance."
+        )
     #
-    return transform
+    return transforms
 
 
 class BBox(NamedTuple):
@@ -334,3 +358,15 @@ class BBox(NamedTuple):
         out_origin = physical_min + spacing / 2.0
         #
         return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
+
+
+def bbox_from_points_model(ddf: dd.DataFrame, axes=("z", "y", "x")) -> BBox:
+    """Calculate the bounding box from a Dask DataFrame of points."""
+    axes = [ax for ax in axes if ax in ddf.columns]
+    #
+    mins = dict(ddf[axes].min().compute())
+    mins = {f"{ax}min": mins[ax] for ax in axes}
+    maxs = dict(ddf[axes].max().compute())
+    maxs = {f"{ax}max": maxs[ax] for ax in axes}
+    #
+    return BBox.from_dict({**mins, **maxs})

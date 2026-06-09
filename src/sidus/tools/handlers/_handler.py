@@ -1,10 +1,12 @@
 """Holds the ElementHandler class for resolved access."""
 
 from collections.abc import Sequence
+from typing import Self
 
 from spatialdata import SpatialData
 
 from sidus.shared.utils._spatial import BBox
+from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     DataElementType,
     ImagesElement,
@@ -16,9 +18,9 @@ from sidus.tools.elements._elements import (
     UpdateScope,
 )
 from sidus.tools.elements._resolver import resolve_elements
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._images import ImageHandler
-from sidus.tools.handlers._shapes import ShapesHandler
-from sidus.tools.handlers._tables import TablesHandler
+from sidus.tools.handlers._tables import TablesFilter, TablesHandler
 
 
 class ElementHandler:
@@ -60,12 +62,13 @@ class ElementHandler:
         self.shapes: ShapesHandler = self._make_handler(
             DataElementType.SHAPES, ShapesHandler
         )
-        self.points: ShapesHandler = self._make_handler(
-            DataElementType.POINTS, ShapesHandler
+        self.points: PointsHandler = self._make_handler(
+            DataElementType.POINTS, PointsHandler
         )
         self.tables: TablesHandler = self._make_handler(
             DataElementType.TABLES, TablesHandler
         )
+        self.tables_filter: TablesFilter = TablesFilter(self.tables)
 
     @classmethod
     def from_inputs(cls, *args, **kwargs):
@@ -131,9 +134,9 @@ class ElementHandler:
             self.sdata, self.elements_for(element_type), context=self.context
         )
 
-    def _handler_for_element_type(
+    def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
-    ) -> ImageHandler | ShapesHandler | TablesHandler | None:
+    ) -> ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None:
         """Return the typed handler for an element type."""
         if element_type == DataElementType.IMAGES:
             return self.images
@@ -158,7 +161,7 @@ class ElementHandler:
         ),
     ) -> BBox | None:
         """Return spatial extent for one selected spatial element."""
-        handler = self._handler_for_element_type(
+        handler = self.handler_for_element_type(
             element.element_type, spatial=True
         )
         if handler is None:
@@ -214,3 +217,78 @@ class ElementHandler:
         #
         self.set_global_bounds()
         return self.context.bounds
+
+    def lookup_element(
+        self,
+        element_type: DataElementType | None = None,
+        label: str | None = None,
+        sampleid: str | int | None = None,
+        expected: int | None = None,
+        *,
+        exclusive_label: bool = False,
+    ) -> list[str]:
+        """Return elements matching a given label and/or sampleid."""
+        if element_type is None:
+            return lookup_element(
+                self.element_ids,
+                label=label,
+                sampleid=sampleid,
+                expected=expected,
+                exclusive_label=exclusive_label,
+            )
+        #
+        handler = self.handler_for_element_type(element_type)
+        return handler.lookup_element(
+            label=label,
+            sampleid=sampleid,
+            expected=expected,
+            exclusive_label=exclusive_label,
+        )
+
+    def get_sample_context(
+        self,
+        sampleid: str | None,
+        *,
+        coordinate_system: str | bool | None = None,
+    ) -> Self:
+        """Return a new handler with only elements from a given sample.
+
+        Args:
+            sampleid: Sample identifier to filter by, if None only one sample
+                must be present in the handler's elements and will be returned.
+            coordinate_system: Coordinate system to use for the sample handler.
+        """
+        if sampleid is None:
+            if len(self.samples) > 1:
+                raise ValueError(
+                    "Multiple samples found in handler elements. Please "
+                    "specify a sampleid to disambiguate."
+                )
+            sampleid = self.samples[0]
+        #
+        sample_element_ids = self.lookup_element(sampleid=sampleid)
+        sample_elements = [
+            element
+            for element in self.elements
+            if element.element_id in sample_element_ids
+        ]
+        #
+        context = SpatialContext.from_resolved_elements(
+            self.sdata, sample_elements, coordinate_system=coordinate_system
+        )
+        #
+        return ElementHandler(
+            sdata=self.sdata, elements=sample_elements, context=context
+        )
+
+
+def get_element_handler(*args, **kwargs) -> ElementHandler:
+    """Convenience function to build an ElementHandler from input args.
+
+    Args:
+        args: Passed to :func:`~.resolve_elements` for normalization and
+            resolution of inputs.
+        kwargs: Passed to :func:`~.resolve_elements` for normalization and
+            resolution of inputs.
+    """
+    return ElementHandler.from_inputs(*args, **kwargs)

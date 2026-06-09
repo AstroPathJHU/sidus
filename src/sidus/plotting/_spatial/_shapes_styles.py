@@ -1,20 +1,156 @@
 """Shapes plotting styles and style resolution for spatial plotting."""
 
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import InitVar, asdict, dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import datashader as ds
 from geopandas import GeoDataFrame
+from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
 from pandas import CategoricalDtype
 
-from sidus.plotting._spatial._base_styles import (
-    LegendStyle,
-    ShapeStyle,
-)
+from sidus.logging.warnings import WARN, sidus_warning
+from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared.utils._math import estimate_2d_grid_size
+from sidus.shared.utils._spatial import bbox_from_points_model
+from sidus.shared.utils._utils import _get_std_title
+from sidus.tools.elements._elements import BaseElement
+from sidus.tools.elements._target_config import TargetConfig
+
+
+@dataclass(repr=False)
+class SpatialObjectStyle(SpatialStyleBase):
+    """Base Style for spatial objects like shapes and points.
+
+    This class can be extended to include common attributes and methods for
+    styling spatial objects in plots.
+    """
+
+    backend: Literal["geopandas", "datashader", "auto"] = "auto"
+    """
+    Backend to use for plotting shapes.
+
+    Options include 'geopandas', 'datashader', and 'auto'.
+    """
+    categorical: bool | None = None
+    """
+    Whether to treat shape elements as categorical for coloring.
+    """
+    cmap: str | Colormap | None = None
+    """
+    Colormap for coloring shape elements.
+
+    Valid Colormaps:
+
+        - a list of colors
+        - a valid color map
+        - the name of a valid ``matplotlib`` colormap
+        - a mapping with keys for ``column`` categories and values
+            specifying the colors
+        - a :class:`~pandas.DataFrame` with a color column and a column
+            the same name as ``column`` input for the categories.
+
+    """
+    column: str | None = None
+    """
+    Optional column name to use for coloring shape elements.
+    """
+    groups: dict[str, TargetConfig] = field(default_factory=dict)
+    """
+    Optional dictionary of group filters to apply to the shape data.
+
+    Keys are column names and values are TargetConfig instances defining
+    the filter values.
+    """
+    color: ColorType | None = None
+    """
+    Color for shape elements. Used when 'column' is not provided.
+    """
+    datashader_threshold: int = 5_000
+    """
+    Threshold for number of geometries to switch to datashader
+    """
+
+    def _get_filter_label(self, filter_dict: dict[str, TargetConfig]) -> str:
+        #
+        column, column_values = next(iter(filter_dict.items()))
+        sub_values = column_values.vals
+        #
+        if sub_values is None:
+            return str(column)
+        #
+        if isinstance(sub_values, (list, tuple)):
+            values_str = ", ".join(map(str, sub_values))
+        else:
+            values_str = str(sub_values)
+        #
+        return f"{column}: {values_str}"
+
+    def plot_title(
+        self, elements: list[BaseElement], samples: list[str] | None = None
+    ) -> str:
+        """The title for a plot based on the elements being plotted.
+
+        Uses the input values to create a descriptive title based on input
+        values.
+
+        Args:
+            elements: List of elements being plotted.
+            samples: Optional list of sample IDs being plotted.
+
+        Returns:
+            A string title for the plot.
+        """
+        #
+        plot_name = []
+        #
+        for element in elements:
+            #
+            column = element.column
+            groups = element.groups
+            #
+            ganno_label = _get_std_title(element.element_id)
+            #
+            if column and next(iter(column.keys())) is not None:
+                column_label = _get_std_title(self._get_filter_label(column))
+                ganno_label += f" -\n color by: {column_label}"
+            #
+            if groups:
+                ganno_label += "; filtered on: "
+                filter_labels = []
+                for group_key, group_val in groups.items():
+                    filter_labels.append(
+                        self._get_filter_label({group_key: group_val})
+                    )
+                ganno_label += _get_std_title("; ".join(filter_labels))
+            #
+            plot_name.append(ganno_label)
+        #
+        if not plot_name and samples is not None:
+            plot_name.append(f"Sample ID: {samples}")
+        #
+        return "\n".join(plot_name) if plot_name else None
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """Convert to a dictionary of keyword arguments for plotting."""
+        #
+        return {
+            "categorical": self.categorical,
+            "cmap": self.cmap,
+            "column": self.column,
+            "color": self.color,
+            **self.kwargs,
+        }
+
+
+@dataclass(repr=False)
+class PointsStyle(SpatialObjectStyle):
+    """Style for point display in spatial plots."""
+
+    backend: str = "datashader"
 
 
 @dataclass(repr=False)
@@ -51,6 +187,39 @@ class ContinuousGeomLegend(LegendStyle):
     """Fraction of the colorbar to use for the legend."""
     shrink: float = 0.6
     """Shrink factor for the colorbar."""
+
+
+@dataclass(repr=False)
+class ShapeStyle(SpatialObjectStyle):
+    """Style for shape display in spatial plots."""
+
+    as_datashader: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+    as_geopandas: InitVar[bool] = False
+    """
+    Deprecated use `backend` instead.
+    """
+
+    def __post_init__(
+        self,
+        as_datashader: bool = False,  # noqa: RUF033
+        as_geopandas: bool = False,  # noqa: RUF033
+    ):
+        #
+        for name, val in [
+            ("datashader", as_datashader),
+            ("geopandas", as_geopandas),
+        ]:
+            if val:
+                with sidus_warning():
+                    warnings.warn(
+                        WARN.DEPRECATION % (f"as_{name}", "backend"),
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                self.backend = name
 
 
 @dataclass(repr=False)
@@ -226,10 +395,7 @@ class CellsPointsGeomStyle(GeomStyle):
         """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
         kwargs.update(
-            {
-                "edgecolor": self.edgecolor,
-                "markersize": self.markersize,
-            }
+            {"edgecolor": self.edgecolor, "markersize": self.markersize}
         )
         return kwargs
 
@@ -428,9 +594,7 @@ class DatashaderStyle(ShapeStyle):
         raise ValueError(spread_error_msg)
 
     def compute_canvas_size(
-        self,
-        ganno: GeoDataFrame,
-        bounds: tuple[float, float, float, float] | None = None,
+        self, bounds: tuple[float, float, float, float] | None = None
     ) -> tuple[int, int]:
         """Dynamically compute the canvas size for Datashader plots.
 
@@ -445,9 +609,20 @@ class DatashaderStyle(ShapeStyle):
         #    np.array([width, height]) / self._style.canvas_scaling noqa: ERA001
         # ).astype("int32") noqa: ERA001
         #
+        if isinstance(self.data, GeoDataFrame):
+            if bounds is None:
+                bounds = self.data.total_bounds
+            n_points = len(self.data.index)
+        else:
+            if bounds is None:
+                bbox = bbox_from_points_model(self.data)
+                bounds = (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
+            partition_sizes = self.data.map_partitions(len).compute()
+            n_points = partition_sizes.sum()
+
         return estimate_2d_grid_size(
-            len(ganno.index),
-            total_bounds=ganno.total_bounds if bounds is None else bounds,
+            n_points=n_points,
+            total_bounds=bounds,
             method=self.canvas_scaling_method,
             resolution=self.resolution,
             exponent=self.canvas_exponent,

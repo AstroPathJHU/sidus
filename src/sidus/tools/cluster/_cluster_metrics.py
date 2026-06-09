@@ -130,7 +130,7 @@ class ClusterEval(TablesAnalyzer):
         adata = self.thandler.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
         labels = kmeans.fit_predict(
-            self.thandler.layer(adata, layer=self._use_rep)
+            self.tfilter.layer(adata, layer=self._use_rep)
         ).astype(str)
         adata.obs[self.cluster_key(param)] = labels
         return labels
@@ -145,7 +145,7 @@ class ClusterEval(TablesAnalyzer):
         if n_clusters < self.MIN_CLUSTERS:
             return
         ch_index = calinski_harabasz_score(
-            self.thandler.layer(adata, layer=self._use_rep), labels
+            self.tfilter.layer(adata, layer=self._use_rep), labels
         )
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
         if self._method == "leiden":

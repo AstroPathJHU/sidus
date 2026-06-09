@@ -3,7 +3,7 @@
 import pytest
 from spatialdata import get_extent
 
-from sidus.tools.handlers._shapes import ShapesHandler
+from sidus.tools.handlers._annotated import ShapesHandler
 from tests._helpers_tests import _dummy_sdata, _test_polygons
 
 

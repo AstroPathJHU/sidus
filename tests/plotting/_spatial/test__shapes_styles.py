@@ -1,5 +1,7 @@
 """Unit tests for shapes style classes used in spatial plotting."""
 
+from types import SimpleNamespace
+
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -10,10 +12,55 @@ from sidus.plotting._spatial._shapes_styles import (
     DatashaderStyle,
     DiscreteDatashaderStyle,
     GeomStyle,
+    ShapeStyle,
+    SpatialObjectStyle,
     SpotsGeomStyle,
 )
+from sidus.tools.elements._elements import TargetConfig
 
 # pylint: disable=protected-access
+
+
+class TestSpatialObjectStyle:
+    """Coverage for plot title generation and deprecated shape options."""
+
+    def test_build_plot_title_with_column_and_groups(self):
+        """Plot titles should include element label, color key, and filters."""
+        style = SpatialObjectStyle()
+        element = SimpleNamespace(
+            element_id="sampleid_test_shapes",
+            column={
+                "phenotype": TargetConfig.from_inputs("phenotype", "T-cell")
+            },
+            groups={
+                "region": TargetConfig.from_inputs(
+                    "region", ["tumor", "stroma"]
+                )
+            },
+        )
+        title = style.plot_title([element])
+        assert "Sampleid Test Shapes" in str(title)
+        assert "color by" in str(title)
+        assert "filtered on" in str(title)
+
+    def test_use_sample_fallback_when_no_elements(self):
+        """When no elements are present, sample IDs should define the title."""
+        style = SpatialObjectStyle()
+        title = style.plot_title([], samples=["pt15"])
+        assert "Sample ID" in str(title)
+
+
+class TestShapeStyle:
+    """Coverage for base shape style behavior."""
+
+    def test_set_backend_and_log_when_using_deprecated_backend_flags(
+        self, caplog
+    ):
+        """Deprecated as_datashader/as_geopandas flags should set backend."""
+        with caplog.at_level("WARNING", logger="sidus"):
+            style = ShapeStyle(as_datashader=True)
+        assert style.backend == "datashader"
+        assert "deprecated" in caplog.text.lower()
 
 
 class TestGeomStyle:

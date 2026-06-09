@@ -1,17 +1,18 @@
 """basic class for graphing and visualizing things."""
 
+import warnings
 from collections.abc import Mapping, MutableMapping
 from math import ceil
 from types import MappingProxyType
 from typing import Any, Self
 
+import dask.dataframe as dd
 import matplotlib.pyplot as plt
-from dask import dataframe as dd
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
-from sidus.logging.warnings import deprecated_arg_name
+from sidus.logging.warnings import WARN, deprecated_arg_name, sidus_warning
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import (
     ImageLayer,
@@ -20,7 +21,6 @@ from sidus.plotting._spatial._spatial_layers import (
 )
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
-    SPATIAL_ELEMENT_TYPES,
     DataElementType,
     ElementRequest,
     element,
@@ -71,7 +71,6 @@ class SpatialPlot:
             "cmap": "imshow_kwargs",
             "ctransform": "imshow_kwargs",
             "ctransform_kwargs": "imshow_kwargs",
-            "imvisible": "imshow_kwargs",
         }
     )
     # pylint: disable=too-many-arguments
@@ -122,6 +121,7 @@ class SpatialPlot:
             coordinate_system=coordinate_system,
             bbox=bbox,
             scale=scale,
+            strict=False,
         )
         #
         self.sdata = self._resolver.sdata
@@ -134,6 +134,8 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
+        imvisible = kwargs.pop("imvisible", None)
+        #
         self.plot_context = PlotContext(
             context=self._resolver.context,
             ax=ax,
@@ -148,15 +150,12 @@ class SpatialPlot:
             legend_kwargs=self.plot_context.legend_style.to_kwargs(),
             shapes_kwargs=shapes_kwargs,
         )
-        self._points = PointsLayer(
-            legend_kwargs=self.plot_context.legend_style.to_kwargs(),
-            points_kwargs=points_kwargs,
+        self._points = PointsLayer(points_kwargs=points_kwargs)
+        elements_types_to_plot = self._resolve_elements_to_plot(
+            sampleid, images, labels, shapes, points, elements_to_plot
         )
-        #
-        self._element_types_to_plot = (
-            [DataElementType(et) for et in elements_to_plot]
-            if elements_to_plot is not None
-            else SPATIAL_ELEMENT_TYPES
+        self._element_types_to_plot = self._check_imvisible_deprecation(
+            imvisible, elements_types_to_plot
         )
 
     @property
@@ -170,11 +169,74 @@ class SpatialPlot:
             raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
 
+    def _resolve_elements_to_plot(
+        self, sampleid, image, labels, shapes, points, elements_to_plot
+    ) -> None:
+        #
+        if elements_to_plot is not None:
+            return [DataElementType(et) for et in elements_to_plot]
+        #
+        if sampleid is not None:
+            return DataElementType.spatial()
+        #
+        elements_to_plot = []
+        for element_type, model in zip(
+            DataElementType.spatial(),
+            [image, labels, shapes, points],
+            strict=True,
+        ):
+            if model is not None:
+                elements_to_plot.append(element_type)
+        #
+        if not elements_to_plot:
+            return DataElementType.spatial()
+        #
+        return elements_to_plot
+
+    def _check_imvisible_deprecation(self, imvisible, elements_to_plot):
+        if imvisible is None:
+            return elements_to_plot
+        with sidus_warning():
+            warnings.warn(
+                WARN.DEPRECATION % ("imvisible", "elements_to_plot"),
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if not imvisible:
+                return [
+                    et
+                    for et in elements_to_plot
+                    if et != DataElementType.IMAGES
+                ]
+            if imvisible and DataElementType.IMAGES not in elements_to_plot:
+                elements_to_plot.append(DataElementType.IMAGES)
+        return elements_to_plot
+
+    def _layer_for_element_type(
+        self, element_type: DataElementType
+    ) -> ImageLayer | ShapesLayer | PointsLayer:
+        """Return the typed layer for an element type."""
+        if element_type == DataElementType.IMAGES:
+            return self._images
+        if element_type == DataElementType.LABELS:
+            return self._labels
+        if element_type == DataElementType.SHAPES:
+            return self._shapes
+        if element_type == DataElementType.POINTS:
+            return self._points
+        raise ValueError(
+            f"Unsupported element type for rendering: {element_type}"
+        )
+
     def _add_layer(self, request: ElementRequest) -> Self:
         """Add one request and invalidate resolved plotting state."""
         self._resolver.add_request(request=request)
         if self.ehandler is not None:
             self.ehandler = None
+        for element_type in self._element_types_to_plot:
+            if element_type == request.element_type:
+                layer = self._layer_for_element_type(element_type)
+                layer.clear_renderers()
         return self
 
     def add_image(self, *args, **kwargs) -> Self:
@@ -207,16 +269,22 @@ class SpatialPlot:
             bbox = self.ehandler.get_global_bounds()
             self.plot_context.context.bbox = bbox
 
+    def resolve_renderers(self) -> None:
+        """Resolve renderers for all elements in the handler."""
+        self.resolve()
+        for element_type in self._element_types_to_plot:
+            layer = self._layer_for_element_type(element_type)
+            layer.get_renderers(self.ehandler, self.plot_context)
+
     def _repr_pretty_(self, p, cycle):
         """Pretty print the plot object."""
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")
             return
         #
-        self.resolve()
+        self.resolve_renderers()
         #
         p.text(f"{self.__class__.__name__}(")
-        p.breakable()
         #
         with p.indent(2):
             p.breakable()
@@ -231,6 +299,11 @@ class SpatialPlot:
                 for elem in self.ehandler.elements_for(element_type):
                     p.breakable()
                     p.pretty(elem)
+                    with p.indent(4):
+                        layer = self._layer_for_element_type(element_type)
+                        if elem.element_id in layer.renderers:
+                            p.breakable()
+                            p.pretty(layer.renderers[elem.element_id])
         #
         p.breakable()
         with p.indent(2):
@@ -254,9 +327,6 @@ class SpatialPlot:
                 self.plot_context.fig_style,
                 self.plot_context.axes_style,
                 self.plot_context.legend_style,
-                self._images.style,
-                self._shapes.style,
-                self._points.style,
             ]:
                 p.breakable()
                 p.text("|- ")
@@ -273,14 +343,8 @@ class SpatialPlot:
         for element_type in self._element_types_to_plot:
             if element_type not in selected_types:
                 continue
-            if element_type == DataElementType.IMAGES:
-                self._images.show(self.ehandler, self.plot_context)
-            elif element_type == DataElementType.LABELS:
-                self._labels.show(self.ehandler, self.plot_context)
-            elif element_type == DataElementType.SHAPES:
-                self._shapes.show(self.ehandler, self.plot_context)
-            elif element_type == DataElementType.POINTS:
-                self._points.show(self.ehandler, self.plot_context)
+            layer = self._layer_for_element_type(element_type)
+            layer.show(self.ehandler, self.plot_context)
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.handle_fontsizes()

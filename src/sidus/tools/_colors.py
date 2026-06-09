@@ -9,6 +9,7 @@ import colorcet as cc
 import dask.array as da
 import matplotlib.colors as mcolors
 import numpy as np
+from dask.base import is_dask_collection
 from matplotlib import colormaps
 from matplotlib.pyplot import get_cmap
 from matplotlib.typing import ColorType
@@ -484,6 +485,10 @@ class ColorMapNormalizer:
         return np.asarray(self._color_rgbs(), dtype=float)
 
 
+def _maybe_compute(value):
+    return value.compute() if is_dask_collection(value) else value
+
+
 class DataFrameColorMapNormalizer:
     """Compatibility facade for spatial colormap handling."""
 
@@ -508,32 +513,46 @@ class DataFrameColorMapNormalizer:
         self._column = column
         self._data_df = data_df
         self._plotting_backend = plotting_backend
-        self._categorical = categorical
+        self._categorical = _maybe_compute(_maybe_compute(categorical))
         self._values = self._values_from_column()
 
-    def _values_from_column(self) -> tuple[str] | None:
-        """Get normalized color values from a dataframe column."""
-        if self._data_df is None or self._column is None:
+    def _values_from_column(self) -> tuple:
+        """Get unique values from the specified column in the data DataFrame."""
+        if self._column is None or self._column == "index":
             return None
-        #
-        df = self._data_df.rename(columns=str.lower, inplace=False)
+        df = self._data_df.rename(columns=str.lower)
         col = self._column.lower()
-        #
+
         values = df[col]
+
         if isinstance(values.dtype, CategoricalDtype):
-            return tuple(values.cat.categories.tolist())
-        #
-        return tuple(sorted(values.dropna().unique().tolist()))
+            # Dask categoricals may have unknown categories until computed.
+            if is_dask_collection(values) and not values.cat.known:
+                values = values.cat.as_known()
+
+            categories = values.cat.categories
+            categories = _maybe_compute(categories)
+
+            return tuple(categories.tolist())
+
+        uniques = values.dropna().unique()
+        uniques = _maybe_compute(uniques)
+
+        return tuple(sorted(uniques.tolist()))
 
     def _n_colors(self) -> int | None:
         """Determine the number of colors needed from values or column."""
         if not self._categorical:
             return None
         if self._values is not None:
-            return len(self._values)
+            values = _maybe_compute(self._values)
+            return len(values)
+
         if self._column is not None:
-            return int(self._data_df[self._column].nunique())
-        return len(self._data_df.index)
+            values = self._data_df[self._column]
+            return int(_maybe_compute(values.nunique()))
+
+        return int(_maybe_compute(self._data_df.index.size))
 
     def validate_cmap(self) -> None:
         """Validate and export the colormap for the configured backend."""
@@ -640,11 +659,20 @@ class ImageColorMapNormalizer:
         if cmap is not None:
             return cmap
         #
-        key = (
-            self.n_channels
-            if self.n_channels in MIFDEFCONST.MIXING_MATRIX
-            else ColorShapes.MAX_DEFAULT_COLORS.value
-        )
+        if self.n_channels in MIFDEFCONST.MIXING_MATRIX:
+            return MIFDEFCONST.MIXING_MATRIX[self.n_channels]
+        # check if 'values' are integers / string integers or proper string
+        # labels.
+        if self.values is None:
+            is_int_values = True
+        else:
+            is_int_values = all(
+                isinstance(v, int) or (isinstance(v, str) and v.isdigit())
+                for v in self.values
+            )
+        #
+        max_color = ColorShapes.MAX_DEFAULT_COLORS.value
+        key = max_color if is_int_values else max_color - 1
         cmap = list(MIFDEFCONST.MIXING_MATRIX[key].values())
         #
         if len(cmap) < self.n_channels and self.fallback_cmap is not None:

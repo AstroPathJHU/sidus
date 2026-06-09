@@ -85,13 +85,8 @@ class TestElementInputParser:
             side_effect=lambda *_: None,
         )
         mocker.patch(
-            "sidus.tools.elements._input_parsers.get_model",
-            side_effect=lambda _: "image2d",
-        )
-        mocker.patch.dict(
-            "sidus.tools.elements._input_parsers."
-            "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
-            {"image2d": "images"},
+            "sidus.tools.elements._input_parsers.DataElementType.from_data",
+            side_effect=lambda _: "images",
         )
         cs = SpatialContext(coordinate_system=False)
         sdata, out = parser._parse_direct_element_input(data, element_ids, cs)
@@ -111,13 +106,8 @@ class TestElementInputParser:
             side_effect=lambda *_: None,
         )
         mocker.patch(
-            "sidus.tools.elements._input_parsers.get_model",
-            side_effect=lambda _: "image2d",
-        )
-        mocker.patch.dict(
-            "sidus.tools.elements._input_parsers."
-            "SpatialDataCONST.MODEL_TO_ELEMENT_TYPE",
-            {"image2d": "images"},
+            "sidus.tools.elements._input_parsers.DataElementType.from_data",
+            side_effect=lambda _: "images",
         )
         cs = SpatialContext(coordinate_system=False)
         with pytest.raises(ValueError, match=r"element id was also provided"):
@@ -403,10 +393,10 @@ class TestElementRequestNormalizerInputs:
         )
 
         assert isinstance(request_set, ElementRequestSet)
-        assert request_set.sample_requests == [
+        assert request_set.sample == [
             ElementRequest(sampleid="test", element_type=DataElementType.IMAGES)
         ]
-        assert request_set.element_requests == [
+        assert request_set.element == [
             ElementRequest(
                 element_id="hires_image",
                 element_type=DataElementType.IMAGES,

@@ -33,10 +33,7 @@ from sidus.shared._constants import (
 )
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import update_sidus_attrs
-from sidus.shared.utils.sdata_utils import (
-    lookup_element,
-    sidus_element_label,
-)
+from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
 
 
 @_docstring.interpd
@@ -97,10 +94,7 @@ class VisiumSample(PathUtils):
         table = sdata[SpatialDataCONST.TABLE_ID]
         region, _, instance_key = get_table_keys(table)
         #
-        sdata[region].set_index(
-            sdata[region].index.astype(str),
-            inplace=True,  # noqa: PD002
-        )
+        sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
     def _get_image_labels(self, sdata):

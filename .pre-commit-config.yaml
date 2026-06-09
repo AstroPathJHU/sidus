@@ -21,4 +21,7 @@ repos:
     hooks:
       - id: ruff-check
         args: [ --verbose ]
+        files: ^(src|test)/
       - id: ruff-format
+        args: [ --verbose ]
+        files: ^(src|test)/

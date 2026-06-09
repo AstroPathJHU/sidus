@@ -1,6 +1,7 @@
 """Defines base elements for ``sidus`` and the element registry."""
 
 from sidus.tools.elements._elements import (
+    DataElementType,
     images,
     labels,
     points,
@@ -14,6 +15,7 @@ from sidus.tools.elements._resolver import (
 )
 
 __all__ = (
+    "DataElementType",
     "build_element_requests",
     "images",
     "labels",

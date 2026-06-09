@@ -21,22 +21,22 @@ class TestElementRequestSet:
         """Extending request sets should merge sample_base, append requests."""
         first = ElementRequestSet(
             sample_base={"sampleA": {"foo": "one"}},
-            sample_requests=[ElementRequest(sampleid="sampleA")],
-            element_requests=[ElementRequest(element_type="images")],
+            sample=[ElementRequest(sampleid="sampleA")],
+            element=[ElementRequest(element_type="images")],
             base_config={"scale": 1},
         )
         second = ElementRequestSet(
             sample_base={"sampleA": {"foo": "two", "bar": "x"}},
-            sample_requests=[ElementRequest(sampleid="sampleB")],
-            element_requests=[ElementRequest(element_type="shapes")],
+            sample=[ElementRequest(sampleid="sampleB")],
+            element=[ElementRequest(element_type="shapes")],
             base_config={"scale": 2, "bbox": (0, 1, 0, 1)},
         )
 
         first.extend(second)
 
         assert first.sample_base["sampleA"] == {"foo": "two", "bar": "x"}
-        assert len(first.sample_requests) == 2
-        assert len(first.element_requests) == 2
+        assert len(first.sample) == 2
+        assert len(first.element) == 2
         assert first.base_config["scale"] == 2
         assert first.base_config["bbox"] == (0, 1, 0, 1)
 
@@ -56,7 +56,7 @@ class TestElementRequestSetCandidates:
         """A sample default expands to one request per element type."""
         request_set = ElementRequestSet()
         sample_request = ElementRequest(sampleid="sampleA")
-        request_set.sample_requests.append(sample_request)
+        request_set.sample.append(sample_request)
 
         out = request_set.requests_for_sample("sampleA", None)
 
@@ -64,12 +64,12 @@ class TestElementRequestSetCandidates:
         element_types = ["images", "labels", "shapes", "points", "tables"]
         expected = [
             ResolvedCandidate(
-                None,
-                sample_request,
                 ElementRequest(
                     element_type=element_type,
                     sampleid="sampleA",
                 ),
+                None,
+                sample_request,
             )
             for element_type in element_types
         ]
@@ -78,7 +78,7 @@ class TestElementRequestSetCandidates:
     def test_requests_for_multiple_element_types(self):
         """Global element requests replicate into the sample scope."""
         request_set = ElementRequestSet()
-        element_requests = [
+        elements = [
             ElementRequest(
                 name="cells",
                 element_id="cells",
@@ -90,64 +90,62 @@ class TestElementRequestSetCandidates:
                 element_type=DataElementType.IMAGES,
             ),
         ]
-        sample_request = ElementRequest(sampleid="sampleA")
-        request_set.element_requests.extend(element_requests)
-        request_set.sample_requests.append(sample_request)
+        sample = ElementRequest(sampleid="sampleA")
+        request_set.element.extend(elements)
+        request_set.sample.append(sample)
 
         out = request_set.requests_for_sample("sampleA", None)
 
         assert len(out) == 5
         assert out[:2] == [
             ResolvedCandidate(
-                element_requests[0],
-                sample_request,
                 ElementRequest(
                     name="cells",
                     element_id="cells",
                     element_type=DataElementType.SHAPES,
                     sampleid="sampleA",
                 ),
+                elements[0],
+                sample,
             ),
             ResolvedCandidate(
-                element_requests[1],
-                sample_request,
                 ElementRequest(
                     name="hires",
                     element_id="hires",
                     element_type=DataElementType.IMAGES,
                     sampleid="sampleA",
                 ),
+                elements[1],
+                sample,
             ),
         ]
 
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
         request_set = ElementRequestSet()
-        sample_request = ElementRequest(kwargs={"foo": "sample"})
-        request_set.sample_requests.append(sample_request)
+        sample = ElementRequest(kwargs={"foo": "sample"})
+        request_set.sample.append(sample)
 
         out = request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
-
         assert out == [
             ResolvedCandidate(
-                None,
-                sample_request,
                 ElementRequest(
                     sampleid="sampleA",
                     element_type=DataElementType.SHAPES,
                     kwargs={"foo": "sample"},
                 ),
+                None,
+                sample,
             )
         ]
 
+    # pylint: disable=protected-access
     def test_merge_requests_rejects_conflicting_sampleid(self):
         """Merged requests must match the active sample scope."""
         with pytest.raises(ValueError, match=r"requested sampleid"):
             ElementRequestSet._merge_candidate(
                 sampleid="sampleA",
                 name="cells",
-                element_request=ElementRequest(
-                    name="cells", sampleid="sampleB"
-                ),
-                sample_request=None,
+                element=ElementRequest(name="cells", sampleid="sampleB"),
+                sample=None,
             )

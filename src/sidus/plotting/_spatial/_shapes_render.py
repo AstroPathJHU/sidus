@@ -2,7 +2,9 @@
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from typing import Any
 
+import dask.dataframe as dd
 import datashader as ds
 import datashader.transfer_functions as tf
 import numpy as np
@@ -10,9 +12,8 @@ from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Colormap
-from spatialdata.transformations import get_transformation
 
-from sidus.plotting._spatial._base_styles import PlotContext, ShapeStyle
+from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     CellsPolygonGeomStyle,
@@ -21,39 +22,30 @@ from sidus.plotting._spatial._shapes_styles import (
     DiscreteDatashaderStyle,
     DiscreteGeomLegend,
     GeomStyle,
+    PointsStyle,
+    ShapeStyle,
+    SpatialObjectStyle,
     SpotsGeomStyle,
 )
 from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _column_to_category, _is_discrete
 from sidus.tools._colors import validate_dataframe_cmap
+from sidus.tools.apply_transforms import (
+    apply_transforms_to_dask_dataframe,
+    apply_transforms_to_geodataframe,
+)
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
+    PointsElement,
     ShapesElement,
 )
-from sidus.tools.handlers._shapes import ShapesHandler
-from sidus.tools.spatial import (
-    _geom_to_point,
-    _is_point,
-    apply_transform_to_geodataframe,
-)
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.tools.spatial import _geom_to_point, _is_point
 
 
-class ShapesRenderBase:
-    """Base class for shared methods used when plotting datashader or geoms.
-
-    Provides methods for handling the shape scaling and handling color map
-    inputs.
-
-    Args:
-        geom_data: The data to plot.
-        geom_kwargs: Plotting input arguments for the current shape.
-        shape_key: The shape type that is being plotted, used to determine the
-            default settings for that shape type (annos, shapes, spots, cells).
-        shapes: The :class:`.ShapesHandler` object for the current plot with
-            the appropriate bounding box and transforms to apply.
-        ax: The axis to plot on.
-    """
+class ShapesGeomRender:
+    """Class for plotting the shapes as geometries."""
 
     def __init__(
         self,
@@ -62,7 +54,6 @@ class ShapesRenderBase:
             | CellsPolygonGeomStyle
             | CellsPointsGeomStyle
             | SpotsGeomStyle
-            | DatashaderStyle
         ),
         shape_key: str,
         plot_context: PlotContext,
@@ -71,21 +62,19 @@ class ShapesRenderBase:
         self.shape_key = shape_key
         self.plot_context = plot_context
 
-    def _transform_geometries(self):
-        """Apply coordinate transformation to geometries for plotting."""
-        transform = get_transformation(
-            self.style.data, self.plot_context.context.coordinate_system
-        )
-        self.style.data = apply_transform_to_geodataframe(
-            self.style.data, transform
-        )
-
-    def resolve_geometries(self):
-        """Apply coordinate transformation to geometries for plotting."""
-
-
-class ShapesGeomRender(ShapesRenderBase):
-    """Class for plotting the shapes as geometries."""
+    def _repr_pretty_(self, p, cycle):
+        """Return a detailed string representation of this element."""
+        #
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        p.text(f"{self.__class__.__name__}:")
+        #
+        with p.indent(4):
+            p.breakable()
+            p.text("|- ")
+            p.pretty(self.style)
 
     def resolve_geometries(self):
         """Apply coordinate transformation to geometries for plotting."""
@@ -99,7 +88,9 @@ class ShapesGeomRender(ShapesRenderBase):
         #
         self.style.set_markersize(self.style.data)
         # scale the geometry if needed
-        self._transform_geometries()
+        self.style.data = apply_transforms_to_geodataframe(
+            self.style.data, self.plot_context.context.coordinate_system
+        )
 
     def _column_boundaries(self):
         """Plot boundaries colored by column values.
@@ -172,8 +163,42 @@ class ShapesGeomRender(ShapesRenderBase):
         self._plot_boundaries()
 
 
-class ShapesDatashaderRender(ShapesRenderBase):
+class DatashaderRender:
     """class for plotting the shapes using datashader."""
+
+    def __init__(
+        self,
+        style: DatashaderStyle | DiscreteDatashaderStyle,
+        shape_key: str,
+        plot_context: PlotContext,
+    ):
+        self.style = style
+        self.shape_key = shape_key
+        self.plot_context = plot_context
+        self._transformed_points = None
+
+    def _repr_pretty_(self, p, cycle):
+        """Return a detailed string representation of this element."""
+        #
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        p.text(f"{self.__class__.__name__}:")
+        #
+        with p.indent(4):
+            p.breakable()
+            p.text("|- ")
+            p.pretty(self.style)
+            #
+            bbox = self.plot_context.context.bbox
+            canvas = self.style.compute_canvas_size(
+                (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
+            )
+            #
+            p.breakable()
+            p.text("|- canvas_size: ")
+            p.pretty(canvas)
 
     def _validate_span_for_colorize(self, agg):
         """Handle colors and check the data span for datashader."""
@@ -192,14 +217,21 @@ class ShapesDatashaderRender(ShapesRenderBase):
             self.style.cmap = cmap
             self.style.color_key = cmap
 
-    def resolve_geometries(self):
-        """Apply coordinate transformation to geometries for datashader."""
+    def resolve_data_values(self):
+        """Apply coordinate transformation to data values for datashader."""
         if self.style.column:
             self.style.data.dropna(subset=[self.style.column], inplace=True)
-        #
-        self.style.data = _geom_to_point(self.style.data)
-        #
-        self._transform_geometries()
+        if isinstance(self.style.data, GeoDataFrame):
+            self.style.data = _geom_to_point(self.style.data)
+            #
+            self.style.data = apply_transforms_to_geodataframe(
+                self.style.data, self.plot_context.context.coordinate_system
+            )
+        else:
+            #
+            self._transformed_points = apply_transforms_to_dask_dataframe(
+                self.style.data, self.plot_context.context.coordinate_system
+            )
 
     def _get_canvas(
         self,
@@ -208,7 +240,7 @@ class ShapesDatashaderRender(ShapesRenderBase):
         bbox = self.plot_context.context.bbox
         extent = (bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin)
         #
-        width, height = self.style.compute_canvas_size(self.style.data)
+        width, height = self.style.compute_canvas_size()
         return (
             ds.Canvas(
                 plot_width=width,
@@ -219,17 +251,23 @@ class ShapesDatashaderRender(ShapesRenderBase):
             extent,
         )
 
+    def _render_to_canvas(self, canvas, agg_function) -> Any:
+        """Aggregate the data onto the canvas."""
+        if isinstance(self.style.data, GeoDataFrame):
+            return canvas.points(
+                self.style.data, geometry="geometry", agg=agg_function
+            )
+        return canvas.points(self.style.data, x="x", y="y", agg=agg_function)
+
     def render(self) -> None:
         """Render the Datashader plot and overlay it on the Matplotlib axis."""
-        self.resolve_geometries()
+        self.resolve_data_values()
         #
         agg_function = self.style.get_agg_func(self.style.data)
         # Create Datashader canvas and apply aggregation
         canvas, extent = self._get_canvas()
         #
-        agg = canvas.points(
-            self.style.data, geometry="geometry", agg=agg_function
-        )
+        agg = self._render_to_canvas(canvas, agg_function)
         if self.style.spread is not None:
             agg = tf.spread(agg, **asdict(self.style.spread))
         if self.style.dynspread is not None:
@@ -250,59 +288,28 @@ class ShapesDatashaderRender(ShapesRenderBase):
         # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
 
-class ShapesRenderer:
+class AnnotatedRendererFactory:
     """Factory for resolving style kwargs for shapes plotting.
 
     Args:
-        shapes_handler: ShapesHandler instance to access shape elements.
+        handler: Handler instance to access elements or element request.
         plot_context: PlotContext instance with global plotting settings.
-        style: Initial ShapeStyle to use as a base for resolving styles.
+        style: Initial style to use as a base for resolving styles.
     """
 
     def __init__(
         self,
-        shapes: ShapesHandler | ElementRequest,
+        handler: ShapesHandler | ElementRequest,
         plot_context: PlotContext,
-        style: ShapeStyle,
+        style: SpatialObjectStyle,
     ):
 
-        self.shapes = shapes
+        self.handler = handler
         self.plot_context = plot_context
         self._init_style = style
         self.style = style
 
-    def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
-        """Separates cells and annotation geometries.
-
-        Cell geometeries are identified by having a "cellid" column and
-        annotations by having a "lname" column.
-        """
-        if "lname" in ganno.columns:
-            return ganno[ganno["lname"].notna()].copy(), "annos"
-        if "cellid" in ganno.columns:
-            return ganno[ganno["cellid"].notna()].copy(), "cells"
-        if "cell_id" in ganno.columns:
-            return ganno[ganno["cell_id"].notna()].copy(), "cells"
-        if "spot_id" in ganno.columns:
-            return ganno[ganno["spot_id"].notna()].copy(), "spots"
-        return ganno.copy(), "shapes"
-
-    def _update_shapes_style(
-        self, element_id: str, ganno: GeoDataFrame, shape_type: str
-    ):
-        """Update style and optionally re-resolve image properties."""
-        #
-        if isinstance(self.shapes, ElementRequest):
-            shape_element = ShapesElement.from_request(
-                element_id, DataElementType.SHAPES, self.shapes
-            )
-        else:
-            shape_element = self.shapes.get_element(element_id, as_object=False)
-        self.style = ShapeStyle.from_element(
-            ganno, shape_element, self._init_style, f"{shape_type}_kwargs"
-        )
-
-    def _resolve_column(self, shape_type: str) -> None:
+    def _resolve_column(self) -> None:
         #
         column = None
         column_filter = self.style.column
@@ -318,17 +325,8 @@ class ShapesRenderer:
                     f"for column filter - {column_filter}"
                 )
                 raise ValueError(msg)
-            if column in ("cellid", "cell_id", "spot_id"):
-                column = None
-
-        if (
-            shape_type == "annos"
-            and self.style.color is None
-            and column is None
-        ):
-            column = "lname"
         #
-        self.style.column = column
+        return column, column_filter
 
     def _is_discrete(self, ganno: GeoDataFrame) -> bool:
         column = self.style.column
@@ -365,6 +363,78 @@ class ShapesRenderer:
             categorical=discrete,
         )
 
+    def _resolve_datashader_style(
+        self, *, discrete: bool
+    ) -> DatashaderStyle | DiscreteDatashaderStyle:
+        """Resolve style for datashader plotting."""
+        return DiscreteDatashaderStyle if discrete else DatashaderStyle
+
+
+class ShapesRendererFactory(AnnotatedRendererFactory):
+    """Factory for resolving style kwargs for shapes plotting.
+
+    Args:
+        shapes: ShapesHandler instance to access shape elements.
+        plot_context: PlotContext instance with global plotting settings.
+        style: Initial ShapeStyle to use as a base for resolving styles.
+    """
+
+    def __init__(
+        self,
+        shapes: ShapesHandler | ElementRequest,
+        plot_context: PlotContext,
+        style: ShapeStyle,
+    ):
+        super().__init__(shapes, plot_context, style)
+
+    def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
+        """Separates cells and annotation geometries.
+
+        Cell geometeries are identified by having a "cellid" column and
+        annotations by having a "lname" column.
+        """
+        if "lname" in ganno.columns:
+            return ganno[ganno["lname"].notna()].copy(), "annos"
+        if "cellid" in ganno.columns:
+            return ganno[ganno["cellid"].notna()].copy(), "cells"
+        if "cell_id" in ganno.columns:
+            return ganno[ganno["cell_id"].notna()].copy(), "cells"
+        if "spot_id" in ganno.columns:
+            return ganno[ganno["spot_id"].notna()].copy(), "spots"
+        return ganno.copy(), "shapes"
+
+    def _update_shapes_style(
+        self, element_id: str, ganno: GeoDataFrame, shape_type: str
+    ):
+        """Update style and optionally re-resolve image properties."""
+        #
+        if isinstance(self.handler, ElementRequest):
+            shape_element = ShapesElement.from_request(
+                element_id, DataElementType.SHAPES, self.handler
+            )
+        else:
+            shape_element = self.handler.get_element(
+                element_id, as_object=False
+            )
+        self.style = ShapeStyle.from_element(
+            ganno, shape_element, self._init_style, f"{shape_type}_kwargs"
+        )
+
+    def _resolve_column_for_shapes(self, shape_type: str) -> None:
+        """Resolve column for shapes based on shape type."""
+        column, column_filter = self._resolve_column()
+        if column_filter and column in ("cellid", "cell_id", "spot_id"):
+            column = None
+        #
+        if (
+            shape_type == "annos"
+            and self.style.color is None
+            and column is None
+        ):
+            column = "lname"
+        #
+        self.style.column = column
+
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: str
     ) -> (
@@ -391,20 +461,14 @@ class ShapesRenderer:
         """Resolve legend style."""
         return DiscreteGeomLegend if discrete else ContinuousGeomLegend
 
-    def _resolve_datashader_style(
-        self, *, discrete: bool
-    ) -> DatashaderStyle | DiscreteDatashaderStyle:
-        """Resolve style for datashader plotting."""
-        return DiscreteDatashaderStyle if discrete else DatashaderStyle
-
-    def resolve_shape_renderer(
+    def resolve_renderer(
         self, element_id: str, ganno: GeoDataFrame
-    ) -> ShapesGeomRender | ShapesDatashaderRender | None:
+    ) -> ShapesGeomRender | DatashaderRender | None:
         """Resolve shape key, style, and merged kwargs for one element."""
         shape_clone, shape_type = self._get_shape_key(ganno)
         #
         self._update_shapes_style(element_id, shape_clone, shape_type)
-        self._resolve_column(shape_type)
+        self._resolve_column_for_shapes(shape_type)
         #
         if (
             self.style.column is not None
@@ -435,7 +499,7 @@ class ShapesRenderer:
         elif self.style.backend == "datashader":
             #
             style_cls = self._resolve_datashader_style(discrete=discrete)
-            render_cls = ShapesDatashaderRender
+            render_cls = DatashaderRender
             #
         else:
             msg = (
@@ -446,3 +510,53 @@ class ShapesRenderer:
         #
         style = style_cls.from_inputs(**asdict(self.style))
         return render_cls(style, shape_type, self.plot_context)
+
+
+class PointsRendererFactory(AnnotatedRendererFactory):
+    """Factory for resolving style kwargs for point shapes plotting."""
+
+    def __init__(
+        self,
+        points: PointsHandler | ElementRequest,
+        plot_context: PlotContext,
+        style: ShapeStyle,
+    ):
+        super().__init__(points, plot_context, style)
+
+    def _update_points_style(
+        self, element_id: str, panno: dd.DataFrame
+    ) -> None:
+        """Update style and optionally re-resolve image properties."""
+        #
+        if isinstance(self.handler, ElementRequest):
+            points_element = PointsElement.from_request(
+                element_id, DataElementType.POINTS, self.handler
+            )
+        else:
+            points_element = self.handler.get_element(
+                element_id, as_object=False
+            )
+        self.style = PointsStyle.from_element(
+            panno, points_element, self._init_style
+        )
+
+    def resolve_renderer(
+        self, element_id: str, panno: dd.DataFrame
+    ) -> DatashaderRender | None:
+        """Resolve style and merged kwargs for point geometries."""
+        #
+        self._update_points_style(element_id, panno)
+        self.style.column, _ = self._resolve_column()
+        #
+        if (
+            self.style.column is not None
+            and panno[self.style.column].isnull().all().compute()
+        ):
+            return None
+        #
+        discrete = self._is_discrete(panno).compute()
+        self._resolve_cmap(panno, "datashader", discrete=discrete)
+        #
+        style_cls = self._resolve_datashader_style(discrete=discrete)
+        style = style_cls.from_inputs(**asdict(self.style))
+        return DatashaderRender(style, "points", self.plot_context)

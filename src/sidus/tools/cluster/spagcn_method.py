@@ -13,20 +13,13 @@ import torch
 from scipy.spatial.distance import cdist
 from skimage import measure
 from spatialdata.models import get_table_keys
-from spatialdata.transformations import get_transformation
-from xarray import DataTree
 
-from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._math import choose_bandwidth
-from sidus.shared.utils.sdata_utils import lookup_element
+from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
-from sidus.tools.handlers._tables import (
-    TablesAnalyzer,
-    _get_regions_in_table,
-)
+from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.spatial import (
-    apply_transform_to_geodataframe,
     label_matrix_from_geometries,
 )
 
@@ -112,7 +105,7 @@ def _tune_resolution(
 
 
 @_docstring.interpd
-class ClusterSpatialSpaGCN(TablesAnalyzer):
+class ClusterSpatialSpaGCN:
     """Default pipelines to cluster based on expression data (i.e. non-spatial).
 
     Three pipelines exist, one for basic workflow in `scanpy`, one using
@@ -120,41 +113,44 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
     to import a file with the clustering data.
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, use_tables_filter=True, **kwargs)
-
-    def _find_image(self, table_name: str, image_element_id=None):
-        image = lookup_element(
-            self.thandler.sdata.images,
-            image_element_id,
-            sampleid=table_name.rsplit(DCONST.LABEL_SPACER, 1)[0],
-            expected=1,
+    def __init__(
+        self,
+        *args,
+        coordinate_system: str | None = None,
+        strict: bool = False,
+        **kwargs,
+    ):
+        #
+        cs = coordinate_system if coordinate_system is not None else False
+        self.ehandler = ElementHandler.from_inputs(
+            *args, coordinate_system=cs, strict=strict, **kwargs
         )
-        return image[0]
+        self.input_coordinate_system = coordinate_system
 
-    def _get_transformation(self, image_id, shapes_id):
-        tforms = get_transformation(self.thandler.sdata[image_id], get_all=True)
-        #
-        if shapes_id in tforms:
-            return tforms[shapes_id]
-        if "global" in tforms:
-            return tforms["global"]
-        raise ValueError(
-            f"could not find transformation for shapes {shapes_id} "
-            f"and image {image_id}"
+    def _get_sample_context(self, sampleid: str) -> ElementHandler:
+        """Get an ElementHandler for a given sampleid."""
+        sample_context = self.ehandler.get_sample_context(
+            sampleid=sampleid, coordinate_system=self.input_coordinate_system
         )
+        n_tables = len(sample_context.tables)
+        n_images = len(sample_context.images)
+        n_shapes = len(sample_context.shapes)
+        #
+        if n_tables != 1 or n_images != 1 or n_shapes != 1:
+            msg = (
+                "Exactly one table, one image, and one shape must be present "
+                f"per sample to run SpaGCN. Got the following for {sampleid=} "
+                f"elements: {n_tables} tables, {n_images} images, and "
+                f"{n_shapes} shapes, with ids {sample_context.element_ids}. "
+                "Please filter the elements to meet this requirement."
+            )
+            raise ValueError(msg)
+        #
+        return sample_context
 
-    def _find_shapes(self, table_name: str, image_id):
+    def _label_to_adjacency(self, label_matrix, image, x, y):
         #
-        table = self.thandler.table(table_name)
-        region, _, instance_key = get_table_keys(table)
-        tform = self._get_transformation(image_id, region)
-        #
-        shapes = self.thandler.sdata.shapes[region]
-        #
-        return _get_regions_in_table(table, shapes, instance_key), tform
-
-    def _label_to_adjacency(self, label_matrix, image_data, x, y):
+        image_data = image.transpose("y", "x", "c").data.compute()
         stats = measure.regionprops_table(
             label_matrix,
             intensity_image=image_data,
@@ -174,36 +170,44 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         #
         return cdist(_x, _x, metric="euclidean")
 
-    def _get_adjacency(self, image_id, shapes, tform):
+    def _get_adjacency(self, sample_context: ElementHandler):
         #
-        image = self.thandler.sdata[image_id]
+        scale = sample_context.images.get_scale()
+        scale = scale if scale is not None else "0"
+        image = sample_context.images.get_image(scale=scale)
         #
-        if isinstance(image, DataTree):
-            image = image["scale0"]
+        anno = sample_context.shapes.get_element()
+        table = sample_context.tables.get_element()
+        _, _, instance_key = get_table_keys(table)
         #
-        image_data = image["image"].transpose("y", "x", "c").data.compute()
+        if anno.index.name != instance_key:
+            anno = anno.set_index(instance_key)
+        #
+        anno = anno.loc[anno.index.notna()]
+        common_mask = anno.index.isin(table.obs.loc[:, instance_key])
+        anno = anno.loc[common_mask]
         #
         label_matrix = label_matrix_from_geometries(
-            shapes, transforms=tform, inverse=True, shape=image_data.shape[:2]
+            anno,
+            coordinate_system=sample_context.context.coordinate_system,
+            shape=image.shape[-2:],
         )
         #
-        gdf = apply_transform_to_geodataframe(
-            shapes, transforms=tform, inverse=True, copy=True
+        gdf = apply_transforms_to_geodataframe(
+            anno,
+            coordinate_system=sample_context.context.coordinate_system,
+            copy=True,
         )
         #
         y = gdf.geometry.x.to_numpy()
         x = gdf.geometry.y.to_numpy()
         #
-        adj = self._label_to_adjacency(label_matrix, image_data, x, y)
+        adj = self._label_to_adjacency(label_matrix, image, x, y)
         #
         bandwidth = choose_bandwidth(adj, k_target=0.5)
         px = np.array([x, y]).T.astype(np.float32)
         #
         return np.exp(-1 * (adj**2) / (2 * (bandwidth**2))), px
-
-    def _get_rep(self, table_name, use_rep):
-        adata = self.thandler.table(table_name)
-        return self.thandler.layer(adata, layer=use_rep)
 
     def _refine_spagcn(self, labels, px):
         #
@@ -231,9 +235,9 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
 
         return [code_to_label[c] for c in out_codes]
 
-    def _store_results(self, table_name, y_pred, px):
+    def _store_results(self, sample_context: ElementHandler, y_pred, px):
         #
-        adata = self.thandler.table(table_name)
+        adata = self.ehandler.tables.table(sample_context.tables.table_name)
         adata.obs["pred"] = y_pred
         adata.obs["pred"] = adata.obs["pred"].astype("category")
         #
@@ -242,15 +246,13 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
         adata.obs["refined_pred"] = refined_pred
         adata.obs["refined_pred"] = adata.obs["refined_pred"].astype("category")
 
-    def _spagcn(self, table_name, n_clusters, image_element_id, use_rep):
+    def _spagcn(self, sample, n_clusters, use_rep):
         #
-        x = self._get_rep(table_name, use_rep)
-        image_id = self._find_image(
-            table_name, image_element_id=image_element_id
-        )
-        shapes, tform = self._find_shapes(table_name, image_id)
+        sample_context = self._get_sample_context(sample)
         #
-        adj, px = self._get_adjacency(image_id, shapes, tform)
+        x = sample_context.tables_filter.layer(layer=use_rep)
+        #
+        adj, px = self._get_adjacency(sample_context)
         #
         _set_rand_seeds()
         tuned_res = _tune_resolution(x, adj, n_clusters)
@@ -263,16 +265,15 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
             torch.tensor(adj.copy(), dtype=torch.float32),
         )
         #
-        self._store_results(table_name, y_pred, px)
+        self._store_results(sample_context, y_pred, px)
 
     @_docstring.interpd
     def spagcn(
         self,
         *,
-        on_project: bool = False,
+        on_project: bool = True,
         on_samples: bool = True,
         n_clusters: int = 7,
-        image_element_id=None,
         use_rep="X_pca",
     ) -> None:
         """Run SpaGCN on a set of samples.
@@ -281,40 +282,44 @@ class ClusterSpatialSpaGCN(TablesAnalyzer):
             %(on_project)s
             %(on_samples)s
             n_clusters: Number of clusters to converge on (Defaults to 7).
-            image_element_id: Optional image element selector.
             use_rep: Table layer or embedding key to use as input.
         """
-        table_names = self.thandler.get_tables_to_iter(
+        samples = self.ehandler.tables.get_samples_to_iter(
             on_project=on_project, on_samples=on_samples
         )
-        #
-        for c_table_name in table_names:
-            self._spagcn(c_table_name, n_clusters, image_element_id, use_rep)
+        for sample in samples:
+            self._spagcn(sample, n_clusters, use_rep)
 
 
 @_docstring.interpd
 def spagcn(
     *args,
-    on_project: bool = False,
+    on_project: bool = True,
     on_samples: bool = True,
     n_clusters: int = 7,
-    image_element_id=None,
-    use_rep="X_pca",
+    use_rep: str = "X_pca",
     **kwargs,
 ):
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %(data_args)s
+        %(sampleid_args)s
+        %(images_args)s
+        %(shapes_args)s
+        %(tables_args)s
+        %(coordinate_system_args)s
+        %(bbox_args)s
         %(on_project)s
         %(on_samples)s
         n_clusters: Number of clusters to converge on (Defaults to 7).
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        use_rep: Table layer or embedding key to use as input
+            (Defaults to "X_pca").
+        **kwargs: Arguments to pass to the ElementHandler.
     """
     ClusterSpatialSpaGCN(*args, **kwargs).spagcn(
         on_project=on_project,
         on_samples=on_samples,
         n_clusters=n_clusters,
-        image_element_id=image_element_id,
         use_rep=use_rep,
     )

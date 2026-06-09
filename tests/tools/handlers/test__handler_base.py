@@ -52,13 +52,11 @@ class TestDataHandlerBase:
             ImagesElement(
                 name="hires",
                 element_id="test_hires_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
             ),
             ImagesElement(
                 name="lowres",
                 element_id="test_lowres_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test2",
             ),
         )
@@ -79,13 +77,11 @@ class TestDataHandlerBase:
             ImagesElement(
                 name="hires",
                 element_id="test_hires_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
             ),
             ImagesElement(
                 name="lowres",
                 element_id="test_lowres_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
             ),
         ]
@@ -115,7 +111,6 @@ class TestDataHandlerBase:
             ImagesElement(
                 name="hires",
                 element_id="test_hires_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
             )
         ]
@@ -160,7 +155,6 @@ class TestDataHandlerBase:
         element = ImagesElement(
             name="hires",
             element_id="test_hires_image",
-            element_type=DataElementType.IMAGES,
             sampleid="test",
         )
         context = SpatialContext(coordinate_system="global")
@@ -217,14 +211,12 @@ class TestDataHandlerBase:
             ImagesElement(
                 name="hires",
                 element_id="test_hires_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
                 bbox=(0, 10, 0, 8),
             ),
             ImagesElement(
                 name="lowres",
                 element_id="test_lowres_image",
-                element_type=DataElementType.IMAGES,
                 sampleid="test",
                 bbox=(2, 12, -2, 6),
             ),
@@ -242,7 +234,6 @@ class TestDataHandlerBase:
             TablesElement(
                 name="table",
                 element_id="test_rna",
-                element_type=DataElementType.TABLES,
                 sampleid="test",
             )
         ]

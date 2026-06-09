@@ -105,17 +105,6 @@ class TablesHandler(DataHandlerBase):
         """Tables with :term:`datatype_key` for current ``dtype``."""
         return self.__get_dtype_keys(self.sidus_key_groups[1])
 
-    @property
-    def sampleid(self) -> str | None:
-        """The :term:`sampleid` for the current instance.
-
-        If there is only one sample key for the dtype group, that is returned.
-        Otherwise None is returned and the sampleid should be specified for
-        methods that require it.
-        """
-        sample = [s for s in self.samples if s is not None]
-        return sample[0] if len(sample) == 1 else None
-
     def __get_dtype_keys(self, datatype_group: Mapping[str, Any]) -> list[str]:
         """Get the keys for the specified groups."""
         if self.dtype is None:
@@ -249,6 +238,23 @@ class TablesHandler(DataHandlerBase):
 
         return list(table_names)
 
+    def get_samples_to_iter(
+        self, *, on_project: bool = True, on_samples: bool = True
+    ) -> list:
+        """Builds a list of sampleids to iter on based on the input."""
+        if self.sampleid is not None:
+            return [self.sampleid]
+        #
+        samples = set()
+        #
+        if on_samples:
+            samples |= set(self.sample_keys)
+        #
+        if on_project and self.has_project_table:
+            samples.add("merged")
+        #
+        return list(samples)
+
     # pylint: disable=keyword-arg-before-vararg
     @_docstring.interpd
     def apply_method_to_tables(
@@ -359,8 +365,37 @@ class TablesHandler(DataHandlerBase):
                     }
 
 
-class TablesFilter(TablesHandler):
-    """General utilities for filtering table elements and selecting data."""
+class TablesFilter:
+    """General utilities for filtering table elements and selecting data.
+
+    Args:
+        thandler: A :class:`~.TablesHandler` instance to use for filtering
+            and data selection.
+    """
+
+    def __init__(self, thandler: TablesHandler):
+        self.thandler: TablesHandler = thandler
+
+    @_docstring.interpd
+    @classmethod
+    def from_inputs(cls, *args, **kwargs):
+        """Build a local-scope handler by normalizing and resolving inputs.
+
+        Args:
+            data: The :class:`~spatialdata.SpatialData` instance or an
+                :class:`~anndata.AnnData` instance containing the table of
+                interest.
+            %(sampleid_args)s
+            %(tables_args)s
+            %(column_args)s
+            %(groups_args)s
+            dtype: The datatype for the view. By default will be inferred from
+                the `table_name` :term:`datatype_key`.
+            layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
+                interest to use.
+        """
+        thandler = TablesHandler.from_inputs(*args, **kwargs)
+        return cls(thandler)
 
     @staticmethod
     def __evaluate_obsm_condition(
@@ -403,9 +438,9 @@ class TablesFilter(TablesHandler):
         #
         instance_mask = [common_mask] if common_mask is not None else []
         #
-        if self.sampleid is not None:
+        if self.thandler.sampleid is not None:
             instance_mask.append(
-                table.obs[get_sidus_keys(table)[2]] == self.sampleid
+                table.obs[get_sidus_keys(table)[2]] == self.thandler.sampleid
             )
         #
         for group, group_kwargs in table_groups.items():
@@ -428,7 +463,7 @@ class TablesFilter(TablesHandler):
         table: str | AnnData | None = None,
     ) -> ak.Array:
         """Get the awkward field from the table using the obsm_group."""
-        table = self.table(table)
+        table = self.thandler.table(table)
         #
         if isinstance(column, str):
             column = column.split(":")
@@ -483,7 +518,7 @@ class TablesFilter(TablesHandler):
         if not groups:
             return common_mask, None
         #
-        table = self.table(table)
+        table = self.thandler.table(table)
         #
         common_mask = self._handle_tables_groups_filter(
             groups, table, common_mask
@@ -507,8 +542,8 @@ class TablesFilter(TablesHandler):
         self, table: str | AnnData | None = None, layer: str | None = None
     ) -> np.ndarray | csr_matrix:
         #
-        table = self.table(table)
-        layer = layer if layer is not None else self.layer_name
+        table = self.thandler.table(table)
+        layer = layer if layer is not None else self.thandler.layer_name
         #
         if layer in (None, "X"):
             return table.X
@@ -532,7 +567,7 @@ class TablesFilter(TablesHandler):
     ):
         """Get the layer of the table with optional filtering and subsetting."""
         #
-        table = self.table(table)
+        table = self.thandler.table(table)
         #
         if common_mask is not None:
             table = table[common_mask]
@@ -571,8 +606,8 @@ class TablesFilter(TablesHandler):
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
         if common_mask is not None:
-            return self.table(table).obs.loc[common_mask, column]
-        return self.table(table).obs.loc[:, column]
+            return self.thandler.table(table).obs.loc[common_mask, column]
+        return self.thandler.table(table).obs.loc[:, column]
 
     def _get_var_data(
         self,
@@ -584,7 +619,7 @@ class TablesFilter(TablesHandler):
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
-        table = self.table(table)
+        table = self.thandler.table(table)
         idx = None
         #
         if column is not None:
@@ -633,7 +668,7 @@ class TablesFilter(TablesHandler):
                 any obsm group filters. This is used to further filter the data
                 based on conditions in the obsm field.
         """
-        table = self.table(table)
+        table = self.thandler.table(table)
         obsm_field = self._get_awkward_field_from_iter(column, table)
         #
         if awk_mask is not None:
@@ -662,7 +697,7 @@ class TablesFilter(TablesHandler):
             var_column = kwargs.get("var_column")
             #
             column_keys = _get_table_value_keys(
-                self.table(table), column, var_column
+                self.thandler.table(table), column, var_column
             )
             elements = list(set(column_keys))
             if len(elements) > 1:
@@ -797,17 +832,11 @@ class TablesAnalyzer:
             interest to use.
     """
 
-    def __init__(
-        self,
-        *args,
-        dtype: str | None = None,
-        use_tables_filter: bool = False,
-        **kwargs,
-    ):
-        cls = TablesFilter if use_tables_filter else TablesHandler
+    def __init__(self, *args, dtype: str | None = None, **kwargs):
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)
-        self.thandler = cls.from_inputs(
+        self.thandler = TablesHandler.from_inputs(
             *args, cls_kwargs={"dtype": dtype}, **kwargs
         )
+        self.tfilter = TablesFilter(self.thandler)

@@ -6,7 +6,10 @@ from spatialdata.transformations.transformations import Identity
 from xarray import DataArray
 
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.plotting._spatial._images import ImageRenderer, ImageStyle
+from sidus.plotting._spatial._images import (
+    ImageRendererFactory,
+    ImageStyle,
+)
 from sidus.tools.elements._elements import ImagesElement, SpatialContext
 
 
@@ -42,9 +45,7 @@ class TestImageStyle:
         context = SpatialContext(coordinate_system="global", bbox=None)
         plot_context = PlotContext(context=context)
         style = ImageStyle(data={})
-        with pytest.raises(
-            ValueError, match=r"Bounding box should be provided.*"
-        ):
+        with pytest.raises(ValueError, match="Bounding box should be provided"):
             style.scale_from_bbox_and_axes(["scale0"], plot_context)
 
     def test_pick_first_matching_scale_by_viewport(self, mocker, plot_context):
@@ -85,7 +86,7 @@ class TestImageRenderer:
     ):
         """Renderer scale lookup should return None for non-DataTree style."""
         handler = mocker.Mock()
-        renderer = ImageRenderer(
+        renderer = ImageRendererFactory(
             handler, plot_context, ImageStyle(data="plain-image")
         )
         assert renderer.get_scale() is None
@@ -101,7 +102,6 @@ class TestImageRenderer:
         image_element = ImagesElement.from_inputs(
             name="im",
             element_id="sampleid_test_hires_image",
-            element_type="images",
         )
         image_handler.get_element.side_effect = [
             image_element,
@@ -116,15 +116,20 @@ class TestImageRenderer:
             return_value=color_transform,
         )
 
-        renderer = ImageRenderer(
+        renderer_factory = ImageRendererFactory(
             images=image_handler,
             plot_context=plot_context,
             style=ImageStyle(kwargs={"alpha": 0.8}),
         )
-        mocker.patch.object(renderer, "get_scale", return_value="scale0")
+        mocker.patch.object(
+            renderer_factory, "get_scale", return_value="scale0"
+        )
 
-        renderer.render_image("sampleid_test_hires_image")
-
+        renderer_cls = renderer_factory.resolve_renderer(
+            "sampleid_test_hires_image"
+        )
+        renderer_cls.render()
+        #
         image_handler.get_image.assert_called_once()
         assert len(plot_context.ax.images) == 1
         xmin, xmax = plot_context.ax.get_xlim()

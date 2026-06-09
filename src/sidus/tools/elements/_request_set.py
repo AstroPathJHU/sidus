@@ -3,38 +3,16 @@
 from dataclasses import dataclass, field
 from typing import Any, Self
 
-import dask.dataframe as dd
-from anndata import AnnData
-from geopandas import GeoDataFrame
-from spatialdata.models import get_model
-from xarray import DataArray, DataTree
-
-from sidus.shared._constants import SpatialDataCONST
-from sidus.tools.elements._elements import (
-    ALL_ELEMENT_TYPES,
-    DataElementType,
-    ElementRequest,
-)
-
-
-def _data_to_element_type(data: Any) -> DataElementType | None:
-    """Return the element type for a direct spatial element object."""
-    if isinstance(
-        data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
-    ):
-        return DataElementType(
-            SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)]
-        )
-    return None
+from sidus.tools.elements._elements import DataElementType, ElementRequest
 
 
 @dataclass(frozen=True)
 class ResolvedCandidate:
     """Merged resolution candidate for one sample scope."""
 
-    element_request: ElementRequest | None
-    sample_request: ElementRequest | None
     request: ElementRequest
+    element: ElementRequest | None = None
+    sample: ElementRequest | None = None
 
 
 @dataclass
@@ -43,14 +21,14 @@ class ElementRequestSet:
 
     Args:
         sample_base: Per-sample base configuration keyed by sample ID.
-        sample_requests: Top-level sample-scope requests.
-        element_requests: Global and sample-bound element requests.
+        sample: Top-level sample-scope requests.
+        element: Global and sample-bound element requests.
         base_config: Resolver-level default configuration.
     """
 
     sample_base: dict[str | None, dict[str, Any]] = field(default_factory=dict)
-    sample_requests: list[ElementRequest] = field(default_factory=list)
-    element_requests: list[ElementRequest] = field(default_factory=list)
+    sample: list[ElementRequest] = field(default_factory=list)
+    element: list[ElementRequest] = field(default_factory=list)
     base_config: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
@@ -60,189 +38,170 @@ class ElementRequestSet:
         return request.name, request.element_type
 
     @staticmethod
-    def _element_types_match(
-        element_request: ElementRequest,
-        sample_request: ElementRequest,
+    def _elements_match(
+        element: ElementRequest, sample: ElementRequest, stage: int
     ) -> bool:
         """Check if requests are compatible based on element type."""
-        element_type = element_request.element_type
-        sample_type = sample_request.element_type
+        field_name = "name" if stage == 1 else "element_id"
         return (
-            element_type is None
-            or sample_type is None
-            or element_type == sample_type
-        )
+            element.element_type is None
+            or sample.element_type is None
+            or element.element_type == sample.element_type
+        ) and (getattr(element, field_name) == getattr(sample, field_name))
 
     @staticmethod
     def _merge_candidate(
         sampleid: str | None,
         name: str | None,
-        element_request: ElementRequest | None,
-        sample_request: ElementRequest | None,
+        element: ElementRequest | None,
+        sample: ElementRequest | None,
     ) -> ElementRequest:
         """Merge matching element/sample requests into one selector."""
-        if element_request is None and sample_request is None:
+        if element is None and sample is None:
             raise RuntimeError("Expected at least one request.")
-        base = element_request or ElementRequest(name=name)
-        override = sample_request or ElementRequest(name=name)
+        base = element or ElementRequest(name=name)
+        override = sample or ElementRequest(name=name)
         return base.merge(override, name=name, sampleid=sampleid)
 
-    def _sample_requests_for_scope(
+    def _get_sample_requests(
         self, sampleid: str | None
-    ) -> list[ElementRequest]:
+    ) -> tuple[
+        list[ElementRequest], list[ElementRequest], ElementRequest | None
+    ]:
         """Return sample requests that apply to one sample scope."""
-        return [
-            s for s in self.sample_requests if s.applies_to_sample(sampleid)
+        samples = [s for s in self.sample if s.applies_to_sample(sampleid)]
+        named_sample = [
+            s for s in samples if s.name is not None or s.element_id is not None
         ]
-
-    def _element_requests_for_scope(
-        self,
-        sampleid: str | None,
-        element_type: DataElementType | None,
-    ) -> list[ElementRequest]:
-        """Return element requests that apply to one sample and type."""
-        element_requests = [
-            e for e in self.element_requests if e.applies_to_sample(sampleid)
-        ]
-        if element_type is None:
-            return element_requests
-        return [
-            e
-            for e in element_requests
-            if e.element_type is None or e.element_type == element_type
-        ]
-
-    @staticmethod
-    def _named_sample_requests(
-        sample_requests: list[ElementRequest],
-    ) -> list[ElementRequest]:
-        """Return sample-scoped explicit element requests."""
-        return [
-            s
-            for s in sample_requests
-            if s.name is not None or s.element_id is not None
-        ]
-
-    @staticmethod
-    def _sample_default_request(
-        sampleid: str | None,
-        sample_requests: list[ElementRequest],
-    ) -> ElementRequest | None:
-        """Return one sample default request or raise on ambiguity."""
         sample_defaults = [
-            s
-            for s in sample_requests
-            if s.name is None and s.element_id is None
+            s for s in samples if s.name is None and s.element_id is None
         ]
+        #
         if len(sample_defaults) > 1:
             raise ValueError(
                 f"Multiple sample-level default requests found for sample "
                 f"{sampleid!r}: {sample_defaults}"
             )
-        return sample_defaults[0] if sample_defaults else None
+        #
+        sample_defaults = sample_defaults[0] if sample_defaults else None
+        #
+        return named_sample, sample_defaults
 
-    def _find_matching_global_request(
+    def _get_element_requests(
         self,
-        sample_request: ElementRequest,
-        element_requests: list[ElementRequest],
+        sampleid: str | None,
+        element_type: list[DataElementType] | None,
+    ) -> list[ElementRequest]:
+        """Return element requests that apply to one sample and type."""
+        elements = [e for e in self.element if e.applies_to_sample(sampleid)]
+        if element_type is None:
+            return elements
+        return [e for e in elements if e.element_type in (None, *element_type)]
+
+    def _find_matching_element_request(
+        self,
+        sampleid: str | None,
+        sample: ElementRequest,
+        element: list[ElementRequest],
     ) -> ElementRequest | None:
-        """Find a compatible global request by name, then element id."""
-        matches = [
-            request
-            for request in element_requests
-            if request.name == sample_request.name
-            and self._element_types_match(request, sample_request)
-        ]
+        """Find a compatible global request by name, then element id.
+
+        This allows users to specify global requests that apply to samples by
+        name without needing to know element ids, while still supporting
+        element id-based matching for cases where names are not unique.
+        """
+        matches = [r for r in element if self._elements_match(r, sample, 1)]
+        #
         if not matches:
-            matches = [
-                request
-                for request in element_requests
-                if request.element_id == sample_request.element_id
-                and self._element_types_match(request, sample_request)
-            ]
+            matches = [r for r in element if self._elements_match(r, sample, 2)]
+        #
         if len(matches) > 1:
-            raise ValueError(
-                "Multiple global element requests match sample request "
-                f"{sample_request}: {matches}"
+            msg = (
+                "Multiple element names match onto the same "
+                f"samples {sample}: {matches}. Resolution order is ambiguous. "
+                "Please combine requests or ensure that unique configurations "
+                "have unique name aliases assigned."
             )
-        return next(iter(matches), None)
+            raise ValueError(msg)
+        #
+        element_match = next(iter(matches), None)
+        #
+        merged = self._merge_candidate(
+            sampleid, sample.name, element_match, sample
+        )
+        return merged, element_match
+
+    def _find_element_request(
+        self,
+        sampleid: str | None,
+        sample_defaults: ElementRequest | None,
+        element: ElementRequest,
+        used_element_keys: set[tuple[str | None, DataElementType | None]],
+    ) -> list[ElementRequest]:
+        """Return element requests that apply to one sample and type."""
+        if self._request_key(element) in used_element_keys:
+            return None
+        merged = element.merge(sample_defaults, sampleid=sampleid)
+        return ResolvedCandidate(merged, element, sample_defaults)
 
     def _with_missing_type_defaults(
         self,
         sampleid: str | None,
         candidates: list[ResolvedCandidate],
-        sample_default: ElementRequest | None,
-        element_type: DataElementType | None,
+        sample_defaults: ElementRequest | None,
+        element_type: list[DataElementType] | None,
     ) -> list[ResolvedCandidate]:
         """Add default per-type candidates missing from the candidate list."""
-        for etype in ALL_ELEMENT_TYPES:
-            if element_type is not None and etype != element_type:
+        for etype in DataElementType:
+            #
+            if element_type is not None and etype not in element_type:
                 continue
+            #
             if not any(c.request.element_type == etype for c in candidates):
                 merged = ElementRequest(element_type=etype, sampleid=sampleid)
-                if sample_default is not None:
-                    merged = sample_default.merge(merged)
+                #
+                if sample_defaults is not None:
+                    merged = sample_defaults.merge(merged, sampleid=sampleid)
+                #
                 candidates.append(
-                    ResolvedCandidate(
-                        element_request=None,
-                        sample_request=sample_default,
-                        request=merged,
-                    )
+                    ResolvedCandidate(merged, sample=sample_defaults)
                 )
+        #
         return candidates
 
     def requests_for_sample(
         self,
         sampleid: str | None,
-        element_type: DataElementType | None = None,
+        element_type: DataElementType | list[DataElementType] | None = None,
     ) -> list[Self]:
-        """Return merged element/sample requests for one sample scope."""
-        sample_requests = self._sample_requests_for_scope(sampleid)
-        element_requests = self._element_requests_for_scope(
-            sampleid, element_type
-        )
-
-        named_sample_requests = self._named_sample_requests(sample_requests)
-        sample_default = self._sample_default_request(sampleid, sample_requests)
-
+        """Return merged element/sample requests for one sample."""
+        element_type = DataElementType.normalize_to_list(element_type)
+        named_samples, sample_defaults = self._get_sample_requests(sampleid)
+        elements = self._get_element_requests(sampleid, element_type)
+        #
         candidates: list[ResolvedCandidate] = []
-        used_element_keys: set[tuple[str | None, DataElementType | None]] = (
-            set()
-        )
-
-        for sample_request in named_sample_requests:
-            global_request = self._find_matching_global_request(
-                sample_request, element_requests
-            )
-            merged = self._merge_candidate(
-                sampleid=sampleid,
-                name=sample_request.name,
-                element_request=global_request,
-                sample_request=sample_request,
+        used_element_keys = set()
+        # First merge sample requests with matching global requests by name
+        # or element id.
+        for named_sample in named_samples:
+            merged, element_match = self._find_matching_element_request(
+                sampleid, named_sample, elements
             )
             candidates.append(
-                ResolvedCandidate(global_request, sample_request, merged)
+                ResolvedCandidate(merged, element_match, named_sample)
             )
-            if global_request is not None:
-                used_element_keys.add(self._request_key(global_request))
-
-        for element_request in element_requests:
-            if self._request_key(element_request) in used_element_keys:
-                continue
-            merged = element_request.merge(sample_default, sampleid=sampleid)
-            candidates.append(
-                ResolvedCandidate(
-                    element_request=element_request,
-                    sample_request=sample_default,
-                    request=merged,
-                )
+            if element_match is not None:
+                used_element_keys.add(self._request_key(element_match))
+        # Then add remaining element requests that haven't been merged.
+        for element in elements:
+            candidate = self._find_element_request(
+                sampleid, sample_defaults, element, used_element_keys
             )
-
+            if candidate is not None:
+                candidates.append(candidate)
+        # Finally, add default candidates for any missing element types.
         return self._with_missing_type_defaults(
-            sampleid=sampleid,
-            candidates=candidates,
-            sample_default=sample_default,
-            element_type=element_type,
+            sampleid, candidates, sample_defaults, element_type
         )
 
     def extend(self, other: Self) -> None:
@@ -262,10 +221,10 @@ class ElementRequestSet:
                 },
             }
             self.sample_base[sampleid] = out
-
-        self.sample_requests.extend(other.sample_requests)
-        self.element_requests.extend(other.element_requests)
-
+        #
+        self.sample.extend(other.sample)
+        self.element.extend(other.element)
+        #
         for key, value in other.base_config.items():
             if value is not None:
                 self.base_config[key] = value
@@ -274,22 +233,16 @@ class ElementRequestSet:
         """Return a shallow copy of this request set."""
         return ElementRequestSet(
             sample_base={k: dict(v) for k, v in self.sample_base.items()},
-            sample_requests=list(self.sample_requests),
-            element_requests=list(self.element_requests),
+            sample=list(self.sample),
+            element=list(self.element),
             base_config=dict(self.base_config),
         )
 
     def sample_scopes(self) -> list[str | None]:
         """Return deterministic sample scopes implied by the request set."""
-        samples = {
-            r.sampleid for r in self.sample_requests if r.sampleid is not None
-        }
+        samples = {r.sampleid for r in self.sample if r.sampleid is not None}
         samples.update(
-            {
-                r.sampleid
-                for r in self.element_requests
-                if r.sampleid is not None
-            }
+            {r.sampleid for r in self.element if r.sampleid is not None}
         )
         if not samples:
             return [None]

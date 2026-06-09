@@ -80,11 +80,9 @@ class TestElementResolverDirectElementInput:
         assert list(elements.keys()) == [expected]
         assert elements[expected] is data
         _ = es.resolve()
+        assert len(es.elements) == 1
         assert es.elements[0] == config_cls(
-            name=None,
-            element_id=expected,
-            element_type=element,
-            sampleid="input",
+            name=None, element_id=expected, sampleid="input"
         )
 
     @parametrize_with_names("element_type", (None, "points"))
@@ -105,10 +103,7 @@ class TestElementResolverDirectElementInput:
         assert es.sdata.points["input_0_points"] is points
         _ = es.resolve()
         assert es.elements[0] == PointsElement(
-            name=None,
-            element_id="input_0_points",
-            element_type=DataElementType.POINTS,
-            sampleid="input",
+            name=None, element_id="input_0_points", sampleid="input"
         )
 
 
@@ -141,7 +136,6 @@ class TestElementResolverTables:
         assert elements[0] == TablesElement(
             name=None,
             element_id="test_rna",
-            element_type="tables",
             sampleid=sampleid,
             column=(
                 {"total_counts": TargetConfig(key="total_counts")}
@@ -790,7 +784,7 @@ class TestResolverRequestWorkflow:
         assert out_sdata is sdata
         assert isinstance(request_set, ElementRequestSet)
         assert isinstance(context, SpatialContext)
-        assert len(request_set.element_requests) > 0
+        assert len(request_set.element) > 0
 
     def test_should_resolve_prebuilt_request_set_to_resolved_tuple(
         self, image_cyx
@@ -830,8 +824,8 @@ class TestResolverRequestWorkflow:
             images="hires_image",
             element_type="images",
         )
-        in_sample = len(request_set.sample_requests)
-        in_element = len(request_set.element_requests)
+        in_sample = len(request_set.sample)
+        in_element = len(request_set.element)
 
         _ = resolve_element_requests(
             data=sdata,
@@ -846,8 +840,8 @@ class TestResolverRequestWorkflow:
             element_type="images",
         )
 
-        assert len(request_set.sample_requests) == in_sample
-        assert len(request_set.element_requests) == in_element
+        assert len(request_set.sample) == in_sample
+        assert len(request_set.element) == in_element
 
     def test_resolve_element_requests_should_return_same_sdata_object(
         self, image_cyx
@@ -870,16 +864,8 @@ class TestResolverRequestWorkflow:
 
     def test_base_element_alias_should_prefer_name_over_element_id(self):
         """BaseElement.alias should prioritize logical name if present."""
-        named = BaseElement(
-            name="logical_layer",
-            element_id="sample_shapes",
-            element_type=DataElementType.SHAPES,
-        )
-        unnamed = BaseElement(
-            name=None,
-            element_id="sample_shapes",
-            element_type=DataElementType.SHAPES,
-        )
+        named = BaseElement(name="logical_layer", element_id="sample_shapes")
+        unnamed = BaseElement(name=None, element_id="sample_shapes")
 
         assert named.alias == "logical_layer"
         assert unnamed.alias == "sample_shapes"

@@ -13,6 +13,7 @@ from spatialdata.transformations import (
 )
 
 from sidus.shared.utils._spatial import BBox
+from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     ELEMENT_PROPERTY_REGISTRY,
     BaseElement,
@@ -134,6 +135,17 @@ class DataHandlerBase:
     def samples(self) -> list[str | None]:
         """Return selected sample identifiers."""
         return list(dict.fromkeys(e.sampleid for e in self.elements))
+
+    @property
+    def sampleid(self) -> str | None:
+        """The :term:`sampleid` for the current instance.
+
+        If there is only one sample key for the dtype group, that is returned.
+        Otherwise None is returned and the sampleid should be specified for
+        methods that require it.
+        """
+        sample = [s for s in self.samples if s is not None]
+        return sample[0] if len(sample) == 1 else None
 
     def _validate_element_query(
         self,
@@ -655,3 +667,20 @@ class DataHandlerBase:
             )
         #
         return bbox
+
+    def lookup_element(
+        self,
+        label: str | None = None,
+        sampleid: str | int | None = None,
+        expected: int | None = None,
+        *,
+        exclusive_label: bool = False,
+    ) -> list[str]:
+        """Return elements matching a given label and/or sampleid."""
+        return lookup_element(
+            self.element_ids(),
+            label=label,
+            sampleid=sampleid,
+            expected=expected,
+            exclusive_label=exclusive_label,
+        )

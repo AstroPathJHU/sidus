@@ -11,8 +11,12 @@ from types import MappingProxyType
 from typing import Any
 
 import dask.array as da
+import dask.dataframe as dd
 import numpy as np
+import pandas as pd
+import shapely
 from dask import delayed
+from geopandas import GeoDataFrame
 from scipy.ndimage import map_coordinates
 from spatial_image import to_spatial_image
 from spatialdata.transformations import (
@@ -26,7 +30,7 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
-from sidus.shared.utils._spatial import BBox
+from sidus.shared.utils._spatial import BBox, _validate_transforms
 from sidus.shared.utils._utils import _as_2d
 from sidus.shared.utils.image_utils import (
     C_Y_X_NDIMS,
@@ -626,4 +630,203 @@ def transform_bbox(
     #
     return BBox(
         ymin=np.min(ys), xmin=np.min(xs), ymax=np.max(ys), xmax=np.max(xs)
+    )
+
+
+def apply_transforms_to_geometry(
+    geoms,
+    transforms: BaseTransformation | None = None,
+    *,
+    inverse: bool = False,
+    max_segment_length=None,
+    simplify_tolerance=None,
+    preserve_topology: bool = True,
+):
+    """Apply a coordinate transform to a geometry or array of geometries.
+
+    Allows for nonlinear transformations, it is recommended to use
+    segmentization for better results. If segmentization is used,
+    there is an option to simplify the geometry after transformation
+    to reduce the number of vertices.
+
+    Args:
+        geoms: A shapely geometry or array of geometries to transform.
+        transforms: The transformation to apply.
+        inverse: Whether to apply the inverse of the transformation.
+        max_segment_length: If not None, the maximum length of segments to use
+            when segmentizing the geometry before transformation. This can help
+            improve the accuracy of nonlinear transformations.
+        simplify_tolerance: If not None, the tolerance to use when simplifying
+            the geometry after transformation.
+        preserve_topology: Whether to preserve the topology of the geometry
+            during simplification.
+    """
+    was_segmentized = max_segment_length is not None
+
+    if was_segmentized:
+        geoms = shapely.segmentize(
+            geoms,
+            max_segment_length=max_segment_length,
+        )
+
+    def _transform(coords):
+        x = coords[:, 0]
+        y = coords[:, 1]
+
+        y_t, x_t = apply_transforms_to_points(y, x, transforms, inverse=inverse)
+
+        return np.column_stack([x_t, y_t])
+
+    geoms_t = shapely.transform(geoms, _transform)
+
+    if was_segmentized and simplify_tolerance is not None:
+        geoms_t = shapely.simplify(
+            geoms_t,
+            tolerance=simplify_tolerance,
+            preserve_topology=preserve_topology,
+        )
+
+    return geoms_t
+
+
+def apply_transforms_to_geodataframe(
+    gdf: GeoDataFrame,
+    coordinate_system: str | None = None,
+    *,
+    inverse: bool = False,
+    geometry_col: str | None = None,
+    max_segment_length=None,
+    simplify_tolerance=None,
+    preserve_topology: bool = True,
+    copy: bool = True,
+    transforms: BaseTransformation | None = None,
+) -> GeoDataFrame:
+    """Apply a coordinate transform to a GeoDataFrame geometry column.
+
+    Allows for nonlinear transformations, it is recommended to use
+    segmentization for better results. If segmentization is used,
+    there is an option to simplify the geometry after transformation
+    to reduce the number of vertices.
+
+    None and empty geometries are preserved unchanged.
+
+    Args:
+        gdf: The GeoDataFrame to transform.
+        coordinate_system: An optional coordinate system to look up the
+            transformation from the GeoDataFrame's current CRS to the specified
+            coordinate system. If transforms is provided, this is ignored.
+        inverse: Whether to apply the inverse of the transformation.
+        geometry_col: The name of the geometry column to transform. If None, the
+            active geometry column will be used.
+        max_segment_length: If not None, the maximum length of segments to use
+            when segmentizing the geometry before transformation. This can help
+            improve the accuracy of nonlinear transformations.
+        simplify_tolerance: If not None, the tolerance to use when simplifying
+            the geometry after transformation.
+        preserve_topology: Whether to preserve the topology of the geometry
+            during simplification.
+        copy: Whether to return a copy of the GeoDataFrame or modify in place.
+        transforms: The transformation to apply.
+    """
+    transforms = _validate_transforms(
+        gdf, coordinate_system=coordinate_system, transforms=transforms
+    )
+
+    if copy:
+        gdf = gdf.copy()
+
+    geometry_col = geometry_col or gdf.geometry.name
+    geom = gdf[geometry_col]
+
+    mask = geom.notna() & ~geom.is_empty
+
+    if not mask.any():
+        return gdf
+
+    transformed = apply_transforms_to_geometry(
+        geom.loc[mask].array,
+        transforms=transforms,
+        inverse=inverse,
+        max_segment_length=max_segment_length,
+        simplify_tolerance=simplify_tolerance,
+        preserve_topology=preserve_topology,
+    )
+
+    gdf.loc[mask, geometry_col] = transformed
+
+    return gdf
+
+
+def _apply_transforms_to_partition(
+    df: pd.DataFrame,
+    transforms: BaseTransformation,
+    *,
+    inverse=False,
+    x_col: str = "x",
+    y_col: str = "y",
+) -> pd.DataFrame:
+    """Apply transforms to a partition of a Dask DataFrame in-place."""
+    out = df.copy()
+
+    y_t, x_t = apply_transforms_to_points(
+        out[y_col].to_numpy(),
+        out[x_col].to_numpy(),
+        transforms,
+        inverse=inverse,
+    )
+
+    out[y_col] = np.asarray(y_t)
+    out[x_col] = np.asarray(x_t)
+
+    return out
+
+
+def apply_transforms_to_dask_dataframe(
+    ddf: dd.DataFrame,
+    coordinate_system: str | None = None,
+    *,
+    inverse=False,
+    x_col: str = "x",
+    y_col: str = "y",
+    transforms: BaseTransformation | None = None,
+) -> dd.DataFrame:
+    """Apply transforms to points in a Dask DataFrame.
+
+    Applies the specified transformation to the coordinates in the specified
+    columns of the Dask DataFrame. The transformation can be specified either
+    directly as a BaseTransformation or indirectly via a coordinate system
+    lookup. The transformation is applied to each partition of the Dask
+    DataFrame using map_partitions.
+
+    We pass the full column set to map_partitions to avoid splitting the
+    coordinate columns, but this may lead to performance issues if the
+    DataFrame is very wide. If this becomes a bottleneck, we can consider
+    splitting the coordinate columns off, applying the transformation,
+    and then merging back in (similar to spatialdata).
+
+    Args:
+        ddf: The Dask DataFrame to transform. Must contain columns specified by
+            x_col and y_col.
+        coordinate_system: An optional coordinate system to look up
+            the transformation from the DataFrame's current CRS to the
+            specified coordinate system. If transforms is provided,
+            this is ignored.
+        inverse: Whether to apply the inverse of the transformation.
+        x_col: The name of the column containing x-coordinates.
+        y_col: The name of the column containing y-coordinates.
+        transforms: The transformation to apply.
+    """
+    transforms = _validate_transforms(
+        ddf, coordinate_system=coordinate_system, transforms=transforms
+    )
+    # pylint: disable=protected-access
+    meta = ddf._meta.copy()  # noqa: SLF001 (preserve metadata)
+    #
+    return ddf.map_partitions(
+        _apply_transforms_to_partition,
+        transforms=transforms,
+        inverse=inverse,
+        x_col=x_col,
+        y_col=y_col,
+        meta=meta,
     )

@@ -194,8 +194,8 @@ class _KwdocLoader(dict):
 class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids: ClassVar[list[str]] = [
         "sidus.io._utils.PathUtils",
-        "sidus.tools.handlers._tables.TablesAnalyzer",
         "sidus.tools.apply_transforms.ApplyTransforms",
+        "sidus.tools.handlers._tables.TablesAnalyzer",
         "sidus.plotting.hv_base.HVSDataPlotBase",
     ]
 

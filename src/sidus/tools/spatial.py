@@ -7,11 +7,10 @@ import numpy as np
 import shapely
 from shapely.affinity import translate
 from shapely.geometry.base import BaseGeometry
-from spatialdata.transformations import BaseTransformation
 from xarray import DataArray
 
-from sidus.tools.apply_transforms import apply_transforms_to_points
-from sidus.tools.handlers._shapes import ShapesHandler, add_shape
+from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
+from sidus.tools.handlers._annotated import ShapesHandler, add_shape
 
 MIN_POINTS_IN_POLYGON = 4
 
@@ -84,122 +83,6 @@ def join_geoms_on_category(
 def _is_point(geom_data) -> bool:
     """Checks if the geometry column is "Point" or not."""
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
-
-
-def apply_transform_to_geometry(
-    geoms,
-    transforms: BaseTransformation | None = None,
-    *,
-    inverse: bool = False,
-    max_segment_length=None,
-    simplify_tolerance=None,
-    preserve_topology: bool = True,
-):
-    """Apply a coordinate transform to a geometry or array of geometries.
-
-    Allows for nonlinear transformations, it is recommended to use
-    segmentization for better results. If segmentization is used,
-    there is an option to simplify the geometry after transformation
-    to reduce the number of vertices.
-
-    Args:
-        geoms: A shapely geometry or array of geometries to transform.
-        transforms: The transformation to apply.
-        inverse: Whether to apply the inverse of the transformation.
-        max_segment_length: If not None, the maximum length of segments to use
-            when segmentizing the geometry before transformation. This can help
-            improve the accuracy of nonlinear transformations.
-        simplify_tolerance: If not None, the tolerance to use when simplifying
-            the geometry after transformation.
-        preserve_topology: Whether to preserve the topology of the geometry
-            during simplification.
-    """
-    was_segmentized = max_segment_length is not None
-
-    if was_segmentized:
-        geoms = shapely.segmentize(
-            geoms,
-            max_segment_length=max_segment_length,
-        )
-
-    def _transform(coords):
-        x = coords[:, 0]
-        y = coords[:, 1]
-
-        y_t, x_t = apply_transforms_to_points(y, x, transforms, inverse=inverse)
-
-        return np.column_stack([x_t, y_t])
-
-    geoms_t = shapely.transform(geoms, _transform)
-
-    if was_segmentized and simplify_tolerance is not None:
-        geoms_t = shapely.simplify(
-            geoms_t,
-            tolerance=simplify_tolerance,
-            preserve_topology=preserve_topology,
-        )
-
-    return geoms_t
-
-
-def apply_transform_to_geodataframe(
-    gdf: gpd.GeoDataFrame,
-    transforms: BaseTransformation | None = None,
-    *,
-    inverse: bool = False,
-    geometry_col: str | None = None,
-    max_segment_length=None,
-    simplify_tolerance=None,
-    preserve_topology: bool = True,
-    copy: bool = True,
-) -> gpd.GeoDataFrame:
-    """Apply a coordinate transform to a GeoDataFrame geometry column.
-
-    Allows for nonlinear transformations, it is recommended to use
-    segmentization for better results. If segmentization is used,
-    there is an option to simplify the geometry after transformation
-    to reduce the number of vertices.
-
-    None and empty geometries are preserved unchanged.
-
-    Args:
-        gdf: The GeoDataFrame to transform.
-        transforms: The transformation to apply.
-        inverse: Whether to apply the inverse of the transformation.
-        geometry_col: The name of the geometry column to transform. If None, the
-            active geometry column will be used.
-        max_segment_length: If not None, the maximum length of segments to use
-            when segmentizing the geometry before transformation. This can help
-            improve the accuracy of nonlinear transformations.
-        simplify_tolerance: If not None, the tolerance to use when simplifying
-            the geometry after transformation.
-        preserve_topology: Whether to preserve the topology of the geometry
-            during simplification.
-        copy: Whether to return a copy of the GeoDataFrame or modify in place.
-    """
-    if copy:
-        gdf = gdf.copy()
-
-    geometry_col = geometry_col or gdf.geometry.name
-    geom = gdf[geometry_col]
-
-    mask = geom.notna() & ~geom.is_empty
-
-    if not mask.any():
-        return gdf
-
-    transformed = apply_transform_to_geometry(
-        geom.loc[mask].array,
-        transforms=transforms,
-        inverse=inverse,
-        max_segment_length=max_segment_length,
-        simplify_tolerance=simplify_tolerance,
-        preserve_topology=preserve_topology,
-    )
-
-    gdf.loc[mask, geometry_col] = transformed
-
-    return gdf
 
 
 def _translate_geoms(geom_data, bb, *, inplace=True):
@@ -278,7 +161,7 @@ def _label_values(gdf: gpd.GeoDataFrame, label_col=None, dtype=np.int32):
 
 
 def _points_to_polygons(
-    gdf: gpd.GeoDataFrame, buffer_size: float, *, copy=True
+    gdf: gpd.GeoDataFrame, buffer_size: float | None = None, *, copy=True
 ):
     """Convert point geometries to polygons by buffering."""
     if copy:
@@ -303,7 +186,7 @@ def _render_shapes_to_mask(gdf, labels, dtype, shape, bounds, *, clip=False):
         if geom is None or geom.is_empty:
             continue
 
-        polys = geom.intersection(draw_window) if clip else geom
+        polys = geom if not clip else geom.intersection(draw_window)
 
         for poly in _as_polygon_parts(polys):
             minx, miny, maxx, maxy = poly.bounds
@@ -321,10 +204,12 @@ def _render_shapes_to_mask(gdf, labels, dtype, shape, bounds, *, clip=False):
                 continue
 
             view = out[ys[0] : ys[1], xs[0] : xs[1]]
-
-            contours = _polygon_to_contours(
-                poly, xoff=xs[0] + bounds[0], yoff=ys[0] + bounds[1]
-            )
+            if clip:
+                contours = _polygon_to_contours(
+                    poly, xoff=xs[0] + bounds[0], yoff=ys[0] + bounds[1]
+                )
+            else:
+                contours = _polygon_to_contours(poly, xoff=xs[0], yoff=ys[0])
 
             cv2.fillPoly(view, [contours[0]], color=int(lab))
 
@@ -338,7 +223,7 @@ def label_matrix_from_geometries(
     gdf: gpd.GeoDataFrame,
     *,
     buffer_size: float | None = None,
-    transforms: BaseTransformation | None = None,
+    coordinate_system: str | None = None,
     inverse: bool = False,
     label_col: str | None = None,
     shape: tuple[int, int] | None = None,
@@ -358,8 +243,7 @@ def label_matrix_from_geometries(
             apply to convert them to polygons. If None, it will look for a
             "radius" column in the GeoDataFrame to use as the buffer size. If
             the geometries are not points, this parameter is ignored.
-        transforms: An optional affine transformation to apply to the
-            geometries before rasterization. Should be a BaseTransformation.
+        coordinate_system: The coordinate system to use for the transformation.
         inverse: Whether to apply the inverse of the transformation.
         label_col: The name of the column to use for label values. If None,
             labels will be generated as a sequence starting from 1.
@@ -377,9 +261,12 @@ def label_matrix_from_geometries(
     #
     gdf = _points_to_polygons(gdf, buffer_size=buffer_size, copy=False)
     #
-    if transforms is not None:
-        apply_transform_to_geodataframe(
-            gdf, transforms=transforms, inverse=inverse, copy=False
+    if coordinate_system is not None:
+        apply_transforms_to_geodataframe(
+            gdf,
+            coordinate_system=coordinate_system,
+            inverse=inverse,
+            copy=False,
         )
 
     shape = shape if shape is not None else _infer_size_from_gdf(gdf)

@@ -11,47 +11,48 @@ from sidus.plotting._spatial._spatial_layers import ImageLayer, ShapesLayer
 class TestImageLayer:
     """Coverage for image layer show behavior and renderer delegation."""
 
-    def test_should_return_early_when_images_are_not_visible(self, mocker):
-        """ImageLayer.show should skip rendering when imvisible is False."""
-        image_layer = ImageLayer(imshow_kwargs={"imvisible": False})
-        ehandler = mocker.Mock()
-        plot_context = mocker.Mock()
-        image_layer.show(ehandler, plot_context)
-
-    def test_should_raise_when_image_handler_missing(self, mocker):
+    def test_should_raise_when_image_handler_elements_missing(self, mocker):
         """ImageLayer.show should raise useful error when images are absent."""
         image_layer = ImageLayer()
+        element_handler = mocker.Mock()
         ehandler = mocker.Mock()
-        ehandler.images = None
+        ehandler.handler_for_element_type.return_value = element_handler
+        element_handler.elements = None
         ehandler.element_ids = ["missing"]
-        with pytest.raises(ElementLookupError, match=r"No images found.*"):
+        with pytest.raises(ElementLookupError, match="No images found"):
             image_layer.show(ehandler, mocker.Mock())
 
     def test_should_delegate_each_image_id_to_renderer(self, mocker):
         """Image layer should render every selected image element id."""
         image_layer = ImageLayer()
-        renderer = mocker.Mock()
-        mocker.patch.object(image_layer, "get_renderer", return_value=renderer)
+        factory = mocker.Mock()
+        mocker.patch.object(image_layer, "get_renderer", return_value=factory)
+        #
+        render_instance = mocker.Mock()
+        factory.resolve_renderer.return_value = render_instance
 
         ehandler = mocker.Mock()
         ehandler.images = mocker.Mock()
         ehandler.images.element_ids.return_value = ["im1", "im2"]
 
         image_layer.show(ehandler, mocker.Mock())
-
-        assert renderer.render_image.call_count == 2
+        factory.resolve_renderer.assert_has_calls(
+            [mocker.call("im1"), mocker.call("im2")]
+        )
+        assert render_instance.render.call_count == 2
 
 
 class TestShapesLayer:
     """Coverage for shapes layer error/skip/delegate behavior."""
 
-    def test_should_raise_when_shapes_handler_missing(self, mocker):
+    def test_should_raise_when_shapes_handler_elements_missing(self, mocker):
         """ShapesLayer.show should raise useful error when shapes are absent."""
         shape_layer = ShapesLayer()
         ehandler = mocker.Mock()
-        ehandler.shapes = None
+        ehandler.handler_for_element_type.return_value = mocker.Mock()
+        ehandler.handler_for_element_type.return_value.elements = None
         ehandler.element_ids = ["missing"]
-        with pytest.raises(ElementLookupError, match=r"No shapes found.*"):
+        with pytest.raises(ElementLookupError, match="No shapes found"):
             shape_layer.show(ehandler, mocker.Mock())
 
     def test_should_skip_empty_shapes_and_render_non_empty(self, mocker):
@@ -66,7 +67,7 @@ class TestShapesLayer:
         )
 
         render_instance = mocker.Mock()
-        factory.resolve_shape_renderer.return_value = render_instance
+        factory.resolve_renderer.return_value = render_instance
 
         ehandler = mocker.Mock()
         ehandler.shapes = mocker.Mock()
@@ -77,5 +78,5 @@ class TestShapesLayer:
 
         shape_layer.show(ehandler, mocker.Mock())
 
-        factory.resolve_shape_renderer.assert_called_once()
+        factory.resolve_renderer.assert_called_once()
         render_instance.render.assert_called_once()

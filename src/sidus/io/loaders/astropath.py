@@ -479,7 +479,11 @@ class AstroSample(PathUtils):
             return
         #
         points_label = self._load_cell_points(sdata, expr_df, pos_cols)
-        expr_df["region"] = points_label
+        shape_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
+        )
+        region = shape_label if shape_label in sdata else points_label
+        expr_df["region"] = region
         _column_to_category(expr_df, "region")
         #
         add_table_from_dataframe(

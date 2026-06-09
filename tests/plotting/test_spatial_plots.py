@@ -5,6 +5,7 @@ import pytest
 
 from sidus.plotting.spatial_plots import SpatialPlot
 from sidus.shared.utils._spatial import BBox
+from sidus.tools.elements._elements import DataElementType
 from tests._helpers_tests import _translated_cs
 
 
@@ -196,10 +197,10 @@ class TestSpatialPlotDeprecationHandling:
                 imvisible=False,
             )
         assert (
-            "'imvisible' is deprecated use 'imshow_kwargs' instead."
+            "'imvisible' is deprecated use 'elements_to_plot' instead."
             in caplog.text
         )
-        assert viz._images.style.imvisible is False
+        assert DataElementType.IMAGES not in viz._element_types_to_plot
 
 
 class TestSpatialPlotErrorHandling:
@@ -208,7 +209,7 @@ class TestSpatialPlotErrorHandling:
     def test_raise_for_nonexistent_image_selector(self, mock_sdata_image):
         """Raise a helpful error when selector matches no image elements."""
         with pytest.raises(
-            ValueError, match=r"Could not find any matching elements for.*"
+            ValueError, match="Could not find any matching elements for"
         ):
             SpatialPlot(
                 data=mock_sdata_image,
@@ -223,7 +224,7 @@ class TestSpatialPlotErrorHandling:
         _translated_cs(mock_sdata_image["test2_image"])
 
         with pytest.raises(
-            ValueError, match=r"No common coordinate system found across.*"
+            ValueError, match="No common coordinate system found across"
         ):
             SpatialPlot(data=mock_sdata_image, sampleid=None).show()
 

@@ -7,8 +7,8 @@ reusable typing.
 from collections.abc import Mapping
 from typing import Any, TypeAlias
 
+import dask.dataframe as dd
 from anndata import AnnData
-from dask import dataframe as dd
 from geopandas import GeoDataFrame
 from xarray import DataArray, DataTree
 

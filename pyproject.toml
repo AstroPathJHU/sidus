@@ -159,12 +159,13 @@ ignore = [
     "ANN",
     "PLR2044",
     "COM812",
+    "TC001",
     "TC002",
+    "TC003",
     "S311",
     "TRY003",
     "EM101",
     "EM102",
-    "TC003",
     "PD",
 ]
 select = ["ALL"]

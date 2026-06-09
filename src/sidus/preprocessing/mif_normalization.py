@@ -14,11 +14,29 @@ from sidus.shared.utils._math import relative_error
 def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
     """Map phenotypes to columns in the adata object.
 
+    This function maps either "phenotype" to "ptype" or "ptype" to "phenotype"
+    to make them available as columns in adata.obs. It then creates one-hot
+    encoded columns (0,1 for -/+) for phenotypes and expression marker
+    phenotypes.
+
+    Marker expressions denoted in the "phenotype" column describe cell types
+    and are treated as categorical variables. Expression marker phenotypes
+    are denoted in the "exprphenotype" column as bit values. These are markers
+    that are expressed on multiple cell types (e.g. "PD1" and "PDL1"). The
+    designation between these types are made during preprocessing of the data
+    in the AstroPath pipeline.
+
+    The corresponding mappings are stored in adata.uns["astropath_keys"] when
+    data is loaded.
+
     Args:
         sdata: The SpatialData object containing the data.
         table_name: The name of the table to process.
         mapping_source: The source of the mapping, either
-            "phenotype" or "ptype".
+            "phenotype" or "ptype". This should be a column in adata.obs
+            that contains the phenotype information the other variable
+            ("phenotype" or "ptype") will be created by mapping the values
+            to this column.
     """
     adata = sdata[table_name]
     if mapping_source == "phenotype" or (

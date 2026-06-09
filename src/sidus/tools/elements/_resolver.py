@@ -3,15 +3,14 @@
 from collections.abc import Iterable, Mapping
 from typing import Any, Self
 
+import dask.dataframe as dd
 from anndata import AnnData
-from dask import dataframe as dd
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 from xarray import DataArray, DataTree
 
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import _as_list
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
@@ -76,8 +75,7 @@ def build_element_requests(
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system
     )
-    if isinstance(element_type, str):
-        element_type = DataElementType(element_type)
+    element_type = DataElementType.normalize_to_list(element_type)
     #
     sdata, element_ids = _ElementInputParser().parse_input_data(
         data, images, labels, shapes, points, tables, context_request
@@ -159,9 +157,7 @@ class ElementResolver:
         strict: bool = True,
     ):
         self.context = context or SpatialContext()
-        if element_type is not None and isinstance(element_type, str):
-            element_type = DataElementType(element_type)
-        self.element_type = element_type
+        self.element_type = DataElementType.normalize_to_list(element_type)
         self.sdata: SpatialData = data or SpatialData()
         self.request_set = (
             request_set.copy()
@@ -169,7 +165,7 @@ class ElementResolver:
             else ElementRequestSet()
         )
         self._selector = _ElementSelector(
-            self.sdata, element_type, strict=strict
+            self.sdata, self.element_type, strict=strict
         )
         #
         self.elements: list[BaseElement] = []
@@ -252,7 +248,7 @@ class ElementResolver:
             request=request,
             kwargs=kwargs,
         )
-        self.request_set.element_requests.append(request)
+        self.request_set.element.append(request)
         return self
 
     def add_requests(
@@ -298,11 +294,7 @@ class ElementResolver:
         out = []
         for eid in matched_element_ids:
             parsed = parser.parse_resolved_requests(
-                eid,
-                sampleid,
-                request,
-                candidate.element_request,
-                candidate.sample_request,
+                eid, sampleid, request, candidate.element, candidate.sample
             )
             if parsed is not None:
                 out.append(parsed)
@@ -320,10 +312,8 @@ class ElementResolver:
         missing = requested_elements - self._resolved_requested_element_ids
         raise ValueError(
             "Could not find any matching elements for requested element "
-            "selectors: "
-            f"{missing}. The following requested selectors resolved to "
-            "at least one element: "
-            f"{self._resolved_requested_element_ids}."
+            f"selectors: {missing}. The following requested selectors resolved "
+            f"to at least one element: {self._resolved_requested_element_ids}."
         )
 
     def resolve(self):
@@ -333,15 +323,18 @@ class ElementResolver:
         """
         self._reset_resolution_state()
         parser = self._build_element_parser()
+        #
         for sampleid in self.request_set.sample_scopes():
+            #
             request_candidates = self.request_set.requests_for_sample(
                 sampleid, self.element_type
             )
-
+            #
             for candidate in request_candidates:
                 self.elements.extend(
                     self._resolve_candidate(parser, sampleid, candidate)
                 )
+            #
         self._validate_requested_elements()
         return self.elements
 
@@ -379,17 +372,14 @@ class AnnotatedResolver:
         *,
         set_table_annotation_target: bool = False,
     ):
-        if isinstance(element_type, str):
-            element_type = DataElementType(element_type)
         element_type = (
             (DataElementType.SHAPES) if element_type is None else element_type
         )
-        self.element_type = _as_list(element_type)
-
+        self.element_type = DataElementType.normalize_to_list(element_type)
+        #
         self._set_table_annotation_target = set_table_annotation_target
         self.sdata = data
         self.elements = elements
-
         #
         self._shape_target_normalizer = TargetConfigNormalizer()
 
@@ -735,9 +725,11 @@ def resolve_annotated_elements(
         _ = resolver.resolve()
     #
     if not resolve_annotations or (
-        resolver.element_type
-        not in {DataElementType.SHAPES, DataElementType.POINTS}
-        and resolver.element_type is not None
+        resolver.element_type is not None
+        and all(
+            element_type not in {DataElementType.SHAPES, DataElementType.POINTS}
+            for element_type in resolver.element_type
+        )
     ):
         resolved_context = SpatialContext.from_resolved_elements(
             resolver.sdata, resolver.elements, resolver.context
@@ -766,7 +758,6 @@ def resolve_element_requests(
     context: SpatialContext | None = None,
     *,
     strict: bool = True,
-    resolve_annotations: bool = True,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
     """Resolve a pre-built request set into typed elements and context.
 
@@ -780,8 +771,6 @@ def resolve_element_requests(
         context: Optional spatial context for resolution defaults.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
-        resolve_annotations: Whether to resolve annotation-derived filters for
-            shapes/points selections.
     """
     resolver = ElementResolver(
         data=data,
@@ -791,9 +780,7 @@ def resolve_element_requests(
         strict=strict,
     )
     #
-    elements, resolved_context = resolve_annotated_elements(
-        resolver, resolve_annotations=resolve_annotations
-    )
+    elements, resolved_context = resolve_annotated_elements(resolver)
     return resolver.sdata, elements, resolved_context
 
 
@@ -806,7 +793,6 @@ def resolve_elements(
     *,
     element_type: DataElementType | str | None = None,
     strict: bool = True,
-    resolve_annotations: bool = True,
     **kwargs,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
     """Convenience function to resolve elements.
@@ -829,10 +815,8 @@ def resolve_elements(
         %(groups_args)s
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
-        resolve_annotations: Whether to resolve annotation-derived filters for
-            shapes/points selections.
-        **kwargs: Additional resolver keyword arguments.
-
+        **kwargs: Additional keyword arguments passed through as properties to
+            the selected elements (BBox, Scale, Channels, etc.).
 
     %(sample_elements_support)s
     """
@@ -841,10 +825,5 @@ def resolve_elements(
     )
     #
     return resolve_element_requests(
-        sdata,
-        requests,
-        element_type,
-        context,
-        strict=strict,
-        resolve_annotations=resolve_annotations,
+        sdata, requests, element_type, context, strict=strict
     )

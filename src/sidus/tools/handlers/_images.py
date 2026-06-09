@@ -197,12 +197,22 @@ class ImageHandler(DataHandlerBase):
                 Can be a string, an int, or a list of strings or ints.
             scale: The image scale level to resolve before channel selection.
         """
-        channels = self.get_attr("channels", channels, element_id=element_id)
         #
         element = self._image_at_scale(element_id, scale)
+        if "c" not in element.dims:
+            return element
+        #
+        channels = self.get_attr("channels", channels, element_id=element_id)
+        use_af = self.get_attr("use_autofluorescence", element_id=element_id)
         #
         if channels is None:
-            return element
+            if use_af:
+                return element
+            channels = [
+                c for c in element.coords["c"].values if "AF" not in str(c)
+            ]
+            if len(channels) == element.sizes["c"]:
+                return element
         #
         channels = [channels] if isinstance(channels, str | int) else channels
         #
@@ -307,8 +317,8 @@ class ImageHandler(DataHandlerBase):
         Returns:
             The transformed image element.
         """
-        #
         element = self.get_element(element_id)
+        scale = self.get_scale(element_id, scale)
         # Apply lazily using the dask tiling path; compute optionally.
         if isinstance(element, DataTree) and scale is None:
             #

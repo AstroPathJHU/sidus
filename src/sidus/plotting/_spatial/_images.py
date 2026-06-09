@@ -33,10 +33,6 @@ class ImageStyle(SpatialStyleBase):
         - imshow_kwargs.setdefault("interpolation", "antialiased")
     """
 
-    imvisible: bool = True
-    """
-    Whether to make images invisible (for use as spatial context).
-    """
     cmap: str | Colormap | None = None
     """
     Colormap for displaying images.
@@ -56,6 +52,10 @@ class ImageStyle(SpatialStyleBase):
     channels: str | int | Sequence[str | int] | None = None
     """
     Channel or channels to select from image elements before display.
+    """
+    origin: str = "upper"
+    """
+    Origin for image display, passed to imshow. 'upper' or 'lower'.
     """
 
     def scale_from_bbox_and_axes(
@@ -109,10 +109,96 @@ class ImageStyle(SpatialStyleBase):
 
 
 class ImageRenderer:
-    """Renderer for images in spatial plots.
+    """Image renderer for spatial plots.
+
+    Args:
+        style: ImageStyle object containing display configurations.
+        element_id: ID of the image element to render.
+        plot_context: PlotContext providing axes and coordinate system info.
+        scale: Optional scale level to use for rendering the image.
+    """
+
+    def __init__(
+        self,
+        style: ImageStyle,
+        element_id: str,
+        plot_context: PlotContext,
+        scale: str | None = None,
+    ):
+        self.style = style
+        self.plot_context = plot_context
+        self.element_id = element_id
+        self.scale = scale
+
+    def _repr_pretty_(self, p, cycle):
+        """Return a detailed string representation of this element."""
+        #
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        p.text(f"{self.__class__.__name__}:")
+        #
+        with p.indent(4):
+            p.breakable()
+            p.text("|- ")
+            p.pretty(self.style)
+            p.breakable()
+            p.text("|- scale: ")
+            p.pretty(self.scale)
+            p.breakable()
+            p.text(f"|- extent: {self.extent_from_center_coords()}")
+
+    def extent_from_center_coords(self):
+        """Calculate the extent for imshow from center coordinates."""
+        x = self.style.data.coords["x"].values
+        y = self.style.data.coords["y"].values
+        #
+        x = np.asarray(x)
+        y = np.asarray(y)
+
+        dx = np.median(np.diff(x))
+        dy = np.median(np.diff(y))
+
+        left = x[0] - dx / 2
+        right = x[-1] + dx / 2
+
+        bottom = y[-1] + dy / 2
+        top = y[0] - dy / 2
+
+        if self.style.origin == "upper":
+            return [left, right, bottom, top]
+        if self.style.origin == "lower":
+            return [left, right, top, bottom]
+        origin_error_msg = (
+            f"Invalid origin '{self.style.origin}'. Must be 'upper' or 'lower'."
+        )
+        raise ValueError(origin_error_msg)
+
+    def render(self):
+        """Render the image using the current style and plot context."""
+        ctransform = ColorTransform(
+            image=self.style.data,
+            cmap=self.style.cmap,
+            ctransform=self.style.ctransform,
+            ctransform_kwargs=self.style.ctransform_kwargs,
+        )
+        rgb_image = ctransform.get_display_image()
+        #
+        extent = self.extent_from_center_coords()
+        #
+        self.plot_context.ax.imshow(
+            rgb_image,
+            extent=extent,
+            origin=self.style.origin,
+            **self.style.kwargs,
+        )
+
+
+class ImageRendererFactory:
+    """Renderer factory for images in spatial plots.
 
     Gets the images at scales for the viewport and bounding box
-    Color transform all images
     """
 
     def __init__(
@@ -147,58 +233,23 @@ class ImageRenderer:
         scales = list(self.style.data.groups)
         return self.style.scale_from_bbox_and_axes(scales, self.plot_context)
 
-    @staticmethod
-    def extent_from_center_coords(x, y, origin="upper"):
-        """Calculate the extent for imshow from center coordinates."""
-        x = np.asarray(x)
-        y = np.asarray(y)
-
-        dx = np.median(np.diff(x))
-        dy = np.median(np.diff(y))
-
-        left = x[0] - dx / 2
-        right = x[-1] + dx / 2
-
-        bottom = y[-1] + dy / 2
-        top = y[0] - dy / 2
-
-        if origin == "upper":
-            return [left, right, bottom, top]
-        if origin == "lower":
-            return [left, right, top, bottom]
-        origin_error_msg = (
-            f"Invalid origin '{origin}'. Must be 'upper' or 'lower'."
-        )
-        raise ValueError(origin_error_msg)
-
-    def render_image(
+    def resolve_renderer(
         self, element_id: str, image_data: DataTree | None = None
     ) -> None:
         """Render one image element onto the provided axis."""
         self.update_style(element_id, image_data)
         scale = self.get_scale()
         #
-        image = self.images.get_image(
+        self.style.data = self.images.get_image(
             element_id=element_id,
             channels=self.style.channels,
             scale=scale,
             coordinate_system=self.plot_context.context.coordinate_system,
             bbox=self.plot_context.context.bbox,
         )
-        #
-        ctransform = ColorTransform(
-            image=image,
-            cmap=self.style.cmap,
-            ctransform=self.style.ctransform,
-            ctransform_kwargs=self.style.ctransform_kwargs,
+        return ImageRenderer(
+            style=self.style,
+            element_id=element_id,
+            plot_context=self.plot_context,
+            scale=scale,
         )
-        rgb_image = ctransform.get_display_image()
-        #
-        x = image.coords["x"].values
-        y = image.coords["y"].values
-        extent = self.extent_from_center_coords(x, y, origin="upper")
-        #
-        self.plot_context.ax.imshow(
-            rgb_image, extent=extent, origin="upper", **self.style.kwargs
-        )
-        #
