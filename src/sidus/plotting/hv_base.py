@@ -15,8 +15,8 @@ from pandas import DataFrame
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from sidus.shared._constants import PlotDocs, PlotOptions, PlotWidgets
-from sidus.shared._docs import _docstring
+from sidus.shared._constants import PlotOptions, PlotWidgets
+from sidus.shared._docs import PlotDocs, _docstring
 from sidus.shared.utils._utils import _is_discrete
 from sidus.tools.handlers._tables import (
     _select_adata_elements_by_nunique,

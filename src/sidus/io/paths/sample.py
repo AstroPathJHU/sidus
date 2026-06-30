@@ -78,15 +78,21 @@ class SampleSpatialPaths(PathUtils):
         """
         if self._modality is not None:
             value = [self._modality, *value]
-        return self._path_join(self.sample, value)
+        path_value = self._path_join(self.sample, value)
+        return Path(
+            str(path_value).replace(PCONST.STATIC_SAMPLE_ID, self.sampleid)
+        )
 
     def _search_on_path(
         self, value, *, use_dirname: bool = False
     ) -> Path | None:
         path_value = Path(value)
+        #
         if not path_value.name:
-            return None
-
+            if not path_value.parent.is_dir():
+                return None
+            return path_value.parent if use_dirname else path_value
+        #
         parts = path_value.parts
         if "**" in parts:
             split_idx = parts.index("**")
@@ -95,10 +101,9 @@ class SampleSpatialPaths(PathUtils):
             _files = list(base_path.glob(pattern))
         else:
             _files = list(path_value.parent.glob(path_value.name))
-
         if not _files:
             return None
-        return Path(_files[0]) if not use_dirname else Path(_files[0]).parent
+        return Path(_files[0]).parent if use_dirname else Path(_files[0])
 
     def _validate_element_args(
         self,

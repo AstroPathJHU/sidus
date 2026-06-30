@@ -43,6 +43,10 @@ class SpatialLayer:
         """Display the layer on the plot axes."""
         raise NotImplementedError
 
+    def update_style(self, **kwargs) -> None:
+        """Update the style of the layer."""
+        self.style = self.style.from_style(self.style, **kwargs)
+
     def get_renderer(
         self, ehandler: ElementHandler, plot_context: PlotContext
     ) -> ImageRendererFactory | PointsRendererFactory | ShapesRendererFactory:

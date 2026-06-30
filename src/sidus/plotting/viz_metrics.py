@@ -14,11 +14,10 @@ from pandas import DataFrame, Series
 from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
 from sidus.shared._constants import (
     MetricWidgets,
-    PlotDocs,
     PlotOptions,
     ScatterWidgets,
 )
-from sidus.shared._docs import _docstring
+from sidus.shared._docs import PlotDocs, _docstring
 from sidus.shared.utils._math import get_histogram, get_histogram_parameters
 from sidus.shared.utils._utils import (
     StratifiedSampler,

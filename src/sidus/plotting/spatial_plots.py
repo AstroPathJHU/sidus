@@ -1,7 +1,7 @@
 """basic class for graphing and visualizing things."""
 
 import warnings
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping
 from math import ceil
 from types import MappingProxyType
 from typing import Any, Self
@@ -98,15 +98,15 @@ class SpatialPlot:
         coordinate_system: str | None = None,
         bbox: tuple | None = None,
         scale: str | int | None = None,
-        ax=None,
-        imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        labels_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        points_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        fig_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-        legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        ax: plt.Axes | None = None,
+        imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        points_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
         elements_to_plot: list[DataElementType | str] | None = None,
-        **kwargs,
+        **axes_kwargs,
     ):
         #
         self._resolver = ElementResolver.from_inputs(
@@ -134,14 +134,14 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        imvisible = kwargs.pop("imvisible", None)
+        imvisible = axes_kwargs.pop("imvisible", None)
         #
         self.plot_context = PlotContext(
             context=self._resolver.context,
             ax=ax,
             fig_kwargs=fig_kwargs,
-            axes_kwargs=kwargs,
             legend_kwargs=legend_kwargs,
+            axes_kwargs=axes_kwargs,
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
@@ -157,6 +157,7 @@ class SpatialPlot:
         self._element_types_to_plot = self._check_imvisible_deprecation(
             imvisible, elements_types_to_plot
         )
+        self._rendered = False
 
     @property
     def coordinate_system(self) -> str | None:
@@ -172,7 +173,14 @@ class SpatialPlot:
     def _resolve_elements_to_plot(
         self, sampleid, image, labels, shapes, points, elements_to_plot
     ) -> None:
-        #
+        """Determine which element types to plot based on inputs.
+
+        If ``elements_to_plot`` is provided, it takes precedence. Otherwise, if
+        ``sampleid`` is provided, all spatial element types will be plotted. If
+        neither is provided, element types will be inferred from which of the
+        spatial element inputs are provided. If no spatial element inputs are
+        provided, all spatial element types will be plotted by default.
+        """
         if elements_to_plot is not None:
             return [DataElementType(et) for et in elements_to_plot]
         #
@@ -233,10 +241,12 @@ class SpatialPlot:
         self._resolver.add_request(request=request)
         if self.ehandler is not None:
             self.ehandler = None
-        for element_type in self._element_types_to_plot:
+        for element_type in DataElementType.spatial():
             if element_type == request.element_type:
                 layer = self._layer_for_element_type(element_type)
                 layer.clear_renderers()
+                if element_type not in self._element_types_to_plot:
+                    self._element_types_to_plot.append(element_type)
         return self
 
     def add_image(self, *args, **kwargs) -> Self:
@@ -290,9 +300,11 @@ class SpatialPlot:
             p.breakable()
             p.text("with Elements:")
         #
-        selected_types = set(self.ehandler.element_types)
+        selected_types = set(self.ehandler.element_types).intersection(
+            self._element_types_to_plot
+        )
         #
-        for element_type in self._element_types_to_plot:
+        for element_type in DataElementType.spatial():
             if element_type not in selected_types:
                 continue
             with p.indent(6):
@@ -334,13 +346,55 @@ class SpatialPlot:
         p.breakable()
         p.text(")")
 
-    def show(self):
+    def _update_base_styles(
+        self,
+        imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        points_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        **axes_kwargs,
+    ):
+        """Update the base styles for the plot context and layers.
+
+        Args:
+            imshow_kwargs: Keyword arguments for the image layer style.
+            labels_kwargs: Keyword arguments for the labels layer style.
+            shapes_kwargs: Keyword arguments for the shapes layer style.
+            points_kwargs: Keyword arguments for the points layer style.
+            fig_kwargs: Keyword arguments for the figure style.
+            legend_kwargs: Keyword arguments for the legend style.
+            axes_kwargs: Keyword arguments for the axes style.
+        """
+        self.plot_context.update_styles(
+            fig_kwargs=fig_kwargs,
+            legend_kwargs=legend_kwargs,
+            **axes_kwargs,
+        )
+        #
+        self._images.update_style(**imshow_kwargs)
+        self._labels.update_style(**labels_kwargs)
+        self._shapes.update_style(**shapes_kwargs)
+        self._points.update_style(**points_kwargs)
+
+    def show(
+        self, ax: plt.Axes | None = None, *args, **axes_kwargs
+    ) -> tuple[plt.Figure, plt.Axes]:
         """Show the figure."""
+        if self._rendered or ax is not None:
+            self.plot_context.reset_axes(ax=ax)
+        self._update_base_styles(*args, **axes_kwargs)
+        #
+        self._rendered = True
+        #
         self.resolve()
         self.plot_context.create_axes()
         #
-        selected_types = set(self.ehandler.element_types)
-        for element_type in self._element_types_to_plot:
+        selected_types = set(self.ehandler.element_types).intersection(
+            self._element_types_to_plot
+        )
+        for element_type in DataElementType.spatial():
             if element_type not in selected_types:
                 continue
             layer = self._layer_for_element_type(element_type)
@@ -348,6 +402,7 @@ class SpatialPlot:
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.handle_fontsizes()
+        self.plot_context.toggle_axes_visibility()
         #
         return self.plot_context.figure, self.plot_context.ax
 

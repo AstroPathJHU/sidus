@@ -10,6 +10,7 @@ from matplotlib import colors as mcolors
 from matplotlib.pyplot import get_cmap
 from xarray import DataArray
 
+from sidus.shared._constants import MIFDEFCONST
 from sidus.tools._colors import (
     Color,
     ColorMapNormalizer,
@@ -17,6 +18,7 @@ from sidus.tools._colors import (
     DataFrameColorMapNormalizer,
     ImageColorMapNormalizer,
     MultiChannelAsinhNorm,
+    _reshape_param_to_ndim,
     validate_dataframe_cmap,
     validate_image_cmap,
 )
@@ -40,6 +42,17 @@ def _dataframe_cmap() -> pd.DataFrame:
 def _dataframe_values() -> pd.DataFrame:
     """Build dataframe values whose sorted unique categories are a, b."""
     return pd.DataFrame({"group": ["b", "a"]})
+
+
+def _integer_dataframe_cmap() -> pd.DataFrame:
+    """Build an intentionally unsorted integer dataframe colormap fixture."""
+    return pd.DataFrame(
+        {
+            "group": [2, 1],
+            "layer": [2, 1],
+            "color": ["#0000ff", "#ff0000"],
+        }
+    )
 
 
 def _red_blue_rgbs() -> tuple[tuple[float, float, float], ...]:
@@ -110,6 +123,17 @@ CMAP_INPUT_CASES = [
     pytest.param(
         ((255, 0, 0), (0, 0, 255)), _red_blue_rgbs(), id="byte-rgb-tuple"
     ),
+    pytest.param(
+        np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
+        _red_blue_rgbs(),
+        id="float-rgb-array",
+    ),
+]
+
+INTEGER_CMAP_INPUT_CASES = [
+    pytest.param(_integer_dataframe_cmap(), _red_blue_rgbs(), id="dataframe"),
+    pytest.param({1: "#ff0000", 2: "#0000ff"}, _red_blue_rgbs(), id="mapping"),
+    *CMAP_INPUT_CASES[1:],
 ]
 
 
@@ -296,36 +320,140 @@ class TestImageColorMapNormalizer:
     """Coverage for image color map normalization."""
 
     @pytest.mark.parametrize(
-        "normalizer_factory",
+        ("normalizer_factory", "values"),
         [
             pytest.param(
-                lambda cmap: ImageColorMapNormalizer(
-                    cmap, values=VALUES, n_channels=2
-                ).valdiate_cmap(),
-                id="class",
+                lambda cmap, values: ImageColorMapNormalizer(
+                    cmap, values=values, n_channels=2
+                ).validate_cmap(),
+                VALUES,
+                id="class-string-values",
             ),
             pytest.param(
-                lambda cmap: validate_image_cmap(
-                    cmap, values=VALUES, n_colors=2
+                lambda cmap, values: validate_image_cmap(
+                    cmap, values=values, n_colors=2
                 ),
-                id="wrapper",
+                VALUES,
+                id="wrapper-string-values",
             ),
         ],
     )
     @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
     def test_normalize_supported_color_map_input_types_to_image_matrix(
-        self, cmap, expected_rgbs, normalizer_factory
+        self, cmap, expected_rgbs, normalizer_factory, values
     ):
         """Supported cmap inputs should normalize through image pathways."""
-        out = normalizer_factory(cmap)
+        out = normalizer_factory(cmap, values)
         _assert_backend_output(
             out, backend="image", expected_rgbs=expected_rgbs
         )
+
+    @pytest.mark.parametrize(
+        "normalizer_factory",
+        [
+            pytest.param(
+                lambda cmap, values: ImageColorMapNormalizer(
+                    cmap, values=values, n_channels=2
+                ).validate_cmap(),
+                id="class",
+            ),
+            pytest.param(
+                lambda cmap, values: validate_image_cmap(
+                    cmap, values=values, n_colors=2
+                ),
+                id="wrapper",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("cmap", "expected_rgbs"), INTEGER_CMAP_INPUT_CASES
+    )
+    def test_normalize_supported_color_map_input_types_with_integer_values(
+        self, cmap, expected_rgbs, normalizer_factory
+    ):
+        """Image cmap inputs should normalize when values are integers."""
+        out = normalizer_factory(cmap, (1, 2))
+        _assert_backend_output(
+            out, backend="image", expected_rgbs=expected_rgbs
+        )
+
+    @pytest.mark.parametrize("n_channels", sorted(MIFDEFCONST.MIXING_MATRIX))
+    @pytest.mark.parametrize(
+        "values_factory",
+        [
+            pytest.param(
+                lambda n_channels: tuple(
+                    f"marker_{i}" for i in range(n_channels)
+                ),
+                id="string-values",
+            ),
+            pytest.param(
+                lambda n_channels: tuple(range(1, n_channels + 1)),
+                id="integer-values",
+            ),
+        ],
+    )
+    def test_use_exact_default_mixing_matrix_when_channel_count_has_key(
+        self, n_channels, values_factory
+    ):
+        """Default image cmaps should use exact known mixing matrices."""
+        values = values_factory(n_channels)
+
+        out = ImageColorMapNormalizer(
+            None, values=values, n_channels=n_channels
+        ).validate_cmap()
+
+        expected = np.asarray(
+            [
+                mcolors.to_rgb(color)
+                for color in MIFDEFCONST.MIXING_MATRIX[n_channels].values()
+            ]
+        )
+        np.testing.assert_allclose(out, expected)
 
     def test_extend_default_image_cmap_when_needed(self):
         """Default image palettes may be extended beyond nine channels."""
         out = validate_image_cmap(None, n_colors=10)
         assert out.shape == (10, 3)
+
+
+class TestReshapeParamToNdim:
+    """Coverage for channel-parameter broadcasting helpers."""
+
+    def test_return_scalar_array_when_value_is_scalar(self):
+        """Scalar values should remain scalar-shaped after normalization."""
+        out = _reshape_param_to_ndim(2.0, ndim=3, channel_axis=-1)
+        assert out.shape == ()
+        assert out == pytest.approx(2.0)
+
+    @pytest.mark.parametrize(
+        ("channel_axis", "expected_shape"),
+        [
+            pytest.param(-1, (1, 1, 3), id="negative-last-axis"),
+            pytest.param(0, (3, 1, 1), id="first-axis"),
+            pytest.param(1, (1, 3, 1), id="middle-axis"),
+        ],
+    )
+    def test_reshape_numpy_vector_to_channel_axis(
+        self, channel_axis, expected_shape
+    ):
+        """NumPy vectors should reshape for channel-axis broadcasting."""
+        values = np.asarray([1.0, 2.0, 3.0])
+
+        out = _reshape_param_to_ndim(values, ndim=3, channel_axis=channel_axis)
+
+        assert out.shape == expected_shape
+        np.testing.assert_array_equal(out.ravel(), values)
+
+    def test_reshape_dask_vector_lazily_to_channel_axis(self):
+        """Dask vectors should stay lazy and reshape like NumPy vectors."""
+        values = da.from_array(np.asarray([1.0, 2.0, 3.0]), chunks=(3,))
+
+        out = _reshape_param_to_ndim(values, ndim=4, channel_axis=1)
+
+        assert isinstance(out, da.Array)
+        assert out.shape == (1, 3, 1, 1)
+        np.testing.assert_array_equal(out.compute().ravel(), values.compute())
 
 
 class TestMultiChannelAsinhNorm:
@@ -495,8 +623,8 @@ class TestColorTransformValues:
         image = DataArray(
             np.asarray(
                 [
-                    [[1, 2], [3, 4]],
-                    [[10, 20], [30, 40]],
+                    [[0.1, 0.2], [0.3, 0.4]],
+                    [[0.1, 0.2], [0.3, 0.4]],
                 ],
                 dtype=float,
             ),
@@ -511,16 +639,16 @@ class TestColorTransformValues:
 
         expected = np.asarray(
             [
-                [[1, 5, 0], [2, 10, 0]],
-                [[3, 15, 0], [4, 20, 0]],
+                [[0.1, 0.05, 0.0], [0.2, 0.1, 0.0]],
+                [[0.3, 0.15, 0.0], [0.4, 0.2, 0.0]],
             ],
-            dtype=np.uint8,
+            dtype=np.float32,
         )
-        assert out.dtype == np.uint8
+        assert out.dtype == np.float32
         np.testing.assert_array_equal(out, expected)
 
-    def test_clip_linear_image_values_to_uint8_range(self):
-        """Mixed RGB values should be clipped before uint8 conversion."""
+    def test_clip_linear_image_values_to_unit_range(self):
+        """Mixed RGB values should be clipped to the unit interval."""
         image = DataArray(
             np.asarray([[[300, -1]], [[2, 400]]], dtype=float),
             dims=("c", "y", "x"),
@@ -532,7 +660,7 @@ class TestColorTransformValues:
             image=image, cmap=cmap, ctransform="linear"
         ).get_display_image()
 
-        expected = np.asarray([[[255, 2, 0], [0, 255, 0]]], dtype=np.uint8)
+        expected = np.asarray([[[1, 1, 0], [0, 1, 0]]], dtype=np.float32)
         np.testing.assert_array_equal(out, expected)
 
     def test_apply_asinh_scaling_values_when_channels_are_marker_labeled(self):
@@ -557,14 +685,74 @@ class TestColorTransformValues:
             ctransform_kwargs={"scaling": 10, "contrast": 2, "epslion": 1e-6},
         ).get_display_image()
 
-        expected = np.asarray(
-            [
-                [[0, 0, 0], [132, 95, 0]],
-                [[192, 153, 0], [255, 255, 0]],
-            ],
-            dtype=np.uint8,
+        transformed = 10 * np.arcsinh(image.values / 0.5)
+        t_min = 10 * np.arcsinh(np.asarray([0.0, 1.0]) / 0.5)
+        t_max = 10 * np.arcsinh(np.asarray([4.0, 6.0]) / 0.5)
+        scaled = (transformed - t_min[:, None, None]) / (
+            t_max[:, None, None] - t_min[:, None, None]
         )
-        np.testing.assert_array_equal(out, expected)
+        expected = np.asarray(
+            np.moveaxis(scaled, 0, -1)[..., [0, 1, 1]],
+            dtype=np.float32,
+        )
+        expected[..., 2] = 0
+        np.testing.assert_allclose(out, expected, rtol=1e-6)
+
+    def test_apply_scalar_gamma_to_linear_values(self):
+        """Scalar gamma should apply to all channels before color mixing."""
+        image = DataArray(
+            np.asarray([[[0.25, 1.0]], [[0.5, 0.25]]], dtype=float),
+            dims=("c", "y", "x"),
+            coords={"c": ["marker_a", "marker_b"], "y": [0], "x": [0, 1]},
+        )
+        cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=float)
+
+        out = ColorTransform(
+            image=image,
+            cmap=cmap,
+            ctransform="linear",
+            ctransform_kwargs={"gamma": 2.0},
+        ).get_display_image()
+
+        expected = np.asarray([[[0.0625, 0.25, 0.0], [1.0, 0.0625, 0.0]]])
+        np.testing.assert_allclose(out, expected)
+
+    def test_apply_per_channel_gamma_to_linear_values(self):
+        """Vector gamma should apply independently per image channel."""
+        image = DataArray(
+            np.asarray([[[0.25, 0.5]], [[0.25, 0.5]]], dtype=float),
+            dims=("c", "y", "x"),
+            coords={"c": ["marker_a", "marker_b"], "y": [0], "x": [0, 1]},
+        )
+        cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=float)
+
+        out = ColorTransform(
+            image=image,
+            cmap=cmap,
+            ctransform="linear",
+            ctransform_kwargs={"gamma": [1.0, 2.0]},
+        ).get_display_image()
+
+        expected = np.asarray([[[0.25, 0.0625, 0.0], [0.5, 0.25, 0.0]]])
+        np.testing.assert_allclose(out, expected)
+
+    def test_remove_gamma_from_transform_kwargs_without_mutating_input(self):
+        """Gamma should be stored separately without mutating caller kwargs."""
+        image = DataArray(
+            np.asarray([[[0, 1]], [[1, 2]]], dtype=float),
+            dims=("c", "y", "x"),
+            coords={"c": ["marker_a", "marker_b"], "y": [0], "x": [0, 1]},
+        )
+        kwargs = {"gamma": [1.0, 2.0], "scaling": 3.0}
+
+        ctransform = ColorTransform(
+            image=image, ctransform="asinh", ctransform_kwargs=kwargs
+        )
+
+        assert kwargs == {"gamma": [1.0, 2.0], "scaling": 3.0}
+        assert "gamma" not in ctransform.ctransform_kwargs
+        assert ctransform.ctransform_kwargs["scaling"] == 3.0
+        np.testing.assert_array_equal(ctransform.gamma, [1.0, 2.0])
 
     def test_map_contrast_to_linear_width_when_linear_width_is_absent(self):
         """Legacy contrast should map to reciprocal linear width."""
@@ -600,4 +788,3 @@ class TestColorTransformValues:
         )
 
         assert ctransform.ctransform_kwargs["linear_width"] == 2.0
-        assert ctransform.ctransform_kwargs["contrast"] == 4

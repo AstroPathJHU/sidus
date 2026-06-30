@@ -1,7 +1,7 @@
 """Image Style classes and related utilities for spatial plotting."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from typing import Any
 
 import numpy as np
@@ -57,6 +57,33 @@ class ImageStyle(SpatialStyleBase):
     """
     Origin for image display, passed to imshow. 'upper' or 'lower'.
     """
+    linear_width: InitVar[float] = 255.0
+    """
+    Effective width of the linear region around zero for asinh transformation.
+    """
+    scaling: InitVar[float] = 1.0
+    """
+    Overall scaling factor applied to the image after asinh transformation.
+    """
+    clip: InitVar[bool] = True
+    """
+    Whether to clip the output of the color transformation to [0, 255].
+    """
+    gamma: InitVar[float] = 1.0
+    """
+    Gamma correction factor applied to the image after scaling.
+    """
+
+    def __post_init__(
+        self, linear_width: float, scaling: float, clip: bool, gamma: float
+    ):
+        self.ctransform_kwargs = {
+            "linear_width": linear_width,
+            "scaling": scaling,
+            "clip": clip,
+            "gamma": gamma,
+            **self.ctransform_kwargs,
+        }
 
     def scale_from_bbox_and_axes(
         self, scales: list[str], plot_context: PlotContext

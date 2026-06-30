@@ -22,6 +22,7 @@ from sidus.plotting._spatial._shapes_styles import (
     DiscreteDatashaderStyle,
     DiscreteGeomLegend,
     GeomStyle,
+    PointsGeomStyle,
     PointsStyle,
     ShapeStyle,
     SpatialObjectStyle,
@@ -52,6 +53,7 @@ class ShapesGeomRender:
         style: (
             GeomStyle
             | CellsPolygonGeomStyle
+            | PointsGeomStyle
             | CellsPointsGeomStyle
             | SpotsGeomStyle
         ),
@@ -78,15 +80,7 @@ class ShapesGeomRender:
 
     def resolve_geometries(self):
         """Apply coordinate transformation to geometries for plotting."""
-        # if > 5000 points plot the centroids
-        if len(
-            self.style.data
-        ) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD and not _is_point(
-            self.style.data
-        ):
-            self.style.data = _geom_to_point(self.style.data)
-        #
-        self.style.set_markersize(self.style.data)
+        self.style.set_markersize()
         # scale the geometry if needed
         self.style.data = apply_transforms_to_geodataframe(
             self.style.data, self.plot_context.context.coordinate_system
@@ -126,7 +120,7 @@ class ShapesGeomRender:
         line_collection = LineCollection(
             lines,
             cmap=self.style.cmap,
-            linewidth=self.style.edgelw,
+            linewidth=self.style.lw,
             zorder=0,
             alpha=self.style.edgealpha + 0.1,
         )
@@ -146,7 +140,7 @@ class ShapesGeomRender:
             self._column_boundaries()
             return
         #
-        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.edgelw}
+        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.lw}
         #
         if self.style.color is not None:
             edge_kwargs["color"] = self.style.color
@@ -329,9 +323,8 @@ class AnnotatedRendererFactory:
         return column, column_filter
 
     def _is_discrete(self, ganno: GeoDataFrame) -> bool:
-        column = self.style.column
         #
-        if column is None:
+        if self.style.column is None:
             return False
         #
         if self.style.categorical is not None:
@@ -339,7 +332,7 @@ class AnnotatedRendererFactory:
         #
         return (
             hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
-        ) or _is_discrete(ganno[column])
+        ) or _is_discrete(ganno[self.style.column])
 
     def _resolve_cmap(
         self, ganno: GeoDataFrame, backend: str, *, discrete=True
@@ -423,7 +416,9 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     def _resolve_column_for_shapes(self, shape_type: str) -> None:
         """Resolve column for shapes based on shape type."""
         column, column_filter = self._resolve_column()
-        if column_filter and column in ("cellid", "cell_id", "spot_id"):
+        if self.style.color is not None or (
+            column_filter and column in ("cellid", "cell_id", "spot_id")
+        ):
             column = None
         #
         if (
@@ -440,6 +435,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     ) -> (
         GeomStyle
         | CellsPolygonGeomStyle
+        | PointsGeomStyle
         | CellsPointsGeomStyle
         | SpotsGeomStyle
     ):
@@ -453,6 +449,8 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             return CellsPolygonGeomStyle
         if shape_type == "spots":
             return SpotsGeomStyle
+        if _is_point(ganno):
+            return PointsGeomStyle
         return GeomStyle
 
     def _resolve_geopandas_legend(

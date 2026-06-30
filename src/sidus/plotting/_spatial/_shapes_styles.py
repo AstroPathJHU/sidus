@@ -14,11 +14,13 @@ from pandas import CategoricalDtype
 
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
+from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._math import estimate_2d_grid_size
 from sidus.shared.utils._spatial import bbox_from_points_model
 from sidus.shared.utils._utils import _get_std_title
 from sidus.tools.elements._elements import BaseElement
 from sidus.tools.elements._target_config import TargetConfig
+from sidus.tools.spatial import _geom_to_point, _is_point
 
 
 @dataclass(repr=False)
@@ -246,12 +248,6 @@ class GeomStyle(ShapeStyle):
     """
     Alpha (transparency) for edges of cell polygon elements.
     """
-    edgelw: float | None = None
-    """
-    Line width for edges of cell polygon elements.
-
-    If None, uses 'lw' value.
-    """
     scheme: str | None = None
     """
     Optional scheme for coloring shape elements.
@@ -301,12 +297,10 @@ class GeomStyle(ShapeStyle):
             else legend_kwds
         )
         #
-        if self.edgelw is None:
-            self.edgelw = self.lw
         if self.edgealpha is None:
             self.edgealpha = self.alpha
 
-    def set_markersize(self, ganno: GeoDataFrame) -> None:
+    def set_markersize(self) -> None:
         """Set the marker size based on the number of geometries."""
 
     def to_kwargs(self) -> dict[str, Any]:
@@ -339,26 +333,12 @@ class CellsPolygonGeomStyle(GeomStyle):
     """
     Alpha (transparency) for edges of cell polygon elements.
     """
-    edgelw: float | None = None
-    """
-    Line width for edges of cell polygon elements.
-
-    If None, uses 'lw' value.
-    """
 
 
 @dataclass(repr=False)
-class CellsPointsGeomStyle(GeomStyle):
-    """Style for cell point display in spatial plots."""
+class PointsGeomStyle(GeomStyle):
+    """Style for point display in spatial plots."""
 
-    alpha: float = 0.75
-    """
-    Alpha (transparency) for cell point elements.
-    """
-    edgecolor: ColorType = "none"
-    """
-    Edge color for cell point elements.
-    """
     lw: float = 0.25
     """
     Line width for cell point elements.
@@ -372,23 +352,14 @@ class CellsPointsGeomStyle(GeomStyle):
     Scaling factor for marker size of cell point elements.
     """
 
-    def set_markersize(self, ganno: GeoDataFrame) -> None:
+    def set_markersize(self) -> None:
         """Set the marker size based on the number of geometries."""
         if self.markersize is not None:
             return
         #
-        if "radius" in ganno.columns:
-            self.markersize = ganno.radius * self.markerscaling
-            return
-        # otherwise, set based on number of geometries
-        n = len(ganno.index)
-        #
-        if n == 0:
-            self.markersize = 1.0
-        else:
-            # 5 * markerscaling
-            self.markersize = max(
-                0.5, min(10.0, 100.0 / n * self.markerscaling)
+        if "radius" in self.data.columns:
+            self.data["geometry"] = self.data["geometry"].buffer(
+                self.data.loc[:, "radius"] * self.markerscaling
             )
 
     def to_kwargs(self) -> dict[str, Any]:
@@ -401,24 +372,62 @@ class CellsPointsGeomStyle(GeomStyle):
 
 
 @dataclass(repr=False)
-class SpotsGeomStyle(CellsPointsGeomStyle):
+class CellsPointsGeomStyle(PointsGeomStyle):
+    """Style for cell point display in spatial plots."""
+
+    edgecolor: ColorType = "none"
+    """
+    Edge color for cell point elements.
+    """
+
+    def set_markersize(self):
+        """Convert to points if necessary and set marker size."""
+        # if > 5000 points plot the centroids
+        if (
+            len(self.data.index)
+            <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
+        ):
+            return
+        #
+        if not _is_point(self.data):
+            self.data = _geom_to_point(self.data)
+        #
+        if self.markersize is not None:
+            return
+        #
+        if "radius" in self.data.columns:
+            self.data["geometry"] = self.data["geometry"].buffer(
+                self.data.loc[:, "radius"] * self.markerscaling
+            )
+            return
+        # otherwise, set based on number of geometries
+        n = len(self.data.index)
+        #
+        if n == 0:
+            self.markersize = 1.0
+        else:
+            # 5 * markerscaling
+            self.markersize = max(
+                0.5, min(10.0, 100.0 / n * self.markerscaling)
+            )
+
+
+@dataclass(repr=False)
+class SpotsGeomStyle(PointsGeomStyle):
     """Style for spot geometry display in spatial plots.
 
     Inherits from :class:`~.GeomStyle` and adds additional styling
     options specific to spot geometries.
     """
 
+    edgecolor: ColorType = "none"
+    """
+    Edge color for cell point elements.
+    """
     markerscaling: float = 1.25
     """
     Scaling factor for marker size of spot elements.
     """
-
-    def set_markersize(self, ganno: GeoDataFrame) -> None:
-        """Set the marker size based on the radius of the geometries."""
-        if "radius" in ganno.columns:
-            ganno["geometry"] = ganno["geometry"].buffer(
-                ganno.radius * self.markerscaling
-            )
 
 
 @dataclass

@@ -14,7 +14,7 @@ import numpy as np
 import param
 
 from sidus.plotting.hv_base import ParamPlotBase
-from sidus.shared._constants import PlotDocs
+from sidus.shared._docs import PlotDocs
 
 
 class ObsVarElementBase(ParamPlotBase):

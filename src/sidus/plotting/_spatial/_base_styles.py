@@ -81,6 +81,14 @@ class SpatialStyleBase:
         This method can be used to create a style instance that incorporates
         properties from a data element (e.g. an image or shape element) along
         with additional user-provided styling options.
+
+        Args:
+            data: Optional data to be associated with the style.
+            element: An optional BaseElement instance to derive style
+                properties from.
+            style: An optional existing Style instance to merge with.
+            sub_key: An optional key to extract specific sub-properties
+                from the element or style.
         """
         element_dict = asdict(element) if element is not None else {}
         element_kwargs = element_dict.pop("kwargs", {})
@@ -104,6 +112,27 @@ class SpatialStyleBase:
         data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
         #
         return cls(data=data, **fld_kwargs)
+
+    @classmethod
+    def from_style(cls, style: Self | None = None, **kwargs) -> Self:
+        """Factory method to create from an existing style and user inputs.
+
+        This method can be used to create a new style instance that incorporates
+        properties from an existing style along with additional user-provided
+        styling options.
+
+        Args:
+            style: An optional existing Style instance to merge with.
+            kwargs: Additional keyword arguments to override or extend the
+                existing style properties.
+        """
+        style_dict = asdict(style) if style is not None else {}
+        style_kwargs = style_dict.pop("kwargs", {})
+        #
+        merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
+        fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
+        #
+        return cls(**fld_kwargs)
 
     @staticmethod
     def _resolve_datakey(
@@ -345,6 +374,16 @@ class SpatialFigure(SpatialStyleBase):
             **self.kwargs,
         )
 
+    @classmethod
+    def from_figure(cls, figure: Figure) -> Self:
+        """Create a SpatialFigure Style from an existing Matplotlib Figure."""
+        return cls(
+            figsize=figure.get_size_inches(),
+            dpi=figure.dpi,
+            facecolor=figure.get_facecolor()[:3],
+            layout=figure.get_layout_engine(),
+        )
+
 
 @dataclass(repr=False)
 class SpatialAxes(SpatialStyleBase):
@@ -378,6 +417,10 @@ class SpatialAxes(SpatialStyleBase):
     )
     """
     Property cycle for axes, defining default colors for plot elements.
+    """
+    label_color: ColorType | None = None
+    """
+    Color for axis labels and ticks, determined based on figure facecolor.
     """
     fontsize: InitVar[int | None] = SpatialPlotDefaults.FONTSIZE
     """
@@ -438,14 +481,6 @@ class PlotContext:
     """
     Additional keyword arguments for figure creation.
     """
-    axes_style: SpatialAxes = field(default_factory=SpatialAxes, init=False)
-    """
-    Stored SpatialAxes Style for axes properties.
-    """
-    axes_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
-    """
-    Additional keyword arguments for axes creation.
-    """
     legend_style: LegendStyle = field(default_factory=LegendStyle, init=False)
     """
     Stored LegendStyle for legend properties.
@@ -454,56 +489,24 @@ class PlotContext:
     """
     Additional keyword arguments for legend display.
     """
+    axes_style: SpatialAxes = field(default_factory=SpatialAxes, init=False)
+    """
+    Stored SpatialAxes Style for axes properties.
+    """
+    axes_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
+    """
+    Additional keyword arguments for axes creation.
+    """
 
     def __post_init__(
         self,
         fig_kwargs: Mapping[str, Any],
-        axes_kwargs: Mapping[str, Any],
         legend_kwargs: Mapping[str, Any],
+        axes_kwargs: Mapping[str, Any],
     ):
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
-
-    def _toggle_axes_visibility(self):
-        """Toggle axes visibility based on the style setting."""
-        if self.axes_style.axes_visible:
-            self.ax.axis("on")
-        else:
-            self.ax.axis("off")
-
-    def create_axes(self) -> None:
-        """Create Matplotlib Axes for plotting, applying style settings."""
-        if self.ax is not None:
-            self._toggle_axes_visibility()
-            if self.figure is None:
-                self.figure = self.ax.figure
-            return
-        #
-        if self.figure is None:
-            self.figure = self.fig_style.create_figure()
-        #
-        self.ax = self.figure.add_subplot(111)
-        self._toggle_axes_visibility()
-
-    def get_axes(self) -> tuple[Figure, Axes]:
-        """Create a Matplotlib Axes with the specified style Style."""
-        self.create_axes()
-        #
-        return self.figure, self.ax
-
-    def handle_fontsizes(
-        self, xmax_tick: int | None = None, ymax_tick: int | None = None
-    ):
-        """Set font sizes for all elements on the current axes."""
-        self.create_axes()
-        #
-        facecolor = self.fig_style.facecolor
-        color = "white" if facecolor in ["black", "#000000"] else "black"
-        #
-        self.axes_style.fontsize_style.handle_fontsizes(
-            self.ax, color=color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
-        )
 
     @property
     def viewport_size(self) -> tuple[float, float]:
@@ -516,3 +519,70 @@ class PlotContext:
         dpi = self.fig_style.dpi
         #
         return (h * dpi, w * dpi)
+
+    def update_styles(
+        self,
+        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        **axes_kwargs,
+    ):
+        """Update styles based on provided keyword arguments."""
+        if fig_kwargs:
+            self.fig_style = SpatialFigure.from_style(
+                self.fig_style, **fig_kwargs
+            )
+        if legend_kwargs:
+            self.legend_style = LegendStyle.from_style(
+                self.legend_style, **legend_kwargs
+            )
+        if axes_kwargs:
+            self.axes_style = SpatialAxes.from_style(
+                self.axes_style, **axes_kwargs
+            )
+
+    def toggle_axes_visibility(self):
+        """Toggle axes visibility based on the style setting."""
+        if self.axes_style.axes_visible:
+            self.ax.axis("on")
+        else:
+            self.ax.axis("off")
+
+    def create_axes(self) -> None:
+        """Create Matplotlib Axes for plotting, applying style settings."""
+        if self.ax is not None:
+            if self.figure is None:
+                self.figure = self.ax.figure
+                self.fig_style = SpatialFigure.from_figure(self.figure)
+            return
+        #
+        if self.figure is None:
+            self.figure = self.fig_style.create_figure()
+        #
+        self.ax = self.figure.add_subplot(111)
+
+    def reset_axes(self, ax: Axes | None = None) -> None:
+        """Create a New Matplotlib Axes with the specified style Style."""
+        self.figure = None
+        self.ax = ax
+
+    def _get_label_color(self) -> ColorType:
+        """Determine the label color based on figure facecolor."""
+        if self.axes_style.label_color is not None:
+            return self.axes_style.label_color
+        #
+        facecolor = self.fig_style.facecolor
+        return (
+            "white"
+            if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)]
+            else "black"
+        )
+
+    def handle_fontsizes(
+        self, xmax_tick: int | None = None, ymax_tick: int | None = None
+    ):
+        """Set font sizes for all elements on the current axes."""
+        self.create_axes()
+        label_color = self._get_label_color()
+        self.axes_style.fontsize_style.handle_fontsizes(
+            self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
+        )

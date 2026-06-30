@@ -8,6 +8,7 @@ from pandas import DataFrame, read_csv
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import from_wkt
 from spatialdata import SpatialData
+from spatialdata import concatenate as sd_concat
 from spatialdata.models import PointsModel, ShapesModel
 
 from sidus.io._utils import PathUtils
@@ -526,7 +527,7 @@ class AstroSample(PathUtils):
             annos_df, transformations=self._sample_coordinate_system
         )
 
-    def load_astropath(self):
+    def load_astropath(self) -> SpatialData:
         """Load the astropath data into a spatial data object."""
         sidus_logger.debug(
             "START - loading AstroPath data for sample %s", self.paths.sampleid
@@ -550,13 +551,17 @@ class AstroSample(PathUtils):
 
 
 @_docstring.interpd
-def load_astropath(*args, **kwargs) -> SpatialData:
+def load_astropath(
+    *args, sdata: SpatialData | None = None, **kwargs
+) -> SpatialData:
     """Load a spatial data of type `datatype`.
 
     Args:
         %(AstroSample:args)s
+        sdata: Existing spatial data to update.
         **kwargs: Keyword arguments for loading the data.
 
     %(path_io_note)s
     """
-    return AstroSample(*args, **kwargs).load_astropath()
+    new_sdata = AstroSample(*args, **kwargs).load_astropath()
+    return new_sdata if sdata is None else sd_concat([sdata, new_sdata])

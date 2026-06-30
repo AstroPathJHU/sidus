@@ -184,7 +184,7 @@ def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
 
 
 def _parse_dataclass_fields(
-    cls: type, kwargs: dict[str, Any]
+    cls: type, kwargs: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Helper to parse dataclass fields from kwargs.
 

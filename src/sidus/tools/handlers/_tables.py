@@ -281,12 +281,54 @@ class TablesHandler(DataHandlerBase):
             on_project=on_project, on_samples=on_samples
         )
         for c_table_name in table_names:
+            #
             try:
                 func(c_table_name, *args, **kwargs)
             except Exception as e:  # pylint: disable=broad-except
                 raise RuntimeError(
-                    f"Error applying function {func} to table "
-                    f"{c_table_name}: {e}"
+                    f"Error applying {func} to table {c_table_name}: {e}"
+                ) from e
+
+    # pylint: disable=keyword-arg-before-vararg
+    @_docstring.interpd
+    def apply_method_from_class_to_tables(
+        self,
+        cls: type,
+        method=None,
+        *args,
+        on_project: bool = True,
+        on_samples: bool = True,
+        cls_kwargs: Mapping[Any, Any] = MappingProxyType({}),
+        **kwargs,
+    ) -> None:
+        """Apply a function to tables.
+
+        `on_samples` and `on_project` arguments are resolved by
+        :meth:`~.TablesHandler.get_tables_to_iter`.
+
+        Args:
+            cls: The class to apply the method from.
+            method: The method to apply.
+            cls_kwargs: Keyword arguments to pass to the class constructor.
+            %(on_project)s
+            %(on_samples)s
+            *args: Positional arguments to pass to func.
+            **kwargs: Keyword arguments to pass to func.
+        """
+        table_names = self.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
+        for c_table_name in table_names:
+            #
+            table = self.table(c_table_name)
+            instance = cls(table=table, table_name=c_table_name, **cls_kwargs)
+            func = getattr(instance, method.__name__)
+            try:
+                func(*args, **kwargs)
+            except Exception as e:  # pylint: disable=broad-except
+                raise RuntimeError(
+                    f"Error applying {cls.__name__}.{method.__name__} to "
+                    f"table {c_table_name}: {e}"
                 ) from e
 
     def apply_method_to_tables_from_dict(

@@ -1,5 +1,8 @@
 """Holds substitutions for docstrings."""
 
+from dataclasses import dataclass
+from typing import ClassVar
+
 SUB_PATH_IO_NOTE = """
 .. note::
 
@@ -193,8 +196,98 @@ PARAM_SUBSTITUTIONS = {
 }
 # fmt: on
 
+
+@dataclass
+class PlotDocs:
+    """plot docstrings."""
+
+    BASIS = (
+        "The basis for the plot, either 'obs', 'var', or 'var_columns'. Only "
+        "one ``basis`` can be provided at a time."
+    )
+    COLORBY = (
+        "A column from ``obs`` to use to color the plot by. The default is "
+        "``None``."
+    )
+    COLUMN = (
+        "A column or list of column names to plot. If multiple columns are "
+        "provided multiple plots will be rendered."
+    )
+    DIMENSIONS = (
+        "A tuple or list of tuples to plot. If ``basis`` is 'var' the "
+        "``dimensions`` should indicate ``var_names`` or, if ``var_column`` "
+        "is provided, correspond to categories in the ``var_column``. If "
+        "``basis`` is 'var_columns' the ``dimensions`` should indicate the "
+        "columns from ``var`` to use. If the ``basis`` is a field from 'obsm',"
+        " the ``dimensions`` should be integers corresponding to which "
+        "``dimensions`` to use. If a list of tuples is passed, multiple plots "
+        "will be rendered."
+    )
+    DYNAMIC = (
+        "Whether or not to return a DynamicMap with buttons for changing "
+        "plotted elements or the plot element itself (only valid if a single "
+        "plot is to be rendered)."
+    )
+    GROUPS = (
+        "Groups from the ``colorby`` column to plot (only valid if the "
+        "``colorby`` column is categorical (defined as having ``dtypes`` "
+        " of integer or string or having less than 50 elements). ``groups`` "
+        "will be cast to all plots."
+    )
+    GROUPBY = (
+        "A column from ``obs`` to use to group the plot by. The default is "
+        "``None``. For histograms, each group is rendered in a separate plot. "
+        "For other plots the groups are rendered in the same plot."
+    )
+    KDE = (
+        "When plotting a histogram, whether or not to plot the density or "
+        "frequency of observations."
+    )
+    KIND = (
+        "The kind of plot to make, options are 'histogram', 'bar', and "
+        "'violin'. More may be added."
+    )
+    LAYER = (
+        "A layer from the :attr:`~anndata.AnnData.layers` attribute of the "
+        "``table_name`` to plot. Defaults to use ``X``."
+    )
+    SDATA = "The ``SpatialData`` instance containing tables to plot."
+    TABLE_NAME = (
+        "The table or list of tables from the ``sdata`` to plot. If multiple "
+        "table names are provided multiple plots will be rendered."
+    )
+    USELOG = (
+        "Plot as log, option added to allow for natural log plus 1 and "
+        "changing for log in dynamic mode. Options are ``False``, 'logx', "
+        "'logy', 'log', 'log1p', 'log1px', 'log1py'."
+    )
+    VAR_COLUMN = (
+        "A column from the ``var`` table to use for the ``dimensions``, for "
+        "example alternative 'gene names'. Similar to ``basis`` only one "
+        "``var_column`` can be provided at a time."
+    )
+
+    BASIC: ClassVar[dict[str, str]] = {
+        "BASIS": BASIS,
+        "COLORBY": COLORBY,
+        "COLUMN": COLUMN,
+        "DIMENSIONS": DIMENSIONS,
+        "DYNAMIC": DYNAMIC,
+        "GROUPS": GROUPS,
+        "GROUPBY": GROUPBY,
+        "KDE": KDE,
+        "KIND": KIND,
+        "LAYER": LAYER,
+        "SDATA": SDATA,
+        "TABLE_NAME": TABLE_NAME,
+        "USELOG": USELOG,
+        "VAR_COLUMN": VAR_COLUMN,
+    }
+
+
 SUBSTITUTION_REFS = {
     "path_io_note": SUB_PATH_IO_NOTE,
     "sample_elements_support": SAMPLE_ELEMENTS_SUPPORT,
     **PARAM_SUBSTITUTIONS,
+    **PlotDocs.BASIC,
 }

@@ -70,13 +70,13 @@ class NormalizedColorMap:
     """Backend-independent normalized color map data."""
 
     colors: tuple[Color]
-    values: tuple[str | float | None] = None
+    values: tuple[str | int | float | None, ...] | None = None
     source: (
         str
         | Sequence[ColorType | np.ndarray]
         | np.ndarray
         | DataFrame
-        | Mapping[str, ColorType | np.ndarray]
+        | Mapping[str | int | float, ColorType | np.ndarray]
         | mcolors.Colormap
         | None
     ) = None
@@ -241,11 +241,11 @@ class ColorMapNormalizer:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ),
-        values: tuple[str, float] | None = None,
+        values: tuple[str | int | float | None, ...] | None = None,
         n_colors: int | None = None,
         *,
         categorical: bool = True,
@@ -273,11 +273,11 @@ class ColorMapNormalizer:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ),
-        values: tuple[str, float] | None,
+        values: tuple[str | int | float | None, ...] | None,
         *,
         categorical: bool,
     ) -> str:
@@ -327,7 +327,7 @@ class ColorMapNormalizer:
         return dict(zip(df[self._column_name], df[self.COLOR_KEY], strict=True))
 
     def _mapping_to_colormap(
-        self, cmap: Mapping[str, ColorType | np.ndarray]
+        self, cmap: Mapping[str | int | float, ColorType | np.ndarray]
     ) -> NormalizedColorMap:
         """Convert a mapping of values to colors into a NormalizedColorMap.
 
@@ -339,7 +339,7 @@ class ColorMapNormalizer:
         out_cmap = [cmap[i] for i in keys if i in cmap]
         #
         if len(out_cmap) < len(keys):
-            missing = set(keys) - set(out_cmap)
+            missing = set(keys) - set(cmap.keys())
             msg = (
                 f"Mapping 'cmap' is {missing=!r}. A color must be provided "
                 "for all 'values' or the 'cmap' will not align properly "
@@ -499,7 +499,7 @@ class DataFrameColorMapNormalizer:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ) = None,
@@ -590,7 +590,7 @@ def validate_dataframe_cmap(
         | Sequence[ColorType | np.ndarray]
         | np.ndarray
         | DataFrame
-        | Mapping[str, ColorType | np.ndarray]
+        | Mapping[str | int | float, ColorType | np.ndarray]
         | mcolors.Colormap
         | None
     ) = None,
@@ -620,11 +620,11 @@ class ImageColorMapNormalizer:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ),
-        values: tuple[str, float],
+        values: tuple[str | int | float | None, ...] | None,
         n_channels: int | None = None,
         layer_column: str = DCONST.LAYER,
         fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
@@ -643,7 +643,7 @@ class ImageColorMapNormalizer:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ),
@@ -652,7 +652,7 @@ class ImageColorMapNormalizer:
         | Sequence[ColorType | np.ndarray]
         | np.ndarray
         | DataFrame
-        | Mapping[str, ColorType | np.ndarray]
+        | Mapping[str | int | float, ColorType | np.ndarray]
         | mcolors.Colormap
     ):
         #
@@ -660,7 +660,7 @@ class ImageColorMapNormalizer:
             return cmap
         #
         if self.n_channels in MIFDEFCONST.MIXING_MATRIX:
-            return MIFDEFCONST.MIXING_MATRIX[self.n_channels]
+            return list(MIFDEFCONST.MIXING_MATRIX[self.n_channels].values())
         # check if 'values' are integers / string integers or proper string
         # labels.
         if self.values is None:
@@ -681,7 +681,7 @@ class ImageColorMapNormalizer:
             )
         return cmap[: self.n_channels]
 
-    def valdiate_cmap(self) -> np.ndarray:
+    def validate_cmap(self) -> np.ndarray:
         """Validate and return the color matrix for image mixing."""
         return ColorMapNormalizer(
             self.cmap,
@@ -697,12 +697,12 @@ def validate_image_cmap(
         | Sequence[ColorType | np.ndarray]
         | np.ndarray
         | DataFrame
-        | Mapping[str, ColorType | np.ndarray]
+        | Mapping[str | int | float, ColorType | np.ndarray]
         | mcolors.Colormap
         | None
     ) = None,
     *,
-    values: tuple[str, float] | None = None,
+    values: tuple[str | int | float | None, ...] | None = None,
     n_colors: int | None = None,
     layer_column: str = DCONST.LAYER,
     fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
@@ -714,7 +714,36 @@ def validate_image_cmap(
         n_channels=n_colors,
         layer_column=layer_column,
         fallback_cmap=fallback_cmap,
-    ).valdiate_cmap()
+    ).validate_cmap()
+
+
+def _reshape_param_to_ndim(
+    value: np.ndarray | da.Array,
+    ndim: int,
+    channel_axis: int,
+) -> np.ndarray | da.Array:
+    """Reshape param to be broadcastable with the input data.
+
+    Args:
+        value: The parameter value to reshape.
+        ndim: Number of dimensions of the input data.
+        channel_axis: Axis corresponding to channels.
+
+    Returns:
+        Reshaped parameter value that can be broadcasted with the input data.
+    """
+    array_module = da if isinstance(value, da.Array) else np
+    value = array_module.asarray(value)
+
+    if value.ndim == 0:
+        return value
+
+    channel_axis = channel_axis % ndim
+
+    shape = [1] * ndim
+    shape[channel_axis] = value.size
+
+    return value.reshape(shape)
 
 
 class MultiChannelAsinhNorm(mcolors.Normalize):
@@ -775,18 +804,8 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
     def _reshape_param(
         self, value: np.ndarray | da.Array, ndim: int
     ) -> np.ndarray | da.Array:
-        array_module = da if isinstance(value, da.Array) else np
-        value = array_module.asarray(value)
-
-        if value.ndim == 0:
-            return value
-
-        channel_axis = self.channel_axis % ndim
-
-        shape = [1] * ndim
-        shape[channel_axis] = value.size
-
-        return value.reshape(shape)
+        """Reshape param to be broadcastable with the input data."""
+        return _reshape_param_to_ndim(value, ndim, self.channel_axis)
 
     def _normalize_data(
         self, data: np.ndarray | da.Array, *, clip: bool, mod
@@ -892,7 +911,7 @@ class ColorTransform:
             | Sequence[ColorType | np.ndarray]
             | np.ndarray
             | DataFrame
-            | Mapping[str, ColorType | np.ndarray]
+            | Mapping[str | int | float, ColorType | np.ndarray]
             | mcolors.Colormap
             | None
         ) = None,
@@ -906,16 +925,21 @@ class ColorTransform:
 
     def _parse_args(self, ctransform, ctransform_kwargs):
         #
-        if ctransform_kwargs is None:
-            ctransform_kwargs = {}
+        ctransform_kwargs = dict(ctransform_kwargs or {})
+        #
+        self.gamma = np.asarray(
+            ctransform_kwargs.pop("gamma", 1.0), dtype=float
+        )
         #
         if ctransform == "asinh":
             ctransform_kwargs = dict(ctransform_kwargs)
-            ctransform_kwargs.setdefault("scaling", 150)
-            if "linear_width" not in ctransform_kwargs:
-                contrast = float(ctransform_kwargs.pop("contrast", 1))
-                ctransform_kwargs["linear_width"] = 1 / contrast
-            ctransform_kwargs.pop("epslion", None)
+            ctransform_kwargs.setdefault("scaling", 1.0)
+            # handle old args
+            contrast = ctransform_kwargs.pop("contrast", None)
+            ctransform_kwargs.pop("epsilon", None)
+            ctransform_kwargs.setdefault(
+                "linear_width", 255 if contrast is None else 1 / float(contrast)
+            )
         #
         return ctransform_kwargs
 
@@ -936,7 +960,7 @@ class ColorTransform:
             norm = MultiChannelAsinhNorm(
                 channel_axis=-1, **self.ctransform_kwargs
             )
-            return 255 * norm(colvector.data)
+            return norm(colvector.data)
         if self.ctransform == "linear":
             return colvector.compute()
         #
@@ -946,10 +970,17 @@ class ColorTransform:
         )
         raise ValueError(msg)
 
-    def _do_color_transformation(self, rgb_vec):
+    def _color_transform(
+        self, scaled_vector: np.ndarray | da.Array
+    ) -> np.ndarray | da.Array:
         """Apply the color transformation to the image data."""
-        rgb_vec = da.dot(self._data_from_scaled_vector(rgb_vec), self.cmap)
-        rgb_vec = da.clip(rgb_vec, 0, 255).astype("uint8")
+        scaled_data = self._data_from_scaled_vector(scaled_vector)
+        gamma = _reshape_param_to_ndim(self.gamma, scaled_vector.ndim, -1)
+        scaled_data = da.where(
+            scaled_data != 0, da.power(scaled_data, gamma), 0
+        ).astype(np.float32)
+        rgb_vec = da.dot(scaled_data, self.cmap)
+        rgb_vec = da.clip(rgb_vec, 0, 1).astype(np.float32)
         shape = [self.image.sizes[d] for d in self.image.dims if d != "c"]
         return rgb_vec.reshape((*shape, 3))
 
@@ -969,9 +1000,9 @@ class ColorTransform:
         if channels == ("r", "g", "b"):
             return self.image.transpose("y", "x", "c")
         #
-        rgb_vec = self._apply_multi_channel_scaling()
+        scaled_vector = self._apply_multi_channel_scaling()
         #
         channels = ImageProperties.from_spatial_image(self.image).channels
         self.cmap = validate_image_cmap(self.cmap, values=channels)
         #
-        return self._do_color_transformation(rgb_vec)
+        return self._color_transform(scaled_vector)

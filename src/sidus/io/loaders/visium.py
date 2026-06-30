@@ -7,6 +7,7 @@ from functools import partial
 from anndata.io import read_h5ad
 from pandas import read_csv
 from spatialdata import SpatialData
+from spatialdata import concatenate as sd_concat
 from spatialdata.models import get_table_keys
 from spatialdata.transformations import (
     Identity,
@@ -264,7 +265,10 @@ def _read_tissue_positions_list(path: str):
 
 @_docstring.interpd
 def load_visium(
-    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
+    *args,
+    datatype: str = MODALITYCONST.RNA_DATATYPE,
+    sdata: SpatialData | None = None,
+    **kwargs,
 ) -> SpatialData:
     """Load a spatial data of type ``datatype``
 
@@ -276,5 +280,10 @@ def load_visium(
     %(path_io_note)s
     """
     if datatype == MODALITYCONST.RNA_DATATYPE:
-        return VisiumSample(*args, datatype=datatype, **kwargs).load_visium()
+        new_sdata = VisiumSample(
+            *args, datatype=datatype, **kwargs
+        ).load_visium()
+        if sdata is None:
+            return new_sdata
+        return sd_concat([sdata, new_sdata])
     raise ValueError(f"{datatype} not valid")
