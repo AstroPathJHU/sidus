@@ -78,11 +78,11 @@ class ImageStyle(SpatialStyleBase):
         self, linear_width: float, scaling: float, clip: bool, gamma: float
     ):
         self.ctransform_kwargs = {
+            **self.ctransform_kwargs,
             "linear_width": linear_width,
             "scaling": scaling,
             "clip": clip,
             "gamma": gamma,
-            **self.ctransform_kwargs,
         }
 
     def scale_from_bbox_and_axes(

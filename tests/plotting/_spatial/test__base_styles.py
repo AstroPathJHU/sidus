@@ -91,10 +91,12 @@ class TestPlotContext:
             axes_kwargs={"axes_visible": False},
             fig_kwargs={"figsize": (2, 3), "dpi": 100},
         )
-        fig, ax = plot_context.get_axes()
-        assert fig is plot_context.figure
-        assert ax is plot_context.ax
-        assert ax.axison is False
+        plot_context.create_axes()
+        assert isinstance(plot_context.figure, plt.Figure)
+        assert isinstance(plot_context.ax, plt.Axes)
+        #
+        plot_context.toggle_axes_visibility()
+        assert plot_context.ax.axison is False
 
     def test_reuse_provided_axes_and_set_figure(self):
         """When axes are provided, create_axes should reuse their figure."""

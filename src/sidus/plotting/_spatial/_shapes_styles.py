@@ -301,7 +301,7 @@ class GeomStyle(ShapeStyle):
             self.edgealpha = self.alpha
 
     def set_markersize(self) -> None:
-        """Set the marker size based on the number of geometries."""
+        """Hook for point-like geometry styles to resolve marker sizes."""
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -337,23 +337,26 @@ class CellsPolygonGeomStyle(GeomStyle):
 
 @dataclass(repr=False)
 class PointsGeomStyle(GeomStyle):
-    """Style for point display in spatial plots."""
+    """Shared style for point-like geometry display in spatial plots."""
 
     lw: float = 0.25
     """
-    Line width for cell point elements.
+    Line width for point-like geometry elements.
     """
     markersize: float | None = None
     """
-    Marker size for cell point elements. If None, uses default size.
+    Marker size for point-like geometry elements.
+
+    If ``None`` and a radius column is present, geometries are buffered by the
+    scaled radius rather than passing a marker size to geopandas.
     """
     markerscaling: float = 1.0
     """
-    Scaling factor for marker size of cell point elements.
+    Scaling factor for point-like geometry radius or marker size values.
     """
 
     def set_markersize(self) -> None:
-        """Set the marker size based on the number of geometries."""
+        """Buffer geometries by scaled radius when no marker size is set."""
         if self.markersize is not None:
             return
         #
@@ -381,7 +384,13 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     """
 
     def set_markersize(self):
-        """Convert to points if necessary and set marker size."""
+        """Resolve large-cell plotting as centroid points with marker sizes.
+
+        Cell collections at or below the cell-as-points threshold are left as
+        their original geometries. Larger non-point collections are converted
+        to centroid points before using an explicit marker size, radius-scaled
+        marker sizes, or a bounded count-based fallback size.
+        """
         # if > 5000 points plot the centroids
         if (
             len(self.data.index)
@@ -396,33 +405,26 @@ class CellsPointsGeomStyle(PointsGeomStyle):
             return
         #
         if "radius" in self.data.columns:
-            self.data["geometry"] = self.data["geometry"].buffer(
-                self.data.loc[:, "radius"] * self.markerscaling
-            )
+            self.markersize = self.data.loc[:, "radius"] * self.markerscaling
             return
         # otherwise, set based on number of geometries
-        n = len(self.data.index)
-        #
-        if n == 0:
-            self.markersize = 1.0
-        else:
-            # 5 * markerscaling
-            self.markersize = max(
-                0.5, min(10.0, 100.0 / n * self.markerscaling)
-            )
+        # 5 * markerscaling
+        self.markersize = max(
+            0.5, min(10.0, 100.0 / len(self.data.index) * self.markerscaling)
+        )
 
 
 @dataclass(repr=False)
 class SpotsGeomStyle(PointsGeomStyle):
     """Style for spot geometry display in spatial plots.
 
-    Inherits from :class:`~.GeomStyle` and adds additional styling
+    Inherits from :class:`.PointsGeomStyle` and adds additional styling
     options specific to spot geometries.
     """
 
     edgecolor: ColorType = "none"
     """
-    Edge color for cell point elements.
+    Edge color for spot elements.
     """
     markerscaling: float = 1.25
     """

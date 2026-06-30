@@ -5,17 +5,19 @@ from types import SimpleNamespace
 import geopandas as gpd
 import pandas as pd
 import pytest
-from shapely.geometry import Point
+from shapely.geometry import Point, Polygon
 
 from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     DatashaderStyle,
     DiscreteDatashaderStyle,
     GeomStyle,
+    PointsGeomStyle,
     ShapeStyle,
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
+from sidus.shared._constants import SpatialPlotDefaults
 from sidus.tools.elements._elements import TargetConfig
 
 # pylint: disable=protected-access
@@ -69,7 +71,7 @@ class TestGeomStyle:
     def test_should_merge_legend_kwargs_and_fill_edge_defaults(self):
         """Legend kwargs and edge defaults should be normalized on init."""
         style = GeomStyle(lw=2.0, edgealpha=None, legend_kwargs={"loc": "best"})
-        assert style.edgelw == pytest.approx(2.0)
+        assert style.lw == pytest.approx(2.0)
         assert style.edgealpha == pytest.approx(style.alpha)
         assert style.legend_kwds["loc"] == "best"
 
@@ -82,47 +84,109 @@ class TestGeomStyle:
         assert kwargs["scheme"] == "quantiles"
 
 
+class TestPointsGeomStyle:
+    """Coverage for shared point-like geometry style behavior."""
+
+    def test_should_keep_explicit_markersize_when_provided(self):
+        """Explicit marker size should skip radius-based geometry buffering."""
+        gdf = gpd.GeoDataFrame(
+            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
+            geometry="geometry",
+        )
+        style = PointsGeomStyle(data=gdf, markersize=3.0)
+        style.set_markersize()
+        assert style.markersize == pytest.approx(3.0)
+        assert gdf.geometry.iloc[0].geom_type == "Point"
+
+    def test_should_buffer_geometry_when_radius_column_present(self):
+        """Radius column should buffer geometry by the scaled radius."""
+        gdf = gpd.GeoDataFrame(
+            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
+            geometry="geometry",
+        )
+        style = PointsGeomStyle(data=gdf, markerscaling=1.5)
+        style.set_markersize()
+        assert style.markersize is None
+        assert gdf.geometry.iloc[0].geom_type == "Polygon"
+        assert gdf.geometry.iloc[0].area > 0
+
+    def test_should_leave_marker_size_unset_when_radius_column_missing(self):
+        """Point style should not invent fallback sizes without radius data."""
+        gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
+        style = PointsGeomStyle(data=gdf)
+        style.set_markersize()
+        assert style.markersize is None
+        assert gdf.geometry.iloc[0].geom_type == "Point"
+
+
 class TestCellsPointsGeomStyle:
     """Coverage for marker-size resolution behavior."""
 
     def test_should_keep_explicit_markersize_when_provided(self):
         """Explicit markersize should be preserved by marker-size resolver."""
         gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
-        style = CellsPointsGeomStyle(markersize=3.0)
-        style.set_markersize(gdf)
+        style = CellsPointsGeomStyle(data=gdf, markersize=3.0)
+        style.set_markersize()
+        assert style.markersize == pytest.approx(3.0)
+
+    def test_should_leave_small_non_point_geometries_unchanged(self):
+        """Small cell collections should stay as original geometries."""
+        gdf = gpd.GeoDataFrame(
+            {"geometry": [_unit_square(float(i)) for i in range(2)]},
+            geometry="geometry",
+        )
+        style = CellsPointsGeomStyle(data=gdf)
+        style.set_markersize()
+        assert style.markersize is None
+        assert list(style.data.geometry.geom_type) == ["Polygon", "Polygon"]
+
+    def test_should_convert_large_non_point_geometries_to_points(self):
+        """Large cell collections should plot centroid points."""
+        gdf = _large_cell_polygons()
+        style = CellsPointsGeomStyle(data=gdf)
+        style.set_markersize()
+        assert all(style.data.geometry.geom_type == "Point")
+        assert 0.5 <= style.markersize <= 10.0
+
+    def test_should_convert_large_non_point_geometries_with_explicit_size(self):
+        """Large cell collections should convert even with explicit size."""
+        gdf = _large_cell_polygons()
+        style = CellsPointsGeomStyle(data=gdf, markersize=3.0)
+        style.set_markersize()
+        assert all(style.data.geometry.geom_type == "Point")
         assert style.markersize == pytest.approx(3.0)
 
     def test_should_compute_markersize_from_radius_column(self):
         """Radius column should drive marker-size scaling when present."""
         gdf = gpd.GeoDataFrame(
-            {
-                "radius": [2.0, 4.0],
-                "geometry": [Point(0, 0), Point(1, 1)],
-            },
+            {"geometry": [Point(float(i), float(i)) for i in range(6000)]},
             geometry="geometry",
         )
-        style = CellsPointsGeomStyle(markerscaling=1.5)
-        style.set_markersize(gdf)
-        assert list(style.markersize) == [3.0, 6.0]
+        gdf["radius"] = 2.0
+        style = CellsPointsGeomStyle(data=gdf, markerscaling=1.5)
+        style.set_markersize()
+        assert list(style.markersize) == [3.0] * len(gdf.index)
 
-    def test_should_handle_empty_and_non_empty_without_radius(self):
-        """Fallback marker size should cover empty and bounded cases."""
-        empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry")
-        style_empty = CellsPointsGeomStyle()
-        style_empty.set_markersize(empty)
-        assert style_empty.markersize == pytest.approx(1.0)
-
+    def test_should_compute_markersize_without_radius_column(self):
+        """Fallback marker size should cover bounded cases."""
         gdf = gpd.GeoDataFrame(
-            {"geometry": [Point(float(i), float(i)) for i in range(1000)]},
+            {"geometry": [Point(float(i), float(i)) for i in range(6000)]},
             geometry="geometry",
         )
-        style = CellsPointsGeomStyle(markerscaling=1.0)
-        style.set_markersize(gdf)
+        style = CellsPointsGeomStyle(data=gdf, markerscaling=1.0)
+        style.set_markersize()
         assert 0.5 <= style.markersize <= 10.0
 
 
 class TestSpotsGeomStyle:
     """Coverage for spot-specific geometry behavior."""
+
+    def test_should_use_point_geom_style_defaults(self):
+        """Spot style should inherit shared point geometry behavior."""
+        style = SpotsGeomStyle()
+        assert isinstance(style, PointsGeomStyle)
+        assert style.edgecolor == "none"
+        assert style.markerscaling == pytest.approx(1.25)
 
     def test_should_buffer_geometry_when_radius_column_present(self):
         """Spot marker-size resolver should buffer geometry by scaled radius."""
@@ -131,9 +195,30 @@ class TestSpotsGeomStyle:
             geometry="geometry",
         )
         original_area = gdf.geometry.iloc[0].area
-        style = SpotsGeomStyle(markerscaling=2.0)
-        style.set_markersize(gdf)
+        style = SpotsGeomStyle(data=gdf, markerscaling=2.0)
+        style.set_markersize()
         assert gdf.geometry.iloc[0].area > original_area
+
+
+def _unit_square(offset: float = 0.0) -> Polygon:
+    """Create a simple polygon cell translated by an offset."""
+    return Polygon(
+        [
+            (offset, offset),
+            (offset + 1.0, offset),
+            (offset + 1.0, offset + 1.0),
+            (offset, offset + 1.0),
+        ]
+    )
+
+
+def _large_cell_polygons() -> gpd.GeoDataFrame:
+    """Create enough polygon cells to exceed the cell-as-points threshold."""
+    n_cells = SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD + 1
+    return gpd.GeoDataFrame(
+        {"geometry": [_unit_square(float(i)) for i in range(n_cells)]},
+        geometry="geometry",
+    )
 
 
 class _DummyData:

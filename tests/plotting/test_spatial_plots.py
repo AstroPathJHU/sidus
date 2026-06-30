@@ -1,6 +1,7 @@
 # pylint: disable=protected-access
 """lifecycle tests for :mod:`sidus.plotting.viz_base`."""
 
+import matplotlib.pyplot as plt
 import pytest
 
 from sidus.plotting.spatial_plots import SpatialPlot
@@ -52,6 +53,30 @@ class TestSpatialPlotRequestLifecycle:
         viz.resolve()
 
         assert "test_shapes" in viz.ehandler.shapes.element_ids()
+
+    def test_add_request_enables_type_outside_initial_elements_to_plot(
+        self, mock_sdata_image, mocker
+    ):
+        """Adding a request should add that element type to rendered types."""
+        viz = SpatialPlot(
+            data=mock_sdata_image,
+            images="test_hires_image",
+            elements_to_plot=[DataElementType.IMAGES],
+        )
+        images_show = mocker.patch.object(viz._images, "show")
+        labels_show = mocker.patch.object(viz._labels, "show")
+        shapes_show = mocker.patch.object(viz._shapes, "show")
+        points_show = mocker.patch.object(viz._points, "show")
+
+        viz.add_shapes("test_shapes")
+        assert DataElementType.SHAPES in viz._element_types_to_plot
+
+        viz.show()
+
+        images_show.assert_called_once()
+        labels_show.assert_not_called()
+        shapes_show.assert_called_once()
+        points_show.assert_not_called()
 
     def test_add_points_and_labels_requests_with_helper_methods(
         self, mock_sdata_image
@@ -184,7 +209,8 @@ class TestSpatialPlotDeprecationHandling:
             "'ctransform_kwargs' is deprecated use 'imshow_kwargs' instead."
             in caplog.text
         )
-        assert viz._images.style.ctransform_kwargs == {"a": 1}
+        assert "a" in viz._images.style.ctransform_kwargs
+        assert viz._images.style.ctransform_kwargs["a"] == 1
 
     def test_map_legacy_imvisible_alias_to_image_style(
         self, mock_sdata_image, caplog
@@ -252,6 +278,93 @@ class TestSpatialPlotShowAndContext:
         viz.show()
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
+
+    def test_show_updates_base_styles_from_kwargs(self, mock_sdata_image):
+        """Show should update plot context and layer base styles."""
+        viz = SpatialPlot(
+            data=mock_sdata_image,
+            images="test_hires_image",
+            fontsize=12,
+        )
+
+        figure, ax = viz.show(
+            imshow_kwargs={"alpha": 0.4},
+            fig_kwargs={"figsize": (2, 2), "dpi": 100},
+            legend_kwargs={"loc": "upper left"},
+            axes_visible=True,
+            label_color="red",
+        )
+
+        assert figure is viz.plot_context.figure
+        assert ax is viz.plot_context.ax
+        assert viz._images.style.kwargs["alpha"] == 0.4
+        assert tuple(viz.plot_context.fig_style.figsize) == (2, 2)
+        assert viz.plot_context.fig_style.dpi == 100
+        assert viz.plot_context.legend_style.kwargs["loc"] == "upper left"
+        assert viz.plot_context.axes_style.axes_visible is True
+        assert viz.plot_context.axes_style.label_color == "red"
+        assert viz.plot_context.axes_style.fontsize_style.fontsize == 12
+
+    def test_repeated_show_resets_axes_and_applies_figure_kwargs(
+        self, mock_sdata_image
+    ):
+        """Repeated show calls should recreate axes for new figure settings."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+
+        first_figure, first_ax = viz.show(
+            fig_kwargs={"figsize": (2, 2), "dpi": 100}
+        )
+        second_figure, second_ax = viz.show(
+            fig_kwargs={"figsize": (3, 3), "dpi": 150}
+        )
+
+        assert second_figure is not first_figure
+        assert second_ax is not first_ax
+        assert tuple(viz.plot_context.fig_style.figsize) == (3, 3)
+        assert viz.plot_context.fig_style.dpi == 150
+
+    def test_show_clears_viewport_dependent_renderers_for_figure_changes(
+        self, mock_sdata_image, mocker
+    ):
+        """Changing figure size or DPI should clear image/label renderers."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        images_clear = mocker.spy(viz._images, "clear_renderers")
+        labels_clear = mocker.spy(viz._labels, "clear_renderers")
+
+        viz.show(fig_kwargs={"figsize": (3, 3), "dpi": 150})
+
+        images_clear.assert_called_once()
+        labels_clear.assert_called_once()
+
+    def test_show_clears_layer_renderers_for_layer_style_changes(
+        self, mock_sdata_image, mocker
+    ):
+        """Changing layer style kwargs should clear that layer's renderers."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        images_clear = mocker.spy(viz._images, "clear_renderers")
+
+        viz.show(imshow_kwargs={"alpha": 0.4})
+
+        images_clear.assert_called_once()
+        assert viz._images.style.kwargs["alpha"] == 0.4
+
+    def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(
+        self, mock_sdata_image
+    ):
+        """Existing axes cannot be combined with figure creation kwargs."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        original_ax = viz.plot_context.ax
+        _, external_ax = plt.subplots()
+
+        with pytest.raises(
+            ValueError,
+            match="fig_kwargs cannot be applied when an existing ax is passed",
+        ):
+            viz.show(ax=external_ax, fig_kwargs={"figsize": (3, 3)})
+
+        assert viz.plot_context.ax is original_ax
 
     # pylint: disable=protected-access
     def test_call_only_selected_layer_show_methods(

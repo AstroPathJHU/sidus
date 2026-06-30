@@ -45,7 +45,10 @@ class SpatialLayer:
 
     def update_style(self, **kwargs) -> None:
         """Update the style of the layer."""
+        if not kwargs:
+            return
         self.style = self.style.from_style(self.style, **kwargs)
+        self.clear_renderers()
 
     def get_renderer(
         self, ehandler: ElementHandler, plot_context: PlotContext

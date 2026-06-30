@@ -172,7 +172,7 @@ class SpatialPlot:
 
     def _resolve_elements_to_plot(
         self, sampleid, image, labels, shapes, points, elements_to_plot
-    ) -> None:
+    ) -> list[DataElementType]:
         """Determine which element types to plot based on inputs.
 
         If ``elements_to_plot`` is provided, it takes precedence. Otherwise, if
@@ -235,35 +235,6 @@ class SpatialPlot:
         raise ValueError(
             f"Unsupported element type for rendering: {element_type}"
         )
-
-    def _add_layer(self, request: ElementRequest) -> Self:
-        """Add one request and invalidate resolved plotting state."""
-        self._resolver.add_request(request=request)
-        if self.ehandler is not None:
-            self.ehandler = None
-        for element_type in DataElementType.spatial():
-            if element_type == request.element_type:
-                layer = self._layer_for_element_type(element_type)
-                layer.clear_renderers()
-                if element_type not in self._element_types_to_plot:
-                    self._element_types_to_plot.append(element_type)
-        return self
-
-    def add_image(self, *args, **kwargs) -> Self:
-        """Add an image request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.IMAGES, *args, **kwargs))
-
-    def add_shapes(self, *args, **kwargs) -> Self:
-        """Add a shapes request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.SHAPES, *args, **kwargs))
-
-    def add_points(self, *args, **kwargs) -> Self:
-        """Add a points request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.POINTS, *args, **kwargs))
-
-    def add_labels(self, *args, **kwargs) -> Self:
-        """Add a labels request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.LABELS, *args, **kwargs))
 
     def resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler."""
@@ -346,8 +317,38 @@ class SpatialPlot:
         p.breakable()
         p.text(")")
 
+    def _add_layer(self, request: ElementRequest) -> Self:
+        """Add one request and invalidate resolved plotting state."""
+        self._resolver.add_request(request=request)
+        if self.ehandler is not None:
+            self.ehandler = None
+        for element_type in DataElementType.spatial():
+            if element_type == request.element_type:
+                layer = self._layer_for_element_type(element_type)
+                layer.clear_renderers()
+                if element_type not in self._element_types_to_plot:
+                    self._element_types_to_plot.append(element_type)
+        return self
+
+    def add_image(self, *args, **kwargs) -> Self:
+        """Add an image request and invalidate resolved plotting state."""
+        return self._add_layer(element(DataElementType.IMAGES, *args, **kwargs))
+
+    def add_shapes(self, *args, **kwargs) -> Self:
+        """Add a shapes request and invalidate resolved plotting state."""
+        return self._add_layer(element(DataElementType.SHAPES, *args, **kwargs))
+
+    def add_points(self, *args, **kwargs) -> Self:
+        """Add a points request and invalidate resolved plotting state."""
+        return self._add_layer(element(DataElementType.POINTS, *args, **kwargs))
+
+    def add_labels(self, *args, **kwargs) -> Self:
+        """Add a labels request and invalidate resolved plotting state."""
+        return self._add_layer(element(DataElementType.LABELS, *args, **kwargs))
+
     def _update_base_styles(
         self,
+        ax: plt.Axes | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -359,6 +360,8 @@ class SpatialPlot:
         """Update the base styles for the plot context and layers.
 
         Args:
+            ax: The axis to display on. If ``None``, the current axis will
+                be used.
             imshow_kwargs: Keyword arguments for the image layer style.
             labels_kwargs: Keyword arguments for the labels layer style.
             shapes_kwargs: Keyword arguments for the shapes layer style.
@@ -367,11 +370,26 @@ class SpatialPlot:
             legend_kwargs: Keyword arguments for the legend style.
             axes_kwargs: Keyword arguments for the axes style.
         """
+        if ax is not None and fig_kwargs:
+            raise ValueError(
+                "fig_kwargs cannot be applied when an existing ax is passed "
+                "to SpatialPlot.show(). Set figure properties on ax.figure "
+                "before calling show(), or omit ax and let SpatialPlot create "
+                "the figure."
+            )
+        #
+        if self._rendered or ax is not None:
+            self.plot_context.reset_axes(ax=ax)
+        #
         self.plot_context.update_styles(
             fig_kwargs=fig_kwargs,
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
+        #
+        if fig_kwargs and ("figsize" in fig_kwargs or "dpi" in fig_kwargs):
+            self._images.clear_renderers()
+            self._labels.clear_renderers()
         #
         self._images.update_style(**imshow_kwargs)
         self._labels.update_style(**labels_kwargs)
@@ -379,12 +397,21 @@ class SpatialPlot:
         self._points.update_style(**points_kwargs)
 
     def show(
-        self, ax: plt.Axes | None = None, *args, **axes_kwargs
+        self, ax: plt.Axes | None = None, **kwargs
     ) -> tuple[plt.Figure, plt.Axes]:
-        """Show the figure."""
-        if self._rendered or ax is not None:
-            self.plot_context.reset_axes(ax=ax)
-        self._update_base_styles(*args, **axes_kwargs)
+        """Show the figure.
+
+        Can be called multiple times to update the figure with new styles
+        or elements.
+
+        Args:
+            ax: The axis to display on. If ``None``, the current axis will
+                be used.
+            **kwargs: Keyword arguments for updating the base styles of the
+                plot context and layers. See the class docstring for details
+                on the available keyword style arguments.
+        """
+        self._update_base_styles(ax=ax, **kwargs)
         #
         self._rendered = True
         #
@@ -421,17 +448,19 @@ class SubPlots:
             figure creation.
     """
 
-    def __init__(self, *args, columns=2, set_aspect=True, **kwargs):
+    def __init__(
+        self, *args: SpatialPlot, columns=2, set_aspect=True, **kwargs
+    ):
         #
         rows = ceil(len(args) / columns)
         self.fig = plt.figure(**self._fig_defaults(kwargs))
         self.axs = []
         #
         for i, pl in enumerate(args):
-            pl.ax = self.fig.add_subplot(
-                rows, columns, i + 1, autoscale_on=True
+            pl.plot_context.reset_axes(
+                ax=self.fig.add_subplot(rows, columns, i + 1, autoscale_on=True)
             )
-            self.axs.append(pl.ax)
+            self.axs.append(pl.plot_context.ax)
             pl.show()
         #
         if set_aspect:

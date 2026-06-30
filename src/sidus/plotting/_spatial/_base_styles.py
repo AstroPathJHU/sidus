@@ -126,13 +126,21 @@ class SpatialStyleBase:
             kwargs: Additional keyword arguments to override or extend the
                 existing style properties.
         """
-        style_dict = asdict(style) if style is not None else {}
+        style_dict = style.style_update_kwargs() if style is not None else {}
         style_kwargs = style_dict.pop("kwargs", {})
         #
         merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
         fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
         #
         return cls(**fld_kwargs)
+
+    def style_update_kwargs(self) -> dict[str, Any]:
+        """Return constructor kwargs that preserve resolved style state."""
+        return {
+            fld.name: getattr(self, fld.name)
+            for fld in fields(self)
+            if fld.init
+        }
 
     @staticmethod
     def _resolve_datakey(
@@ -435,6 +443,12 @@ class SpatialAxes(SpatialStyleBase):
 
     def __post_init__(self, fontsize: int | None):
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
+
+    def style_update_kwargs(self) -> dict[str, Any]:
+        """Return constructor kwargs preserving resolved font size state."""
+        kwargs = super().style_update_kwargs()
+        kwargs["fontsize"] = self.fontsize_style.fontsize
+        return kwargs
 
 
 @dataclass(repr=False)
