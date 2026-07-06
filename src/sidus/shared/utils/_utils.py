@@ -184,7 +184,11 @@ def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
 
 
 def _parse_dataclass_fields(
-    cls: type, kwargs: Mapping[str, Any]
+    cls: type,
+    kwargs: Mapping[str, Any],
+    positionals: str | list[str] | None = None,
+    *,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Helper to parse dataclass fields from kwargs.
 
@@ -194,18 +198,52 @@ def _parse_dataclass_fields(
     Args:
         cls: The dataclass class to parse fields for.
         kwargs: The input keyword arguments to parse.
+        strict: If True, raises an error for unrecognized fields. If False,
+            unrecognized fields are collected into a 'kwargs' field.
+        positionals: Optional; a string or list of strings representing
+            keys that should be treated as positional arguments and not
+            included in the kwargs mapping.
+
+    Returns:
+        A dictionary containing the parsed dataclass fields and any
+        unrecognized fields (if strict is False).
+
+    Raises:
+        ValueError: If strict is True and unrecognized fields are found in
+            kwargs, or if positionals are included in kwargs.
+        ValueError: If positionals is provided and any of those keys are
+            present in kwargs.
     """
     kwargs = dict(kwargs)
     kwargs_kwargs = kwargs.pop("kwargs", {})
     kwargs = {**kwargs, **kwargs_kwargs}
+    #
     flds = cls.__dataclass_fields__
+    #
+    if positionals is not None:
+        positionals = (
+            [positionals] if isinstance(positionals, str) else positionals
+        )
+        invalid_keys = [k for k in kwargs if k in positionals]
+        if invalid_keys:
+            raise ValueError(
+                f"Invalid filter keys {invalid_keys!r} for {cls.__name__}. "
+                f"Positional keys {positionals!r} should not be included "
+                "in kwargs."
+            )
     #
     fld_kwargs = {f: kwargs.pop(f) for f in flds if f in kwargs}
     #
-    if "kwargs" in fld_kwargs:
-        fld_kwargs["kwargs"].update(kwargs)
-    else:
-        fld_kwargs["kwargs"] = kwargs
+    if not strict:
+        if "kwargs" in fld_kwargs:
+            fld_kwargs["kwargs"].update(kwargs)
+        else:
+            fld_kwargs["kwargs"] = kwargs
+    elif kwargs:
+        raise ValueError(
+            f"Invalid filter keys {list(kwargs.keys())!r} for {cls.__name__}. "
+            f"Expected keyword arguments for: {flds!r}."
+        )
     #
     return fld_kwargs
 

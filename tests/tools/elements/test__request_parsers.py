@@ -213,7 +213,7 @@ class TestElementParser:
             name=None,
             element_id="cell_table",
             sampleid=None,
-            column={"phenotype": TargetConfig(key="phenotype")},
+            column={"phenotype": TargetConfig(field="phenotype")},
         )
 
     def test_parse_resolved_element_requests_drops_unmatched_tables(self):

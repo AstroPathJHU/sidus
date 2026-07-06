@@ -1,13 +1,65 @@
 """classes for parsing column and groups targets."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from dataclasses import field as dataclass_field
+from enum import StrEnum
+from numbers import Number
 from typing import Any, ClassVar, Self
 
+import numpy as np
 from anndata import AnnData
 
 from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _parse_dataclass_fields
+
+
+class FilterOperator(StrEnum):
+    """Supported filter operators.
+
+    Operators are constructed case-insensitively from strings. For example,
+    ``FilterOperator("eq")`` resolves to :attr:`EQ`.
+    """
+
+    EQ = "EQ"
+    NE = "NE"
+    GT = "GT"
+    LT = "LT"
+    GE = "GE"
+    LE = "LE"
+    IN = "IN"
+    BETWEEN = "BETWEEN"
+    BITWISE_AND = "BITWISE_AND"
+    BITWISE_OR = "BITWISE_OR"
+
+    def __format__(self, format_spec: str) -> str:
+        """Format operators with optional user-facing case conversion."""
+        if format_spec == "lower":
+            return self.value.lower()
+        if format_spec == "upper":
+            return self.value.upper()
+        return str(self.value)
+
+    @classmethod
+    def _missing_(cls, value: str | Self) -> Self:
+        """Resolve a string or enum member to an enum member."""
+        value = value.upper() if isinstance(value, str) else value
+        for member in cls:
+            if value in (member.value, member) or type(value) is member:
+                return member
+        formatted_members = [f"{member.value.lower()}" for member in cls]
+        raise ValueError(
+            f"Invalid filter operator {value!r}. "
+            f"Expected one of {formatted_members!r}."
+        )
+
+
+_OPS: dict[FilterOperator, Callable] = {
+    FilterOperator.LT: np.less,
+    FilterOperator.LE: np.less_equal,
+    FilterOperator.GT: np.greater,
+    FilterOperator.GE: np.greater_equal,
+}
 
 
 @dataclass
@@ -19,62 +71,136 @@ class TargetConfig:
     including optional table context and lookup modifiers.
     """
 
-    vals_key: ClassVar[str] = field(default="vals", init=False, repr=False)
+    N_BETWEEN: ClassVar[int] = 2
+    ANY: ClassVar[str] = "*"
 
-    key: str
-    vals: Any | None = None
+    field: str
+    value: Any = None
     layer_name: str | None = None
     var_column: str | None = None
     table_name: str | None = None
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
-    kwargs: dict[str, Any] = field(default_factory=dict)
+    operator: str | FilterOperator | None = None
+    include: bool = True
+    kwargs: dict[str, Any] = dataclass_field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        #
-        has_vals_key = self.vals is not None
-        has_key_alias = self.key in self.kwargs
-        #
-        if has_vals_key and has_key_alias:
-            if self.vals != self.kwargs[self.key]:
-                raise ValueError(
-                    f"Target config for {self.key!r} received both "
-                    f"{self.vals_key!r} and key alias {self.key!r} "
-                    "with different values."
-                )
-
-            _ = self.kwargs.pop(self.key)
-        elif has_key_alias:
-            self.vals = self.kwargs.pop(self.key)
+        self._resolve_value_key()
+        self._validate_operator()
+        self._validate_value()
 
     def __str__(self) -> str:
         o = "TargetConfig:\n"
         for fld, value in self.to_dict().items():
-            if value is not None:
-                o += f"\t{fld}={value!r},\n"
+            str_val = (
+                value.lower() if isinstance(value, FilterOperator) else value
+            )
+            o += f"\t{fld}={str_val!r},\n"
         return o
 
+    def _resolve_value_key(self):
+        """Resolve the value key from the field alias if both are provided."""
+        has_value_key = self.value is not None
+        has_field_alias = self.field in self.kwargs
+        #
+        if has_value_key and has_field_alias:
+            if self.value != self.kwargs[self.field]:
+                raise ValueError(
+                    f"Target config for {self.field!r} received both value "
+                    f"and field alias {self.field!r} with different values "
+                    f"value: {self.value!r} and alias: "
+                    f"{self.kwargs[self.field]!r}."
+                )
+            _ = self.kwargs.pop(self.field)
+        elif has_field_alias:
+            self.value = self.kwargs.pop(self.field)
+
+    def _validate_operator(self) -> None:
+        """Validate and normalize the filter operator.
+
+        Raises:
+            ValueError: If the operator is not supported.
+        """
+        if self.operator is None:
+            self.operator = (
+                FilterOperator.IN if _is_seq(self.value) else FilterOperator.EQ
+            )
+        #
+        self.operator = FilterOperator(self.operator)
+        #
+        if self.operator in (
+            FilterOperator.BITWISE_AND,
+            FilterOperator.BITWISE_OR,
+        ):
+            raise NotImplementedError(
+                f"Table '{self.operator.lower()}' filters are not "
+                "implemented yet."
+            )
+
+    def _validate_value(self) -> None:
+        """Validate the filter value based on the operator.
+
+        Raises:
+            ValueError: If the value is not compatible with the operator.
+            TypeError: If the value is not of the expected type for the
+                operator.
+        """
+        if self.operator == FilterOperator.IN and not _is_seq(self.value):
+            self.value = [self.value]
+        #
+        if self.operator == FilterOperator.EQ and _is_seq(self.value):
+            raise ValueError(
+                "Table 'eq' filters require a scalar value. Got "
+                f"{self.value!r}."
+            )
+        #
+        if self.operator in _OPS and not isinstance(self.value, Number):
+            raise TypeError(
+                f"Table '{self.operator.lower()}' filters require a "
+                f"numeric value. Got {type(self.value)!r}."
+            )
+        #
+        if self.operator == FilterOperator.BETWEEN and (
+            not _is_seq(self.value)
+            or len(self.value) != self.N_BETWEEN
+            or not all(isinstance(v, Number) for v in self.value)
+        ):
+            raise ValueError(
+                f"Table 'between' filters require a sequence of two "
+                f"values. Got {self.value!r}."
+            )
+
     @classmethod
-    def from_inputs(cls, key: str, vals: Any | Mapping | None = None) -> Self:
+    def from_inputs(
+        cls, field: str, value: Any | Mapping | None = None
+    ) -> Self:
         """Factory method to create an instance from user inputs."""
-        if isinstance(vals, TargetConfig):
-            return vals
-        if isinstance(vals, Mapping):
-            fld_kwargs = _parse_dataclass_fields(cls, vals)
-            return cls(key=str(key), **fld_kwargs)
-        return cls(key=str(key), vals=vals)
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, Mapping):
+            fld_kwargs = _parse_dataclass_fields(
+                cls, value, positionals="field"
+            )
+            return cls(field=str(field), **fld_kwargs)
+        return cls(field=str(field), value=value)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert this config to a plain dictionary representation."""
+    def is_noop(self) -> bool:
+        """Return whether this filter should not constrain the query."""
+        return self.value is None or self.value == self.ANY
+
+    def to_dict(self, *keys_to_exclude) -> dict[str, Any]:
+        """Convert this config to a plain dictionary representation.
+
+        Primarily for backwards compatibility with older code that expects a
+        dictionary representation of the config. (specifically the
+        TablesFilter).
+        """
         out = {
-            "key": self.key,
-            self.vals_key: self.vals,
-            "layer_name": self.layer_name,
-            "var_column": self.var_column,
-            "table_name": self.table_name,
+            k: v
+            for k, v in asdict(self).items()
+            if v is not None and k != "kwargs" and k not in keys_to_exclude
         }
-
-        out = {k: v for k, v in out.items() if v is not None}
         out.update(self.kwargs)
         return out
 
@@ -94,7 +220,7 @@ class TargetConfig:
         if not self.validate_dtype(table):
             return None
         return _get_one_table_value_key(
-            table, self.key, self.var_column, required=strict
+            table, self.field, self.var_column, required=strict
         )
 
 
@@ -108,10 +234,10 @@ class TargetConfigNormalizer:
     Examples:
         >>> n = TargetConfigNormalizer()
         >>> n.normalize("phenotype", name="groups")
-        {"groups_0": {"phenotype": {"vals": None}}}
+        {"groups_0": {"phenotype": {"value": None}}}
 
         >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
-        {"groups_0": {"phenotype": {"vals": ["CD8", "Treg"]}}}
+        {"groups_0": {"phenotype": {"value": ["CD8", "Treg"]}}}
     """
 
     def __init__(self, *, allow_list: bool = True):
@@ -134,16 +260,16 @@ class TargetConfigNormalizer:
         Examples:
             >>> n = TargetConfigNormalizer()
             >>> n.normalize_one("phenotype", name="groups")
-            {"phenotype": TargetConfig(vals=None, vals_key="phenotype")}
+            {"phenotype": TargetConfig(value=None, field="phenotype")}
         """
         if isinstance(value, str):
-            out = {value: TargetConfig(key=value)}
+            out = {value: TargetConfig(field=value)}
 
         elif isinstance(value, Mapping):
             out = {}
             for key, config in value.items():
                 out[str(key)] = TargetConfig.from_inputs(
-                    key=str(key), vals=config
+                    field=str(key), value=config
                 )
         else:
             raise TypeError(
@@ -173,13 +299,13 @@ class TargetConfigNormalizer:
         Examples:
             >>> n = TargetConfigNormalizer(allow_list=True)
             >>> n.normalize("phenotype", name="groups")
-            {"groups_0": {"phenotype": TargetConfig(key="phenotype")}}
+            {"groups_0": {"phenotype": TargetConfig(field="phenotype")}}
 
             >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
             {
                 "groups_0": {
                     "phenotype": TargetConfig(
-                        key="phenotype", vals=["CD8", "Treg"]
+                        field="phenotype", value=["CD8", "Treg"]
                     )
                 }
             }
@@ -194,14 +320,14 @@ class TargetConfigNormalizer:
             ... )
             {
                 "groups_0": {
-                    "phenotype": TargetConfig(key="phenotype")
+                    "phenotype": TargetConfig(field="phenotype")
                 },
                 "groups_1": {
-                    "response": TargetConfig(key="response")
+                    "response": TargetConfig(field="response")
                 },
                 "groups_2": {
-                    "immune": TargetConfig(key="immune", vals=True),
-                    "phenotype": TargetConfig(key="phenotype", vals="CD8"),
+                    "immune": TargetConfig(field="immune", value=True),
+                    "phenotype": TargetConfig(field="phenotype", value="CD8"),
                 },
             }
         """
@@ -277,7 +403,7 @@ class TargetConfigNormalizer:
             {
                 "column": {
                     "column_0": {
-                        "phenotype": TargetConfig(key="phenotype")
+                        "phenotype": TargetConfig(field="phenotype")
                     }
                 },
                 "table": "cell_table",
@@ -332,7 +458,7 @@ class TargetConfigNormalizer:
                 out[target_key] = target_config
         return out
 
-    def get_table_target_configs(
+    def _get_table_target_configs(
         self,
         element_id: str,
         table: AnnData,
@@ -386,7 +512,7 @@ class TargetConfigNormalizer:
 
         for fld in fields:
             if fld in target_configs:
-                target_configs[fld] = self.get_table_target_configs(
+                target_configs[fld] = self._get_table_target_configs(
                     element_id, table, target_configs[fld], fld
                 )
 

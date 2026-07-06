@@ -80,10 +80,10 @@ class TestElementRequestParse:
             sampleid="sampleA",
             kwargs={
                 "column": {
-                    "column_0": {"phenotype": TargetConfig(key="phenotype")}
+                    "column_0": {"phenotype": TargetConfig(field="phenotype")}
                 },
                 "groups": {
-                    "groups_0": {"response": TargetConfig(key="response")}
+                    "groups_0": {"response": TargetConfig(field="response")}
                 },
             },
         )

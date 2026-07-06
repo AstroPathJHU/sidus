@@ -116,11 +116,7 @@ class AnnotatedHandler(DataHandlerBase):
         else:
             common_mask = anno_common
         #
-        column_vals = {
-            k: v
-            for k, v in column_values.to_dict().items()
-            if v is not None and k != "table_name"
-        }
+        column_vals = column_values.to_dict("table_name")
         #
         instances = tables_filter.get_data(
             column=column,

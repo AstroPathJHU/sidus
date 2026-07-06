@@ -138,7 +138,7 @@ class TestElementResolverTables:
             element_id="test_rna",
             sampleid=sampleid,
             column=(
-                {"total_counts": TargetConfig(key="total_counts")}
+                {"total_counts": TargetConfig(field="total_counts")}
                 if column == "total_counts"
                 else None
             ),
@@ -372,7 +372,7 @@ class TestElementResolverElementConfigMerging:
 
         assert {es.elements[0].sampleid} == {"test"}
         assert {es.elements[0].element_id} == {"test_shapes"}
-        idx_name = TargetConfig(key="total_counts")
+        idx_name = TargetConfig(field="total_counts")
         assert es.elements[0].column == {"column_0": {"total_counts": idx_name}}
 
     def test_global_element_selector_replicates_across_samples(self, image_cyx):

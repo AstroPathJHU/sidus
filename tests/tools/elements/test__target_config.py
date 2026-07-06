@@ -1,11 +1,14 @@
 """Tests for tools.elements._target_config."""
 
+# pylint: disable=protected-access
+
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 
 from sidus.tools.elements._target_config import (
+    FilterOperator,
     TargetConfig,
     TargetConfigNormalizer,
 )
@@ -15,44 +18,46 @@ class TestTargetConfig:
     """Tests for `TargetConfig` normalization helpers."""
 
     def test_from_value_none(self):
-        """None normalizes to a TargetConfig with vals=None."""
-        config = TargetConfig.from_inputs(key="phenotype")
+        """None normalizes to a TargetConfig with value=None."""
+        config = TargetConfig.from_inputs(field="phenotype")
         assert isinstance(config, TargetConfig)
-        assert config.vals is None
+        assert config.value is None
 
     def test_from_value_sequence(self):
         """Sequences normalize to a list stored in vals."""
-        config = TargetConfig.from_inputs(key="phenotype", vals=["CD8", "Treg"])
-        assert config.vals == ["CD8", "Treg"]
+        config = TargetConfig.from_inputs(
+            field="phenotype", value=["CD8", "Treg"]
+        )
+        assert config.value == ["CD8", "Treg"]
 
     def test_mapping_known_and_kwargs_keys(self):
         """Mappings populate known fields and store unknown keys in kwargs."""
         value = {
-            "vals": ["CD8", "Treg"],
+            "value": ["CD8", "Treg"],
             "layer_name": "raw",
             "var_column": "phenotype",
             "table_name": "cell_table",
             "unknown": 123,
         }
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
+        config = TargetConfig.from_inputs(field="phenotype", value=value)
         #
-        assert config.vals == ["CD8", "Treg"]
+        assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
         assert config.var_column == "phenotype"
         assert config.table_name == "cell_table"
         assert config.kwargs == {"unknown": 123}
 
     def test_input_fields_and_kwargs_keys(self):
-        """Mappings populate known fields and store unknown keys in kwargs."""
+        """Direct input fields populate known fields and kwargs."""
         config = TargetConfig(
-            key="phenotype",
-            vals=["CD8", "Treg"],
+            field="phenotype",
+            value=["CD8", "Treg"],
             layer_name="raw",
             var_column="phenotype",
             table_name="cell_table",
             kwargs={"unknown": 123},
         )
-        assert config.vals == ["CD8", "Treg"]
+        assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
         assert config.var_column == "phenotype"
         assert config.table_name == "cell_table"
@@ -64,52 +69,57 @@ class TestTargetConfig:
             "phenotype": ["CD8", "Treg"],
             "layer_name": "raw",
         }
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
-        assert config.key == "phenotype"
-        assert config.vals == ["CD8", "Treg"]
+        config = TargetConfig.from_inputs(field="phenotype", value=value)
+        assert config.field == "phenotype"
+        assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
 
     def test_mapping_vals_and_key_alias_must_match(self):
         """Conflicting vals via alias raises a clear error."""
-        value = {"vals": ["CD8"], "phenotype": ["Treg"]}
+        value = {"value": ["CD8"], "phenotype": ["Treg"]}
         with pytest.raises(ValueError, match=r"received both"):
-            TargetConfig.from_inputs(key="phenotype", vals=value)
+            TargetConfig.from_inputs(field="phenotype", value=value)
 
-        value = {"vals": ["CD8"], "phenotype": ["CD8"]}
-        config = TargetConfig.from_inputs(key="phenotype", vals=value)
-        assert config.vals == ["CD8"]
+        value = {"value": ["CD8"], "phenotype": ["CD8"]}
+        config = TargetConfig.from_inputs(field="phenotype", value=value)
+        assert config.value == ["CD8"]
 
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
-        config = TargetConfig(key="phenotype", vals=None, kwargs={"x": 1})
-        assert config.to_dict() == {"key": "phenotype", "x": 1}
+        config = TargetConfig(field="phenotype", value=None, kwargs={"x": 1})
+        assert config.to_dict() == {
+            "field": "phenotype",
+            "include": True,
+            "operator": FilterOperator.EQ,
+            "x": 1,
+        }
 
         config = TargetConfig(
-            key="phenotype", vals=["a"], layer_name="raw", kwargs={"x": 1}
+            field="phenotype", value=["a"], layer_name="raw", kwargs={"x": 1}
         )
         out = config.to_dict()
-        assert out["key"] == "phenotype"
-        assert out["vals"] == ["a"]
+        assert out["field"] == "phenotype"
+        assert out["value"] == ["a"]
         assert out["layer_name"] == "raw"
         assert out["x"] == 1
 
     def test_from_value_scalar(self):
         """Scalar target values are stored directly as vals."""
-        config = TargetConfig.from_inputs(key="phenotype", vals=True)
+        config = TargetConfig.from_inputs(field="phenotype", value=True)
 
-        assert config.vals is True
+        assert config.value is True
 
     def test_str_includes_non_empty_fields(self):
         """String conversion includes visible TargetConfig fields."""
         config = TargetConfig.from_inputs(
-            key="phenotype", vals={"vals": "CD8", "layer_name": "raw"}
+            field="phenotype", value={"value": "CD8", "layer_name": "raw"}
         )
 
         out = str(config)
 
         assert "TargetConfig" in out
-        assert "key='phenotype'" in out
-        assert "vals='CD8'" in out
+        assert "field='phenotype'" in out
+        assert "value='CD8'" in out
 
     def test_get_table_target_keys_resolves_obs_column(self):
         """get_table_target_keys resolves existing AnnData table columns."""
@@ -117,7 +127,7 @@ class TestTargetConfig:
         table.obs["phenotype"] = ["A", "B"]
 
         assert (
-            TargetConfig(key="phenotype").get_table_target_keys("test", table)
+            TargetConfig(field="phenotype").get_table_target_keys("test", table)
             == "obs"
         )
 
@@ -126,13 +136,13 @@ class TestTargetConfigNormalizer:
     """Tests for `TargetConfigNormalizer` field normalization."""
 
     def test_normalize_one_string(self):
-        """A string target becomes a single TargetConfig with vals=None."""
+        """A string target becomes a single TargetConfig with value=None."""
         nrm = TargetConfigNormalizer()
         out = nrm.normalize_one("phenotype", name="groups")
         assert list(out.keys()) == ["phenotype"]
         assert isinstance(out["phenotype"], TargetConfig)
-        assert out["phenotype"].key == "phenotype"
-        assert out["phenotype"].vals is None
+        assert out["phenotype"].field == "phenotype"
+        assert out["phenotype"].value is None
 
     def test_normalize_one_mapping_values(self):
         """A mapping maps each key to a TargetConfig from its value."""
@@ -141,7 +151,7 @@ class TestTargetConfigNormalizer:
             {"phenotype": ["CD8", "Treg"]},
             name="groups",
         )
-        assert out["phenotype"].vals == ["CD8", "Treg"]
+        assert out["phenotype"].value == ["CD8", "Treg"]
 
     def test_normalize_one_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
@@ -185,9 +195,9 @@ class TestTargetConfigNormalizer:
             "response",
             "other",
         ]
-        assert out["groups_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups_0"]["response"].vals == [1, 2, 3]
-        assert out["groups_0"]["other"].vals is None
+        assert out["groups_0"]["phenotype"].value == ["CD8", "Treg"]
+        assert out["groups_0"]["response"].value == [1, 2, 3]
+        assert out["groups_0"]["other"].value is None
 
     def test_normalize_rejects_invalid_outer_type(self):
         """Invalid outer target configs raise TypeError."""
@@ -214,8 +224,8 @@ class TestTargetConfigNormalizer:
         out = nrm.normalize_fields(in_dict)
         assert out["table"] == "cell_table"
         assert list(out["column"].keys()) == ["column_0"]
-        assert out["column"]["column_0"]["phenotype"].vals == ["CD8", "Treg"]
-        assert out["groups"]["groups_0"]["response"].vals == [1, 2, 3]
+        assert out["column"]["column_0"]["phenotype"].value == ["CD8", "Treg"]
+        assert out["groups"]["groups_0"]["response"].value == [1, 2, 3]
 
     def test_get_table_target_configs(self):
         """get_table_target_configs returns truthy when columns exist."""
@@ -225,17 +235,17 @@ class TestTargetConfigNormalizer:
 
         nrm = TargetConfigNormalizer()
         column = nrm.normalize("phenotype", name="column")
-        resolved = nrm.get_table_target_configs(
+        resolved = nrm._get_table_target_configs(
             "test", table, column, name="column"
         )
         assert "phenotype" in resolved
-        assert resolved["phenotype"].vals is None
+        assert resolved["phenotype"].value is None
         bad = nrm.normalize("missing", name="column")
-        assert not nrm.get_table_target_configs(
+        assert not nrm._get_table_target_configs(
             "test", table, bad, name="column"
         )
 
-        assert not nrm.get_table_target_configs(
+        assert not nrm._get_table_target_configs(
             "test", table, {}, name="column"
         )
 
@@ -260,7 +270,7 @@ class TestTargetConfigNormalizer:
         #
         assert isinstance(out, dict)
         column = dict(out["column"])
-        assert column["phenotype"].key == "phenotype"
+        assert column["phenotype"].field == "phenotype"
         assert not out["groups"]
         assert out["table"] == "cell_table"
 
@@ -281,7 +291,7 @@ class TestTargetConfigNormalizer:
         assert out == {
             "column": {
                 "column_0": {
-                    "phenotype": TargetConfig(key="phenotype", vals=None)
+                    "phenotype": TargetConfig(field="phenotype", value=None)
                 }
             }
         }

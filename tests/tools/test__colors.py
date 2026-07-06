@@ -711,7 +711,7 @@ class TestColorTransformValues:
             image=image,
             cmap=cmap,
             ctransform="linear",
-            ctransform_kwargs={"gamma": 2.0},
+            gamma=2.0,
         ).get_display_image()
 
         expected = np.asarray([[[0.0625, 0.25, 0.0], [1.0, 0.0625, 0.0]]])
@@ -730,29 +730,11 @@ class TestColorTransformValues:
             image=image,
             cmap=cmap,
             ctransform="linear",
-            ctransform_kwargs={"gamma": [1.0, 2.0]},
+            gamma=[1.0, 2.0],
         ).get_display_image()
 
         expected = np.asarray([[[0.25, 0.0625, 0.0], [0.5, 0.25, 0.0]]])
         np.testing.assert_allclose(out, expected)
-
-    def test_remove_gamma_from_transform_kwargs_without_mutating_input(self):
-        """Gamma should be stored separately without mutating caller kwargs."""
-        image = DataArray(
-            np.asarray([[[0, 1]], [[1, 2]]], dtype=float),
-            dims=("c", "y", "x"),
-            coords={"c": ["marker_a", "marker_b"], "y": [0], "x": [0, 1]},
-        )
-        kwargs = {"gamma": [1.0, 2.0], "scaling": 3.0}
-
-        ctransform = ColorTransform(
-            image=image, ctransform="asinh", ctransform_kwargs=kwargs
-        )
-
-        assert kwargs == {"gamma": [1.0, 2.0], "scaling": 3.0}
-        assert "gamma" not in ctransform.ctransform_kwargs
-        assert ctransform.ctransform_kwargs["scaling"] == 3.0
-        np.testing.assert_array_equal(ctransform.gamma, [1.0, 2.0])
 
     def test_map_contrast_to_linear_width_when_linear_width_is_absent(self):
         """Legacy contrast should map to reciprocal linear width."""
