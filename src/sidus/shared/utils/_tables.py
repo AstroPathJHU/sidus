@@ -340,7 +340,7 @@ def add_table_from_dataframe(
 
 
 # pylint: disable = too-many-return-statements
-def _get_table_value_key(  # noqa: PLR0911
+def _get_one_table_value_key(  # noqa: PLR0911
     table: AnnData,
     column: str | None,
     var_column: str | None = None,
@@ -413,7 +413,7 @@ def _get_table_value_keys(
         return column_keys
     #
     for i, col in enumerate(column):
-        column_key = _get_table_value_key(
+        column_key = _get_one_table_value_key(
             table, col, var_column[i], required=required
         )
         if column_key is not None:

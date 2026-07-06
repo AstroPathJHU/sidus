@@ -57,6 +57,10 @@ class ImageStyle(SpatialStyleBase):
     """
     Origin for image display, passed to imshow. 'upper' or 'lower'.
     """
+    gamma: float | Sequence = 1.0
+    """
+    Gamma correction factor applied to the image after scaling.
+    """
     linear_width: InitVar[float] = 255.0
     """
     Effective width of the linear region around zero for asinh transformation.
@@ -69,20 +73,13 @@ class ImageStyle(SpatialStyleBase):
     """
     Whether to clip the output of the color transformation to [0, 255].
     """
-    gamma: InitVar[float] = 1.0
-    """
-    Gamma correction factor applied to the image after scaling.
-    """
 
-    def __post_init__(
-        self, linear_width: float, scaling: float, clip: bool, gamma: float
-    ):
+    def __post_init__(self, linear_width: float, scaling: float, clip: bool):
         self.ctransform_kwargs = {
-            **self.ctransform_kwargs,
             "linear_width": linear_width,
             "scaling": scaling,
             "clip": clip,
-            "gamma": gamma,
+            **self.ctransform_kwargs,
         }
 
     def scale_from_bbox_and_axes(
@@ -208,6 +205,7 @@ class ImageRenderer:
             image=self.style.data,
             cmap=self.style.cmap,
             ctransform=self.style.ctransform,
+            gamma=self.style.gamma,
             ctransform_kwargs=self.style.ctransform_kwargs,
         )
         rgb_image = ctransform.get_display_image()
@@ -220,6 +218,9 @@ class ImageRenderer:
             origin=self.style.origin,
             **self.style.kwargs,
         )
+        # this ensures that the axes don't change when shapes are added later.
+        self.plot_context.ax.set_xlim(extent[0], extent[1])
+        self.plot_context.ax.set_ylim(extent[2], extent[3])
 
 
 class ImageRendererFactory:

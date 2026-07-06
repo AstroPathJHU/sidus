@@ -17,7 +17,6 @@ from sidus.tools.elements._input_parsers import (
     ElementRequestSet,
     _ElementInputParser,
 )
-from sidus.tools.elements._target_config import TargetConfig
 from tests._helpers_tests import _dummy_sdata
 
 # pylint: disable=protected-access
@@ -130,7 +129,7 @@ class TestElementRequestNormalizerNormalize:
 
     @pytest.mark.parametrize("value", [None, {}, {None: {}}])
     def test_should_normalize_none_dict_when_none_samples(self, value):
-        """Scalar ids normalize into a name-config mapping."""
+        """Normalizer handles empty and None-like containers."""
         nrm = ElementRequestNormalizer(
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
@@ -141,30 +140,8 @@ class TestElementRequestNormalizerNormalize:
         else:
             assert out == [ElementRequest()]
 
-    def test_should_normalize_scalar_when_string(self):
-        """Scalar ids normalize into a name-config mapping."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        out = nrm.normalize("cells", "tables")
-        assert out == [
-            ElementRequest(name=None, element_id="cells", element_type="tables")
-        ]
-
-    def test_should_normalize_scalar_when_int(self):
-        """Scalar ids normalize into a name-config mapping."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        out = nrm.normalize(1, "tables")
-        assert out == [
-            ElementRequest(name=None, element_id="1", element_type="tables")
-        ]
-
     def test_should_normalize_sequence_when_list(self):
-        """Scalar ids normalize into a name-config mapping."""
+        """List inputs use list-style request names for each value."""
         nrm = ElementRequestNormalizer(
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
@@ -175,43 +152,19 @@ class TestElementRequestNormalizerNormalize:
             ElementRequest(name="2", element_id="2", element_type="tables"),
         ]
 
-    def test_should_normalize_mapping_fields_when_config_mapping(self):
-        """Mapping values are normalized via target-config fields."""
+    def test_should_normalize_mapping_values_when_config_mapping(self):
+        """Mapping inputs delegate each keyed config into a request."""
         nrm = ElementRequestNormalizer(
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
         out = nrm.normalize(
-            {"cells": {"column": "phenotype", "groups": "response"}}, "tables"
+            {"cells": {"name": "alias", "element_id": "cell_table"}},
+            "tables",
         )
-        element_request = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="tables",
-            kwargs={
-                "column": {
-                    "column_0": {
-                        "phenotype": TargetConfig(key="phenotype", vals=None)
-                    }
-                },
-                "groups": {
-                    "groups_0": {
-                        "response": TargetConfig(key="response", vals=None)
-                    }
-                },
-            },
-        )
-        assert out == [element_request]
-
-    def test_should_normalize_mapping_none_value(self):
-        """Mapping entries with None normalize to empty configs."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        assert nrm.normalize({"cells": None}, "tables") == [
+        assert out == [
             ElementRequest(
-                name="cells", element_id="cells", element_type="tables"
+                name="alias", element_id="cell_table", element_type="tables"
             )
         ]
 

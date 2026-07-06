@@ -87,13 +87,13 @@ class AnnotatedHandler(DataHandlerBase):
         table_filters: dict[str, TargetConfig],
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
-        table_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
+        tables_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
         column, column_values = next(iter(column.items()))
-        common_mask, obsm_mask = table_filter.handle_groups_filter(
+        common_mask, obsm_mask = tables_filter.handle_groups_filter(
             table_filters, column=column
         )
         #
-        table = table_filter.thandler.table()
+        table = tables_filter.tables.table()
         _, _, instance_key = get_table_keys(table)
         #
         if anno.index.name != instance_key:
@@ -122,7 +122,7 @@ class AnnotatedHandler(DataHandlerBase):
             if v is not None and k != "table_name"
         }
         #
-        instances = table_filter.get_data(
+        instances = tables_filter.get_data(
             column=column,
             common_mask=common_mask,
             obsm_mask=obsm_mask,

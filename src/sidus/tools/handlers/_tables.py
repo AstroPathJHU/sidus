@@ -416,7 +416,7 @@ class TablesFilter:
     """
 
     def __init__(self, thandler: TablesHandler):
-        self.thandler: TablesHandler = thandler
+        self.tables: TablesHandler = thandler
 
     @_docstring.interpd
     @classmethod
@@ -480,9 +480,9 @@ class TablesFilter:
         #
         instance_mask = [common_mask] if common_mask is not None else []
         #
-        if self.thandler.sampleid is not None:
+        if self.tables.sampleid is not None:
             instance_mask.append(
-                table.obs[get_sidus_keys(table)[2]] == self.thandler.sampleid
+                table.obs[get_sidus_keys(table)[2]] == self.tables.sampleid
             )
         #
         for group, group_kwargs in table_groups.items():
@@ -505,7 +505,7 @@ class TablesFilter:
         table: str | AnnData | None = None,
     ) -> ak.Array:
         """Get the awkward field from the table using the obsm_group."""
-        table = self.thandler.table(table)
+        table = self.tables.table(table)
         #
         if isinstance(column, str):
             column = column.split(":")
@@ -560,7 +560,7 @@ class TablesFilter:
         if not groups:
             return common_mask, None
         #
-        table = self.thandler.table(table)
+        table = self.tables.table(table)
         #
         common_mask = self._handle_tables_groups_filter(
             groups, table, common_mask
@@ -584,8 +584,8 @@ class TablesFilter:
         self, table: str | AnnData | None = None, layer: str | None = None
     ) -> np.ndarray | csr_matrix:
         #
-        table = self.thandler.table(table)
-        layer = layer if layer is not None else self.thandler.layer_name
+        table = self.tables.table(table)
+        layer = layer if layer is not None else self.tables.layer_name
         #
         if layer in (None, "X"):
             return table.X
@@ -609,7 +609,7 @@ class TablesFilter:
     ):
         """Get the layer of the table with optional filtering and subsetting."""
         #
-        table = self.thandler.table(table)
+        table = self.tables.table(table)
         #
         if common_mask is not None:
             table = table[common_mask]
@@ -648,8 +648,8 @@ class TablesFilter:
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
         if common_mask is not None:
-            return self.thandler.table(table).obs.loc[common_mask, column]
-        return self.thandler.table(table).obs.loc[:, column]
+            return self.tables.table(table).obs.loc[common_mask, column]
+        return self.tables.table(table).obs.loc[:, column]
 
     def _get_var_data(
         self,
@@ -661,7 +661,7 @@ class TablesFilter:
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
-        table = self.thandler.table(table)
+        table = self.tables.table(table)
         idx = None
         #
         if column is not None:
@@ -710,7 +710,7 @@ class TablesFilter:
                 any obsm group filters. This is used to further filter the data
                 based on conditions in the obsm field.
         """
-        table = self.thandler.table(table)
+        table = self.tables.table(table)
         obsm_field = self._get_awkward_field_from_iter(column, table)
         #
         if awk_mask is not None:
@@ -739,7 +739,7 @@ class TablesFilter:
             var_column = kwargs.get("var_column")
             #
             column_keys = _get_table_value_keys(
-                self.thandler.table(table), column, var_column
+                self.tables.table(table), column, var_column
             )
             elements = list(set(column_keys))
             if len(elements) > 1:
@@ -878,7 +878,7 @@ class TablesAnalyzer:
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)
-        self.thandler = TablesHandler.from_inputs(
+        self.tables = TablesHandler.from_inputs(
             *args, cls_kwargs={"dtype": dtype}, **kwargs
         )
-        self.tfilter = TablesFilter(self.thandler)
+        self.tables_filter = TablesFilter(self.tables)

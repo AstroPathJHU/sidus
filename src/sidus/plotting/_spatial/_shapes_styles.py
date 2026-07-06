@@ -354,6 +354,24 @@ class PointsGeomStyle(GeomStyle):
     """
     Scaling factor for point-like geometry radius or marker size values.
     """
+    use_radius: bool = True
+    """
+    Whether to use the radius column for point-like geometry elements.
+
+    If ``True`` and a radius column is present, geometries are buffered by the
+    scaled radius rather than passing a marker size to geopandas. If ``False``,
+    the radius column is scaled by the markerscaling factor instead. Setting as
+    ``False`` will plot as points vs polygons, this improves performance but
+    the size will not scale with the coordinate system.
+    """
+
+    def _set_markersize_from_radius(self) -> None:
+        if self.use_radius:
+            self.data["geometry"] = self.data["geometry"].buffer(
+                self.data.loc[:, "radius"] * self.markerscaling
+            )
+        else:
+            self.markersize = self.data.loc[:, "radius"] * self.markerscaling
 
     def set_markersize(self) -> None:
         """Buffer geometries by scaled radius when no marker size is set."""
@@ -361,9 +379,7 @@ class PointsGeomStyle(GeomStyle):
             return
         #
         if "radius" in self.data.columns:
-            self.data["geometry"] = self.data["geometry"].buffer(
-                self.data.loc[:, "radius"] * self.markerscaling
-            )
+            self._set_markersize_from_radius()
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -382,6 +398,16 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     """
     Edge color for cell point elements.
     """
+    use_radius: bool = False
+    """
+    Whether to use the radius column for cell point elements.
+
+    If ``True`` and a radius column is present, geometries are buffered by the
+    scaled radius rather than passing a marker size to geopandas. If ``False``,
+    the radius column is scaled by the markerscaling factor instead. Setting as
+    ``False`` will plot as points vs polygons, this improves performance but
+    the size will not scale with the coordinate system.
+    """
 
     def set_markersize(self):
         """Resolve large-cell plotting as centroid points with marker sizes.
@@ -392,26 +418,29 @@ class CellsPointsGeomStyle(PointsGeomStyle):
         marker sizes, or a bounded count-based fallback size.
         """
         # if > 5000 points plot the centroids
-        if (
+        is_point = _is_point(self.data)
+        #
+        if not is_point and (
             len(self.data.index)
             <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return
         #
-        if not _is_point(self.data):
+        if not is_point:
             self.data = _geom_to_point(self.data)
         #
         if self.markersize is not None:
             return
         #
         if "radius" in self.data.columns:
-            self.markersize = self.data.loc[:, "radius"] * self.markerscaling
-            return
-        # otherwise, set based on number of geometries
-        # 5 * markerscaling
-        self.markersize = max(
-            0.5, min(10.0, 100.0 / len(self.data.index) * self.markerscaling)
-        )
+            self._set_markersize_from_radius()
+        else:
+            # otherwise, set based on number of geometries
+            # 5 * markerscaling
+            self.markersize = max(
+                0.5,
+                min(10.0, 100.0 / len(self.data.index) * self.markerscaling),
+            )
 
 
 @dataclass(repr=False)

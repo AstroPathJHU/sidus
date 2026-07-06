@@ -62,6 +62,9 @@ class VisiumCONST:
     SPATIAL_EXTEN: ClassVar[str] = "-1"
     #
     CELL_ANNOTATIONS: ClassVar[str] = "*_Anns.csv"
+    #
+    INSTANCE_KEY: ClassVar[str] = "spot_id"
+    REGION_KEY = "region"
 
 
 @dataclass

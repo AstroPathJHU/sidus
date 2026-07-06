@@ -69,24 +69,24 @@ class FindHVGScanpy(TablesAnalyzer):
             find_hvg: Keyword argument mapping for
                 :func:`scanpy.pp.highly_variable_genes`.
         """
-        table_names = self.thandler.get_tables_to_iter(
+        table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
         #
         for c_table_name in table_names:
-            adata = self.thandler.table(c_table_name)
+            adata = self.tables.table(c_table_name)
             if "counts" not in adata.layers:
                 adata.layers["counts"] = adata.X.copy()
             else:
                 adata.X = adata.layers["counts"].copy()
             #
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("normalize"), normalize, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("log1p"), log1p, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("find_hvg"), find_hvg, c_table_name
             )
 
@@ -322,8 +322,8 @@ class FindHVGSCTransform(TablesAnalyzer):
 
     def _sctransform(self, table_name: str, **kwargs):
         #
-        layer = self.thandler.layer_name  # self.layer(table_name=table_name)
-        adata = self.thandler.table(table_name)
+        layer = self.tables.layer_name  # self.layer(table_name=table_name)
+        adata = self.tables.table(table_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = layer.copy()
@@ -341,11 +341,11 @@ class FindHVGSCTransform(TablesAnalyzer):
         self._add_sct_features(adata, var_features)
         #
         if self._key_added == "":
-            del self.thandler.sdata[table_name]
-            self.thandler.sdata[table_name] = adata
+            del self.tables.sdata[table_name]
+            self.tables.sdata[table_name] = adata
         else:
             new_table_key = f"{table_name}_{self._key_added[:-1]}"
-            self.thandler.sdata[new_table_key] = adata
+            self.tables.sdata[new_table_key] = adata
 
     def sctransform(
         self,
@@ -375,7 +375,7 @@ class FindHVGSCTransform(TablesAnalyzer):
             **kwargs: Keyword arguments passed to `SCTransform`. For the arg
                 names, use '_' instead of '.'.
         """
-        table_names = self.thandler.get_tables_to_iter(
+        table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
         #

@@ -79,7 +79,6 @@ class SIDUSCONST:
     """
     Label used to identify a sample's data.
     """
-    #
     SIDUS_KEYS: ClassVar[list[str]] = [
         DATATYPE_KEY,
         MODALITY_KEY,

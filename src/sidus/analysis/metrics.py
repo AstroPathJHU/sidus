@@ -64,7 +64,7 @@ class GetMetrics(TablesAnalyzer):
             kwargs["score_name"] = _get_std_label(
                 var_set_id, DCONST.SCORE_EXTEN
             )
-            adata = self.thandler.table(table_name)
+            adata = self.tables.table(table_name)
             sc.tl.score_genes(adata, var_ids, **kwargs)
 
     @_docstring.interpd
@@ -95,9 +95,9 @@ class GetMetrics(TablesAnalyzer):
         """
         var_sets = self.validate_var_sets(var_sets)
         #
-        kwargs.setdefault("layer", self.thandler.layer_name)
+        kwargs.setdefault("layer", self.tables.layer_name)
         #
-        self.thandler.apply_method_to_tables(
+        self.tables.apply_method_to_tables(
             self._score_vars,
             on_project=on_project,
             on_samples=on_samples,
@@ -137,7 +137,7 @@ class GetMetrics(TablesAnalyzer):
                 converted to lower case and spaces replaced with "_" and
                 appended with "_counts".
         """
-        adata = self.thandler.table(table_name)
+        adata = self.tables.table(table_name)
         for var_set_id, var_ids in var_sets.items():
             count_name = _get_std_label(var_set_id, DCONST.COUNTS_EXTEN)
             adata.obs[count_name] = self._index_and_count_vars(adata, var_ids)
@@ -162,7 +162,7 @@ class GetMetrics(TablesAnalyzer):
             %(on_samples)s
         """
         var_sets = self.validate_var_sets(var_sets)
-        self.thandler.apply_method_to_tables(
+        self.tables.apply_method_to_tables(
             self._count_vars,
             on_project=on_project,
             on_samples=on_samples,

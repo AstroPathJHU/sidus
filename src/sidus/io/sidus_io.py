@@ -89,6 +89,9 @@ class BaseProject:
         self.sampleids = (
             [sampleids] if isinstance(sampleids, (int, str)) else sampleids
         )
+        self.sampleids = (
+            list(self.sampleids) if self.sampleids is not None else None
+        )
         if self.sampleids:
             self.sampleids = [str(sample) for sample in self.sampleids]
         #

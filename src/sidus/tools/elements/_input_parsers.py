@@ -182,13 +182,6 @@ class ElementRequestNormalizer:
 
         return element_key
 
-    def _get_element_type(
-        self, element_type: DataElementType | None
-    ) -> DataElementType | None:
-        if self.element_type is not None and len(self.element_type) == 1:
-            return element_type or self.element_type[0]
-        return element_type
-
     def _normalize_one_named_config(
         self,
         value: Any | None,
@@ -205,10 +198,9 @@ class ElementRequestNormalizer:
         using the mapping key as the name. This allows for more flexible parsing
         of list/tuple-based configs that do not have explicit names.
         """
-        key = str(key) if key is not None else None
-        sampleid = str(sampleid) if sampleid is not None else None
-        #
         if self.is_direct_element(value, element_type):
+            key = str(key) if key is not None else None
+            sampleid = str(sampleid) if sampleid is not None else None
             element_id = self._assign_direct_element(
                 value, element_type, sampleid, key
             )
@@ -221,55 +213,13 @@ class ElementRequestNormalizer:
                 direct=True,
             )
         #
-        if isinstance(value, Mapping):
-            value = dict(value)
-            element_id = value.pop("element_id", key)
-            element_type = value.pop("element_type", element_type)
-            return ElementRequest(
-                name=value.pop("name", key),
-                element_id=element_id,
-                element_type=self._get_element_type(element_type),
-                sampleid=value.pop("sampleid", sampleid),
-                kwargs=value,
-            )
-        #
-        if isinstance(value, ElementRequest):
-            #
-            element_type = (
-                element_type
-                if value.element_type is None
-                else value.element_type
-            )
-            sampleid = sampleid if value.sampleid is None else value.sampleid
-            return ElementRequest(
-                name=value.name,
-                element_id=value.element_id,
-                element_type=self._get_element_type(element_type),
-                sampleid=sampleid,
-                kwargs=value.kwargs,
-                direct=value.direct,
-            )
-        #
-        if value is None:
-            return ElementRequest(
-                name=key,
-                element_id=key if sampleid is None else None,
-                element_type=self._get_element_type(element_type),
-                sampleid=sampleid,
-            )
-        #
-        if isinstance(value, str | int):
-            return ElementRequest(
-                name=key if as_mapping else str(value),
-                element_id=str(value),
-                element_type=self._get_element_type(element_type),
-                sampleid=sampleid,
-            )
-        #
-        raise TypeError(
-            f"`{element_type}` values must be mappings, str, int, "
-            f"direct elements, or None; got {type(value).__name__} "
-            f"for key {key!r}."
+        return ElementRequest.parse(
+            value,
+            element_type,
+            sampleid,
+            key,
+            default_element_type=self.element_type,
+            as_mapping=as_mapping,
         )
 
     def normalize(

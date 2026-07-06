@@ -682,7 +682,7 @@ class TestColorTransformValues:
             image=image,
             cmap=cmap,
             ctransform="asinh",
-            ctransform_kwargs={"scaling": 10, "contrast": 2, "epslion": 1e-6},
+            ctransform_kwargs={"scaling": 10, "contrast": 2, "epsilon": 1e-6},
         ).get_display_image()
 
         transformed = 10 * np.arcsinh(image.values / 0.5)

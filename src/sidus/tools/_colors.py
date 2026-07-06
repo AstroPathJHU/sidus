@@ -916,20 +916,18 @@ class ColorTransform:
             | None
         ) = None,
         ctransform: str = "asinh",
+        gamma: float | Sequence = 1.0,
         ctransform_kwargs=None,
     ):
         self.image = image
         self.cmap = cmap
         self.ctransform = ctransform
+        self.gamma = np.asarray(gamma, dtype=float)
         self.ctransform_kwargs = self._parse_args(ctransform, ctransform_kwargs)
 
     def _parse_args(self, ctransform, ctransform_kwargs):
         #
         ctransform_kwargs = dict(ctransform_kwargs or {})
-        #
-        self.gamma = np.asarray(
-            ctransform_kwargs.pop("gamma", 1.0), dtype=float
-        )
         #
         if ctransform == "asinh":
             ctransform_kwargs = dict(ctransform_kwargs)

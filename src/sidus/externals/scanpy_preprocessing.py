@@ -39,7 +39,7 @@ class PreProcessScanpy(TablesAnalyzer):
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
         #
-        sc.pp.calculate_qc_metrics(self.thandler.table(table_name), **kwargs)
+        sc.pp.calculate_qc_metrics(self.tables.table(table_name), **kwargs)
 
     @_docstring.interpd
     def sc_qc_metrics(
@@ -61,7 +61,7 @@ class PreProcessScanpy(TablesAnalyzer):
                 :func:`scanpy.pp.calculate_qc_metrics`. Defaults
                 are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
         """
-        self.thandler.apply_method_to_tables(
+        self.tables.apply_method_to_tables(
             self._sc_qc_metrics,
             on_project=on_project,
             on_samples=on_samples,
@@ -81,14 +81,11 @@ class PreProcessScanpy(TablesAnalyzer):
                 are ``inplace=True``, ``log1p=True``, and for immune
                 receptor data ``percent_top=None``.
         """
-        if (
-            DCONST.TOTAL_COUNTS
-            not in self.thandler.table(table_name).var.columns
-        ):
+        if DCONST.TOTAL_COUNTS not in self.tables.table(table_name).var.columns:
             self._sc_qc_metrics(table_name, **kwargs)
 
     def _qc_housekeeping_genes(self, table_name: str):
-        adata = self.thandler.sdata[table_name]
+        adata = self.tables.sdata[table_name]
         #
         adata.var["mt"] = adata.var_names.str.startswith("MT-")
         adata.var["ribo"] = adata.var_names.str.contains("^RP[SL]")
@@ -102,7 +99,7 @@ class PreProcessScanpy(TablesAnalyzer):
         filter_ribo: bool = True,
         filter_hb: bool = True,
     ):
-        adata = self.thandler.sdata[table_name]
+        adata = self.tables.sdata[table_name]
         #
         _filt = Series(data=False, index=adata.var.index)
         #
@@ -114,8 +111,8 @@ class PreProcessScanpy(TablesAnalyzer):
             _filt = _filt | adata.var_names.str.contains("^HB[^P]")
         #
         if _filt.any():
-            del self.thandler.sdata[table_name]
-            self.thandler.sdata[table_name] = adata[:, ~_filt].copy()
+            del self.tables.sdata[table_name]
+            self.tables.sdata[table_name] = adata[:, ~_filt].copy()
 
     def _preprocess(
         self,
@@ -156,12 +153,12 @@ class PreProcessScanpy(TablesAnalyzer):
             filter_genes_kwargs = dict(filter_genes_kwargs)
             filter_genes_kwargs.setdefault("min_cells", 1)
             sc.pp.filter_genes(
-                self.thandler.table(table_name), **filter_genes_kwargs
+                self.tables.table(table_name), **filter_genes_kwargs
             )
         #
         if filter_cells_kwargs:
             sc.pp.filter_cells(
-                self.thandler.table(table_name), **filter_cells_kwargs
+                self.tables.table(table_name), **filter_cells_kwargs
             )
 
     @_docstring.interpd
@@ -178,7 +175,7 @@ class PreProcessScanpy(TablesAnalyzer):
             %(on_project)s
             %(on_samples)s
         """
-        self.thandler.apply_method_to_tables(
+        self.tables.apply_method_to_tables(
             self._preprocess,
             on_project=on_project,
             on_samples=on_samples,

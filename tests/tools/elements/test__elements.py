@@ -5,6 +5,7 @@ import pytest
 from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     DataElementType,
+    ElementRequest,
     ImagesElement,
     LabelsElement,
     SpatialContext,
@@ -14,8 +15,137 @@ from sidus.tools.elements._elements import (
     points,
     shapes,
 )
+from sidus.tools.elements._target_config import TargetConfig
 
 # pylint: disable=protected-access
+
+
+class TestElementRequestParse:
+    """Coverage for non-direct ElementRequest parsing."""
+
+    def test_should_parse_none_without_key_as_empty_request(self):
+        """None without key or sample scope creates an empty request."""
+        assert ElementRequest.parse(None) == ElementRequest()
+
+    def test_should_parse_none_mapping_value_with_key(self):
+        """None mapping entries use their key as name and element id."""
+        assert ElementRequest.parse(None, "tables", key="cells") == (
+            ElementRequest(
+                name="cells", element_id="cells", element_type="tables"
+            )
+        )
+
+    def test_should_parse_none_mapping_value_under_sample(self):
+        """Sample-scoped None entries create sample defaults."""
+        assert ElementRequest.parse(
+            None, "tables", sampleid="sampleA", key="cells"
+        ) == ElementRequest(
+            name="cells", element_type="tables", sampleid="sampleA"
+        )
+
+    @pytest.mark.parametrize(
+        ("value", "expected_id"),
+        [("cells", "cells"), (1, "1")],
+    )
+    def test_should_parse_scalar_selector(self, value, expected_id):
+        """Scalar selectors become string element ids."""
+        assert ElementRequest.parse(value, "tables") == ElementRequest(
+            element_id=expected_id, element_type="tables"
+        )
+
+    def test_should_parse_sequence_style_scalar_name(self):
+        """List-style scalar entries use the selector as the request name."""
+        assert ElementRequest.parse(1, "tables", key=0, as_mapping=False) == (
+            ElementRequest(name="1", element_id="1", element_type="tables")
+        )
+
+    def test_should_parse_mapping_fields(self):
+        """Mapping inputs preserve selector fields and normalize kwargs."""
+        out = ElementRequest.parse(
+            {
+                "name": "alias",
+                "element_id": "cells",
+                "element_type": "tables",
+                "sampleid": "sampleA",
+                "column": "phenotype",
+                "groups": "response",
+            },
+            key="fallback",
+        )
+
+        assert out == ElementRequest(
+            name="alias",
+            element_id="cells",
+            element_type="tables",
+            sampleid="sampleA",
+            kwargs={
+                "column": {
+                    "column_0": {"phenotype": TargetConfig(key="phenotype")}
+                },
+                "groups": {
+                    "groups_0": {"response": TargetConfig(key="response")}
+                },
+            },
+        )
+
+    def test_should_parse_mapping_defaults_from_key(self):
+        """Mapping inputs default name and element id to the mapping key."""
+        assert ElementRequest.parse({}, "tables", key="cells") == (
+            ElementRequest(
+                name="cells", element_id="cells", element_type="tables"
+            )
+        )
+
+    def test_should_parse_existing_request_with_fallbacks(self):
+        """Existing requests preserve set fields and receive missing scope."""
+        request = ElementRequest(name="cells", element_id="cell_table")
+
+        assert ElementRequest.parse(
+            request, "tables", sampleid="sampleA"
+        ) == ElementRequest(
+            name="cells",
+            element_id="cell_table",
+            element_type="tables",
+            sampleid="sampleA",
+        )
+
+    def test_should_preserve_existing_request_type_and_sample(self):
+        """Existing request type and sample values override fallbacks."""
+        request = ElementRequest(
+            element_type="shapes", sampleid="sampleB", direct=True
+        )
+
+        assert ElementRequest.parse(
+            request, "tables", sampleid="sampleA"
+        ) == ElementRequest(
+            element_type="shapes", sampleid="sampleB", direct=True
+        )
+
+    def test_should_apply_default_element_type_when_missing(self):
+        """Default element type applies only when no explicit type exists."""
+        assert ElementRequest.parse(
+            None, default_element_type=[DataElementType.IMAGES]
+        ) == ElementRequest(element_type="images")
+
+        assert ElementRequest.parse(
+            {"element_type": "tables"}, default_element_type="images"
+        ) == ElementRequest(element_type="tables")
+
+        assert (
+            ElementRequest.parse(
+                None,
+                default_element_type=[
+                    DataElementType.IMAGES,
+                    DataElementType.TABLES,
+                ],
+            )
+            == ElementRequest()
+        )
+
+    def test_should_raise_when_value_is_invalid(self):
+        """Invalid values raise TypeError with element type and key context."""
+        with pytest.raises(TypeError, match=r"for key 'cells'"):
+            ElementRequest.parse(object(), "tables", key="cells")
 
 
 class TestLayerHelpers:

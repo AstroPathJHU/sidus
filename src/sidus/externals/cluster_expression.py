@@ -63,27 +63,27 @@ class ClusterExprScanpy(TablesAnalyzer):
             umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
             leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
         """
-        table_names = self.thandler.get_tables_to_iter(
+        table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
         #
         for c_table_name in table_names:
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("scale"), scale, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("pca"), pca, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("neighbors"), neighbors, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("umap"), umap, c_table_name
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("leiden"), leiden, c_table_name
             )
-            self.thandler.set_valid_random_state(c_table_name)
+            self.tables.set_valid_random_state(c_table_name)
 
     def import_clusters(self, table_name: str, clusters_filename: str | Path):
         """Imports the cluster file and appends it to the provided table."""
@@ -91,7 +91,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         clusters_formatted = clusters.set_index("index").drop(
             columns="Unnamed: 0"
         )
-        adata = self.thandler.table(table_name)
+        adata = self.tables.table(table_name)
         adata.obs = adata.obs.join(clusters_formatted)
 
 
@@ -228,17 +228,17 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
             dendrogram: Keyword argument mapping for
                 :func:`scanpy.tl.dendrogram`.
         """
-        table_names = self.thandler.get_tables_to_iter(
+        table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
         #
         for c_table_name in table_names:
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("rank_genes_groups"),
                 rank_genes_groups,
                 c_table_name,
             )
-            self.thandler.apply_method_to_tables_from_dict(
+            self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("dendrogram"), dendrogram, c_table_name
             )
 

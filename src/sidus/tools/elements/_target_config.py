@@ -2,11 +2,11 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 from anndata import AnnData
 
-from sidus.shared.utils._tables import _get_table_value_key, get_sidus_keys
+from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _parse_dataclass_fields
 
 
@@ -19,7 +19,7 @@ class TargetConfig:
     including optional table context and lookup modifiers.
     """
 
-    vals_key: str = field(default="vals", init=False, repr=False)
+    vals_key: ClassVar[str] = field(default="vals", init=False, repr=False)
 
     key: str
     vals: Any | None = None
@@ -93,7 +93,7 @@ class TargetConfig:
             return None
         if not self.validate_dtype(table):
             return None
-        return _get_table_value_key(
+        return _get_one_table_value_key(
             table, self.key, self.var_column, required=strict
         )
 

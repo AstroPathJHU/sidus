@@ -131,6 +131,143 @@ class ElementRequest:
             kwargs=dict(kwargs or {}),
         )
 
+    @staticmethod
+    def _normalize_default_element_type(
+        default_element_type: (
+            DataElementType | str | list[DataElementType] | list[str] | None
+        ),
+    ) -> DataElementType | str | None:
+        """Return a default element type only when it is unambiguous."""
+        if isinstance(default_element_type, list):
+            if len(default_element_type) == 1:
+                return default_element_type[0]
+            return None
+        return default_element_type
+
+    @classmethod
+    def _from_mapping(
+        cls,
+        value: Mapping[str, Any],
+        element_type: DataElementType | str | None,
+        sampleid: str | None,
+        key: str | None,
+        default_element_type: DataElementType | str | None,
+    ) -> Self:
+        """Parse mapping-style element request input."""
+        value = dict(value)
+        parsed_element_type = value.pop("element_type", element_type)
+        return cls(
+            name=value.pop("name", key),
+            element_id=value.pop("element_id", key),
+            element_type=parsed_element_type or default_element_type,
+            sampleid=value.pop("sampleid", sampleid),
+            kwargs=value,
+        )
+
+    @classmethod
+    def _from_request(
+        cls,
+        value: Self,
+        element_type: DataElementType | str | None,
+        sampleid: str | None,
+        default_element_type: DataElementType | str | None,
+    ) -> Self:
+        """Parse an existing request with provided fallback context."""
+        parsed_element_type = (
+            element_type if value.element_type is None else value.element_type
+        )
+        parsed_sampleid = sampleid if value.sampleid is None else value.sampleid
+        return cls(
+            name=value.name,
+            element_id=value.element_id,
+            element_type=parsed_element_type or default_element_type,
+            sampleid=parsed_sampleid,
+            kwargs=value.kwargs,
+            direct=value.direct,
+        )
+
+    @classmethod
+    def _from_none(
+        cls,
+        element_type: DataElementType | str | None,
+        sampleid: str | None,
+        key: str | None,
+    ) -> Self:
+        """Parse a missing request value."""
+        return cls(
+            name=key,
+            element_id=key if sampleid is None else None,
+            element_type=element_type,
+            sampleid=sampleid,
+        )
+
+    @classmethod
+    def _from_scalar(
+        cls,
+        value: str | int,
+        element_type: DataElementType | str | None,
+        sampleid: str | None,
+        key: str | None,
+        *,
+        as_mapping: bool = True,
+    ) -> Self:
+        """Parse a scalar element selector."""
+        return cls(
+            name=key if as_mapping else str(value),
+            element_id=str(value),
+            element_type=element_type,
+            sampleid=sampleid,
+        )
+
+    @classmethod
+    def parse(
+        cls,
+        value: Any | None,
+        element_type: DataElementType | str | None = None,
+        sampleid: str | int | None = None,
+        key: str | int | None = None,
+        *,
+        default_element_type: (
+            DataElementType | str | list[DataElementType] | list[str] | None
+        ) = None,
+        as_mapping: bool = True,
+    ) -> Self:
+        """Parse one non-direct named config into a request."""
+        key = str(key) if key is not None else None
+        sampleid = str(sampleid) if sampleid is not None else None
+        default_element_type = cls._normalize_default_element_type(
+            default_element_type
+        )
+        #
+        if isinstance(value, Mapping):
+            return cls._from_mapping(
+                value, element_type, sampleid, key, default_element_type
+            )
+        #
+        if isinstance(value, cls):
+            return cls._from_request(
+                value, element_type, sampleid, default_element_type
+            )
+        #
+        parsed_element_type = element_type or default_element_type
+        if value is None:
+            return cls._from_none(parsed_element_type, sampleid, key)
+        #
+        if isinstance(value, str | int):
+            return cls._from_scalar(
+                value,
+                parsed_element_type,
+                sampleid,
+                key,
+                as_mapping=as_mapping,
+            )
+        #
+        raise TypeError(
+            f"`{element_type}` values must be mappings, str, int, "
+            f"direct elements, or None; got {type(value).__name__} "
+            f"for key {key!r}."
+        )
+
     def applies_to_sample(self, sampleid: str | None) -> bool:
         """Check if this request applies to a given sample ID.
 

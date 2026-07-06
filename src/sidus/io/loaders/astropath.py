@@ -8,7 +8,6 @@ from pandas import DataFrame, read_csv
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import from_wkt
 from spatialdata import SpatialData
-from spatialdata import concatenate as sd_concat
 from spatialdata.models import PointsModel, ShapesModel
 
 from sidus.io._utils import PathUtils
@@ -304,45 +303,52 @@ class AstroSample(PathUtils):
             ]
         }
 
-    def _load_astropath_image(self, sdata):
+    def _load_astropath_image(self, sdata: SpatialData):
         """Load the astropath image if the path is not `None`."""
-        if self.paths.image is None:
-            return
-        #
-        cs = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
         )
-        sdata[image_label] = _read_as_spatialdata_image(self.paths.image, cs)
-
-    def _load_ihc_image(self, sdata):
-        """Load the astropath ihc image if the path is not `None`."""
-        if self.paths.ihc_image is None:
+        #
+        if self.paths.image is None or image_label in sdata:
             return
         #
-        cs = sidus_element_label(self.paths.sampleid, "ihc", sample_label=True)
+        cs = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
+        sdata[image_label] = _read_as_spatialdata_image(self.paths.image, cs)
+
+    def _load_ihc_image(self, sdata: SpatialData):
+        """Load the astropath ihc image if the path is not `None`."""
         ihc_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_ihc", sample_label=True
         )
+        #
+        if self.paths.ihc_image is None or ihc_image_label in sdata:
+            return
+        #
+        cs = sidus_element_label(self.paths.sampleid, "ihc", sample_label=True)
         sdata[ihc_image_label] = _read_as_spatialdata_image(
             self.paths.ihc_image, cs
         )
 
-    def _load_he_image(self, sdata):
+    def _load_he_image(self, sdata: SpatialData):
         """Load the astropath he image if the path is not `None`."""
-        if self.paths.he_image is None:
-            return
-        #
-        cs = sidus_element_label(self.paths.sampleid, "he", sample_label=True)
         he_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_he", sample_label=True
         )
+        #
+        if self.paths.he_image is None or he_image_label in sdata:
+            return
+        #
+        cs = sidus_element_label(self.paths.sampleid, "he", sample_label=True)
         sdata[he_image_label] = _read_as_spatialdata_image(
             self.paths.he_image, cs
         )
 
     def _post_processs_cells_boundaries(
-        self, sdata, geoms_df: DataFrame, geometry_id: str
+        self,
+        sdata: SpatialData,
+        shape_label: str,
+        geoms_df: DataFrame,
+        geometry_id: str,
     ) -> GeoDataFrame:
         #
         sidus_logger.debug("update cellid")
@@ -357,21 +363,27 @@ class AstroSample(PathUtils):
         #
         sidus_logger.debug("column to cat")
         _column_to_category(geoms_df, "sampleid")
-        shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
-        )
+        #
         sidus_logger.debug("shapes parser")
         sdata[shape_label] = ShapesModel.parse(
             geoms_df, transformations=self._sample_coordinate_system
         )
 
-    def _load_cells_boundaries(self, sdata):
+    def _load_cells_boundaries(self, sdata: SpatialData):
         """Load the astropath cell geoms if the path is not `None`."""
+        shape_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
+        )
+        if shape_label in sdata:
+            return
+        #
         if self.paths.cells_boundaries is not None and "parquet" in str(
             self.paths.cells_boundaries
         ):
             geoms_df = pq_read_table(self.paths.cells_boundaries).to_pandas()
-            self._post_processs_cells_boundaries(sdata, geoms_df, "geom")
+            self._post_processs_cells_boundaries(
+                sdata, shape_label, geoms_df, "geom"
+            )
             return
 
         if None in (self.paths.fields, self.paths.cells_boundaries):
@@ -397,7 +409,9 @@ class AstroSample(PathUtils):
         #
         geoms_df = geoms_ddf.compute()
         #
-        self._post_processs_cells_boundaries(sdata, geoms_df, "poly")
+        self._post_processs_cells_boundaries(
+            sdata, shape_label, geoms_df, "poly"
+        )
 
     def _load_from_results_tables(self):
         #
@@ -436,7 +450,13 @@ class AstroSample(PathUtils):
         expr_df["cellid"] = expr_df["cellid"].astype(object)
         return expr_df.sort_values("cellid").reset_index(drop=True)
 
-    def _load_cell_points(self, sdata, expr_df, pos_cols):
+    def _load_cell_points(self, sdata: SpatialData, expr_df, pos_cols):
+        #
+        points_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, sample_label=True
+        )
+        if points_label in sdata:
+            return points_label
         #
         pos = [*pos_cols, "hpfid", "cellid"]
         cols_to_drop = [col for col in expr_df.columns if col not in pos]
@@ -444,21 +464,25 @@ class AstroSample(PathUtils):
         positions = positions.rename(
             columns=dict(zip(pos, ["x", "y", "hpfid", "cellid"], strict=True))
         )
-        points_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, sample_label=True
-        )
+        #
         sdata[points_label] = PointsModel.parse(
             positions,
             transformations=self._sample_coordinate_system,
         )
+        #
         return points_label
 
-    def _load_cells_table(self, sdata) -> None:
+    def _load_cells_table(self, sdata: SpatialData) -> None:
         """Load the astropath cell expressions if the path is not `None`.
 
         if the cell geoms were loaded will use the cellid and hpfid from
         there, otherwise will generate new. The hpfid will not be the same!!
         """
+        cells_label = sidus_element_label(
+            self.paths.sampleid, self._datatype_key, sample_label=True
+        )
+        if cells_label in sdata:
+            return
         if self.merge_elements is not None and "parquet" in str(
             self.paths.cells_table
         ):
@@ -505,8 +529,12 @@ class AstroSample(PathUtils):
         sdata[cells_label].var["targets"] = self.merge_elements["targets"]
         sdata[cells_label].obs["batchid"] = self.merge_elements["batchid"]
 
-    def _load_annotations(self, sdata):
-        if self.paths.annotations is None:
+    def _load_annotations(self, sdata: SpatialData) -> None:
+        shape_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.ANNOTATIONS, sample_label=True
+        )
+        #
+        if self.paths.annotations is None or shape_label in sdata:
             return
         annos_df = read_csv(self.paths.annotations)
         if self.paths.annotations_metadata is not None:
@@ -520,19 +548,17 @@ class AstroSample(PathUtils):
         annos_df = GeoDataFrame(
             annos_df.drop(columns="poly"), geometry=from_wkt(annos_df["poly"])
         )
-        shape_label = sidus_element_label(
-            self.paths.sampleid, SIDUSCONST.ANNOTATIONS, sample_label=True
-        )
+        #
         sdata[shape_label] = ShapesModel.parse(
             annos_df, transformations=self._sample_coordinate_system
         )
 
-    def load_astropath(self) -> SpatialData:
+    def load_astropath(self, sdata: SpatialData | None = None) -> SpatialData:
         """Load the astropath data into a spatial data object."""
         sidus_logger.debug(
             "START - loading AstroPath data for sample %s", self.paths.sampleid
         )
-        sdata = SpatialData()
+        sdata = SpatialData() if sdata is None else sdata
         sidus_logger.debug("Loading image data")
         self._load_astropath_image(sdata)
         self._load_ihc_image(sdata)
@@ -563,5 +589,4 @@ def load_astropath(
 
     %(path_io_note)s
     """
-    new_sdata = AstroSample(*args, **kwargs).load_astropath()
-    return new_sdata if sdata is None else sd_concat([sdata, new_sdata])
+    return AstroSample(*args, **kwargs).load_astropath(sdata=sdata)

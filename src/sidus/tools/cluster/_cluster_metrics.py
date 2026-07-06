@@ -84,7 +84,7 @@ class ClusterEval(TablesAnalyzer):
         leiden_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
-        super().__init__(*args, use_tables_filter=True, **kwargs)
+        super().__init__(*args, **kwargs)
         self._method = method.lower()
         self._param_list = param_list
         self._use_rep = use_rep
@@ -114,7 +114,7 @@ class ClusterEval(TablesAnalyzer):
 
     def _leiden_clustering(self, c_table_name: str, param: float) -> np.ndarray:
         apply_leiden(
-            self.thandler.sdata,
+            self.tables.sdata,
             table_name=c_table_name,
             leiden={
                 "resolution": param,
@@ -123,14 +123,14 @@ class ClusterEval(TablesAnalyzer):
                 **self._leiden_kwargs,
             },
         )
-        adata = self.thandler.table(table_name=c_table_name)
+        adata = self.tables.table(table_name=c_table_name)
         return adata.obs[self.cluster_key(param)].astype(str).to_numpy()
 
     def _kmeans_clustering(self, c_table_name: str, param: int) -> np.ndarray:
-        adata = self.thandler.table(table_name=c_table_name)
+        adata = self.tables.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
         labels = kmeans.fit_predict(
-            self.tfilter.layer(adata, layer=self._use_rep)
+            self.tables_filter.layer(adata, layer=self._use_rep)
         ).astype(str)
         adata.obs[self.cluster_key(param)] = labels
         return labels
@@ -139,13 +139,13 @@ class ClusterEval(TablesAnalyzer):
         self, c_table_name: str, param: float, labels: np.ndarray
     ) -> None:
         """Calculate clustering metrics for the given labels."""
-        adata = self.thandler.table(table_name=c_table_name)
+        adata = self.tables.table(table_name=c_table_name)
         n_clusters = len(np.unique(labels))
         sidus_logger.debug("Number of clusters: %d", n_clusters)
         if n_clusters < self.MIN_CLUSTERS:
             return
         ch_index = calinski_harabasz_score(
-            self.tfilter.layer(adata, layer=self._use_rep), labels
+            self.tables_filter.layer(adata, layer=self._use_rep), labels
         )
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
         if self._method == "leiden":
@@ -181,7 +181,7 @@ class ClusterEval(TablesAnalyzer):
             %(on_project)s
             %(on_samples)s
         """
-        table_names = self.thandler.get_tables_to_iter(
+        table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
         #
