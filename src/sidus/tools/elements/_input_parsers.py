@@ -112,7 +112,7 @@ class ElementRequestNormalizer:
         element_type: DataElementType | list[DataElementType] | None = None,
         context: SpatialContext | None = None,
     ):
-        self.sdata = sdata
+        self.sdata = sdata or SpatialData()
         self.element_type = DataElementType.normalize_to_list(element_type)
         if context is None:
             context = SpatialContext()
