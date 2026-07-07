@@ -589,13 +589,6 @@ class QueryConfigNormalizer:
         #
         return cls(base_config=config, **base_fields)
 
-    @property
-    def annotation(self) -> dict[str, Any]:
-        """Returns the column and groups annotation from the config."""
-        return {
-            k: getattr(self, k) for k in self.FILTER_FIELDS if getattr(self, k)
-        }
-
     def to_dict(
         self, keys_to_include: list[str] | None = None
     ) -> dict[str, Any]:
@@ -635,14 +628,6 @@ class QueryConfigNormalizer:
             groups=_merge_dicts(
                 self.groups, *(other.groups for other in other)
             ),
-        )
-
-    def with_fields(self, *, base_only: bool = False, **kwargs) -> Self:
-        """Create a new config with the provided fields."""
-        return QueryConfigNormalizer(
-            base_config=_merge_dicts(self.base_config, kwargs),
-            column=self.column if not base_only else {},
-            groups=self.groups if not base_only else {},
         )
 
     def copy(
