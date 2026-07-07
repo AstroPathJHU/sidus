@@ -1,4 +1,4 @@
-"""Tests for tools.elements._target_config."""
+"""Tests for tools.elements._query_config."""
 
 # pylint: disable=protected-access
 
