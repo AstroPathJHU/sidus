@@ -1,5 +1,6 @@
 """Helper classes for selecting elements from SpatialData instances."""
 
+from collections.abc import Mapping
 from typing import ClassVar
 
 from spatialdata import SpatialData
@@ -20,7 +21,13 @@ from sidus.tools.elements._request_set import ElementRequestSet
 
 
 class _ElementSelector:
-    """Lookup concrete element keys from resolved selection configs."""
+    """Lookup concrete element keys from resolved selection configs.
+
+    The selector applies the active element-type filter before matching keys.
+    Images and labels use Sidus default labels when an explicit element ID is
+    omitted. Element types without a default label return all keys only when
+    strict matching is disabled.
+    """
 
     _DEFAULT_SAMPLE_LABELS: ClassVar[dict[DataElementType, str | None]] = {
         DataElementType.IMAGES: "image",
@@ -33,20 +40,37 @@ class _ElementSelector:
     def __init__(
         self,
         sdata: SpatialData,
-        element_type: DataElementType | list[DataElementType] | None,
+        element_type: (
+            DataElementType | str | list[DataElementType | str] | None
+        ),
         *,
         strict: bool = False,
-    ):
+    ) -> None:
         self.sdata = sdata
         self.element_type = DataElementType.normalize_to_list(element_type)
         self.strict = strict
 
-    def valid_element_keys(self, element_type: DataElementType) -> list[str]:
-        """Return available element keys for one ``SpatialData`` type."""
+    def valid_element_keys(
+        self, element_type: DataElementType | str
+    ) -> list[str]:
+        """Return available element keys for one ``SpatialData`` type.
+
+        Args:
+            element_type: Element collection to inspect.
+
+        Returns:
+            Concrete keys in the requested collection, or an empty list when
+            the collection is empty and the type was not explicitly requested.
+
+        Raises:
+            ValueError: If the requested element type is active but no elements
+                of that type exist in the data.
+        """
+        element_type = DataElementType(element_type)
         possible_elements = getattr(self.sdata, element_type)
         #
         if possible_elements:
-            return possible_elements
+            return list(possible_elements)
         #
         if self.element_type is not None and element_type in self.element_type:
             msg = f"No {element_type} elements found in the data."
@@ -56,11 +80,23 @@ class _ElementSelector:
 
     def safe_lookup_element(
         self,
-        element_type: DataElementType | None,
+        element_type: DataElementType | str | None,
         element_id: str | None,
         sampleid: str | None,
     ) -> list[str]:
-        """Lookup matching element keys using fallback label rules."""
+        """Lookup matching element keys using fallback label rules.
+
+        Args:
+            element_type: Element collection to search. ``None`` searches all
+                active element collections.
+            element_id: Optional explicit key, suffix, or label selector.
+            sampleid: Optional sample scope used as a key prefix constraint.
+
+        Returns:
+            Matching concrete element keys. For shapes, points, and tables with
+            no explicit selector, all keys are returned only when ``strict`` is
+            ``False``.
+        """
         if element_type is None:
             out = []
             for et in DataElementType:
@@ -102,7 +138,7 @@ class _ElementParser:
         request_set: ElementRequestSet,
         *,
         context: SpatialContext | None = None,
-    ):
+    ) -> None:
         self.sdata = sdata
         self.context = context or SpatialContext()
         self.request_set = request_set
@@ -114,7 +150,13 @@ class _ElementParser:
         element: ElementRequest | None,
         sample: ElementRequest | None,
     ) -> QueryConfigNormalizer:
-        """Merge sample/element configs with later scope precedence."""
+        """Merge configs with later scope precedence.
+
+        Precedence is resolver base config, global element request config,
+        sample-base config, then sample request config. Spatial context is
+        applied only to non-table elements because table elements do not carry
+        spatial selection state.
+        """
         element_kwargs = element.kwargs if element else QueryConfigNormalizer()
         sample_configs = self.request_set.sample_base.get(
             sampleid, QueryConfigNormalizer()
@@ -136,12 +178,17 @@ class _ElementParser:
         self,
         request: ElementRequest,
         element_type: DataElementType,
-        element_data,
+        element_data: object,
         config: QueryConfigNormalizer,
         *,
         has_query_fields: bool,
     ) -> bool:
-        """Validate that a resolved table element is consistent with request."""
+        """Return whether a resolved table should be dropped.
+
+        Direct table inputs are intentionally exempt from this filtering so
+        user-provided in-memory tables are preserved even when lookup-derived
+        table filters would otherwise exclude them.
+        """
         if request.direct or element_type != DataElementType.TABLES:
             return False
         #
@@ -162,7 +209,9 @@ class _ElementParser:
         """Parse resolved element requests to typed element configs.
 
         This is used to convert resolved element requests to typed configs that
-        can be used for downstream processing and error messages.
+        can be used for downstream processing and error messages. Table
+        requests return ``None`` when query targets or dtype filters exclude the
+        resolved table.
         """
         element_data = self.sdata[element_id]
         element_type = DataElementType.from_data(element_data)
@@ -197,9 +246,13 @@ class _ElementParser:
 
 
 def _validate_table_name_consistency(
-    target_kwargs: dict[str, QueryConfig],
+    target_kwargs: Mapping[str, QueryConfig],
 ) -> str | None:
     """Validate that all requested targets point to a single table name.
+
+    Args:
+        target_kwargs: Mapping of requested column/group names to normalized
+            query configs.
 
     Returns:
         Resolved table name if provided by any target config, else ``None``.
@@ -207,9 +260,13 @@ def _validate_table_name_consistency(
     Raises:
         ValueError: If requested targets reference multiple table names.
     """
-    table_names = {
-        t.table_name for t in target_kwargs.values() if t.table_name is not None
-    }
+    table_names = sorted(
+        {
+            t.table_name
+            for t in target_kwargs.values()
+            if t.table_name is not None
+        }
+    )
     #
     if len(table_names) > 1:
         raise ValueError(
