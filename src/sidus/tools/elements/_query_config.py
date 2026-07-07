@@ -1,4 +1,4 @@
-"""classes for parsing column and groups targets."""
+"""Normalize table column and group query target configurations."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -59,7 +59,7 @@ class QueryOperator(StrEnum):
         )
 
 
-_OPS: dict[QueryOperator, Callable] = {
+_OPS: dict[QueryOperator, Callable[[Any, Any], Any]] = {
     QueryOperator.LT: np.less,
     QueryOperator.LE: np.less_equal,
     QueryOperator.GT: np.greater,
@@ -69,11 +69,37 @@ _OPS: dict[QueryOperator, Callable] = {
 
 @dataclass
 class QueryConfig:
-    """Represent one normalized target-selection specification.
+    """Represent one normalized table target-selection specification.
 
-    The outer mapping key corresponds to the requested table key (for example
-    a column/group key). This object stores how that key should be resolved,
-    including optional table context and lookup modifiers.
+    A query config stores one requested table field and the optional value,
+    table context, and lookup modifiers used to resolve or filter that field.
+    The ``value`` attribute is the canonical query value. Mappings passed to
+    :meth:`from_inputs` may also provide the value under the requested
+    ``field`` name as a convenience alias.
+
+    Args:
+        field: Requested table field. The field may resolve to ``obs``,
+            ``var``, ``var`` columns, ``obsm``, or nested awkward ``obsm``
+            data depending on the target table.
+        value: Scalar, sequence, ``None``, or ``"*"`` query value. ``None``
+            and ``"*"`` are treated as unconstrained queries by
+            :meth:`is_noop`.
+        layer_name: Optional AnnData layer or representation name used by
+            downstream table value extraction.
+        var_column: Optional ``table.var`` column used to resolve feature
+            values when ``field`` names values inside a variable annotation.
+        table_name: Optional table element key that this query must resolve
+            against.
+        dtype: Optional Sidus :term:`datatype_key` required for a table to be
+            valid for this query.
+        instance_key: Optional instance key metadata propagated to downstream
+            table or element handlers.
+        operator: Optional query operator. String inputs are normalized to
+            :class:`.QueryOperator` during initialization.
+        include: Whether matching values should be included by downstream
+            filters.
+        kwargs: Additional keyword metadata preserved with the query and
+            returned by :meth:`to_dict`.
     """
 
     N_BETWEEN: ClassVar[int] = 2
@@ -104,7 +130,7 @@ class QueryConfig:
             o += f"\t{fld}={str_val!r},\n"
         return o
 
-    def _resolve_value_key(self):
+    def _resolve_value_key(self) -> None:
         """Resolve the value key from the field alias if both are provided."""
         has_value_key = self.value is not None
         has_field_alias = self.field in self.kwargs
@@ -183,9 +209,11 @@ class QueryConfig:
         """Normalize user query input into an :class:`.QueryConfig`.
 
         Args:
-            field: Table field name or ignored field when ``value`` is
-                already an :class:`.QueryConfig`.
-            value: Scalar, sequence, mapping, or existing query object.
+            field: Requested table field name. Ignored when ``value`` is
+                already a :class:`.QueryConfig`.
+            value: Scalar, sequence, mapping, ``None``, or existing query
+                object. Mapping keys matching dataclass fields populate those
+                fields. Unknown mapping keys are preserved in ``kwargs``.
 
         Returns:
             A normalized query specification.
@@ -206,9 +234,11 @@ class QueryConfig:
     def to_dict(self, *keys_to_exclude) -> dict[str, Any]:
         """Convert this config to a plain dictionary representation.
 
-        Primarily for backwards compatibility with older code that expects a
-        dictionary representation of the config. (specifically the
-        TablesFilter).
+        Args:
+            *keys_to_exclude: Field names to omit from the returned mapping.
+
+        Returns:
+            Non-``None`` dataclass fields plus any extra ``kwargs`` values.
         """
         out = {
             k: v
@@ -219,7 +249,7 @@ class QueryConfig:
         return out
 
     def validate_dtype(self, table: AnnData) -> bool:
-        """Validate that the resolved data key has an appropriate dtype."""
+        """Return whether ``table`` has this query's required datatype."""
         if self.dtype is None:
             return True
         keys = get_sidus_keys(table)
@@ -228,7 +258,19 @@ class QueryConfig:
     def get_table_target_keys(
         self, element_id: str, table: AnnData, *, strict: bool = False
     ) -> str | None:
-        """Resolve the likely data key in ``table`` for this config."""
+        """Resolve the AnnData location containing this query's field.
+
+        Args:
+            element_id: Table element key being evaluated.
+            table: Table to search for ``field``.
+            strict: Whether missing fields should raise instead of returning
+                ``None``.
+
+        Returns:
+            The resolved table value location, such as ``"obs"`` or
+            ``"var"``, or ``None`` when this query does not apply to the
+            table.
+        """
         if self.table_name is not None and self.table_name != element_id:
             return None
         if not self.validate_dtype(table):
@@ -242,11 +284,12 @@ class QueryConfig:
 class QueryConfigSet:
     """Collection of normalized field queries.
 
-    Query sets accept the public query input shapes used for
-    the element resolvers and subsequent data filtering. Accepts
-    ``None``, a field name, one :class:`.QueryConfig`, a mapping
-    of field names to query values or query configuration mappings,
-    or a sequence of queries.
+    Query sets accept the public query input shapes used by element resolvers
+    and downstream data filters: ``None``, one field name, one
+    :class:`.QueryConfig`, a mapping of field names to query values or query
+    configuration mappings, or a sequence of those query entries. Sequence
+    entries targeting the same field are merged with later entries taking
+    precedence.
     """
 
     queries: Mapping[str, QueryConfig] = dataclass_field(default_factory=dict)
@@ -286,16 +329,26 @@ class QueryConfigSet:
     def normalize(
         cls,
         value: (
-            str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None
+            QueryConfig
+            | str
+            | Mapping[str, Any]
+            | Sequence[QueryConfig | str | Mapping[str, Any]]
+            | None
         ),
         name: str,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, QueryConfig]:
         """Normalize one target specification entry.
+
+        Args:
+            value: Query input to normalize into field-keyed query configs.
+            name: Optional query set name used in error messages.
+
+        Returns:
+            Mapping from requested field names to normalized query configs.
 
         Examples:
             >>> QueryConfigSet.normalize("phenotype", name="groups")
-            >>> QueryConfigSet.queries
-            {"phenotype": QueryConfig(value=None, field="phenotype")}
+            {"phenotype": QueryConfig(field="phenotype")}
         """
         if value is None:
             return {}
@@ -324,8 +377,8 @@ class QueryConfigSet:
         )
 
     @property
-    def keys(self) -> tuple[QueryConfig, ...]:
-        """Return the normalized queries as a tuple of query objects."""
+    def keys(self) -> tuple[str, ...]:
+        """Return normalized query field names."""
         return tuple(self.queries.keys())
 
     @property
@@ -334,7 +387,7 @@ class QueryConfigSet:
         return tuple(self.queries.values())
 
     def with_query(self, field: str, value: Any) -> Self:
-        """Create a new query set with the provided queries."""
+        """Create a new query set with an added or replaced field query."""
         updated_queries = dict(self.queries)
         updated_queries[field] = QueryConfig.from_inputs(field, value)
         return QueryConfigSet(queries=updated_queries)
@@ -359,20 +412,24 @@ class QueryConfigSet:
 class QueryConfigNormalizer:
     """Normalize column/group-style target configurations.
 
-    Normalized structure::
+    Before flattening, ``column`` and ``groups`` contain numbered query set
+    mappings::
 
-        {f"{name}_{i}": {target_name: target_kwargs}}
+        {f"{name}_{i}": QueryConfigSet(...)}
+
+    After :meth:`flatten`, those mappings are mutated in place to field-keyed
+    query mappings::
+
+        {target_name: QueryConfig(...)}
 
     Examples:
-        >>> n = QueryConfigNormalizer.normalize("phenotype", name="groups")
-        >>> n.groups
-        {"groups_0": {"phenotype": {"value": None}}}
+        >>> QueryConfigNormalizer.normalize("phenotype", name="groups")
+        {"groups_0": QueryConfigSet(...)}
 
-        >>> n = QueryConfigNormalizer.normalize(
+        >>> QueryConfigNormalizer.normalize(
         ...     {"phenotype": ["CD8", "Treg"]}, name="groups"
         ... )
-        >>> n.groups
-        {"groups_0": {"phenotype": {"value": ["CD8", "Treg"]}}}
+        {"groups_0": QueryConfigSet(...)}
     """
 
     FILTER_FIELDS: ClassVar[tuple[str, str]] = ("column", "groups")
@@ -384,8 +441,12 @@ class QueryConfigNormalizer:
         groups: Mapping[str, QueryConfigSet] = MappingProxyType({}),
     ) -> None:
         self.base_config = dict(base_config)
-        self.column: dict[str, QueryConfigSet] | QueryConfigSet = dict(column)
-        self.groups: dict[str, QueryConfigSet] | QueryConfigSet = dict(groups)
+        self.column: dict[str, QueryConfigSet] | dict[str, QueryConfig] = dict(
+            column
+        )
+        self.groups: dict[str, QueryConfigSet] | dict[str, QueryConfig] = dict(
+            groups
+        )
 
     def __repr__(self) -> str:
         o = f"{self.__class__.__name__}("
@@ -403,7 +464,7 @@ class QueryConfigNormalizer:
             and self.groups == other.groups
         )
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(
             (
                 frozenset(self.base_config.items()),
@@ -423,9 +484,14 @@ class QueryConfigNormalizer:
 
     @staticmethod
     def _validate_input_query(
-        value: Mapping[str, Any] | Sequence[str | Mapping[str, Any]], name: str
-    ) -> list[str | Mapping[str, Any]]:
-        """Validate that the input query is the correct type."""
+        value: (
+            Mapping[str, Any]
+            | QueryConfigSet
+            | Sequence[str | Mapping[str, Any] | QueryConfigSet]
+        ),
+        name: str,
+    ) -> Sequence[str | Mapping[str, Any] | QueryConfigSet]:
+        """Validate that the input query is a supported sequence."""
         value = (
             [value] if isinstance(value, Mapping | QueryConfigSet) else value
         )
@@ -451,7 +517,11 @@ class QueryConfigNormalizer:
     def normalize(
         cls,
         value: (
-            str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None
+            str
+            | Mapping[str, Any]
+            | QueryConfigSet
+            | Sequence[str | Mapping[str, Any] | QueryConfigSet]
+            | None
         ),
         name: str,
     ) -> dict[str, QueryConfigSet]:
@@ -459,21 +529,28 @@ class QueryConfigNormalizer:
 
         Returned structure::
 
-            {f"{name}_{i}": {target_name: target_kwargs}}
+            {f"{name}_{i}": QueryConfigSet(...)}
 
-        Used for arguments such as ``column`` and ``groups``.
+        Used for arguments such as ``column`` and ``groups``. Existing
+        numbered mappings whose keys start with ``name`` and whose values are
+        :class:`.QueryConfigSet` objects are preserved, with collision suffixes
+        added when necessary.
 
         Examples:
-            >>> n.normalize({"phenotype": ["CD8", "Treg"]}, name="groups")
+            >>> QueryConfigNormalizer.normalize(
+            ...     {"phenotype": ["CD8", "Treg"]}, name="groups"
+            ... )
             {
-                "groups_0": QueryConfigSet({
-                    "phenotype": QueryConfig(
-                        field="phenotype", value=["CD8", "Treg"]
-                    )
-                })
+                "groups_0": QueryConfigSet(
+                    queries={
+                        "phenotype": QueryConfig(
+                            field="phenotype", value=["CD8", "Treg"]
+                        )
+                    }
+                )
             }
 
-            >>> n.normalize(
+            >>> QueryConfigNormalizer.normalize(
             ...     [
             ...         "phenotype",
             ...         {"response": None},
@@ -482,30 +559,9 @@ class QueryConfigNormalizer:
             ...     name="groups",
             ... )
             {
-                "groups_0": {
-                    QueryConfigSet(
-                        queries={
-                            "phenotype": QueryConfig(field="phenotype")
-                        }
-                    )
-                },
-                "groups_1": {
-                    QueryConfigSet(
-                        queries={
-                            "response": QueryConfig(field="response")
-                        }
-                    )
-                },
-                "groups_2": {
-                    QueryConfigSet(
-                        queries={
-                            "immune": QueryConfig(field="immune", value=True),
-                            "phenotype": QueryConfig(
-                                field="phenotype", value="CD8"
-                            ),
-                        }
-                    )
-                },
+                "groups_0": QueryConfigSet(...),
+                "groups_1": QueryConfigSet(...),
+                "groups_2": QueryConfigSet(...),
             }
         """
         if value is None:
@@ -548,7 +604,7 @@ class QueryConfigNormalizer:
     def from_fields(cls, config: Mapping[str, Any] | Self) -> Self:
         """Normalize target fields inside a broader sample/element config.
 
-        Normalizes by looking for "column" and "groups" in the
+        Normalizes by looking for ``"column"`` and ``"groups"`` in the
         provided ``config`` and normalizes the values to numbered target
         configs using :meth:`normalize`.
 
@@ -591,7 +647,16 @@ class QueryConfigNormalizer:
     def to_dict(
         self, keys_to_include: list[str] | None = None
     ) -> dict[str, Any]:
-        """Return the normalized config as a dictionary."""
+        """Return the normalized config as a dictionary.
+
+        Args:
+            keys_to_include: Optional list of keys to keep in the returned
+                mapping.
+
+        Returns:
+            Base config values plus non-empty ``column`` and ``groups``
+            mappings, optionally filtered to requested keys.
+        """
         config_dict = {
             **self.base_config,
             **{
@@ -635,7 +700,7 @@ class QueryConfigNormalizer:
         *,
         is_table_element: bool = False,
     ) -> Self:
-        """Create a copy of the config with the provided type and context.
+        """Create a copy of the config with table-aware context handling.
 
         Args:
             context_kwargs: Additional context to include in the base config.
@@ -693,11 +758,16 @@ class QueryConfigNormalizer:
         *,
         element_id: str | None = None,
         table: AnnData | None = None,
-    ) -> dict[str, dict[str, QueryConfig] | Any]:
-        """Flatten normalized target configs back to original input format.
+    ) -> None:
+        """Flatten normalized target configs in place.
 
-        This is used when propagating resolved configs back. If ``element_id``
-        and ``table`` are provided, only valid query configs will be retained.
+        This is used when propagating resolved configs back to element
+        dataclasses. If ``element_id`` and ``table`` are provided, only query
+        sets that resolve against that table are retained.
+
+        Args:
+            element_id: Optional table element key used to filter targets.
+            table: Optional table used to filter targets to resolvable fields.
         """
         for fld in self.FILTER_FIELDS:
             targets: dict[str, QueryConfigSet] = getattr(self, fld)

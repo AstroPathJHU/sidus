@@ -10,9 +10,7 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData
-from geopandas import GeoDataFrame
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
-from spatialdata.models import get_table_keys
 
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import (
@@ -830,30 +828,6 @@ def _select_adata_elements_by_nunique(
         ].tolist()
     #
     return unique_elements["inds"].tolist()
-
-
-def _get_regions_in_table(
-    table: AnnData, ganno: GeoDataFrame, instance_key: str | None = None
-) -> GeoDataFrame:
-    """Get the regions present in a table based on region key.
-
-    Args:
-        table: The AnnData table to get regions from.
-        ganno: The GeoDataFrame with region annotations.
-        instance_key: Optional instance key override for obs/shape alignment.
-
-    Returns:
-        A GeoDataFrame with regions present in the table.
-    """
-    if instance_key is None:
-        _, _, instance_key = get_table_keys(table)
-    #
-    if instance_key == ganno.index.name:
-        common_mask = ganno.index.isin(table.obs.loc[:, instance_key])
-    else:
-        common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
-    #
-    return ganno.loc[common_mask, :]
 
 
 @_docstring.interpd

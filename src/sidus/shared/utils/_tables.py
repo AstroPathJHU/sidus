@@ -7,9 +7,10 @@ from collections.abc import Mapping
 import pandas as pd
 from anndata import AnnData
 from anndata import concat as anndata_concat
+from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
-from spatialdata.models import TableModel
+from spatialdata.models import TableModel, get_table_keys
 
 from sidus.logging import LOGDEFS
 from sidus.shared._constants import (
@@ -543,3 +544,27 @@ def concat_tables(  # noqa: RET503
         sdata.tables[table_name] = adata
     else:
         return adata
+
+
+def _get_regions_in_table(
+    table: AnnData, ganno: GeoDataFrame, instance_key: str | None = None
+) -> GeoDataFrame:
+    """Get the regions present in a table based on region key.
+
+    Args:
+        table: The AnnData table to get regions from.
+        ganno: The GeoDataFrame with region annotations.
+        instance_key: Optional instance key override for obs/shape alignment.
+
+    Returns:
+        A GeoDataFrame with regions present in the table.
+    """
+    if instance_key is None:
+        _, _, instance_key = get_table_keys(table)
+    #
+    if instance_key == ganno.index.name:
+        common_mask = ganno.index.isin(table.obs.loc[:, instance_key])
+    else:
+        common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
+    #
+    return ganno.loc[common_mask, :]

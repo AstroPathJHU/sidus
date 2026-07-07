@@ -56,12 +56,6 @@ class ElementRequestSet:
         return sorted(samples)
 
     @staticmethod
-    def _request_key(
-        request: ElementRequest,
-    ) -> tuple[str | None, DataElementType | None]:
-        return request.name, request.element_type
-
-    @staticmethod
     def _elements_match(
         element: ElementRequest, sample: ElementRequest, stage: int
     ) -> bool:
@@ -127,7 +121,7 @@ class ElementRequestSet:
         sampleid: str | None,
         sample: ElementRequest,
         element: list[ElementRequest],
-    ) -> ElementRequest | None:
+    ) -> tuple[ElementRequest, ElementRequest | None]:
         """Find a compatible global request by name, then element id.
 
         This allows users to specify global requests that apply to samples by
@@ -155,15 +149,15 @@ class ElementRequestSet:
         )
         return merged, element_match
 
-    def _find_element_request(
+    def _find_element_candidate(
         self,
         sampleid: str | None,
         sample_defaults: ElementRequest | None,
         element: ElementRequest,
         used_element_keys: set[tuple[str | None, DataElementType | None]],
-    ) -> list[ElementRequest]:
-        """Return element requests that apply to one sample and type."""
-        if self._request_key(element) in used_element_keys:
+    ) -> list[ElementRequest] | None:
+        """Return a resolved candidate for the given element request."""
+        if (element.name, element.element_type) in used_element_keys:
             return None
         merged = element.merge(sample_defaults, sampleid=sampleid)
         return ResolvedCandidate(merged, element, sample_defaults)
@@ -215,10 +209,12 @@ class ElementRequestSet:
                 ResolvedCandidate(merged, element_match, named_sample)
             )
             if element_match is not None:
-                used_element_keys.add(self._request_key(element_match))
+                used_element_keys.add(
+                    (element_match.name, element_match.element_type)
+                )
         # Then add remaining element requests that haven't been merged.
         for element in elements:
-            candidate = self._find_element_request(
+            candidate = self._find_element_candidate(
                 sampleid, sample_defaults, element, used_element_keys
             )
             if candidate is not None:
