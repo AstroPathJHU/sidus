@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
+from spatialdata import SpatialData
 from spatialdata.transformations import Identity, set_transformation
 
 from sidus import io
@@ -26,7 +27,9 @@ from sidus.tools.elements._resolver import (
     AnnotatedResolver,
     ElementResolver,
     build_element_requests,
+    resolve_annotated_elements,
     resolve_element_requests,
+    resolve_elements,
 )
 from tests._helpers_tests import (
     _dummy_sdata,
@@ -686,6 +689,14 @@ class TestElementResolverSelectionViews:
 class TestElementResolverIncrementalRequests:
     """Tests for incremental resolver request APIs."""
 
+    def test_init_should_preserve_empty_spatialdata_object(self):
+        """An explicitly provided empty SpatialData object is preserved."""
+        sdata = SpatialData()
+
+        resolver = ElementResolver(data=sdata)
+
+        assert resolver.sdata is sdata
+
     def test_should_resolve_requests_added_after_init(self, image_cyx):
         """Incremental request additions should resolve across element types."""
         sdata = _dummy_sdata(image_cyx)
@@ -748,6 +759,23 @@ class TestElementResolverIncrementalRequests:
 
 class TestResolverRequestWorkflow:
     """Tests for request-first resolver workflow functions."""
+
+    def test_resolve_elements_should_return_resolved_tuple(self, image_cyx):
+        """Public wrapper should return sdata, elements, and context."""
+        sdata = _dummy_sdata(image_cyx)
+
+        out_sdata, elements, context = resolve_elements(
+            data=sdata,
+            sampleid="test",
+            element_type="images",
+            images="hires_image",
+        )
+
+        assert out_sdata is sdata
+        assert isinstance(context, SpatialContext)
+        assert [element.element_id for element in elements] == [
+            "test_hires_image"
+        ]
 
     def test_should_build_request_set_without_resolving_when_inputs_are_valid(
         self, image_cyx
@@ -842,6 +870,41 @@ class TestResolverRequestWorkflow:
         )
         assert out_sdata is normalized_sdata
 
+    def test_resolve_annotated_elements_should_return_elements_and_context(
+        self, image_cyx
+    ):
+        """Annotation resolver helper returns elements and context together."""
+        sdata = _dummy_sdata(image_cyx)
+        resolver = ElementResolver.from_inputs(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+        )
+
+        elements, context = resolve_annotated_elements(resolver)
+
+        assert isinstance(context, SpatialContext)
+        assert [element.element_id for element in elements] == ["test_shapes"]
+
+    def test_resolve_annotated_elements_should_skip_non_spatial_annotations(
+        self, image_cyx
+    ):
+        """Annotation helper returns context for non-annotated element types."""
+        sdata = _dummy_sdata(image_cyx)
+        resolver = ElementResolver.from_inputs(
+            data=sdata,
+            element_type="images",
+            sampleid="test",
+            images="hires_image",
+        )
+
+        elements, context = resolve_annotated_elements(resolver)
+
+        assert isinstance(context, SpatialContext)
+        assert [element.element_id for element in elements] == [
+            "test_hires_image"
+        ]
+
     def test_base_element_alias_should_prefer_name_over_element_id(self):
         """BaseElement.alias should prioritize logical name if present."""
         named = BaseElement(name="logical_layer", element_id="sample_shapes")
@@ -893,6 +956,59 @@ class TestAnnotatedResolver:
         assert len(out) == 1
         assert "phenotype" in out[0].column
         assert out[0].column["phenotype"].table_name is None
+
+    def test_should_assign_base_direct_column_to_all_matching_aliases(
+        self, image_cyx
+    ):
+        """Base direct filters should apply to unresolved duplicate aliases."""
+        sdata = _dummy_sdata(image_cyx)
+        elements = ElementResolver.from_inputs(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+            shapes={
+                "alias_a": {"element_id": "shapes"},
+                "alias_b": {"element_id": "shapes"},
+            },
+        ).resolve()
+        queries = QueryConfigNormalizer.from_fields({"column": "phenotype"})
+
+        out = AnnotatedResolver(
+            data=sdata,
+            elements=elements,
+            element_type="shapes",
+        ).resolve(queries)
+
+        assert {(element.name, tuple(element.column)) for element in out} == {
+            ("alias_a", ("phenotype",)),
+            ("alias_b", ("phenotype",)),
+        }
+
+    def test_should_keep_prelabeled_direct_column_on_matching_alias_only(
+        self, image_cyx
+    ):
+        """Pre-labeled direct filters should not spread across aliases."""
+        sdata = _dummy_sdata(image_cyx)
+        elements = ElementResolver.from_inputs(
+            data=sdata,
+            element_type="shapes",
+            sampleid="test",
+            shapes={
+                "alias_a": {"element_id": "shapes", "column": "phenotype"},
+                "alias_b": {"element_id": "shapes"},
+            },
+        ).resolve()
+        queries = QueryConfigNormalizer.from_fields({})
+
+        out = AnnotatedResolver(
+            data=sdata,
+            elements=elements,
+            element_type="shapes",
+        ).resolve(queries)
+
+        by_name = {element.name: element for element in out}
+        assert tuple(by_name["alias_a"].column) == ("phenotype",)
+        assert not by_name["alias_b"].column
 
     def test_should_assign_table_targets_when_column_is_only_in_table(
         self, image_cyx

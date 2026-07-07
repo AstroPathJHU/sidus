@@ -15,7 +15,6 @@ from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
     ElementRequest,
-    ShapesElement,
     SpatialContext,
 )
 from sidus.tools.elements._input_parsers import (
@@ -69,8 +68,10 @@ def build_element_requests(
         %(bbox_args)s
         %(column_args)s
         %(groups_args)s
-        strict: If `False`, return all elements of `element_type` when
-            neither `sampleid` nor an element identifier is provided.
+
+    Returns:
+        The normalized :class:`~spatialdata.SpatialData`, unresolved
+        :class:`~.ElementRequestSet`, and requested :class:`~.SpatialContext`.
     """
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system
@@ -98,8 +99,8 @@ class ElementResolver:
     Args:
         data: A :class:`~spatialdata.SpatialData` object to resolve elements
             from.
-        elements: A list of :class:`~.BaseElement` objects to resolve for
-            annotation-aligned filtering.
+        element_type: Optional element type or types to resolve. If ``None``,
+            all element types are considered.
         context: A :class:`~.SpatialContext` defining global selection filters
             to apply across all samples and element types.
         request_set: A :class:`~.ElementRequestSet` containing
@@ -121,7 +122,8 @@ class ElementResolver:
         ...     element_type="images",
         ...     images="hires",
         ... )
-        >>> handler.elements
+        >>> elements = handler.resolve()
+        >>> [element.element_id for element in elements]
         ["sampleA_image_hires"]
 
         Use mapping-based element-id input with per-element configs
@@ -138,12 +140,9 @@ class ElementResolver:
         ...         "cells": {"foo": "bar"},
         ...     },
         ... )
-        >>> handler.elements["A"]["shapes"]["A_shapes_cells"]["foo"]
-        'bar'
-        >>> sorted(handler.elements["A"]["images"])
-        ["A_image_hires"]
-        >>> sorted(handler.elements["B"]["images"])
-        ["B_image_hires"]
+        >>> elements = handler.resolve()
+        >>> [(element.name, element.element_id) for element in elements]
+        [("cells", "A_shapes_cells"), ("cells", "B_shapes_cells")]
 
     """
 
@@ -155,18 +154,22 @@ class ElementResolver:
         context: SpatialContext | None = None,
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
-    ):
+    ) -> None:
         self.context = context or SpatialContext()
         self.element_type = DataElementType.normalize_to_list(element_type)
-        self.sdata: SpatialData = data or SpatialData()
+        self.sdata: SpatialData = SpatialData() if data is None else data
         self.request_set = request_set or ElementRequestSet()
         self._selector = _ElementSelector(
             self.sdata, self.element_type, strict=strict
         )
         #
         self.elements: list[BaseElement] = []
-        self._requested_element_ids: set[str] = set()
-        self._resolved_requested_element_ids: set[str] = set()
+        self._requested_element_ids: set[tuple[str, DataElementType | None]] = (
+            set()
+        )
+        self._resolved_requested_element_ids: set[
+            tuple[str, DataElementType | None]
+        ] = set()
 
     @_docstring.interpd
     @classmethod
@@ -176,7 +179,7 @@ class ElementResolver:
         element_type: DataElementType | str | None = None,
         strict: bool = True,
         **kwargs,
-    ):
+    ) -> Self:
         """Build a resolver from high-level raw input grammar.
 
         Args:
@@ -277,7 +280,7 @@ class ElementResolver:
             f"to at least one element: {self._resolved_requested_element_ids}."
         )
 
-    def resolve(self):
+    def resolve(self) -> list[BaseElement]:
         """Resolve element selections for all samples.
 
         Validate coordinate-system consistency during resolution.
@@ -334,7 +337,7 @@ class AnnotatedResolver:
         element_type: DataElementType | None = DataElementType.SHAPES,
         *,
         set_table_annotation_target: bool = False,
-    ):
+    ) -> None:
         element_type = (
             (DataElementType.SHAPES) if element_type is None else element_type
         )
@@ -345,7 +348,7 @@ class AnnotatedResolver:
         self.elements = elements
 
     @property
-    def elements_by_sample(self) -> dict[str, list[ShapesElement]]:
+    def elements_by_sample(self) -> dict[str | None, list[BaseElement]]:
         """Mapping from sample ID to list of selected elements for that sample.
 
         Only includes elements of the type(s) this resolver is configured for.
@@ -373,7 +376,8 @@ class AnnotatedResolver:
         instance_keys = []
 
         for c_element in tables_elements:
-            table = self.sdata[c_element.element_id]
+            cid = c_element.element_id
+            table = self.sdata[cid]
             regions, region_key, instance_key = get_table_keys(table)
 
             instance_matches = []
@@ -398,29 +402,19 @@ class AnnotatedResolver:
 
             if len(element_matches) == 1:
                 region_keys.append(
-                    (
-                        c_element.element_id,
-                        element_matches[0],
-                        region_key,
-                        instance_key,
-                    )
+                    (cid, element_matches[0], region_key, instance_key)
                 )
                 continue
 
             if len(element_matches) > 1:
                 raise ValueError(
-                    f"Table {c_element.element_id!r} maps to multiple selected "
+                    f"Table {cid!r} maps to multiple selected "
                     f"elements via regions: {element_matches}."
                 )
 
             if len(instance_matches) == 1:
                 instance_keys.append(
-                    (
-                        c_element.element_id,
-                        instance_matches[0],
-                        region_key,
-                        instance_key,
-                    )
+                    (cid, instance_matches[0], region_key, instance_key)
                 )
         return region_keys, instance_keys
 
@@ -430,22 +424,19 @@ class AnnotatedResolver:
         element_key: str,
         region_key: str | None,
         instance_key: str | None,
-    ):
+    ) -> None:
         """Set table annotation metadata when enabled."""
         if self._set_table_annotation_target:
             table = self.sdata[table_name]
             regions, _, _ = get_table_keys(table)
             if element_key not in regions:
                 self.sdata.set_table_annotates_spatialelement(
-                    table_name,
-                    element_key,
-                    region_key=region_key,
-                    instance_key=instance_key,
+                    table_name, element_key, region_key, instance_key
                 )
 
     def _get_annotation_target_from_tables(
         self,
-        target_kwargs: dict[str, QueryConfig],
+        target_kwargs: Mapping[str, QueryConfig],
         sampleid: str | None,
         candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
@@ -464,7 +455,6 @@ class AnnotatedResolver:
             sampleid=sampleid,
             table_name=table_name,
             column=target_kwargs,
-            strict=True,
         ).resolve()
         #
         if len(tables_elements) == 0:
@@ -525,39 +515,66 @@ class AnnotatedResolver:
                 matched.append(element.element_id)
         return matched
 
-    def _set_target(self, target_name, config, name, *, is_base: bool = True):
-        target_config = [
-            element
-            for element in self.elements
-            if element.element_id == target_name
-        ]
+    def _set_target(
+        self,
+        target_name: str,
+        config: Mapping[str, QueryConfig],
+        name: str,
+        candidates: list[BaseElement],
+        *,
+        is_base: bool = True,
+    ) -> None:
+        """Set filter config on matching target elements.
+
+        Base/global filters apply to every selected config with the matching
+        element ID that does not already have the target field populated.
+        Pre-labeled element filters apply only to the alias/config that carried
+        the original filter request.
+        """
+        if is_base:
+            target_config = [
+                element
+                for element in self.elements
+                if element.element_id == target_name
+            ]
+        else:
+            target_config = [
+                element
+                for element in self.elements
+                if element.element_id == target_name
+                and element.name == candidates[0].name
+            ]
+        #
         if len(target_config) == 0:
             raise ValueError(
                 f"Cannot set filter target {name}={config} for element "
                 f"{target_name!r} because it is not among the selected "
                 f"elements: {[e.element_id for e in self.elements]}."
             )
-        if len(target_config) > 1:
-            raise ValueError(
-                f"Multiple selected elements have the same element_id "
-                f"{target_name!r}, cannot set filter target {name}={config}."
-            )
-        target_config = target_config[0]
         #
-        old_config = getattr(target_config, name)
-        if old_config is not None and len(old_config) > 0 and is_base:
+        if is_base:
+            target_config = [
+                element
+                for element in target_config
+                if getattr(element, name) is None
+                or len(getattr(element, name)) == 0
+            ]
+        #
+        if not target_config:
             return
-        setattr(target_config, name, config)
+        #
+        for target in target_config:
+            setattr(target, name, config)
 
     def _assign_filter_target(
         self,
         val_name: str,
-        config: dict[str, QueryConfig] | QueryConfig,
+        config: Mapping[str, QueryConfig],
         sampleid: str | None,
         candidate_elements: BaseElement | list[BaseElement],
         *,
         is_base: bool = True,
-    ):
+    ) -> None:
         """Assign one normalized filter specification to resolved targets."""
         candidates = (
             [candidate_elements]
@@ -569,7 +586,9 @@ class AnnotatedResolver:
         )
         if direct_matches:
             for element_id in direct_matches:
-                self._set_target(element_id, config, val_name, is_base=is_base)
+                self._set_target(
+                    element_id, config, val_name, candidates, is_base=is_base
+                )
             return
 
         table_name, annotation_target = self._get_annotation_target_from_tables(
@@ -577,7 +596,9 @@ class AnnotatedResolver:
         )
         for v in config.values():
             v.table_name = table_name
-        self._set_target(annotation_target, config, val_name, is_base=is_base)
+        self._set_target(
+            annotation_target, config, val_name, candidates, is_base=is_base
+        )
 
     def _parse_prelabeled_filters(self) -> None:
         """Apply resolved mapping configs to selected elements."""
@@ -588,7 +609,7 @@ class AnnotatedResolver:
                         name, config, sampleid, element, is_base=False
                     )
 
-    def _parse_filter_input(self, query_config: QueryConfigNormalizer):
+    def _parse_filter_input(self, query_config: QueryConfigNormalizer) -> None:
         """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
         for config in query_config.column.values():
             for sampleid, elements in self.elements_by_sample.items():
@@ -617,8 +638,18 @@ class AnnotatedResolver:
 
 def resolve_annotated_elements(
     resolver: ElementResolver, *, resolve_annotations: bool = True
-) -> list[BaseElement]:
-    """Resolve annotated elements from a resolver instance."""
+) -> tuple[list[BaseElement], SpatialContext]:
+    """Resolve annotated elements and the resulting spatial context.
+
+    Args:
+        resolver: Resolver containing the normalized request set and
+            :class:`~spatialdata.SpatialData` container.
+        resolve_annotations: If ``False``, skip annotation-derived filter
+            assignment and return the element resolver output directly.
+
+    Returns:
+        The resolved element configs and final :class:`~.SpatialContext`.
+    """
     if not resolver.elements:
         _ = resolver.resolve()
     #
@@ -667,6 +698,10 @@ def resolve_element_requests(
             element selection requests to resolve.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
+
+    Returns:
+        The input :class:`~spatialdata.SpatialData`, resolved element configs,
+        and final :class:`~.SpatialContext`.
     """
     resolver = ElementResolver(
         data=data,
@@ -713,6 +748,10 @@ def resolve_elements(
             neither ``sampleid`` nor an element identifier is provided.
         **kwargs: Additional keyword arguments passed through as properties to
             the selected elements (BBox, Scale, Channels, etc.).
+
+    Returns:
+        The normalized :class:`~spatialdata.SpatialData`, resolved element
+        configs, and final :class:`~.SpatialContext`.
 
     %(sample_elements_support)s
     """
