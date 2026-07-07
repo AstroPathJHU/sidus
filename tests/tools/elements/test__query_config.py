@@ -123,20 +123,6 @@ class TestQueryConfig:
         assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
 
-    def test_mapping_value_and_field_alias_must_match(self):
-        """Conflicting value and field alias entries raise clearly."""
-        with pytest.raises(ValueError, match=r"received both"):
-            QueryConfig.from_inputs(
-                field="phenotype",
-                value={"value": ["CD8"], "phenotype": ["Treg"]},
-            )
-
-        config = QueryConfig.from_inputs(
-            field="phenotype",
-            value={"value": ["CD8"], "phenotype": ["CD8"]},
-        )
-        assert config.value == ["CD8"]
-
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
         config = QueryConfig(field="phenotype", value=None, kwargs={"x": 1})
@@ -193,29 +179,6 @@ class TestQueryConfig:
         assert config.operator == QueryOperator.IN
         assert config.value == ["CD8"]
 
-    def test_eq_operator_rejects_sequence_value(self):
-        """Explicit EQ queries require scalar values."""
-        with pytest.raises(ValueError, match="require a scalar value"):
-            QueryConfig(field="phenotype", value=["CD8"], operator="eq")
-
-    @pytest.mark.parametrize("operator", ["gt", "ge", "lt", "le"])
-    def test_numeric_operator_rejects_non_numeric_value(self, operator):
-        """Comparison queries require numeric values."""
-        with pytest.raises(TypeError, match="require a numeric value"):
-            QueryConfig(field="score", value="high", operator=operator)
-
-    @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
-    def test_between_operator_rejects_invalid_value(self, value):
-        """BETWEEN queries require exactly two numeric values."""
-        with pytest.raises(ValueError, match="sequence of two"):
-            QueryConfig(field="score", value=value, operator="between")
-
-    @pytest.mark.parametrize("operator", ["bitwise_and", "bitwise_or"])
-    def test_bitwise_operators_raise_not_implemented_error(self, operator):
-        """Bitwise query operators are intentionally not implemented."""
-        with pytest.raises(NotImplementedError, match="not implemented"):
-            QueryConfig(field="flags", value=1, operator=operator)
-
     def test_get_table_target_keys_resolves_obs_column(self):
         """get_table_target_keys resolves existing AnnData obs columns."""
         table = AnnData(np.zeros((2, 1)))
@@ -259,6 +222,43 @@ class TestQueryConfig:
         ).get_table_target_keys("test", table)
 
         assert out is None
+
+    def test_mapping_value_and_field_alias_must_match(self):
+        """Conflicting value and field alias entries raise clearly."""
+        with pytest.raises(ValueError, match=r"received both"):
+            QueryConfig.from_inputs(
+                field="phenotype",
+                value={"value": ["CD8"], "phenotype": ["Treg"]},
+            )
+
+        config = QueryConfig.from_inputs(
+            field="phenotype",
+            value={"value": ["CD8"], "phenotype": ["CD8"]},
+        )
+        assert config.value == ["CD8"]
+
+    def test_eq_operator_rejects_sequence_value(self):
+        """Explicit EQ queries require scalar values."""
+        with pytest.raises(ValueError, match="require a scalar value"):
+            QueryConfig(field="phenotype", value=["CD8"], operator="eq")
+
+    @pytest.mark.parametrize("operator", ["gt", "ge", "lt", "le"])
+    def test_numeric_operator_rejects_non_numeric_value(self, operator):
+        """Comparison queries require numeric values."""
+        with pytest.raises(TypeError, match="require a numeric value"):
+            QueryConfig(field="score", value="high", operator=operator)
+
+    @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
+    def test_between_operator_rejects_invalid_value(self, value):
+        """BETWEEN queries require exactly two numeric values."""
+        with pytest.raises(ValueError, match="sequence of two"):
+            QueryConfig(field="score", value=value, operator="between")
+
+    @pytest.mark.parametrize("operator", ["bitwise_and", "bitwise_or"])
+    def test_bitwise_operators_raise_not_implemented_error(self, operator):
+        """Bitwise query operators are intentionally not implemented."""
+        with pytest.raises(NotImplementedError, match="not implemented"):
+            QueryConfig(field="flags", value=1, operator=operator)
 
     def test_get_table_target_keys_raises_when_strict_missing_target(self):
         """Strict lookup raises when the field is missing from the table."""
@@ -325,11 +325,6 @@ class TestQueryConfigSet:
         assert out.queries["phenotype"].value == "CD8"
         assert out.queries["response"].value is True
 
-    def test_parse_raises_type_error_when_invalid_type(self):
-        """Invalid target configs raise TypeError with a helpful message."""
-        with pytest.raises(TypeError, match="entries must be None, a string"):
-            QueryConfigSet.parse(123, name="groups")
-
     def test_with_query_returns_new_query_set(self):
         """with_query adds one field without mutating the original set."""
         original = QueryConfigSet.parse("phenotype", name="groups")
@@ -349,6 +344,11 @@ class TestQueryConfigSet:
         )
 
         assert not config_set.is_table_valid("test", table)
+
+    def test_parse_raises_type_error_when_invalid_type(self):
+        """Invalid target configs raise TypeError with a helpful message."""
+        with pytest.raises(TypeError, match="entries must be None, a string"):
+            QueryConfigSet.parse(123, name="groups")
 
 
 class TestQueryConfigNormalizer:
@@ -411,16 +411,6 @@ class TestQueryConfigNormalizer:
         assert out["groups_0"].queries["phenotype"].field == "phenotype"
         assert out["groups_0_1"] is config_set
 
-    def test_normalize_rejects_invalid_outer_type(self):
-        """Invalid outer target configs raise TypeError."""
-        with pytest.raises(TypeError, match=r"must be None"):
-            QueryConfigNormalizer.normalize(123, name="groups")
-
-    def test_normalize_rejects_invalid_list_entries(self):
-        """Invalid list entries raise TypeError."""
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            QueryConfigNormalizer.normalize([123], name="groups")
-
     def test_from_fields_returns_existing_normalizer(self):
         """Existing QueryConfigNormalizer inputs pass through unchanged."""
         normalizer = QueryConfigNormalizer.from_fields({"column": "phenotype"})
@@ -428,11 +418,6 @@ class TestQueryConfigNormalizer:
         out = QueryConfigNormalizer.from_fields(normalizer)
 
         assert out is normalizer
-
-    def test_from_fields_rejects_non_mapping_input(self):
-        """from_fields requires mappings or existing normalizers."""
-        with pytest.raises(TypeError, match="Expected a mapping"):
-            QueryConfigNormalizer.from_fields(123)
 
     def test_from_fields_normalizes_filter_fields(self):
         """from_fields normalizes column and groups fields."""
@@ -476,13 +461,6 @@ class TestQueryConfigNormalizer:
         assert out.base_config["table"] == "new"
         assert list(out.column) == ["column_0"]
         assert list(out.groups) == ["groups_0"]
-
-    def test_merge_rejects_invalid_config_type(self):
-        """Merge only accepts QueryConfigNormalizer inputs."""
-        normalizer = QueryConfigNormalizer()
-
-        with pytest.raises(TypeError, match="Cannot merge"):
-            normalizer.merge({})
 
     def test_copy_retains_filters_only_for_table_elements(self):
         """Copy clears query filters for non-table elements."""
@@ -556,6 +534,28 @@ class TestQueryConfigNormalizer:
         assert list(out) == ["phenotype"]
         assert isinstance(out["phenotype"], QueryConfig)
         assert "column_0" not in out
+
+    def test_normalize_rejects_invalid_outer_type(self):
+        """Invalid outer target configs raise TypeError."""
+        with pytest.raises(TypeError, match=r"must be None"):
+            QueryConfigNormalizer.normalize(123, name="groups")
+
+    def test_normalize_rejects_invalid_list_entries(self):
+        """Invalid list entries raise TypeError."""
+        with pytest.raises(TypeError, match=r"entries must be strings"):
+            QueryConfigNormalizer.normalize([123], name="groups")
+
+    def test_from_fields_rejects_non_mapping_input(self):
+        """from_fields requires mappings or existing normalizers."""
+        with pytest.raises(TypeError, match="Expected a mapping"):
+            QueryConfigNormalizer.from_fields(123)
+
+    def test_merge_rejects_invalid_config_type(self):
+        """Merge only accepts QueryConfigNormalizer inputs."""
+        normalizer = QueryConfigNormalizer()
+
+        with pytest.raises(TypeError, match="Cannot merge"):
+            normalizer.merge({})
 
     def test_flatten_one_query_rejects_invalid_mapping(self):
         """_flatten_one_query requires numbered QueryConfigSet mappings."""
