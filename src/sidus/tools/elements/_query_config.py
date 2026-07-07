@@ -553,7 +553,6 @@ class QueryConfigNormalizer:
         configs using :meth:`normalize`.
 
         Examples:
-            >>> n = QueryConfigNormalizer()
             >>> n = QueryConfigNormalizer.from_fields(
             ...     {"column": "phenotype", "table": "cell_table"},
             ... )

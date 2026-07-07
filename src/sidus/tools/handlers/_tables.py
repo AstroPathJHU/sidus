@@ -444,7 +444,7 @@ class TablesFilter:
         obsm_field: ak.Array, value: QueryConfig
     ) -> ak.Array:
         """Evaluate the condition for awkward obsm fields."""
-        val = value.vals
+        val = value.value
         if not isinstance(val, tuple | list):
             return obsm_field == val
         #
@@ -486,7 +486,7 @@ class TablesFilter:
             )
         #
         for group, group_kwargs in table_groups.items():
-            vals = group_kwargs.vals
+            vals = group_kwargs.value
             if vals is not None:
                 instance_mask.append(
                     table.obs[group].isin(

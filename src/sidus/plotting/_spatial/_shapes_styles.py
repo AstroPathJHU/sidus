@@ -79,7 +79,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     def _get_filter_label(self, filter_dict: dict[str, QueryConfig]) -> str:
         #
         column, column_values = next(iter(filter_dict.items()))
-        sub_values = column_values.vals
+        sub_values = column_values.value
         #
         if sub_values is None:
             return str(column)

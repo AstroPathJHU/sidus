@@ -70,7 +70,7 @@ class AnnotatedHandler(DataHandlerBase):
                 table_filters[group] = group_kwargs
                 continue
             #
-            vals = group_kwargs.vals
+            vals = group_kwargs.value
             #
             if vals is not None:
                 anno = anno[
