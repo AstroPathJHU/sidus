@@ -224,7 +224,7 @@ class TestElementParser:
             name=None,
             element_id="cell_table",
             sampleid=None,
-            column={"phenotype": QueryConfig(field="phenotype")},
+            column="phenotype",
         )
 
     def test_parse_resolved_element_requests_filters_table_groups(self):
@@ -247,7 +247,7 @@ class TestElementParser:
             name=None,
             element_id="cell_table",
             sampleid=None,
-            groups={"phenotype": QueryConfig(field="phenotype")},
+            groups="phenotype",
         )
 
     def test_parse_resolved_element_requests_drops_unmatched_tables(self):

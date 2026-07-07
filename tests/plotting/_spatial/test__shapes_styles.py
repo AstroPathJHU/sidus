@@ -18,7 +18,7 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.shared._constants import SpatialPlotDefaults
-from sidus.tools.elements._elements import QueryConfig
+from sidus.tools.elements._elements import QueryConfigSet
 
 # pylint: disable=protected-access
 
@@ -31,12 +31,8 @@ class TestSpatialObjectStyle:
         style = SpatialObjectStyle()
         element = SimpleNamespace(
             element_id="sampleid_test_shapes",
-            column={
-                "phenotype": QueryConfig.from_inputs("phenotype", "T-cell")
-            },
-            groups={
-                "region": QueryConfig.from_inputs("region", ["tumor", "stroma"])
-            },
+            column=QueryConfigSet.parse({"phenotype": "T-cell"}),
+            groups=QueryConfigSet.parse({"region": ["tumor", "stroma"]}),
         )
         title = style.plot_title([element])
         assert "Sampleid Test Shapes" in str(title)

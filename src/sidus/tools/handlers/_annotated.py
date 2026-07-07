@@ -23,7 +23,7 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     UpdateScope,
 )
-from sidus.tools.elements._query_config import QueryConfig
+from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
@@ -58,16 +58,16 @@ class AnnotatedHandler(DataHandlerBase):
         _ = self._get_transformed_bbox(element_id)
         return anno
 
-    def _query_anno_table_filters(
-        self, anno: GeoDataFrame | dd.DataFrame, groups: dict[str, QueryConfig]
-    ) -> tuple[GeoDataFrame | dd.DataFrame, dict[str, QueryConfig]]:
+    def _query_anno_table_groups(
+        self, anno: GeoDataFrame | dd.DataFrame, groups: QueryConfigSet
+    ) -> tuple[GeoDataFrame | dd.DataFrame, QueryConfigSet]:
         """Query the shapes filters on the ganno and return rest."""
-        table_filters = {}
+        table_groups = {}
         #
-        for group, group_kwargs in groups.items():
+        for group, group_kwargs in groups.queries.items():
             #
             if group_kwargs.table_name is not None:
-                table_filters[group] = group_kwargs
+                table_groups[group] = group_kwargs
                 continue
             #
             vals = group_kwargs.value
@@ -77,20 +77,20 @@ class AnnotatedHandler(DataHandlerBase):
                     anno[group].isin(vals if isinstance(vals, list) else [vals])
                 ]
         #
-        return anno, table_filters
+        return anno, QueryConfigSet.parse(table_groups, "groups")
 
     def get_table_annotation(
         self,
         anno: GeoDataFrame | dd.DataFrame,
         table_name: str,
-        column: dict[str, QueryConfig],
-        table_filters: dict[str, QueryConfig],
+        column: QueryConfigSet,
+        table_groups: QueryConfigSet,
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         tables_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
-        column, column_values = next(iter(column.items()))
+        column_name, column_values = next(iter(column.queries.items()))
         common_mask, obsm_mask = tables_filter.handle_groups_filter(
-            table_filters, column=column
+            table_groups, column=column
         )
         #
         table = tables_filter.tables.table()
@@ -101,8 +101,8 @@ class AnnotatedHandler(DataHandlerBase):
         #
         anno = anno.loc[anno.index.notna()]
         #
-        if column in anno.columns:
-            anno = anno.drop(columns=column)
+        if column_name in anno.columns:
+            anno = anno.drop(columns=column_name)
         #
         if column_values.table_name is None:
             common_mask = anno.index.isin(
@@ -119,7 +119,7 @@ class AnnotatedHandler(DataHandlerBase):
         column_vals = column_values.to_dict("table_name")
         #
         instances = tables_filter.get_data(
-            column=column,
+            column=column_name,
             common_mask=common_mask,
             obsm_mask=obsm_mask,
             **column_vals,
@@ -128,9 +128,11 @@ class AnnotatedHandler(DataHandlerBase):
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], column] = instances
+        anno.loc[table.obs.loc[common_mask, instance_key], column_name] = (
+            instances
+        )
         #
-        return anno.dropna(subset=[column])
+        return anno.dropna(subset=[column_name])
 
     def get_annotated_table(
         self, element_id: str
@@ -149,29 +151,29 @@ class AnnotatedHandler(DataHandlerBase):
             index_name = "index" if index_names[0] is None else index_names[0]
             self.set_attrs(
                 element.element_id,
-                column={index_name: QueryConfig(index_name)},
+                column=QueryConfigSet.parse(index_name, "column"),
             )
+        #
         if not element.groups:
-            self.set_attrs(element.element_id, groups={})
+            self.set_attrs(
+                element.element_id, groups=QueryConfigSet.parse({}, "groups")
+            )
         #
         table_name = _validate_table_name_consistency(
-            {**element.column, **element.groups}
+            {**element.column.queries, **element.groups.queries}
         )
         #
         anno = anno.reset_index(drop=False)
         #
         anno = self._filter_by_bb(element.element_id, anno)
         #
-
-        anno, table_filters = self._query_anno_table_filters(
-            anno, element.groups
-        )
+        anno, table_groups = self._query_anno_table_groups(anno, element.groups)
         #
         if table_name is None:
             return self._reset_index(anno)
         #
         anno = self.get_table_annotation(
-            anno, table_name, element.column, table_filters
+            anno, table_name, element.column, table_groups
         )
         return self._reset_index(anno)
 

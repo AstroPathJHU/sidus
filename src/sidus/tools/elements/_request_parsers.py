@@ -180,8 +180,6 @@ class _ElementParser:
         element_type: DataElementType,
         element_data: object,
         config: QueryConfigNormalizer,
-        *,
-        has_query_fields: bool,
     ) -> bool:
         """Return whether a resolved table should be dropped.
 
@@ -192,7 +190,9 @@ class _ElementParser:
         if request.direct or element_type != DataElementType.TABLES:
             return False
         #
-        if has_query_fields and not (config.column or config.groups):
+        if (config.column or config.groups) and not (
+            config.flat_column or config.flat_groups
+        ):
             return True
         #
         dtype = config.base_config.get("dtype", None)
@@ -218,7 +218,6 @@ class _ElementParser:
         #
         config = self.merge_configs(sampleid, element_type, element, sample)
         #
-        has_query_fields = config.column or config.groups
         flatten_kwargs = (
             {
                 "element_id": element_id,
@@ -229,19 +228,11 @@ class _ElementParser:
         )
         config.flatten(**flatten_kwargs)
         #
-        if self._is_invalid_table(
-            request,
-            element_type,
-            element_data,
-            config,
-            has_query_fields=has_query_fields,
-        ):
+        if self._is_invalid_table(request, element_type, element_data, config):
             return None
         #
-        config = config.to_dict()
-        #
         return BaseElement.from_request(
-            element_id, element_type, request, **config
+            element_id, element_type, request, **config.to_dict()
         )
 
 

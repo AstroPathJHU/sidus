@@ -23,6 +23,7 @@ from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._query_config import (
     QueryConfig,
     QueryConfigNormalizer,
+    QueryConfigSet,
 )
 
 
@@ -899,10 +900,19 @@ class ShapesElement(SpatialElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.SHAPES
 
-    column: Mapping[str, QueryConfig] = field(default_factory=dict)
-    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
+    column: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
+    groups: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
     table_name: str | None = None
     instance_key: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.column = QueryConfigSet.parse(self.column, "column")
+        self.groups = QueryConfigSet.parse(self.groups, "groups")
 
 
 @dataclass(repr=False)
@@ -911,10 +921,19 @@ class PointsElement(SpatialElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.POINTS
 
-    column: Mapping[str, QueryConfig] = field(default_factory=dict)
-    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
+    column: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
+    groups: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
     table_name: str | None = None
     instance_key: str | tuple[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.column = QueryConfigSet.parse(self.column, "column")
+        self.groups = QueryConfigSet.parse(self.groups, "groups")
 
 
 @dataclass(repr=False)
@@ -923,10 +942,18 @@ class TablesElement(BaseElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.TABLES
 
-    column: Mapping[str, QueryConfig] = field(default_factory=dict)
-    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
+    column: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
+    groups: QueryConfigSet | Mapping[str, QueryConfig] = field(
+        default_factory=QueryConfigSet
+    )
     layer_name: str | None = None
     dtype: str | None = None
+
+    def __post_init__(self) -> None:
+        self.column = QueryConfigSet.parse(self.column, "column")
+        self.groups = QueryConfigSet.parse(self.groups, "groups")
 
     def validate_dtype(self, table: AnnData) -> bool:
         """Return whether ``table`` matches this element's datatype filter."""

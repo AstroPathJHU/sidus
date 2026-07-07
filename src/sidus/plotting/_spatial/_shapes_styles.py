@@ -18,8 +18,8 @@ from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._math import estimate_2d_grid_size
 from sidus.shared.utils._spatial import bbox_from_points_model
 from sidus.shared.utils._utils import _get_std_title
-from sidus.tools.elements._elements import BaseElement
-from sidus.tools.elements._query_config import QueryConfig
+from sidus.tools.elements._elements import ShapesElement
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
 from sidus.tools.spatial import _geom_to_point, _is_point
 
 
@@ -60,9 +60,9 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Optional column name to use for coloring shape elements.
     """
-    groups: dict[str, QueryConfig] = field(default_factory=dict)
+    groups: QueryConfigSet = field(default_factory=QueryConfigSet)
     """
-    Optional dictionary of group filters to apply to the shape data.
+    Optional set of group filters to apply to the shape data.
 
     Keys are column names and values are QueryConfig instances defining
     the filter values.
@@ -76,9 +76,8 @@ class SpatialObjectStyle(SpatialStyleBase):
     Threshold for number of geometries to switch to datashader
     """
 
-    def _get_filter_label(self, filter_dict: dict[str, QueryConfig]) -> str:
+    def _get_filter_label(self, column: str, column_values: QueryConfig) -> str:
         #
-        column, column_values = next(iter(filter_dict.items()))
         sub_values = column_values.value
         #
         if sub_values is None:
@@ -92,7 +91,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         return f"{column}: {values_str}"
 
     def plot_title(
-        self, elements: list[BaseElement], samples: list[str] | None = None
+        self, elements: list[ShapesElement], samples: list[str] | None = None
     ) -> str:
         """The title for a plot based on the elements being plotted.
 
@@ -116,16 +115,18 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column and next(iter(column.keys())) is not None:
-                column_label = _get_std_title(self._get_filter_label(column))
+            if column and next(iter(column.keys)) is not None:
+                column_label = _get_std_title(
+                    self._get_filter_label(*next(iter(column.queries.items())))
+                )
                 ganno_label += f" -\n color by: {column_label}"
             #
             if groups:
                 ganno_label += "; filtered on: "
                 filter_labels = []
-                for group_key, group_val in groups.items():
+                for group_key, group_val in groups.queries.items():
                     filter_labels.append(
-                        self._get_filter_label({group_key: group_val})
+                        self._get_filter_label(group_key, group_val)
                     )
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #

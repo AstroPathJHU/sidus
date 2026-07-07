@@ -19,8 +19,8 @@ from sidus.tools.elements._elements import (
     TablesElement,
 )
 from sidus.tools.elements._query_config import (
-    QueryConfig,
     QueryConfigNormalizer,
+    QueryConfigSet,
 )
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._resolver import (
@@ -138,16 +138,13 @@ class TestElementResolverTables:
             assert len(elements) == 0
             return
         assert len(elements) == 1
-        assert elements[0] == TablesElement(
+        expected = TablesElement(
             name=None,
             element_id="test_rna",
             sampleid=sampleid,
-            column=(
-                {"total_counts": QueryConfig(field="total_counts")}
-                if column == "total_counts"
-                else {}
-            ),
+            column=("total_counts" if column == "total_counts" else {}),
         )
+        assert elements[0] == expected
 
     @parametrize_with_names("sampleid", [None, "test", "nonexistent"])
     @parametrize_with_names("element_type", ["tables", None])
@@ -377,8 +374,9 @@ class TestElementResolverElementConfigMerging:
 
         assert {es.elements[0].sampleid} == {"test"}
         assert {es.elements[0].element_id} == {"test_shapes"}
-        idx_name = QueryConfig(field="total_counts")
-        assert es.elements[0].column == {"total_counts": idx_name}
+        assert es.elements[0].column == QueryConfigSet.parse(
+            "total_counts", name="column"
+        )
 
     def test_global_element_selector_replicates_across_samples(self, image_cyx):
         """Global element selectors are resolved within each sample scope."""
@@ -954,8 +952,8 @@ class TestAnnotatedResolver:
         ).resolve(queries)
 
         assert len(out) == 1
-        assert "phenotype" in out[0].column
-        assert out[0].column["phenotype"].table_name is None
+        assert "phenotype" in out[0].column.keys
+        assert out[0].column.queries["phenotype"].table_name is None
 
     def test_should_assign_base_direct_column_to_all_matching_aliases(
         self, image_cyx
@@ -979,7 +977,7 @@ class TestAnnotatedResolver:
             element_type="shapes",
         ).resolve(queries)
 
-        assert {(element.name, tuple(element.column)) for element in out} == {
+        assert {(element.name, element.column.keys) for element in out} == {
             ("alias_a", ("phenotype",)),
             ("alias_b", ("phenotype",)),
         }
@@ -1007,8 +1005,8 @@ class TestAnnotatedResolver:
         ).resolve(queries)
 
         by_name = {element.name: element for element in out}
-        assert tuple(by_name["alias_a"].column) == ("phenotype",)
-        assert not by_name["alias_b"].column
+        assert by_name["alias_a"].column.keys == ("phenotype",)
+        assert not by_name["alias_b"].column.keys
 
     def test_should_assign_table_targets_when_column_is_only_in_table(
         self, image_cyx
@@ -1016,20 +1014,17 @@ class TestAnnotatedResolver:
         """Table-derived keys should populate table_name on target configs."""
         sdata = _dummy_sdata(image_cyx)
         elements = ElementResolver.from_inputs(
-            data=sdata,
-            element_type="shapes",
-            sampleid="test",
+            data=sdata, element_type="shapes", sampleid="test"
         ).resolve()
+        #
         queries = QueryConfigNormalizer.from_fields({"column": "total_counts"})
         out = AnnotatedResolver(
-            data=sdata,
-            elements=elements,
-            element_type="shapes",
+            data=sdata, elements=elements, element_type="shapes"
         ).resolve(queries)
 
         assert len(out) == 1
-        assert "total_counts" in out[0].column
-        assert out[0].column["total_counts"].table_name == "test_rna"
+        assert "total_counts" in out[0].column.keys
+        assert out[0].column.queries["total_counts"].table_name == "test_rna"
 
     def test_should_raise_when_table_regions_match_multiple_selected_elements(
         self, image_cyx

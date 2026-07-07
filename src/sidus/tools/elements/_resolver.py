@@ -22,8 +22,8 @@ from sidus.tools.elements._input_parsers import (
     _ElementInputParser,
 )
 from sidus.tools.elements._query_config import (
-    QueryConfig,
     QueryConfigNormalizer,
+    QueryConfigSet,
 )
 from sidus.tools.elements._request_parsers import (
     _ElementParser,
@@ -436,7 +436,7 @@ class AnnotatedResolver:
 
     def _get_annotation_target_from_tables(
         self,
-        target_kwargs: Mapping[str, QueryConfig],
+        target_kwargs: QueryConfigSet,
         sampleid: str | None,
         candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
@@ -447,7 +447,7 @@ class AnnotatedResolver:
             2. Fall back to instance-key matches only if no explicit region key
                matches are found for any candidate tables.
         """
-        table_name = _validate_table_name_consistency(target_kwargs)
+        table_name = _validate_table_name_consistency(target_kwargs.queries)
         #
         tables_elements = ElementResolver.from_inputs(
             data=self.sdata,
@@ -518,7 +518,7 @@ class AnnotatedResolver:
     def _set_target(
         self,
         target_name: str,
-        config: Mapping[str, QueryConfig],
+        config: QueryConfigSet,
         name: str,
         candidates: list[BaseElement],
         *,
@@ -569,7 +569,7 @@ class AnnotatedResolver:
     def _assign_filter_target(
         self,
         val_name: str,
-        config: Mapping[str, QueryConfig],
+        config: QueryConfigSet,
         sampleid: str | None,
         candidate_elements: BaseElement | list[BaseElement],
         *,
@@ -582,7 +582,7 @@ class AnnotatedResolver:
             else candidate_elements
         )
         direct_matches = self._resolve_direct_element_matches(
-            list(config.keys()), candidates
+            config.keys, candidates
         )
         if direct_matches:
             for element_id in direct_matches:
@@ -594,8 +594,7 @@ class AnnotatedResolver:
         table_name, annotation_target = self._get_annotation_target_from_tables(
             config, sampleid, candidates
         )
-        for v in config.values():
-            v.table_name = table_name
+        config = config.update_queries("table_name", table_name)
         self._set_target(
             annotation_target, config, val_name, candidates, is_base=is_base
         )
@@ -613,14 +612,10 @@ class AnnotatedResolver:
         """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
         for config in query_config.column.values():
             for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target(
-                    "column", config.queries, sampleid, elements
-                )
+                self._assign_filter_target("column", config, sampleid, elements)
         for config in query_config.groups.values():
             for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target(
-                    "groups", config.queries, sampleid, elements
-                )
+                self._assign_filter_target("groups", config, sampleid, elements)
 
     def resolve(self, query_config: QueryConfigNormalizer) -> list[BaseElement]:
         """Resolve annotation-aligned elements.

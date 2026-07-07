@@ -21,7 +21,7 @@ from sidus.shared.utils._tables import (
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
-from sidus.tools.elements._query_config import QueryConfig
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
@@ -464,13 +464,13 @@ class TablesFilter:
 
     def _handle_tables_groups_filter(
         self,
-        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
+        groups: QueryConfigSet,
         table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
     ) -> np.ndarray | None:
         """Handle the groups filter input."""
         table_groups = {
-            name: v for name, v in groups.items() if ":" not in name
+            name: v for name, v in groups.queries.items() if ":" not in name
         }
         #
         if not table_groups:
@@ -520,11 +520,13 @@ class TablesFilter:
 
     def _handle_obsm_groups_filter(
         self,
-        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
+        groups: QueryConfigSet,
         table: str | AnnData | None = None,
     ) -> ak.Array | None:
         #
-        obsm_groups = {name: v for name, v in groups.items() if ":" in name}
+        obsm_groups = {
+            name: v for name, v in groups.queries.items() if ":" in name
+        }
         #
         if not obsm_groups:
             return None
@@ -547,13 +549,13 @@ class TablesFilter:
 
     def handle_groups_filter(
         self,
-        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
+        groups: QueryConfigSet,
         table: str | AnnData | None = None,
         column: str | list[str] | None = None,
         common_mask: np.ndarray | None = None,
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Return table and obsm masks from the provided groups filter."""
-        groups = dict(groups)
+        groups = dict(groups.queries)
         #
         if not groups:
             return common_mask, None

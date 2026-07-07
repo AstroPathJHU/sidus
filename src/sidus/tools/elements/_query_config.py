@@ -295,6 +295,10 @@ class QueryConfigSet:
     queries: Mapping[str, QueryConfig] = dataclass_field(default_factory=dict)
     name: str | None = None
 
+    def __len__(self) -> int:
+        """Return the number of query fields in this set."""
+        return len(self.queries)
+
     @classmethod
     def parse(
         cls,
@@ -322,6 +326,8 @@ class QueryConfigSet:
             TypeError: If the input is not a recognized type.
         """
         if isinstance(queries, cls):
+            if name is not None and queries.name != name:
+                return cls(queries=queries.queries, name=name)
             return queries
         return cls(queries=cls.normalize(queries, name=name), name=name)
 
@@ -392,6 +398,16 @@ class QueryConfigSet:
         updated_queries[field] = QueryConfig.from_inputs(field, value)
         return QueryConfigSet(queries=updated_queries)
 
+    def update_queries(self, key: str, value: Any) -> Self:
+        """Update a query in the set."""
+        updated_queries = dict(self.queries)
+        for fld, query in self.queries.items():
+            if hasattr(query, key):
+                updated_queries[fld] = QueryConfig.from_inputs(
+                    query.field, {**query.to_dict("field"), key: value}
+                )
+        return QueryConfigSet(queries=updated_queries)
+
     def is_table_valid(self, element_id: str, table: AnnData) -> bool:
         """Check if the query set is valid for the provided table.
 
@@ -417,10 +433,11 @@ class QueryConfigNormalizer:
 
         {f"{name}_{i}": QueryConfigSet(...)}
 
-    After :meth:`flatten`, those mappings are mutated in place to field-keyed
-    query mappings::
+    After :meth:`flatten`, field-keyed query sets are stored on
+    ``flat_column`` and ``flat_groups`` while the original numbered mappings
+    are retained::
 
-        {target_name: QueryConfig(...)}
+        QueryConfigSet(queries={target_name: QueryConfig(...)})
 
     Examples:
         >>> QueryConfigNormalizer.normalize("phenotype", name="groups")
@@ -441,12 +458,14 @@ class QueryConfigNormalizer:
         groups: Mapping[str, QueryConfigSet] = MappingProxyType({}),
     ) -> None:
         self.base_config = dict(base_config)
-        self.column: dict[str, QueryConfigSet] | dict[str, QueryConfig] = dict(
-            column
-        )
-        self.groups: dict[str, QueryConfigSet] | dict[str, QueryConfig] = dict(
-            groups
-        )
+        #
+        self.column: dict[str, QueryConfigSet] = dict(column)
+        self.groups: dict[str, QueryConfigSet] = dict(groups)
+        #
+        self.flat_column: QueryConfigSet = QueryConfigSet(name="column")
+        self.flat_groups: QueryConfigSet = QueryConfigSet(name="groups")
+        #
+        self._flattened = False
 
     def __repr__(self) -> str:
         o = f"{self.__class__.__name__}("
@@ -472,15 +491,6 @@ class QueryConfigNormalizer:
                 frozenset(self.groups.items()),
             )
         )
-
-    @staticmethod
-    def drop_empty_values(config: Mapping[str, Any]) -> dict[str, Any]:
-        """Drop keys whose values are ``None`` or empty container values."""
-        return {
-            key: value
-            for key, value in config.items()
-            if value not in (None, {}, [])
-        }
 
     @staticmethod
     def _validate_input_query(
@@ -532,9 +542,8 @@ class QueryConfigNormalizer:
             {f"{name}_{i}": QueryConfigSet(...)}
 
         Used for arguments such as ``column`` and ``groups``. Existing
-        numbered mappings whose keys start with ``name`` and whose values are
-        :class:`~.QueryConfigSet` objects are preserved, with collision
-        suffixes added when necessary.
+        :class:`~.QueryConfigSet` objects may be passed directly, but mappings
+        are interpreted as field-to-query-value mappings.
 
         Examples:
             >>> QueryConfigNormalizer.normalize(
@@ -572,33 +581,10 @@ class QueryConfigNormalizer:
         #
         value = cls._validate_input_query(value, name)
         #
-        out = {}
-        preconfigured = {}
-        #
-        for i, item in enumerate(value):
-            # check if it is already a normalized mapping
-            if (
-                isinstance(item, Mapping)
-                and all(isinstance(v, QueryConfigSet) for v in item.values())
-                and all(
-                    isinstance(k, str) and k.startswith(f"{name}_")
-                    for k in item
-                )
-            ):
-                preconfigured.update(item)
-            else:
-                out[f"{name}_{i}"] = QueryConfigSet.parse(item, name=name)
-        #
-        if preconfigured:
-            n_out = len(out)
-            for key, config in preconfigured.items():
-                new_key = key
-                while new_key in out:
-                    new_key = f"{key}_{n_out}"
-                    n_out += 1
-                out[new_key] = config
-        #
-        return out
+        return {
+            f"{name}_{i}": QueryConfigSet.parse(item, name=name)
+            for i, item in enumerate(value)
+        }
 
     @classmethod
     def from_fields(cls, config: Mapping[str, Any] | Self) -> Self:
@@ -654,17 +640,31 @@ class QueryConfigNormalizer:
                 mapping.
 
         Returns:
-            Base config values plus non-empty ``column`` and ``groups``
-            mappings, optionally filtered to requested keys.
+            Base config values plus non-empty flattened ``column`` and
+            ``groups`` query sets, optionally filtered to requested keys.
+
+        Raises:
+            ValueError: If flattened query fields are requested before
+                :meth:`flatten` has been called.
         """
-        config_dict = {
-            **self.base_config,
-            **{
-                k: getattr(self, k)
-                for k in self.FILTER_FIELDS
-                if getattr(self, k)
-            },
-        }
+        requested_filter_fields = set(keys_to_include or []) & set(
+            self.FILTER_FIELDS
+        )
+        if requested_filter_fields and not self._flattened:
+            raise ValueError(
+                "Cannot include flattened query fields before flatten() has "
+                f"been called. Requested fields: {requested_filter_fields!r}."
+            )
+        #
+        config_dict = dict(self.base_config)
+        if self._flattened:
+            config_dict.update(
+                {
+                    k: getattr(self, f"flat_{k}")
+                    for k in self.FILTER_FIELDS
+                    if getattr(self, f"flat_{k}").queries
+                }
+            )
         #
         if keys_to_include is None:
             return config_dict
@@ -724,7 +724,7 @@ class QueryConfigNormalizer:
     @staticmethod
     def _flatten_one_query(
         config: dict[str, QueryConfigSet], name: str
-    ) -> dict[str, QueryConfig]:
+    ) -> QueryConfigSet:
         """Flatten normalized target configs back to original input format.
 
         This is used when propagating resolved configs back.
@@ -751,7 +751,7 @@ class QueryConfigNormalizer:
                     f"{type(targets).__name__} with key {key!r}."
                 )
             out.update(targets.queries)
-        return out
+        return QueryConfigSet.parse(out, name=name)
 
     def flatten(
         self,
@@ -769,14 +769,19 @@ class QueryConfigNormalizer:
             element_id: Optional table element key used to filter targets.
             table: Optional table used to filter targets to resolvable fields.
         """
+        if self._flattened:
+            return
+        #
         for fld in self.FILTER_FIELDS:
             targets: dict[str, QueryConfigSet] = getattr(self, fld)
-            if isinstance(targets, QueryConfigSet):
-                continue
             if element_id is not None and table is not None:
                 targets = {
                     k: v
                     for k, v in targets.items()
                     if v.is_table_valid(element_id, table)
                 }
-            setattr(self, fld, self._flatten_one_query(targets, name=fld))
+            setattr(
+                self, f"flat_{fld}", self._flatten_one_query(targets, name=fld)
+            )
+        #
+        self._flattened = True

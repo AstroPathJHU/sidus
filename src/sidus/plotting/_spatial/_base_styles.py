@@ -165,11 +165,15 @@ class SpatialStyleBase:
                     key in out
                     and key == "column"
                     and isinstance(value, Mapping)
-                    and next(iter(value)) == "index"
                 ):
-                    continue
-                if value is not None:
+                    if value and value.get("index") is not None:
+                        continue
+                    if value.get("queries", {}):
+                        out[key] = value.get("queries")
+                #
+                elif value is not None:
                     out[key] = value
+                #
         return out
 
     def _repr_pretty_(self, p, cycle):

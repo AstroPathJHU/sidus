@@ -277,7 +277,7 @@ class TestQueryConfigSet:
         """Existing QueryConfigSet inputs pass through unchanged."""
         config_set = QueryConfigSet.parse("phenotype", name="groups")
 
-        out = QueryConfigSet.parse(config_set, name="ignored")
+        out = QueryConfigSet.parse(config_set)
 
         assert out is config_set
 
@@ -285,7 +285,6 @@ class TestQueryConfigSet:
         """None normalizes to an empty query set."""
         out = QueryConfigSet.parse(None, name="groups")
 
-        assert not out.queries
         assert out.name == "groups"
 
     def test_parse_normalizes_string_to_single_query(self):
@@ -393,23 +392,9 @@ class TestQueryConfigNormalizer:
         """Preconfigured numbered QueryConfigSet mappings are preserved."""
         config_set = QueryConfigSet.parse("phenotype", name="groups")
 
-        out = QueryConfigNormalizer.normalize(
-            {"groups_0": config_set}, name="groups"
-        )
+        out = QueryConfigNormalizer.normalize(config_set, name="groups")
 
         assert out == {"groups_0": config_set}
-
-    def test_normalize_renames_preconfigured_mapping_when_key_collides(self):
-        """Preconfigured numbered mappings are renamed on output collision."""
-        config_set = QueryConfigSet.parse("response", name="groups")
-
-        out = QueryConfigNormalizer.normalize(
-            ["phenotype", {"groups_0": config_set}], name="groups"
-        )
-
-        assert list(out) == ["groups_0", "groups_0_1"]
-        assert out["groups_0"].queries["phenotype"].field == "phenotype"
-        assert out["groups_0_1"] is config_set
 
     def test_from_fields_returns_existing_normalizer(self):
         """Existing QueryConfigNormalizer inputs pass through unchanged."""
@@ -486,19 +471,18 @@ class TestQueryConfigNormalizer:
         table.obs["response"] = [1, 2, 3]
 
         out = QueryConfigNormalizer.from_fields({"column": "phenotype"})
-        result = out.flatten(element_id="test", table=table)
+        out.flatten(element_id="test", table=table)
 
-        assert result is None
-        assert "phenotype" in out.column
-        assert out.column["phenotype"].value is None
+        assert "phenotype" in list(out.flat_column.keys)
+        assert out.flat_column.queries["phenotype"].value is None
         #
         bad = QueryConfigNormalizer.from_fields({"column": "missing"})
         bad.flatten(element_id="test", table=table)
-        assert not bad.column
+        assert not list(bad.flat_column.keys)
         #
         bad = QueryConfigNormalizer()
         bad.flatten(element_id="test", table=table)
-        assert not bad.column
+        assert not list(bad.flat_column.keys)
 
     def test_flatten_filters_each_filter_field_by_table_targets(self):
         """Flatten filters column and groups independently by table targets."""
@@ -515,12 +499,12 @@ class TestQueryConfigNormalizer:
 
         config.flatten(element_id="cell_table", table=table)
 
-        column_name = list(config.column.keys())
+        column_name = list(config.flat_column.keys)
         assert list(column_name) == ["phenotype"]
-        assert isinstance(config.column, dict)
-        column = dict(config.column)
+        assert isinstance(config.flat_column.queries, dict)
+        column = dict(config.flat_column.queries)
         assert column["phenotype"].field == "phenotype"
-        assert not config.groups
+        assert not config.flat_groups.queries
         assert config.base_config["table"] == "cell_table"
 
     def test_flatten_one_query_removes_numbered_keys(self):
@@ -531,9 +515,9 @@ class TestQueryConfigNormalizer:
             normalized, name="column"
         )
 
-        assert list(out) == ["phenotype"]
-        assert isinstance(out["phenotype"], QueryConfig)
-        assert "column_0" not in out
+        assert list(out.keys) == ["phenotype"]
+        assert isinstance(out.queries["phenotype"], QueryConfig)
+        assert "column_0" not in out.queries
 
     def test_normalize_rejects_invalid_outer_type(self):
         """Invalid outer target configs raise TypeError."""

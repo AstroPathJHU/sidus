@@ -304,7 +304,7 @@ class AnnotatedRendererFactory:
         self.style = style
 
     def _resolve_column(self) -> None:
-        #
+        # parsed initially by style._merge_dicts in style.from_element
         column = None
         column_filter = self.style.column
         #
