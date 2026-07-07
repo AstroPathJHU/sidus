@@ -44,6 +44,15 @@ class DataElementType(StrEnum):
         return str(self.value)
 
     @classmethod
+    def _missing_(cls, value: str | Self) -> Self:
+        """Resolve a string or enum member to an enum member."""
+        value = value.upper() if isinstance(value, str) else value
+        for member in cls:
+            if value in (member.value, member) or type(value) is member:
+                return member
+        return None
+
+    @classmethod
     def spatial(cls) -> tuple[Self, ...]:
         """Return the spatial element types."""
         return (cls.IMAGES, cls.LABELS, cls.SHAPES, cls.POINTS)
@@ -112,6 +121,8 @@ class ElementRequest:
 
     def __post_init__(self) -> None:
         self.kwargs = QueryConfigNormalizer.from_fields(self.kwargs)
+        if self.element_type is not None:
+            self.element_type = DataElementType(self.element_type)
 
     @classmethod
     def from_inputs(
@@ -133,8 +144,6 @@ class ElementRequest:
             )
         if request is not None:
             return request
-        if element_type is not None:
-            element_type = DataElementType(element_type)
         return cls(
             name=name,
             element_id=element_id,
@@ -683,7 +692,7 @@ class SpatialContext:
             context.coordinate_system if context else coordinate_system
         )
         #
-        if context_coordinate_system is False or len(elements) == 0:
+        if context_coordinate_system is False or len(element_ids) == 0:
             cs = None
         else:
             coordinate_system = context_coordinate_system
