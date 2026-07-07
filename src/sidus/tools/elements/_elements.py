@@ -1,6 +1,6 @@
-"""Defines Element Specification classes and related utilities for parsing."""
+"""Element request and resolved element configuration classes."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from typing import Any, ClassVar, Self
@@ -27,7 +27,7 @@ from sidus.tools.elements._query_config import (
 
 
 class DataElementType(StrEnum):
-    """Types of spatialdata elements."""
+    """Elements supported by :class:`~spatialdata.SpatialData`."""
 
     IMAGES = "images"
     LABELS = "labels"
@@ -36,6 +36,7 @@ class DataElementType(StrEnum):
     TABLES = "tables"
 
     def __format__(self, format_spec: str) -> str:
+        """Format element types with optional case conversion."""
         if format_spec == "lower":
             return self.value
         if format_spec == "upper":
@@ -48,7 +49,7 @@ class DataElementType(StrEnum):
         return (cls.IMAGES, cls.LABELS, cls.SHAPES, cls.POINTS)
 
     @classmethod
-    def from_data(cls, data) -> Self | None:
+    def from_data(cls, data: Any) -> Self | None:
         """Return the element type for a direct spatial element object."""
         if isinstance(
             data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
@@ -58,9 +59,18 @@ class DataElementType(StrEnum):
 
     @classmethod
     def normalize_to_list(
-        cls, element_type: str | Self | list[Self] | None
+        cls, element_type: str | Self | list[str | Self] | None
     ) -> list[Self] | None:
-        """Normalize an element type or list of element types to a list."""
+        """Normalize an element type or list of element types to a list.
+
+        Args:
+            element_type: One element type, a list of element types, or
+                ``None`` to allow all element types.
+
+        Returns:
+            A list of normalized element types, or ``None`` when no filter is
+            requested.
+        """
         #
         if element_type is None:
             return None
@@ -100,7 +110,7 @@ class ElementRequest:
         default_factory=QueryConfigNormalizer
     )
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.kwargs = QueryConfigNormalizer.from_fields(self.kwargs)
 
     @classmethod
@@ -114,7 +124,7 @@ class ElementRequest:
         request: Self | None = None,
         kwargs: Mapping[str, Any] | None = None,
     ) -> Self:
-        """Add one explicit request to this resolver."""
+        """Create an explicit request from resolver-style keyword inputs."""
         if isinstance(sampleid, Mapping):
             raise TypeError(
                 "`add_request` does not accept nested sample mappings. "
@@ -415,8 +425,13 @@ ELEMENT_PROPERTY_REGISTRY = {
 class BaseElement:
     """Resolved typed element config.
 
-    element_id is the actual resolved sdata key.
-    requested_element_id preserves the original requested selector.
+    Args:
+        name: Optional user-facing alias or logical layer name.
+        element_id: Concrete key resolved in the
+            :class:`~spatialdata.SpatialData` container.
+        sampleid: Optional sample ID associated with the element.
+        kwargs: Additional element-specific configuration not represented by
+            typed dataclass fields.
     """
 
     element_type: ClassVar[DataElementType]
@@ -429,12 +444,12 @@ class BaseElement:
     }
     registry: ClassVar[dict[DataElementType, type[Self]]] = {}
 
-    name: str
+    name: str | None
     element_id: str
     sampleid: str | None = None
     kwargs: dict[str, Any] = field(default_factory=dict)
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, **kwargs) -> None:
         super().__init_subclass__(**kwargs)
 
         kind = getattr(cls, "element_type", None)
@@ -497,7 +512,7 @@ class BaseElement:
         #
         return cls.registry[DataElementType(element_type)].config_fields()
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p, cycle) -> None:
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -562,8 +577,15 @@ class BaseElement:
         field_names: Sequence[str] | None = None,
         *,
         return_empty: bool = False,
-    ):
-        """Iterate over the fields of this element."""
+    ) -> Iterator[tuple[str, Any]]:
+        """Iterate over configured fields on this element.
+
+        Args:
+            field_names: Optional field names to inspect. If omitted, all
+                config fields for this element type are considered.
+            return_empty: If ``True``, yield empty values instead of non-empty
+                values.
+        """
         if field_names is None:
             field_names = BaseElement.config_fields(self.element_type)
         for name in field_names:
@@ -599,7 +621,10 @@ class SpatialContext:
     """Final shared/default spatial context after element resolution.
 
     Element-specific overrides should live on the config. Shared defaults live
-    here.
+    here. Updating :attr:`coordinate_system` invalidates cached ``bbox`` and
+    ``bounds`` state because those spatial extents are coordinate-system
+    dependent. When ``bbox`` is set, :attr:`bounds` returns ``bbox`` by
+    precedence.
     """
 
     def __init__(
@@ -803,8 +828,8 @@ class TablesElement(BaseElement):
     layer_name: str | None = None
     dtype: str | None = None
 
-    def validate_dtype(self, table: AnnData) -> None:
-        """Validate that the resolved data key has an appropriate dtype."""
+    def validate_dtype(self, table: AnnData) -> bool:
+        """Return whether ``table`` matches this element's datatype filter."""
         if self.dtype is None:
             return True
         keys = get_sidus_keys(table)

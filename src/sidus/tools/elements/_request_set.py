@@ -1,7 +1,8 @@
-"""Container for normalized element/sample resolution requests."""
+"""Containers for normalized element/sample resolution requests."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Self
+from typing import Any
 
 from sidus.tools.elements._elements import DataElementType, ElementRequest
 from sidus.tools.elements._query_config import QueryConfigNormalizer
@@ -9,7 +10,15 @@ from sidus.tools.elements._query_config import QueryConfigNormalizer
 
 @dataclass(frozen=True)
 class ResolvedCandidate:
-    """Merged resolution candidate for one sample scope."""
+    """Merged request ready for element-key lookup in one sample scope.
+
+    Args:
+        request: Merged request used for concrete element lookup.
+        element: Original global element request that contributed to the merge,
+            if any.
+        sample: Original sample-scoped request or sample default that
+            contributed to the merge, if any.
+    """
 
     request: ElementRequest
     element: ElementRequest | None = None
@@ -22,12 +31,16 @@ class ElementRequestSet:
 
     Args:
         sample_base: Per-sample base configuration keyed by sample ID.
-        sample: Top-level sample-scope requests.
+            Values are normalized to :class:`.QueryConfigNormalizer` during
+            initialization.
+        sample: Top-level sample-scope requests. Named sample requests can
+            merge with global element requests by name or element ID.
         element: Global and sample-bound element requests.
-        base_config: Resolver-level default configuration.
+        base_config: Resolver-level default configuration, normalized to
+            :class:`.QueryConfigNormalizer` during initialization.
     """
 
-    sample_base: dict[str, Any] | dict[str | None, QueryConfigNormalizer] = (
+    sample_base: dict[str | None, Mapping[str, Any] | QueryConfigNormalizer] = (
         field(default_factory=dict)
     )
     sample: list[ElementRequest] = field(default_factory=list)
@@ -59,7 +72,14 @@ class ElementRequestSet:
     def _elements_match(
         element: ElementRequest, sample: ElementRequest, stage: int
     ) -> bool:
-        """Check if requests are compatible based on element type."""
+        """Return whether an element request can merge with a sample request.
+
+        Args:
+            element: Global or sample-bound element request.
+            sample: Named sample-scoped request.
+            stage: Match stage. Stage ``1`` compares request ``name`` values;
+                stage ``2`` compares ``element_id`` values.
+        """
         field_name = "name" if stage == 1 else "element_id"
         return (
             element.element_type is None
@@ -74,7 +94,7 @@ class ElementRequestSet:
         element: ElementRequest | None,
         sample: ElementRequest | None,
     ) -> ElementRequest:
-        """Merge matching element/sample requests into one selector."""
+        """Merge matching element/sample requests into one lookup request."""
         if element is None and sample is None:
             raise RuntimeError("Expected at least one request.")
         base = element or ElementRequest(name=name)
@@ -83,10 +103,8 @@ class ElementRequestSet:
 
     def _get_sample_requests(
         self, sampleid: str | None
-    ) -> tuple[
-        list[ElementRequest], list[ElementRequest], ElementRequest | None
-    ]:
-        """Return sample requests that apply to one sample scope."""
+    ) -> tuple[list[ElementRequest], ElementRequest | None]:
+        """Return named sample requests and the optional default request."""
         samples = [s for s in self.sample if s.applies_to_sample(sampleid)]
         named_sample = [
             s for s in samples if s.name is not None or s.element_id is not None
@@ -110,7 +128,7 @@ class ElementRequestSet:
         sampleid: str | None,
         element_type: list[DataElementType] | None,
     ) -> list[ElementRequest]:
-        """Return element requests that apply to one sample and type."""
+        """Return element requests that apply to one sample and type filter."""
         elements = [e for e in self.element if e.applies_to_sample(sampleid)]
         if element_type is None:
             return elements
@@ -155,8 +173,8 @@ class ElementRequestSet:
         sample_defaults: ElementRequest | None,
         element: ElementRequest,
         used_element_keys: set[tuple[str | None, DataElementType | None]],
-    ) -> list[ElementRequest] | None:
-        """Return a resolved candidate for the given element request."""
+    ) -> ResolvedCandidate | None:
+        """Return a candidate for an unmerged global element request."""
         if (element.name, element.element_type) in used_element_keys:
             return None
         merged = element.merge(sample_defaults, sampleid=sampleid)
@@ -169,7 +187,12 @@ class ElementRequestSet:
         sample_defaults: ElementRequest | None,
         element_type: list[DataElementType] | None,
     ) -> list[ResolvedCandidate]:
-        """Add default per-type candidates missing from the candidate list."""
+        """Add default per-type candidates missing from the candidate list.
+
+        This ensures untyped or sample-default requests can still resolve one
+        candidate per active element type when no explicit element request for
+        that type was supplied.
+        """
         for etype in DataElementType:
             #
             if element_type is not None and etype not in element_type:
@@ -191,8 +214,14 @@ class ElementRequestSet:
         self,
         sampleid: str | None,
         element_type: DataElementType | list[DataElementType] | None = None,
-    ) -> list[Self]:
-        """Return merged element/sample requests for one sample."""
+    ) -> list[ResolvedCandidate]:
+        """Return merged request candidates for one sample scope.
+
+        Candidate construction proceeds in three stages: named sample requests
+        merge with compatible global element requests, remaining unmerged
+        global element requests are added, and defaults are added for any
+        active element types that still have no candidate.
+        """
         element_type = DataElementType.normalize_to_list(element_type)
         named_samples, sample_defaults = self._get_sample_requests(sampleid)
         elements = self._get_element_requests(sampleid, element_type)
