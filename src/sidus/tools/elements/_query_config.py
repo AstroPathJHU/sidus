@@ -95,7 +95,7 @@ class QueryConfig:
         instance_key: Optional instance key metadata propagated to downstream
             table or element handlers.
         operator: Optional query operator. String inputs are normalized to
-            :class:`.QueryOperator` during initialization.
+            :class:`~.QueryOperator` during initialization.
         include: Whether matching values should be included by downstream
             filters.
         kwargs: Additional keyword metadata preserved with the query and
@@ -206,11 +206,11 @@ class QueryConfig:
     def from_inputs(
         cls, field: str, value: Any | Mapping | None = None
     ) -> Self:
-        """Normalize user query input into an :class:`.QueryConfig`.
+        """Normalize user query input into an :class:`~.QueryConfig`.
 
         Args:
             field: Requested table field name. Ignored when ``value`` is
-                already a :class:`.QueryConfig`.
+                already a :class:`~.QueryConfig`.
             value: Scalar, sequence, mapping, ``None``, or existing query
                 object. Mapping keys matching dataclass fields populate those
                 fields. Unknown mapping keys are preserved in ``kwargs``.
@@ -286,7 +286,7 @@ class QueryConfigSet:
 
     Query sets accept the public query input shapes used by element resolvers
     and downstream data filters: ``None``, one field name, one
-    :class:`.QueryConfig`, a mapping of field names to query values or query
+    :class:`~.QueryConfig`, a mapping of field names to query values or query
     configuration mappings, or a sequence of those query entries. Sequence
     entries targeting the same field are merged with later entries taking
     precedence.
@@ -308,7 +308,7 @@ class QueryConfigSet:
         ),
         name: str | None = None,
     ) -> Self:
-        """Normalize user query inputs to an :class:`.QueryConfigSet`.
+        """Normalize user query inputs to an :class:`~.QueryConfigSet`.
 
         Args:
             queries: A single query, a mapping of field names to values or
@@ -533,8 +533,8 @@ class QueryConfigNormalizer:
 
         Used for arguments such as ``column`` and ``groups``. Existing
         numbered mappings whose keys start with ``name`` and whose values are
-        :class:`.QueryConfigSet` objects are preserved, with collision suffixes
-        added when necessary.
+        :class:`~.QueryConfigSet` objects are preserved, with collision
+        suffixes added when necessary.
 
         Examples:
             >>> QueryConfigNormalizer.normalize(

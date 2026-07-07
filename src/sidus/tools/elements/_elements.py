@@ -100,8 +100,8 @@ class ElementRequest:
 
     Requests carry unresolved user selectors before they are matched against a
     :class:`~spatialdata.SpatialData` container. String element-type inputs are
-    normalized to :class:`.DataElementType` during initialization, and extra
-    keyword arguments are normalized into a :class:`.QueryConfigNormalizer`.
+    normalized to :class:`~.DataElementType` during initialization, and extra
+    keyword arguments are normalized into a :class:`~.QueryConfigNormalizer`.
 
     Args:
         name: User-facing alias or request name.
@@ -383,11 +383,11 @@ def element(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for a SpatialData element.
+    """Create an :class:`~.ElementRequest` for a SpatialData element.
 
     This convenience helper supports spatial elements and tables. Additional
     keyword arguments are stored on the request and normalized by
-    :class:`.QueryConfigNormalizer` for downstream resolution.
+    :class:`~.QueryConfigNormalizer` for downstream resolution.
 
     Args:
         element_type: Element collection to resolve, such as ``"images"`` or
@@ -416,7 +416,7 @@ def images(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for image elements."""
+    """Create an :class:`~.ElementRequest` for image elements."""
     return element(DataElementType.IMAGES, element_id, sampleid, name, **kwargs)
 
 
@@ -426,7 +426,7 @@ def shapes(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for shape elements."""
+    """Create an :class:`~.ElementRequest` for shape elements."""
     return element(DataElementType.SHAPES, element_id, sampleid, name, **kwargs)
 
 
@@ -436,7 +436,7 @@ def points(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for points elements."""
+    """Create an :class:`~.ElementRequest` for points elements."""
     return element(DataElementType.POINTS, element_id, sampleid, name, **kwargs)
 
 
@@ -446,7 +446,7 @@ def labels(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for label elements."""
+    """Create an :class:`~.ElementRequest` for label elements."""
     return element(DataElementType.LABELS, element_id, sampleid, name, **kwargs)
 
 
@@ -456,7 +456,7 @@ def tables(
     name: str | None = None,
     **kwargs,
 ) -> ElementRequest:
-    """Create an :class:`.ElementRequest` for table elements."""
+    """Create an :class:`~.ElementRequest` for table elements."""
     return element(DataElementType.TABLES, element_id, sampleid, name, **kwargs)
 
 
@@ -506,9 +506,10 @@ class BaseElement:
     """Resolved typed element config.
 
     Resolved elements contain concrete keys into a
-    :class:`~spatialdata.SpatialData` object plus element-specific configuration
-    that downstream handlers use for selection, filtering, plotting, or table
-    annotation. Subclasses register themselves by :class:`.DataElementType`.
+    :class:`~spatialdata.SpatialData` object plus element-specific
+    configuration that downstream handlers use for selection,
+    filtering, plotting, or table annotation. Subclasses register
+    themselves by :class:`~.DataElementType`.
 
     Args:
         name: Optional user-facing alias or logical layer name.
@@ -842,9 +843,9 @@ class SpatialContext:
 class SpatialElement(BaseElement):
     """Config for spatial elements with shared spatial-context arguments.
 
-    ``bbox`` and ``bounds`` inputs are normalized to :class:`.BBox` during
+    ``bbox`` and ``bounds`` inputs are normalized to :class:`~.BBox` during
     initialization. Element-level values override shared
-    :class:`.SpatialContext` defaults downstream.
+    :class:`~.SpatialContext` defaults downstream.
     """
 
     bbox: (

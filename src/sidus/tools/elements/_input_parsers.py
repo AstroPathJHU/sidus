@@ -22,13 +22,40 @@ from sidus.tools.elements._request_set import ElementRequestSet
 
 
 class _ElementInputParser:
-    """Parse :class:`~.ElementHandler` inputs."""
+    """Parse raw resolver data inputs before request normalization.
+
+    This parser separates container normalization from sample and element
+    request normalization. It returns a :class:`~spatialdata.SpatialData`
+    container plus a mapping of explicit element selectors keyed by
+    :class:`~.DataElementType`.
+    """
 
     @staticmethod
     def _parse_direct_element_input(
-        data, element_ids: Mapping[str, Any], context: SpatialContext
-    ) -> tuple[SpatialData, dict[str, Any]]:
-        """Return a SpatialData container and normalized element-id mapping."""
+        data: AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame,
+        element_ids: dict[DataElementType, Any],
+        context: SpatialContext,
+    ) -> tuple[SpatialData, dict[DataElementType, Any]]:
+        """Return an empty container and direct-element request mapping.
+
+        Direct element inputs are stored in the element-id mapping for the
+        inferred :class:`~.DataElementType`. The returned
+        :class:`~spatialdata.SpatialData` container is empty because direct
+        element registration happens later in :class:`ElementRequestNormalizer`.
+
+        Args:
+            data: Direct element object to normalize.
+            element_ids: Explicit element selectors keyed by element type.
+            context: Spatial context used for transform validation.
+
+        Returns:
+            An empty container and updated element-id mapping.
+
+        Raises:
+            TypeError: If ``data`` is not a supported direct element object.
+            ValueError: If a direct element is provided together with an
+                explicit selector for the same element type.
+        """
         if not isinstance(
             data, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
         ):
@@ -54,23 +81,85 @@ class _ElementInputParser:
 
     def parse_input_data(
         self,
-        data: SpatialData | None,
-        images: str | list | Mapping[str, Any] | DataArray | DataTree | None,
-        labels: str | list | Mapping[str, Any] | DataArray | DataTree | None,
-        shapes: str | list | Mapping[str, Any] | GeoDataFrame | None,
-        points: str | list | Mapping[str, Any] | dd.DataFrame | None,
-        tables: str | list | Mapping[str, Any] | AnnData | None,
+        data: (
+            SpatialData
+            | AnnData
+            | DataArray
+            | DataTree
+            | dd.DataFrame
+            | GeoDataFrame
+            | None
+        ),
+        images: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str, Any]
+            | DataArray
+            | DataTree
+            | None
+        ),
+        labels: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str, Any]
+            | DataArray
+            | DataTree
+            | None
+        ),
+        shapes: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str, Any]
+            | GeoDataFrame
+            | None
+        ),
+        points: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str, Any]
+            | dd.DataFrame
+            | None
+        ),
+        tables: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str, Any]
+            | AnnData
+            | None
+        ),
         context: SpatialContext,
-    ):
+    ) -> tuple[SpatialData, dict[DataElementType, Any]]:
         """Parse input data and explicit element identifiers into one payload.
 
-        This method handles the various ways that users can specify input data
-        to element-resolving accessors
+        Args:
+            data: ``None``, a :class:`~spatialdata.SpatialData` container, or a
+                direct element object such as an :class:`~xarray.DataArray`,
+                :class:`~xarray.DataTree`, :class:`~geopandas.GeoDataFrame`,
+                Dask dataframe, or :class:`~anndata.AnnData`.
+            images: Image selectors, configs, or direct raster elements.
+            labels: Label selectors, configs, or direct raster elements.
+            shapes: Shape selectors, configs, or direct shape elements.
+            points: Point selectors, configs, or direct point elements.
+            tables: Table selectors, configs, or direct table elements.
+            context: Spatial context used for coordinate-system filtering and
+                direct element transform validation.
 
-        Accepted element formats include:
-            - A SpatialData object containing any combination of elements.
-            - A direct element object (for example, an xarray DataArray).
-            - Explicit element identifiers provided alongside a SpatialData.
+        Returns:
+            A normalized container and element selector mapping keyed by
+            :class:`~.DataElementType`. ``None`` data becomes an empty
+            :class:`~spatialdata.SpatialData`. Direct ``data`` values are moved
+            into the matching element selector slot.
+
+        Raises:
+            TypeError: If ``data`` is neither ``None`` nor a supported
+                container/direct element object.
+            ValueError: If direct ``data`` duplicates an explicit selector for
+                the same element type.
         """
         element_ids = dict(
             zip(
@@ -102,17 +191,22 @@ class _ElementInputParser:
 class ElementRequestNormalizer:
     """Normalize sample/element named configs and register direct elements.
 
-    This helper mutates the provided :class:`~spatialdata.SpatialData`
-    instance when direct element objects are supplied in named configs.
+    This helper normalizes raw sample IDs, sample mappings, element selectors,
+    and nested element configs into :class:`~.ElementRequest` objects. Direct
+    element objects are registered into ``sdata`` with generated keys, so this
+    helper mutates the provided :class:`~spatialdata.SpatialData` instance.
+    When ``sdata`` is omitted, an empty container is created.
     """
 
     def __init__(
         self,
         sdata: SpatialData | None = None,
-        element_type: DataElementType | list[DataElementType] | None = None,
+        element_type: (
+            DataElementType | str | list[DataElementType | str] | None
+        ) = None,
         context: SpatialContext | None = None,
-    ):
-        self.sdata = sdata or SpatialData()
+    ) -> None:
+        self.sdata = SpatialData() if sdata is None else sdata
         self.element_type = DataElementType.normalize_to_list(element_type)
         if context is None:
             context = SpatialContext()
@@ -120,7 +214,7 @@ class ElementRequestNormalizer:
 
     @staticmethod
     def _direct_element_key(
-        element_type: DataElementType | None,
+        element_type: DataElementType | str | None,
         sampleid: str | None = None,
         key: str | int | None = None,
     ) -> str:
@@ -136,9 +230,15 @@ class ElementRequestNormalizer:
         return f"{sampleid}_{key}"
 
     def is_direct_element(
-        self, value: Any, element_type: DataElementType | None = None
+        self, value: Any, element_type: DataElementType | str | None = None
     ) -> bool:
-        """Return ``True`` when ``value`` is a direct spatial element object."""
+        """Return whether ``value`` is an allowed direct element object.
+
+        The inferred element type must satisfy both the normalizer-level active
+        element type filter and the optional method-level ``element_type``.
+        Supported direct elements are validated against the configured
+        coordinate system before returning.
+        """
         if not isinstance(
             value, AnnData | DataArray | DataTree | dd.DataFrame | GeoDataFrame
         ):
@@ -158,22 +258,21 @@ class ElementRequestNormalizer:
     def _assign_direct_element(
         self,
         value: Any | None,
-        element_type: DataElementType | None,
+        element_type: DataElementType | str | None,
         sampleid: str | None = None,
         key: str | int | None = None,
     ) -> str:
-        """Register a direct element and optionally attach sample configs."""
+        """Register a direct element in ``sdata`` and return its key."""
         if element_type is None:
             element_type = DataElementType.from_data(value)
         #
         element_key = self._direct_element_key(element_type, sampleid, key)
         if element_key in self.sdata:
             msg = (
-                f"Cannot assign direct element to key {element_key!r} because "
-                "it already exists in the data. This  generated key "
-                f"{element_key!r} conflicts with an existing key"
-                " in the data. To fix this, provide an explicit name or"
-                "element_id. "
+                f"Cannot assign direct {element_type!r} element to generated "
+                f"key {element_key!r} because that key already exists in the "
+                "SpatialData container. Provide a unique mapping key/name or "
+                "sampleid for the direct element."
             )
             raise ValueError(msg)
 
@@ -184,7 +283,7 @@ class ElementRequestNormalizer:
     def _normalize_one_named_config(
         self,
         value: Any | None,
-        element_type: DataElementType | None,
+        element_type: DataElementType | str | None,
         sampleid: str | None,
         key: str | int | None,
         *,
@@ -223,9 +322,38 @@ class ElementRequestNormalizer:
 
     @staticmethod
     def _parse_configs(
-        value: str | Sequence[str] | Mapping[str, Any] | None,
+        value: (
+            str
+            | int
+            | ElementRequest
+            | AnnData
+            | DataArray
+            | DataTree
+            | dd.DataFrame
+            | GeoDataFrame
+            | Sequence[
+                str
+                | int
+                | Mapping[str, Any]
+                | ElementRequest
+                | AnnData
+                | DataArray
+                | DataTree
+                | dd.DataFrame
+                | GeoDataFrame
+                | None
+            ]
+            | Mapping[str, Any]
+            | None
+        ),
     ) -> tuple[dict[str | int | None, Any], bool]:
-        """Parse configs into a mapping of keys to values."""
+        """Parse one config input into keyed values.
+
+        Mapping inputs preserve their keys as request names. Sequence inputs are
+        enumerated and marked as non-mapping input so scalar values can become
+        their own request names. Scalar, direct-element, and ``None`` inputs are
+        represented as a single unnamed config.
+        """
         if _is_seq(value):
             return dict(enumerate(value)), False
         if isinstance(value, Mapping) and not isinstance(value, DataTree):
@@ -234,11 +362,45 @@ class ElementRequestNormalizer:
 
     def normalize(
         self,
-        value: str | Sequence[str] | Mapping[str, Any] | None,
-        element_type: DataElementType | None = None,
+        value: (
+            str
+            | int
+            | ElementRequest
+            | AnnData
+            | DataArray
+            | DataTree
+            | dd.DataFrame
+            | GeoDataFrame
+            | Sequence[
+                str
+                | int
+                | Mapping[str, Any]
+                | ElementRequest
+                | AnnData
+                | DataArray
+                | DataTree
+                | dd.DataFrame
+                | GeoDataFrame
+                | None
+            ]
+            | Mapping[str, Any]
+            | None
+        ),
+        element_type: DataElementType | str | None = None,
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
-        """Normalize sample/element-like input to list of mappings."""
+        """Normalize sample/element-like input to element requests.
+
+        Args:
+            value: Scalar selector, mapping config, existing request, direct
+                element, sequence of configs, or ``None``.
+            element_type: Optional element type from the surrounding context.
+            sampleid: Optional sample scope applied to parsed requests.
+
+        Returns:
+            Normalized element requests. Direct elements are registered into
+            ``sdata`` and returned as direct requests.
+        """
         configs, as_mapping = self._parse_configs(value)
         return [
             self._normalize_one_named_config(
@@ -248,9 +410,9 @@ class ElementRequestNormalizer:
         ]
 
     def _normalize_sample_mappings(
-        self, value: Mapping[str, Mapping[str, Any]] | None
-    ) -> tuple[dict[str, QueryConfigNormalizer], list[ElementRequest]]:
-        """Normalize sample-level config mappings."""
+        self, value: Mapping[str | int, Mapping[str, Any] | Any | None]
+    ) -> tuple[dict[str | int, QueryConfigNormalizer], list[ElementRequest]]:
+        """Normalize sample-keyed configs into base configs and requests."""
         #
         sample_configs = {}
         sample_elements = []
@@ -273,9 +435,30 @@ class ElementRequestNormalizer:
         return sample_configs, sample_elements
 
     def normalize_samples(
-        self, value: str | int | Sequence[str] | Mapping[str, Any] | None
+        self,
+        value: (
+            str
+            | int
+            | Sequence[str | int | Mapping[str, Any] | ElementRequest]
+            | Mapping[str | int, Any]
+            | None
+        ),
     ) -> tuple[dict[str, QueryConfigNormalizer], list[ElementRequest]]:
-        """Normalize sample configs."""
+        """Normalize sample configs into base configs and element requests.
+
+        Args:
+            value: ``None``, one sample ID, a sequence of sample IDs, a mapping
+                from sample IDs to configs, or a sequence of element configs
+                that each include sample ID context.
+
+        Returns:
+            Per-sample base configs and sample-scoped element requests.
+
+        Raises:
+            TypeError: If ``value`` is not one of the accepted sample config
+                shapes.
+            ValueError: If list-style mapping configs do not provide sample IDs.
+        """
         if value is None:
             return {}, []
         #
@@ -307,7 +490,13 @@ class ElementRequestNormalizer:
     def normalize_elements(
         self, value: Mapping[DataElementType, Any] | Mapping[str, Any] | None
     ) -> list[ElementRequest]:
-        """Normalize element configs."""
+        """Normalize explicit element configs.
+
+        Element configs are keyed by :class:`~.DataElementType` after
+        :class:`~._ElementInputParser` parsing. Requests for inactive element
+        types are ignored when this normalizer has an active element-type
+        filter.
+        """
         if value is None:
             return []
         # This is already parsed by the ElementInputParser to a dict
@@ -338,7 +527,17 @@ class ElementRequestNormalizer:
         element_ids: Mapping[DataElementType, Any],
         **kwargs,
     ) -> ElementRequestSet:
-        """Parse raw resolver inputs into ``SpatialData`` and request set."""
+        """Parse raw resolver inputs into an element request set.
+
+        Args:
+            sampleid: Raw sample selection/configuration input.
+            element_ids: Element selectors keyed by element type.
+            **kwargs: Resolver-level default configuration fields.
+
+        Returns:
+            An :class:`~.ElementRequestSet` containing normalized sample base
+            configs, sample requests, element requests, and resolver defaults.
+        """
         #
         sample_base, sample = self.normalize_samples(sampleid)
         element = self.normalize_elements(element_ids)
