@@ -15,7 +15,9 @@ from sidus.tools.elements._elements import (
     points,
     shapes,
 )
-from sidus.tools.elements._target_config import TargetConfig
+from sidus.tools.elements._query_config import (
+    QueryConfigNormalizer,
+)
 
 # pylint: disable=protected-access
 
@@ -72,20 +74,15 @@ class TestElementRequestParse:
             },
             key="fallback",
         )
-
+        config = QueryConfigNormalizer.from_fields(
+            {"column": "phenotype", "groups": "response"}
+        )
         assert out == ElementRequest(
             name="alias",
             element_id="cells",
             element_type="tables",
             sampleid="sampleA",
-            kwargs={
-                "column": {
-                    "column_0": {"phenotype": TargetConfig(field="phenotype")}
-                },
-                "groups": {
-                    "groups_0": {"response": TargetConfig(field="response")}
-                },
-            },
+            kwargs=config,
         )
 
     def test_should_parse_mapping_defaults_from_key(self):
@@ -164,7 +161,7 @@ class TestLayerHelpers:
         assert req.element_id == "sampleid_test_hires_image"
         assert req.sampleid == "pt15"
         assert req.name == "main"
-        assert req.kwargs["alpha"] == pytest.approx(0.5)
+        assert req.kwargs.base_config["alpha"] == pytest.approx(0.5)
 
     @pytest.mark.parametrize(
         ("helper", "expected_type"),

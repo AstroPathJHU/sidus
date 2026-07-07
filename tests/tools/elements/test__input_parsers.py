@@ -206,7 +206,7 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         assert list(sample_base) == ["sampleA"]
-        assert list(sample_base["sampleA"]["column"]) == ["column_0"]
+        assert list(sample_base["sampleA"].column) == ["column_0"]
         assert sample_elements == [
             ElementRequest(
                 name="cells",
@@ -334,15 +334,10 @@ class TestElementRequestNormalizerInputs:
     def test_should_normalize_inputs_to_request_set(self, image_cyx):
         """Raw inputs should normalize to SpatialData + request-set payload."""
         sdata = _dummy_sdata(image_cyx)
-        normalizer = ElementRequestNormalizer(
-            sdata,
-            DataElementType.IMAGES,
-        )
+        normalizer = ElementRequestNormalizer(sdata, DataElementType.IMAGES)
 
         request_set = normalizer.normalize_inputs(
-            sampleid="test",
-            element_ids={"images": "hires_image"},
-            scale=2,
+            sampleid="test", element_ids={"images": "hires_image"}, scale=2
         )
 
         assert isinstance(request_set, ElementRequestSet)
@@ -351,8 +346,7 @@ class TestElementRequestNormalizerInputs:
         ]
         assert request_set.element == [
             ElementRequest(
-                element_id="hires_image",
-                element_type=DataElementType.IMAGES,
+                element_id="hires_image", element_type=DataElementType.IMAGES
             )
         ]
-        assert request_set.base_config["scale"] == 2
+        assert request_set.base_config.base_config["scale"] == 2

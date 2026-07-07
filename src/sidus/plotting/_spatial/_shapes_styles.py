@@ -19,7 +19,7 @@ from sidus.shared.utils._math import estimate_2d_grid_size
 from sidus.shared.utils._spatial import bbox_from_points_model
 from sidus.shared.utils._utils import _get_std_title
 from sidus.tools.elements._elements import BaseElement
-from sidus.tools.elements._target_config import TargetConfig
+from sidus.tools.elements._query_config import QueryConfig
 from sidus.tools.spatial import _geom_to_point, _is_point
 
 
@@ -60,11 +60,11 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Optional column name to use for coloring shape elements.
     """
-    groups: dict[str, TargetConfig] = field(default_factory=dict)
+    groups: dict[str, QueryConfig] = field(default_factory=dict)
     """
     Optional dictionary of group filters to apply to the shape data.
 
-    Keys are column names and values are TargetConfig instances defining
+    Keys are column names and values are QueryConfig instances defining
     the filter values.
     """
     color: ColorType | None = None
@@ -76,7 +76,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     Threshold for number of geometries to switch to datashader
     """
 
-    def _get_filter_label(self, filter_dict: dict[str, TargetConfig]) -> str:
+    def _get_filter_label(self, filter_dict: dict[str, QueryConfig]) -> str:
         #
         column, column_values = next(iter(filter_dict.items()))
         sub_values = column_values.vals

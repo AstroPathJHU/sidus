@@ -13,12 +13,13 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
 )
+from sidus.tools.elements._query_config import QueryConfig
 from sidus.tools.elements._request_parsers import (
     _ElementParser,
     _ElementSelector,
     _validate_table_name_consistency,
 )
-from sidus.tools.elements._target_config import TargetConfig
+from sidus.tools.elements._request_set import ElementRequestSet
 
 # pylint: disable=protected-access
 
@@ -165,12 +166,11 @@ class TestElementParser:
         image = image_cyx.copy()
         sdata["sampleA_image"] = image
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
-        parser = _ElementParser(
-            sdata,
-            context=context,
+        request_set = ElementRequestSet(
             base_config={"channels": "DAPI"},
-            samples_config={"sampleA": {"scale": 1}},
+            sample_base={"sampleA": {"scale": 1}},
         )
+        parser = _ElementParser(sdata, context=context, request_set=request_set)
         request = ElementRequest(
             name="image",
             element_id="image",
@@ -200,9 +200,10 @@ class TestElementParser:
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
         sdata["cell_table"] = table
-        parser = _ElementParser(
-            sdata, base_config={"column": ["phenotype", "missing"]}
+        request_set = ElementRequestSet(
+            base_config={"column": ["phenotype", "missing"]}
         )
+        parser = _ElementParser(sdata, request_set=request_set)
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
         out = parser.parse_resolved_requests(
@@ -213,14 +214,15 @@ class TestElementParser:
             name=None,
             element_id="cell_table",
             sampleid=None,
-            column={"phenotype": TargetConfig(field="phenotype")},
+            column={"phenotype": QueryConfig(field="phenotype")},
         )
 
     def test_parse_resolved_element_requests_drops_unmatched_tables(self):
         """Tables with no requested target matches are skipped."""
         sdata = SpatialData()
         sdata["cell_table"] = AnnData(np.zeros((3, 1)))
-        parser = _ElementParser(sdata, base_config={"column": "missing"})
+        request_set = ElementRequestSet(base_config={"column": "missing"})
+        parser = _ElementParser(sdata, request_set=request_set)
         request = ElementRequest(element_id="cell_table", element_type="tables")
 
         out = parser.parse_resolved_requests(
@@ -237,8 +239,8 @@ class TestValidateTableNameConsistency:
         """A shared table_name is returned from all target configs."""
         out = _validate_table_name_consistency(
             {
-                "phenotype": TargetConfig("phenotype", table_name="cells"),
-                "response": TargetConfig("response", table_name="cells"),
+                "phenotype": QueryConfig("phenotype", table_name="cells"),
+                "response": QueryConfig("response", table_name="cells"),
             }
         )
 
@@ -247,7 +249,7 @@ class TestValidateTableNameConsistency:
     def test_validate_table_name_consistency_allows_unspecified_tables(self):
         """Missing table_name values do not force a table selection."""
         out = _validate_table_name_consistency(
-            {"phenotype": TargetConfig("phenotype")}
+            {"phenotype": QueryConfig("phenotype")}
         )
 
         assert out is None
@@ -257,7 +259,7 @@ class TestValidateTableNameConsistency:
         with pytest.raises(ValueError, match=r"multiple table names"):
             _validate_table_name_consistency(
                 {
-                    "phenotype": TargetConfig("phenotype", table_name="cells"),
-                    "response": TargetConfig("response", table_name="other"),
+                    "phenotype": QueryConfig("phenotype", table_name="cells"),
+                    "response": QueryConfig("response", table_name="other"),
                 }
             )

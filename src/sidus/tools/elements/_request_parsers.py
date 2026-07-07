@@ -1,12 +1,10 @@
 """Helper classes for selecting elements from SpatialData instances."""
 
-from collections import defaultdict
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from spatialdata import SpatialData
 
 from sidus.shared.utils._tables import get_sidus_keys
-from sidus.shared.utils._utils import _merge_dicts
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -14,10 +12,11 @@ from sidus.tools.elements._elements import (
     ElementRequest,
     SpatialContext,
 )
-from sidus.tools.elements._target_config import (
-    TargetConfig,
-    TargetConfigNormalizer,
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
 )
+from sidus.tools.elements._request_set import ElementRequestSet
 
 
 class _ElementSelector:
@@ -100,55 +99,13 @@ class _ElementParser:
     def __init__(
         self,
         sdata: SpatialData,
+        request_set: ElementRequestSet,
+        *,
         context: SpatialContext | None = None,
-        base_config: dict[str, Any] | None = None,
-        samples_config: dict[str, Any] | None = None,
     ):
         self.sdata = sdata
         self.context = context or SpatialContext()
-        #
-        self._target_normalizer = TargetConfigNormalizer()
-        base_config = dict(base_config or {})
-        #
-        column = base_config.pop("column", None)
-        groups = base_config.pop("groups", None)
-        #
-        self._in_annotation = self._target_normalizer.annotation(
-            column=column, groups=groups
-        )
-        #
-        self._element_kwargs = defaultdict(dict)
-        for element_type in DataElementType:
-            for field in BaseElement.config_fields(element_type):
-                if field in base_config:
-                    self._element_kwargs[element_type][field] = base_config.pop(
-                        field, None
-                    )
-        #
-        self._in_base_config = base_config
-        self._samples_config = dict(samples_config or {})
-
-    def _base_config(self, element_type: DataElementType) -> dict[str, Any]:
-        """Return the base config for an element type."""
-        if element_type == DataElementType.TABLES:
-            return {
-                **self._in_base_config,
-                **self._in_annotation,
-                **self._element_kwargs[element_type],
-            }
-        #
-        return {
-            **self._in_base_config,
-            **self._element_kwargs[element_type],
-            "coordinate_system": self.context.coordinate_system,
-            "bbox": self.context.bbox,
-        }
-
-    def _annotation(self, element_type: DataElementType) -> dict[str, Any]:
-        """Return the annotation config for an element type."""
-        if element_type == DataElementType.TABLES:
-            return self._in_annotation
-        return {}
+        self.request_set = request_set
 
     def merge_configs(
         self,
@@ -156,32 +113,43 @@ class _ElementParser:
         element_type: DataElementType,
         element: ElementRequest | None,
         sample: ElementRequest | None,
-    ) -> dict[str, Any]:
+    ) -> QueryConfigNormalizer:
         """Merge sample/element configs with later scope precedence."""
-        element_kwargs = element.kwargs if element else None
-        sample_configs = self._samples_config.get(sampleid, {})
-        sample_kwargs = sample.kwargs if sample else None
-        configs = [
-            self._base_config(element_type),
-            element_kwargs,
-            sample_configs,
-            sample_kwargs,
-        ]
-        return _merge_dicts(*configs)
-
-    def _is_table_invalid(self, element_id: str, element_data, config) -> bool:
-        """Validate that a resolved table element is consistent with request."""
-        if config.get("column", {}) or config.get("groups", {}):
-            config = self._target_normalizer.get_table_target_fields(
-                element_id, element_data, config
-            )
-            if not (config.get("column", {}) or config.get("groups", {})):
-                return None
+        element_kwargs = element.kwargs if element else QueryConfigNormalizer()
+        sample_configs = self.request_set.sample_base.get(
+            sampleid, QueryConfigNormalizer()
+        )
+        sample_kwargs = sample.kwargs if sample else QueryConfigNormalizer()
         #
-        dtype = config.get("dtype", None)
-        if dtype is not None and get_sidus_keys(element_data)[0] != dtype:
-            return None
-        return config
+        context_kwargs = {
+            "coordinate_system": self.context.coordinate_system,
+            "bbox": self.context.bbox,
+        }
+        config = self.request_set.base_config.copy(
+            context_kwargs,
+            is_table_element=element_type == DataElementType.TABLES,
+        )
+        #
+        return config.merge(element_kwargs, sample_configs, sample_kwargs)
+
+    def _is_invalid_table(
+        self,
+        request: ElementRequest,
+        element_type: DataElementType,
+        element_data,
+        config: QueryConfigNormalizer,
+        *,
+        has_query_fields: bool,
+    ) -> bool:
+        """Validate that a resolved table element is consistent with request."""
+        if request.direct or element_type != DataElementType.TABLES:
+            return False
+        #
+        if has_query_fields and not (config.column or config.groups):
+            return True
+        #
+        dtype = config.base_config.get("dtype", None)
+        return dtype is not None and get_sidus_keys(element_data)[0] != dtype
 
     def parse_resolved_requests(
         self,
@@ -201,10 +169,27 @@ class _ElementParser:
         #
         config = self.merge_configs(sampleid, element_type, element, sample)
         #
-        if not request.direct and element_type == DataElementType.TABLES:
-            config = self._is_table_invalid(element_id, element_data, config)
-            if config is None:
-                return None
+        has_query_fields = config.column or config.groups
+        flatten_kwargs = (
+            {
+                "element_id": element_id,
+                "table": element_data,
+            }
+            if element_type == DataElementType.TABLES
+            else {}
+        )
+        config.flatten(**flatten_kwargs)
+        #
+        if self._is_invalid_table(
+            request,
+            element_type,
+            element_data,
+            config,
+            has_query_fields=has_query_fields,
+        ):
+            return None
+        #
+        config = config.to_dict()
         #
         return BaseElement.from_request(
             element_id, element_type, request, **config
@@ -212,7 +197,7 @@ class _ElementParser:
 
 
 def _validate_table_name_consistency(
-    target_kwargs: dict[str, TargetConfig],
+    target_kwargs: dict[str, QueryConfig],
 ) -> str | None:
     """Validate that all requested targets point to a single table name.
 

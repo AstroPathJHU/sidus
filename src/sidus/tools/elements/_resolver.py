@@ -1,6 +1,6 @@
 """Helpers for interacting with :class:`~spatialdata.SpatialData`."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, Self
 
 import dask.dataframe as dd
@@ -22,6 +22,10 @@ from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     _ElementInputParser,
 )
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
+)
 from sidus.tools.elements._request_parsers import (
     _ElementParser,
     _ElementSelector,
@@ -30,10 +34,6 @@ from sidus.tools.elements._request_parsers import (
 from sidus.tools.elements._request_set import (
     ElementRequestSet,
     ResolvedCandidate,
-)
-from sidus.tools.elements._target_config import (
-    TargetConfig,
-    TargetConfigNormalizer,
 )
 
 
@@ -159,11 +159,7 @@ class ElementResolver:
         self.context = context or SpatialContext()
         self.element_type = DataElementType.normalize_to_list(element_type)
         self.sdata: SpatialData = data or SpatialData()
-        self.request_set = (
-            request_set.copy()
-            if request_set is not None
-            else ElementRequestSet()
-        )
+        self.request_set = request_set or ElementRequestSet()
         self._selector = _ElementSelector(
             self.sdata, self.element_type, strict=strict
         )
@@ -179,7 +175,6 @@ class ElementResolver:
         *args,
         element_type: DataElementType | str | None = None,
         strict: bool = True,
-        request_set: ElementRequestSet | None = None,
         **kwargs,
     ):
         """Build a resolver from high-level raw input grammar.
@@ -199,34 +194,18 @@ class ElementResolver:
             %(groups_args)s
             strict: If ``False``, return all elements of ``element_type`` when
                 neither ``sampleid`` nor an element identifier is provided.
-            request_set: A :class:`~.ElementRequestSet` containing
-                normalized element selection requests to resolve. Requests
-                provided here are merged with any requests derived from raw
-                inputs to the class method. See the note in the class
-                documenation for details on how requests are merged.
             **kwargs: Additional keyword arguments passed through to
                 :func:`~.build_element_requests`.
         """
         sdata, normalized_request_set, context_request = build_element_requests(
             *args, element_type=element_type, **kwargs
         )
-        if request_set is not None:
-            normalized_request_set.extend(request_set)
         return cls(
             data=sdata,
             context=context_request,
             element_type=element_type,
             request_set=normalized_request_set,
             strict=strict,
-        )
-
-    def _build_element_parser(self) -> _ElementParser:
-        """Build parser from the current request set state."""
-        return _ElementParser(
-            self.sdata,
-            context=self.context,
-            base_config=self.request_set.base_config,
-            samples_config=self.request_set.sample_base,
         )
 
     def add_request(
@@ -249,24 +228,6 @@ class ElementResolver:
             kwargs=kwargs,
         )
         self.request_set.element.append(request)
-        return self
-
-    def add_requests(
-        self,
-        requests: ElementRequestSet | Iterable[ElementRequest],
-    ) -> Self:
-        """Add a normalized request set or explicit request collection."""
-        if isinstance(requests, ElementRequestSet):
-            self.request_set.extend(requests)
-            return self
-        if isinstance(requests, Mapping):
-            raise TypeError(
-                "`add_requests` accepts ElementRequestSet or explicit "
-                "ElementRequest iterables; use `from_inputs` for mappings."
-            )
-
-        for request in requests:
-            self.add_request(request=request)
         return self
 
     def _reset_resolution_state(self) -> None:
@@ -322,9 +283,11 @@ class ElementResolver:
         Validate coordinate-system consistency during resolution.
         """
         self._reset_resolution_state()
-        parser = self._build_element_parser()
+        parser = _ElementParser(
+            self.sdata, request_set=self.request_set, context=self.context
+        )
         #
-        for sampleid in self.request_set.sample_scopes():
+        for sampleid in self.request_set.samples:
             #
             request_candidates = self.request_set.requests_for_sample(
                 sampleid, self.element_type
@@ -380,8 +343,6 @@ class AnnotatedResolver:
         self._set_table_annotation_target = set_table_annotation_target
         self.sdata = data
         self.elements = elements
-        #
-        self._shape_target_normalizer = TargetConfigNormalizer()
 
     @property
     def elements_by_sample(self) -> dict[str, list[ShapesElement]]:
@@ -484,7 +445,7 @@ class AnnotatedResolver:
 
     def _get_annotation_target_from_tables(
         self,
-        target_kwargs: dict[str, TargetConfig],
+        target_kwargs: dict[str, QueryConfig],
         sampleid: str | None,
         candidate_elements: list[BaseElement],
     ) -> tuple[str, str]:
@@ -564,9 +525,7 @@ class AnnotatedResolver:
                 matched.append(element.element_id)
         return matched
 
-    def _set_target(
-        self, target_name, config, name, *, base_filters: bool = True
-    ):
+    def _set_target(self, target_name, config, name, *, is_base: bool = True):
         target_config = [
             element
             for element in self.elements
@@ -586,134 +545,73 @@ class AnnotatedResolver:
         target_config = target_config[0]
         #
         old_config = getattr(target_config, name)
-        if old_config is not None and len(old_config) > 0 and base_filters:
+        if old_config is not None and len(old_config) > 0 and is_base:
             return
         setattr(target_config, name, config)
 
     def _assign_filter_target(
         self,
         val_name: str,
-        config: dict[str, TargetConfig] | TargetConfig,
+        config: dict[str, QueryConfig] | QueryConfig,
         sampleid: str | None,
-        candidate_elements: list[BaseElement],
+        candidate_elements: BaseElement | list[BaseElement],
         *,
-        base_filters: bool = True,
+        is_base: bool = True,
     ):
         """Assign one normalized filter specification to resolved targets."""
+        candidates = (
+            [candidate_elements]
+            if not isinstance(candidate_elements, list)
+            else candidate_elements
+        )
         direct_matches = self._resolve_direct_element_matches(
-            list(config.keys()), candidate_elements
+            list(config.keys()), candidates
         )
         if direct_matches:
             for element_id in direct_matches:
-                self._set_target(
-                    element_id, config, val_name, base_filters=base_filters
-                )
+                self._set_target(element_id, config, val_name, is_base=is_base)
             return
 
         table_name, annotation_target = self._get_annotation_target_from_tables(
-            config, sampleid, candidate_elements
+            config, sampleid, candidates
         )
         for v in config.values():
             v.table_name = table_name
-        self._set_target(
-            annotation_target, config, val_name, base_filters=base_filters
-        )
-
-    def _parse_filter_input(
-        self,
-        column: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
-        groups: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
-    ):
-        """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
-        column_configs = self._shape_target_normalizer.normalize(
-            column, "column"
-        )
-        group_configs = self._shape_target_normalizer.normalize(
-            groups, "groups"
-        )
-        #
-        for config in column_configs.values():
-            for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target("column", config, sampleid, elements)
-
-        for config in group_configs.values():
-            for sampleid, elements in self.elements_by_sample.items():
-                self._assign_filter_target("groups", config, sampleid, elements)
+        self._set_target(annotation_target, config, val_name, is_base=is_base)
 
     def _parse_prelabeled_filters(self) -> None:
         """Apply resolved mapping configs to selected elements."""
         for sampleid, elements in self.elements_by_sample.items():
             for element in elements:
-                #
-                if element.column:
-                    column = self._shape_target_normalizer.flatten(
-                        element.column, "column"
-                    )
+                for name, config in element.iter_fields(["column", "groups"]):
                     self._assign_filter_target(
-                        "column",
-                        column,
-                        sampleid,
-                        [element],
-                        base_filters=False,
-                    )
-                #
-                if element.groups:
-                    groups = self._shape_target_normalizer.flatten(
-                        element.groups, "groups"
-                    )
-                    self._assign_filter_target(
-                        "groups",
-                        groups,
-                        sampleid,
-                        [element],
-                        base_filters=False,
+                        name, config, sampleid, element, is_base=False
                     )
 
-    def _enforce_element_filter_defaults(self) -> None:
-        """Ensure selected elements have default filter mappings."""
-        for elements in self.elements_by_sample.values():
-            for element in elements:
-                if not element.column:
-                    self._set_target(
-                        element.element_id, {}, "column", base_filters=False
-                    )
-                if not element.groups:
-                    self._set_target(
-                        element.element_id, {}, "groups", base_filters=False
-                    )
+    def _parse_filter_input(self, query_config: QueryConfigNormalizer):
+        """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
+        for config in query_config.column.values():
+            for sampleid, elements in self.elements_by_sample.items():
+                self._assign_filter_target(
+                    "column", config.queries, sampleid, elements
+                )
+        for config in query_config.groups.values():
+            for sampleid, elements in self.elements_by_sample.items():
+                self._assign_filter_target(
+                    "groups", config.queries, sampleid, elements
+                )
 
-    def resolve(
-        self,
-        column: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
-        groups: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
-    ) -> list[BaseElement]:
+    def resolve(self, query_config: QueryConfigNormalizer) -> list[BaseElement]:
         """Resolve annotation-aligned elements.
 
         Assign table-derived filter targets.
 
         Args:
-            column: Column name(s) to use as annotation filter targets. Can be a
-                single column name, a list of column names, or a mapping from
-                sample ID to column name(s). Column names must be present in at
-                least one selected shapes/points element or in a compatible
-                annotating table for resolution to succeed.
-            groups: Group name(s) to use as annotation filter targets. Can be a
-                single group name, a list of group names, or a mapping from
-                sample ID to group name(s). Group names must be present in at
-                least one selected shapes/points element or in a compatible
-                annotating table for resolution to succeed.
+            query_config: A :class:`~.QueryConfigNormalizer` containing
+                normalized ``column`` and ``groups`` filter specifications.
         """
         self._parse_prelabeled_filters()
-        self._parse_filter_input(column, groups)
-        self._enforce_element_filter_defaults()
+        self._parse_filter_input(query_config)
         return self.elements
 
 
@@ -739,11 +637,9 @@ def resolve_annotated_elements(
     annotated_resolver = AnnotatedResolver(
         resolver.sdata, resolver.elements, resolver.element_type
     )
-    base_config = resolver.request_set.base_config
     #
     elements = annotated_resolver.resolve(
-        column=base_config.get("column"),
-        groups=base_config.get("groups"),
+        query_config=resolver.request_set.base_config
     )
     resolved_context = SpatialContext.from_resolved_elements(
         resolver.sdata, elements, resolver.context
@@ -753,9 +649,9 @@ def resolve_annotated_elements(
 
 def resolve_element_requests(
     data: SpatialData,
-    request_set: ElementRequestSet,
     element_type: DataElementType | str | None = None,
     context: SpatialContext | None = None,
+    request_set: ElementRequestSet | None = None,
     *,
     strict: bool = True,
 ) -> tuple[SpatialData, list[BaseElement], SpatialContext]:
@@ -763,12 +659,12 @@ def resolve_element_requests(
 
     Args:
         data: A :class:`~spatialdata.SpatialData` instance containing elements.
-        request_set: An :class:`~.ElementRequestSet` containing normalized
-            element selection requests.
         element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
             ``"points"``, or ``"tables"``. When provided, restrict selection
             to that element type. If ``None``, all element types are resolved.
         context: Optional spatial context for resolution defaults.
+        request_set: A :class:`~.ElementRequestSet` containing normalized
+            element selection requests to resolve.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
     """
@@ -825,5 +721,5 @@ def resolve_elements(
     )
     #
     return resolve_element_requests(
-        sdata, requests, element_type, context, strict=strict
+        sdata, element_type, context, requests, strict=strict
     )

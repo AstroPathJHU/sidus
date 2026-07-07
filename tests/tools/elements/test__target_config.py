@@ -7,25 +7,26 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.elements._target_config import (
-    FilterOperator,
-    TargetConfig,
-    TargetConfigNormalizer,
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
+    QueryConfigSet,
+    QueryOperator,
 )
 
 
-class TestTargetConfig:
-    """Tests for `TargetConfig` normalization helpers."""
+class TestQueryConfig:
+    """Tests for `QueryConfig` normalization helpers."""
 
     def test_from_value_none(self):
-        """None normalizes to a TargetConfig with value=None."""
-        config = TargetConfig.from_inputs(field="phenotype")
-        assert isinstance(config, TargetConfig)
+        """None normalizes to a QueryConfig with value=None."""
+        config = QueryConfig.from_inputs(field="phenotype")
+        assert isinstance(config, QueryConfig)
         assert config.value is None
 
     def test_from_value_sequence(self):
         """Sequences normalize to a list stored in vals."""
-        config = TargetConfig.from_inputs(
+        config = QueryConfig.from_inputs(
             field="phenotype", value=["CD8", "Treg"]
         )
         assert config.value == ["CD8", "Treg"]
@@ -39,7 +40,7 @@ class TestTargetConfig:
             "table_name": "cell_table",
             "unknown": 123,
         }
-        config = TargetConfig.from_inputs(field="phenotype", value=value)
+        config = QueryConfig.from_inputs(field="phenotype", value=value)
         #
         assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
@@ -49,7 +50,7 @@ class TestTargetConfig:
 
     def test_input_fields_and_kwargs_keys(self):
         """Direct input fields populate known fields and kwargs."""
-        config = TargetConfig(
+        config = QueryConfig(
             field="phenotype",
             value=["CD8", "Treg"],
             layer_name="raw",
@@ -69,7 +70,7 @@ class TestTargetConfig:
             "phenotype": ["CD8", "Treg"],
             "layer_name": "raw",
         }
-        config = TargetConfig.from_inputs(field="phenotype", value=value)
+        config = QueryConfig.from_inputs(field="phenotype", value=value)
         assert config.field == "phenotype"
         assert config.value == ["CD8", "Treg"]
         assert config.layer_name == "raw"
@@ -78,23 +79,23 @@ class TestTargetConfig:
         """Conflicting vals via alias raises a clear error."""
         value = {"value": ["CD8"], "phenotype": ["Treg"]}
         with pytest.raises(ValueError, match=r"received both"):
-            TargetConfig.from_inputs(field="phenotype", value=value)
+            QueryConfig.from_inputs(field="phenotype", value=value)
 
         value = {"value": ["CD8"], "phenotype": ["CD8"]}
-        config = TargetConfig.from_inputs(field="phenotype", value=value)
+        config = QueryConfig.from_inputs(field="phenotype", value=value)
         assert config.value == ["CD8"]
 
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
-        config = TargetConfig(field="phenotype", value=None, kwargs={"x": 1})
+        config = QueryConfig(field="phenotype", value=None, kwargs={"x": 1})
         assert config.to_dict() == {
             "field": "phenotype",
             "include": True,
-            "operator": FilterOperator.EQ,
+            "operator": QueryOperator.EQ,
             "x": 1,
         }
 
-        config = TargetConfig(
+        config = QueryConfig(
             field="phenotype", value=["a"], layer_name="raw", kwargs={"x": 1}
         )
         out = config.to_dict()
@@ -105,19 +106,19 @@ class TestTargetConfig:
 
     def test_from_value_scalar(self):
         """Scalar target values are stored directly as vals."""
-        config = TargetConfig.from_inputs(field="phenotype", value=True)
+        config = QueryConfig.from_inputs(field="phenotype", value=True)
 
         assert config.value is True
 
     def test_str_includes_non_empty_fields(self):
-        """String conversion includes visible TargetConfig fields."""
-        config = TargetConfig.from_inputs(
+        """String conversion includes visible QueryConfig fields."""
+        config = QueryConfig.from_inputs(
             field="phenotype", value={"value": "CD8", "layer_name": "raw"}
         )
 
         out = str(config)
 
-        assert "TargetConfig" in out
+        assert "QueryConfig" in out
         assert "field='phenotype'" in out
         assert "value='CD8'" in out
 
@@ -127,61 +128,55 @@ class TestTargetConfig:
         table.obs["phenotype"] = ["A", "B"]
 
         assert (
-            TargetConfig(field="phenotype").get_table_target_keys("test", table)
+            QueryConfig(field="phenotype").get_table_target_keys("test", table)
             == "obs"
         )
 
 
-class TestTargetConfigNormalizer:
-    """Tests for `TargetConfigNormalizer` field normalization."""
+class TestQueryConfigSet:
+    """Tests for `QueryConfigSet` normalization helpers."""
 
     def test_normalize_one_string(self):
-        """A string target becomes a single TargetConfig with value=None."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize_one("phenotype", name="groups")
-        assert list(out.keys()) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetConfig)
-        assert out["phenotype"].field == "phenotype"
-        assert out["phenotype"].value is None
+        """A string target becomes a single QueryConfig with value=None."""
+        out = QueryConfigSet.parse("phenotype", name="groups")
+        assert list(out.keys) == ["phenotype"]
+        assert isinstance(out.queries["phenotype"], QueryConfig)
+        assert out.queries["phenotype"].field == "phenotype"
+        assert out.queries["phenotype"].value is None
 
     def test_normalize_one_mapping_values(self):
-        """A mapping maps each key to a TargetConfig from its value."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize_one(
+        """A mapping maps each key to a QueryConfig from its value."""
+        out = QueryConfigSet.parse(
             {"phenotype": ["CD8", "Treg"]},
             name="groups",
         )
-        assert out["phenotype"].value == ["CD8", "Treg"]
+        assert out.queries["phenotype"].value == ["CD8", "Treg"]
 
     def test_normalize_one_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
-        nrm = TargetConfigNormalizer()
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(123, name="groups")
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize_one(["phenotype"], name="groups")
+        with pytest.raises(TypeError, match="entries must be None, a string"):
+            QueryConfigSet.parse(123, name="groups")
+
+
+class TestQueryConfigNormalizer:
+    """Tests for `QueryConfigNormalizer` field normalization."""
 
     def test_normalize_none(self):
         """None normalizes to an empty dict."""
-        nrm = TargetConfigNormalizer()
-        assert not nrm.normalize(None, name="groups")
+        assert not QueryConfigNormalizer.normalize(None, name="groups")
 
-    def test_normalize_list_requires_allow_list(self):
-        """List input is rejected unless allow_list is enabled."""
-        nrm = TargetConfigNormalizer(allow_list=False)
-        with pytest.raises(TypeError, match=r"does not accept list"):
-            nrm.normalize(["phenotype"], name="groups")
-
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize(["phenotype", {"response": None}], name="groups")
+    def test_normalize_lists(self):
+        """List input is allowed."""
+        out = QueryConfigNormalizer.normalize(
+            ["phenotype", {"response": None}], name="groups"
+        )
         assert list(out.keys()) == ["groups_0", "groups_1"]
-        assert "phenotype" in out["groups_0"]
-        assert "response" in out["groups_1"]
+        assert "phenotype" in out["groups_0"].keys
+        assert "response" in out["groups_1"].keys
 
     def test_normalize_mapping(self):
-        """Mapping input is normalized into numbered TargetConfigs."""
-        nrm = TargetConfigNormalizer()
-        out = nrm.normalize(
+        """Mapping input is normalized into numbered QueryConfigs."""
+        out = QueryConfigNormalizer.normalize(
             {
                 "phenotype": ["CD8", "Treg"],
                 "response": [1, 2, 3],
@@ -190,42 +185,40 @@ class TestTargetConfigNormalizer:
             name="groups",
         )
         assert list(out.keys()) == ["groups_0"]
-        assert list(out["groups_0"].keys()) == [
+        assert out["groups_0"].keys == (
             "phenotype",
             "response",
             "other",
-        ]
-        assert out["groups_0"]["phenotype"].value == ["CD8", "Treg"]
-        assert out["groups_0"]["response"].value == [1, 2, 3]
-        assert out["groups_0"]["other"].value is None
+        )
+        assert out["groups_0"].queries["phenotype"].value == ["CD8", "Treg"]
+        assert out["groups_0"].queries["response"].value == [1, 2, 3]
+        assert out["groups_0"].queries["other"].value is None
 
     def test_normalize_rejects_invalid_outer_type(self):
         """Invalid outer target configs raise TypeError."""
-        nrm = TargetConfigNormalizer()
-
         with pytest.raises(TypeError, match=r"must be None"):
-            nrm.normalize(123, name="groups")
+            QueryConfigNormalizer.normalize(123, name="groups")
 
     def test_normalize_rejects_invalid_list_entries(self):
-        """Invalid list entries raise TypeError even when lists are allowed."""
-        nrm = TargetConfigNormalizer(allow_list=True)
-
+        """Invalid list entries raise TypeError."""
         with pytest.raises(TypeError, match=r"entries must be strings"):
-            nrm.normalize([123], name="groups")
+            QueryConfigNormalizer.normalize([123], name="groups")
 
     def test_normalize_fields(self):
         """normalize_fields normalizes the configured fields in-place."""
-        nrm = TargetConfigNormalizer()
         in_dict = {
             "column": {"phenotype": ["CD8", "Treg"]},
             "groups": {"response": [1, 2, 3], "other": None},
             "table": "cell_table",
         }
-        out = nrm.normalize_fields(in_dict)
-        assert out["table"] == "cell_table"
-        assert list(out["column"].keys()) == ["column_0"]
-        assert out["column"]["column_0"]["phenotype"].value == ["CD8", "Treg"]
-        assert out["groups"]["groups_0"]["response"].value == [1, 2, 3]
+        out = QueryConfigNormalizer.from_fields(in_dict)
+        assert out.base_config["table"] == "cell_table"
+        assert list(out.column.keys()) == ["column_0"]
+        assert out.column["column_0"].queries["phenotype"].value == [
+            "CD8",
+            "Treg",
+        ]
+        assert out.groups["groups_0"].queries["response"].value == [1, 2, 3]
 
     def test_get_table_target_configs(self):
         """get_table_target_configs returns truthy when columns exist."""
@@ -233,29 +226,25 @@ class TestTargetConfigNormalizer:
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
         table.obs["response"] = [1, 2, 3]
 
-        nrm = TargetConfigNormalizer()
-        column = nrm.normalize("phenotype", name="column")
-        resolved = nrm._get_table_target_configs(
-            "test", table, column, name="column"
-        )
-        assert "phenotype" in resolved
-        assert resolved["phenotype"].value is None
-        bad = nrm.normalize("missing", name="column")
-        assert not nrm._get_table_target_configs(
-            "test", table, bad, name="column"
-        )
-
-        assert not nrm._get_table_target_configs(
-            "test", table, {}, name="column"
-        )
+        out = QueryConfigNormalizer.from_fields({"column": "phenotype"})
+        out.flatten(element_id="test", table=table)
+        assert "phenotype" in out.column
+        assert out.column["phenotype"].value is None
+        #
+        bad = QueryConfigNormalizer.from_fields({"column": "missing"})
+        bad.flatten(element_id="test", table=table)
+        assert not bad.column
+        #
+        bad = QueryConfigNormalizer()
+        bad.flatten(element_id="test", table=table)
+        assert not bad.column
 
     def test_get_table_target_fields_filters_each_field(self):
         """get_table_target_fields keeps only resolvable target fields."""
         table = AnnData(np.zeros((3, 1)))
         table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
 
-        nrm = TargetConfigNormalizer()
-        config = nrm.normalize_fields(
+        config = QueryConfigNormalizer.from_fields(
             {
                 "column": "phenotype",
                 "groups": "missing",
@@ -263,53 +252,25 @@ class TestTargetConfigNormalizer:
             }
         )
 
-        out = nrm.get_table_target_fields("cell_table", table, config)
+        config.flatten(element_id="cell_table", table=table)
         # pylint: disable=no-member
-        column_name = list(out["column"].keys())
+        column_name = list(config.column.keys())
         assert list(column_name) == ["phenotype"]
         #
-        assert isinstance(out, dict)
-        column = dict(out["column"])
+        assert isinstance(config.column, dict)
+        column = dict(config.column)
         assert column["phenotype"].field == "phenotype"
-        assert not out["groups"]
-        assert out["table"] == "cell_table"
-
-    def test_annotation_drops_empty(self):
-        """Annotation drops empty normalized fields."""
-        nrm = TargetConfigNormalizer()
-        assert nrm.annotation() == {}
-
-        out = nrm.annotation(column="phenotype")
-        assert list(out.keys()) == ["column"]
-        assert "column_0" in out["column"]
-
-    def test_annotation_keeps_non_empty_kwargs(self):
-        """Annotation keeps non-empty extra keyword values only."""
-        nrm = TargetConfigNormalizer()
-
-        out = nrm.annotation(column="phenotype")
-        assert out == {
-            "column": {
-                "column_0": {
-                    "phenotype": TargetConfig(field="phenotype", value=None)
-                }
-            }
-        }
+        assert not config.groups
+        assert config.base_config["table"] == "cell_table"
 
     def test_flatten_removes_numbered_keys(self):
-        """Flatten removes numbered wrappers around TargetConfig values."""
-        nrm = TargetConfigNormalizer()
-        normalized = nrm.normalize("phenotype", name="column")
-        normalized["other_0"] = {"ignored": TargetConfig("ignored")}
+        """Flatten removes numbered wrappers around QueryConfig values."""
+        normalized = QueryConfigNormalizer.normalize("phenotype", name="column")
 
-        out = nrm.flatten(normalized, name="column")
+        out = QueryConfigNormalizer._flatten_one_query(
+            normalized, name="column"
+        )
 
         assert list(out) == ["phenotype"]
-        assert isinstance(out["phenotype"], TargetConfig)
-
-    def test_flatten_raises_when_values_are_not_target_configs(self):
-        """Flatten rejects malformed normalized target mappings."""
-        nrm = TargetConfigNormalizer()
-
-        with pytest.raises(TypeError, match=r"Expected TargetConfig"):
-            nrm.flatten({"column_0": {"phenotype": {}}}, name="column")
+        assert isinstance(out["phenotype"], QueryConfig)
+        assert "column_0" not in out

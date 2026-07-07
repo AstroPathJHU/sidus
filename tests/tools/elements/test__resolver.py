@@ -17,7 +17,10 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
 )
-from sidus.tools.elements._input_parsers import ElementRequestNormalizer
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
+)
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._resolver import (
     AnnotatedResolver,
@@ -25,7 +28,6 @@ from sidus.tools.elements._resolver import (
     build_element_requests,
     resolve_element_requests,
 )
-from sidus.tools.elements._target_config import TargetConfig
 from tests._helpers_tests import (
     _dummy_sdata,
     _test_polygons,
@@ -138,9 +140,9 @@ class TestElementResolverTables:
             element_id="test_rna",
             sampleid=sampleid,
             column=(
-                {"total_counts": TargetConfig(field="total_counts")}
+                {"total_counts": QueryConfig(field="total_counts")}
                 if column == "total_counts"
-                else None
+                else {}
             ),
         )
 
@@ -372,8 +374,8 @@ class TestElementResolverElementConfigMerging:
 
         assert {es.elements[0].sampleid} == {"test"}
         assert {es.elements[0].element_id} == {"test_shapes"}
-        idx_name = TargetConfig(field="total_counts")
-        assert es.elements[0].column == {"column_0": {"total_counts": idx_name}}
+        idx_name = QueryConfig(field="total_counts")
+        assert es.elements[0].column == {"total_counts": idx_name}
 
     def test_global_element_selector_replicates_across_samples(self, image_cyx):
         """Global element selectors are resolved within each sample scope."""
@@ -727,28 +729,6 @@ class TestElementResolverIncrementalRequests:
                 sampleid={"test": {"elements": "hires_image"}},
             )
 
-    def test_should_resolve_pre_normalized_request_set(self, image_cyx):
-        """Pre-normalized request sets should be resolvable by resolver."""
-        sdata = _dummy_sdata(image_cyx)
-        normalizer = ElementRequestNormalizer(
-            sdata, DataElementType.IMAGES, SpatialContext()
-        )
-        request_set = normalizer.normalize_inputs(
-            sampleid="test",
-            element_ids={"images": "hires_image"},
-        )
-        resolver = ElementResolver.from_inputs(
-            data=sdata, element_type=DataElementType.IMAGES
-        )
-        resolver.request_set = ElementRequestSet()
-        resolver.add_requests(request_set)
-
-        out = resolver.resolve()
-
-        assert [(e.element_type, e.element_id) for e in out] == [
-            (DataElementType.IMAGES, "test_hires_image")
-        ]
-
     def test_resolve_should_be_idempotent(self, image_cyx):
         """Repeated ``resolve`` calls should not duplicate resolved elements."""
         sdata = _dummy_sdata(image_cyx)
@@ -800,9 +780,9 @@ class TestResolverRequestWorkflow:
         )
         out_sdata, elements, context = resolve_element_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type=None,
+            context=context_request,
+            request_set=request_set,
         )
 
         assert out_sdata is sdata
@@ -829,15 +809,15 @@ class TestResolverRequestWorkflow:
 
         _ = resolve_element_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type="images",
+            context=context_request,
+            request_set=request_set,
         )
         _ = resolve_element_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type="images",
+            context=context_request,
+            request_set=request_set,
         )
 
         assert len(request_set.sample) == in_sample
@@ -856,9 +836,9 @@ class TestResolverRequestWorkflow:
         )
         out_sdata, _, _ = resolve_element_requests(
             data=normalized_sdata,
-            request_set=request_set,
-            context=context_request,
             element_type="images",
+            context=context_request,
+            request_set=request_set,
         )
         assert out_sdata is normalized_sdata
 
@@ -903,12 +883,12 @@ class TestAnnotatedResolver:
             element_type="shapes",
             sampleid="test",
         ).resolve()
-
+        queries = QueryConfigNormalizer.from_fields({"column": "phenotype"})
         out = AnnotatedResolver(
             data=sdata,
             elements=elements,
             element_type="shapes",
-        ).resolve(column="phenotype")
+        ).resolve(queries)
 
         assert len(out) == 1
         assert "phenotype" in out[0].column
@@ -924,12 +904,12 @@ class TestAnnotatedResolver:
             element_type="shapes",
             sampleid="test",
         ).resolve()
-
+        queries = QueryConfigNormalizer.from_fields({"column": "total_counts"})
         out = AnnotatedResolver(
             data=sdata,
             elements=elements,
             element_type="shapes",
-        ).resolve(column="total_counts")
+        ).resolve(queries)
 
         assert len(out) == 1
         assert "total_counts" in out[0].column
@@ -954,6 +934,7 @@ class TestAnnotatedResolver:
             element_type="shapes",
             sampleid="test",
         ).resolve()
+        queries = QueryConfigNormalizer.from_fields({"column": "total_counts"})
 
         with pytest.raises(
             ValueError,
@@ -963,4 +944,4 @@ class TestAnnotatedResolver:
                 data=sdata,
                 elements=elements,
                 element_type="shapes",
-            ).resolve(column="total_counts")
+            ).resolve(queries)

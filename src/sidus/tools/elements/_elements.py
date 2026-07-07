@@ -20,9 +20,9 @@ from sidus.shared.utils._spatial import (
 )
 from sidus.shared.utils._tables import get_sidus_keys
 from sidus.shared.utils._utils import _parse_dataclass_fields
-from sidus.tools.elements._target_config import (
-    TargetConfig,
-    TargetConfigNormalizer,
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
 )
 
 
@@ -96,10 +96,12 @@ class ElementRequest:
     element_type: DataElementType | None = None
     sampleid: str | None = None
     direct: bool = False
-    kwargs: dict[str, Any] = field(default_factory=dict)
+    kwargs: dict[str, Any] | QueryConfigNormalizer = field(
+        default_factory=QueryConfigNormalizer
+    )
 
     def __post_init__(self):
-        self.kwargs = TargetConfigNormalizer().normalize_fields(self.kwargs)
+        self.kwargs = QueryConfigNormalizer.from_fields(self.kwargs)
 
     @classmethod
     def from_inputs(
@@ -297,7 +299,7 @@ class ElementRequest:
             element_type=other.element_type or self.element_type,
             sampleid=other.sampleid or self.sampleid or sampleid,
             direct=self.direct or other.direct,
-            kwargs={**self.kwargs, **other.kwargs},
+            kwargs=self.kwargs.merge(other.kwargs),
         )
 
         if (
@@ -555,6 +557,21 @@ class BaseElement:
         """Return a stable logical layer identifier for this element."""
         return self.name or self.element_id
 
+    def iter_fields(
+        self,
+        field_names: Sequence[str] | None = None,
+        *,
+        return_empty: bool = False,
+    ):
+        """Iterate over the fields of this element."""
+        if field_names is None:
+            field_names = BaseElement.config_fields(self.element_type)
+        for name in field_names:
+            if hasattr(self, name):
+                value = getattr(self, name)
+                if (return_empty and not value) or (not return_empty and value):
+                    yield name, value
+
 
 def _preferred_coordinate_system_from_list(
     sdata: SpatialData,
@@ -757,8 +774,8 @@ class ShapesElement(SpatialElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.SHAPES
 
-    column: Mapping[str, TargetConfig] | None = None
-    groups: Mapping[str, TargetConfig] | None = None
+    column: Mapping[str, QueryConfig] = field(default_factory=dict)
+    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
     table_name: str | None = None
     instance_key: str | None = None
 
@@ -769,8 +786,8 @@ class PointsElement(SpatialElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.POINTS
 
-    column: Mapping[str, TargetConfig] | None = None
-    groups: Mapping[str, TargetConfig] | None = None
+    column: Mapping[str, QueryConfig] = field(default_factory=dict)
+    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
     table_name: str | None = None
     instance_key: str | tuple[str, str] | None = None
 
@@ -781,8 +798,8 @@ class TablesElement(BaseElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.TABLES
 
-    column: Mapping[str, TargetConfig] | None = None
-    groups: Mapping[str, TargetConfig] | None = None
+    column: Mapping[str, QueryConfig] = field(default_factory=dict)
+    groups: Mapping[str, QueryConfig] = field(default_factory=dict)
     layer_name: str | None = None
     dtype: str | None = None
 

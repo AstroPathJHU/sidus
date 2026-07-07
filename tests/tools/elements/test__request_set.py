@@ -15,7 +15,7 @@ from sidus.tools.elements._request_set import (
 class TestElementRequestSet:
     """Tests for request-set lifecycle helpers and merge behavior."""
 
-    def test_should_extend_request_sets_when_additional_requests_are_added(
+    def test_should_parse_request_sets_input(
         self,
     ):
         """Extending request sets should merge sample_base, append requests."""
@@ -25,26 +25,14 @@ class TestElementRequestSet:
             element=[ElementRequest(element_type="images")],
             base_config={"scale": 1},
         )
-        second = ElementRequestSet(
-            sample_base={"sampleA": {"foo": "two", "bar": "x"}},
-            sample=[ElementRequest(sampleid="sampleB")],
-            element=[ElementRequest(element_type="shapes")],
-            base_config={"scale": 2, "bbox": (0, 1, 0, 1)},
-        )
+        assert first.sample_base["sampleA"].base_config == {"foo": "one"}
+        assert len(first.sample) == 1
+        assert len(first.element) == 1
+        assert first.base_config.base_config["scale"] == 1
 
-        first.extend(second)
-
-        assert first.sample_base["sampleA"] == {"foo": "two", "bar": "x"}
-        assert len(first.sample) == 2
-        assert len(first.element) == 2
-        assert first.base_config["scale"] == 2
-        assert first.base_config["bbox"] == (0, 1, 0, 1)
-
-    def test_should_return_none_sample_scope_when_no_samples_are_requested(
-        self,
-    ):
-        """Empty request sets should resolve in the ``None`` sample scope."""
-        assert ElementRequestSet().sample_scopes() == [None]
+    def test_should_return_none_samples_when_no_samples_are_requested(self):
+        """Empty request sets should resolve in the ``None`` samples."""
+        assert ElementRequestSet().samples == [None]
 
 
 class TestElementRequestSetCandidates:

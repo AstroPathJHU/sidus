@@ -23,7 +23,7 @@ from sidus.shared.utils._tables import (
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
-from sidus.tools.elements._target_config import TargetConfig
+from sidus.tools.elements._query_config import QueryConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
@@ -441,7 +441,7 @@ class TablesFilter:
 
     @staticmethod
     def __evaluate_obsm_condition(
-        obsm_field: ak.Array, value: TargetConfig
+        obsm_field: ak.Array, value: QueryConfig
     ) -> ak.Array:
         """Evaluate the condition for awkward obsm fields."""
         val = value.vals
@@ -466,7 +466,7 @@ class TablesFilter:
 
     def _handle_tables_groups_filter(
         self,
-        groups: Mapping[str, TargetConfig] = MappingProxyType({}),
+        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
         table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
     ) -> np.ndarray | None:
@@ -522,7 +522,7 @@ class TablesFilter:
 
     def _handle_obsm_groups_filter(
         self,
-        groups: Mapping[str, TargetConfig] = MappingProxyType({}),
+        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
         table: str | AnnData | None = None,
     ) -> ak.Array | None:
         #
@@ -549,7 +549,7 @@ class TablesFilter:
 
     def handle_groups_filter(
         self,
-        groups: Mapping[str, TargetConfig] = MappingProxyType({}),
+        groups: Mapping[str, QueryConfig] = MappingProxyType({}),
         table: str | AnnData | None = None,
         column: str | list[str] | None = None,
         common_mask: np.ndarray | None = None,

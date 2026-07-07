@@ -17,8 +17,8 @@ from sidus.tools.elements._elements import (
     ElementRequest,
     SpatialContext,
 )
+from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementRequestSet
-from sidus.tools.elements._target_config import TargetConfigNormalizer
 
 
 class _ElementInputParser:
@@ -117,7 +117,6 @@ class ElementRequestNormalizer:
         if context is None:
             context = SpatialContext()
         self._coordinate_system = context.coordinate_system
-        self._target_config_normalizer = TargetConfigNormalizer()
 
     @staticmethod
     def _direct_element_key(
@@ -222,6 +221,17 @@ class ElementRequestNormalizer:
             as_mapping=as_mapping,
         )
 
+    @staticmethod
+    def _parse_configs(
+        value: str | Sequence[str] | Mapping[str, Any] | None,
+    ) -> tuple[dict[str | int | None, Any], bool]:
+        """Parse configs into a mapping of keys to values."""
+        if _is_seq(value):
+            return dict(enumerate(value)), False
+        if isinstance(value, Mapping) and not isinstance(value, DataTree):
+            return dict(value), True
+        return {None: value}, True
+
     def normalize(
         self,
         value: str | Sequence[str] | Mapping[str, Any] | None,
@@ -229,63 +239,34 @@ class ElementRequestNormalizer:
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
         """Normalize sample/element-like input to list of mappings."""
-        if isinstance(value, Mapping) and not isinstance(value, DataTree):
-            out = []
-            for key, val in value.items():
-                out.append(
-                    self._normalize_one_named_config(
-                        val, element_type, sampleid, key
-                    )
-                )
-            return out
-
-        if _is_seq(value):
-            out = []
-            for key, val in enumerate(value):
-                out.append(
-                    self._normalize_one_named_config(
-                        val, element_type, sampleid, key, as_mapping=False
-                    )
-                )
-            return out
+        configs, as_mapping = self._parse_configs(value)
         return [
             self._normalize_one_named_config(
-                value, element_type, sampleid, None
+                val, element_type, sampleid, key, as_mapping=as_mapping
             )
+            for key, val in configs.items()
         ]
-
-    def _normalize_one_sample_mapping(
-        self, sampleid: str | None, config: Mapping[str, Any] | None
-    ) -> tuple[dict[str, Any], list[ElementRequest]]:
-        """Normalize one sample-level config mapping."""
-        config = {} if config is None else config
-        #
-        if isinstance(config, Mapping) and not isinstance(config, DataTree):
-            config = dict(config)
-            elements = config.pop("elements", None)
-            sample_base = self._target_config_normalizer.normalize_fields(
-                config
-            )
-        else:
-            elements = config
-            sample_base = {}
-        #
-        sample_elements = self.normalize(elements, sampleid=sampleid)
-        #
-        return sample_base, sample_elements
 
     def _normalize_sample_mappings(
         self, value: Mapping[str, Mapping[str, Any]] | None
-    ) -> tuple[dict[str, dict[str, Any]], list[ElementRequest]]:
+    ) -> tuple[dict[str, QueryConfigNormalizer], list[ElementRequest]]:
         """Normalize sample-level config mappings."""
         #
         sample_configs = {}
         sample_elements = []
         #
         for sampleid, config in value.items():
-            sample_base, sample_element = self._normalize_one_sample_mapping(
-                sampleid, config
-            )
+            pconf = {} if config is None else config
+            #
+            if isinstance(pconf, Mapping) and not isinstance(pconf, DataTree):
+                pconf = dict(pconf)
+                elements = pconf.pop("elements", None)
+                sample_base = QueryConfigNormalizer.from_fields(pconf)
+            else:
+                elements = pconf
+                sample_base = {}
+            #
+            sample_element = self.normalize(elements, sampleid=sampleid)
             sample_configs[sampleid] = sample_base
             sample_elements.extend(sample_element)
         #
@@ -293,21 +274,22 @@ class ElementRequestNormalizer:
 
     def normalize_samples(
         self, value: str | int | Sequence[str] | Mapping[str, Any] | None
-    ) -> tuple[dict[str, Any], list[ElementRequest]]:
+    ) -> tuple[dict[str, QueryConfigNormalizer], list[ElementRequest]]:
         """Normalize sample configs."""
         if value is None:
             return {}, []
         #
+        value = [value] if isinstance(value, str | int) else value
+        #
         if isinstance(value, Mapping):
             return self._normalize_sample_mappings(value)
-        #
-        value = [value] if isinstance(value, str | int) else value
         #
         if not _is_seq(value):
             raise TypeError(
                 "Sample configs must be a mapping, string, int, list/tuple, or "
                 f"None; got {type(value).__name__}."
             )
+        #
         if all(isinstance(v, str | int) for v in value):
             return self._normalize_sample_mappings(dict.fromkeys(value, None))
         #
@@ -330,18 +312,19 @@ class ElementRequestNormalizer:
             return []
         # This is already parsed by the ElementInputParser to a dict
         # of element_type to the input request.
-        value = dict(value)
-        element_configs: list[ElementRequest] = []
-        #
-        for element_type, element in value.items():
+        elements_to_parse = {
+            k: v
+            for k, v in value.items()
             if (
-                self.element_type is not None
-                and element_type not in self.element_type
-            ) or element is None:
-                continue
-            element_configs.extend(self.normalize(element, element_type))
-        #
-        return element_configs
+                v is not None
+                and (self.element_type is None or k in self.element_type)
+            )
+        }
+        return [
+            r
+            for k, val in elements_to_parse.items()
+            for r in self.normalize(val, element_type=k)
+        ]
 
     def normalize_inputs(
         self,
@@ -359,5 +342,6 @@ class ElementRequestNormalizer:
         #
         sample_base, sample = self.normalize_samples(sampleid)
         element = self.normalize_elements(element_ids)
+        base_config = QueryConfigNormalizer.from_fields(kwargs)
         #
-        return ElementRequestSet(sample_base, sample, element, dict(kwargs))
+        return ElementRequestSet(sample_base, sample, element, base_config)

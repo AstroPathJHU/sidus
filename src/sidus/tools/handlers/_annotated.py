@@ -23,10 +23,10 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     UpdateScope,
 )
+from sidus.tools.elements._query_config import QueryConfig
 from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
-from sidus.tools.elements._target_config import TargetConfig
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesFilter
 
@@ -59,8 +59,8 @@ class AnnotatedHandler(DataHandlerBase):
         return anno
 
     def _query_anno_table_filters(
-        self, anno: GeoDataFrame | dd.DataFrame, groups: dict[str, TargetConfig]
-    ) -> tuple[GeoDataFrame | dd.DataFrame, dict[str, TargetConfig]]:
+        self, anno: GeoDataFrame | dd.DataFrame, groups: dict[str, QueryConfig]
+    ) -> tuple[GeoDataFrame | dd.DataFrame, dict[str, QueryConfig]]:
         """Query the shapes filters on the ganno and return rest."""
         table_filters = {}
         #
@@ -83,8 +83,8 @@ class AnnotatedHandler(DataHandlerBase):
         self,
         anno: GeoDataFrame | dd.DataFrame,
         table_name: str,
-        column: dict[str, TargetConfig],
-        table_filters: dict[str, TargetConfig],
+        column: dict[str, QueryConfig],
+        table_filters: dict[str, QueryConfig],
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         tables_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
@@ -149,7 +149,7 @@ class AnnotatedHandler(DataHandlerBase):
             index_name = "index" if index_names[0] is None else index_names[0]
             self.set_attrs(
                 element.element_id,
-                column={index_name: TargetConfig(index_name)},
+                column={index_name: QueryConfig(index_name)},
             )
         if not element.groups:
             self.set_attrs(element.element_id, groups={})

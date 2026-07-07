@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Self
 
 from sidus.tools.elements._elements import DataElementType, ElementRequest
+from sidus.tools.elements._query_config import QueryConfigNormalizer
 
 
 @dataclass(frozen=True)
@@ -26,10 +27,33 @@ class ElementRequestSet:
         base_config: Resolver-level default configuration.
     """
 
-    sample_base: dict[str | None, dict[str, Any]] = field(default_factory=dict)
+    sample_base: dict[str, Any] | dict[str | None, QueryConfigNormalizer] = (
+        field(default_factory=dict)
+    )
     sample: list[ElementRequest] = field(default_factory=list)
     element: list[ElementRequest] = field(default_factory=list)
-    base_config: dict[str, Any] = field(default_factory=dict)
+    base_config: dict[str, Any] | QueryConfigNormalizer = field(
+        default_factory=QueryConfigNormalizer
+    )
+
+    def __post_init__(self) -> None:
+        """Normalize base config and sample base to QueryConfigNormalizer."""
+        self.base_config = QueryConfigNormalizer.from_fields(self.base_config)
+        for sampleid, config in self.sample_base.items():
+            self.sample_base[sampleid] = QueryConfigNormalizer.from_fields(
+                config
+            )
+
+    @property
+    def samples(self) -> list[str | None]:
+        """Return deterministic samples implied by the request set."""
+        samples = {r.sampleid for r in self.sample if r.sampleid is not None}
+        samples.update(
+            {r.sampleid for r in self.element if r.sampleid is not None}
+        )
+        if not samples:
+            return [None]
+        return sorted(samples)
 
     @staticmethod
     def _request_key(
@@ -203,47 +227,3 @@ class ElementRequestSet:
         return self._with_missing_type_defaults(
             sampleid, candidates, sample_defaults, element_type
         )
-
-    def extend(self, other: Self) -> None:
-        """Merge another request set into this one.
-
-        Later non-``None`` values override earlier values for shared config
-        keys.
-        """
-        for sampleid, config in other.sample_base.items():
-            out = dict(self.sample_base.get(sampleid, {}))
-            out = {
-                **out,
-                **{
-                    key: value
-                    for key, value in config.items()
-                    if value is not None
-                },
-            }
-            self.sample_base[sampleid] = out
-        #
-        self.sample.extend(other.sample)
-        self.element.extend(other.element)
-        #
-        for key, value in other.base_config.items():
-            if value is not None:
-                self.base_config[key] = value
-
-    def copy(self) -> Self:
-        """Return a shallow copy of this request set."""
-        return ElementRequestSet(
-            sample_base={k: dict(v) for k, v in self.sample_base.items()},
-            sample=list(self.sample),
-            element=list(self.element),
-            base_config=dict(self.base_config),
-        )
-
-    def sample_scopes(self) -> list[str | None]:
-        """Return deterministic sample scopes implied by the request set."""
-        samples = {r.sampleid for r in self.sample if r.sampleid is not None}
-        samples.update(
-            {r.sampleid for r in self.element if r.sampleid is not None}
-        )
-        if not samples:
-            return [None]
-        return sorted(samples)

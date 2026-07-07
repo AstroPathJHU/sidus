@@ -201,7 +201,9 @@ class SpatialPlot:
         #
         return elements_to_plot
 
-    def _check_imvisible_deprecation(self, imvisible, elements_to_plot):
+    def _check_imvisible_deprecation(
+        self, imvisible, elements_to_plot: list[DataElementType]
+    ) -> list[DataElementType]:
         if imvisible is None:
             return elements_to_plot
         with sidus_warning():
