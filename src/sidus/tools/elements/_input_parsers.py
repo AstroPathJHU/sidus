@@ -67,16 +67,13 @@ class _ElementInputParser:
             context: Spatial context used for transform validation.
             element_ids: Explicit element selectors keyed by element type.
 
-
         Returns:
             An empty container and updated element-id mapping.
-
 
         Raises:
             TypeError: If ``data`` is not a supported direct element object.
             ValueError: If a direct element is provided with an explicit
                 selector for the same element type.
-
         """
         if not DataElementType.is_data_element_type(data):
             raise TypeError(
@@ -240,7 +237,11 @@ class ElementRequestNormalizer:
     def _normalize_sample_mappings(
         self, value: Mapping[str | int, Mapping[str, Any] | Any | None]
     ) -> tuple[dict[str | int, QueryConfigNormalizer], list[ElementRequest]]:
-        """Normalize sample-keyed configs into base configs and requests."""
+        """Normalize sample-keyed configs into base configs and requests.
+
+        Non-``None`` sample keys are normalized to strings so per-sample base
+        configs use the same keys as :attr:`~.ElementRequest.sampleid`.
+        """
         #
         sample_configs = {}
         sample_elements = []
@@ -256,8 +257,10 @@ class ElementRequestNormalizer:
                 elements = pconf
                 sample_base = QueryConfigNormalizer()
             #
-            sample_element = self.normalize(elements, sampleid=sampleid)
-            sample_configs[sampleid] = sample_base
+            sample = sampleid if sampleid is None else str(sampleid)
+            #
+            sample_element = self.normalize(elements, sampleid=sample)
+            sample_configs[sample] = sample_base
             sample_elements.extend(sample_element)
         #
         return sample_configs, sample_elements
@@ -274,7 +277,8 @@ class ElementRequestNormalizer:
                 that each include sample ID context.
 
         Returns:
-            Per-sample base configs and sample-scoped element requests.
+            Per-sample base configs keyed by normalized sample IDs and
+            sample-scoped element requests.
 
         Raises:
             TypeError: If ``value`` is not one of the accepted sample config
@@ -285,7 +289,7 @@ class ElementRequestNormalizer:
         if value is None:
             return {}, []
         #
-        if isinstance(value, Mapping):
+        if isinstance(value, Mapping) and not isinstance(value, DataTree):
             return self._normalize_sample_mappings(value)
         #
         value = [value] if isinstance(value, str | int) else value

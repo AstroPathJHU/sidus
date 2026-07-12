@@ -164,6 +164,14 @@ def image_multiscale_param(request):
 
 
 @pytest.fixture
+def image_multiscale():
+    """Medium multiscale 2D image (128x128) with 3 channels."""
+    return create_image(
+        ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True)
+    )
+
+
+@pytest.fixture
 def points_gdf():
     """Create simple point geometry data for datashader rendering tests."""
     gdf = gpd.GeoDataFrame(

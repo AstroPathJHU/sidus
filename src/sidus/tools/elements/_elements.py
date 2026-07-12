@@ -150,14 +150,22 @@ class ElementRequest:
     def _from_element_type(
         cls,
         value: ElementType,
-        element_type: DataElementType | str | None,
         sampleid: str | None = None,
         key: str | int | None = None,
         sdata: SpatialData | None = None,
         coordinate_system: str | None = None,
         kwargs: Mapping[str, Any] | None = None,
-    ) -> str:
-        """Register a direct element in ``sdata`` and return its key."""
+    ) -> Self:
+        """Register a direct element in ``sdata`` and return its request.
+
+        The generated element key has the form
+        ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
+        ``"input"`` and missing mapping keys use ``"0"``.
+        """
+        element_type = DataElementType.from_data(
+            value, coordinate_system=coordinate_system
+        )
+        #
         if sdata is None:
             msg = (
                 f"Cannot assign direct {element_type!r} element to generated "
@@ -167,7 +175,6 @@ class ElementRequest:
         #
         key = key or "0"
         sampleid = sampleid or "input"
-        element_type = element_type or "samples"
         #
         if not key.endswith(f"_{element_type}"):
             key = f"{key}_{element_type}"
@@ -182,13 +189,11 @@ class ElementRequest:
             )
             raise ValueError(msg)
         #
-        e = DataElementType.from_data(
-            value, coordinate_system=coordinate_system
-        )
-        #
         sdata[element_key] = value
         #
-        return cls(e, element_key, sampleid, key, direct=True, kwargs=kwargs)
+        return cls(
+            element_type, element_key, sampleid, key, direct=True, kwargs=kwargs
+        )
 
     @classmethod
     def _from_mapping(
@@ -273,7 +278,8 @@ class ElementRequest:
             key: Mapping key or sequence index associated with ``value``.
             sdata: Optional SpatialData container used to register direct
                 element objects. If provided, direct elements are added to
-                ``sdata`` and the generated key is returned as the element_id.
+                ``sdata`` and ``element_id`` is set to a generated key using
+                the detected element type.
             coordinate_system: Optional coordinate system used to validate
                 direct element objects. If provided, direct elements are
                 validated to ensure they are in the requested coordinate
@@ -294,9 +300,8 @@ class ElementRequest:
         if DataElementType.is_data_element_type(
             value, element_type, coordinate_system
         ):
-            cs = coordinate_system
             return cls._from_element_type(
-                value, element_type, sampleid, key, sdata, cs, kwargs
+                value, sampleid, key, sdata, coordinate_system, kwargs
             )
         #
         if isinstance(value, Mapping):

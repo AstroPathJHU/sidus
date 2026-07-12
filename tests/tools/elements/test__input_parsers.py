@@ -251,14 +251,14 @@ class TestElementRequestNormalizerSamplesElements:
         assert list(sample_base) == ["sampleA"]
         assert sample_elements == [
             ElementRequest(
-                name="img_samples",
-                element_id="sampleA_img_samples",
+                name="img_images",
+                element_id="sampleA_img_images",
                 element_type="images",
                 sampleid="sampleA",
                 direct=True,
             )
         ]
-        assert "sampleA_img_samples" in sdata
+        assert "sampleA_img_images" in sdata
 
     def test_normalize_samples_normalizes_integer_sampleid(self):
         """Integer sample IDs are converted to string request sample IDs."""
@@ -268,8 +268,45 @@ class TestElementRequestNormalizerSamplesElements:
 
         sample_base, sample_elements = nrm.normalize_samples(123)
 
-        assert list(sample_base) == [123]
+        assert list(sample_base) == ["123"]
         assert sample_elements == [ElementRequest(sampleid="123")]
+
+    def test_normalize_inputs_uses_normalized_sampleid_for_sample_base(self):
+        """String-normalized sample IDs keep sample-base configs reachable."""
+        nrm = ElementRequestNormalizer(
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
+        )
+
+        request_set = nrm.normalize_inputs(
+            sampleid={123: {"column": "phenotype"}}, element_ids={}
+        )
+        candidates = request_set.requests_for_sample("123", "tables")
+
+        assert list(request_set.sample_base) == ["123"]
+        assert candidates[0].sample_base.column == [
+            QueryConfigSet.parse("phenotype")
+        ]
+
+    def test_normalize_samples_treats_datatree_as_direct_input(
+        self, image_multiscale
+    ):
+        """DataTree sample input is parsed as data-like input, not mapping."""
+        nrm = ElementRequestNormalizer(
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
+        )
+
+        sample_base, sample = nrm.normalize_samples([image_multiscale])
+        assert list(sample_base) == []
+        assert sample == [
+            ElementRequest(
+                name="0_images",
+                element_id="input_0_images",
+                element_type="images",
+                sampleid="input",
+                direct=True,
+            )
+        ]
+        assert "input_0_images" in nrm.sdata
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""

@@ -416,20 +416,21 @@ class QueryConfig:
         values: pd.Series | np.ndarray | ak.Array,
         other: pd.Series | np.ndarray | ak.Array,
     ) -> np.ndarray:
-        """Apply the query to a set of values.
+        """Join two boolean query masks with this query's logical operator.
 
         Args:
-            values: Values to filter with this query.
-            other: Other values to join with this query.
+            values: Boolean mask produced by this query.
+            other: Existing boolean mask to join against. NumPy-backed masks
+                may be used as the output buffer by the underlying logical
+                operation.
 
         Returns:
-            A boolean array indicating which values match the
-            query and the other values.
+            A boolean array indicating which entries match the joined masks.
         """
         return LOGICAL_OPS[self.join](values, other, out=other)
 
 
-@dataclass(frozen=True)
+@dataclass
 class QueryConfigSet:
     """Collection of normalized field queries.
 
@@ -437,8 +438,8 @@ class QueryConfigSet:
     and downstream data filters: ``None``, one field name, one
     :class:`~.QueryConfig`, a mapping of field names to query values or query
     configuration mappings, or a sequence of those query entries. Sequence
-    entries querying the same field are merged with later entries taking
-    precedence.
+    inputs are flattened in order; repeated fields are preserved as separate
+    query configs.
     """
 
     queries: list[QueryConfig] = dataclass_field(default_factory=list)
@@ -452,10 +453,10 @@ class QueryConfigSet:
         """Normalize a query specification entry.
 
         Args:
-            queries: Query input to normalize into field-keyed query configs.
+            queries: Query input to normalize into query configs.
 
         Returns:
-            Mapping from requested field names to normalized query configs.
+            List of normalized query configs.
         """
         if queries is None:
             return []
@@ -509,7 +510,7 @@ class QueryConfigSet:
 
         Examples:
             >>> QueryConfigSet.parse("phenotype").queries
-            {"phenotype": QueryConfig(field="phenotype")}
+            [QueryConfig(field="phenotype")]
         """
         return cls(queries=cls._normalize(queries))
 
@@ -556,10 +557,11 @@ class QueryConfigSet:
         )
 
 
+@dataclass(repr=False, init=False)
 class QueryConfigNormalizer:
     """Normalize column/group-style query configurations.
 
-    Before flattening, ``column`` and ``groups`` contain query sets::
+    Before annotation parsing, ``column`` and ``groups`` contain query sets::
 
         [QueryConfigSet(QueryConfig(...)), QueryConfigSet(QueryConfig(...))]
 
@@ -585,18 +587,16 @@ class QueryConfigNormalizer:
         ...     {"column": "phenotype", "table": "cell_table"},
         ... )
         >>> n.column
-        [
-            QueryConfigSet(
-                queries={
-                    "phenotype": QueryConfig(field="phenotype")
-                }
-            )
-        ]
+        [QueryConfigSet(queries=[QueryConfig(field="phenotype")])]
         >>> n.base_config
         {"table": "cell_table"}
     """
 
     FILTER_FIELDS: ClassVar[tuple[str, str]] = ("column", "groups")
+
+    column: list[QueryConfigSet] = dataclass_field(default_factory=list)
+    groups: list[QueryConfigSet] = dataclass_field(default_factory=list)
+    base_config: dict[str, Any] = dataclass_field(default_factory=dict)
 
     def __init__(
         self,
@@ -619,24 +619,6 @@ class QueryConfigNormalizer:
         o += f"groups={self.groups!r})"
         return o
 
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, QueryConfigNormalizer):
-            return NotImplemented
-        return (
-            self.base_config == other.base_config
-            and self.column == other.column
-            and self.groups == other.groups
-        )
-
-    def __hash__(self) -> int:
-        return hash(
-            (
-                frozenset(self.base_config.items()),
-                frozenset(self.column),
-                frozenset(self.groups),
-            )
-        )
-
     @staticmethod
     def _normalize_field(
         name: str,
@@ -655,7 +637,7 @@ class QueryConfigNormalizer:
 
         Returned structure::
 
-            [QueryConfigSet(...)]}
+            [QueryConfigSet(...)]
 
         Used for ``column`` and ``groups`` key words. Existing
         :class:`~.QueryConfigSet` objects may be passed directly, but mappings
@@ -683,23 +665,16 @@ class QueryConfigNormalizer:
         """Normalize query fields inside a broader sample/element config.
 
         Normalizes by looking for ``"column"`` and ``"groups"`` in the
-        provided ``config`` and normalizes the values to numbered query
-        configs. The remaining keys are stored in ``base_config``. If
-        the input is already a :class:`~.QueryConfigNormalizer`, it
-        is returned unchanged.
+        provided ``config`` and normalizes each value to a list of query sets.
+        The remaining keys are stored in ``base_config``. If the input is
+        already a :class:`~.QueryConfigNormalizer`, it is returned unchanged.
 
         Examples:
             >>> n = QueryConfigNormalizer.normalize(
             ...     {"column": "phenotype", "table": "cell_table"},
             ... )
             >>> n.column
-            [
-                QueryConfigSet(
-                    queries={
-                        "phenotype": QueryConfig(field="phenotype")
-                    }
-                )
-            ]
+            [QueryConfigSet(queries=[QueryConfig(field="phenotype")])]
             >>> n.base_config
             {"table": "cell_table"}
         """

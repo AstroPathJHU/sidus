@@ -270,6 +270,57 @@ class TestQueryConfig:
                 "test", table, strict=True
             )
 
+    @pytest.mark.parametrize(
+        ("operator", "expected"),
+        [
+            ("eq", [False, True, False]),
+            ("ne", [True, False, True]),
+            ("gt", [False, False, True]),
+            ("ge", [False, True, True]),
+            ("lt", [True, False, False]),
+            ("le", [True, True, False]),
+        ],
+    )
+    def test_apply_returns_boolean_mask_when_operator_is_supported(
+        self, operator, expected
+    ):
+        """Supported scalar operators return value-level boolean masks."""
+        config = QueryConfig(field="score", value=2, operator=operator)
+
+        out = config.apply(np.array([1, 2, 3]))
+
+        np.testing.assert_array_equal(out, np.array(expected))
+
+    def test_apply_returns_boolean_mask_when_operator_is_between(self):
+        """BETWEEN applies inclusive lower and upper bounds."""
+        config = QueryConfig(field="score", value=[2, 4], operator="between")
+
+        out = config.apply(np.array([1, 2, 3, 4, 5]))
+
+        np.testing.assert_array_equal(
+            out, np.array([False, True, True, True, False])
+        )
+
+    @pytest.mark.parametrize(
+        ("join", "expected"),
+        [
+            ("and", [False, False, True]),
+            ("or", [True, True, True]),
+            ("xor", [True, True, False]),
+        ],
+    )
+    def test_apply_join_returns_joined_mask_when_binary_join(
+        self, join, expected
+    ):
+        """Binary logical joins combine this and existing query masks."""
+        config = QueryConfig(field="score", value=2, join=join)
+        values = np.array([True, False, True])
+        other = np.array([False, True, True])
+
+        out = config.apply_join(values, other)
+
+        np.testing.assert_array_equal(out, np.array(expected))
+
 
 class TestQueryConfigSet:
     """Tests for `QueryConfigSet` normalization helpers."""
@@ -280,6 +331,7 @@ class TestQueryConfigSet:
         out = QueryConfigSet.parse(config_set)
         assert isinstance(out, QueryConfigSet)
         assert out.queries == config_set.queries
+        assert out == config_set
 
     def test_parse_normalizes_none_to_empty_queries(self):
         """None normalizes to an empty query set."""
@@ -306,13 +358,13 @@ class TestQueryConfigSet:
         out = QueryConfigSet.parse({"phenotype": ["CD8", "Treg"]})
         assert out.queries[0].value == ["CD8", "Treg"]
 
-    def test_parse_merges_sequence_entries_by_field(self):
-        """Sequence entries merge with later fields winning."""
+    def test_parse_flattens_sequence_entries_in_order(self):
+        """Sequence entries are flattened and repeated fields are preserved."""
         out = QueryConfigSet.parse(
             ["phenotype", {"phenotype": "CD8"}, {"response": True}],
         )
 
-        assert set(out.fields) == {"phenotype", "response"}
+        assert out.fields == ["phenotype", "phenotype", "response"]
         assert out.queries[0].value is None
         assert out.queries[1].value == "CD8"
         assert out.queries[2].value is True
@@ -334,12 +386,12 @@ class TestQueryConfigSet:
 class TestQueryConfigNormalizer:
     """Tests for `QueryConfigNormalizer` field normalization."""
 
-    def test_normalize_returns_empty_dict_when_value_is_none(self):
-        """None normalizes to an empty dict."""
+    def test_normalize_returns_empty_list_when_value_is_none(self):
+        """None normalizes to an empty list."""
         assert not QueryConfigNormalizer._normalize_field("column", None)
 
-    def test_normalize_splits_list_entries_into_numbered_query_sets(self):
-        """List input becomes one numbered query set per list entry."""
+    def test_normalize_splits_list_entries_into_query_sets(self):
+        """List input becomes one query set per list entry."""
         out = QueryConfigNormalizer._normalize_field(
             "groups", ["phenotype", {"response": None}]
         )
@@ -348,8 +400,8 @@ class TestQueryConfigNormalizer:
         assert "phenotype" in out[0].fields
         assert "response" in out[1].fields
 
-    def test_normalize_wraps_mapping_in_single_numbered_query_set(self):
-        """Mapping input is normalized into one numbered QueryConfigSet."""
+    def test_normalize_wraps_mapping_in_single_query_set(self):
+        """Mapping input is normalized into one QueryConfigSet."""
         out = QueryConfigNormalizer._normalize_field(
             "groups",
             {
@@ -365,8 +417,8 @@ class TestQueryConfigNormalizer:
         assert out[0].queries[1].value == [1, 2, 3]
         assert out[0].queries[2].value is None
 
-    def test_normalize_preserves_preconfigured_numbered_mapping(self):
-        """Preconfigured numbered QueryConfigSet mappings are preserved."""
+    def test_normalize_preserves_preconfigured_mapping(self):
+        """Preconfigured QueryConfigSet mappings are preserved."""
         config_set = QueryConfigSet.parse("phenotype")
 
         out = QueryConfigNormalizer._normalize_field("groups", config_set)

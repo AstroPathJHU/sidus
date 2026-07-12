@@ -23,11 +23,7 @@ from sidus.tools.elements._elements import (
     shapes,
     tables,
 )
-from sidus.tools.elements._query_config import (
-    QueryConfigNormalizer,
-)
-
-# pylint: disable=protected-access
+from sidus.tools.elements._query_config import QueryConfigNormalizer
 
 
 class TestDataElementType:
@@ -62,6 +58,20 @@ class TestDataElementType:
         """Unsupported element type filters raise TypeError."""
         with pytest.raises(TypeError, match="Invalid element_type"):
             DataElementType.parse(100)
+
+    @pytest.mark.parametrize(
+        ("element_type", "expected"),
+        [
+            ("images", DataElementType.IMAGES),
+            (["images"], DataElementType.IMAGES),
+            (["images", "tables"], None),
+        ],
+    )
+    def test_parse_returns_scalar_when_as_list_is_false(
+        self, element_type, expected
+    ):
+        """Scalar parsing returns one enum or None for multiple inputs."""
+        assert DataElementType.parse(element_type, as_list=False) == expected
 
 
 class TestDataElementTypeDirectInput:
@@ -214,6 +224,24 @@ class TestElementRequestDirectInput:
         assert out == expected
         #
         assert f"input_{name}_images" in sdata
+
+    def test_should_infer_direct_element_key_type_when_type_is_omitted(self):
+        """Direct element keys use the detected type when type is omitted."""
+        sdata = SpatialData()
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        out = ElementRequest.parse(
+            value=image, key="img", sampleid="sampleA", sdata=sdata
+        )
+
+        assert out == ElementRequest(
+            name="img_images",
+            element_id="sampleA_img_images",
+            sampleid="sampleA",
+            element_type="images",
+            direct=True,
+        )
+        assert "sampleA_img_images" in sdata
 
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
