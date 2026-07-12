@@ -27,7 +27,7 @@ class FindHVGScanpy(TablesAnalyzer):
     steps from `scanpy`.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
@@ -60,8 +60,8 @@ class FindHVGScanpy(TablesAnalyzer):
         """Run basic scanpy hvg pipeline.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             normalize: Keyword argument mapping for
                 :func:`scanpy.pp.normalize_total`.
             log1p: Keyword argument mapping for
@@ -107,9 +107,9 @@ def basic_scanpy(
     steps from `scanpy`.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         normalize: Keyword argument mapping for
             :func:`scanpy.pp.normalize_total`.
         log1p: Keyword argument mapping for
@@ -135,7 +135,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     up R and checks for `Seurat` installation on `init`.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         use_x: Put `SCTransform` scaled.data into :attr:`~anndata.AnnData.X`
             and store the data in :attr:`~anndata.AnnData.X` with a new
             :attr:`~anndata.AnnData.layers` indicated by this variable
@@ -411,9 +411,9 @@ def sctransform(
     exist in :attr:`~anndata.AnnData.obs`.
 
     Args:
-        %(FindHVGSCTransform:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{FindHVGSCTransform:args}s
+        %{on_project}s
+        %{on_samples}s
         **kwargs: Keyword arguments passed to `SCTransform`. For the arg
                 names, use '_' instead of '.'.
     """

@@ -1,7 +1,7 @@
 """transformation, coordinate system and bounding box utilities."""
 
 from collections.abc import Mapping
-from typing import NamedTuple, Self
+from typing import NamedTuple, Self, TypeAlias
 
 import dask.dataframe as dd
 import numpy as np
@@ -24,7 +24,9 @@ from sidus.shared.utils._utils import _as_2d
 
 
 def _validate_transform_attrs(
-    element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame,
+    element: (
+        AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None
+    ),
     default_transform: str | None = None,
 ):
     """Validate that the element has the necessary transforms attr."""
@@ -193,7 +195,7 @@ def _validate_transforms(
 
     See :func:`~._validate_coordinate_system` for coordinate system
     validation behavior and deviations from
-    :func:`spatialdata.transformation.get_transformation.
+    :func:`~spatialdata.transformation.get_transformation`.
 
 
     Args:
@@ -224,6 +226,13 @@ def _validate_transforms(
         )
     #
     return transforms
+
+
+BBoxInputType: TypeAlias = (
+    dict[str, float | tuple[float, float]]
+    | tuple[float, float, float, float]
+    | tuple[float, float, float, float, float, float]
+)
 
 
 class BBox(NamedTuple):
@@ -286,12 +295,7 @@ class BBox(NamedTuple):
     @classmethod
     def from_input(
         cls,
-        bbox: (
-            dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
+        bbox: BBoxInputType | None = None,
     ) -> Self | None:
         """Normalize the bounding box input to a named tuple.
 

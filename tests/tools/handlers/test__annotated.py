@@ -4,17 +4,18 @@ import pytest
 from spatialdata import get_extent
 
 from sidus.tools.handlers._annotated import ShapesHandler
-from tests._helpers_tests import _dummy_sdata, _test_polygons
+from tests._helpers_tests import _test_polygons
 
 
 class TestShapesHandler:
     """Tests for `ShapesHandler`."""
 
     @pytest.mark.parametrize("column", [None, "total_counts", "phenotype"])
-    def test_shape_output_when_column_is_specified(self, column):
+    def test_shape_output_when_column_is_specified(self, mock_sdata, column):
         """Test basic shape accessor."""
-        sdata = _dummy_sdata()
-        shape_handler = ShapesHandler.from_inputs(sdata, "test", column=column)
+        shape_handler = ShapesHandler.from_inputs(
+            mock_sdata, "test", column=column
+        )
 
         shapes = shape_handler.get_shapes()
         shape = shapes["test_shapes"]
@@ -26,7 +27,7 @@ class TestShapesHandler:
         if column is not None:
             assert column in shape.columns
         #
-        r, c = sdata["test_shapes"].shape
+        r, c = mock_sdata["test_shapes"].shape
         # index column should always be added
         if column == "total_counts":
             # also add the column input from table to the shape
@@ -37,14 +38,13 @@ class TestShapesHandler:
             assert shape.shape == (r, c + 1)
 
     def test_should_return_shape_outputs_when_multiple_shapes_are_selected(
-        self,
+        self, mock_sdata
     ):
         """`get_shapes` returns output for each selected shape."""
-        sdata = _dummy_sdata()
-        sdata["other_shapes"] = sdata["test_shapes"].copy()
+        mock_sdata["other_shapes"] = mock_sdata["test_shapes"].copy()
 
         shape_handler = ShapesHandler.from_inputs(
-            sdata,
+            mock_sdata,
             shapes=["test_shapes", "other_shapes"],
             column="phenotype",
         )
@@ -54,13 +54,16 @@ class TestShapesHandler:
             assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
 
-    def test_should_return_shape_outputs_under_each_resolved_sample(self):
+    def test_should_return_shape_outputs_under_each_resolved_sample(
+        self, mock_sdata
+    ):
         """`get_shapes` returns results for each resolved sample scope."""
-        sdata = _dummy_sdata()
-        sdata["test2_shapes"] = _test_polygons(sampleid="test2", offset=5.0)
+        mock_sdata["test2_shapes"] = _test_polygons(
+            sampleid="test2", offset=5.0
+        )
 
         shape_handler = ShapesHandler.from_inputs(
-            sdata,
+            mock_sdata,
             sampleid={
                 "test": {"shapes": "shapes"},
                 "test2": {"shapes": "shapes"},
@@ -105,12 +108,11 @@ class TestShapesHandler:
         #
         assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")
 
-    def test_should_use_explicit_bbox_if_provided(self):
+    def test_should_use_explicit_bbox_if_provided(self, mock_sdata):
         """`get_shapes` uses explicit bounding box if provided."""
-        sdata = _dummy_sdata()
         bbox = (1, 3, 1, 4)
         shape_handler = ShapesHandler.from_inputs(
-            sdata,
+            mock_sdata,
             sampleid="test",
             shapes="test_shapes",
             column="phenotype",

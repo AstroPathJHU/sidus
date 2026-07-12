@@ -67,7 +67,7 @@ class ClusterEval(TablesAnalyzer):
     """class for evaluating clustering results.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
@@ -130,7 +130,7 @@ class ClusterEval(TablesAnalyzer):
         adata = self.tables.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
         labels = kmeans.fit_predict(
-            self.tables_filter.layer(adata, layer=self._use_rep)
+            self.tables_filter(adata, layer_name=self._use_rep).layer()
         ).astype(str)
         adata.obs[self.cluster_key(param)] = labels
         return labels
@@ -145,7 +145,7 @@ class ClusterEval(TablesAnalyzer):
         if n_clusters < self.MIN_CLUSTERS:
             return
         ch_index = calinski_harabasz_score(
-            self.tables_filter.layer(adata, layer=self._use_rep), labels
+            self.tables_filter(adata, layer_name=self._use_rep).layer(), labels
         )
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
         if self._method == "leiden":
@@ -178,8 +178,8 @@ class ClusterEval(TablesAnalyzer):
         """Evaluate clustering quality across resolutions or k.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
         """
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
@@ -221,9 +221,9 @@ def evaluate_clustering(
     """Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
 
     Args:
-        %(ClusterEval:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{ClusterEval:args}s
+        %{on_project}s
+        %{on_samples}s
         method: 'leiden' or 'kmeans'.
         param_list:  Resolutions (Leiden) or n_clusters (KMeans).
         use_rep: Key from .obsm to use for distance-based metrics.

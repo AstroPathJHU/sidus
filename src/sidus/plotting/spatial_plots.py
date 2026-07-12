@@ -27,7 +27,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._resolver import (
     ElementResolver,
-    resolve_annotated_elements,
 )
 from sidus.tools.handlers._handler import ElementHandler
 
@@ -37,17 +36,17 @@ class SpatialPlot:
     """class to hold visualization methods.
 
     Args:
-        %(data_args)s
-        %(sampleid_args)s
-        %(images_args)s
-        %(labels_args)s
-        %(shapes_args)s
-        %(points_args)s
-        %(tables_args)s
-        %(coordinate_system_args)s
-        %(bbox_args)s
-        %(column_args)s
-        %(groups_args)s
+        %{data}s
+        %{sampleid}s
+        %{images}s
+        %{labels}s
+        %{shapes}s
+        %{points}s
+        %{tables}s
+        %{coordinate_system}s
+        %{bbox}s
+        %{column}s
+        %{groups}s
         ax: the axis to display on
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
@@ -243,8 +242,7 @@ class SpatialPlot:
         if self.ehandler is not None:
             return
         #
-        _ = self._resolver.resolve()
-        elements, resolved_context = resolve_annotated_elements(self._resolver)
+        elements, resolved_context = self._resolver.resolve()
         self.ehandler = ElementHandler(self.sdata, elements, resolved_context)
         # set the plot context
         self.plot_context.context = resolved_context

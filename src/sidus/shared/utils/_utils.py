@@ -2,12 +2,15 @@
 
 import os
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from itertools import product
 from pathlib import Path
 from random import uniform
-from typing import Any
+from typing import Any, Self
 
 import numpy as np
+from dask import dataframe as dd
+from geopandas import GeoDataFrame
 from numpy.random import (
     MT19937,
     SeedSequence,
@@ -246,6 +249,43 @@ def _parse_dataclass_fields(
         )
     #
     return fld_kwargs
+
+
+class BaseStrEnum(StrEnum):
+    """Base string enum class with case-insensitive matching and formatting.
+
+    Enum members should be defined with lower case string values to ensure
+    consistent behavior. Will match members from their enum name or value,
+    regardless of case.
+    """
+
+    def __format__(self, format_spec: str) -> str:
+        """Format operators with optional user-facing case conversion.
+
+        Used for string formatting of operators in error messages and other
+        user-facing contexts.
+        """
+        if format_spec == "lower":
+            return self.value.lower()
+        if format_spec == "upper":
+            return self.value.upper()
+        return str(self.value)
+
+    @classmethod
+    def _missing_(cls, value: str | Self) -> Self:
+        """Resolve a string or enum member to an enum member.
+
+        Allows case-insensitive string matching and direct enum member
+        matching in the constructor. Returns ``None`` when no match is found.
+
+        Avoids needing repeated isinstance() or try/except branches when
+        constructing an enum member internally.
+        """
+        value = value.lower() if isinstance(value, str) else value
+        for member in cls:
+            if value in (member.value, member) or type(value) is member:
+                return member
+        return None
 
 
 class RUtils:
@@ -625,3 +665,19 @@ def zero_padded_dataframe(
         df[group] = df[group].astype(str)
 
     return df.reset_index(drop=True)
+
+
+def _get_index_name(data: dd.DataFrame | GeoDataFrame) -> list[str]:
+    """Get the index names for an element.
+
+    Args:
+        data: The input data, which can be a Dask DataFrame or a GeoDataFrame.
+
+    Returns:
+        A list of index names. If the input is a Dask DataFrame, it returns
+        a list containing the name of the index. If the input is a
+        GeoDataFrame, it returns a list of all index names.
+    """
+    idxs = data.index
+    names = [idxs.name] if isinstance(data, dd.DataFrame) else idxs.names
+    return [name for name in names if name is not None]

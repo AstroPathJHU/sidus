@@ -15,19 +15,22 @@ from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._spatial import BBox, bbox_from_points_model
+from sidus.shared.utils._spatial import (
+    BBox,
+    BBoxInputType,
+    bbox_from_points_model,
+)
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import (
     DataElementType,
     PointsElement,
     ShapesElement,
-    UpdateScope,
 )
 from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
-from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 from sidus.tools.handlers._tables import TablesFilter
 
 
@@ -42,58 +45,67 @@ class AnnotatedHandler(DataHandlerBase):
             return anno.reset_index(drop=False)
         return anno
 
-    def _get_transformed_bbox(self, element_id: str) -> BBox:
-        """Get the transformed bounding box for the element."""
-        bbox = self.get_bounds(element_id)
-        #
-        transforms = self.get_transformation(
-            element_id, self.get_coordinate_system()
-        )
-        return transform_bbox(bbox, transforms, inverse=True)
-
     def _filter_by_bb(
-        self, element_id: str, anno: GeoDataFrame | dd.DataFrame
+        self,
+        element_object: GeoDataFrame | dd.DataFrame,
+        element_id: str | None = None,
+        bbox: BBox | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame | dd.DataFrame:
         """Filter the annotation by the bounding box."""
-        _ = self._get_transformed_bbox(element_id)
-        return anno
+        _ = self.get_transformed_bbox(
+            element_id,
+            bbox=bbox,
+            scope=scope,
+            element_object=element_object,
+        )
+        return element_object
 
     def _query_anno_table_groups(
-        self, anno: GeoDataFrame | dd.DataFrame, groups: QueryConfigSet
+        self,
+        anno: GeoDataFrame | dd.DataFrame,
+        element: ShapesElement | PointsElement,
     ) -> tuple[GeoDataFrame | dd.DataFrame, QueryConfigSet]:
         """Query the shapes filters on the ganno and return rest."""
-        table_groups = {}
-        #
-        for group, group_kwargs in groups.queries.items():
+        for groups in element.groups.queries:
             #
-            if group_kwargs.table_name is not None:
-                table_groups[group] = group_kwargs
+            if groups.table_name is not None:
                 continue
             #
-            vals = group_kwargs.value
+            vals = groups.value
             #
             if vals is not None:
                 anno = anno[
-                    anno[group].isin(vals if isinstance(vals, list) else [vals])
+                    anno[groups.field].isin(
+                        vals if isinstance(vals, list) else [vals]
+                    )
                 ]
         #
-        return anno, QueryConfigSet.parse(table_groups, "groups")
+        return anno
 
     def get_table_annotation(
         self,
         anno: GeoDataFrame | dd.DataFrame,
-        table_name: str,
-        column: QueryConfigSet,
-        table_groups: QueryConfigSet,
+        element: ShapesElement | PointsElement,
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
-        tables_filter = TablesFilter.from_inputs(self.sdata, tables=table_name)
-        column_name, column_values = next(iter(column.queries.items()))
-        common_mask, obsm_mask = tables_filter.handle_groups_filter(
-            table_groups, column=column
-        )
         #
-        table = tables_filter.tables.table()
+        columns = [
+            q for q in element.column.queries if q.table_name is not None
+        ]
+        groups = [q for q in element.groups.queries if q.table_name is not None]
+        #
+        table_name = _validate_table_name_consistency([*columns, *groups])
+        #
+        if table_name is None:
+            return anno
+        #
+        tables_filter = TablesFilter.from_inputs(
+            self.sdata, tables=table_name, column=columns, groups=groups
+        )
+        common_mask, awkward_mask = tables_filter.handle_groups_filter()
+        #
+        table = tables_filter.table
         _, _, instance_key = get_table_keys(table)
         #
         if anno.index.name != instance_key:
@@ -101,10 +113,11 @@ class AnnotatedHandler(DataHandlerBase):
         #
         anno = anno.loc[anno.index.notna()]
         #
-        if column_name in anno.columns:
-            anno = anno.drop(columns=column_name)
+        if tables_filter.column.field in anno.columns:
+            anno = anno.drop(columns=tables_filter.column.field)
         #
-        if column_values.table_name is None:
+        if tables_filter.column.field is None:
+            common_mask = slice(None) if common_mask is None else common_mask
             common_mask = anno.index.isin(
                 table.obs.loc[common_mask, instance_key]
             )
@@ -116,65 +129,34 @@ class AnnotatedHandler(DataHandlerBase):
         else:
             common_mask = anno_common
         #
-        column_vals = column_values.to_dict("table_name")
-        #
         instances = tables_filter.get_data(
-            column=column_name,
-            common_mask=common_mask,
-            obsm_mask=obsm_mask,
-            **column_vals,
+            common_mask=common_mask, awkward_mask=awkward_mask
         )
         #
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], column_name] = (
-            instances
-        )
+        anno.loc[
+            table.obs.loc[common_mask, instance_key], tables_filter.column.field
+        ] = instances
         #
-        return anno.dropna(subset=[column_name])
+        return anno.dropna(subset=[tables_filter.column.field])
 
     def get_annotated_table(
-        self, element_id: str
+        self,
+        element_id: str,
+        bbox: BBoxInputType | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given element ID."""
         anno: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
-        element: ShapesElement | PointsElement = self.get_element(
-            element_id=element_id, as_object=False
-        )
-        #
-        if not element.column:
-            if isinstance(anno, dd.DataFrame):
-                index_names = [anno.index.name]
-            else:
-                index_names = anno.index.names
-            index_name = "index" if index_names[0] is None else index_names[0]
-            self.set_attrs(
-                element.element_id,
-                column=QueryConfigSet.parse(index_name, "column"),
-            )
-        #
-        if not element.groups:
-            self.set_attrs(
-                element.element_id, groups=QueryConfigSet.parse({}, "groups")
-            )
-        #
-        table_name = _validate_table_name_consistency(
-            {**element.column.queries, **element.groups.queries}
-        )
+        element = self.get_element(element_id=element_id, as_object=False)
         #
         anno = anno.reset_index(drop=False)
+        anno = self._filter_by_bb(anno, element.element_id, bbox, scope)
+        anno = self._query_anno_table_groups(anno, element)
+        anno = self.get_table_annotation(anno, element)
         #
-        anno = self._filter_by_bb(element.element_id, anno)
-        #
-        anno, table_groups = self._query_anno_table_groups(anno, element.groups)
-        #
-        if table_name is None:
-            return self._reset_index(anno)
-        #
-        anno = self.get_table_annotation(
-            anno, table_name, element.column, table_groups
-        )
         return self._reset_index(anno)
 
 
@@ -192,21 +174,27 @@ class ShapesHandler(AnnotatedHandler):
         element: GeoDataFrame = self.get_element(element_id=element_id)
         xmin, ymin, xmax, ymax = element.total_bounds
         bbox = BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
-        transforms = self.get_transformation(
-            element_id,
-            self.get_coordinate_system(element_id=element_id),
-        )
+        transforms = self.get_transformation(element_id, element_object=element)
         #
         bbox = transform_bbox(bbox, transforms)
         self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
-        self, element_id: str, anno: GeoDataFrame
+        self,
+        element_object: GeoDataFrame,
+        element_id: str | None = None,
+        bbox: BBox | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame:
         """Filter the shapes by the bounding box."""
-        bbox = self._get_transformed_bbox(element_id)
+        bbox = self.get_transformed_bbox(
+            element_id,
+            bbox=bbox,
+            scope=scope,
+            element_object=element_object,
+        )
         bbox = box(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
-        return anno.loc[anno.intersects(bbox)]
+        return element_object.loc[element_object.intersects(bbox)]
 
     def get_shape(self, element_id: str) -> GeoDataFrame:
         """Get the shape for the given element ID."""
@@ -252,10 +240,19 @@ class PointsHandler(AnnotatedHandler):
         self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
-        self, element_id: str, anno: dd.DataFrame
+        self,
+        element_object: dd.DataFrame,
+        element_id: str | None = None,
+        bbox: BBox | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> dd.DataFrame:
         """Filter the shapes by the bounding box."""
-        bbox = self._get_transformed_bbox(element_id)
+        bbox = self.get_transformed_bbox(
+            element_id,
+            bbox=bbox,
+            scope=scope,
+            element_object=element_object,
+        )
         mask = None
 
         for ax in self.axes:
@@ -265,14 +262,16 @@ class PointsHandler(AnnotatedHandler):
             if min_key not in bbox or max_key not in bbox:
                 continue
 
-            ax_mask = (anno[ax] >= bbox[min_key]) & (anno[ax] <= bbox[max_key])
+            ax_mask = (element_object[ax] >= bbox[min_key]) & (
+                element_object[ax] <= bbox[max_key]
+            )
 
             mask = ax_mask if mask is None else mask & ax_mask
 
         if mask is None:
-            return anno
+            return element_object
 
-        return anno.loc[mask]
+        return element_object.loc[mask]
 
     def get_points_table(self, element_id: str) -> dd.DataFrame:
         """Get the points for the given element ID."""

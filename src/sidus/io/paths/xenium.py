@@ -23,7 +23,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     location can be modified by the :term:`spatial_rna` argument.
 
     Args:
-        %(SampleSpatialPaths:args)s
+        %{SampleSpatialPaths:args}s
         spatial_rna: The path to the spatial rna data
             folder. This defaults to ":term:`sample_path`/spatial_rna",
             see :term:`spatial_rna` for more details.
@@ -57,7 +57,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
 
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     spatial_rna: Path | str | None

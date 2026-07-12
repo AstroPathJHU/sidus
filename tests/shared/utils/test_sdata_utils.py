@@ -5,7 +5,6 @@ import pytest
 from sidus.shared.utils.sdata_utils import (
     lookup_element,
 )
-from tests._helpers_tests import _dummy_sdata
 
 
 class TestLookupElement:
@@ -21,17 +20,18 @@ class TestLookupElement:
             ("tests", ["test_shapes"], True),
         ],
     )
-    def test_with_sampleid(self, sampleid, label, expected, add_element):
+    def test_with_sampleid(
+        self, mock_sdata, sampleid, label, expected, add_element
+    ):
         """Sampleid takes precedence over label."""
-        sdata = _dummy_sdata()
         if add_element:
-            sdata[f"{sampleid}_shapes"] = sdata["test_shapes"].copy()
+            mock_sdata[f"{sampleid}_shapes"] = mock_sdata["test_shapes"].copy()
 
         # when sampleid is a substring of an existing sampleid
         if sampleid == "tests":
             sampleid = "test"
 
-        elements = lookup_element(sdata.shapes, label, sampleid)
+        elements = lookup_element(mock_sdata.shapes, label, sampleid)
         assert elements == expected
 
     @pytest.mark.parametrize(
@@ -43,34 +43,31 @@ class TestLookupElement:
             ("test_shapes", ["test_shapes"]),
         ],
     )
-    def test_with_label(self, label, expected):
+    def test_with_label(self, mock_sdata, label, expected):
         """Lookup by label when sampleid is None."""
-        sdata = _dummy_sdata()
         if len(expected) == 2:
-            sdata["test2_shapes"] = sdata["test_shapes"].copy()
-        elements = lookup_element(sdata.shapes, label)
+            mock_sdata["test2_shapes"] = mock_sdata["test_shapes"].copy()
+        elements = lookup_element(mock_sdata.shapes, label)
         assert elements == expected
 
-    def test_exclusive_label(self):
+    def test_exclusive_label(self, mock_sdata):
         """When exclusive_label is True, lookup returns only exact matches."""
-        sdata = _dummy_sdata()
         elements = lookup_element(
-            sdata.shapes, "nonexistent", "test", exclusive_label=True
+            mock_sdata.shapes, "nonexistent", "test", exclusive_label=True
         )
         assert not elements
 
-    def test_errors(self):
+    def test_errors(self, mock_sdata):
         """Test lookup_element method raises expected errors."""
-        sdata = _dummy_sdata()
         with pytest.raises(
             ValueError, match=r"Either 'element label' or 'sampleid' must be.*"
         ):
-            lookup_element(sdata.shapes)
+            lookup_element(mock_sdata.shapes)
         with pytest.raises(
             ValueError, match=r"Could not find any matching elements for.*"
         ):
             lookup_element(
-                sdata.shapes,
+                mock_sdata.shapes,
                 "things",
                 "test",
                 exclusive_label=True,
@@ -80,14 +77,14 @@ class TestLookupElement:
         with pytest.raises(
             ValueError, match=r"Expected 2 elements, but found 1 elements:.*"
         ):
-            lookup_element(sdata.shapes, "shapes", "test", expected=2)
+            lookup_element(mock_sdata.shapes, "shapes", "test", expected=2)
 
         with pytest.raises(
             TypeError, match=r"Lookup element label must be a string.*"
         ):
-            lookup_element(sdata.shapes, 1, "test", expected=2)
+            lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
         with pytest.raises(
             TypeError, match=r"Lookup sampleid must be a string or int.*"
         ):
-            lookup_element(sdata.shapes, "shapes", {}, expected=2)
+            lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)

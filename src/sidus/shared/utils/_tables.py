@@ -4,6 +4,8 @@ import warnings
 from collections import defaultdict
 from collections.abc import Mapping
 
+import awkward as ak
+import numpy as np
 import pandas as pd
 from anndata import AnnData
 from anndata import concat as anndata_concat
@@ -568,3 +570,39 @@ def _get_regions_in_table(
         common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
     #
     return ganno.loc[common_mask, :]
+
+
+def _awkward_mask_like(
+    array: ak.Array, field: str | None = None, *, include: bool = True
+) -> ak.Array:
+    """Return a boolean mask with the same ragged shape as awkward rows.
+
+    Args:
+        array: The awkward array to create a mask for.
+        field: The field to use for the mask. If None, the mask will be created
+            for the entire array.
+        include: If True, the mask will be True for all elements. If False, the
+            mask will be False for all elements.
+
+    Returns:
+        A boolean mask with the same ragged shape as the input array.
+    """
+    op = np.ones_like if include else np.zeros_like
+    if field is not None:
+        return op(array[field], dtype=bool)
+    return op(array, dtype=bool)
+
+
+def _validate_awkward_field(array: ak.Array, field: str) -> None:
+    """Raise if ``field`` is not present in the Awkward array.
+
+    Args:
+        array: The Awkward array to validate.
+        field: The field to validate.
+    """
+    if field is None or field in ak.fields(array):
+        return
+    raise ValueError(
+        f"Invalid Awkward field {field!r}. "
+        f"Expected one of {ak.fields(array)!r}."
+    )

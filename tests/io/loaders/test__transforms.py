@@ -141,12 +141,12 @@ class TestValidateTransformDict:
             validate_transform_dict(axes=None, image=None)
 
     def test_with_image_infers_axes(
-        self, image_cyx, mock_image_properties_axes
+        self, mock_image, mock_image_properties_axes
     ):
         """Test axes inferred from image."""
         axs = mock_image_properties_axes
         result = validate_transform_dict(
-            image=image_cyx, transform={"type": "identity"}
+            image=mock_image, transform={"type": "identity"}
         )
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"
@@ -157,7 +157,7 @@ class TestValidateTransformDict:
         ngff_result = _get_transformations_from_ngff_dict([result])
         assert ngff_result is not None
 
-    def test_with_displacement(self, image_cyx, mock_image_properties_axes):
+    def test_with_displacement(self, mock_image, mock_image_properties_axes):
         """Test axes inferred from image."""
         axs = mock_image_properties_axes
         transform = {
@@ -167,7 +167,7 @@ class TestValidateTransformDict:
             "output": "deformed",
         }
         result = validate_transform_dict(
-            image=image_cyx,
+            image=mock_image,
             transform=transform,
             reference_path="/test/test.zarr",
         )

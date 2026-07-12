@@ -250,7 +250,7 @@ class ClusterSpatialSpaGCN:
         #
         sample_context = self._get_sample_context(sample)
         #
-        x = sample_context.tables_filter.layer(layer=use_rep)
+        x = sample_context.tables_filter(layer_name=use_rep).layer()
         #
         adj, px = self._get_adjacency(sample_context)
         #
@@ -279,8 +279,8 @@ class ClusterSpatialSpaGCN:
         """Run SpaGCN on a set of samples.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             n_clusters: Number of clusters to converge on (Defaults to 7).
             use_rep: Table layer or embedding key to use as input.
         """
@@ -303,15 +303,15 @@ def spagcn(
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(data_args)s
-        %(sampleid_args)s
-        %(images_args)s
-        %(shapes_args)s
-        %(tables_args)s
-        %(coordinate_system_args)s
-        %(bbox_args)s
-        %(on_project)s
-        %(on_samples)s
+        %{data}s
+        %{sampleid}s
+        %{images}s
+        %{shapes}s
+        %{tables}s
+        %{coordinate_system}s
+        %{bbox}s
+        %{on_project}s
+        %{on_samples}s
         n_clusters: Number of clusters to converge on (Defaults to 7).
         use_rep: Table layer or embedding key to use as input
             (Defaults to "X_pca").

@@ -6,25 +6,33 @@ from shapely.geometry import Point
 
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._spatial_layers import ImageLayer, ShapesLayer
+from sidus.tools.handlers._handler import get_element_handler
 
 
 class TestImageLayer:
     """Coverage for image layer show behavior and renderer delegation."""
 
-    def test_should_raise_when_image_handler_elements_missing(self, mocker):
+    def test_should_raise_when_image_handler_elements_missing(
+        self, mock_sdata, plot_context
+    ):
         """ImageLayer.show should raise useful error when images are absent."""
         image_layer = ImageLayer()
-        element_handler = mocker.Mock()
-        ehandler = mocker.Mock()
-        ehandler.handler_for_element_type.return_value = element_handler
-        element_handler.elements = None
-        ehandler.element_ids = ["missing"]
+        # create an element handler with no images (shapes only)
+        ehandler = get_element_handler(mock_sdata, shapes="test_shapes")
         with pytest.raises(ElementLookupError, match="No images found"):
-            image_layer.show(ehandler, mocker.Mock())
+            image_layer.show(ehandler, plot_context)
 
-    def test_should_delegate_each_image_id_to_renderer(self, mocker):
+    @pytest.mark.parametrize(
+        ("mock_sdata_image", "image_names"),
+        [(1, ["test_hires_image"]), (2, ["test_hires_image", "test_1_image"])],
+        indirect=["mock_sdata_image"],
+    )
+    def test_should_delegate_each_image_id_to_renderer(
+        self, mock_sdata_image, image_names, plot_context, mocker
+    ):
         """Image layer should render every selected image element id."""
         image_layer = ImageLayer()
+        ehandler = get_element_handler(mock_sdata_image, images=image_names)
         factory = mocker.Mock()
         mocker.patch.object(image_layer, "get_renderer", return_value=factory)
         #
@@ -33,27 +41,27 @@ class TestImageLayer:
 
         ehandler = mocker.Mock()
         ehandler.images = mocker.Mock()
-        ehandler.images.element_ids.return_value = ["im1", "im2"]
+        ehandler.images.element_ids.return_value = image_names
 
-        image_layer.show(ehandler, mocker.Mock())
+        image_layer.show(ehandler, plot_context)
         factory.resolve_renderer.assert_has_calls(
-            [mocker.call("im1"), mocker.call("im2")]
+            [mocker.call(name) for name in image_names]
         )
-        assert render_instance.render.call_count == 2
+        assert render_instance.render.call_count == len(image_names)
 
 
 class TestShapesLayer:
     """Coverage for shapes layer error/skip/delegate behavior."""
 
-    def test_should_raise_when_shapes_handler_elements_missing(self, mocker):
+    def test_should_raise_when_shapes_handler_elements_missing(
+        self, mock_sdata_image, plot_context
+    ):
         """ShapesLayer.show should raise useful error when shapes are absent."""
         shape_layer = ShapesLayer()
-        ehandler = mocker.Mock()
-        ehandler.handler_for_element_type.return_value = mocker.Mock()
-        ehandler.handler_for_element_type.return_value.elements = None
-        ehandler.element_ids = ["missing"]
+        # create an element handler with no shapes (images only)
+        ehandler = get_element_handler(mock_sdata_image, images="hires_image")
         with pytest.raises(ElementLookupError, match="No shapes found"):
-            shape_layer.show(ehandler, mocker.Mock())
+            shape_layer.show(ehandler, plot_context)
 
     def test_should_skip_empty_shapes_and_render_non_empty(self, mocker):
         """Shapes layer should skip empty frames and render non-empty ones."""

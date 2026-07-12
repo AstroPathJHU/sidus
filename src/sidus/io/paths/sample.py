@@ -27,7 +27,7 @@ class SampleSpatialPaths(PathUtils):
         sample_path: A path to the sample's data, see :term:`sample_path` for
             more details.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     sampleid: str

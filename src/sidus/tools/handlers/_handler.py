@@ -5,7 +5,7 @@ from typing import Self
 
 from spatialdata import SpatialData
 
-from sidus.shared.utils._spatial import BBox
+from sidus.shared.utils._spatial import BBox, BBoxInputType
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     DataElementType,
@@ -15,10 +15,10 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     SpatialContext,
     TablesElement,
-    UpdateScope,
 )
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.tools.handlers._handler_base import UpdateScope
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesFilter, TablesHandler
 
@@ -68,7 +68,6 @@ class ElementHandler:
         self.tables: TablesHandler = self._make_handler(
             DataElementType.TABLES, TablesHandler
         )
-        self.tables_filter: TablesFilter = TablesFilter(self.tables)
 
     @classmethod
     def from_inputs(cls, *args, **kwargs):
@@ -200,13 +199,7 @@ class ElementHandler:
 
     def get_global_bounds(
         self,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
+        bbox: BBox | BBoxInputType | None = None,
     ) -> BBox | None:
         """Return explicit bbox, cached context bounds, or computed extent."""
         if bbox is not None:
@@ -280,6 +273,10 @@ class ElementHandler:
         return ElementHandler(
             sdata=self.sdata, elements=sample_elements, context=context
         )
+
+    def tables_filter(self, *args, **kwargs) -> TablesFilter:
+        """Get a :class:`~.TablesFilter` instance for the specified table."""
+        return TablesFilter.from_handler(self.tables, *args, **kwargs)
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:

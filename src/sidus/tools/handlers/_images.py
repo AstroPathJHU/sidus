@@ -17,7 +17,7 @@ from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._spatial import BBox
+from sidus.shared.utils._spatial import BBox, BBoxInputType
 from sidus.shared.utils.image_utils import (
     ImageProperties,
     _validate_image_scale,
@@ -26,8 +26,8 @@ from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
 )
-from sidus.tools.elements._elements import DataElementType, UpdateScope
-from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.elements._elements import DataElementType
+from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 
 
 def add_image(
@@ -159,9 +159,7 @@ class ImageHandler(DataHandlerBase):
             properties = self._get_image_properties(element_id)
         #
         y_edges, x_edges = _get_bbox_edges(min_samples, max_samples, properties)
-        transforms = self.get_transformation(
-            element_id=element_id, coordinate_system=coordinate_system
-        )
+        transforms = self.get_transformation(element_id, coordinate_system)
         y_trans, x_trans = apply_transforms_to_points(
             y_edges, x_edges, transforms=transforms, inverse=False
         )
@@ -237,7 +235,7 @@ class ImageHandler(DataHandlerBase):
         scale: str | int | None = None,
         coordinate_system: str | None = None,
         bbox: BBox | None = None,
-        scope: UpdateScope | str = UpdateScope.BOTH,
+        scope: UpdateScope | str | None = None,
         **kwargs,
     ) -> DataArray:
         """Apply transformations to the image element."""
@@ -247,7 +245,9 @@ class ImageHandler(DataHandlerBase):
         bbox = self.get_bounds(element_id, bbox, scope)
         #
         output_shape, output_origin = bbox.to_output_domain(properties.spacing)
-        transforms = self.get_transformation(element_id, coordinate_system)
+        transforms = self.get_transformation(
+            element_id, coordinate_system, scope
+        )
         #
         if isinstance(transforms, Identity):
             if properties.shape == output_shape:
@@ -272,15 +272,7 @@ class ImageHandler(DataHandlerBase):
         channels: str | int | Sequence[str | int] | None = None,
         scale: str | int | None = None,
         coordinate_system: str | None = None,
-        *,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-            | bool
-        ) = None,
+        bbox: BBox | BBoxInputType | None = None,
         **kwargs,
     ):
         """Apply transformations to the image element.
@@ -337,8 +329,8 @@ class ImageHandler(DataHandlerBase):
                 element_id, channels, scale, coordinate_system, bbox, **kwargs
             )
         #
-        coordinate_system = self.get_attr(
-            "coordinate_system", coordinate_system, element_id=element_id
+        coordinate_system = self.get_coordinate_system(
+            element_id, coordinate_system
         )
         _set_transformations(out_img, {coordinate_system: Identity()})
         #

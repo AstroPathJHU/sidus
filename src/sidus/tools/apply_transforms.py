@@ -211,7 +211,7 @@ def apply_transforms_to_points(
     Args:
         y: The y-coordinates to transform.
         x: The x-coordinates to transform.
-        %(ApplyTransforms:args)s
+        %{ApplyTransforms:args}s
         **kwargs: Additional keyword arguments for
             :class:`~.ApplyTransforms`.
 
@@ -272,7 +272,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 
     Args:
         image: The image to transform.
-        %(ApplyTransforms:args)s
+        %{ApplyTransforms:args}s
         image_interp: kwargs for :func:`scipy.ndimage.map_coordinates`
             when interpolating image data.
         output_shape: The shape of the output image.

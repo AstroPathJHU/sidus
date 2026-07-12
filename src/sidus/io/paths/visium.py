@@ -26,7 +26,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     location can be modified by the :term:`spatial_rna` argument.
 
     Args:
-        %(SampleSpatialPaths:args)s
+        %{SampleSpatialPaths:args}s
         spatial_rna: The path to the spatial rna data
             folder. The folder should have the :spaceranger:`\ ` data.
             This defaults to ":term:`sample_path`/spatial_rna",
@@ -55,7 +55,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         configured using the argument of the same name (see the argument
         description below for more details).
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     spatial_rna: Path | str | None

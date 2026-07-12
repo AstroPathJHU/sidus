@@ -1,9 +1,7 @@
 """tests for tools.elements._input_parsers."""
 
 import dask.array as da
-import numpy as np
 import pytest
-from anndata import AnnData
 from spatialdata import SpatialData
 from xarray import DataArray
 
@@ -16,8 +14,9 @@ from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     ElementRequestSet,
     _ElementInputParser,
+    build_element_requests,
 )
-from tests._helpers_tests import _dummy_sdata
+from sidus.tools.elements._query_config import QueryConfigSet
 
 # pylint: disable=protected-access
 
@@ -27,10 +26,8 @@ class TestElementInputParser:
 
     def test_parse_input_data_creates_empty_spatialdata_when_none(self):
         """None data becomes an empty SpatialData with explicit ids kept."""
-        parser = _ElementInputParser()
-        cs = SpatialContext(coordinate_system=False)
-        data, element_ids = parser.parse_input_data(
-            None, "img", None, None, None, "table", cs
+        data, element_ids = _ElementInputParser.parse_input_data(
+            None, SpatialContext(), images="img", tables="table"
         )
 
         assert isinstance(data, SpatialData)
@@ -39,64 +36,38 @@ class TestElementInputParser:
 
     def test_parse_input_data_returns_spatialdata_with_ids(self):
         """SpatialData input passes through with explicit element ids."""
-        parser = _ElementInputParser()
         sdata = SpatialData()
-        cs = SpatialContext(coordinate_system=False)
-        data, element_ids = parser.parse_input_data(
-            sdata, None, "lbl", None, None, None, cs
+        data, element_ids = _ElementInputParser.parse_input_data(
+            sdata, SpatialContext(), labels="lbl"
         )
-
         assert data is sdata
         assert element_ids[DataElementType.LABELS] == "lbl"
 
-    def test_parse_input_data_filters_coordinate_system(self, mocker):
+    def test_parse_input_data_filters_coordinate_system(self, mock_sdata_image):
         """SpatialData input is filtered when a coordinate system is given."""
-        parser = _ElementInputParser()
-        sdata = SpatialData()
-        filtered = SpatialData()
-
-        def fake_filter(coordinate_system, filter_tables):
-            assert coordinate_system == "global"
-            assert filter_tables is False
-            return filtered
-
-        mocker.patch.object(
-            sdata,
-            "filter_by_coordinate_system",
-            side_effect=fake_filter,
-        )
-        cs = SpatialContext(coordinate_system="global")
-        data, _ = parser.parse_input_data(
-            sdata, None, None, None, None, None, cs
-        )
-
-        assert data is filtered
+        cs = SpatialContext(coordinate_system="test")
+        data, _ = _ElementInputParser.parse_input_data(mock_sdata_image, cs)
+        #
+        assert not list(data.images)
+        assert not list(data.shapes)
+        #
+        assert set(data.tables) == {"test_rna", "dummy"}
 
     @pytest.mark.parametrize("coordinate_system", [None, False])
     def test_parse_input_data_skips_filter_when_no_coordinate_system(
-        self, mocker, coordinate_system
+        self, mock_sdata, coordinate_system
     ):
         """SpatialData input is not filtered without a coordinate system."""
-        parser = _ElementInputParser()
-        sdata = SpatialData()
-        spy = mocker.spy(sdata, "filter_by_coordinate_system")
-        cs = SpatialContext(coordinate_system=coordinate_system)
-
-        data, _ = parser.parse_input_data(
-            sdata, None, None, None, None, None, cs
+        data, _ = _ElementInputParser.parse_input_data(
+            mock_sdata, SpatialContext(coordinate_system=coordinate_system)
         )
-
-        assert data is sdata
-        spy.assert_not_called()
+        assert data is mock_sdata
 
     def test_parse_input_data_registers_direct_data(self):
         """Direct data through public parsing fills its element slot."""
-        parser = _ElementInputParser()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        cs = SpatialContext(coordinate_system=False)
-
-        data, element_ids = parser.parse_input_data(
-            image, None, None, None, None, None, cs
+        data, element_ids = _ElementInputParser.parse_input_data(
+            image, SpatialContext()
         )
 
         assert isinstance(data, SpatialData)
@@ -104,62 +75,41 @@ class TestElementInputParser:
 
     def test_parse_input_data_rejects_direct_data_with_duplicate_id(self):
         """Direct data cannot duplicate an explicit element id selector."""
-        parser = _ElementInputParser()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        cs = SpatialContext(coordinate_system=False)
-
+        cs = SpatialContext()
         with pytest.raises(ValueError, match=r"element id was also provided"):
-            parser.parse_input_data(
-                image, "existing", None, None, None, None, cs
-            )
+            _ElementInputParser.parse_input_data(image, cs, "existing")
 
-    def test_parse_direct_element_input_registers_matching_type(self, mocker):
+    def test_parse_direct_element_input_registers_matching_type(
+        self, mock_image
+    ):
         """Direct elements are assigned to their matching element id slot."""
-        parser = _ElementInputParser()
-        data = DataArray()
         element_ids = dict.fromkeys(DataElementType, None)
-
-        mocker.patch(
-            "sidus.tools.elements._input_parsers._validate_transform_attrs",
-            side_effect=lambda *_: None,
+        sdata, out = _ElementInputParser._parse_direct_element_input(
+            mock_image, SpatialContext(), element_ids
         )
-        mocker.patch(
-            "sidus.tools.elements._input_parsers.DataElementType.from_data",
-            side_effect=lambda _: DataElementType.IMAGES,
-        )
-        cs = SpatialContext(coordinate_system=False)
-        sdata, out = parser._parse_direct_element_input(data, element_ids, cs)
 
         assert isinstance(sdata, SpatialData)
-        assert out[DataElementType.IMAGES] is data
+        assert out[DataElementType.IMAGES] is mock_image
 
-    def test_parse_direct_element_input_rejects_duplicate_id(self, mocker):
+    def test_parse_direct_element_input_rejects_duplicate_id(self, mock_image):
         """Direct elements cannot also receive an id for the same type."""
-        parser = _ElementInputParser()
         element_ids = dict.fromkeys(DataElementType, None)
         element_ids[DataElementType.IMAGES] = "existing"
-
-        mocker.patch(
-            "sidus.tools.elements._input_parsers._validate_transform_attrs",
-            side_effect=lambda *_: None,
-        )
-        mocker.patch(
-            "sidus.tools.elements._input_parsers.DataElementType.from_data",
-            side_effect=lambda _: DataElementType.IMAGES,
-        )
-        cs = SpatialContext(coordinate_system=False)
         with pytest.raises(ValueError, match=r"element id was also provided"):
-            parser._parse_direct_element_input(DataArray(), element_ids, cs)
+            _ElementInputParser._parse_direct_element_input(
+                mock_image, SpatialContext(), element_ids
+            )
 
     def test_parse_direct_element_input_rejects_unsupported_type(self):
         """Unsupported direct element objects raise TypeError."""
-        parser = _ElementInputParser()
         element_ids = dict.fromkeys(DataElementType, None)
-        cs = SpatialContext(coordinate_system=False)
         with pytest.raises(
             TypeError, match=r"Expected data to be a SpatialData"
         ):
-            parser._parse_direct_element_input(object(), element_ids, cs)
+            _ElementInputParser._parse_direct_element_input(
+                object(), SpatialContext(), element_ids
+            )
 
 
 class TestElementRequestNormalizerNormalize:
@@ -274,7 +224,9 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         assert list(sample_base) == ["sampleA"]
-        assert list(sample_base["sampleA"].column) == ["column_0"]
+        assert sample_base["sampleA"].column == [
+            QueryConfigSet.parse("phenotype")
+        ]
         assert sample_elements == [
             ElementRequest(
                 name="cells",
@@ -299,14 +251,14 @@ class TestElementRequestNormalizerSamplesElements:
         assert list(sample_base) == ["sampleA"]
         assert sample_elements == [
             ElementRequest(
-                name="img",
-                element_id="sampleA_img_images",
+                name="img_samples",
+                element_id="sampleA_img_samples",
                 element_type="images",
                 sampleid="sampleA",
                 direct=True,
             )
         ]
-        assert "sampleA_img_images" in sdata
+        assert "sampleA_img_samples" in sdata
 
     def test_normalize_samples_normalizes_integer_sampleid(self):
         """Integer sample IDs are converted to string request sample IDs."""
@@ -350,79 +302,7 @@ class TestElementRequestNormalizerSamplesElements:
 
 
 class TestElementRequestNormalizerDirectInput:
-    """Tests for `_ElementRequestNormalizer` direct input normalization."""
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            (AnnData(np.zeros((1, 1))), "tables"),
-            (DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")), "images"),
-            (DataArray(da.zeros((2, 2)), dims=("y", "x")), "labels"),
-            ("cells", None),
-            (123, None),
-        ],
-    )
-    def test_is_direct_element_identifies_supported_values(
-        self, value, expected
-    ):
-        """is_direct_element detects direct elements by element type."""
-        out = ElementRequestNormalizer().is_direct_element(value, expected)
-
-        assert out == (expected is not None)
-
-    def test_is_direct_element_rejects_inactive_element_type(self):
-        """Direct elements outside the active type filter are rejected."""
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        nrm = ElementRequestNormalizer(element_type="tables")
-
-        assert not nrm.is_direct_element(image)
-
-    def test_is_direct_element_rejects_conflicting_element_type(self):
-        """Direct elements must match method-level type constraints."""
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        nrm = ElementRequestNormalizer()
-
-        assert not nrm.is_direct_element(image, "labels")
-
-    @pytest.mark.parametrize(
-        ("element_type", "sampleid", "key", "expected"),
-        [
-            ("images", "sampleA", "0", "sampleA_0_images"),
-            ("images", "sampleA", "0_images", "sampleA_0_images"),
-            ("images", None, "0_images", "input_0_images"),
-        ],
-    )
-    def test_direct_element_key_formats_keys(
-        self, element_type, sampleid, key, expected
-    ):
-        """Direct element keys depend on sampleid and registration mode."""
-        key = ElementRequestNormalizer._direct_element_key(
-            element_type, sampleid, key
-        )
-        assert key == expected
-
-    @pytest.mark.parametrize("name", ["custom", "0"])
-    def test_should_register_direct_in_sdata(self, name):
-        """Direct mapping values can register nested sample configs."""
-        sdata = SpatialData()
-        nrm = ElementRequestNormalizer(
-            sdata=sdata, context=SpatialContext(coordinate_system=False)
-        )
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        input_request = {name: image} if name == "custom" else [image]
-        #
-        out = nrm.normalize(input_request, "images")
-
-        assert out == [
-            ElementRequest(
-                name=name,
-                element_id=f"input_{name}_images",
-                sampleid="input",
-                element_type="images",
-                direct=True,
-            )
-        ]
-        assert f"input_{name}_images" in sdata
+    """Tests for direct input normalization into request sets."""
 
     def test_should_register_direct_in_default_sdata(self):
         """Default construction creates a container for direct elements."""
@@ -435,7 +315,7 @@ class TestElementRequestNormalizerDirectInput:
 
         assert out == [
             ElementRequest(
-                name=None,
+                name="0_images",
                 element_id="input_0_images",
                 sampleid="input",
                 element_type="images",
@@ -444,36 +324,15 @@ class TestElementRequestNormalizerDirectInput:
         ]
         assert "input_0_images" in nrm.sdata
 
-    def test_should_raise_when_direct_element_key_already_exists(self):
-        """Duplicate generated direct element keys raise ValueError."""
-        sdata = SpatialData()
-        nrm = ElementRequestNormalizer(
-            sdata=sdata, context=SpatialContext(coordinate_system=False)
-        )
-
-        nrm.normalize(
-            DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")),
-            "images",
-            sampleid="sampleA",
-        )
-
-        with pytest.raises(
-            ValueError, match=r"generated key.*mapping key/name or sampleid"
-        ):
-            nrm.normalize(
-                DataArray(da.ones((3, 2, 2)), dims=("c", "y", "x")),
-                "images",
-                sampleid="sampleA",
-            )
-
 
 class TestElementRequestNormalizerInputs:
     """Tests for high-level input normalization into request sets."""
 
-    def test_should_normalize_inputs_to_request_set(self, image_cyx):
+    def test_should_normalize_inputs_to_request_set(self, mock_sdata_image):
         """Raw inputs should normalize to SpatialData + request-set payload."""
-        sdata = _dummy_sdata(image_cyx)
-        normalizer = ElementRequestNormalizer(sdata, DataElementType.IMAGES)
+        normalizer = ElementRequestNormalizer(
+            mock_sdata_image, DataElementType.IMAGES
+        )
 
         request_set = normalizer.normalize_inputs(
             sampleid="test", element_ids={"images": "hires_image"}, scale=2
@@ -489,3 +348,19 @@ class TestElementRequestNormalizerInputs:
             )
         ]
         assert request_set.base_config.base_config["scale"] == 2
+
+    def test_should_build_request_set_without_resolving_when_inputs_are_valid(
+        self, mock_sdata_image
+    ):
+        """Request building returns unresolved request artifacts only."""
+        out_sdata, request_set, context = build_element_requests(
+            data=mock_sdata_image,
+            sampleid="test",
+            images="hires_image",
+            element_type="images",
+        )
+
+        assert out_sdata is mock_sdata_image
+        assert isinstance(request_set, ElementRequestSet)
+        assert isinstance(context, SpatialContext)
+        assert len(request_set.element) > 0

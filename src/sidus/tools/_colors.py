@@ -485,7 +485,16 @@ class ColorMapNormalizer:
         return np.asarray(self._color_rgbs(), dtype=float)
 
 
-def _maybe_compute(value):
+def _safe_compute(value: da.Array | np.ndarray) -> np.ndarray:
+    """Compute the value if it is a Dask collection, otherwise return as is.
+
+    Args:
+        value: A Dask array or NumPy array.
+
+    Returns:
+        The computed NumPy array if the input was a Dask array, otherwise
+        the original NumPy array.
+    """
     return value.compute() if is_dask_collection(value) else value
 
 
@@ -513,7 +522,7 @@ class DataFrameColorMapNormalizer:
         self._column = column
         self._data_df = data_df
         self._plotting_backend = plotting_backend
-        self._categorical = _maybe_compute(_maybe_compute(categorical))
+        self._categorical = _safe_compute(_safe_compute(categorical))
         self._values = self._values_from_column()
 
     def _values_from_column(self) -> tuple:
@@ -531,12 +540,12 @@ class DataFrameColorMapNormalizer:
                 values = values.cat.as_known()
 
             categories = values.cat.categories
-            categories = _maybe_compute(categories)
+            categories = _safe_compute(categories)
 
             return tuple(categories.tolist())
 
         uniques = values.dropna().unique()
-        uniques = _maybe_compute(uniques)
+        uniques = _safe_compute(uniques)
 
         return tuple(sorted(uniques.tolist()))
 
@@ -545,14 +554,14 @@ class DataFrameColorMapNormalizer:
         if not self._categorical:
             return None
         if self._values is not None:
-            values = _maybe_compute(self._values)
+            values = _safe_compute(self._values)
             return len(values)
 
         if self._column is not None:
             values = self._data_df[self._column]
-            return int(_maybe_compute(values.nunique()))
+            return int(_safe_compute(values.nunique()))
 
-        return int(_maybe_compute(self._data_df.index.size))
+        return int(_safe_compute(self._data_df.index.size))
 
     def validate_cmap(self) -> None:
         """Validate and export the colormap for the configured backend."""
@@ -751,20 +760,22 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     Designed for arrays shaped (..., c), for example (y, x, c).
 
-    The transform is approximately:
+    The transform is approximately::
 
         f(x) = arcsinh(x / linear_width)
 
-    followed by linear normalization in transformed space:
+    followed by linear normalization in transformed space::
 
         y = (f(x) - f(vmin)) / (f(vmax) - f(vmin))
 
     Args:
-        linear_width : Effective width of the linear region around zero.
-        vmin, vmax : Per-channel lower and upper limits. If None, they
+        linear_width: Effective width of the linear region around zero.
+        vmin: Per-channel lower limits. If None, limits
+            are estimated independently for each channel.
+        vmax: Per-channel upper limits. If None, limits
             are estimated independently for each channel.
         channel_axis: Axis corresponding to channels.
-        clip : If True, values below vmin map to 0 and values above vmax map
+        clip: If True, values below vmin map to 0 and values above vmax map
             to 1.
     """
 

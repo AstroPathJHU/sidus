@@ -20,7 +20,7 @@ class GetMetrics(TablesAnalyzer):
     """Base class for gathering metrics for analysis.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
@@ -88,8 +88,8 @@ class GetMetrics(TablesAnalyzer):
                 the score added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_score".
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             **kwargs: Keyword arguments that are passed to
                 :func:`~scanpy.tl.score_genes`.
         """
@@ -158,8 +158,8 @@ class GetMetrics(TablesAnalyzer):
                 the score added to :attr:`~anndata.AnnData.obs` as a column,
                 converted to lower case and spaces replaced with "_" and
                 appended with "_score".
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
         """
         var_sets = self.validate_var_sets(var_sets)
         self.tables.apply_method_to_tables(
@@ -181,14 +181,14 @@ def score_vars(
     """Counts a mapping of var sets iterating on the datatype tables.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
             converted to lower case and spaces replaced with "_" and
             appended with "_score".
-        %(on_project)s
-        %(on_samples)s
+        %{on_project}s
+        %{on_samples}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).score_vars(
@@ -211,14 +211,14 @@ def count_vars(
     :func:`scanpy.tl.score_genes`.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         var_sets: A named default var set (i.e. "t_cells" or "b_cells")
             or a mapping of ID to (vars,) where the ID is the name of
             the score added to :attr:`~anndata.AnnData.obs` as a column,
             converted to lower case and spaces replaced with "_" and
             appended with "_score".
-        %(on_project)s
-        %(on_samples)s
+        %{on_project}s
+        %{on_samples}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
     GetMetrics(*args, **kwargs).count_vars(

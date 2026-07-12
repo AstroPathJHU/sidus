@@ -51,8 +51,8 @@ def metrics_plot(
     """Creates a visualization of a table in SpatialData.
 
     Args:
-        %(MetricsPlot:args)s
-        dynamic: %(DYNAMIC)s
+        %{MetricsPlot:args}s
+        dynamic: %{DYNAMIC}s
         **plot_options: Custom Holoviews options for the plot kind.
 
     Returns:
@@ -104,11 +104,11 @@ def scatter_plot(
     the data plotted.
 
     Args:
-        %(HVSDataPlotBase:args)s
+        %{HVSDataPlotBase:args}s
         basis: The basis for the plot, either 'var', 'var_columns'
             or a field from ``obsm``. Only one ``basis`` can be provided
             at a time.
-        var_column: %(VAR_COLUMN)s
+        var_column: %{VAR_COLUMN}s
         dimensions: A tuple or list of tuples to plot. If ``basis`` is 'var'
             the ``dimensions`` should indicate ``var_names`` or, if
             ``var_column`` is provided, correspond to categories in the
@@ -117,15 +117,15 @@ def scatter_plot(
             is a field from 'obsm', the ``dimensions`` should be integers
             corresponding to which ``dimensions`` to use. If a list of
             tuples is passed, multiple plots will be rendered.
-        colorby: %(COLORBY)s
-        layer: %(LAYER)s
+        colorby: %{COLORBY}s
+        layer: %{LAYER}s
         colorby_groups: Groups from the ``colorby`` column to plot (only valid
             if
             the ``colorby`` column is categorical (defined as having ``dtypes``
             of integer or string or having less than 50 elements). ``groups``
             will be cast to all plots.
-        uselog: %(USELOG)s
-        dynamic: %(DYNAMIC)s
+        uselog: %{USELOG}s
+        dynamic: %{DYNAMIC}s
         **plot_options: Custom Holoviews options for the plot kind.
 
     Returns:

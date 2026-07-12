@@ -8,8 +8,8 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import (
+    ElementCandidate,
     ElementRequestSet,
-    ResolvedCandidate,
 )
 
 
@@ -55,22 +55,21 @@ class TestElementRequestSetCandidates:
         sample_request = ElementRequest(sampleid="sampleA")
         request_set.sample.append(sample_request)
 
-        out = request_set.requests_for_sample("sampleA", None)
+        request_set.requests_for_sample("sampleA", None)
 
-        assert len(out) == 5
+        assert len(request_set.candidates) == 5
         element_types = ["images", "labels", "shapes", "points", "tables"]
         expected = [
-            ResolvedCandidate(
+            ElementCandidate(
                 ElementRequest(
                     element_type=element_type,
                     sampleid="sampleA",
                 ),
-                None,
-                sample_request,
+                sample=sample_request,
             )
             for element_type in element_types
         ]
-        assert out == expected
+        assert request_set.candidates == expected
 
     def test_requests_for_multiple_element_types(self):
         """Global element requests replicate into the sample scope."""
@@ -91,11 +90,11 @@ class TestElementRequestSetCandidates:
         request_set.element.extend(elements)
         request_set.sample.append(sample)
 
-        out = request_set.requests_for_sample("sampleA", None)
+        request_set.requests_for_sample("sampleA", None)
 
-        assert len(out) == 5
-        assert out[:2] == [
-            ResolvedCandidate(
+        assert len(request_set.candidates) == 5
+        assert request_set.candidates[:2] == [
+            ElementCandidate(
                 ElementRequest(
                     name="cells",
                     element_id="cells",
@@ -105,7 +104,7 @@ class TestElementRequestSetCandidates:
                 elements[0],
                 sample,
             ),
-            ResolvedCandidate(
+            ElementCandidate(
                 ElementRequest(
                     name="hires",
                     element_id="hires",
@@ -123,29 +122,8 @@ class TestElementRequestSetCandidates:
         sample = ElementRequest(kwargs={"foo": "sample"})
         request_set.sample.append(sample)
 
-        out = request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
-        assert out == [
-            ResolvedCandidate(
-                ElementRequest(
-                    sampleid="sampleA",
-                    element_type=DataElementType.SHAPES,
-                    kwargs={"foo": "sample"},
-                ),
-                None,
-                sample,
-            )
-        ]
-
-    # pylint: disable=protected-access
-    def test_merge_requests_rejects_conflicting_sampleid(self):
-        """Merged requests must match the active sample scope."""
-        with pytest.raises(ValueError, match=r"requested sampleid"):
-            ElementRequestSet._merge_candidate(
-                sampleid="sampleA",
-                name="cells",
-                element=ElementRequest(name="cells", sampleid="sampleB"),
-                sample=None,
-            )
+        request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
+        assert request_set.candidates[0].sample == sample
 
     def test_requests_for_sample_rejects_multiple_sample_defaults(self):
         """Only one default sample request may apply to a sample scope."""
@@ -181,17 +159,16 @@ class TestElementRequestSetCandidates:
             ]
         )
 
-        out = request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
+        request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
 
-        assert out == [
-            ResolvedCandidate(
+        assert request_set.candidates == [
+            ElementCandidate(
                 ElementRequest(
                     element_id="cells",
                     element_type=DataElementType.SHAPES,
                     sampleid="sampleA",
                 ),
                 request_set.element[1],
-                None,
             )
         ]
 
@@ -202,22 +179,20 @@ class TestElementRequestSetCandidates:
             element=[ElementRequest(name="other", element_id="other_shapes")],
         )
 
-        out = request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
+        request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
 
-        assert out[0] == ResolvedCandidate(
+        assert request_set.candidates[0] == ElementCandidate(
             ElementRequest(
                 name="cells",
                 sampleid="sampleA",
             ),
-            None,
-            request_set.sample[0],
+            sample=request_set.sample[0],
         )
-        assert out[1] == ResolvedCandidate(
+        assert request_set.candidates[1] == ElementCandidate(
             ElementRequest(
                 name="other",
                 element_id="other_shapes",
                 sampleid="sampleA",
             ),
             request_set.element[0],
-            None,
         )

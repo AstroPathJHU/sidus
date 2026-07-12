@@ -1,9 +1,9 @@
 """The location of the base handler class for accessing SpatialData elements."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypeAlias
 
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import (
@@ -12,22 +12,88 @@ from spatialdata.transformations import (
     get_transformation,
 )
 
-from sidus.shared.utils._spatial import BBox
+from sidus.shared._types import ElementType
+from sidus.shared.utils._spatial import BBox, BBoxInputType
+from sidus.shared.utils._utils import BaseStrEnum
 from sidus.shared.utils.sdata_utils import lookup_element
+from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import (
-    ELEMENT_PROPERTY_REGISTRY,
     BaseElement,
     DataElementType,
-    ElementProperty,
     ImagesElement,
     LabelsElement,
     PointsElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
-    UpdateScope,
 )
 from sidus.tools.elements._resolver import resolve_elements
+
+
+class UpdateScope(BaseStrEnum):
+    """Default source for a property to be updated or returned from."""
+
+    ELEMENT = "element"
+    CONTEXT = "context"
+    BOTH = "both"
+
+
+@dataclass(frozen=True)
+class ElementProperty:
+    """Resolution, validation, update, and caching rule for a property."""
+
+    name: str
+    update_scope: UpdateScope
+    parser: Callable[[Any], Any] | None = None
+
+    def parse_scope(self, update_scope: UpdateScope) -> UpdateScope:
+        """Return the effective scope for this property."""
+        return (
+            self.update_scope
+            if update_scope is None
+            else UpdateScope(update_scope)
+        )
+
+    def in_scope(
+        self,
+        update_scope: UpdateScope | None = None,
+        test_scope: UpdateScope | None = None,
+    ) -> bool:
+        """Check if this property is in scope for the current update."""
+        return self.parse_scope(update_scope) in (UpdateScope.BOTH, test_scope)
+
+
+ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
+    "bbox": ElementProperty(
+        name="bbox",
+        update_scope=UpdateScope.ELEMENT,
+        parser=BBox.from_input,
+    ),
+    "bounds": ElementProperty(
+        name="bounds",
+        update_scope=UpdateScope.BOTH,
+        parser=BBox.from_input,
+    ),
+    "coordinate_system": ElementProperty(
+        name="coordinate_system",
+        update_scope=UpdateScope.CONTEXT,
+        parser=lambda x: x,
+    ),
+    "scale": ElementProperty(
+        name="scale",
+        update_scope=UpdateScope.ELEMENT,
+        parser=lambda x: x,
+    ),
+}
+
+ElementObjectType: TypeAlias = (
+    ElementType
+    | ImagesElement
+    | LabelsElement
+    | ShapesElement
+    | PointsElement
+    | TablesElement
+)
 
 
 class DataHandlerBase:
@@ -38,13 +104,12 @@ class DataHandlerBase:
     def __init__(
         self,
         sdata: SpatialData,
-        elements: Sequence[
+        elements: list[
             ImagesElement
             | LabelsElement
             | ShapesElement
             | PointsElement
             | TablesElement
-            | None
         ],
         context: SpatialContext,
     ):
@@ -55,7 +120,6 @@ class DataHandlerBase:
             | ShapesElement
             | PointsElement
             | TablesElement
-            | None
         ] = list(elements)
         self.context: SpatialContext = context
 
@@ -99,7 +163,6 @@ class DataHandlerBase:
             | ShapesElement
             | PointsElement
             | TablesElement
-            | None
         ),
         updates: dict[str, Any],
     ) -> None:
@@ -110,26 +173,13 @@ class DataHandlerBase:
                 element.kwargs[key] = value
 
     @staticmethod
-    def _normalize_update_scope(
-        scope: UpdateScope | str | None, default_scope: UpdateScope
-    ) -> UpdateScope | None:
-        """Normalize update scope input to :class:`~.UpdateScope`."""
-        if scope is None:
-            return default_scope
-        if isinstance(scope, UpdateScope):
-            return scope
-        return UpdateScope(scope)
-
-    @staticmethod
     def _normalize_filter_values(
         value: str | Sequence[str] | None,
     ) -> set[str] | set[None] | None:
         """Normalize scalar/list query inputs into a set for filtering."""
         if value is None:
             return None
-        if isinstance(value, str):
-            return {value}
-        return set(value)
+        return {value} if isinstance(value, str) else set(value)
 
     @property
     def samples(self) -> list[str | None]:
@@ -155,7 +205,6 @@ class DataHandlerBase:
             | ShapesElement
             | PointsElement
             | TablesElement
-            | None
         ),
         *,
         as_objects: bool = False,
@@ -176,12 +225,9 @@ class DataHandlerBase:
         """
         if not as_objects:
             return element
-        if include_configs:
-            return {
-                "element": self.sdata[element.element_id],
-                **asdict(element),
-            }
-        return self.sdata[element.element_id]
+        if not include_configs:
+            return self.sdata[element.element_id]
+        return {"element": self.sdata[element.element_id], **asdict(element)}
 
     def query_elements(
         self,
@@ -190,17 +236,7 @@ class DataHandlerBase:
         *,
         as_objects: bool = False,
         include_configs: bool = False,
-    ) -> (
-        list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
-            | None
-        ]
-        | list[dict[str, Any]]
-    ):
+    ) -> list[ElementObjectType] | list[dict[str, ElementObjectType]]:
         """Return nested elements filtered by id, sample, and/or type.
 
         The output format is a nested mapping of sampleid -> element type
@@ -233,16 +269,14 @@ class DataHandlerBase:
             and (sample_filter is None or e.sampleid in sample_filter)
         ]
         #
-        out = []
-        for element in elements_to_query:
-            queried = self._validate_element_query(
+        return [
+            self._validate_element_query(
                 element,
                 as_objects=as_objects,
                 include_configs=include_configs,
             )
-            out.append(queried)
-        #
-        return out
+            for element in elements_to_query
+        ]
 
     def element_ids(
         self,
@@ -269,12 +303,13 @@ class DataHandlerBase:
             return [eid.element_id for eid in queried]
         #
         samples = {e.sampleid for e in queried}
-        out = {}
-        for sample in samples:
-            out[sample] = [
+
+        return {
+            sample: [
                 eid.element_id for eid in queried if eid.sampleid == sample
             ]
-        return out
+            for sample in samples
+        }
 
     def get_elements(
         self,
@@ -283,18 +318,7 @@ class DataHandlerBase:
         *,
         as_objects: bool = True,
         include_configs: bool = False,
-    ) -> (
-        list[
-            Any
-            | ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
-            | None
-        ]
-        | list[dict[str, Any]]
-    ):
+    ) -> list[ElementObjectType] | list[dict[str, ElementObjectType]]:
         """Return element objects filtered by id, sample, and/or type.
 
         Args:
@@ -326,15 +350,7 @@ class DataHandlerBase:
         *,
         as_object: bool = True,
         include_configs: bool = False,
-    ) -> (
-        dict[str, Any]
-        | ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
-        | None
-    ):
+    ) -> dict[str, ElementObjectType] | ElementObjectType:
         """Get the image element to use.
 
         Args:
@@ -373,6 +389,23 @@ class DataHandlerBase:
         for config in self.elements:
             yield config, self.get_element(config)
 
+    def lookup_element(
+        self,
+        label: str | None = None,
+        sampleid: str | int | None = None,
+        expected: int | None = None,
+        *,
+        exclusive_label: bool = False,
+    ) -> list[str]:
+        """Return elements matching a given label and/or sampleid."""
+        return lookup_element(
+            self.element_ids(),
+            label=label,
+            sampleid=sampleid,
+            expected=expected,
+            exclusive_label=exclusive_label,
+        )
+
     def _compute_property_default(
         self, prop: ElementProperty | None, element_id: str | None = None
     ) -> Any | None:
@@ -392,7 +425,7 @@ class DataHandlerBase:
         default_setter(element_id)
         #
         if (
-            prop.update_scope in (UpdateScope.ELEMENT, UpdateScope.BOTH)
+            prop.in_scope(test_scope=UpdateScope.ELEMENT)
             and element_id is not None
         ):
             element = self.get_element(element_id=element_id, as_object=False)
@@ -400,29 +433,11 @@ class DataHandlerBase:
         #
         return getattr(self.context, prop.name)
 
-    def is_scope_in_scope(
-        self,
-        prop: ElementProperty,
-        scope: UpdateScope | str | None,
-        test_scope: UpdateScope,
-    ) -> bool:
-        """Check if a property is in scope for the current update."""
-        if prop is None:
-            return False
-        #
-        update_scope = self._normalize_update_scope(scope, prop.update_scope)
-        #
-        if update_scope == UpdateScope.BOTH:
-            return True
-        #
-        return update_scope == test_scope
-
     def get_attr(
         self,
         attr_name: str,
         attr: Any | None = None,
         element_id: str | None = None,
-        *,
         scope: UpdateScope | str | None = None,
     ) -> Any | None:
         """Get an attribute for the element.
@@ -439,19 +454,19 @@ class DataHandlerBase:
         #
         if element_id is None and len(self.elements) == 1:
             element_id = self.elements[0].element_id
+        #
         if isinstance(element_id, BaseElement):
             element_id = element_id.element_id
         #
         if element_id is not None and (
-            prop is None
-            or self.is_scope_in_scope(prop, scope, UpdateScope.ELEMENT)
+            prop is None or prop.in_scope(scope, UpdateScope.ELEMENT)
         ):
             element = self.get_element(element_id=element_id, as_object=False)
             element_value = getattr(element, attr_name)
             if element_value is not None:
                 return element_value
         #
-        if self.is_scope_in_scope(prop, scope, UpdateScope.CONTEXT):
+        if prop is not None and prop.in_scope(scope, UpdateScope.CONTEXT):
             context_value = getattr(self.context, attr_name, None)
             if context_value is not None:
                 return context_value
@@ -461,13 +476,7 @@ class DataHandlerBase:
     def get_bbox(
         self,
         element_id: str | None = None,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
+        bbox: BBox | BBoxInputType | None = None,
         scope: UpdateScope | str | None = None,
     ) -> BBox:
         """Get the bounding box for the element.
@@ -475,7 +484,7 @@ class DataHandlerBase:
         First checks the input, then the element,
         and finally the shared context.
         """
-        return self.get_attr("bbox", bbox, element_id, scope=scope)
+        return self.get_attr("bbox", bbox, element_id, scope)
 
     def get_coordinate_system(
         self,
@@ -489,16 +498,21 @@ class DataHandlerBase:
         context.
         """
         return self.get_attr(
-            "coordinate_system", coordinate_system, element_id, scope=scope
+            "coordinate_system", coordinate_system, element_id, scope
         )
 
     def get_transformation(
         self,
         element_id: str | None = None,
         coordinate_system: str | None = None,
+        scope: UpdateScope | str | None = None,
+        *,
         element_object: Any | None = None,
     ) -> BaseTransformation:
-        """Get the transformations for the image element.
+        """Get the transformations for an element.
+
+        If the element coordinate system is not found, an identity
+        transformation is returned.
 
         Args:
             element_id: The element id for the image. This can be a
@@ -506,31 +520,39 @@ class DataHandlerBase:
                 containing the image data with an index that matches the
                 element id.
             coordinate_system: Target coordinate system for lookup.
-            element_object: Optional pre-resolved element.
+            scope: The scope to use for coordinate system lookup
+                (element or context - for global). If not provided,
+                will use the global context.
+            element_object: A pre-resolved element. If not provided, the
+                element will be resolved from the element id.
 
         Returns:
             The transformations for the image element.
         """
         if element_object is None:
             element_object = self.get_element(element_id)
-        coordinate_system = self.get_attr(
-            "coordinate_system", coordinate_system, element_id=element_id
+        #
+        coordinate_system = self.get_coordinate_system(
+            element_id, coordinate_system, scope
         )
+        #
         if coordinate_system is None:
             return Identity()
+        #
         return get_transformation(element_object, coordinate_system)
 
     def get_scale(
         self,
         element_id: str | None = None,
         scale: str | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> str | None:
         """Get the scale for the element.
 
         First checks the input, then the element, and finally the shared
         context.
         """
-        return self.get_attr("scale", scale, element_id)
+        return self.get_attr("scale", scale, element_id, scope)
 
     def set_attrs(
         self,
@@ -546,16 +568,15 @@ class DataHandlerBase:
         update_keys = list(updates.keys())
         for key in update_keys:
             #
-            if key not in ELEMENT_PROPERTY_REGISTRY:
+            prop = ELEMENT_PROPERTY_REGISTRY.get(key)
+            if prop is None:
                 continue
             #
-            prop = ELEMENT_PROPERTY_REGISTRY.get(key)
-            prop_scope = self._normalize_update_scope(scope, prop.update_scope)
             value = prop.parser(updates[key])
             #
-            if prop_scope in (UpdateScope.ELEMENT, UpdateScope.BOTH):
+            if prop.in_scope(scope, UpdateScope.ELEMENT):
                 updates[key] = value
-            if prop_scope in (UpdateScope.CONTEXT, UpdateScope.BOTH):
+            if prop.in_scope(scope, UpdateScope.CONTEXT):
                 setattr(self.context, key, value)
                 updates.pop(key)
         #
@@ -632,26 +653,20 @@ class DataHandlerBase:
     def get_bounds(
         self,
         element_id: str | None = None,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
-        scope: UpdateScope | str = UpdateScope.BOTH,
+        bbox: BBox | BBoxInputType | None = None,
+        scope: UpdateScope | str | None = None,
     ) -> BBox | None:
         """Get the output bounding box for the element.
 
         If a bbox is provided, it will be used directly. Otherwise, it will
         be inferred from element bounds.
         """
-        if isinstance(scope, str):
-            scope = UpdateScope(scope)
+        prop = ELEMENT_PROPERTY_REGISTRY["bounds"]
+        scope = prop.parse_scope(scope)
         #
-        bbox: BBox | None = self.get_bbox(element_id, bbox, scope=scope)
+        bbox = self.get_bbox(element_id, bbox, scope)
         #
-        if bbox is None and scope in (UpdateScope.BOTH, UpdateScope.CONTEXT):
+        if bbox is None and prop.in_scope(scope, UpdateScope.CONTEXT):
             bbox = self.get_attr(
                 "bounds", element_id=element_id, scope=UpdateScope.CONTEXT
             )
@@ -668,19 +683,20 @@ class DataHandlerBase:
         #
         return bbox
 
-    def lookup_element(
+    def get_transformed_bbox(
         self,
-        label: str | None = None,
-        sampleid: str | int | None = None,
-        expected: int | None = None,
+        element_id: str | None = None,
+        coordinate_system: str | None = None,
+        bbox: BBox | BBoxInputType | None = None,
+        scope: UpdateScope | str | None = None,
         *,
-        exclusive_label: bool = False,
-    ) -> list[str]:
-        """Return elements matching a given label and/or sampleid."""
-        return lookup_element(
-            self.element_ids(),
-            label=label,
-            sampleid=sampleid,
-            expected=expected,
-            exclusive_label=exclusive_label,
+        element_object: Any | None = None,
+        inverse: bool = True,
+    ) -> BBox:
+        """Get the transformed bounding box for the element."""
+        bbox = self.get_bounds(element_id, bbox=bbox, scope=scope)
+        #
+        transforms = self.get_transformation(
+            element_id, coordinate_system, scope, element_object=element_object
         )
+        return transform_bbox(bbox, transforms, inverse=inverse)

@@ -229,7 +229,7 @@ class AstroSample(PathUtils):
     for data and returns it using :meth:`~.AstroSample.load_astropath`.
 
     Args:
-        %(AstroPathMxFSpatialPaths:args)s
+        %{AstroPathMxFSpatialPaths:args}s
         datatype_key: A value specifying the ``datatype``. This will be added
             to a "datatype_key" in the ``spatialdata_attrs``
             (Defaults to "rna") and prepended to :term:`sampleid`
@@ -241,7 +241,7 @@ class AstroSample(PathUtils):
         merge_config_path: The path to a merge config file.
         **kwargs: keyword arguments for the :class:`.AstroPathMxFSpatialPaths`.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     def __init__(
@@ -583,10 +583,10 @@ def load_astropath(
     """Load a spatial data of type `datatype`.
 
     Args:
-        %(AstroSample:args)s
+        %{AstroSample:args}s
         sdata: Existing spatial data to update.
         **kwargs: Keyword arguments for loading the data.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
     return AstroSample(*args, **kwargs).load_astropath(sdata=sdata)

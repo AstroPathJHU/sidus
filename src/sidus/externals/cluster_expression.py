@@ -22,7 +22,7 @@ class ClusterExprScanpy(TablesAnalyzer):
     to import a file with the clustering data.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
@@ -55,8 +55,8 @@ class ClusterExprScanpy(TablesAnalyzer):
         """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             scale: Keyword argument mapping for :func:`scanpy.pp.scale`.
             pca: Keyword argument mapping for :func:`scanpy.pp.pca`.
             neighbors: Keyword argument mapping for :func:`scanpy.pp.neighbors`.
@@ -110,9 +110,9 @@ def cluster_leiden(
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         scale: Keyword argument mapping for :func:`scanpy.pp.scale`.
         pca: Keyword argument mapping for :func:`scanpy.pp.pca`.
         neighbors: Keyword argument mapping for :func:`scanpy.pp.neighbors`.
@@ -142,9 +142,9 @@ def apply_umap(
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
@@ -168,9 +168,9 @@ def apply_leiden(
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
@@ -194,7 +194,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
     to import a file with the clustering data.
 
     Args:
-        %(TablesAnalyzer:args)s
+        %{TablesAnalyzer:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
@@ -221,8 +221,8 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
         """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             rank_genes_groups: Keyword argument mapping for
                 :func:`scanpy.tl.rank_genes_groups`.
             dendrogram: Keyword argument mapping for
@@ -255,9 +255,9 @@ def rank_groups_and_get_dendrogram(
     """Rank groups and get dendrogram.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         rank_genes_groups: Keyword argument mapping for
                 :func:`scanpy.tl.rank_genes_groups`.
         dendrogram: Keyword argument mapping for

@@ -534,7 +534,7 @@ def _test_polygons(
     )
 
 
-def _dummy_sdata(
+def _mock_sdata(
     image=None,
     sampleid="test",
     dtype="rna",

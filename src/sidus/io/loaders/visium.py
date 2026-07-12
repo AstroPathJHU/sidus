@@ -54,7 +54,7 @@ class VisiumSample(PathUtils):
     named keys in the ``sidus_attrs``.
 
     Args:
-        %(VisiumSpatialPaths:args)s
+        %{VisiumSpatialPaths:args}s
         use_multiscale: Whether or not to use a multiscale image for the
             hires and lowres images or to leave them as separate images
             in the returned :class:`~spatialdata.SpatialData`. The latter
@@ -70,7 +70,7 @@ class VisiumSample(PathUtils):
         configured using the argument of the same name (see the argument
         description below for more details).
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     def __init__(
@@ -273,11 +273,11 @@ def load_visium(
     """Load a spatial data of type ``datatype``
 
     Args:
-        %(VisiumSample:args)s
+        %{VisiumSample:args}s
         datatype: the data type for the spatial sample. Options are 'rna'.
         **kwargs: Keyword arguments for loading the data.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
     if datatype == MODALITYCONST.RNA_DATATYPE:
         new_sdata = VisiumSample(

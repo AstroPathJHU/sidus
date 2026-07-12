@@ -55,8 +55,8 @@ class PreProcessScanpy(TablesAnalyzer):
         setting some default values.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             **kwargs: keyword arguments passed to
                 :func:`scanpy.pp.calculate_qc_metrics`. Defaults
                 are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.
@@ -172,8 +172,8 @@ class PreProcessScanpy(TablesAnalyzer):
         """Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
         """
         self.tables.apply_method_to_tables(
             self._preprocess,
@@ -197,9 +197,9 @@ def preprocess(
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         qc_metrics_kwargs: Keyword argument mapping for
             :func:`scanpy.pp.calculate_qc_metrics`.
         filter_genes_kwargs: Keyword argument mapping for
@@ -232,9 +232,9 @@ def sc_qc_metrics(
     setting some default values.
 
     Args:
-        %(TablesAnalyzer:args)s
-        %(on_project)s
-        %(on_samples)s
+        %{TablesAnalyzer:args}s
+        %{on_project}s
+        %{on_samples}s
         kwargs: keyword arguments passed to
             :func:`scanpy.pp.calculate_qc_metrics`. Defaults
             are ``inplace=True``, ``log1p=True``, and ``percent_top=None``.

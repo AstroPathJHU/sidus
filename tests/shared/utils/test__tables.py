@@ -12,7 +12,6 @@ from sidus.shared.utils._tables import (
     get_sidus_keys,
     update_sidus_attrs,
 )
-from tests._helpers_tests import _dummy_sdata
 
 
 class TestUpdateSidusAttrs:
@@ -26,11 +25,13 @@ class TestUpdateSidusAttrs:
         ):
             update_sidus_attrs(sdata)
 
-    @pytest.mark.parametrize("with_attrs", [True, False])
-    def test_update_sidus_attrs_anndata(self, with_attrs):
+    def test_update_sidus_attrs_anndata(self, mock_sdata_param):
         """Calling with an AnnData should set sidus attrs and add sampleid."""
-        sdata = _dummy_sdata(with_attrs=with_attrs)
-        table = sdata["test_rna"]
+        sdata, params = mock_sdata_param
+        with_attrs = params["with_attrs"]
+        sampleid = params["sampleid"]
+        #
+        table = sdata[f"{sampleid}_rna"]
         updated = update_sidus_attrs(
             table, datatype_key="rna", modality_key="visium"
         )
@@ -48,24 +49,23 @@ class TestUpdateSidusAttrs:
         assert sample_col == SIDUSCONST.SAMPLE_LABEL
         assert sample_col in table.obs.columns
         assert isinstance(table.obs[sample_col].dtype, CategoricalDtype)
-        sample_vals = {"test"} if with_attrs else {"unknown"}
+        sample_vals = {sampleid} if with_attrs else {"unknown"}
         assert set(table.obs[sample_col].astype(str).unique()) == sample_vals
 
-    def test_update_sidus_attrs_new_key(self):
+    def test_update_sidus_attrs_new_key(self, mock_sdata):
         """If table_key differs from sampleid label, the table is renamed."""
-        sdata = _dummy_sdata()
         # create a table under a generic key so rename logic is exercised
-        sdata["rna"] = sdata["test_rna"].copy()
-        assert "rna" in sdata
+        mock_sdata["rna"] = mock_sdata["test_rna"].copy()
+        assert "rna" in mock_sdata
 
         # call update to rename "rna" -> "pt16_rna"
-        sdata = update_sidus_attrs(
-            sdata, table_key="rna", datatype_key="rna", sampleid=["pt1"]
+        mock_sdata = update_sidus_attrs(
+            mock_sdata, table_key="rna", datatype_key="rna", sampleid=["pt1"]
         )
-        assert "rna" not in sdata
-        assert "pt1_rna" in sdata
+        assert "rna" not in mock_sdata
+        assert "pt1_rna" in mock_sdata
 
-        returned_table = sdata["pt1_rna"]
+        returned_table = mock_sdata["pt1_rna"]
         attrs = returned_table.uns[SIDUSCONST.ATTRS_KEY]
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col in returned_table.obs.columns
@@ -129,11 +129,10 @@ class TestGetSidusKeys:
 class TestConcatTables:
     """Tests for `concat_tables`."""
 
-    def test_concat_samples(self):
+    def test_concat_samples(self, mock_sdata):
         """Test concat_tables method works."""
-        sdata = _dummy_sdata()
-        sdata["pt14_rna"] = sdata["test_rna"].copy()
-        sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(sdata, table_key="pt14_rna", sampleid=["pt14"])
-        concat_tables(sdata, datatype="rna")
-        assert len(sdata.tables) == 4
+        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
+        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(mock_sdata, table_key="pt14_rna", sampleid=["pt14"])
+        concat_tables(mock_sdata, datatype="rna")
+        assert len(mock_sdata.tables) == 4

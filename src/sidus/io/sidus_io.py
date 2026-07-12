@@ -67,7 +67,7 @@ class BaseProject:
     r"""Base class for implementing project level operations.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.
@@ -177,7 +177,7 @@ class LoadProject(BaseProject):
     for additional details.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.
@@ -301,7 +301,7 @@ def load_project(*args, **kwargs) -> SpatialData:
     level loading functions to replace and the rows to specify updated inputs.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.

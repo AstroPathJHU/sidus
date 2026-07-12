@@ -1,6 +1,6 @@
 """Methods for accessing elements in with :class:`~spatialdata.SpatialData`."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from numbers import Number
 from types import MappingProxyType
@@ -11,17 +11,24 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
+from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import (
+    _awkward_mask_like,
     _get_table_groups,
     _get_table_value_keys,
+    _validate_awkward_field,
     get_sidus_keys,
 )
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
+from sidus.tools.elements._query_config import (
+    QueryConfig,
+    QueryConfigSet,
+    QueryOperator,
+)
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
@@ -191,7 +198,7 @@ class TablesHandler(DataHandlerBase):
 
     def table(
         self,
-        table_name: str | AnnData | None = None,
+        table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
     ) -> AnnData:
         """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
@@ -270,8 +277,8 @@ class TablesHandler(DataHandlerBase):
 
         Args:
             func: The function to apply to each table.
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             *args: Positional arguments to pass to func.
             **kwargs: Keyword arguments to pass to func.
         """
@@ -308,8 +315,8 @@ class TablesHandler(DataHandlerBase):
             cls: The class to apply the method from.
             method: The method to apply.
             cls_kwargs: Keyword arguments to pass to the class constructor.
-            %(on_project)s
-            %(on_samples)s
+            %{on_project}s
+            %{on_samples}s
             *args: Positional arguments to pass to func.
             **kwargs: Keyword arguments to pass to func.
         """
@@ -405,216 +412,393 @@ class TablesHandler(DataHandlerBase):
                     }
 
 
-class TablesFilter:
-    """General utilities for filtering table elements and selecting data.
+class AwkwardFilter:
+    """Collection of normalized Awkward field filters.
 
-    Args:
-        thandler: A :class:`~.TablesHandler` instance to use for filtering
-            and data selection.
+    Filter sets accept the public filter input shapes, for
+    ``None``, a field name, one :class:`.AwkwardFilter`, a
+    mapping of field names to filter values or
+    filter configuration mappings, or a sequence of filters.
     """
 
-    def __init__(self, thandler: TablesHandler):
-        self.tables: TablesHandler = thandler
-
-    @_docstring.interpd
-    @classmethod
-    def from_inputs(cls, *args, **kwargs):
-        """Build a local-scope handler by normalizing and resolving inputs.
-
-        Args:
-            data: The :class:`~spatialdata.SpatialData` instance or an
-                :class:`~anndata.AnnData` instance containing the table of
-                interest.
-            %(sampleid_args)s
-            %(tables_args)s
-            %(column_args)s
-            %(groups_args)s
-            dtype: The datatype for the view. By default will be inferred from
-                the `table_name` :term:`datatype_key`.
-            layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
-                interest to use.
-        """
-        thandler = TablesHandler.from_inputs(*args, **kwargs)
-        return cls(thandler)
-
-    @staticmethod
-    def __evaluate_obsm_condition(
-        obsm_field: ak.Array, value: QueryConfig
-    ) -> ak.Array:
-        """Evaluate the condition for awkward obsm fields."""
-        val = value.value
-        if not isinstance(val, tuple | list):
-            return obsm_field == val
+    def __init__(
+        self,
+        table: AnnData | None = None,
+        sampleid: str | None = None,
+        table_name: str | None = None,
+        array: ak.Array | None = None,
+        queries: QueryConfigSet | None = None,
+    ):
+        self.table = table
+        self.sampleid = sampleid
+        self.table_name = table_name
         #
-        if isinstance(val[0], str):
-            # pylint: disable=no-member
-            return ak.str.is_in(obsm_field, val)
+        self.array = array
+        self.queries = QueryConfigSet.parse(queries)
         #
-        if isinstance(val[0], Number):
-            return ak.from_iter(
-                [
-                    np.isin(obsm_field[index], val)
-                    for index in range(len(obsm_field))
-                ]
+        if (self.table is None and self.array is None) or (
+            self.table is not None and self.array is not None
+        ):
+            raise ValueError(
+                "Must provide either a table or an array, but not both."
             )
 
-        raise ValueError(
-            f"Unsupported value type in awkward indexer: {type(value)}"
-        )
-
-    def _handle_tables_groups_filter(
-        self,
-        groups: QueryConfigSet,
-        table: str | AnnData | None = None,
-        common_mask: np.ndarray | None = None,
-    ) -> np.ndarray | None:
-        """Handle the groups filter input."""
-        table_groups = {
-            name: v for name, v in groups.queries.items() if ":" not in name
-        }
-        #
-        if not table_groups:
-            return common_mask
-        #
-        instance_mask = [common_mask] if common_mask is not None else []
-        #
-        if self.tables.sampleid is not None:
-            instance_mask.append(
-                table.obs[get_sidus_keys(table)[2]] == self.tables.sampleid
-            )
-        #
-        for group, group_kwargs in table_groups.items():
-            vals = group_kwargs.value
-            if vals is not None:
-                instance_mask.append(
-                    table.obs[group].isin(
-                        vals if isinstance(vals, list) else [vals]
-                    )
-                )
-        #
-        if not instance_mask:
-            return None
-        #
-        return pd.concat(instance_mask, axis=1).all(axis=1)
-
-    def _get_awkward_field_from_iter(
-        self,
-        column: str | list[str] | None = None,
-        table: str | AnnData | None = None,
-    ) -> ak.Array:
+    def _get_awkward_field_from_iter(self, query: QueryConfig) -> ak.Array:
         """Get the awkward field from the table using the obsm_group."""
-        table = self.tables.table(table)
+        field = query.field
+        field = field.split(":") if isinstance(field, str) else list(field)
         #
-        if isinstance(column, str):
-            column = column.split(":")
+        array = self.table.obsm if self.array is None else self.array
+        _validate_awkward_field(array, field[0])
         #
-        if len(column) == 1:
-            return table.obsm[column[0]]
+        obsm_field = self.table.obsm[field[0]]
         #
-        obsm_field = table.obsm[column[0]]
+        if len(field) == 1:
+            return obsm_field
         #
-        for group in column[1:]:
+        for group in field[1:]:
+            _validate_awkward_field(obsm_field, group)
             obsm_field = obsm_field[group]
         #
         return obsm_field
 
-    def _handle_obsm_groups_filter(
-        self,
-        groups: QueryConfigSet,
-        table: str | AnnData | None = None,
-    ) -> ak.Array | None:
+    def _is_in(self, query: QueryConfig) -> ak.Array:
+        """Apply the ``in`` filter."""
+        values = self._get_awkward_field_from_iter(query)
         #
-        obsm_groups = {
-            name: v for name, v in groups.queries.items() if ":" in name
-        }
+        if not query.value:
+            return _awkward_mask_like(values, include=False)
         #
-        if not obsm_groups:
-            return None
+        if isinstance(query.value[0], str):
+            return ak.str.is_in(values, query.value)
         #
+        if (
+            isinstance(query.value[0], Number)
+            and len(np.unique(ak.num(values))) == 1
+        ):
+            return ak.from_regular(np.isin(values, query.value))
+        #
+        mask = ak.zeros_like(values, dtype=bool)
+        for value in query.value:
+            mask = mask | (values == value)
+        #
+        return mask
+
+    def _eval_op(self, query: QueryConfig) -> ak.Array:
+        """Apply the operator filter."""
+        if query.operator in QueryOperator.IN:
+            return self._is_in(query)
+        values = self._get_awkward_field_from_iter(query)
+        return query.apply(values)
+
+    def get_queries_mask(self) -> ak.Array | None:
+        """Combine all non-no-op filters with logical AND.
+
+        Returns:
+            A boolean Awkward mask matching ``array`` or ``None`` when all
+            filters are no-ops.
+
+        Raises:
+            ValueError: If a requested Awkward field is not present.
+        """
         obsm_mask = []
         #
-        for obsm_group, value in obsm_groups.items():
+        for query in self.queries.queries:
             #
-            obsm_field = self._get_awkward_field_from_iter(obsm_group, table)
+            if query.is_noop():
+                continue
             #
-            cond = self.__evaluate_obsm_condition(obsm_field, value)
-            cond = ak.fill_none(cond, value=False)
+            filter_mask = ak.fill_none(self._eval_op(query), value=False)
             #
-            obsm_mask.append(cond)
+            obsm_mask.append(filter_mask)
         #
         if not obsm_mask:
             return None
         #
         return ak.prod(obsm_mask, axis=0) == 1
 
-    def handle_groups_filter(
+    def get_queries_data(
         self,
-        groups: QueryConfigSet,
+        common_mask: np.ndarray | None,
+        awkward_mask: ak.Array | None = None,
+    ) -> ak.Array | None:
+        """Combine all non-no-op filters with logical AND.
+
+        Returns:
+            A boolean Awkward mask matching ``array`` or ``None`` when all
+            filters are no-ops.
+
+        Raises:
+            ValueError: If a requested Awkward field is not present.
+        """
+        if not self.queries.queries:
+            return None
+        #
+        array = self._get_awkward_field_from_iter(self.queries.queries[0])
+        #
+        if awkward_mask is not None:
+            array = array[awkward_mask]
+        # if categorical, would do this
+        # obsm_field = ak.firsts(obsm_field[obsm_mask]) noqa: ERA001
+        array = ak.sum(array, axis=1)
+        #
+        # obsm_field = ak.to_numpy(obsm_field)[common_mask] noqa: ERA001
+        # .convert_dtypes()
+        #
+        # if self.cmin is not None:
+        #    idx = table.obs.loc[ noqa: ERA001
+        #       table.obs.loc[:, column] > self.cmin noqa: ERA001
+        # ].index noqa: ERA001
+        #    table = table[idx] noqa: ERA001
+        #
+        # pylint: disable=unsubscriptable-object
+        return ak.to_numpy(array)[common_mask]
+
+
+class TablesFilter:
+    """General utilities for filtering table elements and selecting data.
+
+    Args:
+        table: The AnnData object to analyze.
+        sampleid: The sample id to use for the table.
+        table_name: The name of the table used from a SpatialData
+            object, if applicable.
+        column: The column filter to use for the table.
+        groups: The groups filter to use for the table.
+    """
+
+    def __init__(
+        self,
+        table: AnnData,
+        sampleid: str | None = None,
+        table_name: str | None = None,
+        column: (
+            QueryConfig
+            | str
+            | Mapping[str, Any]
+            | Sequence[QueryConfig | str | Mapping[str, Any]]
+            | None
+        ) = None,
+        groups: (
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
+        ) = None,
+        **kwargs,
+    ):
+        self.table = table
+        self.sampleid = sampleid
+        self.table_name = table_name
+        columns = QueryConfigSet.parse(column)
+        if len(columns.queries) > 1:
+            raise NotImplementedError(
+                "Only one column filter is allowed. "
+                f"Got {len(columns.queries)} filters: {columns.queries}"
+            )
+        if len(columns.queries) == 1:
+            self.column = columns.queries[0].with_keys(**kwargs)
+        elif kwargs:
+            self.column = QueryConfig.from_inputs(field=None, value=kwargs)
+        else:
+            self.column = None
+        #
+        self.groups = QueryConfigSet.parse(groups)
+
+    @classmethod
+    def from_handler(
+        cls,
+        tables: TablesHandler,
         table: str | AnnData | None = None,
-        column: str | list[str] | None = None,
-        common_mask: np.ndarray | None = None,
+        sampleid: str | None = None,
+        **kwargs,
+    ):
+        """Build a local-scope handler by normalizing and resolving inputs.
+
+        Args:
+            tables: A :class:`~.TablesHandler` instance to use for filtering
+                and data selection.
+            table: The table name or an :class:`~anndata.AnnData` instance
+                containing the table of interest.
+            sampleid: The :term:`sampleid` to filter the table by.
+            **kwargs: Additional keyword arguments to pass to the constructor.
+        """
+        if not isinstance(tables, TablesHandler):
+            raise TypeError(
+                f"tables must be a TablesHandler instance, got {type(tables)}"
+            )
+        #
+        sampleid = tables.sampleid if sampleid is None else sampleid
+        table_name = table if isinstance(table, str) else None
+        #
+        if table is None or (isinstance(table, str)):
+            table = tables.table(table_name, sampleid)
+        #
+        if not isinstance(table, AnnData):
+            raise TypeError(
+                "The table must be an AnnData object or a string "
+                f"for the table name. Got {type(table)} and {table_name=}."
+            )
+        #
+        return cls(table, sampleid, table_name, **kwargs)
+
+    @_docstring.interpd
+    @classmethod
+    def from_inputs(
+        cls,
+        data: SpatialData | AnnData,
+        sampleid: (
+            str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
+        ) = None,
+        tables: str | list | Mapping[str, Any] | AnnData | None = None,
+        column: (
+            QueryConfig
+            | str
+            | Mapping[str, Any]
+            | Sequence[QueryConfig | str | Mapping[str, Any]]
+            | None
+        ) = None,
+        groups: (
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
+        ) = None,
+        **kwargs,
+    ):
+        """Build a local-scope handler by normalizing and resolving inputs.
+
+        Args:
+            data: The :class:`~spatialdata.SpatialData` instance or an
+                :class:`~anndata.AnnData` instance containing the table of
+                interest.
+            %{sampleid}s
+            %{tables}s
+            %{column}s
+            %{groups}s
+            dtype: The datatype for the view. By default will be inferred from
+                the `table_name` :term:`datatype_key`.
+            layer_name: The layer name of :attr:`~anndata.AnnData.X` for the
+                table of interest to use.
+            **kwargs: Additional keyword arguments to pass to the constructor.
+        """
+        tables = TablesHandler.from_inputs(
+            data,
+            sampleid=sampleid,
+            tables=tables,
+            column=column,
+            groups=groups,
+            **kwargs,
+        )
+        return cls.from_handler(tables, column=column, groups=groups)
+
+    def _get_sample_mask(self, common_mask: np.ndarray) -> np.ndarray:
+        """Get the sample mask for the table."""
+        if self.sampleid is None:
+            return common_mask
+        #
+        if common_mask is None:
+            common_mask = np.ones(self.table.n_obs, dtype=bool)
+        #
+        sample_mask = (
+            self.table.obs[get_sidus_keys(self.table)[2]] == self.sampleid
+        ).to_numpy(dtype=bool, na_value=False)
+        return sample_mask & common_mask
+
+    def _eval_op(self, query: QueryConfig) -> ak.Array:
+        """Apply the operator filter."""
+        if query.operator == QueryOperator.NOT_IN:
+            return ~self.table.obs[query.field].isin(query.value)
+        op = query.operator.lower()
+        return getattr(self.table.obs[query.field], op)(query.value)
+
+    def _handle_tables_groups_filter(
+        self, common_mask: np.ndarray
+    ) -> np.ndarray:
+        """Handle the groups filter input."""
+        table_groups = [v for name, v in self.groups.queries if ":" not in name]
+        if not table_groups:
+            return common_mask
+        #
+        for query in table_groups:
+            #
+            if query.is_noop():
+                continue
+            #
+            query.apply_join(
+                self._eval_op(query).to_numpy(dtype=bool, na_value=False),
+                common_mask,
+            )
+        #
+        return pd.Series(common_mask, index=self.table.obs.index)
+
+    def _handle_obsm_groups_filter(self) -> ak.Array | None:
+        #
+        obsm_groups = {
+            name: v for name, v in self.groups.queries if ":" in name
+        }
+        #
+        awkward_filter = AwkwardFilter(
+            self.table, self.sampleid, self.table_name, queries=obsm_groups
+        )
+        #
+        return awkward_filter.get_queries_mask()
+
+    def handle_groups_filter(
+        self, common_mask: np.ndarray | None = None
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Return table and obsm masks from the provided groups filter."""
-        groups = dict(groups.queries)
+        common_mask = self._get_sample_mask(common_mask)
         #
-        if not groups:
+        if not self.groups.queries:
             return common_mask, None
         #
-        table = self.tables.table(table)
+        if common_mask is None:
+            common_mask = np.ones(self.table.n_obs, dtype=bool)
         #
-        common_mask = self._handle_tables_groups_filter(
-            groups, table, common_mask
-        )
+        common_mask = self._handle_tables_groups_filter(common_mask)
         # convert awkward filter and join with common mask if column not awk
-        obsm_mask = self._handle_obsm_groups_filter(groups, table)
-        if obsm_mask is None:
+        awkward_mask = self._handle_obsm_groups_filter()
+        #
+        if awkward_mask is None:
             return common_mask, None
         #
-        if column is None or ":" not in column:
-            awk_mask = np.array(ak.any(obsm_mask, axis=1))
+        if self.column is None or ":" not in self.column.field:
+            awkward_mask = np.asarray(ak.any(awkward_mask, axis=1))
             if common_mask is not None:
-                common_mask = awk_mask & common_mask
-            else:
-                common_mask = awk_mask
-            return common_mask, None
+                return awkward_mask & common_mask, None
+            return awkward_mask, None
         #
-        return common_mask, obsm_mask
+        return common_mask, awkward_mask
 
     def _get_table_rep(
-        self, table: str | AnnData | None = None, layer: str | None = None
+        self, common_mask: np.ndarray | None = None
     ) -> np.ndarray | csr_matrix:
         #
-        table = self.tables.table(table)
-        layer = layer if layer is not None else self.tables.layer_name
+        table = self.table if common_mask is None else self.table[common_mask]
         #
-        if layer in (None, "X"):
+        if self.column.layer_name in (None, "X"):
             return table.X
-        if layer in table.layers:
-            return table.layers[layer]
-        if layer in table.obsm:
-            return table.obsm[layer]
+        if self.column.layer_name in table.layers:
+            return table.layers[self.column.layer_name]
+        if self.column.layer_name in table.obsm:
+            return table.obsm[self.column.layer_name]
         raise ValueError(
-            f"'{layer}' not found in .obsm or .layers of adata."
+            f"'{self.column.layer_name}' not found in .obsm or "
+            ".layers of adata. "
             f" Available obsm keys: {list(table.obsm.keys())}, "
             f" Available layers keys: {list(table.layers.keys())}"
         )
 
     def layer(
         self,
-        table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
         idx: np.ndarray | None = None,
-        layer: str | None = None,
         **_,
     ):
         """Get the layer of the table with optional filtering and subsetting."""
         #
-        table = self.tables.table(table)
-        #
-        if common_mask is not None:
-            table = table[common_mask]
-        #
-        _x = self._get_table_rep(table, layer)
+        _x = self._get_table_rep(common_mask)
         #
         if idx is not None:
             if _x.shape[1] <= idx.max():
@@ -641,120 +825,101 @@ class TablesFilter:
 
     def _get_obs_data(
         self,
-        column: str | list[str] | None = None,
-        table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
         if common_mask is not None:
-            return self.tables.table(table).obs.loc[common_mask, column]
-        return self.tables.table(table).obs.loc[:, column]
+            return self.table.obs.loc[common_mask, self.column.field]
+        return self.table.obs.loc[:, self.column.field]
 
     def _get_var_data(
         self,
-        column: str | list[str] | None = None,
-        table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
-        layer: str | None = None,
-        var_column: str | None = None,
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
-        table = self.tables.table(table)
         idx = None
         #
-        if column is not None:
-            column = [column] if isinstance(column, str) else column
-            if var_column not in (None, "None"):
-                temp = table.var.set_index(var_column)
-                idx = temp.index.get_indexer(column)
+        if self.column is not None:
+            column_names = (
+                [self.column.field]
+                if isinstance(self.column.field, str)
+                else self.column.field
+            )
+            if self.column.var_column not in (None, "None"):
+                temp = self.table.var.set_index(self.column.var_column)
+                idx = temp.index.get_indexer(column_names)
             else:
-                idx = table.var.index.get_indexer(column)
+                idx = self.table.var.index.get_indexer(column_names)
         #
-        return self.layer(table, layer=layer, common_mask=common_mask, idx=idx)
+        return self.layer(common_mask=common_mask, idx=idx)
 
     def _get_obsm_data(
         self,
-        column: str | list[str] | None = None,
-        table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
-        layer: str | None = None,
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`."""
-        return self.layer(
-            table, common_mask=common_mask, idx=column, layer=layer
-        )
+        return self.layer(common_mask, idx=self.column.value)
 
     def _get_obsm_awkward_data(
         self,
-        column: str | list[str] | None = None,
-        table: str | AnnData | None = None,
         common_mask: np.ndarray | None = None,
-        awk_mask: ak.Array | None = None,
+        awkward_mask: ak.Array | None = None,
         **_,
     ):
         """See method :meth:`~.TablesFilter.get_data`.
 
         Args:
-            column: The column to get the data from. If the column is in the
-                format "obsm_field:group1:group2", will look for the
-                corresponding groups in the obsm field and return the
-                corresponding data.
-            table: The table to get the data from. If None, will use the
-                default table for the accessor.
             common_mask: A boolean mask to apply to the obs of the table to
                 filter the data. This is applied before any obsm group filters.
-            awk_mask: A boolean mask to apply to the obsm field after applying
-                any obsm group filters. This is used to further filter the data
-                based on conditions in the obsm field.
+            awkward_mask: A boolean mask to apply to the obsm field after
+                applying any obsm group filters. This is used to further
+                filter the data based on conditions in the obsm field.
         """
-        table = self.tables.table(table)
-        obsm_field = self._get_awkward_field_from_iter(column, table)
-        #
-        if awk_mask is not None:
-            obsm_field = obsm_field[awk_mask]
-        # if categorical, would do this
-        # obsm_field = ak.firsts(obsm_field[obsm_mask]) noqa: ERA001
-        obsm_field = ak.sum(obsm_field, axis=1)
-        #
-        # obsm_field = ak.to_numpy(obsm_field)[common_mask] noqa: ERA001
-        # .convert_dtypes()
-        #
-        # if self.cmin is not None:
-        #    idx = table.obs.loc[ noqa: ERA001
-        #       table.obs.loc[:, column] > self.cmin noqa: ERA001
-        # ].index noqa: ERA001
-        #    table = table[idx] noqa: ERA001
-        #
-        # pylint: disable=unsubscriptable-object
-        return ak.to_numpy(obsm_field)[common_mask]
+        return AwkwardFilter(self.table, queries=self.column).get_queries_data(
+            common_mask, awkward_mask
+        )
 
-    def get_data(self, element=None, column=None, field=None, **kwargs):
-        """Returns the data from the specified element."""
+    def get_data(
+        self,
+        element: str | None = None,
+        common_mask: np.ndarray | None = None,
+        **kwargs,
+    ):
+        """Returns the data from the specified element.
+
+        Args:
+            element: The element to get the data from. Can be "var",
+                "var_columns", "obs", or "obsm". If None, will try to infer
+                the element from the column name.
+            common_mask: A boolean mask to apply to the obs of the table to
+                filter the data. This is applied before any obsm group filters.
+            **kwargs: Additional keyword arguments to pass to the underlying
+                methods for getting data from the specified element.
+        """
+        if self.column is None or self.column.field is None:
+            raise ValueError(
+                "Column field must be specified to get data. "
+                "Please provide a column filter or specify the column field."
+            )
+        #
         if element is None:
             #
-            table = kwargs.get("table")
-            var_column = kwargs.get("var_column")
-            #
             column_keys = _get_table_value_keys(
-                self.tables.table(table), column, var_column
+                self.table, self.column.field, self.column.var_column
             )
             elements = list(set(column_keys))
             if len(elements) > 1:
                 raise ValueError(
-                    f"Column {column} is found in multiple elements: "
-                    f"{elements}. Please specify the element to get the data "
-                    f"from."
+                    f"Column {self.column.field} was found in multiple "
+                    f"elements: {elements}. Please specify the element to "
+                    "get the data from."
                 )
             element = elements[0]
         #
-        if element in ("var", "var_columns", "obs"):
-            return getattr(self, f"_get_{element}_data")(
-                column=column, **kwargs
-            )
-        return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
+        return getattr(self, f"_get_{element}_data")(common_mask, **kwargs)
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
@@ -840,14 +1005,14 @@ class TablesAnalyzer:
         data: The :class:`~spatialdata.SpatialData` instance or an
             :class:`~anndata.AnnData` instance containing the table of
             interest.
-        %(sampleid_args)s
-        %(tables_args)s
-        %(column_args)s
-        %(groups_args)s
+        %{sampleid}s
+        %{tables}s
+        %{column}s
+        %{groups}s
         dtype: The datatype for the view. By default will be inferred from
             the `table_name` :term:`datatype_key`.
-        layer: The layer name of :attr:`~anndata.AnnData.X` for the table of
-            interest to use.
+        layer_name: The layer name of :attr:`~anndata.AnnData.X` for the table
+            of interest to use.
     """
 
     def __init__(self, *args, dtype: str | None = None, **kwargs):
@@ -857,4 +1022,7 @@ class TablesAnalyzer:
         self.tables = TablesHandler.from_inputs(
             *args, cls_kwargs={"dtype": dtype}, **kwargs
         )
-        self.tables_filter = TablesFilter(self.tables)
+
+    def tables_filter(self, *args, **kwargs) -> TablesFilter:
+        """Get a :class:`~.TablesFilter` instance for the specified table."""
+        return TablesFilter.from_handler(self.tables, *args, **kwargs)

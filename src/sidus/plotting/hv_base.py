@@ -431,8 +431,8 @@ class HVSDataPlotBase(ParamPlotBase):
     the different tables of that object.
 
     Args:
-        sdata: %(SDATA)s
-        table_name: %(TABLE_NAME)s
+        sdata: %{SDATA}s
+        table_name: %{TABLE_NAME}s
     """
 
     sdata = param.ClassSelector(class_=SpatialData, doc=PlotDocs.SDATA)

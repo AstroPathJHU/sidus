@@ -153,7 +153,6 @@ docstring-code-line-length = 70
 [tool.ruff.lint]
 ignore = [
     "D107", # missing docstring in __init__
-    "D400", # First line should end with a period
     "D105", # missing docstring in magic method
     "E501",  # line too long
     "ANN",

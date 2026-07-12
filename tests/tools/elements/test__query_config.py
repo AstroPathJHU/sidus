@@ -3,12 +3,12 @@
 # pylint: disable=protected-access
 
 import numpy as np
-import pandas as pd
 import pytest
 from anndata import AnnData
 
 from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.tools.elements._query_config import (
+    LogicalOperator,
     QueryConfig,
     QueryConfigNormalizer,
     QueryConfigSet,
@@ -130,6 +130,7 @@ class TestQueryConfig:
             "field": "phenotype",
             "include": True,
             "operator": QueryOperator.EQ,
+            "join": LogicalOperator.AND,
             "x": 1,
         }
 
@@ -146,7 +147,7 @@ class TestQueryConfig:
         """to_dict can omit caller-provided field names."""
         config = QueryConfig(field="phenotype", value="CD8")
 
-        out = config.to_dict("operator", "include")
+        out = config.to_dict("operator", "include", "join")
 
         assert out == {"field": "phenotype", "value": "CD8"}
 
@@ -179,47 +180,47 @@ class TestQueryConfig:
         assert config.operator == QueryOperator.IN
         assert config.value == ["CD8"]
 
-    def test_get_table_target_keys_resolves_obs_column(self):
-        """get_table_target_keys resolves existing AnnData obs columns."""
+    def test_get_table_query_keys_resolves_obs_column(self):
+        """get_table_query_keys resolves existing AnnData obs columns."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
 
         assert (
-            QueryConfig(field="phenotype").get_table_target_keys("test", table)
+            QueryConfig(field="phenotype").get_query_keys("test", table)
             == "obs"
         )
 
-    def test_get_table_target_keys_resolves_var_column_value(self):
-        """get_table_target_keys resolves configured var column values."""
+    def test_get_table_query_keys_resolves_var_column_value(self):
+        """get_table_query_keys resolves configured var column values."""
         table = AnnData(np.zeros((2, 2)))
         table.var["gene_symbol"] = ["CD8A", "FOXP3"]
 
         out = QueryConfig(
             field="CD8A", var_column="gene_symbol"
-        ).get_table_target_keys("test", table)
+        ).get_query_keys("test", table)
 
         assert out == "var"
 
-    def test_get_table_target_keys_returns_none_when_table_name_differs(self):
+    def test_get_table_query_keys_returns_none_when_table_name_differs(self):
         """Queries constrained to another table do not resolve."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
 
-        out = QueryConfig(
-            field="phenotype", table_name="other"
-        ).get_table_target_keys("test", table)
+        out = QueryConfig(field="phenotype", table_name="other").get_query_keys(
+            "test", table
+        )
 
         assert out is None
 
-    def test_get_table_target_keys_returns_none_when_dtype_differs(self):
+    def test_get_table_query_keys_returns_none_when_dtype_differs(self):
         """Queries constrained to another datatype do not resolve."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
         update_sidus_attrs(table, datatype_key="rna", modality_key="rna")
 
-        out = QueryConfig(
-            field="phenotype", dtype="protein"
-        ).get_table_target_keys("test", table)
+        out = QueryConfig(field="phenotype", dtype="protein").get_query_keys(
+            "test", table
+        )
 
         assert out is None
 
@@ -260,12 +261,12 @@ class TestQueryConfig:
         with pytest.raises(NotImplementedError, match="not implemented"):
             QueryConfig(field="flags", value=1, operator=operator)
 
-    def test_get_table_target_keys_raises_when_strict_missing_target(self):
+    def test_get_table_query_keys_raises_when_strict_missing_target(self):
         """Strict lookup raises when the field is missing from the table."""
         table = AnnData(np.zeros((2, 1)))
 
         with pytest.raises(ValueError, match="not found"):
-            QueryConfig(field="missing").get_table_target_keys(
+            QueryConfig(field="missing").get_query_keys(
                 "test", table, strict=True
             )
 
@@ -275,79 +276,59 @@ class TestQueryConfigSet:
 
     def test_parse_returns_existing_query_config_set(self):
         """Existing QueryConfigSet inputs pass through unchanged."""
-        config_set = QueryConfigSet.parse("phenotype", name="groups")
-
+        config_set = QueryConfigSet.parse("phenotype")
         out = QueryConfigSet.parse(config_set)
-
-        assert out is config_set
+        assert isinstance(out, QueryConfigSet)
+        assert out.queries == config_set.queries
 
     def test_parse_normalizes_none_to_empty_queries(self):
         """None normalizes to an empty query set."""
-        out = QueryConfigSet.parse(None, name="groups")
-
-        assert out.name == "groups"
+        out = QueryConfigSet.parse(None)
+        assert not out.queries
 
     def test_parse_normalizes_string_to_single_query(self):
         """A string target becomes a single QueryConfig with value=None."""
-        out = QueryConfigSet.parse("phenotype", name="groups")
-
-        assert out.keys == ("phenotype",)
-        assert isinstance(out.queries["phenotype"], QueryConfig)
-        assert out.queries["phenotype"].field == "phenotype"
-        assert out.queries["phenotype"].value is None
+        out = QueryConfigSet.parse("phenotype")
+        assert len(out.queries) == 1
+        assert isinstance(out.queries[0], QueryConfig)
+        #
+        assert out.queries[0].field == "phenotype"
+        assert out.queries[0].value is None
 
     def test_parse_normalizes_query_config_to_field_mapping(self):
         """A QueryConfig becomes a one-field query set."""
         query = QueryConfig(field="phenotype", value="CD8")
-
-        out = QueryConfigSet.parse(query, name="groups")
-
-        assert out.queries == {"phenotype": query}
+        out = QueryConfigSet.parse(query)
+        assert out.queries == [query]
 
     def test_parse_normalizes_mapping_values_to_queries(self):
         """A mapping maps each key to a QueryConfig from its value."""
-        out = QueryConfigSet.parse(
-            {"phenotype": ["CD8", "Treg"]},
-            name="groups",
-        )
-
-        assert out.queries["phenotype"].value == ["CD8", "Treg"]
+        out = QueryConfigSet.parse({"phenotype": ["CD8", "Treg"]})
+        assert out.queries[0].value == ["CD8", "Treg"]
 
     def test_parse_merges_sequence_entries_by_field(self):
         """Sequence entries merge with later fields winning."""
         out = QueryConfigSet.parse(
             ["phenotype", {"phenotype": "CD8"}, {"response": True}],
-            name="groups",
         )
 
-        assert out.keys == ("phenotype", "response")
-        assert out.queries["phenotype"].value == "CD8"
-        assert out.queries["response"].value is True
-
-    def test_with_query_returns_new_query_set(self):
-        """with_query adds one field without mutating the original set."""
-        original = QueryConfigSet.parse("phenotype", name="groups")
-
-        updated = original.with_query("response", value=True)
-
-        assert original.keys == ("phenotype",)
-        assert updated.keys == ("phenotype", "response")
-        assert updated.queries["response"].value is True
+        assert set(out.fields) == {"phenotype", "response"}
+        assert out.queries[0].value is None
+        assert out.queries[1].value == "CD8"
+        assert out.queries[2].value is True
 
     def test_is_table_valid_returns_false_when_any_query_is_missing(self):
         """Table validity requires every query to resolve."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
-        config_set = QueryConfigSet.parse(
-            ["phenotype", "missing"], name="groups"
-        )
+        config_set = QueryConfigSet.parse(["phenotype", "missing"])
 
         assert not config_set.is_table_valid("test", table)
 
     def test_parse_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
         with pytest.raises(TypeError, match="entries must be None, a string"):
-            QueryConfigSet.parse(123, name="groups")
+            QueryConfigSet.parse(123)
 
 
 class TestQueryConfigNormalizer:
@@ -355,195 +336,79 @@ class TestQueryConfigNormalizer:
 
     def test_normalize_returns_empty_dict_when_value_is_none(self):
         """None normalizes to an empty dict."""
-        assert not QueryConfigNormalizer.normalize(None, name="groups")
+        assert not QueryConfigNormalizer._normalize_field("column", None)
 
     def test_normalize_splits_list_entries_into_numbered_query_sets(self):
         """List input becomes one numbered query set per list entry."""
-        out = QueryConfigNormalizer.normalize(
-            ["phenotype", {"response": None}], name="groups"
+        out = QueryConfigNormalizer._normalize_field(
+            "groups", ["phenotype", {"response": None}]
         )
 
-        assert list(out.keys()) == ["groups_0", "groups_1"]
-        assert "phenotype" in out["groups_0"].keys
-        assert "response" in out["groups_1"].keys
+        assert len(out) == 2
+        assert "phenotype" in out[0].fields
+        assert "response" in out[1].fields
 
     def test_normalize_wraps_mapping_in_single_numbered_query_set(self):
         """Mapping input is normalized into one numbered QueryConfigSet."""
-        out = QueryConfigNormalizer.normalize(
+        out = QueryConfigNormalizer._normalize_field(
+            "groups",
             {
                 "phenotype": ["CD8", "Treg"],
                 "response": [1, 2, 3],
                 "other": None,
             },
-            name="groups",
         )
 
-        assert list(out.keys()) == ["groups_0"]
-        assert out["groups_0"].keys == (
-            "phenotype",
-            "response",
-            "other",
-        )
-        assert out["groups_0"].queries["phenotype"].value == ["CD8", "Treg"]
-        assert out["groups_0"].queries["response"].value == [1, 2, 3]
-        assert out["groups_0"].queries["other"].value is None
+        assert len(out) == 1
+        assert set(out[0].fields) == {"phenotype", "response", "other"}
+        assert out[0].queries[0].value == ["CD8", "Treg"]
+        assert out[0].queries[1].value == [1, 2, 3]
+        assert out[0].queries[2].value is None
 
     def test_normalize_preserves_preconfigured_numbered_mapping(self):
         """Preconfigured numbered QueryConfigSet mappings are preserved."""
-        config_set = QueryConfigSet.parse("phenotype", name="groups")
+        config_set = QueryConfigSet.parse("phenotype")
 
-        out = QueryConfigNormalizer.normalize(config_set, name="groups")
+        out = QueryConfigNormalizer._normalize_field("groups", config_set)
 
-        assert out == {"groups_0": config_set}
+        assert out == [config_set]
 
-    def test_from_fields_returns_existing_normalizer(self):
+    def test_normalize_returns_existing_normalizer(self):
         """Existing QueryConfigNormalizer inputs pass through unchanged."""
-        normalizer = QueryConfigNormalizer.from_fields({"column": "phenotype"})
+        normalizer = QueryConfigNormalizer.normalize({"column": "phenotype"})
 
-        out = QueryConfigNormalizer.from_fields(normalizer)
+        out = QueryConfigNormalizer.normalize(normalizer)
 
         assert out is normalizer
 
-    def test_from_fields_normalizes_filter_fields(self):
-        """from_fields normalizes column and groups fields."""
+    def test_normalizes_filter_fields(self):
+        """Normalizes column and groups fields."""
         in_dict = {
             "column": {"phenotype": ["CD8", "Treg"]},
             "groups": {"response": [1, 2, 3], "other": None},
             "table": "cell_table",
         }
 
-        out = QueryConfigNormalizer.from_fields(in_dict)
+        out = QueryConfigNormalizer.normalize(in_dict)
 
         assert out.base_config["table"] == "cell_table"
-        assert list(out.column.keys()) == ["column_0"]
-        assert out.column["column_0"].queries["phenotype"].value == [
-            "CD8",
-            "Treg",
-        ]
-        assert out.groups["groups_0"].queries["response"].value == [1, 2, 3]
-
-    def test_to_dict_filters_to_included_keys(self):
-        """to_dict can keep only requested top-level config keys."""
-        normalizer = QueryConfigNormalizer.from_fields(
-            {"column": "phenotype", "table": "cell_table"}
-        )
-
-        assert normalizer.to_dict(keys_to_include=["table"]) == {
-            "table": "cell_table"
-        }
-
-    def test_merge_overrides_earlier_config_values(self):
-        """Later merged configs override shared base and filter keys."""
-        left = QueryConfigNormalizer.from_fields(
-            {"column": "phenotype", "table": "old"}
-        )
-        right = QueryConfigNormalizer.from_fields(
-            {"groups": "response", "table": "new"}
-        )
-
-        out = left.merge(right)
-
-        assert out.base_config["table"] == "new"
-        assert list(out.column) == ["column_0"]
-        assert list(out.groups) == ["groups_0"]
-
-    def test_copy_retains_filters_only_for_table_elements(self):
-        """Copy clears query filters for non-table elements."""
-        normalizer = QueryConfigNormalizer.from_fields(
-            {"column": "phenotype", "groups": "response", "table": "cells"}
-        )
-
-        non_table = normalizer.copy(
-            {"coordinate_system": "global"}, is_table_element=False
-        )
-        table = normalizer.copy(is_table_element=True)
-
-        assert not non_table.column
-        assert not non_table.groups
-        assert non_table.base_config["coordinate_system"] == "global"
-        assert table.column == normalizer.column
-        assert table.groups == normalizer.groups
-
-    def test_flatten_keeps_resolvable_table_targets(self):
-        """Flatten keeps resolvable table target fields."""
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-        table.obs["response"] = [1, 2, 3]
-
-        out = QueryConfigNormalizer.from_fields({"column": "phenotype"})
-        out.flatten(element_id="test", table=table)
-
-        assert "phenotype" in list(out.flat_column.keys)
-        assert out.flat_column.queries["phenotype"].value is None
-        #
-        bad = QueryConfigNormalizer.from_fields({"column": "missing"})
-        bad.flatten(element_id="test", table=table)
-        assert not list(bad.flat_column.keys)
-        #
-        bad = QueryConfigNormalizer()
-        bad.flatten(element_id="test", table=table)
-        assert not list(bad.flat_column.keys)
-
-    def test_flatten_filters_each_filter_field_by_table_targets(self):
-        """Flatten filters column and groups independently by table targets."""
-        table = AnnData(np.zeros((3, 1)))
-        table.obs["phenotype"] = pd.Categorical(["A", "B", "C"])
-
-        config = QueryConfigNormalizer.from_fields(
-            {
-                "column": "phenotype",
-                "groups": "missing",
-                "table": "cell_table",
-            }
-        )
-
-        config.flatten(element_id="cell_table", table=table)
-
-        column_name = list(config.flat_column.keys)
-        assert list(column_name) == ["phenotype"]
-        assert isinstance(config.flat_column.queries, dict)
-        column = dict(config.flat_column.queries)
-        assert column["phenotype"].field == "phenotype"
-        assert not config.flat_groups.queries
-        assert config.base_config["table"] == "cell_table"
-
-    def test_flatten_one_query_removes_numbered_keys(self):
-        """_flatten_one_query removes numbered wrappers around queries."""
-        normalized = QueryConfigNormalizer.normalize("phenotype", name="column")
-
-        out = QueryConfigNormalizer._flatten_one_query(
-            normalized, name="column"
-        )
-
-        assert list(out.keys) == ["phenotype"]
-        assert isinstance(out.queries["phenotype"], QueryConfig)
-        assert "column_0" not in out.queries
+        assert len(out.column) == 1
+        assert len(out.groups) == 1
+        assert out.column[0].queries[0].value == ["CD8", "Treg"]
+        assert out.groups[0].queries[0].value == [1, 2, 3]
+        assert out.groups[0].queries[1].value is None
 
     def test_normalize_rejects_invalid_outer_type(self):
         """Invalid outer target configs raise TypeError."""
-        with pytest.raises(TypeError, match=r"must be None"):
-            QueryConfigNormalizer.normalize(123, name="groups")
+        with pytest.raises(TypeError, match="must be None"):
+            QueryConfigNormalizer._normalize_field("column", 123)
 
     def test_normalize_rejects_invalid_list_entries(self):
         """Invalid list entries raise TypeError."""
-        with pytest.raises(TypeError, match=r"entries must be strings"):
-            QueryConfigNormalizer.normalize([123], name="groups")
+        with pytest.raises(TypeError, match="entries must be None"):
+            QueryConfigNormalizer._normalize_field("column", [123])
 
-    def test_from_fields_rejects_non_mapping_input(self):
-        """from_fields requires mappings or existing normalizers."""
+    def test_normalize_rejects_non_mapping_input(self):
+        """Normalize requires mappings or existing normalizers."""
         with pytest.raises(TypeError, match="Expected a mapping"):
-            QueryConfigNormalizer.from_fields(123)
-
-    def test_merge_rejects_invalid_config_type(self):
-        """Merge only accepts QueryConfigNormalizer inputs."""
-        normalizer = QueryConfigNormalizer()
-
-        with pytest.raises(TypeError, match="Cannot merge"):
-            normalizer.merge({})
-
-    def test_flatten_one_query_rejects_invalid_mapping(self):
-        """_flatten_one_query requires numbered QueryConfigSet mappings."""
-        with pytest.raises(TypeError, match="numbered keys"):
-            QueryConfigNormalizer._flatten_one_query(
-                {"column_0": QueryConfig(field="phenotype")}, name="column"
-            )
+            QueryConfigNormalizer.normalize(123)

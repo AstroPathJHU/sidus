@@ -40,8 +40,6 @@ classes_to_ignore = [
     "NgffCoordinateSystem",
     "datashader.reductions.Reduction",
     "matplotlib.typing.ColorType",
-    "Parameterized",
-    "Parameters",
     "Ellipsis",
     "numpy.typing.NDArray",
 ]
@@ -133,9 +131,8 @@ autosectionlabel_prefix_document = True
 # -- Options for autodoc -----------------------------------------------------
 #
 python_use_unqualified_type_names = True
-napoleon_preprocess_types = False
+napoleon_preprocess_types = True
 autodoc_typehints = "description"
-autodoc_preserve_defaults = False
 #
 # -- Options for autoapi -----------------------------------------------------
 #

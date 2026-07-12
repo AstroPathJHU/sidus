@@ -272,17 +272,19 @@ class TestSpatialPlotShowAndContext:
         viz.resolve()
         assert viz.coordinate_system == "global"
 
-    def test_render_smoke_show_with_image_layer(self, mock_sdata_image):
+    def test_render_smoke_show_with_image_layer(self, mock_sdata_image_param):
         """Show should run headlessly and draw an image."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(
+            data=mock_sdata_image_param, images="test_hires_image"
+        )
         viz.show()
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
 
-    def test_show_updates_base_styles_from_kwargs(self, mock_sdata_image):
+    def test_show_updates_base_styles_from_kwargs(self, mock_sdata_image_param):
         """Show should update plot context and layer base styles."""
         viz = SpatialPlot(
-            data=mock_sdata_image,
+            data=mock_sdata_image_param,
             images="test_hires_image",
             fontsize=12,
         )
@@ -306,10 +308,12 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.axes_style.fontsize_style.fontsize == 12
 
     def test_repeated_show_resets_axes_and_applies_figure_kwargs(
-        self, mock_sdata_image
+        self, mock_sdata_image_param
     ):
         """Repeated show calls should recreate axes for new figure settings."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(
+            data=mock_sdata_image_param, images="test_hires_image"
+        )
 
         first_figure, first_ax = viz.show(
             fig_kwargs={"figsize": (2, 2), "dpi": 100}
@@ -324,10 +328,12 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.fig_style.dpi == 150
 
     def test_show_clears_viewport_dependent_renderers_for_figure_changes(
-        self, mock_sdata_image, mocker
+        self, mock_sdata_image_param, mocker
     ):
         """Changing figure size or DPI should clear image/label renderers."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(
+            data=mock_sdata_image_param, images="test_hires_image"
+        )
         viz.show()
         images_clear = mocker.spy(viz._images, "clear_renderers")
         labels_clear = mocker.spy(viz._labels, "clear_renderers")
@@ -338,10 +344,12 @@ class TestSpatialPlotShowAndContext:
         labels_clear.assert_called_once()
 
     def test_show_clears_layer_renderers_for_layer_style_changes(
-        self, mock_sdata_image, mocker
+        self, mock_sdata_image_param, mocker
     ):
         """Changing layer style kwargs should clear that layer's renderers."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz = SpatialPlot(
+            data=mock_sdata_image_param, images="test_hires_image"
+        )
         viz.show()
         images_clear = mocker.spy(viz._images, "clear_renderers")
 

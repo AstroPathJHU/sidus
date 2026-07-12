@@ -5,19 +5,16 @@ import shutil
 from pathlib import Path
 
 import dask
-import dask.array as da
 import geopandas as gpd
 import matplotlib as mpl
 
 mpl.use("Agg")
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 import pytest
 from shapely.geometry import Point
 from spatialdata.transformations.transformations import Identity
-from xarray import DataArray
 
 from tests._factories import (
     DEFAULT_RANDOM_SEED,
@@ -33,7 +30,7 @@ from tests._factories import (
     create_polygons,
     materialize_mergeconfig_file,
 )
-from tests._helpers_tests import _dummy_sdata
+from tests._helpers_tests import _mock_sdata
 
 
 @pytest.fixture
@@ -112,28 +109,6 @@ def mock_image_properties_axes(mocker):
 
 
 @pytest.fixture
-def image_cyx():
-    """Create a dummy image with dimensions (c, y, x) for testing."""
-    data = da.zeros((3, 64, 128), dtype=np.uint16)
-
-    return DataArray(
-        data,
-        dims=("c", "y", "x"),
-        coords={
-            "c": ["DAPI", "CD3", "CD8"],
-            "y": np.arange(64),
-            "x": np.arange(128),
-        },
-        attrs={
-            "scale": {"y": 0.5, "x": 0.5},
-            "unit": "micrometer",
-            "transform": {"global": Identity()},
-        },
-        name="image",
-    )
-
-
-@pytest.fixture
 def axes2d():
     """Create standard 2D axes configuration for testing."""
     return create_axes()
@@ -145,24 +120,6 @@ def axes3d():
     return create_axes(ndim=3)
 
 
-# ============================================================================
-# Parametrized Image Fixtures (Single-Scale)
-# ============================================================================
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(32, 64), n_channels=1, ndim=3),
-        ImageConfig(shape=(32, 64), n_channels=3, ndim=3),
-        ImageConfig(shape=(32, 64), n_channels=4, ndim=3),
-    ],
-    ids=["small_1ch", "small_3ch", "small_4ch"],
-)
-def image_small(request):
-    """Small 2D image (32x64) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
 @pytest.fixture(
     params=[
         ImageConfig(shape=(128, 128), n_channels=1, ndim=3),
@@ -171,21 +128,8 @@ def image_small(request):
     ],
     ids=["medium_1ch", "medium_3ch", "medium_4ch"],
 )
-def image_medium(request):
-    """Medium 2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(512, 512), n_channels=1, ndim=3),
-        ImageConfig(shape=(512, 512), n_channels=3, ndim=3),
-        ImageConfig(shape=(512, 512), n_channels=4, ndim=3),
-    ],
-    ids=["large_1ch", "large_3ch", "large_4ch"],
-)
-def image_large(request):
-    """Large 2D image (512x512) with 1, 3, or 4 channels."""
+def image_param(request):
+    """2D image (128x128) with 1, 3, or 4 channels."""
     return create_image(request.param)
 
 
@@ -197,43 +141,8 @@ def image_large(request):
     ],
     ids=["small_3d_1ch", "small_3d_3ch", "small_3d_4ch"],
 )
-def image_small_3d(request):
-    """Small 3D image (z=64, 32x64) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(512, 512), n_channels=1, ndim=4),
-        ImageConfig(shape=(512, 512), n_channels=3, ndim=4),
-        ImageConfig(shape=(512, 512), n_channels=4, ndim=4),
-    ],
-    ids=["large_3d_1ch", "large_3d_3ch", "large_3d_4ch"],
-)
-def image_large_3d(request):
-    """Large 3D image (z=64, 512x512) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-# ============================================================================
-# Parametrized Image Fixtures (Multiscale)
-# ============================================================================
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(32, 64), n_channels=1, ndim=3, multiscale=True),
-        ImageConfig(shape=(32, 64), n_channels=3, ndim=3, multiscale=True),
-        ImageConfig(shape=(32, 64), n_channels=4, ndim=3, multiscale=True),
-    ],
-    ids=[
-        "small_multiscale_1ch",
-        "small_multiscale_3ch",
-        "small_multiscale_4ch",
-    ],
-)
-def image_small_multiscale(request):
-    """Small multiscale 2D image (32x64) with 1, 3, or 4 channels."""
+def image_3d_param(request):
+    """3D image (z=64, 32x64) with 1, 3, or 4 channels."""
     return create_image(request.param)
 
 
@@ -249,38 +158,9 @@ def image_small_multiscale(request):
         "medium_multiscale_4ch",
     ],
 )
-def image_medium_multiscale(request):
+def image_multiscale_param(request):
     """Medium multiscale 2D image (128x128) with 1, 3, or 4 channels."""
     return create_image(request.param)
-
-
-# ============================================================================
-# AstroPath Fixtures
-# ============================================================================
-
-
-@pytest.fixture
-def astropath_standard():
-    """Standard AstroPath sample with 5 cells, 2 fields, 2 regions."""
-    config = AstroPathConfig(
-        cell_count=5,
-        field_count=2,
-        region_count=2,
-        seed=DEFAULT_RANDOM_SEED,
-    )
-    return create_astropath_data(config)
-
-
-@pytest.fixture
-def astropath_large():
-    """Large AstroPath sample with 40,000 cells, 10 fields, 5 regions."""
-    config = AstroPathConfig(
-        cell_count=LARGE_CELL_COUNT,
-        field_count=LARGE_FIELD_COUNT,
-        region_count=LARGE_REGION_COUNT,
-        seed=DEFAULT_RANDOM_SEED,
-    )
-    return create_astropath_data(config)
 
 
 @pytest.fixture
@@ -296,16 +176,12 @@ def points_gdf():
                 Point(0.0, 256.0),
                 Point(256.0, 256.0),
             ],
+            "radius": [5.0, 10.0, 15.0, 20.0],
         },
         geometry="geometry",
     )
     gdf.attrs = {"transform": {"global": Identity()}}
     return gdf
-
-
-# ============================================================================
-# Polygon Fixtures
-# ============================================================================
 
 
 @pytest.fixture
@@ -330,30 +206,34 @@ def polygon_large():
 
 
 @pytest.fixture
-def dummy_sdata():
-    """Create a dummy SpatialData with one table, image, and shapes.
+def mock_sdata(request):
+    """Create a mock SpatialData with a table and shapes."""
+    with_attrs = getattr(request, "param", True)
+    return _mock_sdata(with_attrs=with_attrs)
 
-    This fixture is frequently used across the test suite for testing
-    data handling, transforms, and utility functions. It includes:
-    - 3-cell AnnData table with expression data
-    - Polygon shapes (6 cells)
-    - Proper sidus metadata attributes
 
-    Returns:
-        SpatialData object with minimal configuration.
-    """
-    return _dummy_sdata()
+@pytest.fixture
+def mock_image():
+    """Create a mock single image (3 channel)."""
+    return create_image(
+        ImageConfig(
+            shape=(64, 128),
+            n_channels=3,
+            ndim=3,
+            channel_names=["DAPI", "CD3", "CD8"],
+        )
+    )
 
 
 @pytest.fixture(
     params=[
-        {"image": None, "with_attrs": True},
-        {"image": None, "with_attrs": False},
+        {"sampleid": "test", "with_attrs": True},
+        {"sampleid": "test", "with_attrs": False},
         {"sampleid": "custom", "with_attrs": True},
     ],
     ids=["default", "no_attrs", "custom_sampleid"],
 )
-def dummy_sdata_parametrized(request):
+def mock_sdata_param(request):
     """Parametrized dummy SpatialData for testing different configurations.
 
     Covers common variations:
@@ -362,30 +242,65 @@ def dummy_sdata_parametrized(request):
 
     Args:
         request: Pytest request object containing parameters:
-        polygon_small: Pre-configured polygon fixture (6 cells).
-        with_attrs: Whether to include sidus metadata attributes.
         sampleid: Custom sample ID to use in the SpatialData.
+        with_attrs: Whether to include sidus metadata attributes.
 
     Returns:
-        SpatialData object with specified configuration.
+        SpatialData object with specified configuration and
+        a dictionary of the parameters used for creation.
     """
-    return _dummy_sdata(**request.param)
+    return _mock_sdata(**request.param), request.param
 
 
 @pytest.fixture
-def mock_sdata_image(image_medium):
+def mock_sdata_image(mock_image, request):
+    """Create a mock SpatialData with a mock image, table, and shapes."""
+    n_images = getattr(request, "param", 1)
+    sdata = _mock_sdata(image=mock_image)
+    if n_images > 1:
+        for i in range(1, n_images):
+            sdata.images[f"test_{i}_image"] = mock_image.copy()
+    return sdata
+
+
+@pytest.fixture
+def mock_sdata_image_param(image_param):
     """Create a dummy SpatialData with image, table, and shapes.
 
-    This variant includes a medium-sized image (128x128, 3 channels),
+    This variant includes an image (128x128, 3 channels),
     suitable for testing image-aware operations.
 
     Args:
-        image_medium: Pre-configured medium image fixture.
+        image_param: Pre-configured image fixture.
 
     Returns:
         SpatialData object with image, table, and shapes.
     """
-    return _dummy_sdata(image=image_medium)
+    return _mock_sdata(image=image_param)
+
+
+@pytest.fixture
+def astropath_standard():
+    """Standard AstroPath sample with 5 cells, 2 fields, 2 regions."""
+    config = AstroPathConfig(
+        cell_count=5,
+        field_count=2,
+        region_count=2,
+        seed=DEFAULT_RANDOM_SEED,
+    )
+    return create_astropath_data(config)
+
+
+@pytest.fixture
+def astropath_large():
+    """Large AstroPath sample with 40,000 cells, 10 fields, 5 regions."""
+    config = AstroPathConfig(
+        cell_count=LARGE_CELL_COUNT,
+        field_count=LARGE_FIELD_COUNT,
+        region_count=LARGE_REGION_COUNT,
+        seed=DEFAULT_RANDOM_SEED,
+    )
+    return create_astropath_data(config)
 
 
 @pytest.fixture(autouse=True)

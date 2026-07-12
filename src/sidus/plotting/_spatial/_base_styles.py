@@ -41,7 +41,7 @@ class SpatialStyleBase:
             - For styling image display properties in spatial plots.
         :class:`~.ShapeStyle` and :class:`~.GeomStyle`
             - For styling shape display properties in spatial plots.
-        :class:`~.DataShadeStyle` and :class:`~.DiscreteDataShadeStyle`
+        :class:`~.DatashaderStyle` and :class:`~.DiscreteDatashaderStyle`
             - For styling data shading properties in spatial plots.
     """
 

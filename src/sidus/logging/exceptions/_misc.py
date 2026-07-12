@@ -36,32 +36,6 @@ class CoordinateSystemError(ValueError):
             super().__init__(self.COORDINATE_SYSTEM % cs)
 
 
-class ElementLookupError(TypeError):
-    """Raised when an invalid column type is passed in ShapesHandler.
-
-    ShapesHandler is primarily used in plotting functions.
-    """
-
-    ELEMENT_LOOKUP_MISSING = (
-        "No %s found for requested ids: %s, sampleid: %s, and coordinate "
-        "system: %s."
-    )
-
-    ELEMENT_LOOKUP_MISSING_TABLES = (
-        "No %s found for requested ids: %s, sampleid: %s, "
-        "coordinate system: %s, column: %s, and"
-        "var_column: %s."
-    )
-
-    def __init__(
-        self, element_type, requested_ids, sampleid, coordinate_system
-    ):
-        base = (element_type, requested_ids, sampleid, coordinate_system)
-        #
-        sidus_logger.error(self.ELEMENT_LOOKUP_MISSING, *base)
-        super().__init__(self.ELEMENT_LOOKUP_MISSING % base)
-
-
 class DeprecatedAndReplacementArgumentError(ValueError):
     """Raised when both a deprecated argument and its replacement are passed."""
 

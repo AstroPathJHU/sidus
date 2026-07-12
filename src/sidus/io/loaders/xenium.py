@@ -55,11 +55,11 @@ class XeniumSample(PathUtils):
     named keys in the ``sidus_attrs``.
 
     Args:
-        %(XeniumSpatialPaths:args)s
+        %{XeniumSpatialPaths:args}s
         **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
 
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     def __init__(
@@ -433,11 +433,11 @@ def load_xenium(
     """Load a spatial data of type ``datatype``
 
     Args:
-        %(XeniumSample:args)s
+        %{XeniumSample:args}s
         datatype: the data type for the spatial sample. Options are 'rna'.
         **kwargs: Keyword arguments for loading the data.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
     if datatype == MODALITYCONST.RNA_DATATYPE:
         return XeniumSample(*args, **kwargs).load_xenium()

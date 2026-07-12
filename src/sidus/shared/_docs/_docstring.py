@@ -4,9 +4,6 @@ Substitution logic is from matplotlib\\:
 https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 """
 
-# pylint: disable=import-outside-toplevel
-# pylint: disable=super-init-not-called
-
 import inspect
 import pkgutil
 import re
@@ -14,59 +11,38 @@ from collections import OrderedDict
 from dataclasses import InitVar
 from importlib import import_module
 from pathlib import Path
-from types import GetSetDescriptorType, MemberDescriptorType
-from typing import ClassVar, MethodDescriptorType, MethodWrapperType
+from types import GetSetDescriptorType, MemberDescriptorType, ModuleType
+from typing import Any, ClassVar, MethodDescriptorType, MethodWrapperType
 
 import nbformat as nbf
 from sphinx.util import logging
-from sphinx.util.typing import stringify_annotation
+from sphinx.util.docstrings import prepare_docstring
+from sphinx.util.typing import restify
 
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
-
-def docs_logger(
-    msg,
-    _type="warning",
-    what=None,
-    name=None,
-    obj=None,
-    *,
-    raise_exception=False,
-):
-    """Get a logger for the docs."""
-    # we don't want to import the sidus logger to avoid circular imports
-    # but we need to log things for docstrings, so we will use the root
-    # logger and set the level to INFO, this way we can use the logger without
-    # worrying about circular imports and we can still see the logs if needed
-
-    logger = logging.getLogger(__name__)
-    prefix = "[SIDUS DOCS]:"
-    #
-    qualname = getattr(obj, "__qualname__", None)
-    obj = qualname or obj
-    #
-    additional_info = []
-    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
-        if val is not None:
-            additional_info.append(f"{n}={val!s}")
-    #
-    if additional_info:
-        msg = msg + " " + ", ".join(additional_info)
-    #
-    if _type.lower() == "info":
-        logger.info("%s %s", prefix, msg)
-    elif _type.lower() == "warning":
-        logger.warning("%s %s", prefix, msg)
-    elif _type.lower() == "error":
-        logger.error("%s %s", prefix, msg)
-        if raise_exception:
-            raise ValueError(msg)
-    else:
-        logger.error(
-            "%s Invalid log type: %s - message: %s", prefix, _type, msg
-        )
-        msg = f"Invalid log type: {_type}"
-        raise ValueError(msg)
+MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch"]
+INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
+NAMES_TO_SKIP = [("property", "param")]
+INDENT = 4
+NON_WRITABLE_TYPES = (
+    GetSetDescriptorType,
+    MemberDescriptorType,
+    MethodDescriptorType,
+    MethodWrapperType,
+)
+SIDUS_BASE_CLASSES = [
+    "sidus.io._utils.PathUtils",
+    "sidus.tools.apply_transforms.ApplyTransforms",
+    "sidus.tools.handlers._tables.TablesAnalyzer",
+    "sidus.plotting.hv_base.HVSDataPlotBase",
+]
+TYPE_ALIASES = {
+    "anndata._core.anndata.AnnData": "anndata.AnnData",
+    "pandas.core.frame.DataFrame": "pandas.DataFrame",
+    "pandas.core.series.Series": "pandas.Series",
+    "awkward.highlevel.Array": "ak.Array",
+}
 
 
 def recursive_subclasses(cls):
@@ -88,9 +64,6 @@ def get_type_annotations(obj) -> dict:
         annotations = getattr(obj.__init__, "__annotations__", {}).copy()
     annotations.update(getattr(obj, "__annotations__", {}).copy())
     return annotations
-
-
-INDENT = 4
 
 
 class _KwdocLoader(dict):
@@ -154,14 +127,13 @@ class _KwdocLoader(dict):
         doc = obj.__doc__
         if doc is None:
             return ""
-
         # Clean and split the docstring into lines
         lines = inspect.cleandoc(doc).splitlines()
         # Find the "Args:" section and only keep the part related to kwargs
         is_args_section = False
         in_kwargs_section = False
         filtered_lines = []
-
+        #
         for line in lines:
             #
             if "Args:" in line:
@@ -171,16 +143,15 @@ class _KwdocLoader(dict):
             if not is_args_section:
                 continue
             #
-            if line == "":  # empty line indicates end of args
+            if not len(line.lstrip()):  # empty line indicates end of args
                 break
             #
             if line.strip().startswith("**kwargs:"):
                 in_kwargs_section = True
                 continue
             #
-            indent = len(line) - len(line.lstrip())
-            #
             if in_kwargs_section:
+                indent = len(line) - len(line.lstrip())
                 if indent == INDENT:  # indent INDENT indicates a new parameter
                     in_kwargs_section = False
                 else:
@@ -192,12 +163,7 @@ class _KwdocLoader(dict):
 
 
 class _PathsKwdocLoader(_KwdocLoader):
-    _base_class_ids: ClassVar[list[str]] = [
-        "sidus.io._utils.PathUtils",
-        "sidus.tools.apply_transforms.ApplyTransforms",
-        "sidus.tools.handlers._tables.TablesAnalyzer",
-        "sidus.plotting.hv_base.HVSDataPlotBase",
-    ]
+    _base_class_ids: ClassVar[list[str]] = SIDUS_BASE_CLASSES
 
 
 class _KwdocSubstitution:
@@ -207,7 +173,7 @@ class _KwdocSubstitution:
     subsitutions can be added by passing a named substitution to the
     ``params`` dictionary.
 
-    The substitution is formatted as %(classname:args)s in the
+    The substitution is formatted as %{classname:args}s in the
     target docstring. The lookup is for elements before ":args",
     by default this looks up class docstrings but can also be used to lookup
     method docstrings.
@@ -216,6 +182,9 @@ class _KwdocSubstitution:
     ``SciBase`` or ``VizBase``. The target just needs the substitution
     reference and ``_docstring.interpd`` decorator.
     """
+
+    SUB_RE = re.compile(r"%\{(?P<key>[^}]+)\}s")
+    _ARG_RE = re.compile(r"%\{(?P<key>[^}]+:args)\}s")
 
     def __init__(self, default_loader=_PathsKwdocLoader):
         self.params = default_loader()
@@ -227,8 +196,10 @@ class _KwdocSubstitution:
             return obj
         #
         _docs = inspect.cleandoc(obj.__doc__)
-        arg_substitutions = re.findall(r"%\(([^)]*?:args)\)s", _docs)
-        obj.__doc__ = _docs % self.params
+        arg_substitutions = re.findall(self._ARG_RE, _docs)
+        obj.__doc__ = self.SUB_RE.sub(
+            lambda match: self.params[match.group("key")], _docs
+        )
         #
         if not arg_substitutions:
             return obj
@@ -236,6 +207,7 @@ class _KwdocSubstitution:
         annotations = get_type_annotations(obj)
         for key in arg_substitutions:
             annotations.update(self.params.types[key])
+        #
         obj.__annotations__ = annotations
         #
         return obj
@@ -248,26 +220,23 @@ class _KwdocSubstitution:
 interpd = _KwdocSubstitution()
 
 
-NON_WRITABLE_TYPES = (
-    GetSetDescriptorType,
-    MemberDescriptorType,
-    MethodDescriptorType,
-    MethodWrapperType,
-)
-MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch"]
-INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
-
-
-def _validate_doc_obj(obj, name, cls=None):
-    """Check if the object is a valid type for docstring processing.
-
-    Returns the fully qualified name and object if valid,
-    otherwise returns the name and None.
-    """
+def _get_fully_qualified_name(
+    obj: Any, name: str, pkg: ModuleType, cls: type | None = None
+) -> str | None:
+    """Check if the object is a valid type for docstring processing."""
     if cls is None:
+        mod = getattr(obj, "__module__", "")
+        if not (mod == pkg.__name__ or mod.startswith(pkg.__name__ + ".")):
+            return None
         key = f"{obj.__module__}.{obj.__qualname__}"
-    else:
-        key = f"{cls.__module__}.{cls.__qualname__}.{name}"
+    #
+    if cls is not None:
+        if (
+            not (inspect.isfunction(obj) or inspect.ismethod(obj))
+            # or inspect.getattr_static(obj, "__self__", None) is not None
+        ):
+            return None
+        key = f"{cls.__module__}.{cls.__qualname__}.{obj.__name__}"
     # skip if it's a non-writable type, has no docstring, is a docstring itself,
     # is an inherited method, or is a dunder method
     if (
@@ -276,96 +245,111 @@ def _validate_doc_obj(obj, name, cls=None):
         or "doc" in getattr(obj, "__name__", "")
         or (name.startswith("__") and name.endswith("__"))
     ):
-        return key, None
-    return key, obj
+        return None
+    return key
 
 
-def get_package_index(pkg):
+def get_package_index(pkg) -> dict[str, dict[str, Any]]:
     """Get all modules, classes, methods, and functions in a package."""
-    pkg_modules = OrderedDict()
     pkg_classes = OrderedDict()
     pkg_methods = OrderedDict()
     pkg_functions = OrderedDict()
     #
     for module_info in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
         #
-        pkg_modules[module_info.name] = module_info
-        #
         mod = import_module(module_info.name)
         #
         for name, _obj in inspect.getmembers(mod, inspect.isclass):
-            class_mod = getattr(_obj, "__module__", "")
-            #
-            if not (
-                class_mod == pkg.__name__
-                or class_mod.startswith(pkg.__name__ + ".")
-            ):
+            key = _get_fully_qualified_name(_obj, name, pkg)
+            if key is None:
                 continue
-            #
-            key, valid_obj = _validate_doc_obj(_obj, name)
-            if valid_obj is None:
-                continue
-            pkg_classes[key] = valid_obj
+            pkg_classes[key] = _obj
 
         #
-        for name, obj in inspect.getmembers(mod, inspect.isfunction):
-            func_mod = getattr(obj, "__module__", "")
-            if not (
-                func_mod == pkg.__name__
-                or func_mod.startswith(pkg.__name__ + ".")
-            ):
+        for name, _obj in inspect.getmembers(mod, inspect.isfunction):
+            key = _get_fully_qualified_name(_obj, name, pkg)
+            if key is None:
                 continue
-            key, valid_obj = _validate_doc_obj(obj, name)
-            if valid_obj is None:
-                continue
-            pkg_functions[key] = valid_obj
+            pkg_functions[key] = _obj
     #
     for cls in pkg_classes.values():
         if cls is None:
             continue
-        for name, obj in inspect.getmembers(cls):
-            if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
+        for name, _obj in inspect.getmembers(cls):
+            key = _get_fully_qualified_name(_obj, name, pkg, cls)
+            if key is None:
                 continue
-            key, valid_obj = _validate_doc_obj(obj, name, cls)
-            if valid_obj is None:
-                continue
-            pkg_methods[key] = valid_obj
+            pkg_methods[key] = _obj
     #
-    return pkg_modules, pkg_classes, pkg_functions, pkg_methods
+    return {
+        "class": pkg_classes,
+        "function": pkg_functions,
+        "method": pkg_methods,
+    }
 
 
-# pylint: disable=unused-argument
-def sphinx_elements_to_skip(
-    app,  # noqa: ARG001
-    what,
-    name,
-    obj,
-    skip,
-    options,  # noqa: ARG001
+def _docstring_match_score(obj, target):
+    """Score how well *obj*'s docstring matches incoming Sphinx lines."""
+    candidate = prepare_docstring(getattr(obj, "__doc__", None) or "")
+    if candidate == target:
+        return len(candidate)
+    if len(candidate) > len(target):
+        return len(
+            [line for line in candidate if line in target and line.strip()]
+        )
+    return len([line for line in target if line in candidate and line.strip()])
+
+
+def _select_best_match(matches, lines=None):
+    """Select the best object match for a Sphinx docstring event."""
+    target = prepare_docstring("\n".join(lines or []))
+    scored = [
+        (_docstring_match_score(obj, target), qualname, obj)
+        for qualname, obj in matches
+    ]
+    #
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score = scored[0][0]
+    best_matches = [item for item in scored if item[0] == best_score]
+    return best_matches[0][2]
+
+
+def find_object_to_process(
+    pkg_index: dict[str, dict[str, Any]],
+    what: str,
+    name: str,
+    lines: list[str],
 ):
-    """Skip private and inherited elements from the docs autoapi."""
+    """Find a package object by fully qualified or short name."""
+    if not any(re.findall(_KwdocSubstitution.SUB_RE, line) for line in lines):
+        return False
     #
-    if what == "package" and (
-        any(module in name for module in MODULES_TO_SKIP)
-    ):
-        docs_logger(f"Skipping module {name}", "info", what, name, obj)
-        return True
-    if (
-        what in INHERITED_ELEMENTS_TO_SKIP
-        and obj.inherited
-        and ("._" in name or name.endswith("with_traceback"))
-    ):
-        return True
-    return skip
-
-
-TYPE_ALIASES = {
-    "pandas.core.frame.DataFrame": "pandas.DataFrame",
-    "pd.DataFrame": "pandas.DataFrame",
-    "pandas.core.series.Series": "pandas.Series",
-    "pd.Series": "pandas.Series",
-    "awkward.highlevel.Array": "ak.Array",
-}
+    if what not in pkg_index:
+        return False
+    #
+    objects = pkg_index.get(what, {})
+    if name in objects:
+        matches = [(name, objects[name])]
+    else:
+        matches = [
+            (qualname, obj)
+            for qualname, obj in objects.items()
+            if qualname.endswith("." + name)
+        ]
+    #
+    if len(matches) == 0:
+        return False
+    #
+    if len(matches) == 1:
+        return matches[0][1]
+    #
+    if what != "method":
+        raise ValueError(
+            f"Ambiguous {what} {name!r}; found: "
+            f"{', '.join(qualname for qualname, _ in matches)}"
+        )
+    #
+    return _select_best_match(matches, lines)
 
 
 def _get_type_string(annotations, arg_name):
@@ -378,16 +362,16 @@ def _get_type_string(annotations, arg_name):
     if isinstance(arg_type, str):
         typestring = arg_type
     else:
-        typestring = stringify_annotation(arg_type, "smart")
+        typestring = restify(arg_type, "smart")
     #
     for full_name, short_name in TYPE_ALIASES.items():
         if full_name in typestring:
             typestring = typestring.replace(full_name, short_name)
     #
-    return f":type {arg_name}: {typestring}\n"
+    return f":type {arg_name}: {typestring}"
 
 
-def update_arg_line(annotations, line_content, arg_name, kwds):  # noqa: ARG001
+def update_arg_line(annotations, line_content, arg_name):
     """For the first line of an argument add typing definitions and format."""
     arg_len = len(f"{arg_name}:")
     line_content = line_content[arg_len:]
@@ -400,7 +384,118 @@ def update_arg_line(annotations, line_content, arg_name, kwds):  # noqa: ARG001
     #
     arg_name = arg_name.replace("*", "\\*")
     #
-    return f"{typestring}:param {arg_name}:{line_content}"
+    return f":param {arg_name}:{line_content}\n{typestring}"
+
+
+def _prepare_docstring(obj: Any) -> list[str]:
+    """Edit the args sections for :param:."""
+    doc_lines = prepare_docstring(obj.__doc__)
+    #
+    params = inspect.signature(obj).parameters
+    arg_names = [
+        name
+        for name, param in params.items()
+        if param.kind
+        not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+    ]
+    # types not in the signature are those that were added via the
+    # ``_docstring.interpd`` decorator.
+    annotations = get_type_annotations(obj)
+    annotations = {k: v for k, v in annotations.items() if k not in arg_names}
+    #
+    is_args_section = False
+    lines_to_remove = []
+    in_kwargs_section = False
+    arg_names = []
+    # edit the args sections for :param:
+    for idx, line in enumerate(doc_lines):
+        #
+        if "Args:" in line:
+            doc_lines[idx] = ""
+            is_args_section = True
+            continue
+        #
+        if not is_args_section:
+            continue
+        #
+        if line == "":  # end of args
+            break
+        #
+        if line.strip().startswith("**kwargs:"):
+            in_kwargs_section = True
+            lines_to_remove.append(idx)
+            continue
+        #
+        indent = len(line) - len(line.lstrip())
+        line_content = line.lstrip()
+        #
+        if in_kwargs_section:
+            if indent == INDENT:
+                in_kwargs_section = False
+            else:
+                lines_to_remove.append(idx)
+                continue
+        #
+        if indent == INDENT:
+            arg_name = line_content.split(":", 1)[0]
+            if arg_name in arg_names:
+                in_kwargs_section = True
+                lines_to_remove.append(idx)
+                continue
+            arg_names.append(arg_name)
+            doc_lines[idx] = update_arg_line(
+                annotations, line_content, arg_name
+            )
+        #
+    for index in sorted(lines_to_remove, reverse=True):
+        del doc_lines[index]
+    #
+    return doc_lines
+
+
+def docs_logger(
+    msg,
+    _type="warning",
+    what=None,
+    name=None,
+    obj=None,
+    *,
+    raise_exception=False,
+):
+    """Get a logger for the docs."""
+    # we don't want to import the sidus logger to avoid circular imports
+    # but we need to log things for docstrings, so we will use the root
+    # logger and set the level to INFO, this way we can use the logger without
+    # worrying about circular imports and we can still see the logs if needed
+
+    logger = logging.getLogger(__name__)
+    prefix = "[SIDUS DOCS]:"
+    #
+    qualname = getattr(obj, "__qualname__", None)
+    obj = qualname or obj
+    #
+    additional_info = []
+    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
+        if val is not None:
+            additional_info.append(f"{n}={val!s}")
+    #
+    if additional_info:
+        msg = msg + " " + ", ".join(additional_info)
+    #
+    if _type.lower() == "info":
+        logger.info("%s %s", prefix, msg)
+    elif _type.lower() == "warning":
+        logger.warning("%s %s", prefix, msg)
+    elif _type.lower() == "error":
+        logger.error("%s %s", prefix, msg)
+        if raise_exception:
+            raise ValueError(msg)
+    else:
+        logger.error(
+            "%s Invalid log type: %s - message: %s", prefix, _type, msg
+        )
+        msg = f"Invalid log type: {_type}"
+        raise ValueError(msg)
 
 
 def preprocess_notebooks(app):
@@ -426,3 +521,28 @@ def preprocess_notebooks(app):
 
         if edited:
             nbf.write(ntbk, ipath)
+
+
+# pylint: disable=unused-argument
+def sphinx_elements_to_skip(
+    app,  # noqa: ARG001
+    what,
+    name,
+    obj,
+    skip,
+    options,  # noqa: ARG001
+):
+    """Skip private and inherited elements from the docs autoapi."""
+    #
+    if what == "package" and (
+        any(module in name for module in MODULES_TO_SKIP)
+    ):
+        docs_logger(f"Skipping module {name}", "info", what, name, obj)
+        return True
+    if (
+        what in INHERITED_ELEMENTS_TO_SKIP
+        and obj.inherited
+        and ("._" in name or name.endswith("with_traceback"))
+    ) or any(what == a and name.endswith(b) for a, b in NAMES_TO_SKIP):
+        return True
+    return skip

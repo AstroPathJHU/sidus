@@ -23,7 +23,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     """base class for heatmapping.
 
     Args:
-        %(HVSDataPlotBase:args)s
+        %{HVSDataPlotBase:args}s
         **kwargs: Additional keyword arguments for the heatmap.
     """
 
@@ -291,7 +291,7 @@ class CompositeHeatmap(HeatmapBase):
     """Class for plotting heatmap with segments, labels, and dendrograms.
 
     Args:
-        %(HeatmapBase:args)s
+        %{HeatmapBase:args}s
         **kwargs: Additional keyword arguments for the heatmap.
     """
 
@@ -718,7 +718,7 @@ class PCAHeatmap(HeatmapBase):
     """Class for plotting the PCA Heatmap as a HoloViews panel.
 
     Args:
-        %(HeatmapBase:args)s
+        %{HeatmapBase:args}s
     """
 
     dimension = param.Integer(default=0, bounds=(0, 49))

@@ -1,10 +1,14 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import RNAAnalysisInputError
+from sidus.logging.exceptions._element_lookup import (
+    AnnotationTableLookupError,
+    ElementLookupError,
+    TableRegionKeyMismatchError,
+)
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
-    ElementLookupError,
 )
 from sidus.logging.exceptions._paths import (
     InvalidAstroPathSampleIDError,
@@ -14,6 +18,7 @@ from sidus.logging.exceptions._paths import (
 )
 
 __all__ = [
+    "AnnotationTableLookupError",
     "ColumnInputError",
     "CoordinateSystemError",
     "ElementLookupError",
@@ -22,4 +27,5 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "RNAAnalysisInputError",
+    "TableRegionKeyMismatchError",
 ]

@@ -346,18 +346,18 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
     """Class for plotting metrics from a spatialdata table as a HoloViews panel.
 
     Args:
-        %(HVSDataPlotBase:args)s
-        column: %(COLUMN)s
-        groupby: %(GROUPBY)s
-        basis: %(BASIS)s
-        var_column: %(VAR_COLUMN)s
-        colorby: %(COLORBY)s
-        layer: %(LAYER)s
-        kind: %(KIND)s
-        uselog: %(USELOG)s
+        %{HVSDataPlotBase:args}s
+        column: %{COLUMN}s
+        groupby: %{GROUPBY}s
+        basis: %{BASIS}s
+        var_column: %{VAR_COLUMN}s
+        colorby: %{COLORBY}s
+        layer: %{LAYER}s
+        kind: %{KIND}s
+        uselog: %{USELOG}s
         var_type: The type of the variable to plot, either 'obs' or 'var'.
-        kind: %(KIND)s
-        kde: %(KDE)s
+        kind: %{KIND}s
+        kde: %{KDE}s
     """
 
     basis = param.Selector(default="obs", objects=["obs", "var", "var_columns"])
@@ -853,7 +853,7 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
     """Class for plotting scatter plots as a HoloViews panel.
 
     Args:
-        %(HVSDataPlotBase:args)s
+        %{HVSDataPlotBase:args}s
     """
 
     @property

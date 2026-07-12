@@ -20,7 +20,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     :term:`sample_path` and :term:`sampleid`.
 
     Args:
-        %(SampleSpatialPaths:args)s
+        %{SampleSpatialPaths:args}s
         image: The full path to the sample whole slide image zarr
             directory, see :term:`image` for additional details.
             Set to ``False`` to skip loading the image.
@@ -44,7 +44,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         merge_config: The path to a merge config file.
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     image: str | Path | bool
