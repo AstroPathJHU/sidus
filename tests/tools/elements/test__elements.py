@@ -75,7 +75,7 @@ class TestDataElementType:
 
 
 class TestDataElementTypeDirectInput:
-    """Tests for `ElementRequestParseDirectInput` direct input normalization."""
+    """Tests for direct element type detection."""
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -104,46 +104,53 @@ class TestDataElementTypeDirectInput:
 class TestElementRequestParser:
     """Coverage for non-direct ElementRequest parsing."""
 
-    def test_should_parse_none_without_key_as_empty_request(self):
-        """None without key or sample scope creates an empty request."""
-        assert ElementRequest.parse(None) == ElementRequest()
-
-    def test_should_parse_none_mapping_value_with_key(self):
-        """None mapping entries use their key as name and element id."""
-        assert ElementRequest.parse("tables", None, key="cells") == (
-            ElementRequest(
-                name="cells", element_id="cells", element_type="tables"
-            )
-        )
-
-    def test_should_parse_none_mapping_value_under_sample(self):
-        """Sample-scoped None entries create sample defaults."""
-        assert ElementRequest.parse(
-            "tables", None, sampleid="sampleA", key="cells"
-        ) == ElementRequest(
-            name="cells", element_type="tables", sampleid="sampleA"
-        )
-
     @pytest.mark.parametrize(
-        ("value", "expected_id"),
-        [("cells", "cells"), (1, "1")],
+        ("kwargs", "expected"),
+        [
+            ({"element_type": None}, ElementRequest()),
+            (
+                {"element_type": "tables", "name": "cells"},
+                ElementRequest(
+                    name="cells", element_id="cells", element_type="tables"
+                ),
+            ),
+            (
+                {
+                    "element_type": "tables",
+                    "sampleid": "sampleA",
+                    "name": "cells",
+                },
+                ElementRequest(
+                    name="cells", element_type="tables", sampleid="sampleA"
+                ),
+            ),
+            (
+                {"element_type": "tables", "element_id": "cells"},
+                ElementRequest(element_id="cells", element_type="tables"),
+            ),
+            (
+                {"element_type": "tables", "element_id": 1},
+                ElementRequest(element_id="1", element_type="tables"),
+            ),
+            (
+                {
+                    "element_type": "tables",
+                    "element_id": 1,
+                    "name": 0,
+                    "use_keys": False,
+                },
+                ElementRequest(name="1", element_id="1", element_type="tables"),
+            ),
+        ],
     )
-    def test_should_parse_scalar_selector(self, value, expected_id):
-        """Scalar selectors become string element ids."""
-        assert ElementRequest.parse("tables", value) == ElementRequest(
-            element_id=expected_id, element_type="tables"
-        )
-
-    def test_should_parse_sequence_style_scalar_name(self):
-        """List-style scalar entries use the selector as the request name."""
-        assert ElementRequest.parse("tables", 1, key=0, use_keys=False) == (
-            ElementRequest(name="1", element_id="1", element_type="tables")
-        )
+    def test_should_parse_basic_selector_shapes(self, kwargs, expected):
+        """Basic scalar and missing selector shapes normalize consistently."""
+        assert ElementRequest.parse(**kwargs) == expected
 
     def test_should_parse_mapping_fields(self):
         """Mapping inputs preserve selector fields and normalize kwargs."""
         out = ElementRequest.parse(
-            value={
+            element_id={
                 "name": "alias",
                 "element_id": "cells",
                 "element_type": "tables",
@@ -151,7 +158,7 @@ class TestElementRequestParser:
                 "column": "phenotype",
                 "groups": "response",
             },
-            key="fallback",
+            name="fallback",
         )
         config = QueryConfigNormalizer.normalize(
             {"column": "phenotype", "groups": "response"}
@@ -166,7 +173,7 @@ class TestElementRequestParser:
 
     def test_should_parse_mapping_defaults_from_key(self):
         """Mapping inputs default name and element id to the mapping key."""
-        assert ElementRequest.parse("tables", {}, key="cells") == (
+        assert ElementRequest.parse("tables", {}, name="cells") == (
             ElementRequest(
                 name="cells", element_id="cells", element_type="tables"
             )
@@ -204,7 +211,7 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         out = ElementRequest.parse(
-            element_type, image, key=key, sampleid=sampleid, sdata=sdata
+            element_type, image, name=key, sampleid=sampleid, sdata=sdata
         )
         assert out.element_id == expected
 
@@ -213,7 +220,7 @@ class TestElementRequestDirectInput:
         """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
 
-        out = ElementRequest.parse("images", mock_image, key=name, sdata=sdata)
+        out = ElementRequest.parse("images", mock_image, name=name, sdata=sdata)
         expected = ElementRequest(
             name=f"{name}_images",
             element_id=f"input_{name}_images",
@@ -231,7 +238,7 @@ class TestElementRequestDirectInput:
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
         out = ElementRequest.parse(
-            value=image, key="img", sampleid="sampleA", sdata=sdata
+            element_id=image, name="img", sampleid="sampleA", sdata=sdata
         )
 
         assert out == ElementRequest(
@@ -262,7 +269,7 @@ class TestElementRequestDirectInput:
     def test_should_raise_when_value_is_invalid(self):
         """Invalid values raise TypeError with element type and key context."""
         with pytest.raises(TypeError, match=r"for key 'cells'"):
-            ElementRequest.parse("tables", object(), key="cells")
+            ElementRequest.parse("tables", object(), name="cells")
 
 
 class TestLayerHelpers:
@@ -326,9 +333,19 @@ class TestBaseElement:
             == "sample_shapes"
         )
 
-
-class TestConcreteElements:
-    """Coverage for concrete element normalization and validation."""
+    @pytest.mark.parametrize(
+        "element_config",
+        [
+            BaseElement(element_id="sample_element"),
+            ImagesElement(element_id="sample_image"),
+            TablesElement(element_id="sample_table"),
+        ],
+    )
+    def test_string_representation_should_not_require_spatial_context(
+        self, element_config
+    ):
+        """Element representations should tolerate missing context attrs."""
+        assert element_config.__class__.__name__ in str(element_config)
 
     def test_spatial_element_should_normalize_bbox_and_bounds(self):
         """Spatial element bbox and bounds inputs become BBox objects."""
@@ -401,3 +418,15 @@ class TestSpatialContext:
 
         assert context.coordinate_system is None
         assert context.bbox == BBox.from_input([0, 0, 10, 10])
+
+    def test_from_resolved_elements_preserves_context_bounds(self, mock_sdata):
+        """Resolved spatial context keeps bounds when bbox is absent."""
+        context_request = SpatialContext(bounds=[1, 1, 9, 9])
+        elements = [TablesElement(name="table", element_id="test_rna")]
+
+        context = SpatialContext.from_resolved_elements(
+            sdata=mock_sdata, elements=elements, context=context_request
+        )
+
+        assert context.bbox is None
+        assert context.bounds == BBox.from_input([1, 1, 9, 9])

@@ -45,7 +45,7 @@ class DataElementType(BaseStrEnum):
         *,
         none_as_all: bool = False,
         as_list: bool = True,
-    ) -> list[Self] | None:
+    ) -> Self | list[Self] | None:
         """Parse an element type or list of element types to enum or a list of.
 
         Args:
@@ -259,9 +259,9 @@ class ElementRequest:
     def parse(
         cls,
         element_type: DataElementType | str | None = None,
-        value: Any | None = None,
+        element_id: Any | None = None,
         sampleid: str | int | None = None,
-        key: str | int | None = None,
+        name: str | int | None = None,
         sdata: SpatialData | None = None,
         coordinate_system: str | None = None,
         *,
@@ -272,10 +272,10 @@ class ElementRequest:
 
         Args:
             element_type: Optional element type for the request.
-            value: Mapping, scalar selector, existing request, ``None``, or
+            element_id: Mapping, scalar selector, existing request, ``None``, or
                 direct element object to parse.
             sampleid: Optional sample id for the request.
-            key: Mapping key or sequence index associated with ``value``.
+            name: Mapping key or sequence index associated with ``value``.
             sdata: Optional SpatialData container used to register direct
                 element objects. If provided, direct elements are added to
                 ``sdata`` and ``element_id`` is set to a generated key using
@@ -294,39 +294,39 @@ class ElementRequest:
         Returns:
             A normalized element request.
         """
-        key = key if key is None else str(key)
+        name = name if name is None else str(name)
         sampleid = sampleid if sampleid is None else str(sampleid)
         #
         if DataElementType.is_data_element_type(
-            value, element_type, coordinate_system
+            element_id, element_type, coordinate_system
         ):
             return cls._from_element_type(
-                value, sampleid, key, sdata, coordinate_system, kwargs
+                element_id, sampleid, name, sdata, coordinate_system, kwargs
             )
         #
-        if isinstance(value, Mapping):
-            return cls._from_mapping(value, element_type, sampleid, key)
+        if isinstance(element_id, Mapping):
+            return cls._from_mapping(element_id, element_type, sampleid, name)
         #
-        if isinstance(value, cls):
-            return cls._from_request(value, element_type, sampleid)
+        if isinstance(element_id, cls):
+            return cls._from_request(element_id, element_type, sampleid)
         #
-        if value is None:
-            return cls._from_none(element_type, sampleid, key, kwargs)
+        if element_id is None:
+            return cls._from_none(element_type, sampleid, name, kwargs)
         #
-        if isinstance(value, str | int):
+        if isinstance(element_id, str | int):
             return cls._from_scalar(
-                value,
+                element_id,
                 element_type,
                 sampleid,
-                key,
+                name,
                 use_keys=use_keys,
                 kwargs=kwargs,
             )
         #
         raise TypeError(
             f"{element_type!r} values must be mappings, str, int, "
-            f"direct elements, or None; got type {type(value).__name__} "
-            f"for key {key!r}."
+            f"direct elements, or None; got type {type(element_id).__name__} "
+            f"for key {name!r}."
         )
 
 
@@ -440,18 +440,16 @@ class BaseElement:
 
     @classmethod
     def from_inputs(
-        cls, element_type: DataElementType | str | None = None, *args, **kwargs
+        cls, element_type: DataElementType | str | None = None, **kwargs
     ) -> Self:
         """Create an element config from user-style keyword inputs."""
         if element_type is not None:
             fld_kwargs = _parse_dataclass_fields(
                 cls.registry[DataElementType(element_type)], kwargs
             )
-            return cls.registry[DataElementType(element_type)](
-                *args, **fld_kwargs
-            )
+            return cls.registry[DataElementType(element_type)](**fld_kwargs)
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        return cls(*args, **fld_kwargs)
+        return cls(**fld_kwargs)
 
     @property
     def alias(self) -> str:
@@ -497,7 +495,7 @@ class BaseElement:
                 config fields for this element type are considered.
         """
         for name in self._show if field_names is None else field_names:
-            yield name, getattr(self, name)
+            yield name, getattr(self, name, None)
 
 
 @dataclass(repr=False)
@@ -616,7 +614,8 @@ class SpatialContext:
             | tuple[float, float, float, float, float, float]
             | None
         ) = None,
-        coordinate_system: str | None = None,
+        *,
+        coordinate_system: str | bool | None = None,
         scale: str | int | None = None,
         bounds: (
             BBox
@@ -682,9 +681,10 @@ class SpatialContext:
         coordinate_system = cls._preferred_coordinate_system_from_list(
             sdata, element_ids, coordinate_systems=cs
         )
-        #
+        # pylint: disable=protected-access
         return cls(
             bbox=None if context is None else context.bbox,
+            bounds=None if context is None else context._bounds,  # noqa: SLF001
             coordinate_system=coordinate_system,
         )
 

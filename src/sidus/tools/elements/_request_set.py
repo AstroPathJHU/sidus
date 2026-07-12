@@ -61,15 +61,14 @@ class ElementCandidate:
         Returns:
             A normalized request set.
         """
-        return cls(
-            request=ElementRequest(
-                element_type=element_type,
-                element_id=element_id,
-                sampleid=sampleid,
-                name=name,
-                kwargs=kwargs,
-            )
+        request = ElementRequest(
+            element_type=element_type,
+            element_id=element_id,
+            sampleid=sampleid,
+            name=name,
+            kwargs=kwargs,
         )
+        return cls(request, request)
 
     @property
     def element_config(self) -> QueryConfigNormalizer:
@@ -98,8 +97,8 @@ class ElementCandidate:
     def candidate_configs(self) -> list[QueryConfigNormalizer]:
         """List of configs in order of precedence for element resolution."""
         return [
-            self.sample_base,
             self.sample_config,
+            self.sample_base,
             self.element_config,
             self.base_config,
         ]

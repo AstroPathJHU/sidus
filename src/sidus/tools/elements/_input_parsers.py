@@ -224,9 +224,9 @@ class ElementRequestNormalizer:
         return [
             ElementRequest.parse(
                 element_type=element_type or self.element_type,
-                value=val,
+                element_id=val,
                 sampleid=sampleid,
-                key=key,
+                name=key,
                 sdata=self.sdata,
                 coordinate_system=self._coordinate_system,
                 use_keys=use_keys,
@@ -366,7 +366,7 @@ class ElementRequestNormalizer:
 
 @_docstring.interpd
 def build_element_requests(
-    data: SpatialData | None,
+    data: SpatialData | ElementType | None,
     sampleid: (
         str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
     ) = None,
@@ -400,6 +400,8 @@ def build_element_requests(
     Returns:
         The normalized :class:`~spatialdata.SpatialData`, unresolved
         :class:`~.ElementRequestSet`, and requested :class:`~.SpatialContext`.
+        Direct element inputs are registered into the normalized container by
+        the request normalizer.
     """
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system

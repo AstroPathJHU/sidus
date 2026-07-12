@@ -142,9 +142,22 @@ class ElementResolver:
             strict=strict,
         )
 
-    def add_request(self, *args, **kwargs) -> Self:
+    def add_request(
+        self,
+        element_type: DataElementType | str | None = None,
+        element_id: str | None = None,
+        sampleid: str | None = None,
+        name: str | None = None,
+        **kwargs,
+    ) -> Self:
         """Add one explicit request to this resolver."""
-        request = ElementRequest.parse(*args, **kwargs)
+        request = ElementRequest.parse(
+            element_type=element_type,
+            element_id=element_id,
+            sampleid=sampleid,
+            name=name,
+            **kwargs,
+        )
         self.request_set.element.append(request)
         return self
 
@@ -187,12 +200,15 @@ class ElementResolver:
 
     def resolve(
         self,
-    ) -> list[
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
+    ) -> tuple[
+        list[
+            ImagesElement
+            | LabelsElement
+            | ShapesElement
+            | PointsElement
+            | TablesElement
+        ],
+        SpatialContext,
     ]:
         """Resolve element selections for all samples.
 

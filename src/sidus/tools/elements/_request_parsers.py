@@ -265,8 +265,8 @@ class _ElementParser:
                 return None
         #
         return BaseElement.from_inputs(
-            element_type,
-            element_id,
+            element_type=element_type,
+            element_id=element_id,
             sampleid=candidate.request.sampleid,
             name=candidate.request.name,
             **merged_config,
@@ -347,7 +347,10 @@ def _parse_request_from_input(
         A list of resolved elements.
     """
     candidate = ElementCandidate.from_inputs(
-        element_type, element_id, sampleid, **kwargs
+        element_type=element_type,
+        element_id=element_id,
+        sampleid=sampleid,
+        **kwargs,
     )
     return _parse_candidate_request(
         sdata, context, element_type, candidate, strict=strict

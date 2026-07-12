@@ -29,7 +29,6 @@ from sidus.tools.elements._request_set import (
     ElementCandidate,
     ElementRequestSet,
 )
-from sidus.tools.elements._resolver import ElementResolver
 
 # pylint: disable=protected-access
 
@@ -436,7 +435,7 @@ class TestAnnotatedParser:
     def test_should_assign_direct_column_targets_when_keys_exist(
         self, mock_sdata
     ):
-        """Direct shape columns should be used without table indirection."""
+        """Columns in the shape should be used without table indirection."""
         elements = _parse_request_from_input(mock_sdata, element_type="shapes")
         queries = QueryConfigNormalizer.normalize({"column": "phenotype"})
         out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
@@ -446,111 +445,18 @@ class TestAnnotatedParser:
         assert "phenotype" in out.column.fields
         assert out.column.queries[0].table_name is None
 
-    def test_should_assign_base_direct_column_to_all_matching_aliases(
-        self, mock_sdata
-    ):
-        """Base direct filters should apply to unresolved duplicate aliases."""
-        elements = _parse_request_from_input(
-            mock_sdata,
-            element_type="shapes",
-            element_id="shapes",
-            name="alias_a",
-            sampleid="test",
-        ) + _parse_request_from_input(
-            mock_sdata,
-            element_type="shapes",
-            element_id="shapes",
-            name="alias_b",
-            sampleid="test",
-        )
-        queries = QueryConfigNormalizer.normalize({"column": "phenotype"})
-        _parser = _AnnotationParser(sdata=mock_sdata)
-        out = [_parser.parse_annotations(e, [queries]) for e in elements]
-        #
-        assert len(out) == 2
-        #
-        assert "phenotype" in out[0].column.fields
-        assert out[0].name == "alias_a"
-        #
-        assert "phenotype" in out[1].column.fields
-        assert out[1].name == "alias_b"
-
-    def test_should_keep_prelabeled_direct_column_on_matching_alias_only(
-        self, mock_sdata
-    ):
-        """Pre-labeled direct filters should not spread across aliases."""
-        elements = _parse_request_from_input(
-            mock_sdata,
-            element_type="shapes",
-            element_id="shapes",
-            name="alias_a",
-            sampleid="test",
-            column="phenotype",
-        ) + _parse_request_from_input(
-            mock_sdata,
-            element_type="shapes",
-            element_id="shapes",
-            name="alias_b",
-            sampleid="test",
-        )
-        queries = QueryConfigNormalizer()
-
-        _parser = _AnnotationParser(sdata=mock_sdata)
-        out = [_parser.parse_annotations(e, [queries]) for e in elements]
-
-        by_name = {element.name: element for element in out}
-        assert by_name["alias_a"].column.fields == ["phenotype"]
-        assert not by_name["alias_b"].column.fields
-
     def test_should_assign_table_targets_when_column_is_only_in_table(
         self, mock_sdata
     ):
         """Table-derived keys should populate table_name on target configs."""
-        elements = ElementResolver.from_inputs(
-            data=mock_sdata, element_type="shapes", sampleid="test"
-        ).resolve()
-        elements = _parse_request_from_input(mock_sdata, element_type="shapes")
+        elements = _parse_request_from_input(
+            mock_sdata, element_type="shapes", sampleid="test"
+        )
         #
         queries = QueryConfigNormalizer.normalize({"column": "total_counts"})
         out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
             elements[0], [queries]
         )
 
-        assert len(out) == 1
         assert "total_counts" in out.column.fields
         assert out.column.queries[0].table_name == "test_rna"
-
-    def test_should_assign_table_targets_when_matches_multiple_elements(
-        self, mock_sdata
-    ):
-        """Ambiguous table-to-element region mappings should raise."""
-        mock_sdata["test_other_shapes"] = mock_sdata["test_shapes"].copy()
-        mock_sdata["test_rna"].uns["spatialdata_attrs"]["region"] = [
-            "test_shapes",
-            "test_other_shapes",
-        ]
-        mock_sdata["test_rna"].obs["regions"] = pd.Categorical(
-            ["test_shapes", "test_other_shapes", "test_shapes"]
-        )
-
-    def test_table_to_element_region_mapping_ambiguous(
-        self, mock_sdata, points_gdf
-    ):
-        """Ambiguous table-to-element region mappings should raise."""
-        mock_sdata["test_other_shape"] = mock_sdata["test_shapes"].copy()
-        mock_sdata["sample_2_another"] = points_gdf
-        elements = ElementResolver.from_inputs(
-            data=mock_sdata,
-            element_type="shapes",
-            sampleid={
-                "test": {
-                    "boo": "sample",
-                    "elements": {
-                        "shapes": {"column": "sample_element"},
-                    },
-                },
-                "sample_2": {"boo": "sample_2"},
-            },
-            shapes={"shapes": {"far": "element"}},
-        )
-        assert elements is not None

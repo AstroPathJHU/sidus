@@ -53,14 +53,14 @@ class _BaseOperator(StrEnum):
         """Resolve a string or enum member to an enum member.
 
         Allows case-insensitive string matching and direct enum member
-        matching in the constructor. Returns ``None`` when no match is found.
+        matching in the constructor.
+
+        Raises:
+            ValueError: If no enum member matches ``value``.
         """
         value = value.upper() if isinstance(value, str) else value
         for member in cls:
-            if (
-                value in (member.value, member.group)
-                or type(value) is member.group
-            ):
+            if value in (member.value, member.group):
                 return member
         #
         formatted_members = [f"{member.value.lower()}" for member in cls]
@@ -111,14 +111,12 @@ class LogicalOperator(_BaseOperator):
     AND = "AND", "&"
     OR = "OR", "|"
     XOR = "XOR", "^"
-    NOT = "NOT", "~"
 
 
 LOGICAL_OPS = {
     LogicalOperator.AND: np.logical_and,
     LogicalOperator.OR: np.logical_or,
     LogicalOperator.XOR: np.logical_xor,
-    LogicalOperator.NOT: np.logical_not,
 }
 
 
@@ -321,7 +319,9 @@ class QueryConfig:
 
     def is_noop(self) -> bool:
         """Return whether this query should not constrain the query."""
-        return self.value is None or self.value == self.ANY
+        return self.value is None or (
+            isinstance(self.value, str) and self.value == self.ANY
+        )
 
     def to_dict(self, *keys_to_exclude) -> dict[str, Any]:
         """Convert this config to a plain dictionary representation.
@@ -661,7 +661,7 @@ class QueryConfigNormalizer:
         return [QueryConfigSet.parse(item) for item in value]
 
     @classmethod
-    def normalize(cls, queries: Self | Mapping[str, Any] | None = None) -> Self:
+    def normalize(cls, queries: Self | Mapping[str, Any]) -> Self:
         """Normalize query fields inside a broader sample/element config.
 
         Normalizes by looking for ``"column"`` and ``"groups"`` in the

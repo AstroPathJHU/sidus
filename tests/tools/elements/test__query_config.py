@@ -16,20 +16,26 @@ from sidus.tools.elements._query_config import (
 )
 
 
-class TestQueryOperator:
-    """Tests for `QueryOperator` normalization helpers."""
+class TestQueryOperators:
+    """Tests for query and logical operator normalization helpers."""
 
     @pytest.mark.parametrize(
-        ("raw_operator", "expected"),
+        ("enum_cls", "raw_operator", "expected"),
         [
-            ("eq", QueryOperator.EQ),
-            ("IN", QueryOperator.IN),
-            (QueryOperator.GT, QueryOperator.GT),
+            (QueryOperator, "eq", QueryOperator.EQ),
+            (QueryOperator, "==", QueryOperator.EQ),
+            (QueryOperator, "IN", QueryOperator.IN),
+            (QueryOperator, QueryOperator.GT, QueryOperator.GT),
+            (LogicalOperator, "and", LogicalOperator.AND),
+            (LogicalOperator, "&", LogicalOperator.AND),
+            (LogicalOperator, "xor", LogicalOperator.XOR),
         ],
     )
-    def test_operator_normalizes_when_valid_input(self, raw_operator, expected):
-        """String and enum inputs normalize to query operators."""
-        assert QueryOperator(raw_operator) == expected
+    def test_operator_normalizes_when_valid_input(
+        self, enum_cls, raw_operator, expected
+    ):
+        """String, alias, and enum inputs normalize to operators."""
+        assert enum_cls(raw_operator) == expected
 
     def test_operator_format_converts_case_when_requested(self):
         """Format specs expose lower-case and upper-case operator names."""
@@ -41,6 +47,12 @@ class TestQueryOperator:
         """Unknown operators raise with the invalid operator name."""
         with pytest.raises(ValueError, match="Invalid query operator"):
             QueryOperator("contains")
+
+    @pytest.mark.parametrize("operator", ["not", "~"])
+    def test_logical_not_operator_is_not_supported(self, operator):
+        """Unary NOT is not a supported logical join operator."""
+        with pytest.raises(ValueError, match="Invalid query operator"):
+            LogicalOperator(operator)
 
 
 class TestQueryConfig:
@@ -173,12 +185,23 @@ class TestQueryConfig:
         """None and wildcard values are unconstrained queries."""
         assert QueryConfig(field="phenotype", value=value).is_noop() is expected
 
+    def test_is_noop_handles_array_values(self):
+        """Array-like values should not trigger ambiguous wildcard checks."""
+        config = QueryConfig(field="score", value=np.array([1, 2]))
+
+        assert not config.is_noop()
+
     def test_in_operator_wraps_scalar_value(self):
         """Explicit IN queries convert scalar values to one-item lists."""
         config = QueryConfig(field="phenotype", value="CD8", operator="in")
 
         assert config.operator == QueryOperator.IN
         assert config.value == ["CD8"]
+
+    def test_invalid_join_operator_raises_value_error(self):
+        """Removed or unknown join operators fail during normalization."""
+        with pytest.raises(ValueError, match="Invalid query operator"):
+            QueryConfig(field="score", value=1, join="not")
 
     def test_get_table_query_keys_resolves_obs_column(self):
         """get_table_query_keys resolves existing AnnData obs columns."""
@@ -376,6 +399,22 @@ class TestQueryConfigSet:
         config_set = QueryConfigSet.parse(["phenotype", "missing"])
 
         assert not config_set.is_table_valid("test", table)
+
+    def test_update_queries_updates_known_fields(self):
+        """Query-set updates preserve query count and update known fields."""
+        config_set = QueryConfigSet.parse(["phenotype", "response"])
+
+        out = config_set.update_queries("table_name", "cell_table")
+
+        assert len(out) == len(config_set)
+        assert [query.table_name for query in out.queries] == [
+            "cell_table",
+            "cell_table",
+        ]
+        assert [query.table_name for query in config_set.queries] == [
+            None,
+            None,
+        ]
 
     def test_parse_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""

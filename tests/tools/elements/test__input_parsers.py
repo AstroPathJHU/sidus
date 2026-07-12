@@ -115,60 +115,72 @@ class TestElementInputParser:
 class TestElementRequestNormalizerNormalize:
     """Tests for `_ElementRequestNormalizer.normalize` behavior."""
 
-    @pytest.mark.parametrize("value", [None, {}, {None: {}}])
-    def test_should_normalize_none_dict_when_none_samples(self, value):
-        """Normalizer handles empty and None-like containers."""
+    @pytest.mark.parametrize(
+        ("value", "expected_configs", "expected_use_keys"),
+        [
+            (None, {None: None}, True),
+            ({}, {}, True),
+            ({"cells": None}, {"cells": None}, True),
+            (["cells", "nuclei"], {0: "cells", 1: "nuclei"}, False),
+            ("cells", {None: "cells"}, True),
+        ],
+    )
+    def test_parse_configs_normalizes_input_shapes(
+        self, value, expected_configs, expected_use_keys
+    ):
+        """Config parsing separates keyed values from naming semantics."""
+        configs, use_keys = ElementRequestNormalizer._parse_configs(value)
+
+        assert configs == expected_configs
+        assert use_keys is expected_use_keys
+
+    def test_parse_configs_treats_direct_element_as_scalar(self, mock_image):
+        """Direct elements are single unnamed configs, not sequences."""
+        configs, use_keys = ElementRequestNormalizer._parse_configs(mock_image)
+
+        assert configs == {None: mock_image}
+        assert use_keys is True
+
+    @pytest.mark.parametrize(
+        ("value", "element_type", "sampleid", "expected"),
+        [
+            (None, None, None, [{}]),
+            ({}, None, None, []),
+            (
+                [1, 2],
+                "tables",
+                None,
+                [
+                    {"name": "1", "element_id": "1", "element_type": "tables"},
+                    {"name": "2", "element_id": "2", "element_type": "tables"},
+                ],
+            ),
+            (
+                ElementRequest(name="cells", element_id="cell_table"),
+                "tables",
+                "sampleA",
+                [
+                    {
+                        "name": "cells",
+                        "element_id": "cell_table",
+                        "element_type": "tables",
+                        "sampleid": "sampleA",
+                    }
+                ],
+            ),
+        ],
+    )
+    def test_normalize_delegates_config_shapes_to_requests(
+        self, value, element_type, sampleid, expected
+    ):
+        """Normalizer delegates parsed configs with context into requests."""
         nrm = ElementRequestNormalizer(
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
-        out = nrm.normalize(value, element_type=None)
-        if value == {}:
-            assert not out
-        else:
-            assert out == [ElementRequest()]
+        out = nrm.normalize(value, element_type, sampleid=sampleid)
 
-    def test_should_normalize_sequence_when_list(self):
-        """List inputs use list-style request names for each value."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        out = nrm.normalize([1, 2], "tables")
-        assert out == [
-            ElementRequest(name="1", element_id="1", element_type="tables"),
-            ElementRequest(name="2", element_id="2", element_type="tables"),
-        ]
-
-    def test_should_normalize_integer_scalar_when_int(self):
-        """Integer scalar inputs are normalized as string selectors."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        out = nrm.normalize(123, "tables")
-
-        assert out == [
-            ElementRequest(name=None, element_id="123", element_type="tables")
-        ]
-
-    def test_should_normalize_existing_request_with_context(self):
-        """Existing requests receive fallback sample and element context."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-        request = ElementRequest(name="cells", element_id="cell_table")
-
-        out = nrm.normalize(request, "tables", sampleid="sampleA")
-
-        assert out == [
-            ElementRequest(
-                name="cells",
-                element_id="cell_table",
-                element_type="tables",
-                sampleid="sampleA",
-            )
-        ]
+        assert out == [ElementRequest(**request) for request in expected]
 
     def test_should_normalize_mapping_values_when_config_mapping(self):
         """Mapping inputs delegate each keyed config into a request."""
@@ -236,30 +248,6 @@ class TestElementRequestNormalizerSamplesElements:
             )
         ]
 
-    def test_normalize_samples_registers_nested_direct_element(self):
-        """Nested sample elements can register direct objects into sdata."""
-        sdata = SpatialData()
-        nrm = ElementRequestNormalizer(
-            sdata=sdata, context=SpatialContext(coordinate_system=False)
-        )
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-
-        sample_base, sample_elements = nrm.normalize_samples(
-            {"sampleA": {"elements": {"img": image}}}
-        )
-
-        assert list(sample_base) == ["sampleA"]
-        assert sample_elements == [
-            ElementRequest(
-                name="img_images",
-                element_id="sampleA_img_images",
-                element_type="images",
-                sampleid="sampleA",
-                direct=True,
-            )
-        ]
-        assert "sampleA_img_images" in sdata
-
     def test_normalize_samples_normalizes_integer_sampleid(self):
         """Integer sample IDs are converted to string request sample IDs."""
         nrm = ElementRequestNormalizer(
@@ -286,27 +274,6 @@ class TestElementRequestNormalizerSamplesElements:
         assert candidates[0].sample_base.column == [
             QueryConfigSet.parse("phenotype")
         ]
-
-    def test_normalize_samples_treats_datatree_as_direct_input(
-        self, image_multiscale
-    ):
-        """DataTree sample input is parsed as data-like input, not mapping."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        sample_base, sample = nrm.normalize_samples([image_multiscale])
-        assert list(sample_base) == []
-        assert sample == [
-            ElementRequest(
-                name="0_images",
-                element_id="input_0_images",
-                element_type="images",
-                sampleid="input",
-                direct=True,
-            )
-        ]
-        assert "input_0_images" in nrm.sdata
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
@@ -356,6 +323,51 @@ class TestElementRequestNormalizerDirectInput:
                 element_id="input_0_images",
                 sampleid="input",
                 element_type="images",
+                direct=True,
+            )
+        ]
+        assert "input_0_images" in nrm.sdata
+
+    def test_normalize_samples_registers_nested_direct_element(self):
+        """Nested sample elements can register direct objects into sdata."""
+        sdata = SpatialData()
+        nrm = ElementRequestNormalizer(
+            sdata=sdata, context=SpatialContext(coordinate_system=False)
+        )
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        sample_base, sample_elements = nrm.normalize_samples(
+            {"sampleA": {"elements": {"img": image}}}
+        )
+
+        assert list(sample_base) == ["sampleA"]
+        assert sample_elements == [
+            ElementRequest(
+                name="img_images",
+                element_id="sampleA_img_images",
+                element_type="images",
+                sampleid="sampleA",
+                direct=True,
+            )
+        ]
+        assert "sampleA_img_images" in sdata
+
+    def test_normalize_samples_treats_datatree_as_direct_input(
+        self, image_multiscale
+    ):
+        """DataTree sample input is parsed as data-like input, not mapping."""
+        nrm = ElementRequestNormalizer(
+            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
+        )
+
+        sample_base, sample = nrm.normalize_samples([image_multiscale])
+        assert list(sample_base) == []
+        assert sample == [
+            ElementRequest(
+                name="0_images",
+                element_id="input_0_images",
+                element_type="images",
+                sampleid="input",
                 direct=True,
             )
         ]
