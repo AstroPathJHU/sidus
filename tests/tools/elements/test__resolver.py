@@ -72,7 +72,7 @@ class TestElementResolverDirectElementInput:
         assert elements[expected] is data
         elements, _ = es.resolve()
         assert len(elements) == 1
-        kwargs = {"column": "index"} if element == "shapes" else {}
+        kwargs = {"column": "cell_id"} if element == "shapes" else {}
         assert elements[0] == config_cls(
             name=f"0_{element}", element_id=expected, sampleid="input", **kwargs
         )
@@ -370,7 +370,7 @@ class TestElementResolverElementConfigMerging:
     def test_global_element_selector_replicates_across_samples(
         self, mock_sdata_image
     ):
-        """Global element selectors are resolved within each sample scope."""
+        """Global element selectors are resolved for each sample."""
         mock_sdata_image["test2_shapes"] = mock_sdata_image[
             "test_shapes"
         ].copy()
@@ -507,7 +507,7 @@ class TestElementResolverElementConfigMerging:
         assert resolved == expected
 
     def test_same_name_and_element_does_not_duplicate(self, mock_sdata):
-        """Same named sample/global request resolves to one final config."""
+        """Same named sample/element request resolves to one final config."""
         es = ElementResolver.from_inputs(
             data=mock_sdata,
             element_type="shapes",
@@ -521,7 +521,7 @@ class TestElementResolverElementConfigMerging:
 
 
 class TestElementResolverSelectionViews:
-    """Tests for sample and element query helpers."""
+    """Tests for resolved sample and element selections."""
 
     @pytest.mark.parametrize(
         (
@@ -544,7 +544,7 @@ class TestElementResolverSelectionViews:
             ),
         ],
     )
-    def test_image_selection_sample_scopes(
+    def test_image_selection_preserves_sample_ids(
         self,
         mock_sdata_image,
         sampleid,
@@ -552,7 +552,7 @@ class TestElementResolverSelectionViews:
         expected_sampleids,
         expected_element_ids,
     ):
-        """Image selections preserve resolved sample scopes.
+        """Image selections preserve resolved sample IDs.
 
         Params conditions check:
             - sampleid=None with element_id selects
@@ -572,10 +572,10 @@ class TestElementResolverSelectionViews:
         assert {e.sampleid for e in elements} == expected_sampleids
         assert {e.element_id for e in elements} == expected_element_ids
 
-    def test_element_ids_should_include_all_types_when_untyped(
+    def test_resolve_should_include_all_types_when_untyped(
         self, mock_sdata_image
     ):
-        """`element_ids()` includes keys across all element types."""
+        """Untyped resolution includes keys across all element types."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image, element_type=None, sampleid="test"
         )
@@ -627,8 +627,8 @@ class TestElementResolverSelectionViews:
             ("same_alias", "shapes", "test_shapes", "shape"),
         }
 
-    def test_element_ids_should_filter_to_active_type(self, mock_sdata_image):
-        """`element_ids()` returns only active `element_type` keys."""
+    def test_resolve_should_filter_to_active_type(self, mock_sdata_image):
+        """Resolution returns only active `element_type` keys."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
             element_type="shapes",
@@ -638,10 +638,32 @@ class TestElementResolverSelectionViews:
 
         assert [e.element_id for e in elements] == ["test_shapes"]
 
-    def test_elements_by_sample_should_return_all_types_for_all_samples(
+    def test_resolve_should_accept_multiple_active_types(
         self, mock_sdata_image
     ):
-        """`elements_by_sample()` groups all element keys by sample."""
+        """Resolution accepts list-style `element_type` filters."""
+        es = ElementResolver.from_inputs(
+            data=mock_sdata_image,
+            element_type=["images", "shapes"],
+            sampleid="test",
+        )
+
+        elements, _ = es.resolve()
+
+        assert {e.element_type for e in elements} == {
+            DataElementType.IMAGES,
+            DataElementType.SHAPES,
+        }
+        assert {e.element_id for e in elements} == {
+            "test_hires_image",
+            "test_lowres_image",
+            "test_shapes",
+        }
+
+    def test_resolve_should_return_all_types_for_all_samples(
+        self, mock_sdata_image
+    ):
+        """Mapped sample selections resolve all matching element types."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
             element_type=None,
@@ -656,10 +678,10 @@ class TestElementResolverSelectionViews:
             "test_rna",
         }
 
-    def test_elements_by_sample_should_return_none_sample_scope(
+    def test_resolve_should_return_none_sample_id_without_sample_input(
         self, mock_sdata_image
     ):
-        """`elements_by_sample()` groups keys under the ``None`` sample."""
+        """Selections without sample input preserve ``None`` as sample ID."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
             element_type=None,

@@ -1,6 +1,7 @@
 """Helper classes for selecting elements from SpatialData instances."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from enum import Enum
 from typing import Any, ClassVar
 
@@ -86,7 +87,7 @@ class _ElementSelector:
         self,
         sdata: SpatialData,
         element_type: (
-            DataElementType | str | list[DataElementType | str] | None
+            DataElementType | str | Sequence[DataElementType | str] | None
         ),
         *,
         strict: bool = False,
@@ -123,33 +124,35 @@ class _ElementSelector:
         #
         return []
 
-    def safe_lookup_element(self, request: ElementRequest) -> list[str]:
+    def safe_lookup_element(
+        self,
+        request: ElementRequest,
+        element_type: DataElementType | None = None,
+    ) -> list[str]:
         """Lookup matching element keys using fallback label rules.
 
         Args:
             request: Element request to resolve.
+            element_type: The type of element to look up.
 
         Returns:
             Matching concrete element keys. For shapes, points, and tables with
             no explicit selector, all keys are returned only when ``strict`` is
             ``False``.
         """
-        if request.element_type is None:
+        if request.element_type is None and element_type is None:
             out = []
             for et in DataElementType:
-                request.element_type = et
-                out.extend(self.safe_lookup_element(request))
-            request.element_type = None
+                out.extend(self.safe_lookup_element(request, element_type=et))
             return out
         #
-        if (
-            self.element_type is not None
-            and request.element_type not in self.element_type
-        ):
+        element_type = element_type or request.element_type
+        #
+        if not DataElementType.is_type(element_type, self.element_type):
             return []
         #
-        keys = self.valid_element_keys(request.element_type)
-        fallback_label = self._DEFAULT_SAMPLE_LABELS[request.element_type]
+        keys = self.valid_element_keys(element_type)
+        fallback_label = self._DEFAULT_SAMPLE_LABELS[element_type]
         #
         if request.element_id is not None:
             return lookup_element(
@@ -187,10 +190,9 @@ class _ElementParser:
     ) -> dict[str, Any]:
         """Merge configs with later sample/element precedence.
 
-        Precedence is resolver base config, global element request config,
-        sample-base config, then sample request config. Spatial context is
-        applied only to non-table elements because table elements do not carry
-        spatial selection state.
+        Configs follow selection precedence: sample-element,
+        sample-base, element-wise, then global. Spatial context is applied
+        only to non-table elements.
         """
         if element_type == DataElementType.TABLES:
             return candidate.merged_config
@@ -278,7 +280,7 @@ def _parse_candidate_request(
     candidate: ElementCandidate,
     context: SpatialContext | None = None,
     element_type: (
-        DataElementType | str | list[DataElementType | str] | None
+        DataElementType | str | Sequence[DataElementType | str] | None
     ) = None,
     *,
     strict: bool = False,
@@ -289,17 +291,17 @@ def _parse_candidate_request(
     | PointsElement
     | TablesElement
 ]:
-    """Resolve a single element from a request candidate.
+    """Resolve one candidate to concrete element configs.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
         candidate: A :class:`~.ElementCandidate` object to resolve.
-        element_type: The type of element to resolve.
+        element_type: Element type or types to resolve.
         context: Optional spatial context to apply to the resolved element.
         strict: Whether to enforce strict matching of element types and IDs.
 
     Returns:
-        A list of resolved elements without annotation parsing.
+        Resolved element configs without annotation parsing.
     """
     candidate_ids = _ElementSelector(
         sdata, element_type, strict=strict
@@ -318,7 +320,7 @@ def _parse_request_from_input(
     sdata: SpatialData,
     context: SpatialContext | None = None,
     element_type: (
-        DataElementType | str | list[DataElementType | str] | None
+        DataElementType | str | Sequence[DataElementType | str] | None
     ) = None,
     element_id: str | None = None,
     sampleid: str | None = None,
@@ -332,19 +334,19 @@ def _parse_request_from_input(
     | PointsElement
     | TablesElement
 ]:
-    """Resolve a single element from a request candidate.
+    """Resolve resolver-style inputs to concrete element configs.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
         context: Optional spatial context to apply to the resolved element.
-        element_type: The type of element to resolve.
+        element_type: Element type or types to resolve.
         element_id: The ID of the element to resolve.
         sampleid: The sample ID to resolve.
         strict: Whether to enforce strict matching of element types and IDs.
         **kwargs: Additional keyword arguments for the resolved element.
 
     Returns:
-        A list of resolved elements.
+        Resolved element configs.
     """
     candidate = ElementCandidate.from_inputs(
         element_type=element_type,
@@ -373,16 +375,15 @@ class _AnnotationParser:
     """Resolve annotated shapes/points selections and table-derived filters.
 
     Args:
-        data: A :class:`~spatialdata.SpatialData` object.
-        elements: A list of :class:`~.BaseElement` objects to resolve for
-            annotation-aligned filtering.
+        sdata: A :class:`~spatialdata.SpatialData` object containing selected
+            elements and candidate annotation tables.
 
     .. note::
 
         ``column`` and ``groups`` may be provided globally or inside
-        mapping-based ``sampleid`` / element-id specifications. Mapping-derived
-        filters follow the same precedence order as element selection, with
-        later sample and element configs overriding earlier configs.
+        mapping-based ``sampleid`` / element-id specifications. Filters
+        follow the selection precedence: sample-element,
+        sample-base, element-wise, then global.
 
         Top-level list inputs for ``column`` or ``groups`` are interpreted as
         separate annotation relationships. Column and group lists do not need
@@ -395,20 +396,20 @@ class _AnnotationParser:
         self.sdata = sdata
 
     def _check_region_table_keys(
-        self, element: ShapesElement | PointsElement, table_name: str
+        self, element: ShapesElement | PointsElement, table: TablesElement
     ) -> RegionTableMatchOrder | None:
         """Return the table match type, or ``None`` when there is no match.
 
         Args:
             element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
                 to match against the table.
-            table_name: The name of the table to check for matches.
+            table: The table element to check for matches.
         """
-        table = self.sdata[table_name]
-        regions, _, instance_key = get_table_keys(table)
+        adata = self.sdata[table.element_id]
+        regions, _, instance_key = get_table_keys(adata)
         data_index = _get_index_name(self.sdata[element.element_id])
-        data_keys = [*self.sdata[element.element_id].columns, *data_index]
-        table_keys = [*table.obs.columns, *_get_index_name(table.obs)]
+        data_keys = [*data_index, *self.sdata[element.element_id].columns]
+        table_keys = [*_get_index_name(adata.obs), *adata.obs.columns]
         #
         if element.element_id in regions:
             if instance_key in data_index:
@@ -419,7 +420,7 @@ class _AnnotationParser:
                 return RegionTableMatchOrder.REGION_TABLE_KEYS
             #
             raise TableRegionKeyMismatchError(
-                table_name, element.element_id, instance_key, data_keys
+                str(element), str(table), instance_key, ", ".join(data_keys)
             )
         #
         if instance_key in data_index:
@@ -456,7 +457,7 @@ class _AnnotationParser:
         matches = defaultdict(list)
         #
         for table in tables:
-            match = self._check_region_table_keys(element, table.element_id)
+            match = self._check_region_table_keys(element, table)
             matches[match].append(table.element_id)
         #
         for match_type in RegionTableMatchOrder:
@@ -493,7 +494,7 @@ class _AnnotationParser:
         #
         if len(table_names) > 1:
             raise AnnotationTableLookupError(
-                element.element_id, table_names, query.fields
+                element, ", ".join(table_names), query.stringfy
             )
         return table_names[0] if table_names else False
 
@@ -520,14 +521,14 @@ class _AnnotationParser:
         element: ShapesElement | PointsElement,
         query: QueryConfigSet,
         field_name: str,
-        table_name: str,
+        *,
+        table_name: str | bool,
     ) -> ShapesElement | PointsElement:
         """Set filter config on matching target elements.
 
-        Base/global filters apply to every selected config with the matching
-        element ID that does not already have the target field populated.
-        Pre-labeled element filters apply only to the alias/config that carried
-        the original filter request.
+        String ``table_name`` values indicate table-derived filters and are
+        written back to the query config. ``True`` indicates that the selected
+        element directly contains the requested fields.
         """
         if isinstance(table_name, str):
             query = query.update_queries("table_name", table_name)
@@ -544,7 +545,9 @@ class _AnnotationParser:
         for query in getattr(query_config, field_name):
             table_name = self._find_query_target(element, query)
             if table_name:
-                return self._set_targets(element, query, field_name, table_name)
+                return self._set_targets(
+                    element, query, field_name, table_name=table_name
+                )
         return element
 
     def _set_default_column(
@@ -577,9 +580,8 @@ class _AnnotationParser:
                 to match against the query configs.
             query_configs: A  list of :class:`~.QueryConfigNormalizer` objects
                 to match against the element. The first matching config is
-                applied to the element provided in the order of precedence
-                (i.e. sample request, sample-base, element request,
-                global configs).
+                applied to the element in order of precedence: sample-element,
+                sample-base, element-wise, then global.
         """
         if not DataElementType.is_type(
             element.element_type,
@@ -607,17 +609,16 @@ def _parse_element_annotations(
     element: ShapesElement | PointsElement,
     query_configs: list[QueryConfigNormalizer],
 ) -> ShapesElement | PointsElement:
-    """Parse the correct annotation to the appropriate element.
+    """Parse annotation query configs onto one resolved element.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
         element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
             to match against the query configs.
-        query_configs: A  list of :class:`~.QueryConfigNormalizer` objects
-            to match against the element. The first matching config is
-            applied to the element provided in the order of precedence
-            (i.e. sample request, sample-base, element request,
-            global configs).
+        query_configs: A list of :class:`~.QueryConfigNormalizer` objects to
+            match against the element. The first matching config is applied in
+            order of precedence: sample-element, sample-base, element-wise,
+            then global.
     """
     parser = _AnnotationParser(sdata)
     return parser.parse_annotations(element, query_configs)
@@ -628,7 +629,7 @@ def _parse_request_from_candidate(
     candidate: ElementCandidate,
     context: SpatialContext | None = None,
     element_type: (
-        DataElementType | str | list[DataElementType | str] | None
+        DataElementType | str | Sequence[DataElementType | str] | None
     ) = None,
     *,
     strict: bool = False,
@@ -639,12 +640,12 @@ def _parse_request_from_candidate(
     | PointsElement
     | TablesElement
 ]:
-    """Resolve a single element from a request candidate.
+    """Resolve one request candidate and apply annotation filters.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
         candidate: A :class:`~.ElementCandidate` object to resolve.
-        element_type: The type of element to resolve.
+        element_type: Element type or types to resolve.
         context: Optional spatial context to apply to the resolved element.
         strict: Whether to enforce strict matching of element types and IDs.
     """

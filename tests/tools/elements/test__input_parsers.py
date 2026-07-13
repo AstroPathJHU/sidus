@@ -388,9 +388,11 @@ class TestElementRequestNormalizerInputs:
         )
 
         assert isinstance(request_set, ElementRequestSet)
-        assert request_set.sample == [
-            ElementRequest(sampleid="test", element_type=DataElementType.IMAGES)
-        ]
+        assert request_set.sample == (
+            ElementRequest(
+                sampleid="test", element_type=DataElementType.IMAGES
+            ),
+        )
         assert request_set.element == [
             ElementRequest(
                 element_id="hires_image", element_type=DataElementType.IMAGES

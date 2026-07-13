@@ -30,7 +30,7 @@ from tests._factories import (
     create_polygons,
     materialize_mergeconfig_file,
 )
-from tests._helpers_tests import _mock_sdata
+from tests._helpers_tests import _mock_sdata, _mock_sdata_misaligned
 
 
 @pytest.fixture
@@ -218,6 +218,12 @@ def mock_sdata(request):
     """Create a mock SpatialData with a table and shapes."""
     with_attrs = getattr(request, "param", True)
     return _mock_sdata(with_attrs=with_attrs)
+
+
+@pytest.fixture
+def mock_sdata_misaligned():
+    """Create a mock SpatialData with a table and shapes."""
+    return _mock_sdata_misaligned()
 
 
 @pytest.fixture

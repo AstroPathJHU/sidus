@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from types import MappingProxyType
 from typing import Any, ClassVar, Self
 
 from IPython.lib.pretty import pretty
@@ -91,10 +90,14 @@ class DataElementType(BaseStrEnum):
         cls,
         value: str | Self | None,
         element_type: str | Self | list[str | Self] | None = None,
+        *,
+        none_as_all: bool = True,
     ) -> bool:
         """Check if this element type matches a given string or enum value."""
         element_type = cls.parse(element_type, none_as_all=True)
-        return value is None or value in element_type
+        if none_as_all:
+            return value is None or value in element_type
+        return value is not None and value in element_type
 
     @classmethod
     def is_data_element_type(
@@ -145,12 +148,19 @@ class ElementRequest:
         self.element_type = DataElementType.parse(
             self.element_type, as_list=False
         )
+        self.element_id = (
+            self.element_id if self.element_id is None else str(self.element_id)
+        )
+        self.sampleid = (
+            self.sampleid if self.sampleid is None else str(self.sampleid)
+        )
+        self.name = self.name if self.name is None else str(self.name)
 
     @classmethod
     def _from_element_type(
         cls,
         value: ElementType,
-        sampleid: str | None = None,
+        sampleid: str | int | None = None,
         key: str | int | None = None,
         sdata: SpatialData | None = None,
         coordinate_system: str | None = None,
@@ -198,27 +208,28 @@ class ElementRequest:
     @classmethod
     def _from_mapping(
         cls,
-        value: Mapping[str, Any],
+        element_id: Mapping[str, Any],
         element_type: DataElementType | str | None,
-        sampleid: str | None,
-        key: str | None,
+        sampleid: str | int | None,
+        name: str | int | None,
     ) -> Self:
         """Parse mapping-style element request input."""
-        value = dict(value)
-        return cls(
-            element_type=value.pop("element_type", element_type),
-            element_id=value.pop("element_id", key),
-            sampleid=value.pop("sampleid", sampleid),
-            name=value.pop("name", key),
-            kwargs=value,
-        )
+        input_args = {
+            "element_type": element_type,
+            "element_id": name,
+            "sampleid": sampleid,
+            "name": name,
+            **element_id,
+        }
+        fld_kwargs = _parse_dataclass_fields(cls, input_args)
+        return cls(**fld_kwargs)
 
     @classmethod
     def _from_request(
         cls,
         value: Self,
         element_type: DataElementType | str | None,
-        sampleid: str | None,
+        sampleid: str | int | None,
     ) -> Self:
         """Parse an existing request with provided fallback context."""
         e = element_type if value.element_type is None else value.element_type
@@ -227,33 +238,6 @@ class ElementRequest:
         return cls(
             e, value.element_id, sample, value.name, value.direct, value.kwargs
         )
-
-    @classmethod
-    def _from_none(
-        cls,
-        element_type: DataElementType | str | None,
-        sampleid: str | None,
-        key: str | None,
-        kwargs: Mapping[str, Any] = MappingProxyType({}),
-    ) -> Self:
-        """Parse a missing request value."""
-        element_id = key if sampleid is None else None
-        return cls(element_type, element_id, sampleid, key, kwargs=kwargs)
-
-    @classmethod
-    def _from_scalar(
-        cls,
-        value: str | int,
-        element_type: DataElementType | str | None,
-        sampleid: str | None,
-        key: str | None,
-        *,
-        use_keys: bool = True,
-        kwargs: Mapping[str, Any] = MappingProxyType({}),
-    ) -> Self:
-        """Parse a scalar element selector."""
-        name = key if use_keys else str(value)
-        return cls(element_type, str(value), sampleid, name, kwargs=kwargs)
 
     @classmethod
     def parse(
@@ -271,22 +255,26 @@ class ElementRequest:
         """Parse one non-direct named config into a request.
 
         Args:
-            element_type: Optional element type for the request.
+            element_type: An element type for the request.
             element_id: Mapping, scalar selector, existing request, ``None``, or
                 direct element object to parse.
-            sampleid: Optional sample id for the request.
-            name: Mapping key or sequence index associated with ``value``.
-            sdata: Optional SpatialData container used to register direct
+            sampleid: A sample id for the request.
+            name: A user input alias, the mapping key or sequence
+                index associated with ``value``.
+            sdata: An optional SpatialData container used to register direct
                 element objects. If provided, direct elements are added to
                 ``sdata`` and ``element_id`` is set to a generated key using
                 the detected element type.
-            coordinate_system: Optional coordinate system used to validate
+            coordinate_system: An optional coordinate system used to validate
                 direct element objects. If provided, direct elements are
                 validated to ensure they are in the requested coordinate
-                system.
-            use_keys: Whether scalar values should use ``key`` as their
-                logical request name. Sequence-style parsing sets this to
-                ``False`` so the scalar selector is also the name.
+                system, if they do have the requested coordinate system
+                an ``Identity`` transformation is set. If no coordinate
+                system was provided and the element does not have a
+                transformation, a 'global' transformation is set.
+            use_keys: Whether scalar ``element_id`` input should use ``name``
+                in their ``name`` field. Sequence-style parsing sets this to
+                ``False`` so the ``element_id`` is also the ``name``.
             **kwargs: Additional keyword arguments to include in the request.
                 These are skipped for mappings and existing requests, which
                 are assumed to already contain the relevant configuration.
@@ -294,8 +282,6 @@ class ElementRequest:
         Returns:
             A normalized element request.
         """
-        name = name if name is None else str(name)
-        sampleid = sampleid if sampleid is None else str(sampleid)
         #
         if DataElementType.is_data_element_type(
             element_id, element_type, coordinate_system
@@ -311,17 +297,12 @@ class ElementRequest:
             return cls._from_request(element_id, element_type, sampleid)
         #
         if element_id is None:
-            return cls._from_none(element_type, sampleid, name, kwargs)
+            element_id = name if sampleid is None else None
+            return cls(element_type, element_id, sampleid, name, kwargs=kwargs)
         #
         if isinstance(element_id, str | int):
-            return cls._from_scalar(
-                element_id,
-                element_type,
-                sampleid,
-                name,
-                use_keys=use_keys,
-                kwargs=kwargs,
-            )
+            name = name if use_keys else element_id
+            return cls(element_type, element_id, sampleid, name, kwargs=kwargs)
         #
         raise TypeError(
             f"{element_type!r} values must be mappings, str, int, "
@@ -408,6 +389,7 @@ class BaseElement:
     #
     _identity: ClassVar[list[str]] = ["element_id", "sampleid", "name"]
     _context: ClassVar[list[str]] = ["coordinate_system", "bbox", "bounds"]
+    _query: ClassVar[list[str]] = ["column", "groups"]
     #
     element_id: str
     sampleid: str | None = None
@@ -431,7 +413,8 @@ class BaseElement:
         self._show = [
             f.name
             for f in fields(self)
-            if f.name not in ["kwargs", *self._identity, *self._context]
+            if f.name
+            not in ["kwargs", *self._identity, *self._context, *self._query]
         ]
 
     def __str__(self) -> str:
@@ -484,6 +467,19 @@ class BaseElement:
         self._repr_section(
             p, "Spatial Context", dict(self._iter_fields(self._context))
         )
+        for field_name, query_field in self._iter_fields(self._query):
+            if query_field is None:
+                continue
+            if not isinstance(query_field, QueryConfigSet):
+                raise TypeError(
+                    f"Expected QueryConfigSet for field {field_name!r}, "
+                    f"got {type(query_field).__name__}."
+                )
+            query_dict = {
+                q.field: q.to_dict("field", operators_as_strings=True)
+                for q in query_field.queries
+            }
+            self._repr_section(p, f"{field_name.title()}", query_dict)
 
     def _iter_fields(
         self, field_names: Sequence[str] | None = None

@@ -49,7 +49,25 @@ def _as_list(value, *, allow_none: bool = False):
 
 
 def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
-    """Merge multiple dictionaries, giving precedence to earlier ones."""
+    """Merge multiple dictionaries, gives precedence to later ones.
+
+    Used to merge dictionaries which may contain empty or None values
+    and should be ignored in the merge. Later dictionaries take precedence
+    over earlier ones.
+
+    Args:
+        *dicts: A variable number of dictionaries to merge.
+
+    Returns:
+        A single dictionary containing the merged key-value pairs from all
+        input dictionaries, with precedence given to later dictionaries.
+
+    Examples:
+        >>> dict1 = {"a": 1, "b": None}
+        >>> dict2 = {"b": 2, "c": 3}
+        >>> _merge_dicts(dict1, dict2)
+        {'a': 1, 'b': 2, 'c': 3}
+    """
     out = {}
     #
     for config in dicts:

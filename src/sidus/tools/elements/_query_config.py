@@ -3,7 +3,6 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
-from enum import StrEnum
 from numbers import Number
 from types import MappingProxyType
 from typing import Any, ClassVar, Self
@@ -15,12 +14,13 @@ from anndata import AnnData
 
 from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import (
+    BaseStrEnum,
     _is_seq,
     _parse_dataclass_fields,
 )
 
 
-class _BaseOperator(StrEnum):
+class _BaseOperator(BaseStrEnum):
     """Base class for query operators and logical operators.
 
     The group attribute is used to store an alias for the operator,
@@ -36,18 +36,6 @@ class _BaseOperator(StrEnum):
 
     group: str
 
-    def __format__(self, format_spec: str) -> str:
-        """Format operators with optional user-facing case conversion.
-
-        Used for string formatting of operators in error messages and other
-        user-facing contexts.
-        """
-        if format_spec == "lower":
-            return self.value.lower()
-        if format_spec == "upper":
-            return self.value.upper()
-        return str(self.value)
-
     @classmethod
     def _missing_(cls, value: str | Self) -> Self:
         """Resolve a string or enum member to an enum member.
@@ -56,15 +44,15 @@ class _BaseOperator(StrEnum):
         matching in the constructor.
 
         Raises:
-            ValueError: If no enum member matches ``value``.
+            ValueError: If no enum member or alias matches ``value``.
         """
-        value = value.upper() if isinstance(value, str) else value
+        value = value.lower() if isinstance(value, str) else value
         for member in cls:
             if value in (member.value, member.group):
                 return member
         #
-        formatted_members = [f"{member.value.lower()}" for member in cls]
-        formatted_groups = [f"{member.group.lower()}" for member in cls]
+        formatted_members = [member.value for member in cls]
+        formatted_groups = [member.group for member in cls]
         #
         raise ValueError(
             f"Invalid query operator {value!r} of type {type(value)!r}. "
@@ -80,17 +68,17 @@ class QueryOperator(_BaseOperator):
     ``QueryOperator("eq")`` resolves to ``EQ``.
     """
 
-    EQ = "EQ", "=="
-    NE = "NE", "!="
-    GT = "GT", ">"
-    LT = "LT", "<"
-    GE = "GE", ">="
-    LE = "LE", "<="
-    IN = "ISIN", "IN"
-    NOT_IN = "NOT_IN", "NOT_ISIN"
-    BETWEEN = "BETWEEN", "BTWN"
-    BITWISE_AND = "BITWISE_AND", "&"
-    BITWISE_OR = "BITWISE_OR", "|"
+    EQ = "eq", "=="
+    NE = "ne", "!="
+    GT = "gt", ">"
+    LT = "lt", "<"
+    GE = "ge", ">="
+    LE = "le", "<="
+    IN = "isin", "in"
+    NOT_IN = "not_in", "not_isin"
+    BETWEEN = "between", "btwn"
+    BITWISE_AND = "bitwise_and", "&"
+    BITWISE_OR = "bitwise_or", "|"
 
 
 _OPS: dict[QueryOperator, Callable[[Any, Any], Any]] = {
@@ -108,9 +96,9 @@ class LogicalOperator(_BaseOperator):
     ``LogicalOperator("and")`` resolves to ``AND``.
     """
 
-    AND = "AND", "&"
-    OR = "OR", "|"
-    XOR = "XOR", "^"
+    AND = "and", "&"
+    OR = "or", "|"
+    XOR = "xor", "^"
 
 
 LOGICAL_OPS = {
@@ -283,15 +271,6 @@ class QueryConfig:
                 self.value, self.operator
             )
 
-    def __str__(self) -> str:
-        o = "QueryConfig:\n"
-        for fld, value in self.to_dict().items():
-            str_val = (
-                value.lower() if isinstance(value, QueryOperator) else value
-            )
-            o += f"\t{fld}={str_val!r},\n"
-        return o
-
     @classmethod
     def from_inputs(
         cls, field: str, value: Any | Mapping | None = None
@@ -323,11 +302,15 @@ class QueryConfig:
             isinstance(self.value, str) and self.value == self.ANY
         )
 
-    def to_dict(self, *keys_to_exclude) -> dict[str, Any]:
+    def to_dict(
+        self, *keys_to_exclude, operators_as_strings: bool = False
+    ) -> dict[str, Any]:
         """Convert this config to a plain dictionary representation.
 
         Args:
             *keys_to_exclude: Field names to omit from the returned mapping.
+            operators_as_strings: Whether to convert query operators to
+                strings.
 
         Returns:
             Non-``None`` dataclass fields plus any extra ``kwargs`` values.
@@ -337,6 +320,10 @@ class QueryConfig:
             for k, v in asdict(self).items()
             if v is not None and k not in ["kwargs", *keys_to_exclude]
         }
+        if operators_as_strings:
+            for key in ["operator", "join"]:
+                if key in out and isinstance(out[key], _BaseOperator):
+                    out[key] = str(out[key])
         return {**out, **self.kwargs}
 
     def with_keys(self, **kwargs) -> Self:
@@ -447,6 +434,17 @@ class QueryConfigSet:
     def __len__(self) -> int:
         """Return the number of query fields in this set."""
         return len(self.queries)
+
+    @property
+    def stringfy(self) -> str:
+        """Return a string representation of the query set."""
+        return ", ".join(
+            [
+                str(q.to_dict(operators_as_strings=True))
+                for q in self.queries
+                if q.field
+            ]
+        )
 
     @classmethod
     def _normalize(cls, queries: Any) -> list[QueryConfig]:

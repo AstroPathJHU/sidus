@@ -1,11 +1,12 @@
 """Helpers for interacting with :class:`~spatialdata.SpatialData`."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Self
 
 from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
+from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
@@ -43,8 +44,8 @@ class ElementResolver:
             to apply across all samples and element types.
         request_set: A :class:`~.ElementRequestSet` containing
             normalized element selection requests to resolve. Requests
-            are merged with later sample and element configs taking precedence
-            over earlier configs in the case of overlap.
+            are merged using sample-element, sample-base, element-wise, then
+            global precedence.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
 
@@ -54,20 +55,20 @@ class ElementResolver:
         Use suffix matching with ``sampleid`` for one element type
         (also works across element types when ``element_type=None``).
 
-        >>> handler = ElementResolver.from_inputs(
+        >>> resolver = ElementResolver.from_inputs(
         ...     data=sdata,
         ...     sampleid="sampleA",
         ...     element_type="images",
         ...     images="hires",
         ... )
-        >>> elements = handler.resolve()
+        >>> elements, context = resolver.resolve()
         >>> [element.element_id for element in elements]
         ["sampleA_image_hires"]
 
         Use mapping-based element-id input with per-element configs
         and multiple samples.
 
-        >>> handler = ElementResolver.from_inputs(
+        >>> resolver = ElementResolver.from_inputs(
         ...     data=sdata,
         ...     element_type="shapes",
         ...     sampleid={
@@ -78,7 +79,7 @@ class ElementResolver:
         ...         "cells": {"foo": "bar"},
         ...     },
         ... )
-        >>> elements = handler.resolve()
+        >>> elements, context = resolver.resolve()
         >>> [(element.name, element.element_id) for element in elements]
         [("cells", "A_shapes_cells"), ("cells", "B_shapes_cells")]
 
@@ -88,7 +89,9 @@ class ElementResolver:
         self,
         data: SpatialData | None = None,
         *,
-        element_type: DataElementType | str | None = None,
+        element_type: (
+            DataElementType | str | Sequence[DataElementType | str] | None
+        ) = None,
         context: SpatialContext | None = None,
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
@@ -98,16 +101,18 @@ class ElementResolver:
         self.sdata: SpatialData = SpatialData() if data is None else data
         self.request_set = request_set or ElementRequestSet()
         self._strict = strict
-        self._resolved_element_ids: set[tuple[DataElementType | None, str]] = (
-            set()
-        )
+        self._resolved_selector_keys: set[
+            tuple[DataElementType | None, str | None]
+        ] = set()
 
     @_docstring.interpd
     @classmethod
     def from_inputs(
         cls,
         *args,
-        element_type: DataElementType | str | None = None,
+        element_type: (
+            DataElementType | str | Sequence[DataElementType | str] | None
+        ) = None,
         strict: bool = True,
         **kwargs,
     ) -> Self:
@@ -179,7 +184,7 @@ class ElementResolver:
             strict=self._strict,
         )
         if parsed_elements:
-            self._resolved_element_ids.add(candidate.config_key)
+            self._resolved_selector_keys.add(candidate.selector_key)
         return parsed_elements
 
     def _validate_requested_elements(
@@ -187,15 +192,15 @@ class ElementResolver:
     ) -> None:
         """Validate that explicit requested selectors resolved at least once."""
         requested = {
-            r.config_key for r in requests if r.request.element_id is not None
+            r.selector_key for r in requests if r.request.element_id is not None
         }
-        if requested.issubset(self._resolved_element_ids):
+        if requested.issubset(self._resolved_selector_keys):
             return
-        missing = requested - self._resolved_element_ids
+        missing = requested - self._resolved_selector_keys
         raise ValueError(
             "Could not find any matching elements for requested element "
             f"selectors: {missing}. The following requested selectors resolved "
-            f"to at least one element: {self._resolved_element_ids}."
+            f"to at least one element: {self._resolved_selector_keys}."
         )
 
     def resolve(
@@ -214,7 +219,7 @@ class ElementResolver:
 
         Validate coordinate-system consistency during resolution.
         """
-        self._resolved_element_ids = set()
+        self._resolved_selector_keys = set()
         #
         request_sets = [
             request_set
@@ -240,7 +245,9 @@ class ElementResolver:
 
 def _elements_from_requests(
     data: SpatialData,
-    element_type: DataElementType | str | None = None,
+    element_type: (
+        DataElementType | str | Sequence[DataElementType | str] | None
+    ) = None,
     context: SpatialContext | None = None,
     request_set: ElementRequestSet | None = None,
     *,
@@ -260,9 +267,9 @@ def _elements_from_requests(
 
     Args:
         data: A :class:`~spatialdata.SpatialData` instance containing elements.
-        element_type: One of ``"images"``, ``"labels"``, ``"shapes"``,
-            ``"points"``, or ``"tables"``. When provided, restrict selection
-            to that element type. If ``None``, all element types are resolved.
+        element_type: Element type or element types to resolve. When provided,
+            restrict selection to those element types. If ``None``, all
+            element types are resolved.
         context: Optional spatial context for resolution defaults.
         request_set: A :class:`~.ElementRequestSet` containing normalized
             element selection requests to resolve.
@@ -288,12 +295,14 @@ def _elements_from_requests(
 
 @_docstring.interpd
 def resolve_elements(
-    data: SpatialData | None,
+    data: SpatialData | ElementType | None,
     sampleid: (
         str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
     ) = None,
     *,
-    element_type: DataElementType | str | None = None,
+    element_type: (
+        DataElementType | str | Sequence[DataElementType | str] | None
+    ) = None,
     strict: bool = True,
     **kwargs,
 ) -> tuple[

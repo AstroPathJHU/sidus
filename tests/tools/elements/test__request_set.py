@@ -16,12 +16,12 @@ from sidus.tools.elements._request_set import (
 class TestElementRequestSet:
     """Tests for request-set lifecycle helpers and merge behavior."""
 
-    def test_post_init_normalizes_config_mappings(self):
+    def test_init_normalizes_config_mappings(self):
         """Request-set initialization normalizes base and sample configs."""
         first = ElementRequestSet(
-            sample_base={"sampleA": {"foo": "one"}},
             sample=[ElementRequest(sampleid="sampleA")],
             element=[ElementRequest(element_type="images")],
+            sample_base={"sampleA": {"foo": "one"}},
             base_config={"scale": 1},
         )
         assert isinstance(first.sample_base["sampleA"], QueryConfigNormalizer)
@@ -32,7 +32,7 @@ class TestElementRequestSet:
 
     def test_samples_returns_none_when_no_samples_are_requested(self):
         """Empty request sets should resolve in the ``None`` samples."""
-        assert ElementRequestSet().samples == [None]
+        assert ElementRequestSet().samples == (None,)
 
     def test_samples_returns_sorted_requested_sampleids(self):
         """Samples include sorted sample IDs from requests."""
@@ -41,7 +41,14 @@ class TestElementRequestSet:
             element=[ElementRequest(sampleid="a")],
         )
 
-        assert request_set.samples == ["a", "b"]
+        assert request_set.samples == ("a", "b")
+
+    def test_init_rejects_sample_base_without_request(self):
+        """Sample-base configs must correspond to requested samples."""
+        with pytest.raises(
+            ValueError, match="not present in sample or element"
+        ):
+            ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
 
 
 class TestElementRequestSetCandidates:
@@ -51,29 +58,24 @@ class TestElementRequestSetCandidates:
         self,
     ):
         """A sample default expands to one request per element type."""
-        request_set = ElementRequestSet()
-        sample_request = ElementRequest(sampleid="sampleA")
-        request_set.sample.append(sample_request)
-
+        sample = ElementRequest(sampleid="sampleA")
+        request_set = ElementRequestSet([sample])
         request_set.requests_for_sample("sampleA", None)
 
         assert len(request_set.candidates) == 5
         element_types = ["images", "labels", "shapes", "points", "tables"]
-        expected = [
+        expected = tuple(
             ElementCandidate(
-                ElementRequest(
-                    element_type=element_type,
-                    sampleid="sampleA",
-                ),
-                sample=sample_request,
+                ElementRequest(element_type=element_type, sampleid="sampleA"),
+                sample=sample,
+                element=ElementRequest(element_type=element_type),
             )
             for element_type in element_types
-        ]
+        )
         assert request_set.candidates == expected
 
     def test_requests_for_multiple_element_types(self):
-        """Global element requests replicate into the sample scope."""
-        request_set = ElementRequestSet()
+        """Element requests replicate for the requested sample."""
         elements = [
             ElementRequest(
                 name="cells",
@@ -87,13 +89,11 @@ class TestElementRequestSetCandidates:
             ),
         ]
         sample = ElementRequest(sampleid="sampleA")
-        request_set.element.extend(elements)
-        request_set.sample.append(sample)
+        request_set = ElementRequestSet(sample=[sample], element=elements)
+        candidates = request_set.requests_for_sample("sampleA", None)
 
-        request_set.requests_for_sample("sampleA", None)
-
-        assert len(request_set.candidates) == 5
-        assert request_set.candidates[:2] == [
+        assert len(candidates) == 5
+        assert candidates[:2] == (
             ElementCandidate(
                 ElementRequest(
                     name="cells",
@@ -101,8 +101,8 @@ class TestElementRequestSetCandidates:
                     element_type=DataElementType.SHAPES,
                     sampleid="sampleA",
                 ),
-                elements[0],
-                sample,
+                sample=sample,
+                element=elements[0],
             ),
             ElementCandidate(
                 ElementRequest(
@@ -111,44 +111,20 @@ class TestElementRequestSetCandidates:
                     element_type=DataElementType.IMAGES,
                     sampleid="sampleA",
                 ),
-                elements[1],
-                sample,
+                sample=sample,
+                element=elements[1],
             ),
-        ]
+        )
 
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
-        request_set = ElementRequestSet()
-        sample = ElementRequest(kwargs={"foo": "sample"})
-        request_set.sample.append(sample)
+        request_set = ElementRequestSet(
+            sample=[ElementRequest(kwargs={"foo": "sample"})]
+        )
+        sample = request_set.sample[0]
 
         request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
         assert request_set.candidates[0].sample == sample
-
-    def test_requests_for_sample_rejects_multiple_sample_defaults(self):
-        """Only one default sample request may apply to a sample scope."""
-        request_set = ElementRequestSet(
-            sample=[
-                ElementRequest(sampleid="sampleA", kwargs={"foo": 1}),
-                ElementRequest(sampleid="sampleA", kwargs={"bar": 2}),
-            ]
-        )
-
-        with pytest.raises(ValueError, match="Multiple sample-level default"):
-            request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
-
-    def test_requests_for_sample_rejects_ambiguous_element_matches(self):
-        """Named sample requests must not match multiple global requests."""
-        request_set = ElementRequestSet(
-            sample=[ElementRequest(name="cells", sampleid="sampleA")],
-            element=[
-                ElementRequest(name="cells", element_id="a"),
-                ElementRequest(name="cells", element_id="b"),
-            ],
-        )
-
-        with pytest.raises(ValueError, match="Resolution order is ambiguous"):
-            request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
 
     def test_requests_for_sample_filters_to_active_element_type(self):
         """Active element type filters candidates and missing defaults."""
@@ -161,26 +137,32 @@ class TestElementRequestSetCandidates:
 
         request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
 
-        assert request_set.candidates == [
+        assert request_set.candidates == (
             ElementCandidate(
                 ElementRequest(
                     element_id="cells",
                     element_type=DataElementType.SHAPES,
                     sampleid="sampleA",
                 ),
-                request_set.element[1],
-            )
-        ]
+                element=request_set.element[1],
+            ),
+        )
 
-    def test_requests_for_sample_keeps_unmerged_global_elements(self):
-        """Unmatched global element requests remain as candidates."""
+    def test_requests_for_sample_keeps_unmerged_elements(self):
+        """Unmatched element requests remain as candidates."""
         request_set = ElementRequestSet(
             sample=[ElementRequest(name="cells", sampleid="sampleA")],
-            element=[ElementRequest(name="other", element_id="other_shapes")],
+            element=[
+                ElementRequest(
+                    name="other",
+                    element_id="other_shapes",
+                    element_type="shapes",
+                )
+            ],
         )
 
         request_set.requests_for_sample("sampleA", DataElementType.SHAPES)
-
+        assert len(request_set.candidates) == 2
         assert request_set.candidates[0] == ElementCandidate(
             ElementRequest(
                 name="cells",
@@ -193,6 +175,34 @@ class TestElementRequestSetCandidates:
                 name="other",
                 element_id="other_shapes",
                 sampleid="sampleA",
+                element_type=DataElementType.SHAPES,
             ),
-            request_set.element[0],
+            element=request_set.element[0],
         )
+
+    def test_requests_for_sample_rejects_multiple_sample_defaults(self):
+        """Only one default sample request may apply to a sample."""
+        with pytest.raises(ValueError, match="Multiple sample base"):
+            ElementRequestSet(
+                sample=[
+                    ElementRequest(sampleid="sampleA", kwargs={"foo": 1}),
+                    ElementRequest(sampleid="sampleA", kwargs={"bar": 2}),
+                ]
+            )
+
+    def test_requests_for_sample_rejects_ambiguous_element_matches(self):
+        """Named sample requests must not match multiple element requests."""
+        request_set = ElementRequestSet(
+            sample=[ElementRequest(name="cells", sampleid="sampleA")],
+            element=[
+                ElementRequest(
+                    name="cells", element_id="a", element_type="shapes"
+                ),
+                ElementRequest(
+                    name="cells", element_id="b", element_type="shapes"
+                ),
+            ],
+        )
+
+        with pytest.raises(ValueError, match="Resolution order is ambiguous"):
+            request_set.requests_for_sample("sampleA", DataElementType.SHAPES)

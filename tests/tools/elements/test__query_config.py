@@ -41,7 +41,7 @@ class TestQueryOperators:
         """Format specs expose lower-case and upper-case operator names."""
         assert f"{QueryOperator.BETWEEN:lower}" == "between"
         assert f"{QueryOperator.BETWEEN:upper}" == "BETWEEN"
-        assert f"{QueryOperator.BETWEEN}" == "BETWEEN"
+        assert f"{QueryOperator.BETWEEN}" == "between"
 
     def test_operator_raises_value_error_when_invalid_input(self):
         """Unknown operators raise with the invalid operator name."""
@@ -162,18 +162,6 @@ class TestQueryConfig:
         out = config.to_dict("operator", "include", "join")
 
         assert out == {"field": "phenotype", "value": "CD8"}
-
-    def test_str_includes_non_empty_fields(self):
-        """String conversion includes visible QueryConfig fields."""
-        config = QueryConfig.from_inputs(
-            field="phenotype", value={"value": "CD8", "layer_name": "raw"}
-        )
-
-        out = str(config)
-
-        assert "QueryConfig" in out
-        assert "field='phenotype'" in out
-        assert "value='CD8'" in out
 
     @pytest.mark.parametrize(
         ("value", "expected"),

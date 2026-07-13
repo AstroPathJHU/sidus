@@ -356,12 +356,11 @@ class ElementRequestNormalizer:
             An :class:`~.ElementRequestSet` containing normalized sample base
             configs, sample requests, element requests, and resolver defaults.
         """
-        #
         sample_base, sample = self.normalize_samples(sampleid)
         element = self.normalize_elements(element_ids)
         base_config = QueryConfigNormalizer.normalize(kwargs)
         #
-        return ElementRequestSet(sample_base, sample, element, base_config)
+        return ElementRequestSet(sample, element, sample_base, base_config)
 
 
 @_docstring.interpd
@@ -406,7 +405,6 @@ def build_element_requests(
     context_request = SpatialContext(
         bbox=bbox, coordinate_system=coordinate_system
     )
-    element_type = DataElementType.parse(element_type)
     #
     sdata, element_ids = _ElementInputParser.parse_input_data(
         data, context_request, images, labels, shapes, points, tables

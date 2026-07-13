@@ -30,13 +30,13 @@
             {% if mod_items %}
 
 `{{ obj.short_name }}` {{ type | capitalize }}{% if type == 'class' %}e{% endif %}s
-{{ "-" * obj.id|length }}------------
+{{ "-" * obj.short_name|length }}------------
                {% if has_original %}
 .. toctree::
    :hidden:
 
                   {% for item in has_original %}
-   /_generated/{{ item.obj["full_name"]  | replace(".", "/") }}
+   {{ item.include_path }}
                   {% endfor %}
                {% endif %}
 
@@ -59,7 +59,7 @@
       {% if visible_subpackages or visible_submodules %}
 
 `{{ obj.short_name }}` Module References
-{{ "-" * obj.id|length }}-----------------------
+{{ "-" * obj.id|length }}------------
 
 .. toctree::
    :hidden:
@@ -82,4 +82,34 @@
 
       {% endif %}
       {% endblock %}
+
+      {% block data %}
+      {% set possible_types = obj.children
+         | selectattr("type", "equalto", "data")
+         | selectattr("is_special_member", "equalto", False)
+         | selectattr("imported", "equalto", False)
+         | list %}
+
+      {% if possible_types %}
+
+`{{ obj.short_name }}` Contents
+{{ "-" * obj.short_name|length }}------------
+
+.. toctree::
+   :hidden:
+
+         {% for obj_item in possible_types %}
+   {{ obj_item.include_path }}
+         {% endfor %}
+
+.. autoapisummary::
+
+         {% for obj_item in possible_types %}
+   {{ obj_item.id }}
+         {% endfor %}
+
+      {% endif %}
+      {% endblock %}
+      
+
 {% endif %}

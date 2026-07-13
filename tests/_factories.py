@@ -639,7 +639,8 @@ def create_polygons(
             }
         )
 
-    gdf = gpd.GeoDataFrame(records, geometry="geometry")
+    gdf = gpd.GeoDataFrame(records, geometry="geometry").set_index("cell_id")
+    gdf.index.name = "cell_id"
     gdf.attrs = {"transform": {"global": Identity()}}
     return gdf
 

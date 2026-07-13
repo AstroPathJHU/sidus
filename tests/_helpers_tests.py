@@ -1,5 +1,6 @@
 """my conftest."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from warnings import catch_warnings, simplefilter
 
@@ -529,32 +530,59 @@ def _test_polygons(
         )
         polygons.append(create_polygons(config, offset=float(i) + offset))
     #
-    return pd.concat(polygons, ignore_index=True).reset_index(
-        drop=True, inplace=False
-    )
+    return pd.concat(polygons)
 
 
 def _mock_sdata(
     image=None,
     sampleid="test",
     dtype="rna",
-    obs_cols="total_counts",
+    obs_cols: str | Mapping[str, list] = "total_counts",
     *,
     with_attrs=True,
     n_cells=3,
     n_extra_samples=1,
 ):
-    """Helper to create a dummy SpatialData with one table, image, shapes."""
+    """Helper to create SpatialData with two tables, images, and one shape.
+
+    This function creates a SpatialData object with the following structure:
+        - One table with n_cells rows, containing specified obs_cols.
+        - One mock table with the same number of rows and an additional column.
+        - One polygon shape GeoDataFrame with n_cells geometries.
+        - Optional image data if provided.
+
+    Args:
+        image: Optional image data to include in the SpatialData.
+        sampleid: Sample identifier for the data.
+        dtype: Data type for the table (default is "rna").
+        obs_cols: Column(s) to include in the table's obs. Can be a string or a
+            mapping of column names to values.
+        with_attrs: If True, update the SpatialData with sidus attributes.
+        n_cells: Number of cells (rows) in the table.
+        n_extra_samples: Number of extra samples to create in the polygon
+            shape.
+
+    """
     polygon_config = _test_polygons(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
     )
     #
-    cell_ids = polygon_config.loc[
-        polygon_config["sampleid"] == sampleid, "cell_id"
-    ]
+    cell_ids = polygon_config.query("sampleid == @sampleid").index
     #
     table = AnnData(np.zeros((n_cells, 1)))
-    table.obs[obs_cols] = pd.Categorical([10, 20, 5])
+    #
+    obs_vals = (
+        {obs_cols: [i * 5 for i in range(1, n_cells + 1)]}
+        if isinstance(obs_cols, str)
+        else obs_cols
+    )
+    #
+    for col, vals in obs_vals.items():
+        if all(isinstance(v, str) for v in vals):
+            table.obs[col] = pd.Categorical(vals)
+        else:
+            table.obs[col] = pd.Series(vals, dtype=float)
+    #
     table.obs["cell_id"] = cell_ids.array
     table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * n_cells)
     table.uns["spatialdata_attrs"] = {
@@ -563,10 +591,20 @@ def _mock_sdata(
         "region": [f"{sampleid}_shapes"],
     }
     #
+    dummy = table.copy()
+    dummy.obs["another_column"] = pd.Series(np.arange(n_cells), dtype=float)
+    dummy.obs["regions"] = pd.Categorical(["dummy_shapes"] * n_cells)
+    dummy.uns["spatialdata_attrs"] = {
+        "instance_key": "cell_id",
+        "region_key": "regions",
+        "region": ["dummy_shapes"],
+    }
+    #
     elements = {
         f"{sampleid}_{dtype}": table,
-        "dummy": table,
+        "dummy": dummy,
         f"{sampleid}_shapes": polygon_config,
+        "dummy_shapes": polygon_config.copy(),
     }
     if image is not None:
         elements[f"{sampleid}_hires_image"] = image
@@ -579,8 +617,65 @@ def _mock_sdata(
     return update_sidus_attrs(
         sdata,
         table_key=f"{sampleid}_{dtype}",
-        datatype_key=MODALITYCONST.RNA_DATATYPE,
+        datatype_key=dtype,
         modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
         merged_key=MODALITYCONST.RNA_MERGED_KEY,
         sampleid=sampleid,
+    )
+
+
+def _mock_sdata_misaligned(
+    image=None,
+    sampleid="test",
+    sampleid_2="test_2",
+    dtype="rna",
+    obs_cols: str | Mapping[str, list] = "total_counts",
+    *,
+    n_cells=3,
+    n_extra_samples=1,
+):
+    """Adds a second table and shape to mock_sdata with misaligned shapes.
+
+    The shapes are misaligned with the table, meaning that the instance_key
+    in the shapes does not match the instance_key in the table.
+    """
+    sdata = _mock_sdata(
+        image=image,
+        sampleid=sampleid,
+        dtype=dtype,
+        obs_cols=obs_cols,
+        n_cells=n_cells,
+        n_extra_samples=n_extra_samples,
+    )
+    #
+    test_2_table = sdata[f"{sampleid}_{dtype}"].copy()
+    #
+    test_2_table.obs["spots_id"] = (
+        test_2_table.obs["cell_id"].astype(str) + "_spots"
+    )
+    test_2_table.obs["regions"] = pd.Categorical(
+        [f"{sampleid}_shapes"] * n_cells
+    )
+    test_2_table.obs = test_2_table.obs.drop(columns=["cell_id"])
+    #
+    test_2_table.uns["spatialdata_attrs"] = {
+        "instance_key": "spots_id",
+        "region_key": "regions",
+        "region": [f"{sampleid}_shapes"],
+    }
+    #
+    test_2_shapes = sdata[f"{sampleid}_shapes"].copy()
+    test_2_shapes["spots_id"] = test_2_table.obs["spots_id"]
+    test_2_shapes = test_2_shapes.set_index("spots_id")
+    #
+    sdata[f"{sampleid_2}_{dtype}"] = test_2_table
+    sdata[f"{sampleid_2}_shapes"] = test_2_shapes
+    #
+    return update_sidus_attrs(
+        sdata,
+        table_key=f"{sampleid_2}_{dtype}",
+        datatype_key=dtype,
+        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+        merged_key=MODALITYCONST.RNA_MERGED_KEY,
+        sampleid=sampleid_2,
     )

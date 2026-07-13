@@ -111,7 +111,7 @@ html_last_updated_fmt = ""
 html_theme_options = {
     "header_links_before_dropdown": 4,
     "navigation_with_keys": False,
-    "navigation_depth": 6,
+    "navigation_depth": 5,
     "footer_start": ["copyright"],
     "footer_end": ["version", "last-updated"],
     "icon_links": [
@@ -146,6 +146,7 @@ autoapi_options = [
     "show-inheritance",
     "show-module-summary",
     "private-members",
+    "undoc-members",
 ]
 autoapi_generate_api_docs = True
 autoapi_add_toctree_entry = True
