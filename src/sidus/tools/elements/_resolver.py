@@ -43,8 +43,8 @@ class ElementResolver:
             to apply across all samples and element types.
         request_set: A :class:`~.ElementRequestSet` containing
             normalized element selection requests to resolve. Requests
-            are merged with later scopes taking precedence over earlier
-            ones in the case of overlap.
+            are merged with later sample and element configs taking precedence
+            over earlier configs in the case of overlap.
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
 
@@ -172,10 +172,10 @@ class ElementResolver:
     ]:
         """Resolve one request to typed elements."""
         parsed_elements = _parse_request_from_candidate(
-            self.sdata,
-            self.context,
-            self.element_type,
-            candidate,
+            sdata=self.sdata,
+            candidate=candidate,
+            context=self.context,
+            element_type=self.element_type,
             strict=self._strict,
         )
         if parsed_elements:

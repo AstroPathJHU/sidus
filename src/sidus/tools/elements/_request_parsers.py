@@ -185,7 +185,7 @@ class _ElementParser:
     def merge_configs(
         self, candidate: ElementCandidate, element_type: DataElementType
     ) -> dict[str, Any]:
-        """Merge configs with later scope precedence.
+        """Merge configs with later sample/element precedence.
 
         Precedence is resolver base config, global element request config,
         sample-base config, then sample request config. Spatial context is
@@ -205,8 +205,8 @@ class _ElementParser:
         element_id: str,
         candidate: ElementCandidate,
         merged_config: dict[str, Any],
-    ) -> bool:
-        """Return whether a resolved table should be dropped.
+    ) -> dict[str, Any] | bool:
+        """Return a table config or ``False`` when the table should be dropped.
 
         Direct table inputs are intentionally exempt from this filtering so
         user-provided in-memory tables are preserved even when lookup-derived
@@ -275,11 +275,11 @@ class _ElementParser:
 
 def _parse_candidate_request(
     sdata: SpatialData,
+    candidate: ElementCandidate,
     context: SpatialContext | None = None,
     element_type: (
         DataElementType | str | list[DataElementType | str] | None
     ) = None,
-    candidate: ElementCandidate | None = None,
     *,
     strict: bool = False,
 ) -> list[
@@ -293,9 +293,9 @@ def _parse_candidate_request(
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
+        candidate: A :class:`~.ElementCandidate` object to resolve.
         element_type: The type of element to resolve.
         context: Optional spatial context to apply to the resolved element.
-        candidate: A :class:`~.ElementCandidate` object to resolve.
         strict: Whether to enforce strict matching of element types and IDs.
 
     Returns:
@@ -353,7 +353,7 @@ def _parse_request_from_input(
         **kwargs,
     )
     return _parse_candidate_request(
-        sdata, context, element_type, candidate, strict=strict
+        sdata, candidate, context, element_type, strict=strict
     )
 
 
@@ -366,7 +366,6 @@ class RegionTableMatchOrder(Enum):
     INSTANCE = 3
     INSTANCE_DATA_INDEX = 4
     INSTANCE_TABLE_KEYS = 5
-    NONE = 6
 
 
 @_docstring.interpd
@@ -383,7 +382,7 @@ class _AnnotationParser:
         ``column`` and ``groups`` may be provided globally or inside
         mapping-based ``sampleid`` / element-id specifications. Mapping-derived
         filters follow the same precedence order as element selection, with
-        later scopes overriding earlier scopes.
+        later sample and element configs overriding earlier configs.
 
         Top-level list inputs for ``column`` or ``groups`` are interpreted as
         separate annotation relationships. Column and group lists do not need
@@ -397,15 +396,13 @@ class _AnnotationParser:
 
     def _check_region_table_keys(
         self, element: ShapesElement | PointsElement, table_name: str
-    ) -> RegionTableMatchOrder:
-        """Check if a single table matches the element's region or instance key.
+    ) -> RegionTableMatchOrder | None:
+        """Return the table match type, or ``None`` when there is no match.
 
         Args:
             element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
                 to match against the table.
             table_name: The name of the table to check for matches.
-            regions: A list of region keys in the table.
-            instance_key: The instance key in the table, if any.
         """
         table = self.sdata[table_name]
         regions, _, instance_key = get_table_keys(table)
@@ -418,7 +415,7 @@ class _AnnotationParser:
                 return RegionTableMatchOrder.REGION
             if instance_key in data_keys:
                 return RegionTableMatchOrder.REGION_DATA_INDEX
-            if data_index in table_keys:
+            if set(data_index) & set(table_keys):
                 return RegionTableMatchOrder.REGION_TABLE_KEYS
             #
             raise TableRegionKeyMismatchError(
@@ -431,10 +428,10 @@ class _AnnotationParser:
         if instance_key in data_keys:
             return RegionTableMatchOrder.INSTANCE_DATA_INDEX
         #
-        if data_index in table_keys:
+        if set(data_index) & set(table_keys):
             return RegionTableMatchOrder.INSTANCE_TABLE_KEYS
         #
-        return RegionTableMatchOrder.NONE
+        return None
 
     def _get_region_and_instance_key_matches(
         self,
@@ -451,9 +448,10 @@ class _AnnotationParser:
 
         Returns:
             A list of strings containing the table names that match the element
-            with precendence for region, instance keys (should be the index of
+            with precedence for region, instance keys (should be the index of
             the data but all columns are checked), then the element data
-            index in the obs columns.
+            index in the obs columns. Tables with no valid relationship are
+            not returned.
         """
         matches = defaultdict(list)
         #
@@ -478,6 +476,8 @@ class _AnnotationParser:
                ids that are annotated by the table via region keys.
             3. If no region-key matches are found, check for candidate elements
                that contain the table's instance key.
+            4. If no table has a valid annotation relationship, return
+               ``False``.
         """
         table_name = _validate_table_name_consistency(query)
         #
@@ -578,7 +578,7 @@ class _AnnotationParser:
             query_configs: A  list of :class:`~.QueryConfigNormalizer` objects
                 to match against the element. The first matching config is
                 applied to the element provided in the order of precedence
-                (i.e. sample-base, sample-scoped, element-scoped,
+                (i.e. sample request, sample-base, element request,
                 global configs).
         """
         if not DataElementType.is_type(
@@ -616,7 +616,7 @@ def _parse_element_annotations(
         query_configs: A  list of :class:`~.QueryConfigNormalizer` objects
             to match against the element. The first matching config is
             applied to the element provided in the order of precedence
-            (i.e. sample-base, sample-scoped, element-scoped,
+            (i.e. sample request, sample-base, element request,
             global configs).
     """
     parser = _AnnotationParser(sdata)
@@ -625,11 +625,11 @@ def _parse_element_annotations(
 
 def _parse_request_from_candidate(
     sdata: SpatialData,
+    candidate: ElementCandidate,
     context: SpatialContext | None = None,
     element_type: (
         DataElementType | str | list[DataElementType | str] | None
     ) = None,
-    candidate: ElementCandidate | None = None,
     *,
     strict: bool = False,
 ) -> list[
@@ -643,14 +643,14 @@ def _parse_request_from_candidate(
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` object.
+        candidate: A :class:`~.ElementCandidate` object to resolve.
         element_type: The type of element to resolve.
         context: Optional spatial context to apply to the resolved element.
-        candidate: A :class:`~.ElementCandidate` object to resolve.
         strict: Whether to enforce strict matching of element types and IDs.
     """
     return [
         _parse_element_annotations(sdata, e, candidate.candidate_configs)
         for e in _parse_candidate_request(
-            sdata, context, element_type, candidate, strict=strict
+            sdata, candidate, context, element_type, strict=strict
         )
     ]

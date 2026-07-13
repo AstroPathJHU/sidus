@@ -386,7 +386,9 @@ class TestElementParser:
             dtype="rna",
         )
 
-    def test_merge_configs_uses_later_scope_precedence(self, mock_sdata_image):
+    def test_merge_configs_resolves_precedence_correctly(
+        self, mock_sdata_image
+    ):
         """Sample request configs override sample-base and element configs."""
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
         request_set = ElementRequestSet(
@@ -460,3 +462,49 @@ class TestAnnotatedParser:
 
         assert "total_counts" in out.column.fields
         assert out.column.queries[0].table_name == "test_rna"
+
+    def test_should_match_table_when_obs_contains_element_index_name(
+        self, mock_sdata
+    ):
+        """Tables can annotate a region by storing the element index name."""
+        mock_sdata["test_shapes"].index.name = "shape_row"
+        adata = mock_sdata["test_rna"]
+        adata.obs["shape_row"] = [0, 1, 2]
+        adata.obs["missing_key"] = ["a", "b", "c"]
+        adata.uns["spatialdata_attrs"]["instance_key"] = "missing_key"
+        elements = _parse_request_from_input(
+            mock_sdata, element_type="shapes", sampleid="test"
+        )
+        queries = QueryConfigNormalizer.normalize({"column": "total_counts"})
+
+        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
+            elements[0], [queries]
+        )
+
+        assert "total_counts" in out.column.fields
+        assert out.column.queries[0].table_name == "test_rna"
+
+    def test_should_ignore_tables_without_annotation_relationship(
+        self, mock_sdata
+    ):
+        """A table with matching fields must also annotate the element."""
+        unrelated = AnnData(np.zeros((3, 1)))
+        unrelated.obs["unrelated_only"] = pd.Categorical(["A", "B", "C"])
+        unrelated.obs["unrelated_id"] = ["a", "b", "c"]
+        unrelated.obs["regions"] = pd.Categorical(["other_shapes"] * 3)
+        unrelated.uns["spatialdata_attrs"] = {
+            "instance_key": "unrelated_id",
+            "region_key": "regions",
+            "region": ["other_shapes"],
+        }
+        mock_sdata["test_unrelated"] = unrelated
+        elements = _parse_request_from_input(
+            mock_sdata, element_type="shapes", sampleid="test"
+        )
+        queries = QueryConfigNormalizer.normalize({"column": "unrelated_only"})
+
+        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
+            elements[0], [queries]
+        )
+
+        assert "unrelated_only" not in out.column.fields

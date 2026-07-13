@@ -7,6 +7,7 @@ from typing import Any, Self
 from sidus.shared.utils._utils import _merge_dicts
 from sidus.tools.elements._elements import DataElementType, ElementRequest
 from sidus.tools.elements._query_config import (
+    QueryConfig,
     QueryConfigNormalizer,
     QueryConfigSet,
 )
@@ -14,18 +15,19 @@ from sidus.tools.elements._query_config import (
 
 @dataclass(frozen=True)
 class ElementCandidate:
-    """Merged request ready for element-key lookup in one sample scope.
+    """Merged request ready for element-key lookup for one sample.
 
     Args:
         request: Merged request used for concrete element lookup.
         element: Original global element request that contributed to the merge,
             if any.
-        sample: Original sample-scoped request or sample default that
+        sample: Original sample request or sample default that
             contributed to the merge, if any.
         sample_base: Per-sample base configuration for the candidate's sample
-            scope.
+            ID. This config is attached to candidates for a sample; it is not a
+            standalone request source.
         base_config: Resolver-level default configuration for the candidate's
-            sample scope.
+            sample ID.
     """
 
     request: ElementRequest
@@ -59,7 +61,7 @@ class ElementCandidate:
             **kwargs: Additional element configuration to normalize.
 
         Returns:
-            A normalized request set.
+            A normalized candidate.
         """
         request = ElementRequest(
             element_type=element_type,
@@ -89,13 +91,13 @@ class ElementCandidate:
         )
 
     @property
-    def config_key(self) -> tuple[str | None, DataElementType | None]:
-        """Return a hashable key for the candidate's element type and name."""
+    def config_key(self) -> tuple[DataElementType | None, str | None]:
+        """Return a hashable key for element type and selector."""
         return (self.request.element_type, self.request.element_id)
 
     @property
     def candidate_configs(self) -> list[QueryConfigNormalizer]:
-        """List of configs in order of precedence for element resolution."""
+        """List of query configs from highest to lowest precedence."""
         return [
             self.sample_config,
             self.sample_base,
@@ -107,9 +109,9 @@ class ElementCandidate:
     def merged_config(self) -> dict[str, Any]:
         """Return a merged config for element resolution.
 
-        Note that the order is revered from candidate configs because of
-        the _merge_dicts behavior which merges from left to right, with
-        later values taking precedence over earlier ones.
+        Resolver defaults are merged first, then element request config,
+        sample-base config, and sample request config. Later values override
+        earlier values.
         """
         return _merge_dicts(
             self.base_config.base_config,
@@ -129,7 +131,7 @@ class ElementCandidate:
         return [g for g in self.candidate_configs if g.groups]
 
     def resolve_query_config(
-        self, name, element_id, data
+        self, name: str, element_id: str, data: Any
     ) -> None | QueryConfigSet:
         """Return the merged column config for a given element ID and table.
 
@@ -144,15 +146,15 @@ class ElementCandidate:
             #
             queries: list[QueryConfigSet] = getattr(config, name)
             #
-            query_sets: list[QueryConfigSet] = [
+            valid_queries: list[QueryConfig] = [
                 q
                 for v in queries
                 if v.is_table_valid(element_id, data)
                 for q in v.queries
             ]
             #
-            if query_sets:
-                return QueryConfigSet.parse(query_sets)
+            if valid_queries:
+                return QueryConfigSet.parse(valid_queries)
         return None
 
 
@@ -163,8 +165,9 @@ class ElementRequestSet:
     Args:
         sample_base: Per-sample base configuration keyed by sample ID.
             Values are normalized to :class:`.QueryConfigNormalizer` during
-            initialization.
-        sample: Top-level sample-scope requests. Named sample requests can
+            initialization. These values store shared config for a sample and
+            do not create requests by themselves.
+        sample: Top-level sample requests. Named sample requests can
             merge with global element requests by name or element ID.
         element: Global and sample-bound element requests.
         base_config: Resolver-level default configuration, normalized to
@@ -210,7 +213,7 @@ class ElementRequestSet:
 
         Args:
             element: Global or sample-bound element request.
-            sample: Named sample-scoped request.
+            sample: Named sample request.
             stage: Match stage. Stage ``1`` compares request ``name`` values;
                 stage ``2`` compares ``element_id`` values.
         """
@@ -232,8 +235,8 @@ class ElementRequestSet:
         """Merge two requests into one lookup request.
 
         ``right`` values precedence for final request parameters.
-        The optional ``sampleid`` argument represents the active
-        context sampleid and is used when neither request has a sampleid.
+        The optional ``sampleid`` argument represents the current sample ID and
+        is used when neither request has a sample ID.
         """
         right = ElementRequest() if right is None else right
         #
@@ -390,7 +393,7 @@ class ElementRequestSet:
         sampleid: str | None,
         element_type: DataElementType | list[DataElementType] | None = None,
     ) -> list[ElementCandidate]:
-        """Get merged request candidates for one sample scope.
+        """Get merged request candidates for one sample.
 
         Candidate construction proceeds in three stages: named sample requests
         merge with compatible global element requests, remaining unmerged
