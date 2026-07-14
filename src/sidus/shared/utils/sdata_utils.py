@@ -34,25 +34,26 @@ def _validate_lookup_elements(
         return output
     #
     if len(output) == 0:
-        raise ValueError(
+        msg = (
             f"Could not find any matching elements for"
             f" (label: {label}, sampleid: {sampleid}) in {element_name}"
         )
+        raise ValueError(msg)
     #
     if expected is True:
         return output
     #
     if not isinstance(expected, int):
-        raise TypeError(
-            f"'expected' must be None, bool, or int, got {type(expected)}"
-        )
+        msg = f"'expected' must be None, bool, or int, got {type(expected)}"
+        raise TypeError(msg)
     #
     if len(output) != expected:
-        raise ValueError(
+        msg = (
             f"Expected {expected} elements, but found {len(output)} elements: "
             f"{output} (label: {label}, sampleid: {sampleid}) in "
             f"{element_name}"
         )
+        raise ValueError(msg)
     #
     return output
 
@@ -92,20 +93,19 @@ def lookup_element(
     keys = list(element.keys()) if not isinstance(element, list) else element
     #
     if label is None and sampleid is None:
-        raise ValueError(
+        msg = (
             f"Either 'element label' or 'sampleid' must be provided"
             f" for lookup in {element_name}."
         )
+        raise ValueError(msg)
     #
     if label is not None and not isinstance(label, str):
-        raise TypeError(
-            f"Lookup element label must be a string, got {type(label)}"
-        )
+        msg = f"Lookup element label must be a string, got {type(label)}"
+        raise TypeError(msg)
     #
     if sampleid is not None and not isinstance(sampleid, (str, int)):
-        raise TypeError(
-            f"Lookup sampleid must be a string or int, got {type(sampleid)}"
-        )
+        msg = f"Lookup sampleid must be a string or int, got {type(sampleid)}"
+        raise TypeError(msg)
 
     sampleid = str(sampleid) if sampleid is not None else None
     #

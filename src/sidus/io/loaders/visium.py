@@ -286,4 +286,5 @@ def load_visium(
         if sdata is None:
             return new_sdata
         return sd_concat([sdata, new_sdata])
-    raise ValueError(f"{datatype} not valid")
+    msg = f"{datatype} not valid"
+    raise ValueError(msg)

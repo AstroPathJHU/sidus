@@ -200,18 +200,18 @@ class AffineFromPath(TransformFromPathBase):
             x = np.asarray(x, dtype=np.float64)
             #
             if x.shape != AFFINE_2D_SHAPE:
-                raise ValueError(
-                    f"Affine must be shape {AFFINE_2D_SHAPE}; got {x.shape}"
-                )
+                msg = f"Affine must be shape {AFFINE_2D_SHAPE}; got {x.shape}"
+                raise ValueError(msg)
             #
             x[:2, :2] = self._deshear_affine(x[:2, :2])
             return x
         #
         if len(x) != AFFINE_2D_NDIMS:
-            raise ValueError(
+            msg = (
                 f"Affine must be a tuple of (a, t, center); got {len(x)} "
                 "elements"
             )
+            raise ValueError(msg)
         #
         x = list(x)
         x[0] = self._deshear_affine(np.asarray(x[0], dtype=np.float64))
@@ -234,16 +234,16 @@ class AffineFromPath(TransformFromPathBase):
             with shape ((2,2), (2,), (2,))
         """
         if not isinstance(transform_path, (str, Path)):
-            raise TypeError(
+            msg = (
                 "Expected string or Path for transform_path; "
                 f"got: {type(transform_path)!r}"
             )
+            raise TypeError(msg)
 
         mat_mjr_version = matfile_version(transform_path)[0]
         if mat_mjr_version > 1:
-            raise ValueError(
-                f"Unsupported .mat file version: {mat_mjr_version}. "
-            )
+            msg = f"Unsupported .mat file version: {mat_mjr_version}. "
+            raise ValueError(msg)
         xform = loadmat(str(transform_path))
         #
         transform_keys = set(xform.keys())
@@ -255,11 +255,12 @@ class AffineFromPath(TransformFromPathBase):
                 "fixed",
             )
         ):
-            raise ValueError(
+            msg = (
                 "Expected 'AffineTransform_double_2_2' or "
                 "'AffineTransform_float_2_2' and 'fixed' keys in .mat file; "
                 f"got: {transform_keys}"
             )
+            raise ValueError(msg)
         # Extract the parameters and reshape them into a 3x3 matrix
         if "AffineTransform_double_2_2" in xform:
             params = xform["AffineTransform_double_2_2"].flatten()
@@ -291,7 +292,8 @@ class AffineFromPath(TransformFromPathBase):
                 return self._coerce_affine(np.load(str(p)))
             #
             if not suf.endswith(".mat"):
-                raise ValueError(f"Expected .mat or .npy for affine; got: {p}")
+                msg = f"Expected .mat or .npy for affine; got: {p}"
+                raise ValueError(msg)
             #
             x = self._from_mat(str(p))
 
@@ -301,7 +303,8 @@ class AffineFromPath(TransformFromPathBase):
         if isinstance(x, (np.ndarray, tuple)):
             return self._coerce_affine(x)
 
-        raise TypeError(f"Cannot parse affine from: {type(x)!r}")
+        msg = f"Cannot parse affine from: {type(x)!r}"
+        raise TypeError(msg)
 
 
 TRANSFORM_REGISTRY = {
@@ -342,10 +345,11 @@ class TransformFromPath:
         if isinstance(x, TransformFromPathBase):
             #
             if transform_type is not None and x.type != transform_type:
-                raise ValueError(
+                msg = (
                     f"Transform type override {transform_type} does not "
                     f"match input transform type {x.type}"
                 )
+                raise ValueError(msg)
             #
             if transform_path is not None:
                 x.transform_path = transform_path
@@ -379,7 +383,8 @@ class TransformFromPath:
         """
         transform_class = self._transform_types.get(transform_type, None)
         if transform_class is None:
-            raise ValueError(f"Transform type {transform_type} is not valid.")
+            msg = f"Transform type {transform_type} is not valid."
+            raise ValueError(msg)
         return transform_class
 
     def _transform_type_from_path(
@@ -398,7 +403,8 @@ class TransformFromPath:
             shape = arr.shape
             del arr
             return self._transform_type_from_shape(shape)
-        raise ValueError(f"Unrecognized transform path: {p}")
+        msg = f"Unrecognized transform path: {p}"
+        raise ValueError(msg)
 
     def _infer_transform_type(
         self,
@@ -429,7 +435,8 @@ class TransformFromPath:
         if isinstance(x, DataArray):
             return TransformFromPathType.DISPLACEMENT
 
-        raise TypeError(f"Unsupported transform input type: {type(x)!r}")
+        msg = f"Unsupported transform input type: {type(x)!r}"
+        raise TypeError(msg)
 
 
 def parse_transform_path(
@@ -512,12 +519,12 @@ def _normalize_transform_parameters(
         if len(xform) == len(axes):
             return [xform[i] for i in idx]
 
-        raise ValueError(
+        msg = (
             "Could not resolve vector-valued transformation. "
             f"Expected length {len(idx)} "
             f"for spatial axes or {len(axes)} for all axes; got {len(xform)}."
         )
-
+        raise ValueError(msg)
     matrix = [list(row) for row in xform]
     keep = _spatial_indices(axes)
     #
@@ -546,11 +553,12 @@ def _normalize_transform_parameters(
                 [matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep
             ]
 
-    raise ValueError(
+    msg = (
         "Could not resolve matrix-valued transformation. "
         f"Transform={matrix!r}. Expected spatial or full-axis matrix; "
         f"got shape {dims}."
     )
+    raise ValueError(msg)
 
 
 def _normalize_transform(
@@ -611,7 +619,8 @@ def _normalize_transform(
     if path is not None:
         resolved = _resolve_path(path, reference_path)
         if transform_type == "rotation":
-            raise NotImplementedError("Rotation from path not yet supported.")
+            msg = "Rotation from path not yet supported."
+            raise NotImplementedError(msg)
         if transform_type in {"rotation", "affine"}:
             input_transform = parse_transform_path(resolved)
             input_transform = input_transform.affine_matrix.tolist()
@@ -624,10 +633,11 @@ def _normalize_transform(
         )
     #
     if path is None and input_transform is None:
-        raise ValueError(
+        msg = (
             f"Transform of type {transform_type} must have either inline "
             "parameters or a path to parameters."
         )
+        raise ValueError(msg)
     #
     return output_transform
 
@@ -656,7 +666,8 @@ def validate_transform_dict(
     """
     if axes is None:
         if image is None:
-            raise ValueError("Must provide either `image` or `axes`.")
+            msg = "Must provide either `image` or `axes`."
+            raise ValueError(msg)
         axes = ImageProperties.from_spatial_image(image).axes
 
     if transform is None:

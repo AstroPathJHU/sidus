@@ -40,9 +40,8 @@ def _set_sidus_attr(
         if default is not None:
             attrs[key] = default
         else:
-            raise ValueError(
-                f"{key} must be supplied on initial attribute definition"
-            )
+            msg = f"{key} must be supplied on initial attribute definition"
+            raise ValueError(msg)
     #
     return attrs
 
@@ -96,10 +95,11 @@ def update_sidus_attrs(
     table = sdata[table_key] if table_key is not None else sdata
     #
     if not isinstance(table, AnnData):
-        raise TypeError(
+        msg = (
             "input must be a SpatialData instance with a `table_key` or an"
             "AnnData instance to update sidus attrs"
         )
+        raise TypeError(msg)
     attrs = table.uns.get(SIDUSCONST.ATTRS_KEY, {})
     #
     for key, default, input_value in zip(
@@ -153,7 +153,8 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     :term:`sampleid_key`, :term:`modality_key`.
     """
     if not isinstance(table, AnnData):
-        raise TypeError("input must be a AnnData instance to get keys")
+        msg = "input must be a AnnData instance to get keys"
+        raise TypeError(msg)
     #
     if SIDUSCONST.ATTRS_KEY not in table.uns:
         update_sidus_attrs(
@@ -192,10 +193,11 @@ def _get_table_groups(
     elif isinstance(sdata, Mapping):
         tables = sdata
     else:
-        raise TypeError(
+        msg = (
             f"Input must be a SpatialData instance or a mapping of tables, got "
             f"{type(sdata)}"
         )
+        raise TypeError(msg)
     #
     if elements is None:
         elements = list(tables.keys())
@@ -250,7 +252,8 @@ def __get_spatial_keys_from_dataframe(
         )
     #
     if region_id not in data.columns:
-        raise ValueError("add region_id to data")
+        msg = "add region_id to data"
+        raise ValueError(msg)
     _column_to_category(data, region_id)
     regions = list(data[region_id].unique())
     #
@@ -361,9 +364,8 @@ def _get_one_table_value_key(  # noqa: PLR0911
         if column in table.var[var_column].unique():
             return "var"
         if required:
-            raise ValueError(
-                f"Column '{column}' not found in obs or var[{var_column}]."
-            )
+            msg = f"Column '{column}' not found in obs or var[{var_column}]."
+            raise ValueError(msg)
     if column in table.var.index:
         return "var"
     if column in table.var.columns:
@@ -375,12 +377,13 @@ def _get_one_table_value_key(  # noqa: PLR0911
         if prefix in table.obsm:
             return "obsm_awkward"
     if required:
-        raise ValueError(
+        msg = (
             f"Column '{column}' & var column '{var_column}' not found in any "
             "valid location in tables. Please check that the names are "
             "correct and that the column is in the obs, var, var columns, "
             "obsm, or obsm with a ':' separator for awkward arrays."
         )
+        raise ValueError(msg)
     return None
 
 
@@ -403,10 +406,11 @@ def _get_table_value_keys(
         var_column = len(column) * var_column
     #
     if len(column) != len(var_column):
-        raise ValueError(
+        msg = (
             f"column and var_column must have the same length, got "
             f"{len(column)} and {len(var_column)} respectively."
         )
+        raise ValueError(msg)
     #
     column_keys = []
     #
@@ -425,10 +429,11 @@ def _get_table_value_keys(
     if len(column_keys) != len(column):
         if not required:
             return []
-        raise ValueError(
+        msg = (
             f"Could not find all columns in any valid location in tables. "
             f"Checked for columns: {column} with var_columns: {var_column}."
         )
+        raise ValueError(msg)
     #
     return column_keys
 
@@ -495,10 +500,11 @@ def concat_tables(  # noqa: RET503
     #
     if sampleids is None:
         if datatype is None or datatype not in table_datatypes:
-            raise ValueError(
+            msg = (
                 "Must provide either `sampleids` or `datatype` to merge tables"
                 " and `datatype` must be in sdata_types.table_datatypes"
             )
+            raise ValueError(msg)
         sampleids = datatype_samples[datatype]
     else:
         sampleids = [str(sample) for sample in sampleids]
@@ -602,7 +608,8 @@ def _validate_awkward_field(array: ak.Array, field: str) -> None:
     """
     if field is None or field in ak.fields(array):
         return
-    raise ValueError(
+    msg = (
         f"Invalid Awkward field {field!r}. "
         f"Expected one of {ak.fields(array)!r}."
     )
+    raise ValueError(msg)

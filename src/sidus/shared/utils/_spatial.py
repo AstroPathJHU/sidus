@@ -53,10 +53,11 @@ def _validate_transform_attrs(
         transforms[default_transform] = Identity()
     #
     if not isinstance(transforms, Mapping):
-        raise TypeError(
+        msg = (
             f"unsupported transform type, got {type(transforms)}, "
             "must be a string, a dictionary, or None."
         )
+        raise TypeError(msg)
 
     _set_transformations(element, transforms)
 
@@ -174,10 +175,11 @@ def _validate_coordinate_system_consistency(
     )
     #
     if len(common_coordinate_systems) == 0:
-        raise ValueError(
+        msg = (
             "No common coordinate system found across elements; found the "
             f"following coordinate systems: {element_coordinate_systems}"
         )
+        raise ValueError(msg)
     if "global" in common_coordinate_systems:
         return "global"
     common_cs = list(common_coordinate_systems)
@@ -214,16 +216,18 @@ def _validate_transforms(
         transforms = get_transformation(element, coordinate_system)
     #
     if transforms is None:
-        raise ValueError(
+        msg = (
             "Could not find transformation for the given coordinate system. "
             "Please provide a valid coordinate system."
         )
+        raise ValueError(msg)
     #
     if not isinstance(transforms, BaseTransformation):
-        raise TypeError(
+        msg = (
             f"Unsupported transform type, got {type(transforms)}, must be a "
             "BaseTransformation instance."
         )
+        raise TypeError(msg)
     #
     return transforms
 
@@ -287,9 +291,8 @@ class BBox(NamedTuple):
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
         """
         if len(bbox) not in (4, 6):
-            raise ValueError(
-                f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
-            )
+            msg = f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
+            raise ValueError(msg)
         return cls(*bbox)
 
     @classmethod
@@ -322,13 +325,14 @@ class BBox(NamedTuple):
         if isinstance(bbox, (tuple, list)):
             return cls.from_sequence(bbox)
         #
-        raise ValueError(
+        msg = (
             f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
             "'y' and optionally 'z' containing tuples of (min, max) or keys "
             "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
             "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
             "'zmin', 'zmax'))."
         )
+        raise TypeError(msg)
 
     @property
     def as_array(self) -> np.ndarray:

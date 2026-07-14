@@ -94,18 +94,18 @@ class ApplyTransforms:
         if inverse:
             #
             if isinstance(self.transforms, Displacements):
-                raise ValueError(
-                    "Cannot invert a displacement field transform."
-                )
+                msg = "Cannot invert a displacement field transform."
+                raise TypeError(msg)
             #
             if isinstance(self.transforms, Sequence) and any(
                 isinstance(t, Displacements)
                 for t in self.transforms.transformations
             ):
-                raise ValueError(
+                msg = (
                     "Cannot invert a sequence of transforms that includes "
                     "a displacement field transform."
                 )
+                raise TypeError(msg)
             #
             return self.transforms.inverse()
         #
@@ -171,10 +171,11 @@ class ApplyTransforms:
             return self._apply_displacement_field_to_points(coords, tform)
         if isinstance(tform, BaseTransformation):
             return self._apply_affine_transform_to_points(coords, tform)
-        raise TypeError(
+        msg = (
             "Unsupported transform type in apply transforms: "
             f"{type(tform).__name__!r}"
         )
+        raise TypeError(msg)
 
     def apply_transforms_to_points(
         self, y, x, *, inverse: bool | None = None
@@ -329,16 +330,18 @@ class ApplyTransformsToImages(ApplyTransforms):
         self._image = image
         #
         if isinstance(self._image, DataTree):
-            raise NotImplementedError(
+            msg = (
                 "ApplyTransformsToImages expects a single-scale DataArray. "
                 "For multiscale, use the SpatialData entrypoints below."
             )
+            raise TypeError(msg)
         #
         if self._image.ndim < X_Y_NDIMS or self._image.ndim > C_Y_X_NDIMS:
-            raise ValueError(
+            msg = (
                 "Unsupported image shape. Must be 2D or 3D with "
                 f"channel dimension. Got shape {self._image.shape}."
             )
+            raise ValueError(msg)
         #
         self._properties = ImageProperties.from_spatial_image(self._image)
 

@@ -235,15 +235,16 @@ class LoadProject(BaseProject):
         if self.samples is not None:
             return
         if self.sampleids is None and not self.paths.samples.is_file():
-            raise ValueError(
-                "One of samples_path, sampleids, or samples is required"
-            )
+            msg = "One of samples_path, sampleids, or samples is required"
+            raise ValueError(msg)
         #
         if self.operation_key is None:
-            raise ValueError("Either modality or a list of samples is required")
+            msg = "Either modality or a list of samples is required"
+            raise ValueError(msg)
         #
         if self.operation_key not in self.OPERATION_MAPPING:
-            raise ValueError(f"Modality {self.operation_key} is not valid")
+            msg = f"Modality {self.operation_key} is not valid"
+            raise ValueError(msg)
 
     def _process_samples_from_list(self, sampleids, **input_args):
         """Process samples from sampleids with modality and datatypes."""

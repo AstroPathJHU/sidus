@@ -231,7 +231,8 @@ class DECTrainer:
         #
         if self.cfg.init_mode == "predefined":
             if self.cfg.init_labels is None:
-                raise ValueError("init_labels required for predefined mode.")
+                msg = "init_labels required for predefined mode."
+                raise ValueError(msg)
             y_pred = np.array(self.cfg.init_labels)
         elif self.cfg.init_mode == "kmeans":
             y_pred = KMeans(
@@ -249,7 +250,11 @@ class DECTrainer:
             )
             y_pred = adata.obs["leiden"].astype("category").cat.codes.to_numpy()
         else:
-            raise ValueError(f"Unknown init_mode: {self.cfg.init_mode}")
+            msg = (
+                f"Unknown init_mode: {self.cfg.init_mode}. Must be one of "
+                "predefined, kmeans, or leiden."
+            )
+            raise ValueError(msg)
 
         cluster_centers = cluster_means(z_np, y_pred)
         self.model.mu.resize_(len(cluster_centers), self.model.mu.size(1))
@@ -269,7 +274,11 @@ class DECTrainer:
                 lr=self.cfg.lr,
                 weight_decay=self.cfg.weight_decay,
             )
-        raise ValueError(f"Unsupported optimizer: {self.cfg.optimizer_name}")
+        msg = (
+            f"Unsupported optimizer: {self.cfg.optimizer_name}. "
+            "Supported optimizers are 'sgd' and 'adam'."
+        )
+        raise ValueError(msg)
 
     def _early_stop(self, q, epoch):
         """Check for early stopping criteria."""

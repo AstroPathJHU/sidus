@@ -58,10 +58,11 @@ def _validate_image_dims(
             dimension.
     """
     if image.ndim < X_Y_NDIMS or image.ndim > C_Z_Y_X_NDIMS:
-        raise ValueError(
+        msg = (
             "Unsupported image shape. Must be 2D or 3D with channel "
             f"dimension or 4D with z dimension. Got shape {image.shape}."
         )
+        raise ValueError(msg)
     #
     if image.ndim == X_Y_NDIMS:
         return image
@@ -79,10 +80,11 @@ def _validate_image_dims(
             return image.transpose("c", "z", "y", "x")
     #
     if not isinstance(image, (np.ndarray, da.Array)):
-        raise TypeError(
+        msg = (
             f"Unsupported image type {type(image)}. Expected a numpy "
             "array, dask array, or xarray DataArray."
         )
+        raise TypeError(msg)
     #
     if input_dims is None:
         channel_axis = np.argmin(np.array(image.shape))
@@ -113,10 +115,11 @@ def _validate_image_scale(
         return None
     #
     if scale is None:
-        raise ValueError(
+        msg = (
             "Scale must be provided for multiscale images. "
             f"image has scales: {list(image.groups)}"
         )
+        raise ValueError(msg)
     #
     groups = image if isinstance(image, (list, tuple)) else image.groups
     #
@@ -130,9 +133,8 @@ def _validate_image_scale(
         x_str = "scale" + str(scale)
     #
     if x_str not in groups:
-        raise ValueError(
-            f"scale {scale} not found in scales. Possible scales: {groups}"
-        )
+        msg = f"scale {scale} not found in scales. Possible scales: {groups}"
+        raise ValueError(msg)
     return x_str
 
 
@@ -190,10 +192,11 @@ class ImageProperties:
         if zooms is not None:
             for i in range(3):
                 if not np.isclose(spacing[i], zooms[i]):
-                    raise ValueError(
+                    msg = (
                         f"Extracted spacing {spacing[i]} does not "
                         f"match header zooms {zooms[i]} along dimension {i}"
                     )
+                    raise ValueError(msg)
         #
         direction = _affine / np.array(spacing)[:, np.newaxis]
         #
@@ -301,10 +304,11 @@ class ImageProperties:
             or value.shape[0] < self.ndim
             or value.shape[1] < self.ndim
         ):
-            raise ValueError(
+            msg = (
                 "Direction must be None, a numpy array, list, or tuple with "
                 "shape at least (ndim, ndim)."
             )
+            raise ValueError(msg)
         self.__direction = value[: self.ndim, : self.ndim]
 
     @property
@@ -357,10 +361,11 @@ class ImageProperties:
             self.__shape = None
             return
         if not isinstance(value, (tuple, list)) or len(value) != self.ndim:
-            raise ValueError(
+            msg = (
                 f"Shape must be a tuple or list of length {self.ndim}. "
                 f"Got {value} of type {type(value)}."
             )
+            raise ValueError(msg)
         self.__shape = tuple(value)
 
     @property
@@ -372,9 +377,8 @@ class ImageProperties:
             coordinates along each dimension.
         """
         if self.shape is None:
-            raise ValueError(
-                "Shape must be set to compute physical bounding box."
-            )
+            msg = "Shape must be set to compute physical bounding box."
+            raise ValueError(msg)
         #
         bbox_min = self.origin - self.spacing / 2.0
         shape = np.array(self.shape)
@@ -391,7 +395,8 @@ class ImageProperties:
             coordinates along each dimension.
         """
         if self.shape is None:
-            raise ValueError("Shape must be set to compute pixel bounding box.")
+            msg = "Shape must be set to compute pixel bounding box."
+            raise ValueError(msg)
         return np.array([[0, self.shape[i]] for i in range(self.ndim)])
 
     def __parse_input_to_array(
@@ -405,10 +410,11 @@ class ImageProperties:
             not isinstance(value, (tuple, list, np.ndarray))
             or len(value) < self.ndim
         ):
-            raise ValueError(
+            msg = (
                 f"{element_name} must be None, a numpy array, list, or tuple "
                 f"of at least ndim ({self.ndim}) elements."
             )
+            raise ValueError(msg)
         #
         return np.asarray(value, dtype=dtype)[: self.ndim]
 
@@ -518,9 +524,8 @@ def rgb_to_gray(image):
         # RGBA to grayscale conversion (ignore alpha channel)
         weights = np.array([0.2989, 0.5870, 0.1140, 0.0])
     else:
-        raise ValueError(
-            "Unsupported number of channels for RGB to grayscale conversion."
-        )
+        msg = "Unsupported number of channels for RGB to grayscale conversion."
+        raise ValueError(msg)
     # Move channel axis to the last position
     image = np.moveaxis(image, channel_axis, -1)
     return np.tensordot(image, weights, axes=([-1], [0]))
@@ -554,9 +559,8 @@ def _get_image_polarity(
     """
     if image_polarity is not None:
         if image_polarity not in ("bright", "dark"):
-            raise ValueError(
-                "image_polarity must be either 'bright' or 'dark'."
-            )
+            msg = "image_polarity must be either 'bright' or 'dark'."
+            raise ValueError(msg)
         return image_polarity
     #
     img_gray = rgb_to_gray(img)
@@ -584,9 +588,10 @@ def _get_image_polarity(
     # Classification logic
     #
     if max(near_black, near_white) < min_bkg_fraction:
-        raise ValueError(
+        msg = (
             "Image background is ambiguous; cannot classify as bright or dark."
         )
+        raise ValueError(msg)
     if near_white > near_black:
         return "bright"
     return "dark"
@@ -806,10 +811,11 @@ def rescale_image(
         new_w = round(image.shape[1] * sx)
         new_h = round(image.shape[0] * sy)
     else:
-        raise ValueError(
+        msg = (
             "Either output_shape or both input_scale and output_scale "
             "must be provided."
         )
+        raise ValueError(msg)
     #
     if is_mask:
         interp = cv2.INTER_NEAREST
@@ -861,16 +867,18 @@ class ImageWeights:
             if border.size == self.BORDER_AS_XY:
                 return np.stack([border, border], axis=-1).flatten()
             if border.size != self.BORDER_AS_XXYY:
-                raise ValueError(
+                msg = (
                     "Border must be None, a number less than or equal to 1,"
                     f"or a list/tuple of two or four elements. Got {border}"
                 )
+                raise ValueError(msg)
             return border.astype(int)
         #
-        raise ValueError(
+        msg = (
             "Border must be None, a number less than or equal to 1,"
             f"or a list/tuple of two or four elements. Got {border}"
         )
+        raise ValueError(msg)
 
     def __call__(self, method="raised-cosine"):
         """Generate weights based on the specified method."""
@@ -878,10 +886,11 @@ class ImageWeights:
             return self.raised_cosine_weights()
         if method == "distance":
             return self.distance_weights()
-        raise ValueError(
+        msg = (
             f"Unknown method '{method}'. Supported methods are "
             "'raised-cosine' and 'distance'."
         )
+        raise ValueError(msg)
 
     def _rc_asym_1d(self, n, left_w, right_w):
         w = np.ones(n, np.float32)

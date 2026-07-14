@@ -268,11 +268,12 @@ class ElementRequestSet:
             if not any(
                 r.sampleid == sampleid for r in self._sample + self.element
             ):
-                raise ValueError(
+                msg = (
                     f"Sample base config for {sampleid!r} is not present in "
                     "sample or element requests. Each sample_base key must "
                     "correspond to a requested sample."
                 )
+                raise ValueError(msg)
 
     def _validate_sample_defaults(self) -> dict[str | None, ElementRequest]:
         """Validate that sample defaults are unique per sampleid."""
@@ -285,14 +286,16 @@ class ElementRequestSet:
                 sample_defaults[sample.sampleid] = sample
                 continue
             #
-            raise ValueError(
-                "Multiple sample base requests found for sampleid "
+            msg = (
+                "Multiple sample default requests found for sampleid "
                 f"{sample.sampleid!r}: "
                 f"{[sample_defaults[sample.sampleid], sample]}. "
-                "Each sampleid can only have one base request. Please "
+                "Each sampleid can only have one default request. Please "
                 "combine requests or ensure that unique configurations "
                 "have unique name aliases assigned."
             )
+
+            raise ValueError(msg)
         #
         sample_defaults.setdefault(None, ElementRequest())
         #

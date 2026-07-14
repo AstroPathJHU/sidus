@@ -41,17 +41,22 @@ def compute_igraph_modularity(
         if graph in adata.obsp:
             graph = adata.obsp[graph]
         else:
-            raise ValueError(f"Graph '{graph}' not found in adata.obsp.")
+            msg = f"Graph '{graph}' not found in adata.obsp."
+            raise ValueError(msg)
     elif not hasattr(graph, "tocoo"):
-        raise TypeError(
-            "Graph must be a sparse matrix or a string key in adata.obsp."
+        msg = (
+            "Graph must be a sparse matrix or a string key in adata.obsp. "
+            f"Got {type(graph).__name__} instead."
         )
+        raise TypeError(msg)
 
     if graph.shape[0] != len(labels):
-        raise ValueError(
-            "The number of nodes in the graph does "
-            "not match the number of labels."
+        msg = (
+            "The number of nodes in the graph does not match the number "
+            f"of labels. Graph has {graph.shape[0]} nodes, but labels "
+            f"have {len(labels)} entries."
         )
+        raise ValueError(msg)
 
     # Create the igraph Graph object
     sources, targets = graph.nonzero()
@@ -102,9 +107,11 @@ class ClusterEval(TablesAnalyzer):
             return np.arange(0.1, 1, 0.05)
         if self._method == "kmeans":
             return np.arange(5, 20, 1)
-        raise ValueError(
-            f"method must be 'leiden' or 'kmeans' not {self._method}"
+        msg = (
+            f"Unknown clustering method: {self._method}. "
+            "Supported methods are 'leiden' and 'kmeans'."
         )
+        raise ValueError(msg)
 
     def cluster_key(self, param: float) -> str:
         """Generate the cluster key based on the method and parameter."""

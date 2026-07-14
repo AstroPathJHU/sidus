@@ -344,10 +344,11 @@ def find_object_to_process(
         return matches[0][1]
     #
     if what != "method":
-        raise ValueError(
+        msg = (
             f"Ambiguous {what} {name!r}; found: "
             f"{', '.join(qualname for qualname, _ in matches)}"
         )
+        raise ValueError(msg)
     #
     return _select_best_match(matches, lines)
 

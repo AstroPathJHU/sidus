@@ -76,23 +76,25 @@ class _ElementInputParser:
                 selector for the same element type.
         """
         if not DataElementType.is_data_element_type(data):
-            raise TypeError(
-                f"Expected data to be a SpatialData, AnnData, DataArray, "
-                f"DataTree, GeoDataFrame, or dask DataFrame; got "
+            msg = (
+                "Expected data to be a SpatialData, AnnData, DataArray, "
+                "DataTree, GeoDataFrame, or dask DataFrame; got "
                 f"{type(data).__name__}."
             )
+            raise TypeError(msg)
         #
         element_type = DataElementType.from_data(
             data, coordinate_system=context.coordinate_system
         )
         #
         if element_ids[element_type] is not None:
-            raise ValueError(
+            msg = (
                 f"Received data of type {type(data).__name__}, which "
                 f"matches element type {element_type!r}, but an "
                 f"element id was also provided for that type: "
                 f"{element_ids[element_type]!r}."
             )
+            raise ValueError(msg)
         #
         element_ids[element_type] = data
         return SpatialData(), element_ids
@@ -295,10 +297,11 @@ class ElementRequestNormalizer:
         value = [value] if isinstance(value, str | int) else value
         #
         if not _is_seq(value):
-            raise TypeError(
-                "Sample configs must be a mapping, string, int, list/tuple, or "
-                f"None; got {type(value).__name__}."
+            msg = (
+                "Sample configs must be a mapping, string, int, list/tuple, "
+                f"or None; got {type(value).__name__}."
             )
+            raise TypeError(msg)
         #
         if all(isinstance(v, str | int) for v in value):
             return self._normalize_sample_mappings(dict.fromkeys(value, None))
@@ -307,12 +310,13 @@ class ElementRequestNormalizer:
         if all(r.sampleid is not None for r in normalized_elements):
             return {}, normalized_elements
         #
-        raise ValueError(
+        msg = (
             "When sampleids are provided as a list/tuple of "
             "mappings, each entry must have a sampleid specified "
             "in the mapping or as a top-level key; found no "
             "sampleid values in the provided configs."
         )
+        raise ValueError(msg)
 
     def normalize_elements(
         self, value: Mapping[DataElementType, Any] | Mapping[str, Any] | None

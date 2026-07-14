@@ -55,11 +55,12 @@ class _BaseOperator(BaseStrEnum):
         formatted_members = [member.value for member in cls]
         formatted_groups = [member.group for member in cls]
         #
-        raise ValueError(
+        msg = (
             f"Invalid query operator {value!r} of type {type(value)!r}. "
             f"Expected one of {formatted_members!r} or one of "
             f"{formatted_groups!r}."
         )
+        raise ValueError(msg)
 
 
 class QueryOperator(_BaseOperator):
@@ -114,6 +115,15 @@ class _QueryValidation:
 
     N_BETWEEN: ClassVar[int] = 2
 
+    VALUE_KEY_ERROR = (
+        "Query config for {field!r} received both value and field alias "
+        "{field!r} with different values value: {value!r} and alias: "
+        "{alias!r}."
+    )
+    OPERATOR_NOT_IMPLEMENTED_ERROR = (
+        "Table '{operator!r}' queries are not implemented yet."
+    )
+
     @staticmethod
     def resolve_value_key(
         field: str, value: Any, kwargs: dict
@@ -124,12 +134,10 @@ class _QueryValidation:
         #
         if has_value_key and has_field_alias:
             if value != kwargs[field]:
-                raise ValueError(
-                    f"Query config for {field!r} received both value "
-                    f"and field alias {field!r} with different values "
-                    f"value: {value!r} and alias: "
-                    f"{kwargs[field]!r}."
+                msg = _QueryValidation.VALUE_KEY_ERROR.format(
+                    field=field, value=value, alias=kwargs[field]
                 )
+                raise ValueError(msg)
             _ = kwargs.pop(field)
         elif has_field_alias:
             value = kwargs.pop(field)
@@ -154,9 +162,10 @@ class _QueryValidation:
             QueryOperator.BITWISE_AND,
             QueryOperator.BITWISE_OR,
         ):
-            raise NotImplementedError(
-                f"Table '{operator.lower()}' queries are not implemented yet."
+            msg = _QueryValidation.OPERATOR_NOT_IMPLEMENTED_ERROR.format(
+                operator=operator
             )
+            raise NotImplementedError(msg)
         return operator
 
     @staticmethod
@@ -186,25 +195,26 @@ class _QueryValidation:
             value = [value]
         #
         if operator == QueryOperator.EQ and _is_seq(value):
-            raise ValueError(
-                f"Table 'eq' queries require a scalar value. Got {value!r}."
-            )
+            msg = f"Table 'eq' queries require a scalar value. Got {value!r}."
+            raise ValueError(msg)
         #
         if operator in _OPS and not isinstance(value, Number):
-            raise TypeError(
+            msg = (
                 f"Table '{operator.lower()}' queries require a "
                 f"numeric value. Got {type(value)!r}."
             )
+            raise TypeError(msg)
         #
         if operator == QueryOperator.BETWEEN and (
             not _is_seq(value)
             or len(value) != _QueryValidation.N_BETWEEN
             or not all(isinstance(v, Number) for v in value)
         ):
-            raise ValueError(
+            msg = (
                 f"Table 'between' queries require a sequence of two "
-                f"values. Got {value!r}."
+                f"numeric values. Got {value!r}."
             )
+            raise ValueError(msg)
         return value
 
 
@@ -377,10 +387,11 @@ class QueryConfig:
             QueryOperator.IN,
             QueryOperator.NOT_IN,
         ):
-            raise NotImplementedError(
+            msg = (
                 "QueryConfig.apply() does not support 'in', 'not_in', or "
                 "no-op queries. Use the table filter methods instead."
             )
+            raise NotImplementedError(msg)
         #
         if self.operator in _OPS:
             return _OPS[self.operator](values, self.value)
@@ -395,9 +406,10 @@ class QueryConfig:
             lower, upper = self.value
             return (values >= lower) & (values <= upper)
         #
-        raise NotImplementedError(
-            f"Query operator {self.operator} is not implemented."
+        msg = _QueryValidation.OPERATOR_NOT_IMPLEMENTED_ERROR.format(
+            operator=self.operator
         )
+        raise NotImplementedError(msg)
 
     def apply_join(
         self,
@@ -467,10 +479,11 @@ class QueryConfigSet:
         if isinstance(queries, Sequence):
             return [q for query in queries for q in cls._normalize(query)]
         #
-        raise TypeError(
+        msg = (
             f"Query entries must be None, a string, mapping, or list/tuple "
             f"of strings or mappings; got {type(queries).__name__}."
         )
+        raise TypeError(msg)
 
     @classmethod
     def parse(
@@ -653,10 +666,11 @@ class QueryConfigNormalizer:
         )
         #
         if not _is_seq(value):
-            raise TypeError(
-                f"`{name}` must be None, a string, mapping, or list/tuple of "
-                f"strings or mappings; got {type(value).__name__!r}."
+            msg = (
+                f"`{name}` must be None, a string, mapping, or list/tuple "
+                f" of strings or mappings; got {type(value).__name__!r}."
             )
+            raise TypeError(msg)
         #
         return [QueryConfigSet.parse(item) for item in value]
 
@@ -682,10 +696,11 @@ class QueryConfigNormalizer:
             return queries
         #
         if not isinstance(queries, Mapping):
-            raise TypeError(
+            msg = (
                 f"Expected a mapping or {cls.__name__}; got "
                 f"{type(queries).__name__!r}."
             )
+            raise TypeError(msg)
         #
         queries = dict(queries)
         column = queries.pop("column", None)

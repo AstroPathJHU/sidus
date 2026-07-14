@@ -178,7 +178,8 @@ class ImageGrid2D:
         #
         shape = _as_2d(shape)
         if np.any(shape < 0):
-            raise ValueError("shape must be non-negative.")
+            msg = f"shape must be non-negative. Got {shape}."
+            raise ValueError(msg)
         self.shape = shape
         #
         self.min_coverage = min_coverage
@@ -236,9 +237,8 @@ class ImageGrid2D:
                 output_chunks, which is determined by the cores shape.
         """
         if "output_chunks" in kwargs:
-            raise ValueError(
-                "output_chunks should not be provided when using from_cores."
-            )
+            msg = "output_chunks should not be provided when using from_cores."
+            raise ValueError(msg)
         #
         mesh = cls(shape, output_chunks=cores, **kwargs)
         if mask is not None:
@@ -306,11 +306,12 @@ class ImageGrid2D:
             and cores.ndim == self.INPUT_ARRAY_NDIM
         ):
             if cores.shape[2] != self.INPUT_ARRAY_SHAPE:
-                raise ValueError(
+                msg = (
                     "cores must have shape (?, ?, 4) for h, w, "
                     "(y0, y1, x0, x1) "
                     f"for numpy array input. Got shape {cores.shape}."
                 )
+                raise ValueError(msg)
             cores = np.floor(cores).astype(int)
             self._cores = np.clip(cores, 0, np.repeat(self.shape, 2))
             self._update_overlaps()
@@ -368,21 +369,25 @@ class ImageGrid2D:
                 return np.repeat(overlap, 2).reshape(1, 1, 4)
             if overlap.size == self.INPUT_ARRAY_SHAPE:
                 return overlap.reshape(1, 1, 4)
-            raise ValueError(
+            msg = (
                 f"1D overlap must have length 1, 2, or 4 (got {overlap.size})."
             )
+            raise ValueError(msg)
         if overlap.ndim in (2, 3):
             if overlap.shape[:2] != self.grid_shape:
-                raise ValueError(
+                msg = (
                     "2D or 3D overlap must have shape (h, w)=("
                     f"{self.grid_shape}, ...), got {overlap.shape}."
                 )
+                raise ValueError(msg)
             if overlap.ndim == self.COMPUTED_OVERLAP_MIN_NDIM:
                 return overlap[:, :, None]
             return overlap
-        raise ValueError(
+        msg = (
             f"overlap must be scalar, 1D, 2D, or 3D (got ndim={overlap.ndim})."
         )
+
+        raise ValueError(msg)
 
     def _normalize_overlap_shape(self, overlap: np.ndarray):
         overlap_shape = (*self.grid_shape, 4)
@@ -394,10 +399,11 @@ class ImageGrid2D:
             )  # (h,w,2)->(h,w,4) as [a,b]->[a,a,b,b]
         if overlap.shape[2] == self.INPUT_ARRAY_SHAPE:
             return np.broadcast_to(overlap, overlap_shape).copy()
-        raise ValueError(
-            f"Could not broadcast overlap to shape {overlap_shape}"
-            f" from {overlap.shape}."
+        msg = (
+            f"overlap must have shape (h, w, 1/2/4) or be broadcastable to "
+            f"(h, w, 4) (got {overlap.shape})."
         )
+        raise ValueError(msg)
 
     def _update_overlaps(self):
         """Update overlaps based on input specification."""
@@ -418,7 +424,8 @@ class ImageGrid2D:
         if mask.ndim == 1 and mask.size == self.INPUT_XXYY_SHAPE:
             mask = mask.astype(int)
             if mask[2] < mask[0] or mask[3] < mask[1]:
-                raise ValueError("BBox must satisfy y1>=y0 and x1>=x0.")
+                msg = f"Invalid bbox: {mask}. Must satisfy y1>=y0 and x1>=x0."
+                raise ValueError(msg)
             # mask for the bbox region, if large, make a downscaled version
             if np.any(self.shape > self.MASK_SIZE_LIMIT):
                 self._mask_scale = 1 / 32
@@ -431,8 +438,9 @@ class ImageGrid2D:
             bbox_mask[mask[0] : mask[2], mask[1] : mask[3]] = 1
             return bbox_mask
         #
-        if not mask.ndim == self.INPUT_XY_SHAPE:
-            raise ValueError("Mask must be 2D.")
+        if mask.ndim != self.INPUT_XY_SHAPE:
+            msg = f"Mask must be 2D. Got shape {mask.shape}."
+            raise ValueError(msg)
         #
         if np.all(mask.shape == self.shape):
             return mask.astype(np.uint8, copy=False)
@@ -443,11 +451,12 @@ class ImageGrid2D:
             ):
                 return mask.astype(np.uint8, copy=False)
         #
-        raise ValueError(
+        msg = (
             "Failed to parse the input mask. Mask must be (H,W) for ROI, "
             "cover the bbox region in a global mask, or be a downscaled "
             "version of the image."
         )
+        raise ValueError(msg)
 
     def _compute_coverages(self, mask: np.ndarray) -> None:
         """Compute coverage in [0,1] for overlap & core tiles with integral."""
@@ -487,10 +496,11 @@ class ImageGrid2D:
             or ix < 0
             or ix >= self.grid_shape[1]
         ):
-            raise IndexError(
+            msg = (
                 f"index ({iy}, {ix}) out of range. Tile shape: "
                 f"{self.grid_shape}"
             )
+            raise IndexError(msg)
         #
         self._tile_cache[key] = Tile(
             iy=iy,

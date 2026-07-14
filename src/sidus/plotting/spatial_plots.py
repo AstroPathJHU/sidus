@@ -235,9 +235,8 @@ class SpatialPlot:
             return self._shapes
         if element_type == DataElementType.POINTS:
             return self._points
-        raise ValueError(
-            f"Unsupported element type for rendering: {element_type}"
-        )
+        msg = f"Unsupported element type for rendering: {element_type}"
+        raise ValueError(msg)
 
     def resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler."""
@@ -381,12 +380,13 @@ class SpatialPlot:
             axes_kwargs: Keyword arguments for the axes style.
         """
         if ax is not None and fig_kwargs:
-            raise ValueError(
+            msg = (
                 "fig_kwargs cannot be applied when an existing ax is passed "
                 "to SpatialPlot.show(). Set figure properties on ax.figure "
                 "before calling show(), or omit ax and let SpatialPlot create "
                 "the figure."
             )
+            raise ValueError(msg)
         #
         if self._rendered or ax is not None:
             self.plot_context.reset_axes(ax=ax)

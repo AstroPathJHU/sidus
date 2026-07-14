@@ -20,7 +20,11 @@ def _validate_seed(seed: int | np.random.Generator = 0):
         return seed
     if isinstance(seed, int):
         return np.random.default_rng(seed)
-    raise ValueError("Seed must be an integer or a numpy Generator.")
+    msg = (
+        "Seed must be an integer or a numpy Generator. "
+        f"Got {type(seed).__name__}."
+    )
+    raise ValueError(msg)
 
 
 class SyntheticDataGenerator:
@@ -53,7 +57,8 @@ class SyntheticDataGenerator:
         """Validate that a parameter is either a list or a single value."""
         #
         if isinstance(param, str):
-            raise TypeError(f"{name} cannot be a string.")
+            msg = f"{name} cannot be a string."
+            raise TypeError(msg)
         #
         if not isinstance(param, Iterable):
             return [param] * n
@@ -66,10 +71,11 @@ class SyntheticDataGenerator:
         if len(param) == 1:
             return param * n
         #
-        raise ValueError(
+        msg = (
             f"Length of {name} must match levels or be equal to one. "
             f"Expected {n}, got {len(param)}."
         )
+        raise ValueError(msg)
 
 
 class SyntheticTissueMaskGenerator(SyntheticDataGenerator):

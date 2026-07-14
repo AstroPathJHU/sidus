@@ -52,16 +52,16 @@ def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
             v: k for k, v in adata.uns["astropath_keys"]["ptype_values"].items()
         }
         adata.obs["phenotype"] = adata.obs["ptype"].map(inverted_keys)
-    elif "ptype" in adata.obs.columns and "phenotype" in adata.obs.columns:
-        raise ValueError(
-            "Both 'ptype' and 'phenotype' columns found in adata.obs. "
-            "Please specify which one to use for mapping with "
-            "`mapping_source`."
-        )
     else:
-        raise ValueError(
-            "Neither 'ptype' nor 'phenotype' columns found in adata.obs."
-        )
+        if "ptype" in adata.obs.columns and "phenotype" in adata.obs.columns:
+            msg = (
+                "Both 'ptype' and 'phenotype' columns found in adata.obs. "
+                "Please specify which one to use for mapping with "
+                "`mapping_source`."
+            )
+        else:
+            msg = "Neither 'ptype' nor 'phenotype' columns found in adata.obs."
+        raise ValueError(msg)
     #
     dummies = pd.get_dummies(adata.obs["phenotype"], dtype=int)
     adata.obs = adata.obs.drop(columns=dummies.columns, errors="ignore").join(
@@ -135,9 +135,8 @@ class NoiseShiftBase:
     def _validate_targets_input(self, var_name, targets):
         if var_name is not None:
             if var_name not in self.adata.var.columns:
-                raise ValueError(
-                    "var_name provided but not found in adata.var columns."
-                )
+                msg = "var_name provided but not found in adata.var columns."
+                raise ValueError(msg)
             var_names = self.adata.var[var_name]
         else:
             var_names = self.adata.var_names
@@ -149,31 +148,35 @@ class NoiseShiftBase:
             targets = [targets]
         #
         if not isinstance(targets, list):
-            raise TypeError("Targets must be a string or list.")
+            msg = "Targets must be a string or list."
+            raise TypeError(msg)
         #
         if not set(targets).issubset(self.adata.obs.columns.tolist()):
-            raise ValueError(
+            msg = (
                 "Targets must have boolean columns in adata.obs for (+/-). "
                 "Missing targets: "
                 f"{set(targets).difference(self.adata.obs.columns.tolist())}."
             )
+            raise ValueError(msg)
         #
         if not set(targets).issubset(var_names.tolist()):
-            raise ValueError(
+            msg = (
                 "Targets must be a subset of the markers in the data. "
                 "Missing targets: "
                 f"{set(targets).difference(var_names.tolist())}."
             )
+            raise ValueError(msg)
         #
         target_indices = self.adata.var.index.get_indexer(
             self.adata.var.index[var_names.isin(targets)]
         )
         #
         if len(target_indices) != len(targets):
-            raise ValueError(
+            msg = (
                 "Some targets were not found in the data or were duplicated. "
                 f"Found {len(target_indices)} out of {len(targets)} targets."
             )
+            raise ValueError(msg)
         #
         self._target_idxs = target_indices
         self._targets = targets
@@ -190,9 +193,8 @@ class NoiseShiftBase:
         """
         #
         if sample_key not in self.adata.obs.columns:
-            raise ValueError(
-                f"Sample key '{sample_key}' not found in adata.obs columns."
-            )
+            msg = f"Sample key '{sample_key}' not found in adata.obs columns."
+            raise ValueError(msg)
         #
         sampleids = self.adata.obs[sample_key].to_numpy()
         self._unique_samples, self._sample_idx = np.unique(
@@ -476,10 +478,11 @@ class MarkersStandardization(NoiseShiftBase):
         if method == "standard":
             sidus_logger.info("Applying standard scaling.")
             return self.standard_scalar()
-        raise ValueError(
+        msg = (
             f"Unknown scaling method: {method}. "
             "Supported methods are 'noise_shift' and 'standard'."
         )
+        raise ValueError(msg)
 
 
 class NoiseShiftCorrection(

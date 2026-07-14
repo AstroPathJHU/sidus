@@ -157,9 +157,9 @@ ignore = [
     "D107", # missing docstring in __init__
     "D105", # missing docstring in magic method
     "D301", # use r formatting for docstrings with backslashes
-    "EM101",
-    "EM102",
-    "E501",  # line too long
+    # "EM101", # raw-string in exception
+    # "EM102", # f-string in exception
+    "E501",  # line too long, black compatibility
     "PD",
     "PLR2044",
     "S311",

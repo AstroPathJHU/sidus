@@ -9,6 +9,11 @@ from spatialdata import SpatialData
 from spatialdata.models import get_model
 from spatialdata.transformations import Identity, get_transformation
 
+from sidus.logging.exceptions import (
+    DataElementTypeError,
+    DirectElementAssignmentError,
+    InvalidElementRequestInputTypeError,
+)
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import ElementType
 from sidus.shared.utils._spatial import (
@@ -69,11 +74,7 @@ class DataElementType(BaseStrEnum):
             if not as_list and len(_types) > 1:
                 return None
             return _types if as_list or len(_types) > 1 else _types[0]
-        raise TypeError(
-            f"Invalid element_type {element_type!r}. Must be a string, "
-            "DataElementType, or list of DataElementTypes."
-            f"Got type {type(element_type)!r}."
-        )
+        raise DataElementTypeError(element_type)
 
     @classmethod
     def from_data(
@@ -121,17 +122,21 @@ class ElementRequest:
     keyword arguments are normalized into a :class:`~.QueryConfigNormalizer`.
 
     Args:
-        name: User-facing alias or request name.
         element_id: Raw requested element selector, which may be a name,
             alias, or partial key.
-        element_type: Optional element type hint, which may be used for
-            disambiguation during resolution.
+        element_type: Optional element type, which may be used for
+            disambiguation during resolution. Multi-typed requests are
+            forced to ``None`` because element ids are unique in
+            :class:`~spatialdata.SpatialData` and cannot be resolved
+            to multiple element types. Use ``element_type`` input to
+            :class:`~.ElementResolver` for multi-typed requests.
         sampleid: Optional sample ID this request applies to. Requests without
             a sample ID apply to all samples.
+        name: User-facing alias or request name.
         direct: Whether this request came from a direct element object rather
             than an element key lookup in an existing container.
         kwargs: Additional unresolved kwargs that may be used for resolution or
-            validation or passed through to the data handlers.
+            validation or passed through to the resolved elements.
     """
 
     element_type: DataElementType | str | None = None
@@ -166,9 +171,9 @@ class ElementRequest:
     @classmethod
     def _from_element_type(
         cls,
-        value: ElementType,
+        element: ElementType,
         sampleid: str | int | None = None,
-        key: str | int | None = None,
+        name: str | int | None = None,
         sdata: SpatialData | None = None,
         coordinate_system: str | None = None,
         kwargs: Mapping[str, Any] | None = None,
@@ -179,44 +184,32 @@ class ElementRequest:
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
         ``"input"`` and missing mapping keys use ``"0"``.
         """
-        element_type = DataElementType.from_data(
-            value, coordinate_system=coordinate_system
+        etype = DataElementType.from_data(
+            element, coordinate_system=coordinate_system
         )
         #
-        if sdata is None:
-            msg = (
-                f"Cannot assign direct {element_type!r} element to generated "
-                f"key {key!r} because no SpatialData container was provided. "
-            )
-            raise ValueError(msg)
-        #
-        key = key or "0"
         sampleid = sampleid or "input"
+        name = name or "0"
+        name = name if name.endswith(f"_{etype}") else f"{name}_{etype}"
+        element_key = f"{sampleid}_{name}"
         #
-        if not key.endswith(f"_{element_type}"):
-            key = f"{key}_{element_type}"
-        element_key = f"{sampleid}_{key}"
+        if sdata is None:
+            raise DirectElementAssignmentError(etype, element_key)
         #
         if element_key in sdata:
-            msg = (
-                f"Cannot assign direct {element_type!r} element to generated "
-                f"key {element_key!r} because that key already exists in the "
-                "SpatialData container. Provide a unique mapping key/name or "
-                "sampleid for the direct element."
-            )
-            raise ValueError(msg)
+            raise DirectElementAssignmentError(etype, element_key)
         #
-        sdata[element_key] = value
+        sdata[element_key] = element
         #
         return cls(
-            element_type, element_key, sampleid, key, direct=True, kwargs=kwargs
+            etype, element_key, sampleid, name, direct=True, kwargs=kwargs
         )
 
     @classmethod
     def _from_mapping(
         cls,
-        element_id: Mapping[str, Any],
         element_type: DataElementType | str | None,
+        element: Mapping[str, Any],
         sampleid: str | int | None,
         name: str | int | None,
     ) -> Self:
@@ -226,25 +219,10 @@ class ElementRequest:
             "element_id": name,
             "sampleid": sampleid,
             "name": name,
-            **element_id,
+            **element,
         }
         fld_kwargs = _parse_dataclass_fields(cls, input_args)
         return cls(**fld_kwargs)
-
-    @classmethod
-    def _from_request(
-        cls,
-        value: Self,
-        element_type: DataElementType | str | None,
-        sampleid: str | int | None,
-    ) -> Self:
-        """Parse an existing request with provided fallback context."""
-        e = element_type if value.element_type is None else value.element_type
-        sample = sampleid if value.sampleid is None else value.sampleid
-        #
-        return cls(
-            e, value.element_id, sample, value.name, value.direct, value.kwargs
-        )
 
     @classmethod
     def parse(
@@ -260,6 +238,8 @@ class ElementRequest:
         **kwargs,
     ) -> Self:
         """Parse one non-direct named config into a request.
+
+        See :func:`~.element_request` for a details on usage.
 
         Args:
             element_type: Element in a SpatialData instance to select from,
@@ -290,31 +270,33 @@ class ElementRequest:
                 These are skipped for mappings and existing requests, which
                 are assumed to already contain the relevant configuration.
         """
+        e = element
+        #
         if DataElementType.is_data_element_type(
-            element, element_type, coordinate_system
+            e, element_type, coordinate_system
         ):
             return cls._from_element_type(
-                element, sampleid, name, sdata, coordinate_system, kwargs
+                e, sampleid, name, sdata, coordinate_system, kwargs
             )
         #
-        if isinstance(element, Mapping):
-            return cls._from_mapping(element, element_type, sampleid, name)
+        if isinstance(e, Mapping):
+            return cls._from_mapping(element_type, e, sampleid, name)
         #
-        if isinstance(element, cls):
-            return cls._from_request(element, element_type, sampleid)
+        if isinstance(e, cls):
+            etype = element_type if e.element_type is None else e.element_type
+            sample = sampleid if e.sampleid is None else e.sampleid
+            return cls(etype, e.element_id, sample, e.name, e.direct, e.kwargs)
         #
-        if element is None:
-            element = name if sampleid is None else None
-            return cls(element_type, element, sampleid, name, kwargs=kwargs)
+        if e is None:
+            e = name if sampleid is None else None
+            return cls(element_type, e, sampleid, name, kwargs=kwargs)
         #
-        if isinstance(element, str | int):
-            name = name if use_keys else element
-            return cls(element_type, element, sampleid, name, kwargs=kwargs)
+        if isinstance(e, str | int):
+            name = name if use_keys else e
+            return cls(element_type, e, sampleid, name, kwargs=kwargs)
         #
-        raise TypeError(
-            f"{element_type!r} values must be mappings, str, int, "
-            f"direct elements, or None; got type {type(element).__name__} "
-            f"for key {name!r}."
+        raise InvalidElementRequestInputTypeError(
+            element_type, e, sampleid, name
         )
 
 
@@ -442,7 +424,8 @@ class BaseElement:
             return
 
         if kind in BaseElement.registry:
-            raise ValueError(f"Duplicate class registered for kind {kind!r}")
+            msg = f"Duplicate class registered for kind {kind!r}"
+            raise ValueError(msg)
 
         BaseElement.registry[kind] = cls
 
@@ -514,13 +497,10 @@ class BaseElement:
             p, "Spatial Context", dict(self._iter_fields(self._context))
         )
         for field_name, query_field in self._iter_fields(self._query):
-            if query_field is None:
+            if query_field is None or not isinstance(
+                query_field, QueryConfigSet
+            ):
                 continue
-            if not isinstance(query_field, QueryConfigSet):
-                raise TypeError(
-                    f"Expected QueryConfigSet for field {field_name!r}, "
-                    f"got {type(query_field).__name__}."
-                )
             query_dict = {
                 q.field: q.to_dict("field", operators_as_strings=True)
                 for q in query_field.queries

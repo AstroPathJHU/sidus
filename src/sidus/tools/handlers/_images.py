@@ -215,18 +215,20 @@ class ImageHandler(DataHandlerBase):
         channels = [channels] if isinstance(channels, str | int) else channels
         #
         if not isinstance(channels, list | tuple):
-            raise TypeError(
+            msg = (
                 f"Channels must be an int, string, or list of ints or "
                 f"strings. Got {channels} of type {type(channels)}."
             )
+            raise TypeError(msg)
         if all(isinstance(c, int) for c in channels):
             return element.isel(c=channels)
         if all(isinstance(c, str) for c in channels):
             return element.sel(c=channels)
-        raise TypeError(
+        msg = (
             "Channels must be integer(s) or string(s). Got "
             f"{channels} of types {[type(c) for c in channels]}"
         )
+        raise TypeError(msg)
 
     def _transform_image(
         self,

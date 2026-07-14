@@ -28,9 +28,7 @@ class InvalidDataTreeConversionInputError(ValueError):
     def __init__(self, xarrays):
         element_types = [type(arr) for arr in xarrays]
         sidus_logger.error(
-            self.INVALID_DATATREE_CONVERSION_INPUT,
-            type(xarrays),
-            element_types,
+            self.INVALID_DATATREE_CONVERSION_INPUT, type(xarrays), element_types
         )
         super().__init__(
             self.INVALID_DATATREE_CONVERSION_INPUT

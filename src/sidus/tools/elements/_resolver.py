@@ -211,11 +211,12 @@ class ElementResolver:
         #
         missing = requested - self._resolved_keys[sampleid]
         #
-        raise ValueError(
+        msg = (
             "Could not find any matching elements for requested element "
             f"selectors: {missing}. The following requested selectors resolved "
             f"to at least one element: {self._resolved_keys[sampleid]}."
         )
+        raise ValueError(msg)
 
     def resolve(
         self,

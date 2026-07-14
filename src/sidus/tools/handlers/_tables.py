@@ -69,9 +69,11 @@ class TablesHandler(DataHandlerBase):
             keys = [None, None]
         #
         if dtype is not None and dtype != keys[0]:
-            raise ValueError(
-                "datatype key of detected table does not match dtype input"
+            msg = (
+                f"datatype key of detected table ({keys[0]}) does not match "
+                f"dtype input ({dtype})."
             )
+            raise ValueError(msg)
         self.dtype: str = keys[0]
         """
         The :term:`datatype_key` for the accessor.
@@ -154,13 +156,14 @@ class TablesHandler(DataHandlerBase):
                 dtype_tables = valid_tables
             #
             if len(dtype_tables) == 0:
-                raise ValueError(
+                msg = (
                     f"No tables found for datatype {dtype} and sampleid "
                     f"{self.samples!r}. Available tables: {dtype_tables}. "
                     "Tables resolved from dtype keys: "
                     f"{self.sidus_key_groups[1][dtype]}. Elements: "
                     f"{self.elements}"
                 )
+                raise ValueError(msg)
             if len(dtype_tables) == 1:
                 self.table_name = dtype_tables[0]
             return dtype_tables[0]
@@ -209,17 +212,19 @@ class TablesHandler(DataHandlerBase):
         elif table_name is None or isinstance(table_name, str):
             tables = self.search_tables(table_name, sampleid)
         else:
-            raise TypeError(
+            msg = (
                 f"table_name must be a list of table names, an AnnData "
                 f"instance, or a string. Got {type(table_name)}"
             )
+            raise TypeError(msg)
         #
         if len(tables) > 1:
-            raise ValueError(
+            msg = (
                 f"Multiple tables found for table_name {table_name} and "
                 f"sampleid {sampleid}: {tables}. Please specify a more "
                 "specific table_name or sampleid to disambiguate."
             )
+            raise ValueError(msg)
         #
         return self.sdata[tables[0]]
 
@@ -290,9 +295,8 @@ class TablesHandler(DataHandlerBase):
             try:
                 func(c_table_name, *args, **kwargs)
             except Exception as e:  # pylint: disable=broad-except
-                raise RuntimeError(
-                    f"Error applying {func} to table {c_table_name}: {e}"
-                ) from e
+                msg = f"Error applying {func} to table {c_table_name}: {e}"
+                raise RuntimeError(msg) from e
 
     # pylint: disable=keyword-arg-before-vararg
     @_docstring.interpd
@@ -331,10 +335,11 @@ class TablesHandler(DataHandlerBase):
             try:
                 func(*args, **kwargs)
             except Exception as e:  # pylint: disable=broad-except
-                raise RuntimeError(
+                msg = (
                     f"Error applying {cls.__name__}.{method.__name__} to "
                     f"table {c_table_name}: {e}"
-                ) from e
+                )
+                raise RuntimeError(msg) from e
 
     def apply_method_to_tables_from_dict(
         self, method_kwargs, input_kwargs, table_name
@@ -362,11 +367,12 @@ class TablesHandler(DataHandlerBase):
         method: Callable = method_kwargs.pop("name", None)
         #
         if method is None:
-            raise ValueError(
+            msg = (
                 "`name` key not found in methods dictionary "
                 "This is likely an internal error, please report "
                 "this to the developers."
             )
+            raise ValueError(msg)
         #
         combined_kwargs = {**method_kwargs, **input_kwargs}
         # values with "<>" are references to attributes of the class
@@ -439,9 +445,8 @@ class AwkwardFilter:
         if (self.table is None and self.array is None) or (
             self.table is not None and self.array is not None
         ):
-            raise ValueError(
-                "Must provide either a table or an array, but not both."
-            )
+            msg = "Must provide either a table or an array, but not both."
+            raise ValueError(msg)
 
     def _get_awkward_field_from_iter(self, query: QueryConfig) -> ak.Array:
         """Get the awkward field from the table using the obsm_group."""
@@ -592,10 +597,11 @@ class TablesFilter:
         self.table_name = table_name
         columns = QueryConfigSet.parse(column)
         if len(columns.queries) > 1:
-            raise NotImplementedError(
+            msg = (
                 "Only one column filter is allowed. "
                 f"Got {len(columns.queries)} filters: {columns.queries}"
             )
+            raise NotImplementedError(msg)
         if len(columns.queries) == 1:
             self.column = columns.queries[0].with_keys(**kwargs)
         elif kwargs:
@@ -624,9 +630,8 @@ class TablesFilter:
             **kwargs: Additional keyword arguments to pass to the constructor.
         """
         if not isinstance(tables, TablesHandler):
-            raise TypeError(
-                f"tables must be a TablesHandler instance, got {type(tables)}"
-            )
+            msg = f"tables must be a TablesHandler instance, got {type(tables)}"
+            raise TypeError(msg)
         #
         sampleid = tables.sampleid if sampleid is None else sampleid
         table_name = table if isinstance(table, str) else None
@@ -635,10 +640,11 @@ class TablesFilter:
             table = tables.table(table_name, sampleid)
         #
         if not isinstance(table, AnnData):
-            raise TypeError(
+            msg = (
                 "The table must be an AnnData object or a string "
                 f"for the table name. Got {type(table)} and {table_name=}."
             )
+            raise TypeError(msg)
         #
         return cls(table, sampleid, table_name, **kwargs)
 
@@ -783,12 +789,13 @@ class TablesFilter:
             return table.layers[self.column.layer_name]
         if self.column.layer_name in table.obsm:
             return table.obsm[self.column.layer_name]
-        raise ValueError(
+        msg = (
             f"'{self.column.layer_name}' not found in .obsm or "
             ".layers of adata. "
             f" Available obsm keys: {list(table.obsm.keys())}, "
             f" Available layers keys: {list(table.layers.keys())}"
         )
+        raise ValueError(msg)
 
     def layer(
         self,
@@ -802,10 +809,11 @@ class TablesFilter:
         #
         if idx is not None:
             if _x.shape[1] <= idx.max():
-                raise IndexError(
+                msg = (
                     f"Index {idx.max()} is out of bounds for layer "
                     f"with shape {_x.shape}"
                 )
+                raise IndexError(msg)
             _x = _x[:, idx]
         #
         if isinstance(_x, np.ndarray) and _x.base is not None:
@@ -900,10 +908,11 @@ class TablesFilter:
                 methods for getting data from the specified element.
         """
         if self.column is None or self.column.field is None:
-            raise ValueError(
+            msg = (
                 "Column field must be specified to get data. "
                 "Please provide a column filter or specify the column field."
             )
+            raise ValueError(msg)
         #
         if element is None:
             #
@@ -912,11 +921,12 @@ class TablesFilter:
             )
             elements = list(set(column_keys))
             if len(elements) > 1:
-                raise ValueError(
+                msg = (
                     f"Column {self.column.field} was found in multiple "
                     f"elements: {elements}. Please specify the element to "
                     "get the data from."
                 )
+                raise ValueError(msg)
             element = elements[0]
         #
         return getattr(self, f"_get_{element}_data")(common_mask, **kwargs)
@@ -934,7 +944,8 @@ def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
     elif element == "var":
         unique = adata.var.nunique()
     else:
-        raise ValueError(f"Unknown element: {element}")
+        msg = f"Unknown element: {element}"
+        raise ValueError(msg)
 
     return {"inds": unique.index.to_numpy(), "vals": unique.to_numpy()}
 

@@ -175,9 +175,8 @@ def choose_bandwidth(
 
     # If still not bracketed, give up
     if flo > k_target + tol or fhi < k_target - tol:
-        raise ValueError(
-            "Could not bracket target value with given l_lo and l_hi."
-        )
+        msg = "Could not bracket target value with given l_lo and l_hi."
+        raise ValueError(msg)
 
     # Endpoint hits
     if abs(flo - k_target) <= tol:
@@ -248,9 +247,8 @@ def _estimate_points_per_bin(n_points, method, resolution, exponent):
     if method == "sqrt":
         # Usually too aggressive for your case, but included for comparison.
         return resolution * np.sqrt(n)
-    raise ValueError(
-        "method must be one of {'constant', 'power', 'log', 'sqrt'}."
-    )
+    msg = "method must be one of {'constant', 'power', 'log', 'sqrt'}."
+    raise ValueError(msg)
 
 
 def estimate_2d_grid_size(

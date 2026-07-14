@@ -172,11 +172,12 @@ class ElementHandler:
     def set_global_bounds(self) -> None:
         """Compute and cache context bounds across selected spatial elements."""
         if not self.elements:
-            raise ValueError(
+            msg = (
                 "No elements found for provided inputs. Cannot determine "
                 "bounds. Please verify input data and element selection "
                 "parameters."
             )
+            raise ValueError(msg)
         boxes: list[BBox] = []
         for element in self.elements:
             bbox = self._get_element_bounds(element)
@@ -184,12 +185,12 @@ class ElementHandler:
                 boxes.append(bbox)
 
         if not boxes:
-            raise ValueError(
+            msg = (
                 "Could not determine bounds across selected spatial "
                 "elements. Please provide bbox or bounds for at least one "
                 "spatial element."
             )
-
+            raise ValueError(msg)
         self.context.bounds = BBox(
             ymin=min(box.ymin for box in boxes),
             ymax=max(box.ymax for box in boxes),
@@ -253,10 +254,11 @@ class ElementHandler:
         """
         if sampleid is None:
             if len(self.samples) > 1:
-                raise ValueError(
+                msg = (
                     "Multiple samples found in handler elements. Please "
                     "specify a sampleid to disambiguate."
                 )
+                raise ValueError(msg)
             sampleid = self.samples[0]
         #
         sample_element_ids = self.lookup_element(sampleid=sampleid)

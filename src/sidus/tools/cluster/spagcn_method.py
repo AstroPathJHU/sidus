@@ -19,9 +19,7 @@ from sidus.shared.utils._math import choose_bandwidth
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
 from sidus.tools.handlers._handler import ElementHandler
-from sidus.tools.spatial import (
-    label_matrix_from_geometries,
-)
+from sidus.tools.spatial import label_matrix_from_geometries
 
 
 @dataclass

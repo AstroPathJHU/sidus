@@ -247,11 +247,12 @@ def _parse_dataclass_fields(
         )
         invalid_keys = [k for k in kwargs if k in positionals]
         if invalid_keys:
-            raise ValueError(
+            msg = (
                 f"Invalid filter keys {invalid_keys!r} for {cls.__name__}. "
                 f"Positional keys {positionals!r} should not be included "
                 "in kwargs."
             )
+            raise ValueError(msg)
     #
     fld_kwargs = {f: kwargs.pop(f) for f in flds if f in kwargs}
     #
@@ -261,10 +262,11 @@ def _parse_dataclass_fields(
         else:
             fld_kwargs["kwargs"] = kwargs
     elif kwargs:
-        raise ValueError(
+        msg = (
             f"Invalid filter keys {list(kwargs.keys())!r} for {cls.__name__}. "
             f"Expected keyword arguments for: {flds!r}."
         )
+        raise ValueError(msg)
     #
     return fld_kwargs
 

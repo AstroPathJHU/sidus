@@ -143,16 +143,17 @@ class DataHandlerBase:
         resolver first.
         """
         if cls.element_type is None:
-            raise TypeError(
-                "`from_inputs` can only be used on a typed handler class."
-            )
+            msg = "`from_inputs` can only be used on a typed handler class."
+            raise TypeError(msg)
         sdata, elements, context = resolve_elements(
             *args, element_type=cls.element_type, **kwargs
         )
         if len(elements) == 0:
-            raise ValueError(
-                "No elements found matching the requested filters."
+            msg = (
+                "No elements found matching the requested filters. "
+                f"Filters: {kwargs}"
             )
+            raise ValueError(msg)
         return cls(sdata, elements, context, **cls_kwargs)
 
     @staticmethod
@@ -373,15 +374,19 @@ class DataHandlerBase:
             include_configs=include_configs,
         )
         if len(matches) == 0:
-            raise ValueError(
-                "No elements found matching the requested filters."
+            msg = (
+                "No elements found matching the requested filters. "
+                f"Filters: element_id={element_id}, sampleid={sampleid}"
             )
+            raise ValueError(msg)
         if len(matches) > 1:
             eids = self.element_ids(element_id, sampleid)
-            raise ValueError(
-                "Multiple elements found. Please provide more specific "
-                f"filters. Available elements: {eids}"
+            msg = (
+                "Multiple elements found matching the requested filters. "
+                f"Filters: element_id={element_id}, sampleid={sampleid}. "
+                f"Available elements: {eids}"
             )
+            raise ValueError(msg)
         return matches[0]
 
     def iter_elements(self):
@@ -608,11 +613,12 @@ class DataHandlerBase:
                     scope=UpdateScope.ELEMENT,
                 )
             if bb is None:
-                raise ValueError(
+                msg = (
                     f"Could not determine spatial extent for element "
                     f"{element.element_id}. Please specify a bbox or bounds "
                     "in the element config or the shared context."
                 )
+                raise ValueError(msg)
 
             all_bbs.append(bb)
         #
@@ -636,9 +642,8 @@ class DataHandlerBase:
         element in the coordinate system.
         """
         if self.element_type == DataElementType.TABLES:
-            raise NotImplementedError(
-                "Spatial extent cannot be computed for table elements."
-            )
+            msg = "Spatial extent cannot be computed for table elements."
+            raise NotImplementedError(msg)
         #
         if element_id is None:
             self._set_spatial_extent()
@@ -675,11 +680,12 @@ class DataHandlerBase:
             bbox = self.get_attr("bounds", element_id=element_id, scope=scope)
         #
         if bbox is None:
-            raise ValueError(
+            msg = (
                 "Bounding box could not be computed on the image. "
                 "Please provide a bbox or set bounds in the element "
                 "or context attributes."
             )
+            raise ValueError(msg)
         #
         return bbox
 

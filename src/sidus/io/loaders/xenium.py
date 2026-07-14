@@ -441,4 +441,5 @@ def load_xenium(
     """
     if datatype == MODALITYCONST.RNA_DATATYPE:
         return XeniumSample(*args, **kwargs).load_xenium()
-    raise ValueError(f"{datatype} not valid")
+    msg = f"{datatype} not valid"
+    raise ValueError(msg)

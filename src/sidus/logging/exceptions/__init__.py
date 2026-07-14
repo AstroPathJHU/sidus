@@ -3,7 +3,10 @@
 from sidus.logging.exceptions._analysis import RNAAnalysisInputError
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
+    DataElementTypeError,
+    DirectElementAssignmentError,
     ElementLookupError,
+    InvalidElementRequestInputTypeError,
     TableRegionKeyMismatchError,
 )
 from sidus.logging.exceptions._misc import (
@@ -21,8 +24,11 @@ __all__ = [
     "AnnotationTableLookupError",
     "ColumnInputError",
     "CoordinateSystemError",
+    "DataElementTypeError",
+    "DirectElementAssignmentError",
     "ElementLookupError",
     "InvalidAstroPathSampleIDError",
+    "InvalidElementRequestInputTypeError",
     "InvalidInputPathError",
     "MissingHighResImageError",
     "MissingLowResImageError",
