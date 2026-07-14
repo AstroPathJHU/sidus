@@ -392,8 +392,8 @@ class ApplyTransformsToImages(ApplyTransforms):
         spacing.
 
         Returns:
-            output_shape: (y, x) shape of the output image in pixels
-            output_origin: (y, x) physical-space origin of the output image
+            tuple of (y, x) shape of the output image in pixels
+            and origin (y, x) physical-space origin of the output image
         """
         y_edges, x_edges = self._get_bbox_edges(min_samples, max_samples)
 

@@ -4,7 +4,7 @@ from abc import abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, ClassVar, TypeAlias
+from typing import Any, ClassVar
 
 import dask.array as da
 import nibabel as nib
@@ -23,6 +23,7 @@ from sidus.io.loaders._transforms import (
     validate_transform_dict,
 )
 from sidus.logging.exceptions import _image_io_errors
+from sidus.shared._types import ImageInputTypes
 from sidus.shared.utils.image_utils import (
     ImageProperties,
     _compute_coordinates,
@@ -41,11 +42,6 @@ class ImageType(StrEnum):
     DISPLACEMENTS = "displacements"
     NDPI = "ndpi"
     NIFTI = "nifti"
-
-
-ImageInputTypes: TypeAlias = (
-    Path | str | DataArray | DataTree | da.Array | np.ndarray
-)
 
 
 class ImageReaderBase:

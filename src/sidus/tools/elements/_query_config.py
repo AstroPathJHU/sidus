@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 
+from sidus.shared._types import ElementType
 from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import (
     BaseStrEnum,
@@ -435,17 +436,6 @@ class QueryConfigSet:
         """Return the number of query fields in this set."""
         return len(self.queries)
 
-    @property
-    def stringfy(self) -> str:
-        """Return a string representation of the query set."""
-        return ", ".join(
-            [
-                str(q.to_dict(operators_as_strings=True))
-                for q in self.queries
-                if q.field
-            ]
-        )
-
     @classmethod
     def _normalize(cls, queries: Any) -> list[QueryConfig]:
         """Normalize a query specification entry.
@@ -517,6 +507,16 @@ class QueryConfigSet:
         """Return normalized query field names."""
         return [query.field for query in self.queries]
 
+    def as_string(self) -> str:
+        """Return a string representation of the query set."""
+        return ", ".join(
+            [
+                str(q.to_dict(operators_as_strings=True))
+                for q in self.queries
+                if q.field
+            ]
+        )
+
     def update_queries(self, key: str, value: Any) -> Self:
         """Update a query in the set."""
         queries = []
@@ -529,7 +529,9 @@ class QueryConfigSet:
             queries.append(new_query)
         return QueryConfigSet(queries=queries)
 
-    def is_table_valid(self, element_id: str, table: AnnData) -> bool:
+    def is_table_valid(
+        self, element_id: str | None, table: ElementType | None
+    ) -> bool:
         """Check if the query set is valid for the provided table.
 
         Args:

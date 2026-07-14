@@ -64,7 +64,7 @@ LOADERS_ALLOWED_KWARGS = {
 
 @_docstring.interpd
 class BaseProject:
-    r"""Base class for implementing project level operations.
+    """Base class for implementing project level operations.
 
     Args:
         %{ProjectSpatialPaths:args}s
@@ -168,7 +168,7 @@ class BaseProject:
 
 @_docstring.interpd
 class LoadProject(BaseProject):
-    r"""Load a project of samples with optional filtering and merging.
+    """Load a project of samples with optional filtering and merging.
 
     This function loads data organized according to the
     :ref:`data_organization_doc`. It supports loading specific datatypes and
@@ -325,8 +325,8 @@ def load_project(*args, **kwargs) -> SpatialData:
         data.
 
     Raises:
-        ValueError: If no samples are found for the given `sampleids` or
-        `datatypes`.
+        ValueError: If no samples are found for the given ``sampleids`` or
+            ``datatypes``.
 
 
     .. see also::

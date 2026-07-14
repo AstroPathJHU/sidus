@@ -268,10 +268,9 @@ class TestElementRequestNormalizerSamplesElements:
         request_set = nrm.normalize_inputs(
             sampleid={123: {"column": "phenotype"}}, element_ids={}
         )
-        candidates = request_set.requests_for_sample("123", "tables")
 
         assert list(request_set.sample_base) == ["123"]
-        assert candidates[0].sample_base.column == [
+        assert request_set.sample_base["123"].column == [
             QueryConfigSet.parse("phenotype")
         ]
 

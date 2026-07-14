@@ -152,20 +152,21 @@ docstring-code-line-length = 70
 
 [tool.ruff.lint]
 ignore = [
+    "ANN",
+    "COM812",
     "D107", # missing docstring in __init__
     "D105", # missing docstring in magic method
+    "D301", # use r formatting for docstrings with backslashes
+    "EM101",
+    "EM102",
     "E501",  # line too long
-    "ANN",
+    "PD",
     "PLR2044",
-    "COM812",
+    "S311",
     "TC001",
     "TC002",
     "TC003",
-    "S311",
     "TRY003",
-    "EM101",
-    "EM102",
-    "PD",
 ]
 select = ["ALL"]
 unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]

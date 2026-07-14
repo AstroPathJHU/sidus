@@ -117,12 +117,16 @@ class TestElementResolverTables:
             sampleid=sampleid,
             tables=table_name,
             column=column,
+            strict=False,
         )
         elements, _ = es.resolve()
         elements = [t for t in elements if t.element_type == "tables"]
 
-        if table_name is None and sampleid in (None, "nonexistent"):
-            assert len(elements) == 0
+        if table_name is None:
+            if sampleid is None:
+                assert len(elements) == 2
+            elif sampleid == "nonexistent":
+                assert len(elements) == 0
             return
         assert len(elements) == 1
         expected = TablesElement(
@@ -148,7 +152,7 @@ class TestElementResolverTables:
         )
         with pytest.raises(
             ValueError,
-            match=r"Could not find any matching elements for requested.*",
+            match=r"Could not find any matching elements for.*",
         ):
             _ = es.resolve()
 
@@ -163,7 +167,7 @@ class TestElementResolverTables:
         )
         with pytest.raises(
             ValueError,
-            match=r"Could not find any matching elements for requested.*",
+            match=r"Could not find any matching elements for.*",
         ):
             _ = es.resolve()
 
@@ -180,7 +184,7 @@ class TestElementResolverImages:
             pytest.param(
                 "test", None, {"test_hires_image", "test_lowres_image"}, False
             ),
-            pytest.param("nonexistent", None, set(), False),
+            pytest.param("nonexistent", None, set(), True),
             pytest.param(None, "test_hires_image", {"test_hires_image"}, False),
             pytest.param(
                 "test", "test_hires_image", {"test_hires_image"}, False
@@ -215,7 +219,7 @@ class TestElementResolverImages:
         if should_raise:
             with pytest.raises(
                 ValueError,
-                match=r"Could not find any matching elements for requested.*",
+                match=r"Could not find any matching elements for.*",
             ):
                 _ = es.resolve()
             return
@@ -304,7 +308,7 @@ class TestElementResolverShapes:
         #
         with pytest.raises(
             ValueError,
-            match=r"Could not find any matching elements for requested.*",
+            match=r"Could not find any matching elements for.*",
         ):
             _ = es.resolve()
 
@@ -567,6 +571,7 @@ class TestElementResolverSelectionViews:
             element_type="images",
             sampleid=sampleid,
             images=images_element_id,
+            strict=False,
         )
         elements, _ = es.resolve()
         assert {e.sampleid for e in elements} == expected_sampleids
@@ -577,7 +582,9 @@ class TestElementResolverSelectionViews:
     ):
         """Untyped resolution includes keys across all element types."""
         es = ElementResolver.from_inputs(
-            data=mock_sdata_image, element_type=None, sampleid="test"
+            data=mock_sdata_image,
+            element_type=None,
+            sampleid="test",
         )
         elements, _ = es.resolve()
         eids = {e.element_id for e in elements}
@@ -668,6 +675,7 @@ class TestElementResolverSelectionViews:
             data=mock_sdata_image,
             element_type=None,
             sampleid={"test": None, "nonexistent": None},
+            strict=False,
         )
         elements, _ = es.resolve()
         assert {e.sampleid for e in elements} == {"test"}
@@ -712,12 +720,12 @@ class TestElementResolverIncrementalRequests:
         )
         resolver.add_request(
             element_type=DataElementType.IMAGES,
-            element_id="hires_image",
+            element="hires_image",
             sampleid="test",
         )
         resolver.add_request(
             element_type=DataElementType.SHAPES,
-            element_id="shapes",
+            element="shapes",
             sampleid="test",
         )
 

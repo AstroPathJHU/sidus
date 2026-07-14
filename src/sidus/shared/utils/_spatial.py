@@ -195,7 +195,7 @@ def _validate_transforms(
 
     See :func:`~._validate_coordinate_system` for coordinate system
     validation behavior and deviations from
-    :func:`~spatialdata.transformation.get_transformation`.
+    :func:`~spatialdata.transformations.get_transformation`.
 
 
     Args:

@@ -40,7 +40,7 @@ from sidus.shared.utils.sdata_utils import sidus_element_label
 
 @_docstring.interpd
 class XeniumSample(PathUtils):
-    r"""Base class to load xenium spatial rna data.
+    """Base class to load xenium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for xenium data using :func:`spatialdata_io.xenium` and stores it and
@@ -395,7 +395,7 @@ class XeniumSample(PathUtils):
         sdata[points_label] = data
 
     def load_xenium(self) -> SpatialData:
-        r"""Load the default xenium :class:`~spatialdata.SpatialData`.
+        """Load the default xenium :class:`~spatialdata.SpatialData`.
 
         Renames the :attr:`~spatialdata.SpatialData.tables` default ``table``
         field to ":term:`sampleid`\\_rna". Next we add the following key

@@ -243,8 +243,12 @@ class ImageRendererFactory:
     def update_style(self, element_id: str, image_data: DataTree | None = None):
         """Update style and optionally re-resolve image properties."""
         if isinstance(self.images, ElementRequest):
-            image_element = ImagesElement.from_request(
-                element_id, DataElementType.IMAGES, self.images
+            image_element = ImagesElement.from_inputs(
+                element_type=DataElementType.IMAGES,
+                element_id=element_id,
+                sampleid=self.images.sampleid,
+                name=self.images.name,
+                **self.images.kwargs,
             )
         else:
             image_element = self.images.get_element(element_id, as_object=False)

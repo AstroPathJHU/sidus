@@ -1,13 +1,13 @@
 """Containers for normalized element/sample resolution requests."""
 
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Self
 
 from sidus.shared.utils._utils import _merge_dicts
 from sidus.tools.elements._elements import DataElementType, ElementRequest
 from sidus.tools.elements._query_config import (
-    QueryConfig,
     QueryConfigNormalizer,
     QueryConfigSet,
 )
@@ -46,9 +46,7 @@ class ElementCandidate:
     @classmethod
     def from_inputs(
         cls,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ) = None,
+        element_type: DataElementType | str | None = None,
         element_id: str | None = None,
         sampleid: str | None = None,
         name: str | None = None,
@@ -78,27 +76,12 @@ class ElementCandidate:
         return cls(request, request)
 
     @property
-    def element_config(self) -> QueryConfigNormalizer:
-        """Return request fields relevant to element-key lookup."""
-        return self.element.kwargs
-
-    @property
-    def sample_config(self) -> QueryConfigNormalizer:
-        """Return request fields relevant to sample element-key lookup."""
-        return self.sample.kwargs
-
-    @property
-    def selector_key(self) -> tuple[DataElementType | None, str | None]:
-        """Return a hashable key for the requested type and selector."""
-        return (self.request.element_type, self.request.element_id)
-
-    @property
     def candidate_configs(self) -> list[QueryConfigNormalizer]:
         """List of query configs from highest to lowest precedence."""
         return [
-            self.sample_config,
+            self.sample.kwargs,
             self.sample_base,
-            self.element_config,
+            self.element.kwargs,
             self.base_config,
         ]
 
@@ -113,52 +96,24 @@ class ElementCandidate:
         values are ignored.
         """
         return _merge_dicts(
-            self.base_config.base_config,
-            self.element_config.base_config,
-            self.sample_base.base_config,
-            self.sample_config.base_config,
+            *[c.base_config for c in self.candidate_configs[::-1]]
         )
 
-    @property
-    def column(self) -> list[QueryConfigNormalizer]:
-        """List of column configs for element resolution."""
-        return [c for c in self.candidate_configs if c.column]
+    def get_query_config(self, name: str) -> list[QueryConfigSet]:
+        """Return the candidates query config.
 
-    @property
-    def groups(self) -> list[QueryConfigNormalizer]:
-        """List of group configs for element resolution."""
-        return [g for g in self.candidate_configs if g.groups]
-
-    def resolve_query_config(
-        self, name: str, element_id: str, data: Any
-    ) -> None | QueryConfigSet:
-        """Return the matching query config for an element ID and table.
-
-        Query configs are checked in candidate precedence order. The first
-        config with table-valid ``column`` or ``groups`` queries is returned.
+        The highest precedence query config is returned from the candidate's
+        sample, sample_base, element, and base configs. If no query config
+        matches the element ID and table, an empty list is returned.
 
         Args:
             name: Query config attribute to resolve, either ``"column"`` or
                 ``"groups"``.
-            element_id: Element ID to resolve query config for.
-            data: Table data to resolve query config for.
         """
-        configs: list[QueryConfigNormalizer] = getattr(self, name)
-        #
-        for config in configs:
-            #
-            queries: list[QueryConfigSet] = getattr(config, name)
-            #
-            valid_queries: list[QueryConfig] = [
-                q
-                for v in queries
-                if v.is_table_valid(element_id, data)
-                for q in v.queries
-            ]
-            #
-            if valid_queries:
-                return QueryConfigSet.parse(valid_queries)
-        return None
+        queries_list = [
+            getattr(q, name) for q in self.candidate_configs if getattr(q, name)
+        ]
+        return queries_list[0] if queries_list else []
 
 
 @dataclass(init=False)
@@ -176,13 +131,13 @@ class ElementRequestSet:
             to bind the request to a specific sample. Element requests can
             merge with named sample requests by name or element ID.
         sample_base: Per-sample base configuration keyed by sample ID.
-            Values are normalized to :class:`.QueryConfigNormalizer` during
+            Values are normalized to :class:`~.QueryConfigNormalizer` during
             initialization. These values store shared config for a sample and
             do not create requests for samples by themselves. Each
             ``sample_base`` key must also be present in ``sample`` or
             ``element`` requests.
         base_config: Global default configuration, normalized to
-            :class:`.QueryConfigNormalizer` during initialization.
+            :class:`~.QueryConfigNormalizer` during initialization.
     """
 
     _sample: list[ElementRequest] = field(default_factory=list)
@@ -193,14 +148,12 @@ class ElementRequestSet:
     _base_config: dict[str, Any] | QueryConfigNormalizer = field(
         default_factory=QueryConfigNormalizer
     )
-    _sample_defaults: dict[str, ElementRequest] = field(
+    _samples_sampleids: set[str] = field(default_factory=set, init=False)
+    _sample_defaults: dict[str | None, ElementRequest] = field(
         default_factory=dict, init=False
     )
-    _candidates: list[ElementCandidate] = field(
-        default_factory=list, init=False
-    )
-    _matched: set[tuple[str | None, DataElementType | None]] = field(
-        default_factory=set, init=False
+    _candidates: dict[str | None, list[ElementCandidate]] = field(
+        default_factory=defaultdict(list), init=False
     )
 
     def __init__(
@@ -221,11 +174,15 @@ class ElementRequestSet:
                 config
             )
         #
-        self._sample = sample or [ElementRequest()]
-        self.element = element or [ElementRequest()]
+        self._sample = [ElementRequest()] if sample is None else sample
+        self.element = [ElementRequest()] if element is None else element
+        self._samples_sampleids = {
+            r.sampleid for r in self._sample if r.sampleid is not None
+        }
         # validate that all sample_base keys are inside the sample requests
         self._validate_sample_base()
         self._sample_defaults = self._validate_sample_defaults()
+        self._candidates = defaultdict(list)
 
     @property
     def sample(self) -> tuple[ElementRequest]:
@@ -251,7 +208,7 @@ class ElementRequestSet:
         to candidates with matching sampleids after the respective
         sampleid candidates are identified.
         """
-        samples = {r.sampleid for r in self.sample if r.sampleid is not None}
+        samples = self._samples_sampleids
         samples.update(
             {r.sampleid for r in self.element if r.sampleid is not None}
         )
@@ -260,9 +217,9 @@ class ElementRequestSet:
         return tuple(sorted(samples))
 
     @property
-    def candidates(self) -> tuple[ElementCandidate]:
+    def candidates(self) -> dict[str | None, list[ElementCandidate]]:
         """Return the current list of merged request candidates."""
-        return tuple(self._candidates)
+        return self._candidates
 
     @staticmethod
     def _elements_match(
@@ -317,7 +274,7 @@ class ElementRequestSet:
                     "correspond to a requested sample."
                 )
 
-    def _validate_sample_defaults(self) -> ElementRequest:
+    def _validate_sample_defaults(self) -> dict[str | None, ElementRequest]:
         """Validate that sample defaults are unique per sampleid."""
         sample_defaults: dict[str, ElementRequest] = {}
         for sample in self.sample:
@@ -340,11 +297,6 @@ class ElementRequestSet:
         sample_defaults.setdefault(None, ElementRequest())
         #
         return sample_defaults
-
-    def _reset_state(self) -> None:
-        """Reset stateful request set attributes."""
-        self._candidates = []
-        self._matched = set()
 
     def _get_element_requests(
         self,
@@ -373,7 +325,7 @@ class ElementRequestSet:
         sample_base = self.sample_base.get(
             merged.sampleid, QueryConfigNormalizer()
         )
-        self._candidates.append(
+        self._candidates[merged.sampleid].append(
             ElementCandidate(
                 merged, sample, element, sample_base, self.base_config
             )
@@ -384,7 +336,7 @@ class ElementRequestSet:
         sampleid: str | None,
         sample: ElementRequest,
         elements: list[ElementRequest],
-    ) -> None:
+    ) -> ElementRequest | None:
         """Find a compatible element request by name, then element id.
 
         This allows users to specify element requests that apply to samples by
@@ -405,32 +357,37 @@ class ElementRequestSet:
             )
             raise ValueError(msg)
         #
-        if sets:
-            self._matched.add((sets[0].name, sets[0].element_type))
-        #
         base = sets[0] if sets else ElementRequest()
         merged = self.merge(base, sample, sampleid=sampleid)
         self._add_candidate(merged, sample, base)
+        return sets[0] if sets else None
 
     def _find_matched_requests(
         self, sampleid: str | None, elements: list[ElementRequest]
-    ) -> None:
+    ) -> set[tuple[str | None, DataElementType | None]]:
         """Find and merge element requests that match named sample requests."""
+        matched = set()
         for sample in self.sample:
             if (
                 sample.sampleid is not None and sample.sampleid != sampleid
             ) or (sample.name is sample.element_id is None):
                 continue
-            self._find_matching_element_request(sampleid, sample, elements)
+            matches = self._find_matching_element_request(
+                sampleid, sample, elements
+            )
+            if matches:
+                matched.add((matches.name, matches.element_type))
+        return matched
 
     def _find_element_candidates(
         self,
         sampleid: str | None,
         elements: list[ElementRequest],
+        matches: set[tuple[str | None, DataElementType | None]],
     ) -> None:
         """Return a candidate for an unmerged element request."""
         remaining = [
-            e for e in elements if (e.name, e.element_type) not in self._matched
+            e for e in elements if (e.name, e.element_type) not in matches
         ]
         sample_defaults = self._sample_defaults.get(
             sampleid, self._sample_defaults[None]
@@ -454,10 +411,14 @@ class ElementRequestSet:
         that type was supplied.
         """
         element_type = DataElementType.parse(element_type, none_as_all=True)
+        #
         elements = [
             e
             for e in element_type
-            if not any(c.request.element_type == e for c in self.candidates)
+            if not any(
+                c.request.element_type == e
+                for c in self.candidates.get(sampleid, [])
+            )
         ]
         sample_defaults = self._sample_defaults.get(
             sampleid, self._sample_defaults[None]
@@ -474,7 +435,7 @@ class ElementRequestSet:
         element_type: (
             DataElementType | str | Sequence[DataElementType | str] | None
         ) = None,
-    ) -> list[ElementCandidate]:
+    ) -> None:
         """Get merged request candidates for one sample.
 
         Candidate construction proceeds in three stages:
@@ -491,14 +452,56 @@ class ElementRequestSet:
             are ignored because the requests violate the API contract and
             were likely constructed outside of the set tools.
         """
-        self._reset_state()
         elements = self._get_element_requests(sampleid, element_type)
         # First merge sample requests with matching element requests by name
         # or element id.
-        self._find_matched_requests(sampleid, elements)
+        matched = self._find_matched_requests(sampleid, elements)
         # Then add remaining element requests that haven't been merged.
-        self._find_element_candidates(sampleid, elements)
+        self._find_element_candidates(sampleid, elements, matched)
         # Finally, add default candidates for any missing element types.
-        self._with_missing_type_defaults(sampleid, element_type)
-        #
-        return self.candidates
+        if sampleid is None or sampleid in self._sample_defaults:
+            self._with_missing_type_defaults(sampleid, element_type)
+
+    def requests_across_samples(
+        self,
+        element_type: (
+            DataElementType | str | Sequence[DataElementType | str] | None
+        ) = None,
+    ) -> None:
+        """Get merged request candidates for all samples.
+
+        Args:
+            element_type: Optional element type or types to filter the
+                returned candidates. If ``None``, all candidates are returned.
+        """
+        self._candidates = defaultdict(list)
+        for sampleid in self.samples:
+            self.requests_for_sample(sampleid, element_type)
+
+    def iter_candidates(self) -> Generator[tuple[str | None, ElementCandidate]]:
+        """Iterate over all candidates across samples."""
+        for sampleid, candidates in self.candidates.items():
+            yield from ((sampleid, candidate) for candidate in candidates)
+
+    def iter_resolution_keys(
+        self,
+    ) -> Generator[
+        tuple[
+            str | None,
+            set[
+                tuple[
+                    DataElementType | None, str | None, str | None, str | None
+                ]
+            ],
+        ]
+    ]:
+        """Iterate over all candidates across samples."""
+        for sampleid, candidates in self.candidates.items():
+            yield (
+                sampleid,
+                {
+                    candidate.request.resolution_key
+                    for candidate in candidates
+                    if candidate.request.element_id is not None
+                },
+            )

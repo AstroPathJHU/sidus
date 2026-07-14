@@ -9,6 +9,8 @@ from typing import Any, Self
 import dask.dataframe as dd
 import matplotlib.pyplot as plt
 from geopandas import GeoDataFrame
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
@@ -23,7 +25,7 @@ from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
     DataElementType,
     ElementRequest,
-    element,
+    element_request,
 )
 from sidus.tools.elements._resolver import (
     ElementResolver,
@@ -55,7 +57,7 @@ class SpatialPlot:
         axes_visible: whether or not to turn of the axis (Default: True)
         fontsize: A fontsize, all fonts in the figure will be relative to this
             fontsize. Set to ``None`` to turn off font handling.
-        **kwargs: A mapping of keyword arguments passed to ``plt.axes``
+        **kwargs: A mapping of keyword arguments passed to ``Axes``
     """
 
     @deprecated_arg_name(
@@ -97,7 +99,7 @@ class SpatialPlot:
         coordinate_system: str | None = None,
         bbox: tuple | None = None,
         scale: str | int | None = None,
-        ax: plt.Axes | None = None,
+        ax: Axes | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -319,7 +321,7 @@ class SpatialPlot:
 
     def _add_layer(self, request: ElementRequest) -> Self:
         """Add one request and invalidate resolved plotting state."""
-        self._resolver.add_request(request=request)
+        self._resolver.add_request(element_id=request)
         if self.ehandler is not None:
             self.ehandler = None
         for element_type in DataElementType.spatial():
@@ -332,23 +334,31 @@ class SpatialPlot:
 
     def add_image(self, *args, **kwargs) -> Self:
         """Add an image request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.IMAGES, *args, **kwargs))
+        return self._add_layer(
+            element_request(DataElementType.IMAGES, *args, **kwargs)
+        )
 
     def add_shapes(self, *args, **kwargs) -> Self:
         """Add a shapes request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.SHAPES, *args, **kwargs))
+        return self._add_layer(
+            element_request(DataElementType.SHAPES, *args, **kwargs)
+        )
 
     def add_points(self, *args, **kwargs) -> Self:
         """Add a points request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.POINTS, *args, **kwargs))
+        return self._add_layer(
+            element_request(DataElementType.POINTS, *args, **kwargs)
+        )
 
     def add_labels(self, *args, **kwargs) -> Self:
         """Add a labels request and invalidate resolved plotting state."""
-        return self._add_layer(element(DataElementType.LABELS, *args, **kwargs))
+        return self._add_layer(
+            element_request(DataElementType.LABELS, *args, **kwargs)
+        )
 
     def _update_base_styles(
         self,
-        ax: plt.Axes | None = None,
+        ax: Axes | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -396,9 +406,7 @@ class SpatialPlot:
         self._shapes.update_style(**shapes_kwargs)
         self._points.update_style(**points_kwargs)
 
-    def show(
-        self, ax: plt.Axes | None = None, **kwargs
-    ) -> tuple[plt.Figure, plt.Axes]:
+    def show(self, ax: Axes | None = None, **kwargs) -> tuple[Figure, Axes]:
         """Show the figure.
 
         Can be called multiple times to update the figure with new styles

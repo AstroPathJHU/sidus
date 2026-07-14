@@ -21,14 +21,14 @@ class ObsVarElementBase(ParamPlotBase):
     """Utility class for custom element creation in HoloViews.
 
     Base class providing methods to create custom grouped elements using
-    the `var` and `obs` nomenclature used for `anndata` objects, where by
-    default `obs` is the observation axis (x) and `var` is the variable axis
+    the ``var`` and ``obs`` nomenclature used for ``anndata`` objects, where by
+    default ``obs`` is the observation axis (x) and ``var`` is the variable axis
     (y). The `element` parameter is used to specify the element as either
-    `obs` or `var`, which designates the orientation of the plot, which then
+    ``obs`` or ``var``, which designates the orientation of the plot, which then
     can be flipped using the `invert_axes` parameter.
 
     The data to plot is passed as a dictionary with keys corresponding to
-    the `var` or `obs` groups. The `groupby` parameter is used to define
+    the ``var`` or ``obs`` groups. The `groupby` parameter is used to define
     a label or category name for the groups and the `groupby_order` parameter
     is used to specify the groups (indices keys) and the order of the groups
     to be plotted.
@@ -157,7 +157,8 @@ class CategorySegments(ObsVarElementBase):
         """Renders the buffers based on the current parameters.
 
         Returns:
-            holoviews.Path: The rendered buffers.
+            The rendered buffers as a tuple of two lists, one for the
+            top/left buffer and one for the bottom/right buffer.
         """
         padding = (
             self.horizontal_padding
@@ -177,7 +178,7 @@ class CategorySegments(ObsVarElementBase):
         """Renders the segments based on the current parameters.
 
         Returns:
-            holoviews.Path: The rendered segments.
+            The rendered segments.
         """
         segment = hv.Path(self.positions, vdims=["c"]).opts(
             color=hv.dim("c"),
@@ -194,7 +195,7 @@ class CategoryLabels(ObsVarElementBase):
     This class is used to create labels for categories in a heatmap style plot.
     The labels are positioned based on the indices of the categories and the
     groupby order. Note that the label edges are typically cut off by the plot
-    category ranges. This is handled in the :class:`.CategorySegments` class
+    category ranges. This is handled in the :class:`~.CategorySegments` class
     which pads empty categories using the newline character as names.
     """
 
@@ -222,7 +223,7 @@ class CategoryLabels(ObsVarElementBase):
         """Renders the segments based on the current parameters.
 
         Returns:
-            holoviews.Segments: The rendered segments.
+            The rendered segments.
         """
         angle = 0 if self.is_horizontal else -90
         popts = self.plot_options.copy()
@@ -257,9 +258,10 @@ class Dendrogram(ObsVarElementBase):
     def _on_dendrogram_data_change(self, dendrogram_data, indices):
         """Parse the dendrogram data to extract the necessary information.
 
-        This method sets the `groupby_order`, `dcoord`, and `icoord` attributes
-        based on the provided `dendrogram_data` (groupby_order corresponds to
-        ivl). It checks if the data contains "dendrogram_info" (scanpy format)
+        This method sets the ``groupby_order`, ``dcoord``, and ``icoord``
+        attributes based on the provided ``dendrogram_data``
+        (groupby_order corresponds to ivl). It checks if the data contains
+        ``dendrogram_info`` (scanpy format)
         or uses the default structure from scipy to extract the relevant
         information.
         """

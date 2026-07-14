@@ -18,7 +18,7 @@ from sidus.tools.elements._request_parsers import (
     _AnnotationParser,
     _ElementParser,
     _ElementSelector,
-    _parse_request_from_input,
+    _parse_candidate_request,
     _validate_table_name_consistency,
 )
 from sidus.tools.elements._request_set import (
@@ -76,16 +76,23 @@ class TestElementSelector:
     @pytest.mark.parametrize(
         ("global_element_type", "element_type", "expected"),
         [
-            (
+            pytest.param(
                 DataElementType.IMAGES,
                 DataElementType.IMAGES,
                 ["test_hires_image", "test_lowres_image"],
+                id="element_types match returns populated keys",
             ),
-            ("images", "images", ["test_hires_image", "test_lowres_image"]),
-            (
+            pytest.param(
+                "images",
+                "images",
+                ["test_hires_image", "test_lowres_image"],
+                id="string element type returns populated keys",
+            ),
+            pytest.param(
                 None,
                 DataElementType.IMAGES,
                 ["test_hires_image", "test_lowres_image"],
+                id="None global element type returns populated image keys",
             ),
         ],
     )
@@ -246,19 +253,30 @@ class TestElementParser:
     @pytest.mark.parametrize(
         ("base_config", "expected"),
         [
-            (
+            pytest.param(
                 {"column": ["total_counts", "missing"]},
                 TablesElement(element_id="test_rna", column="total_counts"),
+                id="resolves correct column from list when present in table",
             ),
-            (
+            pytest.param(
                 {"groups": ["total_counts", "missing"]},
                 TablesElement(element_id="test_rna", groups="total_counts"),
+                id="resolves correct groups from list when present in table",
             ),
-            ({"column": "missing"}, None),
-            ({"dtype": "protein"}, None),
-            (
+            pytest.param(
+                {"column": "missing"},
+                None,
+                id="returns None when column not in table",
+            ),
+            pytest.param(
+                {"dtype": "protein"},
+                None,
+                id="returns None when dtype is not of table type",
+            ),
+            pytest.param(
                 {"dtype": "rna"},
                 TablesElement(element_id="test_rna", dtype="rna"),
+                id="resolves correct dtype when present in table",
             ),
         ],
     )
@@ -328,7 +346,7 @@ class TestElementParser:
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
         parser = _ElementParser(mock_sdata_image, context=context)
         #
-        out = parser.merge_configs(candidate, DataElementType.IMAGES)
+        out = parser._merge_configs(DataElementType.IMAGES, candidate)
 
         assert out["channels"] == "sample"
         assert out["scale"] == 1
@@ -386,11 +404,18 @@ class TestAnnotatedParser:
                 id="match by index in obs when region key is missing",
             ),
             pytest.param(
+                {"total_counts": {"table_name": "test_2_rna"}},
+                "dummy",
+                None,
+                ["cell_id"],
+                id="sets column to index when no annotation relationship",
+            ),
+            pytest.param(
                 {"another_column": {"table_name": "test_2_rna"}},
                 "test",
                 None,
                 ["cell_id"],
-                id="sets column to index when no annotation relationship",
+                id="sets column to index when column not in table",
             ),
         ],
     )
@@ -403,12 +428,13 @@ class TestAnnotatedParser:
         expected_column,
     ):
         """Columns in the shape should be used without table indirection."""
-        elements = _parse_request_from_input(
-            mock_sdata_misaligned, element_type="shapes", sampleid=sampleid
+        candidate = ElementCandidate.from_inputs("shapes", sampleid=sampleid)
+        elements = _parse_candidate_request(
+            mock_sdata_misaligned, candidate, element_type="shapes"
         )
         queries = QueryConfigNormalizer(column=input_queries)
         out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(
-            elements[0], [queries]
+            elements[0], queries
         )
 
         assert out.column.fields == expected_column

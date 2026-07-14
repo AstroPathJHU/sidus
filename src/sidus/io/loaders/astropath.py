@@ -223,7 +223,7 @@ def filter_primary_area_geoms(df):
 
 @_docstring.interpd
 class AstroSample(PathUtils):
-    r"""Base class to load AstroPath mIF data.
+    """Base class to load AstroPath mIF data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for data and returns it using :meth:`~.AstroSample.load_astropath`.

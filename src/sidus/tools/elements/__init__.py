@@ -11,7 +11,6 @@ explicit element requests when needed and pass them to higher-level APIs.
 """
 
 from sidus.tools.elements._elements import (
-    element,
     images,
     labels,
     points,
@@ -19,11 +18,4 @@ from sidus.tools.elements._elements import (
     tables,
 )
 
-__all__ = (
-    "element",
-    "images",
-    "labels",
-    "points",
-    "shapes",
-    "tables",
-)
+__all__ = ("images", "labels", "points", "shapes", "tables")

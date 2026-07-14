@@ -136,7 +136,7 @@ class Tile:
                 or 'win'.
 
         Returns:
-            ii, jj: 1D arrays of px indices (row, col) within the core window
+            1D arrays of px indices (row, col) within the core window
         """
         y0c, y1c, x0c, x1c = getattr(self, window)
         ii = np.arange(y0c, y1c, max(1, step_px), dtype=int)

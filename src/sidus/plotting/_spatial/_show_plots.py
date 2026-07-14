@@ -6,9 +6,9 @@ from sidus.plotting.spatial_plots import SpatialPlot
 
 @deprecated_class(SpatialPlot)
 class ShowImage(SpatialPlot):
-    """Deprecated wrapper around :class:`.SpatialPlot`."""
+    """Deprecated wrapper around :class:`~.SpatialPlot`."""
 
 
 @deprecated_class(SpatialPlot)
 class ShowShapes(SpatialPlot):
-    """Deprecated wrapper around :class:`.SpatialPlot`."""
+    """Deprecated wrapper around :class:`~.SpatialPlot`."""

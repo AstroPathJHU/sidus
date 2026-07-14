@@ -224,7 +224,7 @@ class ElementRequestNormalizer:
         return [
             ElementRequest.parse(
                 element_type=element_type or self.element_type,
-                element_id=val,
+                element=val,
                 sampleid=sampleid,
                 name=key,
                 sdata=self.sdata,

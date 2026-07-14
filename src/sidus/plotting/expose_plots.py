@@ -11,7 +11,7 @@ from typing import Any
 
 import holoviews as hv
 import panel as pn
-from mudata import AnnData
+from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.plotting.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
@@ -56,7 +56,7 @@ def metrics_plot(
         **plot_options: Custom Holoviews options for the plot kind.
 
     Returns:
-        Either a pn.Row; a Panel layout with widgets and an interactive
+        Either a panel Row, a Panel layout with widgets and an interactive
         plot or a layout with multiple plots (will not render widgets).
     """
     ensure_backend("bokeh")
@@ -129,8 +129,8 @@ def scatter_plot(
         **plot_options: Custom Holoviews options for the plot kind.
 
     Returns:
-        Either a pn.Row; a Panel layout with widgets and an interactive scatter
-        plot or a layout with multiple plots (will not render widgets).
+        Either a panel Row, a Panel layout with widgets and an interactive
+        scatter plot or a layout with multiple plots (will not render widgets).
     """
     ensure_backend()
     #
@@ -234,8 +234,8 @@ def ranked_heatmap(  # noqa: PLR0913
         **kwargs: Custom Holoviews options for the heatmap plot.
 
     Returns:
-        Either a pn.Row (a Panel layout with widgets and an interactive heatmap)
-            or a layout with multiple heatmaps (will not render widgets).
+        Either a panel Row, a panel layout with widgets and an interactive
+        heatmap or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
     # obs_positions set with group_labels, group_colorbar, dendrogram
@@ -315,8 +315,8 @@ def pca_heatmap(
         **kwargs: Custom Holoviews options for the heatmap plot.
 
     Returns:
-        Either a pn.Row (a Panel layout with widgets and an interactive heatmap)
-            or a layout with multiple heatmaps (will not render widgets).
+        Either a panel Row, a panel layout with widgets and an interactive
+        heatmap or a layout with multiple heatmaps (will not render widgets).
     """
     ensure_backend()
     #

@@ -1,5 +1,6 @@
 """Helpers for interacting with :class:`~spatialdata.SpatialData`."""
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any, Self
 
@@ -9,18 +10,16 @@ from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
     DataElementType,
-    ElementRequest,
     ImagesElement,
     LabelsElement,
     PointsElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
+    element_request,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
-from sidus.tools.elements._request_parsers import (
-    _parse_request_from_candidate,
-)
+from sidus.tools.elements._request_parsers import _parse_request_from_candidate
 from sidus.tools.elements._request_set import (
     ElementCandidate,
     ElementRequestSet,
@@ -101,9 +100,14 @@ class ElementResolver:
         self.sdata: SpatialData = SpatialData() if data is None else data
         self.request_set = request_set or ElementRequestSet()
         self._strict = strict
-        self._resolved_selector_keys: set[
-            tuple[DataElementType | None, str | None]
-        ] = set()
+        self._resolved_keys: defaultdict[
+            str | None,
+            set[
+                tuple[
+                    DataElementType | None, str | None, str | None, str | None
+                ]
+            ],
+        ] = defaultdict(set)
 
     @_docstring.interpd
     @classmethod
@@ -147,27 +151,32 @@ class ElementResolver:
             strict=strict,
         )
 
-    def add_request(
-        self,
-        element_type: DataElementType | str | None = None,
-        element_id: str | None = None,
-        sampleid: str | None = None,
-        name: str | None = None,
-        **kwargs,
-    ) -> Self:
-        """Add one explicit request to this resolver."""
-        request = ElementRequest.parse(
-            element_type=element_type,
-            element_id=element_id,
-            sampleid=sampleid,
-            name=name,
-            **kwargs,
-        )
-        self.request_set.element.append(request)
+    def add_request(self, *args, **kwargs) -> Self:
+        """Add one explicit request to this resolver.
+
+        See :func:`~.element_request` for supported grammar and arguments.
+        Briefly, requests can be specified by sampleid, element type, and
+        element identifier, with optional additional element-specific
+        configuration. Requests passed here must indicate their
+        intended element type, either by the ``element_type`` argument, by
+        including the element type in the request, or by passing a direct
+        element.
+
+        Args:
+            *args: Positional arguments passed through to
+                :func:`~.element_request`.
+            **kwargs: Keyword arguments passed through to
+                :func:`~.element_request`.
+        """
+        kwargs.setdefault("sdata", self.sdata)
+        kwargs.setdefault("coordinate_system", self.context.coordinate_system)
+        #
+        self.request_set.element.append(element_request(*args, **kwargs))
+        #
         return self
 
     def _resolve_candidate(
-        self, candidate: ElementCandidate
+        self, sampleid: str | None, c: ElementCandidate
     ) -> list[
         ImagesElement
         | LabelsElement
@@ -177,30 +186,35 @@ class ElementResolver:
     ]:
         """Resolve one request to typed elements."""
         parsed_elements = _parse_request_from_candidate(
-            sdata=self.sdata,
-            candidate=candidate,
-            context=self.context,
-            element_type=self.element_type,
-            strict=self._strict,
+            self.sdata, c, self.context, self.element_type, strict=self._strict
         )
         if parsed_elements:
-            self._resolved_selector_keys.add(candidate.selector_key)
+            self._resolved_keys[sampleid].add(c.request.resolution_key)
         return parsed_elements
 
     def _validate_requested_elements(
-        self, requests: list[ElementCandidate]
+        self,
+        sampleid: str | None,
+        requested: (
+            set[
+                tuple[
+                    DataElementType | None, str | None, str | None, str | None
+                ]
+            ]
+            | None
+        ),
     ) -> None:
         """Validate that explicit requested selectors resolved at least once."""
-        requested = {
-            r.selector_key for r in requests if r.request.element_id is not None
-        }
-        if requested.issubset(self._resolved_selector_keys):
+        #
+        if requested.issubset(self._resolved_keys[sampleid]):
             return
-        missing = requested - self._resolved_selector_keys
+        #
+        missing = requested - self._resolved_keys[sampleid]
+        #
         raise ValueError(
             "Could not find any matching elements for requested element "
             f"selectors: {missing}. The following requested selectors resolved "
-            f"to at least one element: {self._resolved_selector_keys}."
+            f"to at least one element: {self._resolved_keys[sampleid]}."
         )
 
     def resolve(
@@ -219,23 +233,17 @@ class ElementResolver:
 
         Validate coordinate-system consistency during resolution.
         """
-        self._resolved_selector_keys = set()
+        self._resolved_keys = defaultdict(set)
         #
-        request_sets = [
-            request_set
-            for sampleid in self.request_set.samples
-            for request_set in self.request_set.requests_for_sample(
-                sampleid, self.element_type
-            )
-        ]
+        self.request_set.requests_across_samples(self.element_type)
         #
-        elements = [
-            element
-            for candidate in request_sets
-            for element in self._resolve_candidate(candidate)
-        ]
+        elements = []
+        for sampleid, candidate in self.request_set.iter_candidates():
+            elements.extend(self._resolve_candidate(sampleid, candidate))
         #
-        self._validate_requested_elements(request_sets)
+        for sampleid, candidates in self.request_set.iter_resolution_keys():
+            self._validate_requested_elements(sampleid, candidates)
+        #
         resolved_context = SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context
         )

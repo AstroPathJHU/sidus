@@ -402,8 +402,12 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         """Update style and optionally re-resolve image properties."""
         #
         if isinstance(self.handler, ElementRequest):
-            shape_element = ShapesElement.from_request(
-                element_id, DataElementType.SHAPES, self.handler
+            shape_element = ShapesElement.from_inputs(
+                element_type=DataElementType.IMAGES,
+                element_id=element_id,
+                sampleid=self.handler.sampleid,
+                name=self.handler.name,
+                **self.handler.kwargs,
             )
         else:
             shape_element = self.handler.get_element(
@@ -527,8 +531,12 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         """Update style and optionally re-resolve image properties."""
         #
         if isinstance(self.handler, ElementRequest):
-            points_element = PointsElement.from_request(
-                element_id, DataElementType.POINTS, self.handler
+            points_element = PointsElement.from_inputs(
+                element_type=DataElementType.POINTS,
+                element_id=element_id,
+                sampleid=self.handler.sampleid,
+                name=self.handler.name,
+                **self.handler.kwargs,
             )
         else:
             points_element = self.handler.get_element(

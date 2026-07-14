@@ -635,7 +635,7 @@ class StratifiedSampler:
         Either selects randomly or ranked by rank_obs_by column.
 
         Returns:
-            pd.DataFrame: A DataFrame containing the sampled observations.
+            A DataFrame containing the sampled observations.
         """
         sampled_indices = self.select_indices()
         if isinstance(sampled_indices, dict):

@@ -42,6 +42,7 @@ classes_to_ignore = [
     "matplotlib.typing.ColorType",
     "Ellipsis",
     "numpy.typing.NDArray",
+    "spatialdata.models._utils.ValidAxis_t",
 ]
 functions_to_ignore = [
     "spatialdata_io._get_tables_and_circles",

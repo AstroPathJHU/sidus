@@ -39,7 +39,7 @@ from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
 
 @_docstring.interpd
 class VisiumSample(PathUtils):
-    r"""Base class to load visium spatial rna data.
+    """Base class to load visium spatial rna data.
 
     The class builds an instance of :class:`~spatialdata.SpatialData`
     for visium data using :func:`spatialdata_io.visium` and stores it and
@@ -49,7 +49,7 @@ class VisiumSample(PathUtils):
     samples.
 
     First, we rename the :attr:`~spatialdata.SpatialData.tables`
-    default ``table`` field to ":term:`sampleid`\_rna". Next we add the
+    default ``table`` field to ":term:`sampleid`\\_rna". Next we add the
     key input variables (defined in the parameters section below) to new
     named keys in the ``sidus_attrs``.
 
@@ -64,8 +64,8 @@ class VisiumSample(PathUtils):
     .. warning::
 
         From the :term:`spatial_rna` the directory structure must follow
-        the standard :spaceranger:`\ `. This is because the read functions are
-        derived from :spatialdata_io:`\ ` which relies on all files being in
+        the standard :spaceranger:`\\ `. This is because the read functions are
+        derived from :spatialdata_io:`\\ ` which relies on all files being in
         the same directory. The ``counts_file`` to use for the RNA data can be
         configured using the argument of the same name (see the argument
         description below for more details).
@@ -194,7 +194,7 @@ class VisiumSample(PathUtils):
         ] = annos.loc[common_mask, "Anns"].array
 
     def load_visium(self) -> SpatialData:
-        r"""Load the default visium :class:`~spatialdata.SpatialData`.
+        """Load the default visium :class:`~spatialdata.SpatialData`.
 
         Uses :func:`spatialdata_io.visium` to load the data.
 
@@ -205,7 +205,7 @@ class VisiumSample(PathUtils):
             - ``**kwargs`` -> :attr:`~.VisiumSpatialPaths.spatial_io_kwargs`
 
         Renames the :attr:`~spatialdata.SpatialData.tables` default ``table``
-        field to ":term:`sampleid`\_rna". Next we add the following key
+        field to ":term:`sampleid`\\_rna". Next we add the following key
         to the ``spatialdata_attrs``.
 
         New ``spatialdata_attrs`` keys:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, TypeAlias
+from typing import Any
 
 import dask.array as da
 import numpy as np
@@ -15,6 +15,7 @@ from scipy.io.matlab import matfile_version
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
+from sidus.shared._types import TransformInputTypes
 from sidus.shared.utils.image_utils import ImageProperties
 
 
@@ -90,10 +91,6 @@ class TransformFromPathBase:
             Path(path) if path is not None else self._transform_path
         )
 
-
-TransformInputTypes: TypeAlias = (
-    str | Path | np.ndarray | da.Array | TransformFromPathBase | list | tuple
-)
 
 AFFINE_2D_SHAPE = (3, 3)
 AFFINE_2D_NDIMS = 3
@@ -180,8 +177,7 @@ class AffineFromPath(TransformFromPathBase):
 
         Args:
             a: 2x2 affine matrix to deshear.
-            eps: Small value to guard against near-zero scales.
-
+            eps: Small value to guard against near-zero scales
         """
         if not self._deshear:
             return a
@@ -322,7 +318,7 @@ class TransformFromPath:
     @classmethod
     def create_transform(
         cls,
-        x: TransformInputTypes,
+        x: TransformInputTypes | TransformFromPathBase,
         transform_path: str | Path | None = None,
         transform_type: TransformFromPathType | None = None,
         **kwargs,
@@ -406,7 +402,7 @@ class TransformFromPath:
 
     def _infer_transform_type(
         self,
-        x: TransformInputTypes,
+        x: TransformInputTypes | TransformFromPathBase,
         input_transform_type: TransformFromPathType | None = None,
     ) -> TransformFromPathType:
         """Infer transform type from input.
@@ -437,7 +433,7 @@ class TransformFromPath:
 
 
 def parse_transform_path(
-    x: TransformInputTypes,
+    x: TransformInputTypes | TransformFromPathBase,
     transform_path: str | Path | None = None,
     **kwargs,
 ) -> TransformFromPathBase:

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import ClassVar
 
-from numpy import array
+import numpy as np
 
 
 @dataclass
@@ -50,7 +50,7 @@ class MIFDEFCONST:
         },
     }
     #
-    MIXING_MATRIX_B: ClassVar[array] = array(
+    MIXING_MATRIX_B: ClassVar[np.ndarray] = np.array(
         [
             [0.53125, 0.53125, 0.53125],
             [0.06640625, 0.99609375, 0.0],

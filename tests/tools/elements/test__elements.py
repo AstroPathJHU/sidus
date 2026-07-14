@@ -16,7 +16,7 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     SpatialContext,
     TablesElement,
-    element,
+    element_request,
     images,
     labels,
     points,
@@ -125,17 +125,17 @@ class TestElementRequestParser:
                 ),
             ),
             (
-                {"element_type": "tables", "element_id": "cells"},
+                {"element_type": "tables", "element": "cells"},
                 ElementRequest(element_id="cells", element_type="tables"),
             ),
             (
-                {"element_type": "tables", "element_id": 1},
+                {"element_type": "tables", "element": 1},
                 ElementRequest(element_id="1", element_type="tables"),
             ),
             (
                 {
                     "element_type": "tables",
-                    "element_id": 1,
+                    "element": 1,
                     "name": 0,
                     "use_keys": False,
                 },
@@ -150,7 +150,7 @@ class TestElementRequestParser:
     def test_should_parse_mapping_fields(self):
         """Mapping inputs preserve selector fields and normalize kwargs."""
         out = ElementRequest.parse(
-            element_id={
+            element={
                 "name": "alias",
                 "element_id": "cells",
                 "element_type": "tables",
@@ -238,7 +238,7 @@ class TestElementRequestDirectInput:
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
         out = ElementRequest.parse(
-            element_id=image, name="img", sampleid="sampleA", sdata=sdata
+            element=image, name="img", sampleid="sampleA", sdata=sdata
         )
 
         assert out == ElementRequest(
@@ -277,9 +277,9 @@ class TestLayerHelpers:
 
     def test_should_build_generic_layer_request_with_kwargs(self):
         """Layer helper should preserve selector fields and kwargs."""
-        req = element(
+        req = element_request(
             element_type=DataElementType.IMAGES,
-            element_id="sampleid_test_hires_image",
+            element="sampleid_test_hires_image",
             sampleid="pt15",
             name="main",
             alpha=0.5,
