@@ -151,7 +151,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def annotations(self) -> Path | None:
-        r"""Annotations file path (e.g. \\*_regions.csv in dbload folder).
+        """Annotations file path (e.g. \\*_regions.csv in dbload folder).
 
         Searches the dbload folder for the matching file.
         """
@@ -161,7 +161,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def annotations_metadata(self) -> Path | None:
-        r"""Annotations metadata path (e.g. \\*_annotations.csv in dbload).
+        """Annotations metadata path (e.g. \\*_annotations.csv in dbload).
 
         Searches the dbload folder for the matching file.
         """
@@ -173,7 +173,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @property
     def fields(self) -> Path | None:
-        r"""Fields file path (e.g. \\*_fields.csv in dbload folder).
+        """Fields file path (e.g. \\*_fields.csv in dbload folder).
 
         Searches the dbload folder for the matching file.
         """

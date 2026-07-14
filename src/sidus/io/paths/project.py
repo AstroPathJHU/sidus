@@ -12,7 +12,7 @@ from sidus.shared._constants import PCONST
 
 @dataclass(init=False)
 class ProjectSpatialPaths(PathUtils):
-    r"""The :term:`project` level paths.
+    """The :term:`project` level paths.
 
     If a :term:`project_path` is supplied, this path should be a directory
     containing the data for all samples to be analyzed and a
@@ -33,7 +33,7 @@ class ProjectSpatialPaths(PathUtils):
             :term:`project_path` and named :ref:`samples_csv`. If a
             :term:`samples_csv_path` is supplied without a
             :term:`project_path`, the :term:`samples_csv_path` will be taken
-            as the root when trying to load the :term:`sample`\s.
+            as the root when trying to load the :term:`sample`\\s.
 
     .. seealso::
 
