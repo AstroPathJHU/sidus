@@ -21,7 +21,7 @@ from sphinx.util.typing import restify
 
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
-MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch"]
+MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch", "_spatialdata_patch"]
 INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
 NAMES_TO_SKIP = [("property", "param")]
 INDENT = 4

@@ -270,7 +270,7 @@ class XeniumSample(PathUtils):
 
         The cells table is loaded from the
         :attr:`~.XeniumSpatialPaths.spatial_rna` path using the
-        :func:`spatialdata_io._get_tables_and_circles` function.
+        ``spatialdata_io._get_tables_and_circles`` function.
         The cells table is returned as an :class:`~anndata.AnnData` object.
 
         The wrapper is used because spatialdata_io only allows the table to

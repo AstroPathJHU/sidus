@@ -33,23 +33,12 @@ version = release.split("+")[0]
 #
 nitpicky = True
 classes_to_ignore = [
-    "spatialdata.transformations.ngff.ngff_transformations.NgffAffine",
-    "spatialdata.transformations.ngff.ngff_transformations."
-    "NgffBaseTransformation",
-    "spatialdata.transformations.ngff.ngff_coordinate_system."
-    "NgffCoordinateSystem",
     "datashader.reductions.Reduction",
     "matplotlib.typing.ColorType",
     "Ellipsis",
     "numpy.typing.NDArray",
-    "spatialdata.models._utils.ValidAxis_t",
 ]
-functions_to_ignore = [
-    "spatialdata_io._get_tables_and_circles",
-]
-nitpick_ignore = [("py:class", name) for name in classes_to_ignore] + [
-    ("py:func", name) for name in functions_to_ignore
-]
+nitpick_ignore = [("py:class", name) for name in classes_to_ignore]
 #
 extensions = [
     "sphinx.ext.napoleon",
@@ -79,6 +68,7 @@ intersphinx_mapping = {
     "datashader": ("https://datashader.org", None),
     "geopandas": ("https://geopandas.org/en/stable", None),
     "matplotlib": ("https://matplotlib.org/stable", None),
+    "nibabel": ("https://nipy.org/nibabel/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
     "packaging": ("https://packaging.pypa.io/en/stable", None),
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
@@ -86,6 +76,7 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),
+    "shapely": ("https://readthedocs.io", None),
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/20", None),
     "spatialdata": ("https://spatialdata.scverse.org/en/stable", None),
     "spatialdata_io": (
