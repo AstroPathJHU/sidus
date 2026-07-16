@@ -6,8 +6,8 @@ from spatialdata import SpatialData
 from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import DataElementType, SpatialContext
 from sidus.tools.elements._resolver import (
+    _elements_from_requests,
     build_element_requests,
-    resolve_element_requests,
 )
 from sidus.tools.handlers._handler import ElementHandler
 
@@ -22,15 +22,15 @@ class TestElementHandler:
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
             sampleid="test",
+            element_type=None,
             images="hires_image",
             shapes="shapes",
-            element_type=None,
         )
-        sdata, elements, context = resolve_element_requests(
+        sdata, elements, context = _elements_from_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type=None,
+            context=context_request,
+            request_set=request_set,
         )
 
         handler = ElementHandler(sdata, elements, context)
@@ -50,14 +50,14 @@ class TestElementHandler:
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
             sampleid="test",
+            element_type="images",
             images="hires_image",
-            element_type="images",
         )
-        sdata, elements, context = resolve_element_requests(
+        sdata, elements, context = _elements_from_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type="images",
+            context=context_request,
+            request_set=request_set,
         )
 
         handler = ElementHandler(sdata, tuple(elements), context)
@@ -74,22 +74,22 @@ class TestElementHandler:
         from_inputs_handler = ElementHandler.from_inputs(
             data=mock_sdata_image,
             sampleid="test",
-            images="hires_image",
             element_type="images",
+            images="hires_image",
         )
         assert len(from_inputs_handler.elements) == 1
         #
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
             sampleid="test",
+            element_type="images",
             images="hires_image",
-            element_type="images",
         )
-        sdata, elements, context = resolve_element_requests(
+        sdata, elements, context = _elements_from_requests(
             data=sdata,
-            request_set=request_set,
-            context=context_request,
             element_type="images",
+            context=context_request,
+            request_set=request_set,
         )
         manual_handler = ElementHandler(sdata, elements, context)
         #

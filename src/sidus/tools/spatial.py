@@ -1,12 +1,13 @@
 """For spatial tools and stuff."""
 
+from collections.abc import Generator
+
 import cv2
 import geopandas as gpd
 import imantics
 import numpy as np
 import shapely
 from shapely.affinity import translate
-from shapely.geometry.base import BaseGeometry
 from xarray import DataArray
 
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
@@ -109,7 +110,9 @@ def _geom_to_point(geom_data, *, inplace=True):
     return geom_data
 
 
-def _as_polygon_parts(geom: BaseGeometry):
+def _as_polygon_parts(
+    geom: shapely.Polygon | shapely.MultiPolygon | shapely.GeometryCollection,
+) -> Generator[shapely.Polygon]:
     """Yield Polygon parts from Polygon, MultiPolygon, or GeometryCollection."""
     if geom is None or geom.is_empty:
         return

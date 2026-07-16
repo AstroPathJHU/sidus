@@ -204,7 +204,9 @@ class TestElementRequestNormalizerNormalize:
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
-        with pytest.raises(TypeError, match=r"for key 'cells'"):
+        with pytest.raises(
+            TypeError, match="Invalid input type for element request"
+        ):
             nrm.normalize({"cells": 1.5}, "tables")
 
     def test_should_raise_when_sequence_entry_is_invalid(self):
@@ -213,7 +215,9 @@ class TestElementRequestNormalizerNormalize:
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
-        with pytest.raises(TypeError, match=r"values must be mapping"):
+        with pytest.raises(
+            TypeError, match="Invalid input type for element request"
+        ):
             nrm.normalize([object()], "tables")
 
 

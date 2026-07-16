@@ -9,16 +9,25 @@ class DataElementTypeError(TypeError):
     ShapesHandler is primarily used in plotting functions.
     """
 
+    ELEMENT_TYPE_MISMATCH = (
+        "The element passed was of type '%s', but element type '%s' was passed."
+    )
+
     DATA_ELEMENT_TYPE_ERROR = (
         "Invalid element_type %s. Expected a string, DataElementType, or list "
         "of strings or DataElementTypes. Got type %s."
     )
 
-    def __init__(self, element_type):
-        element_type_type = type(element_type).__name__
-        base = (element_type, element_type_type)
-        sidus_logger.error(self.DATA_ELEMENT_TYPE_ERROR, *base)
-        super().__init__(self.DATA_ELEMENT_TYPE_ERROR % base)
+    def __init__(self, element_type, *, element=None):
+        if element is not None:
+            msg = self.ELEMENT_TYPE_MISMATCH
+            base = (element, element_type)
+        else:
+            msg = self.DATA_ELEMENT_TYPE_ERROR
+            base = (element_type, type(element_type).__name__)
+        #
+        sidus_logger.error(msg, *base)
+        super().__init__(msg % base)
 
 
 class DirectElementAssignmentError(ValueError):
@@ -37,7 +46,7 @@ class DirectElementAssignmentError(ValueError):
     #
     DIRECT_ELEMENT_ASSIGNMENT = (
         "Could not assign '%s' element to key '%s'. "
-        "The key already exists in the SpatialData container. Provide a"
+        "The key already exists in the SpatialData instance. Provide a"
         "mapping with a unqiue key/name or sampleid for the direct element."
     )
 
@@ -65,8 +74,8 @@ class InvalidElementRequestInputTypeError(TypeError):
 
     def __init__(self, element_type, element, sampleid, name):
         input_element_type = type(element).__name__
-        base = (element_type, element, input_element_type, sampleid, name)
-        sidus_logger.error(self.INVALID_ELEMENT_REQUEST_INPUT_TYPE, base)
+        base = (element, input_element_type, element_type, sampleid, name)
+        sidus_logger.error(self.INVALID_ELEMENT_REQUEST_INPUT_TYPE, *base)
         super().__init__(self.INVALID_ELEMENT_REQUEST_INPUT_TYPE % base)
 
 

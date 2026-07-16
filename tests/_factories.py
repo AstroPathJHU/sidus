@@ -350,7 +350,8 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
             ]
         )
         return {config.name: Bijection(forward=forward, inverse=inverse)}
-    raise ValueError(f"Unknown transform type: {config.transform_type}")
+    msg = f"Unknown transform type: {config.transform_type}"
+    raise ValueError(msg)
 
 
 def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
@@ -663,7 +664,8 @@ def create_ome_transforms(config: OMETransformConfig) -> dict:
     if config.transform_type == "bijection":
         return TransformsTestData.BIJECTION
 
-    raise ValueError(f"Unknown transform type: {config.transform_type}")
+    msg = f"Unknown transform type: {config.transform_type}"
+    raise ValueError(msg)
 
 
 # ============================================================================

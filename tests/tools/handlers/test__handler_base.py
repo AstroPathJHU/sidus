@@ -108,7 +108,7 @@ class TestDataHandlerBase:
         assert isinstance(handler, TablesHandler)
         assert handler.dtype == "rna"
 
-        with pytest.raises(ValueError, match="No elements found matching "):
+        with pytest.raises(ValueError, match="Could not find any matching "):
             TablesHandler.from_inputs(
                 mock_sdata, sampleid="missing", images="hires_image"
             )

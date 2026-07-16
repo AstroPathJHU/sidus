@@ -1,7 +1,7 @@
 {% if obj.display and is_own_page and not obj.is_top_level_object %}
-
-:py:mod:`~{{ obj.id }}`
-============{{ "=" * obj.id|length }}
+{# Use the object id for reference in case of conflicts #}
+:py:mod:`~.{{ obj.id }}`
+{{ "=" * obj.id|length }}{{ "=" * 100 }}
 
 .. py:module:: {{ obj.name }}
 
@@ -10,106 +10,115 @@
 
    {{ obj.docstring|indent(3) }}
       {% endif %}
-      {% set visible_children = obj.children -%}
-      
-      {% for type in ["class", "function", "exception"] %}
-         {% set items = visible_children | selectattr("type", "equalto", type) | list %}
-
-         {% if items %}
-            {% set mod_items = [] %}
-            {% set has_original = [] %}
-            {%- for item in items -%}
-               {% if obj.qual_name in item.obj["original_path"] %}
-                  {% set _ = mod_items.append(item) %}
-               {% endif %}
-               {% if not item.obj["original_path"] %}
-                  {% set _ = mod_items.append(item) %}
-                  {% set _ = has_original.append(item) %}
-               {% endif %}
-            {%- endfor %}
-            {% if mod_items %}
-
-`{{ obj.short_name }}` {{ type | capitalize }}{% if type == 'class' %}e{% endif %}s
-{{ "-" * obj.short_name|length }}------------
-               {% if has_original %}
+      {% set visible_children = obj.children %}
+      {% block contents %}
+      {% set visible_types = ["class", "function", "exception"] %}
+      {% set visible_typed_children = 
+         visible_children
+         | selectattr("type", "in", visible_types) 
+         | list %}
+      {% set own_page_typed_children = visible_typed_children | selectattr("imported", "equalto", False) | list %}
+      {% set inherited_typed_children = visible_typed_children | selectattr("imported", "equalto", True) | list %}
+      {% if own_page_typed_children %}
 .. toctree::
    :hidden:
 
-                  {% for item in has_original %}
+         {% for type in visible_types %}
+            {% set own_page_children = own_page_typed_children | selectattr("type", "equalto", type) | list %}
+            {% if own_page_children %}
+               {% for item in own_page_children %}
    {{ item.include_path }}
-                  {% endfor %}
-               {% endif %}
+               {% endfor %}
+            {% endif %}
+         {% endfor %}
+      {% endif %}
+
+      {% for type in visible_types %}
+         {% set own_page_children = own_page_typed_children | selectattr("type", "equalto", type) | list %}
+         {% set inherited_children = inherited_typed_children | selectattr("type", "equalto", type) | list %}
+         {% if own_page_children or inherited_children %}
+
+:mod:`~.{{ obj.id }}` *{{ type | capitalize }}{% if type == 'class' %}e{% endif %}s*
+{{ "-" * obj.id | length }}{{ "-" * 100 }}
 
 .. autoapisummary::
+   :signatures: none
 
-               {% for item in mod_items %}
-                  {% if item.obj["original_path"] %}
+            {% if own_page_children %}
+               {% for item in own_page_children %}
+   {{ item.id }}
+               {% endfor %}
+            {% endif %}
+            {% if inherited_children %}
+               {% for item in inherited_children %}
+                  {% if obj.id in item.obj["original_path"] %}
    {{ item.obj["original_path"] }}
-                  {% else %}
-   {{ item.obj["full_name"] }}
                   {% endif %}
                {% endfor %}
             {% endif %}
+         
          {% endif %}
       {% endfor %}
-
+      {% endblock %}
       {% block subpackages %}
       {% set visible_subpackages = obj.subpackages | selectattr("display") | list %}
       {% set visible_submodules = obj.submodules | selectattr("display") | list %}
-      {% if visible_subpackages or visible_submodules %}
+      {% set visible_submodules = (visible_subpackages + visible_submodules)|sort %}
+      {% if visible_submodules %}
 
-`{{ obj.short_name }}` Module References
-{{ "-" * obj.id|length }}------------
+:mod:`~.{{ obj.id }}` *Module Reference*
+{{ "-" * obj.id | length }}{{ "-" * 100 }}
 
 .. toctree::
    :hidden:
 
-         {% for subpackage in visible_subpackages %}
-   {{ subpackage.include_path }}
-         {% endfor %}
          {% for submodule in visible_submodules %}
    {{ submodule.include_path }}
          {% endfor %}
 
 .. autoapisummary::
+   :signatures: none
 
-         {% for subpackage in visible_subpackages %}
-   {{ subpackage.id }}
-         {% endfor %}
          {% for submodule in visible_submodules %}
    {{ submodule.id }}
          {% endfor %}
-
       {% endif %}
       {% endblock %}
-
       {% block data %}
       {% set possible_types = obj.children
          | selectattr("type", "equalto", "data")
          | selectattr("is_special_member", "equalto", False)
          | selectattr("imported", "equalto", False)
          | list %}
-
       {% if possible_types %}
 
-`{{ obj.short_name }}` Contents
-{{ "-" * obj.short_name|length }}------------
+:mod:`~.{{ obj.id }}` *Contents*
+{{ "-" * obj.id | length }}{{ "-" * 100 }}
+         {% set own_page_possible_type = possible_types
+            | selectattr("type", "in", own_page_types)
+            | list %}
+         {% if own_page_possible_type %}
 
 .. toctree::
    :hidden:
 
-         {% for obj_item in possible_types %}
+            {% for obj_item in own_page_possible_type %}
    {{ obj_item.include_path }}
-         {% endfor %}
+            {% endfor %}
+         {% endif %}
 
 .. autoapisummary::
-
+   :signatures: none
+   
          {% for obj_item in possible_types %}
    {{ obj_item.id }}
          {% endfor %}
+         {% for obj_item in possible_types %}
+            {% if obj_item.type not in own_page_types %}
 
+{{ obj_item.render()|indent(3) }}
+            {% endif %}
+         {% endfor %}
       {% endif %}
       {% endblock %}
-      
-
 {% endif %}

@@ -144,9 +144,15 @@ class ApplyTransforms:
         return a @ coords + b[:, None]
 
     def _apply_displacement_field_to_points(
-        self, coords: np.ndarray, displacement_field: Displacements
+        self, coords: np.ndarray, displacement_field: BaseTransformation
     ):
         """Apply a displacement field to the input data."""
+        if not isinstance(displacement_field, Displacements):
+            msg = (
+                "Expected a Displacements transform, got "
+                f"{type(displacement_field).__name__!r}."
+            )
+            raise TypeError(msg)
         d_field = displacement_field.displacements
         p = ImageProperties.from_spatial_image(d_field)
         #
@@ -164,7 +170,7 @@ class ApplyTransforms:
     def _apply_transform(
         self,
         coords: np.ndarray,
-        tform: BaseTransformation | Displacements,
+        tform: BaseTransformation,
     ) -> np.ndarray:
         """Apply a single transform to the input points."""
         if isinstance(tform, Displacements):

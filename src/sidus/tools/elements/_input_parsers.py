@@ -92,7 +92,8 @@ class _ElementInputParser:
                 f"Received data of type {type(data).__name__}, which "
                 f"matches element type {element_type!r}, but an "
                 f"element id was also provided for that type: "
-                f"{element_ids[element_type]!r}."
+                f"{element_ids[element_type]!r}. Both cannot be provided "
+                "at the same time."
             )
             raise ValueError(msg)
         #

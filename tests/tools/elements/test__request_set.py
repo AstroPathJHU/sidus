@@ -46,7 +46,7 @@ class TestElementRequestSet:
     def test_init_rejects_sample_base_without_request(self):
         """Sample-base configs must correspond to requested samples."""
         with pytest.raises(
-            ValueError, match="not present in sample or element"
+            ValueError, match="must also correspond to a requested sample"
         ):
             ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
 
@@ -188,7 +188,7 @@ class TestElementRequestSetCandidates:
 
     def test_requests_for_sample_rejects_multiple_sample_defaults(self):
         """Only one default sample request may apply to a sample."""
-        with pytest.raises(ValueError, match="Multiple sample base"):
+        with pytest.raises(ValueError, match="Multiple sample"):
             ElementRequestSet(
                 sample=[
                     ElementRequest(sampleid="sampleA", kwargs={"foo": 1}),

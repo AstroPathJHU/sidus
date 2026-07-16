@@ -4,8 +4,9 @@ from spatialdata._io._utils import _get_transformations_from_ngff_dict
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataTree
 
-from sidus.io.loaders._images import ImageInputTypes, read_image
+from sidus.io.loaders._images import read_image
 from sidus.io.loaders._transforms import validate_transform_dict
+from sidus.shared._types import ImageInputTypes
 
 
 def _read_as_spatialdata_image(image_path: ImageInputTypes, prefix=None):

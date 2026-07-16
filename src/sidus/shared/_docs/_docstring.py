@@ -14,8 +14,15 @@ from pathlib import Path
 from types import GetSetDescriptorType, MemberDescriptorType, ModuleType
 from typing import Any, ClassVar, MethodDescriptorType, MethodWrapperType
 
+import astroid.nodes
 import nbformat as nbf
+from autoapi import _astroid_utils
+from autoapi.directives import AutoapiSummary
+from docutils import nodes
+from sphinx import addnodes
+from sphinx.domains.python import PyAttribute, PyFunction, PyMethod
 from sphinx.util import logging
+from sphinx.util.console import colorize
 from sphinx.util.docstrings import prepare_docstring
 from sphinx.util.typing import restify
 
@@ -43,6 +50,71 @@ TYPE_ALIASES = {
     "pandas.core.series.Series": "pandas.Series",
     "awkward.highlevel.Array": "ak.Array",
 }
+RETURN_ANNOTATION = "return"
+
+_original_resolve_annotation = (
+    _astroid_utils._resolve_annotation  # noqa: SLF001
+)
+
+
+def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
+    if (
+        isinstance(annotation, astroid.nodes.Const)
+        and annotation.value is Ellipsis
+    ):
+        return "..."
+
+    return _original_resolve_annotation(annotation)
+
+
+class AutoapiSummaryNoSignature(AutoapiSummary):
+    def get_items(self, names):
+        items = super().get_items(names)
+
+        return [
+            (display_name, "", summary, real_name)
+            for display_name, signature, summary, real_name in items
+        ]
+
+
+class LabeledPyFunction(PyFunction):
+    def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
+        return [
+            addnodes.desc_sig_keyword("", "function"),
+            addnodes.desc_sig_space(),
+            *super().get_signature_prefix(sig),
+        ]
+
+
+class LabeledPyAttribute(PyAttribute):
+    def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
+        return [
+            addnodes.desc_sig_keyword("", "attribute"),
+            addnodes.desc_sig_space(),
+            *super().get_signature_prefix(sig),
+        ]
+
+
+class LabeledPyMethod(PyMethod):
+    def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
+        prefix = list(super().get_signature_prefix(sig))
+
+        special = {
+            "abstract",
+            "abstractmethod",
+            "async",
+            "classmethod",
+            "final",
+            "staticmethod",
+        }
+
+        if not special.intersection(self.options):
+            prefix[:0] = [
+                addnodes.desc_sig_keyword("", "method"),
+                addnodes.desc_sig_space(),
+            ]
+
+        return prefix
 
 
 def recursive_subclasses(cls):
@@ -220,6 +292,51 @@ class _KwdocSubstitution:
 interpd = _KwdocSubstitution()
 
 
+def docs_logger(
+    msg,
+    _type="warning",
+    what=None,
+    name=None,
+    obj=None,
+    *,
+    raise_exception=False,
+):
+    """Get a logger for the docs."""
+    # we don't want to import the sidus logger to avoid circular imports
+    # but we need to log things for docstrings, so we will use the root
+    # logger and set the level to INFO, this way we can use the logger without
+    # worrying about circular imports and we can still see the logs if needed
+
+    logger = logging.getLogger(__name__)
+    prefix = colorize("bold", "[SIDUS DOCS] ")
+    #
+    qualname = getattr(obj, "__qualname__", None)
+    obj = qualname or obj
+    #
+    additional_info = []
+    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
+        if val is not None:
+            additional_info.append(f"{n}={val!s}")
+    #
+    if additional_info:
+        msg = msg + " " + ", ".join(additional_info)
+    #
+    if _type.lower() == "info":
+        logger.info("%s %s", prefix, colorize("darkgreen", msg))
+    elif _type.lower() == "warning":
+        logger.warning("%s %s", prefix, colorize("darkred", msg))
+    elif _type.lower() == "error":
+        logger.error("%s %s", prefix, colorize("darkred", msg))
+        if raise_exception:
+            raise ValueError(msg)
+    else:
+        logger.error(
+            "%s Invalid log type: %s - message: %s", prefix, _type, msg
+        )
+        msg = f"Invalid log type: {_type}"
+        raise ValueError(msg)
+
+
 def _get_fully_qualified_name(
     obj: Any, name: str, pkg: ModuleType, cls: type | None = None
 ) -> str | None:
@@ -300,20 +417,6 @@ def _docstring_match_score(obj, target):
     return len([line for line in target if line in candidate and line.strip()])
 
 
-def _select_best_match(matches, lines=None):
-    """Select the best object match for a Sphinx docstring event."""
-    target = prepare_docstring("\n".join(lines or []))
-    scored = [
-        (_docstring_match_score(obj, target), qualname, obj)
-        for qualname, obj in matches
-    ]
-    #
-    scored.sort(key=lambda item: item[0], reverse=True)
-    best_score = scored[0][0]
-    best_matches = [item for item in scored if item[0] == best_score]
-    return best_matches[0][2]
-
-
 def find_object_to_process(
     pkg_index: dict[str, dict[str, Any]],
     what: str,
@@ -350,42 +453,20 @@ def find_object_to_process(
         )
         raise ValueError(msg)
     #
-    return _select_best_match(matches, lines)
+    target = prepare_docstring("\n".join(lines or []))
+    scored = [
+        (_docstring_match_score(obj, target), qualname, obj)
+        for qualname, obj in matches
+    ]
+    #
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score = scored[0][0]
+    best_matches = [item for item in scored if item[0] == best_score]
+    #
+    return best_matches[0][2]
 
 
-def _get_type_string(annotations, arg_name):
-    """Check if a typestring contains any registered type aliases."""
-    arg_type = annotations[arg_name]
-    #
-    if isinstance(arg_type, InitVar):
-        arg_type = arg_type.type
-    #
-    if isinstance(arg_type, str):
-        typestring = arg_type
-    else:
-        typestring = restify(arg_type, "smart")
-    #
-    for full_name, short_name in TYPE_ALIASES.items():
-        if full_name in typestring:
-            typestring = typestring.replace(full_name, short_name)
-    #
-    return f":type {arg_name}: {typestring}"
-
-
-def update_arg_line(annotations, line_content, arg_name):
-    """For the first line of an argument add typing definitions and format."""
-    arg_len = len(f"{arg_name}:")
-    line_content = line_content[arg_len:]
-    #
-    typestring = (
-        _get_type_string(annotations, arg_name)
-        if arg_name in annotations
-        else ""
-    )
-    #
-    arg_name = arg_name.replace("*", "\\*")
-    #
-    return f":param {arg_name}:{line_content}\n{typestring}"
+VAR_ARGS = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
 
 
 def _prepare_docstring(obj: Any) -> list[str]:
@@ -394,109 +475,86 @@ def _prepare_docstring(obj: Any) -> list[str]:
     #
     params = inspect.signature(obj).parameters
     arg_names = [
-        name
-        for name, param in params.items()
-        if param.kind
-        not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        name for name, param in params.items() if param.kind not in VAR_ARGS
     ]
     # types not in the signature are those that were added via the
     # ``_docstring.interpd`` decorator.
     annotations = get_type_annotations(obj)
-    annotations = {k: v for k, v in annotations.items() if k not in arg_names}
-    #
-    is_args_section = False
-    lines_to_remove = []
-    in_kwargs_section = False
-    arg_names = []
-    # edit the args sections for :param:
-    for idx, line in enumerate(doc_lines):
-        #
-        if "Args:" in line:
-            doc_lines[idx] = ""
-            is_args_section = True
-            continue
-        #
-        if not is_args_section:
-            continue
-        #
-        if line == "":  # end of args
-            break
-        #
-        if line.strip().startswith("**kwargs:"):
-            in_kwargs_section = True
-            lines_to_remove.append(idx)
-            continue
-        #
-        indent = len(line) - len(line.lstrip())
-        line_content = line.lstrip()
-        #
-        if in_kwargs_section:
-            if indent == INDENT:
-                in_kwargs_section = False
-            else:
-                lines_to_remove.append(idx)
-                continue
-        #
-        if indent == INDENT:
-            arg_name = line_content.split(":", 1)[0]
-            if arg_name in arg_names:
-                in_kwargs_section = True
-                lines_to_remove.append(idx)
-                continue
-            arg_names.append(arg_name)
-            doc_lines[idx] = update_arg_line(
-                annotations, line_content, arg_name
-            )
-        #
-    for index in sorted(lines_to_remove, reverse=True):
-        del doc_lines[index]
-    #
-    return doc_lines
-
-
-def docs_logger(
-    msg,
-    _type="warning",
-    what=None,
-    name=None,
-    obj=None,
-    *,
-    raise_exception=False,
-):
-    """Get a logger for the docs."""
-    # we don't want to import the sidus logger to avoid circular imports
-    # but we need to log things for docstrings, so we will use the root
-    # logger and set the level to INFO, this way we can use the logger without
-    # worrying about circular imports and we can still see the logs if needed
-
-    logger = logging.getLogger(__name__)
-    prefix = "[SIDUS DOCS]:"
-    #
-    qualname = getattr(obj, "__qualname__", None)
-    obj = qualname or obj
-    #
-    additional_info = []
-    for n, val in zip(["what", "name", "obj"], [what, name, obj], strict=True):
-        if val is not None:
-            additional_info.append(f"{n}={val!s}")
-    #
-    if additional_info:
-        msg = msg + " " + ", ".join(additional_info)
-    #
-    if _type.lower() == "info":
-        logger.info("%s %s", prefix, msg)
-    elif _type.lower() == "warning":
-        logger.warning("%s %s", prefix, msg)
-    elif _type.lower() == "error":
-        logger.error("%s %s", prefix, msg)
-        if raise_exception:
-            raise ValueError(msg)
-    else:
-        logger.error(
-            "%s Invalid log type: %s - message: %s", prefix, _type, msg
+    annotations = {
+        k: v
+        for k, v in annotations.items()
+        if k not in arg_names and k != RETURN_ANNOTATION
+    }
+    if not annotations:
+        return doc_lines
+    # find the lines with <indent>+argname: for each argument
+    arg_positions = {
+        line.split(":", 1)[0].lstrip(): idx
+        for idx, line in enumerate(doc_lines)
+        if any(line.lstrip().startswith(f"{name}:") for name in annotations)
+    }
+    if not arg_positions:
+        return doc_lines
+    # add type annotations
+    for arg_name, idx in arg_positions.items():
+        arg_type = annotations.get(arg_name)
+        if isinstance(arg_type, InitVar):
+            arg_type = arg_type.type
+        typestring = restify(arg_type, "smart")
+        type_aliases = {
+            full_name: short_name
+            for full_name, short_name in TYPE_ALIASES.items()
+            if full_name in typestring
+        }
+        for full_name, short_name in type_aliases.items():
+            typestring = typestring.replace(full_name, short_name)
+        doc_lines[idx] = doc_lines[idx].replace(
+            f"{arg_name}:", f"{arg_name} ({typestring}):"
         )
-        msg = f"Invalid log type: {_type}"
-        raise ValueError(msg)
+    # remove kwargs section if it exists
+    idx = next(
+        (
+            i
+            for i, line in enumerate(doc_lines)
+            if line.lstrip().startswith("**kwargs:")
+        ),
+        None,
+    )
+    if idx is None:
+        return doc_lines
+    #
+    to_remove = []
+    for j in range(idx, len(doc_lines)):
+        if doc_lines[j] == "":
+            break
+        to_remove.append(j)
+    #
+    return [line for idx, line in enumerate(doc_lines) if idx not in to_remove]
+
+
+# pylint: disable=unused-argument
+def sphinx_elements_to_skip(
+    app,  # noqa: ARG001
+    what,
+    name,
+    obj,
+    skip,
+    options,  # noqa: ARG001
+):
+    """Skip private and inherited elements from the docs autoapi."""
+    #
+    if what in ("module", "package") and (
+        any(module in name for module in MODULES_TO_SKIP)
+    ):
+        docs_logger(f"Skipping module {name}", "info", what, name, obj)
+        return True
+    if (
+        what in INHERITED_ELEMENTS_TO_SKIP
+        and obj.inherited
+        and ("._" in name or name.endswith("with_traceback"))
+    ) or any(what == a and name.endswith(b) for a, b in NAMES_TO_SKIP):
+        return True
+    return skip
 
 
 def preprocess_notebooks(app):
@@ -522,28 +580,3 @@ def preprocess_notebooks(app):
 
         if edited:
             nbf.write(ntbk, ipath)
-
-
-# pylint: disable=unused-argument
-def sphinx_elements_to_skip(
-    app,  # noqa: ARG001
-    what,
-    name,
-    obj,
-    skip,
-    options,  # noqa: ARG001
-):
-    """Skip private and inherited elements from the docs autoapi."""
-    #
-    if what == "package" and (
-        any(module in name for module in MODULES_TO_SKIP)
-    ):
-        docs_logger(f"Skipping module {name}", "info", what, name, obj)
-        return True
-    if (
-        what in INHERITED_ELEMENTS_TO_SKIP
-        and obj.inherited
-        and ("._" in name or name.endswith("with_traceback"))
-    ) or any(what == a and name.endswith(b) for a, b in NAMES_TO_SKIP):
-        return True
-    return skip

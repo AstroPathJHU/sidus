@@ -35,7 +35,6 @@ nitpicky = True
 classes_to_ignore = [
     "datashader.reductions.Reduction",
     "matplotlib.typing.ColorType",
-    "Ellipsis",
     "numpy.typing.NDArray",
 ]
 nitpick_ignore = [("py:class", name) for name in classes_to_ignore]
@@ -46,13 +45,11 @@ extensions = [
     "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx.ext.autodoc",
-    "_extens.force_interpd",
     "sphinx_design",
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.extlinks",
-    "sphinx.ext.todo",
+    "_extens.force_interpd",
 ]
-autosummary_generate = False  # sphinx.ext.autosummary
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
@@ -76,7 +73,7 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),
-    "shapely": ("https://readthedocs.io", None),
+    "shapely": ("https://shapely.readthedocs.io/en/latest/", None),
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/20", None),
     "spatialdata": ("https://spatialdata.scverse.org/en/stable", None),
     "spatialdata_io": (
@@ -115,28 +112,34 @@ html_theme_options = {
         },
     ],
 }
+autosummary_generate = False  # sphinx.ext.autosummary
 #
 # -- Options for autosectionlabel --------------------------------------------
 #
 autosectionlabel_prefix_document = True
+autosectionlabel_maxdepth = 1
 #
-# -- Options for autodoc -----------------------------------------------------
+# -- Options for the start ---------------------------------------------------
+#
+napoleon_use_admonition_for_examples = True
+napoleon_preprocess_types = True
+#
+autodoc_typehints = "description"
+autodoc_typehints_description_target = "all"
 #
 python_use_unqualified_type_names = True
-napoleon_preprocess_types = True
-autodoc_typehints = "description"
+add_module_names = False
 #
 # -- Options for autoapi -----------------------------------------------------
 #
 autoapi_root = "_generated"
 autoapi_dirs = [pathlib.Path(f"../src/{pkg_name}")]
-autoapi_own_page_level = "attribute"
+autoapi_own_page_level = "function"
 autoapi_keep_files = False
 autoapi_options = [
     "members",
     "inherited-members",
     "show-inheritance",
-    "show-module-summary",
     "private-members",
     "undoc-members",
 ]

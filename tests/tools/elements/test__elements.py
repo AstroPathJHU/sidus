@@ -192,6 +192,13 @@ class TestElementRequestParser:
             sampleid="sampleA",
         )
 
+    def test_should_raise_when_value_is_invalid(self):
+        """Invalid values raise TypeError with element type and key context."""
+        with pytest.raises(
+            TypeError, match="Invalid input type for element request"
+        ):
+            ElementRequest.parse("tables", object(), name="cells")
+
 
 class TestElementRequestDirectInput:
     """Coverage for direct ElementRequest parsing."""
@@ -260,16 +267,16 @@ class TestElementRequestDirectInput:
         )
 
         with pytest.raises(
-            ValueError, match=r"generated key.*mapping key/name or sampleid"
+            ValueError, match="The key already exists in the SpatialData"
         ):
             ElementRequest.parse(
                 "images", image, sampleid="sampleA", sdata=sdata
             )
 
-    def test_should_raise_when_value_is_invalid(self):
+    def test_should_raise_when_type_is_invalid(self, mock_image):
         """Invalid values raise TypeError with element type and key context."""
-        with pytest.raises(TypeError, match=r"for key 'cells'"):
-            ElementRequest.parse("tables", object(), name="cells")
+        with pytest.raises(TypeError, match="of type 'images', but"):
+            ElementRequest.parse("tables", mock_image, name="cells")
 
 
 class TestLayerHelpers:

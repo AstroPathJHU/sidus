@@ -177,9 +177,11 @@ def _test_spatial_image(
         DataArray spatial image.
     """
     if n_channels < 0:
-        raise ValueError("n_channels must be non-negative")
+        msg = f"n_channels must be non-negative, got {n_channels}"
+        raise ValueError(msg)
     if ndim < 3:
-        raise ValueError("ndim must be at least 3")
+        msg = f"ndim must be at least 3, got {ndim}"
+        raise ValueError(msg)
     if shape is None:
         shape = (512, 512)
 

@@ -269,8 +269,9 @@ class ElementRequestSet:
                 r.sampleid == sampleid for r in self._sample + self.element
             ):
                 msg = (
-                    f"Sample base config for {sampleid!r} is not present in "
-                    "sample or element requests. Each sample_base key must "
+                    f"Sample-level configuration for {sampleid!r} is not "
+                    "present in either the 'sample' or 'element' requests. "
+                    "The 'sample' key in the configuration must also "
                     "correspond to a requested sample."
                 )
                 raise ValueError(msg)
@@ -287,12 +288,12 @@ class ElementRequestSet:
                 continue
             #
             msg = (
-                "Multiple sample default requests found for sampleid "
+                "Multiple sample requests found for sampleid "
                 f"{sample.sampleid!r}: "
                 f"{[sample_defaults[sample.sampleid], sample]}. "
-                "Each sampleid can only have one default request. Please "
-                "combine requests or ensure that unique configurations "
-                "have unique name aliases assigned."
+                "Each sampleid should have only one request without any "
+                "additional configuration. Please combine requests or ensure "
+                "that unique configurations have unique name aliases assigned."
             )
 
             raise ValueError(msg)

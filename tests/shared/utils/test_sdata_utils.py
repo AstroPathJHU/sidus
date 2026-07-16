@@ -2,9 +2,7 @@
 
 import pytest
 
-from sidus.shared.utils.sdata_utils import (
-    lookup_element,
-)
+from sidus.shared.utils.sdata_utils import lookup_element
 
 
 class TestLookupElement:
@@ -37,7 +35,7 @@ class TestLookupElement:
     @pytest.mark.parametrize(
         ("label", "expected"),
         [
-            ("shapes", ["test_shapes", "test2_shapes"]),
+            ("shapes", ["test_shapes", "dummy_shapes"]),
             ("shape", []),
             ("test_shape", []),
             ("test_shapes", ["test_shapes"]),
@@ -45,8 +43,6 @@ class TestLookupElement:
     )
     def test_with_label(self, mock_sdata, label, expected):
         """Lookup by label when sampleid is None."""
-        if len(expected) == 2:
-            mock_sdata["test2_shapes"] = mock_sdata["test_shapes"].copy()
         elements = lookup_element(mock_sdata.shapes, label)
         assert elements == expected
 
@@ -60,11 +56,11 @@ class TestLookupElement:
     def test_errors(self, mock_sdata):
         """Test lookup_element method raises expected errors."""
         with pytest.raises(
-            ValueError, match=r"Either 'element label' or 'sampleid' must be.*"
+            ValueError, match="Either 'element label' or 'sampleid' must be"
         ):
             lookup_element(mock_sdata.shapes)
         with pytest.raises(
-            ValueError, match=r"Could not find any matching elements for.*"
+            ValueError, match="Could not find any matching elements for"
         ):
             lookup_element(
                 mock_sdata.shapes,
@@ -75,16 +71,16 @@ class TestLookupElement:
             )
 
         with pytest.raises(
-            ValueError, match=r"Expected 2 elements, but found 1 elements:.*"
+            ValueError, match="Expected 2 elements, but found 1 elements:"
         ):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected=2)
 
         with pytest.raises(
-            TypeError, match=r"Lookup element label must be a string.*"
+            TypeError, match="Lookup element label must be a string"
         ):
             lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
         with pytest.raises(
-            TypeError, match=r"Lookup sampleid must be a string or int.*"
+            TypeError, match="Lookup sampleid must be a string or int"
         ):
             lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)

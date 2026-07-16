@@ -86,30 +86,47 @@ class DataElementType(BaseStrEnum):
             return cls(SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)])
         return None
 
-    @classmethod
+    @staticmethod
     def is_type(
-        cls,
         value: str | Self | None,
         element_type: str | Self | list[str | Self] | None = None,
         *,
         none_as_all: bool = True,
     ) -> bool:
         """Check if this element type matches a given string or enum value."""
-        element_type = cls.parse(element_type, none_as_all=True)
+        element_type = DataElementType.parse(element_type, none_as_all=True)
         if none_as_all:
             return value is None or value in element_type
         return value is not None and value in element_type
 
-    @classmethod
+    @staticmethod
+    def validate_type(
+        value: str | Self | None,
+        element_type: str | Self | list[str | Self] | None = None,
+        *,
+        none_as_all: bool = True,
+    ) -> None:
+        """Validate that this element type matches another."""
+        if not DataElementType.is_type(
+            value, element_type, none_as_all=none_as_all
+        ):
+            raise DataElementTypeError(element_type, element=value)
+
+    @staticmethod
     def is_data_element_type(
-        cls,
         data: Any,
         element_type: str | Self | list[str | Self] | None = None,
         coordinate_system: str | None = None,
+        *,
+        validate: bool = False,
     ) -> bool:
         """Check if this direct data object matches a given element type."""
-        _type = cls.from_data(data, coordinate_system)
-        return _type is not None and cls.is_type(_type, element_type)
+        _type = DataElementType.from_data(data, coordinate_system)
+        if _type is None:
+            return False
+        if validate:
+            DataElementType.validate_type(_type, element_type)
+        return DataElementType.is_type(_type, element_type)
 
 
 @dataclass
@@ -273,7 +290,7 @@ class ElementRequest:
         e = element
         #
         if DataElementType.is_data_element_type(
-            e, element_type, coordinate_system
+            e, element_type, coordinate_system, validate=True
         ):
             return cls._from_element_type(
                 e, sampleid, name, sdata, coordinate_system, kwargs
@@ -296,7 +313,7 @@ class ElementRequest:
             return cls(element_type, e, sampleid, name, kwargs=kwargs)
         #
         raise InvalidElementRequestInputTypeError(
-            element_type, e, sampleid, name
+            e, element_type, sampleid, name
         )
 
 
