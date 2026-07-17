@@ -47,7 +47,8 @@ class TestElementResolverDirectElementInput:
             return _test_polygons()
         if element_type == "tables":
             return AnnData(np.zeros((3, 1)))
-        raise ValueError(f"Unknown element type: {element_type}")
+        msg = f"Unknown element type: {element_type}"
+        raise ValueError(msg)
 
     @pytest.mark.parametrize(
         ("requested", "element", "config_cls"),

@@ -369,6 +369,14 @@ class TestQueryConfigSet:
         out = QueryConfigSet.parse({"phenotype": ["CD8", "Treg"]})
         assert out.queries[0].value == ["CD8", "Treg"]
 
+    def test_parse_normalizes_submapping_values_to_queries(self):
+        """A mapping maps each key to a QueryConfig from its value."""
+        out = QueryConfigSet.parse(
+            {"phenotype": {"value": ["CD8", "Treg"], "var_column": "phenotype"}}
+        )
+        assert out.queries[0].value == ["CD8", "Treg"]
+        assert out.queries[0].var_column == "phenotype"
+
     def test_parse_flattens_sequence_entries_in_order(self):
         """Sequence entries are flattened and repeated fields are preserved."""
         out = QueryConfigSet.parse(

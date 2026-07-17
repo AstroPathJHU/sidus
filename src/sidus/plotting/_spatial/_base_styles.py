@@ -66,6 +66,7 @@ class SpatialStyleBase:
         """
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
         data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
+        _ = fld_kwargs.pop("resolved_column", None)
         return cls(data=data, **fld_kwargs)
 
     @classmethod
@@ -110,6 +111,7 @@ class SpatialStyleBase:
         )
         fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
         data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
+        _ = fld_kwargs.pop("resolved_column", None)
         #
         return cls(data=data, **fld_kwargs)
 
@@ -161,16 +163,9 @@ class SpatialStyleBase:
             if not config:
                 continue
             for key, value in config.items():
-                if (
-                    key in out
-                    and key == "column"
-                    and isinstance(value, Mapping)
-                ):
-                    if value and value.get("index") is not None:
-                        continue
-                    if value.get("queries", {}):
-                        out[key] = value.get("queries")
-                #
+                if key in ("groups", "column"):
+                    if value.get("queries", []):
+                        out[key] = value
                 elif value is not None:
                     out[key] = value
                 #

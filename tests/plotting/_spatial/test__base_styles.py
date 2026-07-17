@@ -15,6 +15,7 @@ from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
 )
+from sidus.tools.elements._query_config import QueryConfigSet
 
 # pylint: disable=protected-access
 
@@ -49,10 +50,11 @@ class TestSpatialStyleBase:
         assert out.color == "red"
         assert out.alpha == pytest.approx(0.2)
 
-    def test_keep_first_column_mapping_when_new_value_is_index(self):
+    def test_keep_first_column_mapping_when_new_value_is_empty(self):
         """Special-case merge should keep prior column mapping."""
         merged = SpatialStyleBase._merge_dicts(
-            {"column": {"my_col": 1}}, {"column": {"index": 1}}
+            {"column": QueryConfigSet({"my_col": 1})},
+            {"column": QueryConfigSet()},
         )
         assert merged["column"] == {"my_col": 1}
 

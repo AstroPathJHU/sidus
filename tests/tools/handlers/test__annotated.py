@@ -16,7 +16,6 @@ class TestShapesHandler:
         shape_handler = ShapesHandler.from_inputs(
             mock_sdata, "test", column=column
         )
-
         shapes = shape_handler.get_shapes()
         shape = shapes["test_shapes"]
         #
@@ -125,7 +124,7 @@ class TestShapesHandler:
         bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
         assert bbox_out == bbox
         #
-        assert shape.shape == (6, 7)
+        assert shape.shape == (6, 6)
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox

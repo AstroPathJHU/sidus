@@ -583,7 +583,7 @@ def _mock_sdata(
         if all(isinstance(v, str) for v in vals):
             table.obs[col] = pd.Categorical(vals)
         else:
-            table.obs[col] = pd.Series(vals, dtype=float)
+            table.obs[col] = vals
     #
     table.obs["cell_id"] = cell_ids.array
     table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * n_cells)

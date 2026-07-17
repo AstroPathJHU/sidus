@@ -112,6 +112,7 @@ html_theme_options = {
         },
     ],
 }
+#
 autosummary_generate = False  # sphinx.ext.autosummary
 #
 # -- Options for autosectionlabel --------------------------------------------

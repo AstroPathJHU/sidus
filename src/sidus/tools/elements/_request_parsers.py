@@ -496,10 +496,6 @@ class _AnnotationParser:
         #
         if element.column.queries:
             return element
-        # set the "index" column as the default without column filters
-        index_names = _get_index_name(self.sdata[element.element_id])
-        index_name = "index" if not index_names else index_names[0]
-        element.column = QueryConfigSet.parse(index_name)
         #
         return element
 

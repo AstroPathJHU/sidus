@@ -1,6 +1,5 @@
 """Classes for rendering shapes in spatial plots."""
 
-from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -96,7 +95,7 @@ class ShapesGeomRender:
         colors = []
         for geom, group in zip(
             self.style.data.geometry,
-            self.style.data[self.style.column],
+            self.style.data[self.style.resolved_column],
             strict=True,
         ):
             if geom.boundary.is_empty:
@@ -136,7 +135,7 @@ class ShapesGeomRender:
         if self.style.edgecolor or _is_point(self.style.data):
             return
         #
-        if self.style.column:
+        if self.style.resolved_column:
             self._column_boundaries()
             return
         #
@@ -213,8 +212,10 @@ class DatashaderRender:
 
     def resolve_data_values(self):
         """Apply coordinate transformation to data values for datashader."""
-        if self.style.column:
-            self.style.data.dropna(subset=[self.style.column], inplace=True)
+        if self.style.resolved_column:
+            self.style.data.dropna(
+                subset=[self.style.resolved_column], inplace=True
+            )
         if isinstance(self.style.data, GeoDataFrame):
             self.style.data = _geom_to_point(self.style.data)
             #
@@ -303,28 +304,9 @@ class AnnotatedRendererFactory:
         self._init_style = style
         self.style = style
 
-    def _resolve_column(self) -> None:
-        # parsed initially by style._merge_dicts in style.from_element
-        column = None
-        column_filter = self.style.column
-        #
-        if column_filter:
-            if isinstance(column_filter, Mapping):
-                column = next(iter(column_filter.keys()))
-            elif isinstance(column_filter, str):
-                column = column_filter
-            else:
-                msg = (
-                    f"Unsupported column filter type: {type(column_filter)}. "
-                    f"for column filter - {column_filter}"
-                )
-                raise ValueError(msg)
-        #
-        return column, column_filter
-
     def _is_discrete(self, ganno: GeoDataFrame) -> bool:
         #
-        if self.style.column is None:
+        if self.style.resolved_column is None:
             return False
         #
         if self.style.categorical is not None:
@@ -332,7 +314,7 @@ class AnnotatedRendererFactory:
         #
         return (
             hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
-        ) or _is_discrete(ganno[self.style.column])
+        ) or _is_discrete(ganno[self.style.resolved_column])
 
     def _resolve_cmap(
         self, ganno: GeoDataFrame, backend: str, *, discrete=True
@@ -350,7 +332,7 @@ class AnnotatedRendererFactory:
         #
         self.style.cmap = validate_dataframe_cmap(
             cmap=self.style.cmap,
-            column=self.style.column,
+            column=self.style.resolved_column,
             data_df=ganno,
             plotting_backend=backend,
             categorical=discrete,
@@ -419,11 +401,10 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
 
     def _resolve_column_for_shapes(self, shape_type: str) -> None:
         """Resolve column for shapes based on shape type."""
-        column, column_filter = self._resolve_column()
-        if self.style.color is not None or (
-            column_filter and column in ("cellid", "cell_id", "spot_id")
-        ):
-            column = None
+        self.style.resolve_column()
+        column = (
+            self.style.resolved_column if self.style.color is None else None
+        )
         #
         if (
             shape_type == "annos"
@@ -432,7 +413,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         ):
             column = "lname"
         #
-        self.style.column = column
+        self.style.resolved_column = column
 
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: str
@@ -473,8 +454,8 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         self._resolve_column_for_shapes(shape_type)
         #
         if (
-            self.style.column is not None
-            and ganno[self.style.column].isnull().all()
+            self.style.resolved_column is not None
+            and ganno[self.style.resolved_column].isnull().all()
         ):
             return None
         #
@@ -496,7 +477,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             )
             #
             if discrete:
-                _column_to_category(ganno, self.style.column)
+                _column_to_category(ganno, self.style.resolved_column)
             #
         elif self.style.backend == "datashader":
             #
@@ -552,11 +533,11 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         """Resolve style and merged kwargs for point geometries."""
         #
         self._update_points_style(element_id, panno)
-        self.style.column, _ = self._resolve_column()
+        self.style.resolve_column()
         #
         if (
-            self.style.column is not None
-            and panno[self.style.column].isnull().all().compute()
+            self.style.resolved_column is not None
+            and panno[self.style.resolved_column].isnull().all().compute()
         ):
             return None
         #

@@ -19,7 +19,7 @@ class TestImageLayer:
         image_layer = ImageLayer()
         # create an element handler with no images (shapes only)
         ehandler = get_element_handler(mock_sdata, shapes="test_shapes")
-        with pytest.raises(ElementLookupError, match="No images found"):
+        with pytest.raises(ElementLookupError, match="No 'images' found"):
             image_layer.show(ehandler, plot_context)
 
     @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ class TestShapesLayer:
         shape_layer = ShapesLayer()
         # create an element handler with no shapes (images only)
         ehandler = get_element_handler(mock_sdata_image, images="hires_image")
-        with pytest.raises(ElementLookupError, match="No shapes found"):
+        with pytest.raises(ElementLookupError, match="No 'shapes' found"):
             shape_layer.show(ehandler, plot_context)
 
     def test_should_skip_empty_shapes_and_render_non_empty(self, mocker):

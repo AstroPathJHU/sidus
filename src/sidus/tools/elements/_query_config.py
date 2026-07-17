@@ -471,6 +471,15 @@ class QueryConfigSet:
             return [QueryConfig(field=queries)]
         #
         if isinstance(queries, Mapping):
+            if (
+                "queries" in queries
+                and len(queries) == 1
+                and isinstance(queries["queries"], Sequence)
+            ):
+                return [
+                    QueryConfig(query.pop("field"), query)
+                    for query in queries["queries"]
+                ]
             return [
                 QueryConfig.from_inputs(str(field), value)
                 for field, value in queries.items()

@@ -24,7 +24,6 @@ from sidus.plotting._spatial._spatial_layers import (
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
     DataElementType,
-    ElementRequest,
     element_request,
 )
 from sidus.tools.elements._resolver import (
@@ -318,42 +317,37 @@ class SpatialPlot:
         p.breakable()
         p.text(")")
 
-    def _add_layer(self, request: ElementRequest) -> Self:
-        """Add one request and invalidate resolved plotting state."""
-        self._resolver.add_request(element_id=request)
+    def _add_layer(
+        self, element_type: DataElementType, *args, **kwargs
+    ) -> Self:
+        """Add one request and reset resolved plotting state."""
+        request = element_request(element_type, *args, **kwargs)
+        self._resolver.add_request(element_type, request)
         if self.ehandler is not None:
             self.ehandler = None
-        for element_type in DataElementType.spatial():
-            if element_type == request.element_type:
-                layer = self._layer_for_element_type(element_type)
-                layer.clear_renderers()
-                if element_type not in self._element_types_to_plot:
-                    self._element_types_to_plot.append(element_type)
+        #
+        layer = self._layer_for_element_type(element_type)
+        layer.clear_renderers()
+        #
+        if element_type not in self._element_types_to_plot:
+            self._element_types_to_plot.append(element_type)
         return self
 
     def add_image(self, *args, **kwargs) -> Self:
-        """Add an image request and invalidate resolved plotting state."""
-        return self._add_layer(
-            element_request(DataElementType.IMAGES, *args, **kwargs)
-        )
+        """Add an image request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.IMAGES, *args, **kwargs)
 
     def add_shapes(self, *args, **kwargs) -> Self:
-        """Add a shapes request and invalidate resolved plotting state."""
-        return self._add_layer(
-            element_request(DataElementType.SHAPES, *args, **kwargs)
-        )
+        """Add a shapes request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.SHAPES, *args, **kwargs)
 
     def add_points(self, *args, **kwargs) -> Self:
-        """Add a points request and invalidate resolved plotting state."""
-        return self._add_layer(
-            element_request(DataElementType.POINTS, *args, **kwargs)
-        )
+        """Add a points request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.POINTS, *args, **kwargs)
 
     def add_labels(self, *args, **kwargs) -> Self:
-        """Add a labels request and invalidate resolved plotting state."""
-        return self._add_layer(
-            element_request(DataElementType.LABELS, *args, **kwargs)
-        )
+        """Add a labels request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.LABELS, *args, **kwargs)
 
     def _update_base_styles(
         self,

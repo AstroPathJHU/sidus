@@ -184,17 +184,7 @@ class TestShapesRendererFactory:
             mock_sdata, plot_context, style=ShapeStyle(column=None)
         )
         factory._resolve_column_for_shapes("annos")
-        assert factory.style.column == "lname"
-
-    def test_should_raise_for_unsupported_column_filter_type(
-        self, mock_sdata, plot_context
-    ):
-        """Unsupported column filter types should raise a clear ValueError."""
-        factory = _factory(
-            mock_sdata, plot_context, style=ShapeStyle(column=["x"])
-        )
-        with pytest.raises(ValueError, match="Unsupported column filter type"):
-            factory._resolve_column_for_shapes("shapes")
+        assert factory.style.resolved_column == "lname"
 
     def test_should_choose_datashader_backend_when_over_threshold(
         self, mock_sdata, plot_context

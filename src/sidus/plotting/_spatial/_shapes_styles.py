@@ -31,6 +31,10 @@ class SpatialObjectStyle(SpatialStyleBase):
     styling spatial objects in plots.
     """
 
+    resolved_column: str | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
+
     backend: Literal["geopandas", "datashader", "auto"] = "auto"
     """
     Backend to use for plotting shapes.
@@ -56,7 +60,7 @@ class SpatialObjectStyle(SpatialStyleBase):
             the same name as ``column`` input for the categories.
 
     """
-    column: str | None = None
+    column: QueryConfigSet = field(default_factory=QueryConfigSet)
     """
     Optional column name to use for coloring shape elements.
     """
@@ -76,19 +80,24 @@ class SpatialObjectStyle(SpatialStyleBase):
     Threshold for number of geometries to switch to datashader
     """
 
-    def _get_filter_label(self, column: str, column_values: QueryConfig) -> str:
+    def __post_init__(self):
+        self.column = QueryConfigSet.parse(self.column)
+        self.groups = QueryConfigSet.parse(self.groups)
+        self.resolve_column()
+
+    def _get_filter_label(self, column: QueryConfig) -> str:
         #
-        sub_values = column_values.value
+        sub_values = column.value
         #
         if sub_values is None:
-            return str(column)
+            return column.field
         #
         if isinstance(sub_values, (list, tuple)):
             values_str = ", ".join(map(str, sub_values))
         else:
             values_str = str(sub_values)
         #
-        return f"{column}: {values_str}"
+        return f"{column.field}: {values_str}"
 
     def plot_title(
         self, elements: list[ShapesElement], samples: list[str] | None = None
@@ -115,19 +124,18 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column and next(iter(column.keys)) is not None:
+            if column and column.queries is not None:
                 column_label = _get_std_title(
-                    self._get_filter_label(*next(iter(column.queries.items())))
+                    self._get_filter_label(*column.queries)
                 )
                 ganno_label += f" -\n color by: {column_label}"
             #
             if groups:
                 ganno_label += "; filtered on: "
-                filter_labels = []
-                for group_key, group_val in groups.queries.items():
-                    filter_labels.append(
-                        self._get_filter_label(group_key, group_val)
-                    )
+                filter_labels = [
+                    self._get_filter_label(group_set)
+                    for group_set in groups.queries
+                ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
             plot_name.append(ganno_label)
@@ -139,14 +147,18 @@ class SpatialObjectStyle(SpatialStyleBase):
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
-        #
         return {
             "categorical": self.categorical,
             "cmap": self.cmap,
-            "column": self.column,
+            "column": self.resolved_column,
             "color": self.color,
             **self.kwargs,
         }
+
+    def resolve_column(self) -> None:
+        # parsed initially by style._merge_dicts in style.from_element
+        column_filter = self.column.queries
+        self.resolved_column = column_filter[0].field if column_filter else None
 
 
 @dataclass(repr=False)
@@ -210,6 +222,8 @@ class ShapeStyle(SpatialObjectStyle):
         as_datashader: bool = False,  # noqa: RUF033
         as_geopandas: bool = False,  # noqa: RUF033
     ):
+        #
+        super().__post_init__()
         #
         for name, val in [
             ("datashader", as_datashader),
@@ -676,21 +690,23 @@ class DatashaderStyle(ShapeStyle):
         if "agg" in ganno:
             return ganno.get("agg")
         #
-        if self.agg is None and self.column is None:
+        if self.agg is None and self.resolved_column is None:
             return ds.count()
         #
         if self.agg is None:
-            return ds.mean(self.column)
+            return ds.mean(self.resolved_column)
         #
         if callable(self.agg):
             return (
-                self.agg(self.column) if self.column is not None else self.agg()
+                self.agg(self.resolved_column)
+                if self.resolved_column is not None
+                else self.agg()
             )
         #
         if self.agg == "count":
             return ds.count()
         #
-        if self.column is None:
+        if self.resolved_column is None:
             missing_column_error_msg = (
                 f"agg='{self.agg}' requires a column for datashader "
                 "aggregation, but no column was provided."
@@ -698,9 +714,9 @@ class DatashaderStyle(ShapeStyle):
             raise ValueError(missing_column_error_msg)
         #
         if self.agg == "mean":
-            return ds.mean(self.column)
+            return ds.mean(self.resolved_column)
         if self.agg == "sum":
-            return ds.sum(self.column)
+            return ds.sum(self.resolved_column)
         #
         agg_function_error_msg = (
             f"Unsupported validated agg method {self.agg!r}."
@@ -751,16 +767,16 @@ class DiscreteDatashaderStyle(DatashaderStyle):
         if "agg" in ganno:
             return ganno.get("agg")
         #
-        column_data = ganno[self.column]
+        column_data = ganno[self.resolved_column]
         #
         if not isinstance(column_data.dtype, CategoricalDtype):
-            ganno[self.column] = column_data.astype("category")
+            ganno[self.resolved_column] = column_data.astype("category")
         #
         if self.agg is None:
-            return ds.by(self.column, ds.count())
+            return ds.by(self.resolved_column, ds.count())
         #
         if callable(self.agg):
-            out = self.agg(self.column)
+            out = self.agg(self.resolved_column)
             if out is None:
                 agg_return_error_msg = (
                     "Custom agg callable must return a datashader reduction, "
@@ -770,7 +786,7 @@ class DiscreteDatashaderStyle(DatashaderStyle):
             return out
         #
         if self.agg == "count":
-            return ds.by(self.column, ds.count())
+            return ds.by(self.resolved_column, ds.count())
         #
         agg_function_error_msg = (
             f"Unsupported validated agg method {self.agg!r} for discrete data."

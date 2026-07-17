@@ -67,19 +67,20 @@ class AnnotatedHandler(DataHandlerBase):
         element: ShapesElement | PointsElement,
     ) -> tuple[GeoDataFrame | dd.DataFrame, QueryConfigSet]:
         """Query the shapes filters on the ganno and return rest."""
-        for groups in element.groups.queries:
+        #
+        groups = [q for q in element.groups.queries if q.table_name is None]
+        #
+        for group in groups:
             #
-            if groups.table_name is not None:
+            if group.value is None:
                 continue
             #
-            vals = groups.value
-            #
-            if vals is not None:
-                anno = anno[
-                    anno[groups.field].isin(
-                        vals if isinstance(vals, list) else [vals]
-                    )
-                ]
+            vals = group.value
+            anno = anno[
+                anno[group.field].isin(
+                    vals if isinstance(vals, list) else [vals]
+                )
+            ]
         #
         return anno
 
@@ -109,6 +110,7 @@ class AnnotatedHandler(DataHandlerBase):
         _, _, instance_key = get_table_keys(table)
         #
         if anno.index.name != instance_key:
+            anno = anno.reset_index(drop=False)
             anno = anno.set_index(instance_key)
         #
         anno = anno.loc[anno.index.notna()]
@@ -124,6 +126,7 @@ class AnnotatedHandler(DataHandlerBase):
             return anno.loc[common_mask]
         #
         anno_common = table.obs.loc[:, instance_key].isin(anno.index)
+        #
         if common_mask is not None:
             common_mask = anno_common & common_mask
         else:
@@ -152,7 +155,6 @@ class AnnotatedHandler(DataHandlerBase):
         anno: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
         element = self.get_element(element_id=element_id, as_object=False)
         #
-        anno = anno.reset_index(drop=False)
         anno = self._filter_by_bb(anno, element.element_id, bbox, scope)
         anno = self._query_anno_table_groups(anno, element)
         anno = self.get_table_annotation(anno, element)
@@ -207,8 +209,7 @@ class ShapesHandler(AnnotatedHandler):
         for element in sorted(
             elements, key=lambda item: len(self.sdata[item.element_id].index)
         ):
-            ganno = self.get_shape(element.element_id)
-            out[element.element_id] = ganno
+            out[element.element_id] = self.get_shape(element.element_id)
         return out
 
 
