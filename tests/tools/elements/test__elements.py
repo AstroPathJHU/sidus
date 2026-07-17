@@ -56,7 +56,9 @@ class TestDataElementType:
 
     def test_parse_raises_when_input_is_invalid(self):
         """Unsupported element type filters raise TypeError."""
-        with pytest.raises(TypeError, match="Invalid element_type"):
+        with pytest.raises(
+            TypeError, match="Invalid input type for 'element_type'"
+        ):
             DataElementType.parse(100)
 
     @pytest.mark.parametrize(
@@ -194,9 +196,7 @@ class TestElementRequestParser:
 
     def test_should_raise_when_value_is_invalid(self):
         """Invalid values raise TypeError with element type and key context."""
-        with pytest.raises(
-            TypeError, match="Invalid input type for element request"
-        ):
+        with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             ElementRequest.parse("tables", object(), name="cells")
 
 
@@ -275,7 +275,9 @@ class TestElementRequestDirectInput:
 
     def test_should_raise_when_type_is_invalid(self, mock_image):
         """Invalid values raise TypeError with element type and key context."""
-        with pytest.raises(TypeError, match="of type 'images', but"):
+        with pytest.raises(
+            TypeError, match="Invalid input type for 'element_type'"
+        ):
             ElementRequest.parse("tables", mock_image, name="cells")
 
 

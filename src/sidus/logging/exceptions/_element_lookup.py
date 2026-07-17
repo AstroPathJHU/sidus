@@ -1,36 +1,72 @@
 """Element lookup exceptions for logging."""
 
+from typing import Any
+
 from sidus.logging.sidus_logging import sidus_logger
 
 
-class DataElementTypeError(TypeError):
+class SidusTypeError(TypeError):
+    """Base class for Sidus type errors with consistent error logging."""
+
+    SIDUS_TYPE_ERROR = (
+        "Invalid input type for '%s'. Expected '%s'. Got '%s' of type '%s'."
+    )
+
+    def __init__(
+        self,
+        argument_name: str,
+        expected_type: str,
+        input_value: Any,
+        possible_type: type | None = None,
+    ):
+        _type = (
+            possible_type if input_value is None else type(input_value).__name__
+        )
+        base = (argument_name, expected_type, input_value, _type)
+        sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
+        super().__init__(self.SIDUS_TYPE_ERROR % base)
+
+
+class ElementTypeError(SidusTypeError):
     """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
     """
 
-    ELEMENT_TYPE_MISMATCH = (
-        "The element passed was of type '%s', but element type '%s' was passed."
-    )
-
+    ARGUMENT_NAME = "element_type"
     DATA_ELEMENT_TYPE_ERROR = (
-        "Invalid element_type %s. Expected a string, DataElementType, or list "
-        "of strings or DataElementTypes. Got type %s."
+        "a string, DataElementType, or list of strings or DataElementTypes"
     )
 
-    def __init__(self, element_type, *, element=None):
-        if element is not None:
-            msg = self.ELEMENT_TYPE_MISMATCH
-            base = (element, element_type)
-        else:
-            msg = self.DATA_ELEMENT_TYPE_ERROR
-            base = (element_type, type(element_type).__name__)
-        #
+    def __init__(self, element_type, expected=None, element=None):
+        msg = expected or self.DATA_ELEMENT_TYPE_ERROR
+        super().__init__(self.ARGUMENT_NAME, msg, element_type, element)
+
+
+class ElementInputTypeError(SidusTypeError):
+    """Raised when an invalid input type is passed for an element request."""
+
+    ARGUMENT_NAME = "element"
+    INVALID_ELEMENT_INPUT_TYPE = (
+        "a string, integer mappings, a valid SpatialData element, or None "
+        "for 'element' with parameters: {element_type='%s', sampleid='%s', "
+        "name='%s'}"
+    )
+
+    def __init__(self, element_type, element, sampleid, name):
+        msg = self.INVALID_ELEMENT_INPUT_TYPE % (element_type, sampleid, name)
+        super().__init__(self.ARGUMENT_NAME, msg, element)
+
+
+class SidusValueError(ValueError):
+    """Base class for Sidus value errors with consistent error logging."""
+
+    def __init__(self, msg: str, base: tuple):
         sidus_logger.error(msg, *base)
         super().__init__(msg % base)
 
 
-class DirectElementAssignmentError(ValueError):
+class DirectElementAssignmentError(SidusValueError):
     """Raised for an invalid request when assigning an element with requests.
 
     Raised when either no SpatialData instance is provided for the request
@@ -46,8 +82,8 @@ class DirectElementAssignmentError(ValueError):
     #
     DIRECT_ELEMENT_ASSIGNMENT = (
         "Could not assign '%s' element to key '%s'. "
-        "The key already exists in the SpatialData instance. Provide a"
-        "mapping with a unqiue key/name or sampleid for the direct element."
+        "The key already exists in the SpatialData instance. Provide a "
+        "mapping with a unique key/name or sampleid for the direct element."
     )
 
     def __init__(self, element_type, name, *, has_spatial_data: bool = True):
@@ -58,28 +94,10 @@ class DirectElementAssignmentError(ValueError):
         )
         #
         base = (element_type, name)
-        sidus_logger.error(message, *base)
-        super().__init__(message % base)
+        super().__init__(message, base)
 
 
-class InvalidElementRequestInputTypeError(TypeError):
-    """Raised when an invalid input type is passed for an element request."""
-
-    INVALID_ELEMENT_REQUEST_INPUT_TYPE = (
-        "Invalid input type for element request. Expected a string, integer "
-        "mappings, a valid SpatialData element, or None for 'element'. Got "
-        " '%s' of type '%s' for request with parameters: {element_type='%s', "
-        "sampleid='%s', name='%s'}."
-    )
-
-    def __init__(self, element_type, element, sampleid, name):
-        input_element_type = type(element).__name__
-        base = (element, input_element_type, element_type, sampleid, name)
-        sidus_logger.error(self.INVALID_ELEMENT_REQUEST_INPUT_TYPE, *base)
-        super().__init__(self.INVALID_ELEMENT_REQUEST_INPUT_TYPE % base)
-
-
-class InvalidTableNameConsistencyError(ValueError):
+class InvalidTableNameConsistencyError(SidusValueError):
     """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
@@ -92,11 +110,10 @@ class InvalidTableNameConsistencyError(ValueError):
 
     def __init__(self, table_names, queries):
         base = (", ".join(table_names), ", ".join(list(queries)))
-        sidus_logger.error(self.INVALID_TABLE_NAME_CONSISTENCY, *base)
-        super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY % base)
+        super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY, base)
 
 
-class AnnotationTableLookupError(ValueError):
+class AnnotationTableLookupError(SidusValueError):
     """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
@@ -115,11 +132,10 @@ class AnnotationTableLookupError(ValueError):
 
     def __init__(self, element_id: str, table_names: str, queries: str):
         base = (element_id, table_names, queries)
-        sidus_logger.error(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, *base)
-        super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS % base)
+        super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, base)
 
 
-class TableRegionKeyMismatchError(ValueError):
+class TableRegionKeyMismatchError(SidusValueError):
     """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
@@ -140,11 +156,10 @@ class TableRegionKeyMismatchError(ValueError):
         self, element: str, table: str, instance_key: str, data_index: str
     ):
         base = (element, table, instance_key, data_index)
-        sidus_logger.error(self.TABLE_REGION_KEY_MISMATCH, *base)
-        super().__init__(self.TABLE_REGION_KEY_MISMATCH % base)
+        super().__init__(self.TABLE_REGION_KEY_MISMATCH, base)
 
 
-class ElementLookupError(TypeError):
+class ElementLookupError(SidusValueError):
     """Raised when an invalid column type is passed in ShapesHandler.
 
     ShapesHandler is primarily used in plotting functions.
@@ -160,5 +175,4 @@ class ElementLookupError(TypeError):
     ):
         base = (element_type, requested_ids, sampleid, coordinate_system)
         #
-        sidus_logger.error(self.ELEMENT_LOOKUP_MISSING, *base)
-        super().__init__(self.ELEMENT_LOOKUP_MISSING % base)
+        super().__init__(self.ELEMENT_LOOKUP_MISSING, base)

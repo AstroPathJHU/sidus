@@ -204,9 +204,7 @@ class TestElementRequestNormalizerNormalize:
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
-        with pytest.raises(
-            TypeError, match="Invalid input type for element request"
-        ):
+        with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             nrm.normalize({"cells": 1.5}, "tables")
 
     def test_should_raise_when_sequence_entry_is_invalid(self):
@@ -215,9 +213,7 @@ class TestElementRequestNormalizerNormalize:
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
-        with pytest.raises(
-            TypeError, match="Invalid input type for element request"
-        ):
+        with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             nrm.normalize([object()], "tables")
 
 

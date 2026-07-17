@@ -10,9 +10,9 @@ from spatialdata.models import get_model
 from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import (
-    DataElementTypeError,
     DirectElementAssignmentError,
-    InvalidElementRequestInputTypeError,
+    ElementInputTypeError,
+    ElementTypeError,
 )
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import ElementType
@@ -74,7 +74,7 @@ class DataElementType(BaseStrEnum):
             if not as_list and len(_types) > 1:
                 return None
             return _types if as_list or len(_types) > 1 else _types[0]
-        raise DataElementTypeError(element_type)
+        raise ElementTypeError(element_type)
 
     @classmethod
     def from_data(
@@ -110,7 +110,7 @@ class DataElementType(BaseStrEnum):
         if not DataElementType.is_type(
             value, element_type, none_as_all=none_as_all
         ):
-            raise DataElementTypeError(element_type, element=value)
+            raise ElementTypeError(element_type, element=value)
 
     @staticmethod
     def is_data_element_type(
@@ -312,9 +312,7 @@ class ElementRequest:
             name = name if use_keys else e
             return cls(element_type, e, sampleid, name, kwargs=kwargs)
         #
-        raise InvalidElementRequestInputTypeError(
-            e, element_type, sampleid, name
-        )
+        raise ElementInputTypeError(element_type, e, sampleid, name)
 
 
 def element_request(
