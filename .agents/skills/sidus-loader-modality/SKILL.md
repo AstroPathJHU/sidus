@@ -1,0 +1,54 @@
+---
+name: sidus-loader-modality
+description: Add or modify Sidus data loaders and modality support. Use when working on Visium, Xenium, AstroPath, path reference classes, LoadProject mappings, loader kwargs, or SpatialData/AnnData loading behavior.
+---
+
+# Sidus Loader and Modality Work
+
+Use this skill when changing loader behavior or adding modality support.
+
+## 1. Inspect existing loader patterns
+
+Read the closest existing modality implementation before editing. Check:
+
+- loader modules in `src/sidus/io/loaders/`;
+- path classes in `src/sidus/io/paths/`;
+- `LOADERS_MAPPING` and `LOADERS_ALLOWED_KWARGS` in
+  `src/sidus/io/sidus_io.py`;
+- related tests under `tests/io/loaders/` and `tests/io/paths/`.
+
+## 2. Preserve metadata and naming
+
+- Use standard `sampleid`-based element naming.
+- Ensure output tables carry sidus attrs through `update_sidus_attrs()`.
+- Preserve expected `datatype_key`, `modality_key`, `merged_key`, and
+  `sampleid_key` values.
+- Avoid introducing loader-specific naming conventions unless they are mapped
+  back into Sidus conventions.
+
+## 3. Update all coordinated locations
+
+A loader or modality change usually requires updates to:
+
+1. loader implementation;
+2. path reference class;
+3. package exports;
+4. loader mappings and allowed kwargs;
+5. tests;
+6. documentation and examples if public behavior changes.
+
+## 4. Document path assumptions
+
+Path class docs should explain:
+
+- default path derivation;
+- which arguments override defaults;
+- whether inputs are full paths, directories, or relative filenames;
+- external tool output layout assumptions;
+- related loader functions and returned data containers.
+
+## 5. Validate behavior
+
+Prefer tests that check real Sidus-facing outputs over implementation details:
+expected keys, attrs, shapes, path resolution, and clear errors for unsupported
+or missing inputs.
