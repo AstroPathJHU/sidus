@@ -156,6 +156,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         }
 
     def resolve_column(self) -> None:
+        """Resolve the column name for coloring shape elements."""
         # parsed initially by style._merge_dicts in style.from_element
         column_filter = self.column.queries
         self.resolved_column = column_filter[0].field if column_filter else None

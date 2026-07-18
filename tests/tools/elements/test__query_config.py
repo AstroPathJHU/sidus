@@ -1,6 +1,6 @@
 """Tests for tools.elements._query_config."""
 
-# pylint: disable=protected-access
+# pylint: disable=protected-access, no-value-for-parameter
 
 import numpy as np
 import pytest

@@ -51,13 +51,14 @@ TYPE_ALIASES = {
     "awkward.highlevel.Array": "ak.Array",
 }
 RETURN_ANNOTATION = "return"
-
+# pylint: disable=protected-access
 _original_resolve_annotation = (
     _astroid_utils._resolve_annotation  # noqa: SLF001
 )
 
 
 def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
+    """Resolve type annotation to string, handling Ellipsis."""
     if (
         isinstance(annotation, astroid.nodes.Const)
         and annotation.value is Ellipsis
@@ -68,6 +69,8 @@ def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
 
 
 class AutoapiSummaryNoSignature(AutoapiSummary):
+    """AutoapiSummary directive that does not include signatures."""
+
     def get_items(self, names):
         items = super().get_items(names)
 
@@ -78,6 +81,8 @@ class AutoapiSummaryNoSignature(AutoapiSummary):
 
 
 class LabeledPyFunction(PyFunction):
+    """A PyFunction directive that adds a label to the signature."""
+
     def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
         return [
             addnodes.desc_sig_keyword("", "function"),
@@ -87,6 +92,8 @@ class LabeledPyFunction(PyFunction):
 
 
 class LabeledPyAttribute(PyAttribute):
+    """A PyAttribute directive that adds a label to the signature."""
+
     def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
         return [
             addnodes.desc_sig_keyword("", "attribute"),
@@ -96,6 +103,8 @@ class LabeledPyAttribute(PyAttribute):
 
 
 class LabeledPyMethod(PyMethod):
+    """A PyMethod directive that adds a label to the signature."""
+
     def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
         prefix = list(super().get_signature_prefix(sig))
 
@@ -215,7 +224,9 @@ class _KwdocLoader(dict):
             if not is_args_section:
                 continue
             #
-            if not len(line.lstrip()):  # empty line indicates end of args
+            if not line.lstrip() and not len(
+                line.lstrip()
+            ):  # empty line indicates end of args
                 break
             #
             if line.strip().startswith("**kwargs:"):
@@ -346,8 +357,7 @@ def _get_fully_qualified_name(
         if not (mod == pkg.__name__ or mod.startswith(pkg.__name__ + ".")):
             return None
         key = f"{obj.__module__}.{obj.__qualname__}"
-    #
-    if cls is not None:
+    else:
         if (
             not (inspect.isfunction(obj) or inspect.ismethod(obj))
             # or inspect.getattr_static(obj, "__self__", None) is not None

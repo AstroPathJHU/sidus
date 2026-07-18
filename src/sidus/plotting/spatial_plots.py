@@ -73,7 +73,7 @@ class SpatialPlot:
             "ctransform_kwargs": "imshow_kwargs",
         }
     )
-    # pylint: disable=too-many-arguments
+    # pylint: disable=too-many-arguments, too-many-locals
     def __init__(  # noqa: PLR0913
         self,
         data: SpatialData | None = None,

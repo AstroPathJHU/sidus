@@ -391,8 +391,6 @@ class TablesHandler(DataHandlerBase):
     ) -> None:
         """Set the random state for all keys in use of anndata.
 
-        used to override the random state class generator.
-
         Args:
             table_name: The table name to set the random state for.
         """
@@ -470,23 +468,19 @@ class AwkwardFilter:
     def _is_in(self, query: QueryConfig) -> ak.Array:
         """Apply the ``in`` filter."""
         values = self._get_awkward_field_from_iter(query)
-        #
         if not query.value:
             return _awkward_mask_like(values, include=False)
-        #
         if isinstance(query.value[0], str):
+            # pylint: disable=no-member
             return ak.str.is_in(values, query.value)
-        #
         if (
             isinstance(query.value[0], Number)
             and len(np.unique(ak.num(values))) == 1
         ):
             return ak.from_regular(np.isin(values, query.value))
-        #
         mask = ak.zeros_like(values, dtype=bool)
         for value in query.value:
             mask = mask | (values == value)
-        #
         return mask
 
     def _eval_op(self, query: QueryConfig) -> ak.Array:
@@ -538,24 +532,10 @@ class AwkwardFilter:
         """
         if not self.queries.queries:
             return None
-        #
         array = self._get_awkward_field_from_iter(self.queries.queries[0])
-        #
         if awkward_mask is not None:
             array = array[awkward_mask]
-        # if categorical, would do this
-        # obsm_field = ak.firsts(obsm_field[obsm_mask]) noqa: ERA001
         array = ak.sum(array, axis=1)
-        #
-        # obsm_field = ak.to_numpy(obsm_field)[common_mask] noqa: ERA001
-        # .convert_dtypes()
-        #
-        # if self.cmin is not None:
-        #    idx = table.obs.loc[ noqa: ERA001
-        #       table.obs.loc[:, column] > self.cmin noqa: ERA001
-        # ].index noqa: ERA001
-        #    table = table[idx] noqa: ERA001
-        #
         # pylint: disable=unsubscriptable-object
         return ak.to_numpy(array)[common_mask]
 
@@ -725,29 +705,22 @@ class TablesFilter:
         table_groups = [v for name, v in self.groups.queries if ":" not in name]
         if not table_groups:
             return common_mask
-        #
         for query in table_groups:
-            #
             if query.is_noop():
                 continue
-            #
             query.apply_join(
                 self._eval_op(query).to_numpy(dtype=bool, na_value=False),
                 common_mask,
             )
-        #
         return pd.Series(common_mask, index=self.table.obs.index)
 
     def _handle_obsm_groups_filter(self) -> ak.Array | None:
-        #
         obsm_groups = {
             name: v for name, v in self.groups.queries if ":" in name
         }
-        #
         awkward_filter = AwkwardFilter(
             self.table, self.sampleid, self.table_name, queries=obsm_groups
         )
-        #
         return awkward_filter.get_queries_mask()
 
     def handle_groups_filter(
@@ -755,32 +728,25 @@ class TablesFilter:
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Return table and obsm masks from the provided groups filter."""
         common_mask = self._get_sample_mask(common_mask)
-        #
         if not self.groups.queries:
             return common_mask, None
-        #
         if common_mask is None:
             common_mask = np.ones(self.table.n_obs, dtype=bool)
-        #
         common_mask = self._handle_tables_groups_filter(common_mask)
         # convert awkward filter and join with common mask if column not awk
         awkward_mask = self._handle_obsm_groups_filter()
-        #
         if awkward_mask is None:
             return common_mask, None
-        #
         if self.column is None or ":" not in self.column.field:
             awkward_mask = np.asarray(ak.any(awkward_mask, axis=1))
             if common_mask is not None:
                 return awkward_mask & common_mask, None
             return awkward_mask, None
-        #
         return common_mask, awkward_mask
 
     def _get_table_rep(
         self, common_mask: np.ndarray | None = None
     ) -> np.ndarray | csr_matrix:
-        #
         table = self.table if common_mask is None else self.table[common_mask]
         #
         if self.column.layer_name in (None, "X"):
@@ -877,15 +843,7 @@ class TablesFilter:
         awkward_mask: ak.Array | None = None,
         **_,
     ):
-        """See method :meth:`~.TablesFilter.get_data`.
-
-        Args:
-            common_mask: A boolean mask to apply to the obs of the table to
-                filter the data. This is applied before any obsm group filters.
-            awkward_mask: A boolean mask to apply to the obsm field after
-                applying any obsm group filters. This is used to further
-                filter the data based on conditions in the obsm field.
-        """
+        """See method :meth:`~.TablesFilter.get_data`."""
         return AwkwardFilter(self.table, queries=self.column).get_queries_data(
             common_mask, awkward_mask
         )

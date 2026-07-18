@@ -354,6 +354,52 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
     raise ValueError(msg)
 
 
+def _create_cell_geoms(
+    cell_ids: np.ndarray,
+    field_ids: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    radius: float,
+) -> list[str]:
+    """Create synthetic cell boundary geometries as WKT polygons.
+
+    Args:
+        cell_ids: Array of cell IDs.
+        field_ids: Array of field IDs.
+        px: Array of x-coordinates for cell centers.
+        py: Array of y-coordinates for cell centers.
+        radius: Radius for creating square boundaries around cell centers.
+    """
+    cell_geoms = []
+    for i, _ in enumerate(cell_ids):
+        cx, cy = px[i], py[i]
+        # Create a simple square boundary
+        geom_wkt = (
+            f"POLYGON (({cx - radius} {cy - radius}, {cx + radius} {cy - radius}, "
+            f"{cx + radius} {cy + radius}, {cx - radius} {cy + radius}, {cx - radius} {cy - radius}))"
+        )
+        cell_geoms.append(geom_wkt)
+
+    return pa.table(
+        {
+            "cellid": pa.array(cell_ids, type=pa.int64()),
+            "hpfid": pa.array(field_ids, type=pa.int64()),
+            "geom": pa.array(cell_geoms, type=pa.string()),
+        }
+    )
+
+
+MARKERS = [
+    "centirecell520",
+    "cnucleus540",
+    "cmembrane570",
+    "centirecell620",
+    "cmembrane650",
+    "cmembrane690",
+    "cmembrane780",
+]
+
+
 def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     """Create synthetic AstroPath HPF data (cells, boundaries, regions).
 
@@ -378,53 +424,38 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
     # mx1, mx2, my1, my2 are field overlap centers, should be
     # (px+w/2,px+w/2+w, py+h/2,py+h/2+h) noqa: ERA001
     # file is the file name "sampleid_[mx1, my1].im3"
-    field_data = {
-        "n": pa.array(cell_ids, type=pa.int64()),
-        "w": pa.array([config.width] * config.cell_count, type=pa.int64()),
-        "h": pa.array([config.height] * config.cell_count, type=pa.int64()),
-        "px": pa.array([px] * config.cell_count, type=pa.float64()),
-        "py": pa.array([py] * config.cell_count, type=pa.float64()),
-        "mx1": pa.array(
-            [px + config.width / 2] * config.cell_count, type=pa.float64()
-        ),
-        "my1": pa.array(
-            [py + config.height / 2] * config.cell_count, type=pa.float64()
-        ),
-        "mx2": pa.array(
-            [px + config.width / 2 + config.width] * config.cell_count,
-            type=pa.float64(),
-        ),
-        "my2": pa.array(
-            [py + config.height / 2 + config.height] * config.cell_count,
-            type=pa.float64(),
-        ),
-        "file": pa.array(
-            [f"{config.sampleid}_{px}_{py}.im3"] * config.cell_count,
-            type=pa.string(),
-        ),
-    }
-    fields = pa.table(field_data)
+    fields = pa.table(
+        {
+            "n": pa.array(cell_ids, type=pa.int64()),
+            "w": pa.array([config.width] * config.cell_count, type=pa.int64()),
+            "h": pa.array([config.height] * config.cell_count, type=pa.int64()),
+            "px": pa.array([px] * config.cell_count, type=pa.float64()),
+            "py": pa.array([py] * config.cell_count, type=pa.float64()),
+            "mx1": pa.array(
+                [px + config.width / 2] * config.cell_count, type=pa.float64()
+            ),
+            "my1": pa.array(
+                [py + config.height / 2] * config.cell_count, type=pa.float64()
+            ),
+            "mx2": pa.array(
+                [px + config.width / 2 + config.width] * config.cell_count,
+                type=pa.float64(),
+            ),
+            "my2": pa.array(
+                [py + config.height / 2 + config.height] * config.cell_count,
+                type=pa.float64(),
+            ),
+            "file": pa.array(
+                [f"{config.sampleid}_{px}_{py}.im3"] * config.cell_count,
+                type=pa.string(),
+            ),
+        }
+    )
     # x and y are cell centers in global coordinates
     # (field x+rand, field y+rand)
     px = px + rng.uniform(0, config.width, size=config.cell_count)
     py = py + rng.uniform(0, config.height, size=config.cell_count)
-    # Generate marker expressions
-    markers = [
-        "centirecell520",
-        "cnucleus540",
-        "cmembrane570",
-        "centirecell620",
-        "cmembrane650",
-        "cmembrane690",
-        "cmembrane780",
-    ]
-    marker_data = {}
-    for marker in markers:
-        marker_data[marker] = rng.binomial(1, 0.6, size=config.cell_count)
-
-    ptypes = rng.integers(1, 3, size=config.cell_count, dtype=np.int64)
-    expr_phenotypes = rng.choice([0, 4, 64, 68], size=config.cell_count)
-    tdists = rng.uniform(3, 8, size=config.cell_count)
+    #
     regions = np.array(
         [
             f"region_{(i % len(config.unique_regions)) + 1}"
@@ -432,60 +463,40 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int = 100) -> tuple:
         ],
         dtype="object",
     )
-
-    cells_dict = {
-        "cellid": pa.array(cell_ids, type=pa.int64()),
-        "sampleid": pa.array(sample_ids, type=pa.int64()),
-        "hpfid": pa.array(field_ids, type=pa.int64()),
-        "px": pa.array(px, type=pa.float64()),
-        "py": pa.array(py, type=pa.float64()),
-        "ptype": pa.array(ptypes, type=pa.int64()),
-        "exprPhenotype": pa.array(expr_phenotypes, type=pa.int64()),
-        "tdist": pa.array(tdists, type=pa.float64()),
-        "region": pa.array(regions, type=pa.string()),
-    }
-    cells_dict.update(
-        {k: pa.array(v, type=pa.float64()) for k, v in marker_data.items()}
-    )
-
-    cells = pa.table(cells_dict)
-
-    # Generate cell boundaries
-    boundary_geoms = []
-    for i, _ in enumerate(cell_ids):
-        cx, cy = px[i], py[i]
-        # Create a simple square boundary
-        geom_wkt = (
-            f"POLYGON (({cx - 50} {cy - 50}, {cx + 50} {cy - 50}, "
-            f"{cx + 50} {cy + 50}, {cx - 50} {cy + 50}, {cx - 50} {cy - 50}))"
-        )
-        boundary_geoms.append(geom_wkt)
-
-    boundaries = pa.table(
+    #
+    cells = pa.table(
         {
             "cellid": pa.array(cell_ids, type=pa.int64()),
+            "sampleid": pa.array(sample_ids, type=pa.int64()),
             "hpfid": pa.array(field_ids, type=pa.int64()),
-            "geom": pa.array(boundary_geoms, type=pa.string()),
+            "px": pa.array(px, type=pa.float64()),
+            "py": pa.array(py, type=pa.float64()),
+            "ptype": pa.array(
+                rng.integers(1, 3, size=config.cell_count, dtype=np.int64),
+                type=pa.int64(),
+            ),
+            "exprPhenotype": pa.array(
+                rng.choice([0, 4, 64, 68], size=config.cell_count),
+                type=pa.int64(),
+            ),
+            "tdist": pa.array(
+                rng.uniform(3, 8, size=config.cell_count), type=pa.float64()
+            ),
+            "region": pa.array(regions, type=pa.string()),
+            **{
+                marker: pa.array(
+                    rng.binomial(1, 0.6, size=config.cell_count),
+                    size=config.cell_count,
+                    type=pa.float64(),
+                )
+                for marker in MARKERS
+            },
         }
     )
-
-    # Generate nucleus boundaries
-    nucleus_geoms = []
-    for i, _ in enumerate(cell_ids):
-        cx, cy = px[i], py[i]
-        # Create a smaller square for nucleus
-        geom_wkt = (
-            f"POLYGON (({cx - 25} {cy - 25}, {cx + 25} {cy - 25}, "
-            f"{cx + 25} {cy + 25}, {cx - 25} {cy + 25}, {cx - 25} {cy - 25}))"
-        )
-        nucleus_geoms.append(geom_wkt)
-
-    nucleus_boundaries = pa.table(
-        {
-            "cellid": pa.array(cell_ids, type=pa.int64()),
-            "hpfid": pa.array(field_ids, type=pa.int64()),
-            "geom": pa.array(nucleus_geoms, type=pa.string()),
-        }
+    #
+    boundaries = _create_cell_geoms(cell_ids, field_ids, px, py, radius=50)
+    nucleus_boundaries = _create_cell_geoms(
+        cell_ids, field_ids, px, py, radius=25
     )
     #
     return cells, boundaries, nucleus_boundaries, fields

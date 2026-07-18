@@ -360,7 +360,7 @@ class TestElementRequestNormalizerDirectInput:
         )
 
         sample_base, sample = nrm.normalize_samples([image_multiscale])
-        assert list(sample_base) == []
+        assert not list(sample_base)
         assert sample == [
             ElementRequest(
                 name="0_images",

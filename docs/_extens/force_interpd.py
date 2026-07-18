@@ -1,5 +1,7 @@
 """force substitutions for interpreted docstrings."""
 
+# pylint: skip-file
+
 from autoapi import _astroid_utils
 from sphinx.application import Sphinx
 
@@ -9,7 +11,6 @@ from sidus.shared._docs import _docstring as sdocs
 PKG_INDEX = sdocs.get_package_index(sidus)
 
 
-# pylint: unused-argument
 def process_args_docstring(app, what, name, obj, options, lines):
     """Process the docstring to replace arg sections."""
     obj = sdocs.find_object_to_process(PKG_INDEX, what, name, lines)

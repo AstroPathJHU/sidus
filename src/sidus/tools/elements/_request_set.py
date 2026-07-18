@@ -280,7 +280,7 @@ class ElementRequestSet:
         """Validate that sample defaults are unique per sampleid."""
         sample_defaults: dict[str, ElementRequest] = {}
         for sample in self.sample:
-            if not (sample.name is sample.element_id is None):
+            if sample.name is not None or sample.element_id is not None:
                 continue
             #
             if sample.sampleid not in sample_defaults:

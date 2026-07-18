@@ -303,7 +303,7 @@ class BaseStrEnum(StrEnum):
         """
         value = value.lower() if isinstance(value, str) else value
         for member in cls:
-            if value in (member.value, member) or type(value) is member:
+            if value in (member.value, member) or isinstance(value, member):
                 return member
         return None
 

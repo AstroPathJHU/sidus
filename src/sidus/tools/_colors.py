@@ -20,6 +20,15 @@ from xarray import DataArray
 from sidus.shared._constants import DCONST, MIFDEFCONST
 from sidus.shared.utils.image_utils import ImageProperties
 
+type ColorInputType = (
+    str
+    | Sequence[ColorType | np.ndarray]
+    | np.ndarray
+    | DataFrame
+    | Mapping[str | int | float, ColorType | np.ndarray]
+    | mcolors.Colormap
+)
+
 
 @dataclass(frozen=True)
 class Color:
@@ -71,15 +80,7 @@ class NormalizedColorMap:
 
     colors: tuple[Color]
     values: tuple[str | int | float | None, ...] | None = None
-    source: (
-        str
-        | Sequence[ColorType | np.ndarray]
-        | np.ndarray
-        | DataFrame
-        | Mapping[str | int | float, ColorType | np.ndarray]
-        | mcolors.Colormap
-        | None
-    ) = None
+    source: ColorInputType | None = None
     is_mapping: bool = False
 
 
@@ -236,15 +237,7 @@ class ColorMapNormalizer:
 
     def __init__(
         self,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ),
+        cmap: ColorInputType | None,
         values: tuple[str | int | float | None, ...] | None = None,
         n_colors: int | None = None,
         *,
@@ -268,15 +261,7 @@ class ColorMapNormalizer:
 
     def _default_cmap(
         self,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ),
+        cmap: ColorInputType | None,
         values: tuple[str | int | float | None, ...] | None,
         *,
         categorical: bool,
@@ -503,15 +488,7 @@ class DataFrameColorMapNormalizer:
 
     def __init__(
         self,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ) = None,
+        cmap: ColorInputType | None = None,
         column: str | None = None,
         data_df: DataFrame | None = None,
         plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
@@ -594,15 +571,7 @@ class DataFrameColorMapNormalizer:
 
 
 def validate_dataframe_cmap(
-    cmap: (
-        str
-        | Sequence[ColorType | np.ndarray]
-        | np.ndarray
-        | DataFrame
-        | Mapping[str | int | float, ColorType | np.ndarray]
-        | mcolors.Colormap
-        | None
-    ) = None,
+    cmap: ColorInputType | None = None,
     column: str | None = None,
     data_df: DataFrame | None = None,
     plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
@@ -624,15 +593,7 @@ class ImageColorMapNormalizer:
 
     def __init__(
         self,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ),
+        cmap: ColorInputType | None,
         values: tuple[str | int | float | None, ...] | None,
         n_channels: int | None = None,
         layer_column: str = DCONST.LAYER,
@@ -647,23 +608,8 @@ class ImageColorMapNormalizer:
 
     def _handle_default_cmap(
         self,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ),
-    ) -> (
-        str
-        | Sequence[ColorType | np.ndarray]
-        | np.ndarray
-        | DataFrame
-        | Mapping[str | int | float, ColorType | np.ndarray]
-        | mcolors.Colormap
-    ):
+        cmap: ColorInputType | None,
+    ) -> ColorInputType:
         #
         if cmap is not None:
             return cmap
@@ -701,15 +647,7 @@ class ImageColorMapNormalizer:
 
 
 def validate_image_cmap(
-    cmap: (
-        str
-        | Sequence[ColorType | np.ndarray]
-        | np.ndarray
-        | DataFrame
-        | Mapping[str | int | float, ColorType | np.ndarray]
-        | mcolors.Colormap
-        | None
-    ) = None,
+    cmap: ColorInputType | None = None,
     *,
     values: tuple[str | int | float | None, ...] | None = None,
     n_colors: int | None = None,
@@ -917,15 +855,7 @@ class ColorTransform:
     def __init__(
         self,
         image: DataArray | None = None,
-        cmap: (
-            str
-            | Sequence[ColorType | np.ndarray]
-            | np.ndarray
-            | DataFrame
-            | Mapping[str | int | float, ColorType | np.ndarray]
-            | mcolors.Colormap
-            | None
-        ) = None,
+        cmap: ColorInputType | None = None,
         ctransform: str = "asinh",
         gamma: float | Sequence = 1.0,
         ctransform_kwargs=None,

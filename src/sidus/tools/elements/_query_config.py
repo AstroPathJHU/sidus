@@ -20,6 +20,8 @@ from sidus.shared.utils._utils import (
     _parse_dataclass_fields,
 )
 
+# pylint: disable=no-value-for-parameter
+
 
 class _BaseOperator(BaseStrEnum):
     """Base class for query operators and logical operators.

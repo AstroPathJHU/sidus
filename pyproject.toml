@@ -5,16 +5,12 @@ requires = ["hatchling", "hatch-vcs"]
 [project]
 name = "sidus"
 description = "Scalable Interface for Data and Universal Spatial-Omics"
-authors = [
-    {name = "Benjamin Green"},
-]
-maintainers = [
-    {name = "Benjamin Green", email = "bgreen42@jh.edu"},
-]
+authors = [{ name = "Benjamin Green" }]
+maintainers = [{ name = "Benjamin Green", email = "bgreen42@jh.edu" }]
 dynamic = ["version"]
-requires-python = ">=3.11.1, <3.14"
+requires-python = ">=3.12, <3.14"
 
-license = {file = "LICENSE"}
+license = { file = "LICENSE" }
 readme = "README.md"
 dependencies = [
     "awkward",
@@ -24,7 +20,7 @@ dependencies = [
     "holoviews",
     "igraph",
     "imantics",
-    "nbformat", 
+    "nbformat",
     "nibabel",
     "orjson",
     "pyarrow<21.0.0",
@@ -50,9 +46,7 @@ docs = [
     "sphinx-design",
 ]
 
-r = [
-    "anndata2ri",
-]
+r = ["anndata2ri"]
 
 test = [
     "black",
@@ -67,17 +61,9 @@ test = [
     "sidus[r]",
 ]
 
-jupyter = [
-    "ipykernel",
-    "ipython>=8.6.0",
-    "jupyter",
-    "jupyter_bokeh",
-]
+jupyter = ["ipykernel", "ipython>=8.6.0", "jupyter", "jupyter_bokeh"]
 
-dev = [
-    "sidus[docs,test,jupyter]",
-    "selenium",
-]
+dev = ["sidus[docs,test,jupyter]", "selenium"]
 
 [tool.black]
 line-length = 80
@@ -97,10 +83,10 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
-    'ignore:pkg_resources is deprecated as an API.', # xarray_schema
-    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning', # xarray_schema
-    'ignore:The legacy Dask DataFrame implementation is deprecated', # spatialdata
-    'ignore:functools.partial will be a method descriptor in future' # spatialdata 
+    'ignore:pkg_resources is deprecated as an API.',                  # xarray_schema
+    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',   # xarray_schema
+    'ignore:The legacy Dask DataFrame implementation is deprecated',  # spatialdata
+    'ignore:functools.partial will be a method descriptor in future', # spatialdata 
 ]
 log_cli = true
 log_cli_level = "INFO"
@@ -108,26 +94,20 @@ log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(linen
 log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 
 [tool.pylint.main]
-extension-pkg-allow-list = [
-    "cv2",
-    "torch"
-]
-extension-pkg-whitelist = [
-    "cv2",
-    "torch"
-]
+extension-pkg-allow-list = ["cv2", "torch"]
+extension-pkg-whitelist = ["cv2", "torch"]
 source-roots = 'src/.'
 unsafe-load-any-extension = true
 
 [tool.pylint.design]
 # exclude-too-few-public-methods = '*'
-max-args = 15 # 5
-max-attributes = 25 # 7
-max-locals = 20 # pipeline functions in image_masking
-max-parents = 25 # 7
-max-public-methods = 35 # 20
-max-returns = 8 # 6
-min-public-methods = 0 # 2
+max-args = 15                 # 5
+max-attributes = 25           # 7
+max-locals = 20               # pipeline functions in image_masking
+max-parents = 25              # 7
+max-public-methods = 35       # 20
+max-returns = 8               # 6
+min-public-methods = 0        # 2
 max-positional-arguments = 15
 
 [tool.pylint.format]
@@ -137,10 +117,7 @@ max-line-length = 85
 min-similarity-lines = 10 # 4
 
 [tool.pylint.typecheck]
-generated-members = [
-    'cv2.*',
-    'torch.*'
-]
+generated-members = ['cv2.*', 'torch.*']
 
 [tool.ruff]
 line-length = 80
@@ -154,12 +131,12 @@ docstring-code-line-length = 70
 ignore = [
     "ANN",
     "COM812",
-    "D107", # missing docstring in __init__
-    "D105", # missing docstring in magic method
-    "D301", # use r formatting for docstrings with backslashes
+    "D107",   # missing docstring in __init__
+    "D105",   # missing docstring in magic method
+    "D301",   # use r formatting for docstrings with backslashes
     # "EM101", # raw-string in exception
     # "EM102", # f-string in exception
-    "E501",  # line too long, black compatibility
+    "E501",    # line too long, black compatibility
     "PD",
     "PLR2044",
     "S311",
@@ -175,9 +152,9 @@ unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]
 max-complexity = 15
 
 [tool.ruff.lint.pylint]
-max-args = 15 # 5
-max-locals = 20 # pipeline functions in image_masking
-max-returns = 8 # 6
+max-args = 15            # 5
+max-locals = 20          # pipeline functions in image_masking
+max-returns = 8          # 6
 max-positional-args = 15
 
 [tool.ruff.lint.pycodestyle]
@@ -188,9 +165,14 @@ convention = "google"
 ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 
 [tool.ruff.lint.per-file-ignores]
-    "src/sidus/__init__.py" = ["I001"]
-    "src/sidus/shared/_spatialdata_patch.py" = ["SLF001", "PLW1641", "ERA001", "S101"]
-    "tests/_factories.py" = ["E501"]
-    "tests/_data.py" = ["E501"]
-    "tests/*" = ["S101", "PLR2004", "SLF001"]
-    "docs/*" = ["ALL"]
+"src/sidus/__init__.py" = ["I001"]
+"src/sidus/shared/_spatialdata_patch.py" = [
+    "SLF001",
+    "PLW1641",
+    "ERA001",
+    "S101",
+]
+"tests/_factories.py" = ["E501"]
+"tests/_data.py" = ["E501"]
+"tests/*" = ["S101", "PLR2004", "SLF001"]
+"docs/*" = ["ALL"]
