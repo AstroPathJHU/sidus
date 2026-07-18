@@ -375,8 +375,11 @@ def _create_cell_geoms(
         cx, cy = px[i], py[i]
         # Create a simple square boundary
         geom_wkt = (
-            f"POLYGON (({cx - radius} {cy - radius}, {cx + radius} {cy - radius}, "
-            f"{cx + radius} {cy + radius}, {cx - radius} {cy + radius}, {cx - radius} {cy - radius}))"
+            f"POLYGON (({cx - radius} {cy - radius}, "
+            f"{cx + radius} {cy - radius}, "
+            f"{cx + radius} {cy + radius}, "
+            f"{cx - radius} {cy + radius}, "
+            f"{cx - radius} {cy - radius}))"
         )
         cell_geoms.append(geom_wkt)
 

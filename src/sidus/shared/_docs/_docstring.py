@@ -224,7 +224,7 @@ class _KwdocLoader(dict):
             if not is_args_section:
                 continue
             #
-            if not line.lstrip() and not len(
+            if not line.lstrip() or not len(
                 line.lstrip()
             ):  # empty line indicates end of args
                 break
