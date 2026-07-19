@@ -295,12 +295,9 @@ class ElementRequest:
     def parse(
         cls,
         element_type: DataElementType | str | None = None,
-        element: Self
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None = None,
+        element: (
+            Self | ElementType | int | str | Mapping[str | int, Any] | None
+        ) = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
         sdata: SpatialData | None = None,
@@ -373,12 +370,14 @@ class ElementRequest:
 
 def element_request(
     element_type: DataElementType | str,
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -437,12 +436,14 @@ def element_request(
 
 
 def images(
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -454,12 +455,14 @@ def images(
 
 
 def shapes(
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -471,12 +474,14 @@ def shapes(
 
 
 def points(
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -488,12 +493,14 @@ def points(
 
 
 def labels(
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -505,12 +512,14 @@ def labels(
 
 
 def tables(
-    element: ElementRequest
-    | ElementType
-    | int
-    | str
-    | Mapping[str | int, Any]
-    | None = None,
+    element: (
+        ElementRequest
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,

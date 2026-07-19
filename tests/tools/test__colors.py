@@ -103,7 +103,8 @@ def _assert_backend_output(
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
         return
     #
-    raise AssertionError(f"Unhandled backend {backend!r}.")
+    msg = f"Unhandled backend {backend!r}."
+    raise AssertionError(msg)
 
 
 CMAP_INPUT_CASES = [
