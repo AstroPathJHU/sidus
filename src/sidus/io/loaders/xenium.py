@@ -285,7 +285,10 @@ class XeniumSample(PathUtils):
         #    self.paths.spatial_rna, self.xenium_version noqa: ERA001
         # ) noqa: ERA001
         table = _get_tables_and_circles(
-            self.paths.spatial_rna, self.specs, specs=False, gex_only=False
+            self.paths.spatial_rna,
+            self.specs,
+            gex_only=False,
+            cells_zarr_ctx=None,
         )
         if isinstance(table, tuple):
             table = table[0]
