@@ -9,36 +9,38 @@ To install the package, start by cloning the repository with:
 
     git clone https://github.com/AstroPathJHU/sidus.git
 
-Navigate to the repository in a command prompt and use the following to install:
+Navigate to the repository in a command prompt and use the following to create
+the project environment and install the locked dependencies:
 
 .. code-block:: text
 
-    pip install .
+    uv sync --no-default-groups
 
-For use in a Jupyer notebook, with testing and documentation support use:
+For use in a Jupyter notebook, install the ``jupyter`` extra:
 
 .. code-block:: text
 
-    pip install .[jupyter]
+    uv sync --no-default-groups --extra jupyter
 
 For building docs only:
 
 .. code-block:: text
 
-    pip install .[docs]
+    uv sync --no-default-groups --group docs
 
 For testing only use:
 
 .. code-block:: text
 
-    pip install .[test]
+    uv sync --no-default-groups --group test
 
-
-For development, which installs all of the above deps, use:
+For development, ``uv sync`` installs the default ``dev`` dependency group,
+which includes the testing, documentation, and Jupyter dependencies. Run tools
+inside the project environment with ``uv run``:
 
 .. code-block:: text
 
-    pip install .[test]
+    uv run pytest tests
 
 
 

@@ -5,7 +5,6 @@
 [![Sphinx Deployment](https://github.com/AstroPathJHU/sidus/actions/workflows/sphinx-deployment.yml/badge.svg)](https://github.com/AstroPathJHU/sidus/actions/workflows/sphinx-deployment.yml)
 
 
-[![python](https://img.shields.io/badge/Python-3.11-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 [![python](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 [![python](https://img.shields.io/badge/Python-3.13-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 #
@@ -21,7 +20,11 @@ clone the repository with: <br>
 ```
 git clone https://github.com/AstroPathJHU/sidus.git
 ```
-navigate to the repository in a command prompt and use the following command to install:
+navigate to the repository in a command prompt and use uv to create the
+project environment and install the locked dependencies:
 ```
-pip install .
+uv sync --no-default-groups
 ```
+
+Run commands in the project environment with `uv run`, for example
+`uv run python` or `uv run pytest tests`.

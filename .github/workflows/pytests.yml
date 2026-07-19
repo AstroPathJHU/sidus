@@ -11,16 +11,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# git shh setup from
-# https://github.com/actions/setup-python/issues/104
-
 jobs:
   pytest:
     runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.12", "3.13"]
     steps:
     - name: Free up disk space (Linux only)
       if: runner.os == 'Linux'
@@ -41,17 +40,13 @@ jobs:
       uses: actions/checkout@v4
     - id: setup-r
       uses: r-lib/actions/setup-r@v2
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+    - name: Install uv and Python ${{ matrix.python-version }}
+      uses: astral-sh/setup-uv@v8
       with:
+        version: "0.11.29"
         python-version: ${{ matrix.python-version }}
-        cache: 'pip'
+        enable-cache: true
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install --pre rpy2
-        pip install .["test"]
+      run: uv sync --locked --no-default-groups --group test
     - name: run pytest
-      run: |
-        set MPLBACKEND=Agg
-        pytest tests
+      run: uv run --no-sync pytest tests

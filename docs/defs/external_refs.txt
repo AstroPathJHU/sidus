@@ -28,17 +28,11 @@
 .. |cmd| replace:: `command prompt`_
 .. _command prompt: https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands#command-line-shells
 
-.. |conda| replace:: `conda`_
-.. _conda: https://anaconda.org/anaconda/conda
-
 .. |dask| replace:: `dask`_
 .. _dask: https://www.dask.org/
 
 .. |datashader| replace:: `datashader`_
 .. _datashader: https://datashader.org/
-
-.. |fix pip| replace:: `How To Fix 'Pip' Is Not Recognized As An Internal Or External Command`_
-.. _How To Fix 'Pip' Is Not Recognized As An Internal Or External Command: https://www.alphr.com/pip-is-not-recognized-as-an-internal-or-external-command/
 
 .. |flake8| replace:: `flake8`_
 .. _flake8: https://flake8.pycqa.org/en/latest/
@@ -77,6 +71,9 @@
 
 .. |pypi| replace:: `PyPI`_
 .. _PyPI: https://pypi.org/
+
+.. |uv| replace:: `uv`_
+.. _uv: https://docs.astral.sh/uv/
 
 .. |sciserver| replace:: `SciServer`_
 .. _SciServer: https://sciserver.org/
