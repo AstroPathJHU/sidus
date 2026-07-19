@@ -4,6 +4,7 @@
 import holoviews as hv
 
 from sidus import plotting as pl
+from sidus.plotting.viz_metrics import MetricsPlot, ScatterPlot
 from tests._helpers_tests import preprocessed_sample
 
 
@@ -13,11 +14,11 @@ class TestMetricsPlotClass:
     def test_basic_build(self, sampleid_pt15, datafiles):
         """Basic MetricsPlot initialization sets expected defaults."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample)
+        plot_base = MetricsPlot(sample)
         #
         assert plot_base.table_name == f"{sampleid_pt15}_rna"
         assert plot_base.kind == "histogram"
-        assert plot_base.layer == "X"
+        assert plot_base.layer is None
         assert plot_base.basis == "obs"
         assert len(plot_base.column.value) == 1
         assert plot_base.column.value[0] is not None
@@ -25,7 +26,7 @@ class TestMetricsPlotClass:
     def test_obs_basis_input(self, sampleid_pt15, datafiles):
         """Obs basis exposes expected obs column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample)
+        plot_base = MetricsPlot(sample)
         #
         assert plot_base.basis == "obs"
         assert all(
@@ -44,7 +45,7 @@ class TestMetricsPlotClass:
     def test_var_basis_input(self, sampleid_pt15, datafiles):
         """Var basis exposes expected var index options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample, basis="var")
+        plot_base = MetricsPlot(sample, basis="var")
         #
         assert plot_base.basis == "var"
         assert plot_base.column.options[:5] == [
@@ -58,7 +59,7 @@ class TestMetricsPlotClass:
     def test_var_columns_basis_input(self, sampleid_pt15, datafiles):
         """var_columns basis exposes expected var-columns options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample, basis="var_columns")
+        plot_base = MetricsPlot(sample, basis="var_columns")
         #
         assert plot_base.basis == "var_columns"
         assert all(
@@ -76,7 +77,7 @@ class TestMetricsPlotClass:
     def test_var_column_input(self, sampleid_pt15, datafiles):
         """var_column affects var basis lookups and data shape."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             "pt15_rna",
             "ENSG00000198851",  # CD3E gene id
@@ -89,7 +90,7 @@ class TestMetricsPlotClass:
     def test_colorby_columns_revert(self, sampleid_pt15, datafiles):
         """colorby='columns' increases max_items and reverts correctly."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample, column="array_row")
+        plot_base = MetricsPlot(sample, column="array_row")
         #
         assert plot_base.column.max_items == 1
         #
@@ -107,7 +108,7 @@ class TestMetricsPlotClass:
     def test_basis_change(self, sampleid_pt15, datafiles):
         """Basis change updates column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(sample, basis="obs")
+        plot_base = MetricsPlot(sample, basis="obs")
         #
         assert plot_base.basis == "obs"
         assert "array_row" in plot_base.column.options
@@ -122,7 +123,7 @@ class TestMetricsPlotClass:
     def test_basis_change_multiple_columns(self, sampleid_pt15, datafiles):
         """Basis change drops invalid selected columns."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             basis="obs",
             column=["array_row", "total_counts"],
@@ -143,7 +144,7 @@ class TestMetricsPlotClass:
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             basis="obs",
             column="array_row",
@@ -160,7 +161,7 @@ class TestMetricsPlotClass:
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             basis="obs",
             column="array_row",
@@ -176,7 +177,7 @@ class TestMetricsPlotClass:
     def test_var_column_changes(self, sampleid_pt15, datafiles):
         """var_column changes update selected var columns."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             basis="obs",
             column="array_row",
@@ -219,7 +220,7 @@ class TestMetricsPlotClass:
             dummy_categories=True,
             dummy_copy=True,
         )
-        plot_base = pl.viz_metrics.MetricsPlot(
+        plot_base = MetricsPlot(
             sample,
             basis="obs",
             column="array_row",
@@ -325,7 +326,7 @@ class TestScatterPlot:
     def test_scatter_class_basic_build(self, sampleid_pt15, datafiles):
         """Basic ScatterPlot defaults and output shape."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        spl = pl.viz_metrics.ScatterPlot(sample)
+        spl = ScatterPlot(sample)
         #
         assert spl.basis == "var"
         assert spl.colorby == "None"
@@ -341,7 +342,7 @@ class TestScatterPlot:
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
-        spl = pl.viz_metrics.ScatterPlot(sample, colorby="cat_1")
+        spl = ScatterPlot(sample, colorby="cat_1")
         #
         assert spl.colorby == "cat_1"
         df = spl._get_data_df()
@@ -363,7 +364,7 @@ class TestScatterPlot:
         sample = preprocessed_sample(
             sampleid_pt15, datafiles, dummy_categories=True
         )
-        spl = pl.viz_metrics.ScatterPlot(sample, colorby="total_counts")
+        spl = ScatterPlot(sample, colorby="total_counts")
         assert spl.colorby == "total_counts"
         df = spl._get_data_df()
         assert df.shape == (2112, 3)
@@ -372,7 +373,7 @@ class TestScatterPlot:
     def test_scatter_class_init_var_columns(self, sampleid_pt15, datafiles):
         """var_columns basis is supported for scatter plots."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        spl = pl.viz_metrics.ScatterPlot(
+        spl = ScatterPlot(
             sample,
             colorby="n_cells_by_counts",
             basis="var_columns",
@@ -387,7 +388,7 @@ class TestScatterPlot:
     ):
         """var_column + var basis colorby works for gene ids."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        spl = pl.viz_metrics.ScatterPlot(
+        spl = ScatterPlot(
             sample,
             colorby="ENSG00000243485",
             var_column="gene_ids",

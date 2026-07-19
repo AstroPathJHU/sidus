@@ -6,7 +6,7 @@ reusable typing.
 
 import pathlib
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeAlias
 
 import anndata
 import dask.array
@@ -15,7 +15,7 @@ import geopandas
 import numpy  # noqa: ICN001
 import xarray
 
-type ElementType = (
+ElementType: TypeAlias = (
     anndata.AnnData
     | xarray.DataArray
     | xarray.DataTree
@@ -23,29 +23,29 @@ type ElementType = (
     | dask.dataframe.DataFrame
 )
 
-type SpatialElementType = (
+SpatialElementType: TypeAlias = (
     xarray.DataArray
     | xarray.DataTree
     | geopandas.GeoDataFrame
     | dask.dataframe.DataFrame
 )
 
-type ImageElementType = (
+ImageElementType: TypeAlias = (
     str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
 )
-type TablesElementType = str | anndata.AnnData | Mapping[str, Any] | list
-type ShapesElementType = (
+TablesElementType: TypeAlias = str | anndata.AnnData | Mapping[str, Any] | list
+ShapesElementType: TypeAlias = (
     str | geopandas.GeoDataFrame | Mapping[str, Any] | list
 )
-type PointsElementType = (
+PointsElementType: TypeAlias = (
     str | dask.dataframe.DataFrame | Mapping[str, Any] | list
 )
 
-type TransformInputTypes = (
+TransformInputTypes: TypeAlias = (
     str | pathlib.Path | numpy.ndarray | dask.array.Array | list | tuple
 )
 
-type ImageInputTypes = (
+ImageInputTypes: TypeAlias = (
     pathlib.Path
     | str
     | xarray.DataArray

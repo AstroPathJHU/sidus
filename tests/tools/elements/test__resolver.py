@@ -15,6 +15,7 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     SpatialContext,
     TablesElement,
+    element_request,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._query_config import (
@@ -73,9 +74,8 @@ class TestElementResolverDirectElementInput:
         assert elements[expected] is data
         elements, _ = es.resolve()
         assert len(elements) == 1
-        kwargs = {"column": "cell_id"} if element == "shapes" else {}
         assert elements[0] == config_cls(
-            name=f"0_{element}", element_id=expected, sampleid="input", **kwargs
+            name=f"0_{element}", element_id=expected, sampleid="input"
         )
 
     @parametrize_with_names("element_type", (None, "points"))
@@ -97,7 +97,6 @@ class TestElementResolverDirectElementInput:
             name="0_points",
             element_id="input_0_points",
             sampleid="input",
-            column="index",
         )
 
 
@@ -720,14 +719,18 @@ class TestElementResolverIncrementalRequests:
             data=mock_sdata_image, element_type=None
         )
         resolver.add_request(
-            element_type=DataElementType.IMAGES,
-            element="hires_image",
-            sampleid="test",
+            element_request(
+                element_type=DataElementType.IMAGES,
+                element="hires_image",
+                sampleid="test",
+            )
         )
         resolver.add_request(
-            element_type=DataElementType.SHAPES,
-            element="shapes",
-            sampleid="test",
+            element_request(
+                element_type=DataElementType.SHAPES,
+                element="shapes",
+                sampleid="test",
+            )
         )
 
         out, _ = resolver.resolve()

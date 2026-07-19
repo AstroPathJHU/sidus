@@ -407,15 +407,15 @@ class TestAnnotatedParser:
                 {"total_counts": {"table_name": "test_2_rna"}},
                 "dummy",
                 None,
-                ["cell_id"],
-                id="sets column to index when no annotation relationship",
+                [],
+                id="empty column when no annotation relationship",
             ),
             pytest.param(
                 {"another_column": {"table_name": "test_2_rna"}},
                 "test",
                 None,
-                ["cell_id"],
-                id="sets column to index when column not in table",
+                [],
+                id="empty column when column not in table",
             ),
         ],
     )
@@ -438,4 +438,5 @@ class TestAnnotatedParser:
         )
 
         assert out.column.fields == expected_column
-        assert out.column.queries[0].table_name == expected_table_name
+        if expected_column:
+            assert out.column.queries[0].table_name == expected_table_name

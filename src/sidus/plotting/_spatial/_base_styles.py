@@ -20,6 +20,7 @@ from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import SpatialPlotDefaults
 from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._elements import BaseElement, SpatialContext
+from sidus.tools.elements._query_config import QueryConfigSet
 
 
 @dataclass(repr=False)
@@ -164,7 +165,11 @@ class SpatialStyleBase:
                 continue
             for key, value in config.items():
                 if key in ("groups", "column"):
-                    if value.get("queries", []):
+                    if (
+                        isinstance(value, QueryConfigSet) and value.queries
+                    ) or (
+                        isinstance(value, Mapping) and value.get("queries", [])
+                    ):
                         out[key] = value
                 elif value is not None:
                     out[key] = value

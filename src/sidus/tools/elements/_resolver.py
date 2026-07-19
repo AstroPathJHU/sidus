@@ -10,13 +10,13 @@ from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
     DataElementType,
+    ElementRequest,
     ImagesElement,
     LabelsElement,
     PointsElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
-    element_request,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._request_parsers import _parse_request_from_candidate
@@ -151,7 +151,7 @@ class ElementResolver:
             strict=strict,
         )
 
-    def add_request(self, *args, **kwargs) -> Self:
+    def add_request(self, request: ElementRequest) -> Self:
         """Add one explicit request to this resolver.
 
         See :func:`~.element_request` for supported grammar and arguments.
@@ -163,15 +163,9 @@ class ElementResolver:
         element.
 
         Args:
-            *args: Positional arguments passed through to
-                :func:`~.element_request`.
-            **kwargs: Keyword arguments passed through to
-                :func:`~.element_request`.
+            request: The element request to add.
         """
-        kwargs.setdefault("sdata", self.sdata)
-        kwargs.setdefault("coordinate_system", self.context.coordinate_system)
-        #
-        self.request_set.element.append(element_request(*args, **kwargs))
+        self.request_set.element.append(request)
         #
         return self
 

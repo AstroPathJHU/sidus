@@ -505,10 +505,7 @@ class HVSDataPlotBase(ParamPlotBase):
     @property
     def layer_options(self) -> list[str]:
         """``layer`` options based on the selected ``table_name``."""
-        layers = list(self.adata.layers.keys())
-        if "X" not in layers:
-            layers.insert(0, "X")
-        return layers
+        return list(self.adata.layers.keys())
 
     @property
     def _adata_nunique(self):

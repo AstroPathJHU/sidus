@@ -84,7 +84,7 @@ class TestDataElementTypeDirectInput:
         [
             (AnnData(np.zeros((1, 1))), "tables"),
             (DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")), "images"),
-            (DataArray(da.zeros((2, 2)), dims=("y", "x")), "labels"),
+            (DataArray(da.zeros((2, 2), dtype=int), dims=("y", "x")), "labels"),
             ("cells", None),
             (123, None),
         ],

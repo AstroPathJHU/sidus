@@ -322,7 +322,7 @@ class SpatialPlot:
     ) -> Self:
         """Add one request and reset resolved plotting state."""
         request = element_request(element_type, *args, **kwargs)
-        self._resolver.add_request(element_type, request)
+        self._resolver.add_request(request)
         if self.ehandler is not None:
             self.ehandler = None
         #

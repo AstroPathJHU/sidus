@@ -78,11 +78,25 @@ class DataElementType(BaseStrEnum):
 
     @classmethod
     def from_data(
-        cls, data: Any, coordinate_system: str | None = None
+        cls, data: Any, *, coordinate_system: str | bool | None = None
     ) -> Self | None:
-        """Return the element type for a direct spatial element object."""
+        """Return the element type for a direct spatial element object.
+
+        The element is first validated for a coordinate system. In brief
+        the a string or ``None`` can be passed to validate either having
+        a specific coordinate system or having one at all. In either case,
+        if not present a coodinate system is added and set to ``Identity``
+        ("global" is used as the fallback key for ``None``).
+
+        A coordinate system of ``bool`` type is passed here as ``None`` so
+        that the element is still validated for a transform attribute and
+        spatial data compatibility. Later it encoded whether or not to
+        validate the coordinate system across selected elements.
+        """
         if isinstance(data, ElementType):
-            _validate_transform_attrs(data, coordinate_system)
+            if isinstance(coordinate_system, bool):
+                coordinate_system = None
+            _validate_transform_attrs(data, coordinate_system=coordinate_system)
             return cls(SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)])
         return None
 
@@ -93,7 +107,16 @@ class DataElementType(BaseStrEnum):
         *,
         none_as_all: bool = True,
     ) -> bool:
-        """Check if this element type matches a given string or enum value."""
+        """Check if this element type matches a given string or enum value.
+
+        Args:
+            value: The element type to check, which may be a string or enum.
+            element_type: The element type or list of element types to check
+                against, which may be a string, enum, or list of either.
+            none_as_all: Whether ``None`` should be interpreted as all
+                element types, in this case either ``value`` or
+                ``element_type`` being ``None`` will return ``True``.
+        """
         element_type = DataElementType.parse(element_type, none_as_all=True)
         if none_as_all:
             return value is None or value in element_type
@@ -106,7 +129,20 @@ class DataElementType(BaseStrEnum):
         *,
         none_as_all: bool = True,
     ) -> None:
-        """Validate that this element type matches another."""
+        """Validate that this element type matches another.
+
+        Args:
+            value: The element type to check, which may be a string or enum.
+            element_type: The element type or list of element types to check
+                against, which may be a string, enum, or list of either.
+            none_as_all: Whether ``None`` should be interpreted as all
+                element types, in this case either ``value`` or
+                ``element_type`` being ``None`` will pass.
+
+        Raises:
+            ElementTypeError: If the element type does not match the
+                expected type(s).
+        """
         if not DataElementType.is_type(
             value, element_type, none_as_all=none_as_all
         ):
@@ -116,12 +152,25 @@ class DataElementType(BaseStrEnum):
     def is_data_element_type(
         data: Any,
         element_type: str | Self | list[str | Self] | None = None,
-        coordinate_system: str | None = None,
         *,
+        coordinate_system: str | bool | None = None,
         validate: bool = False,
     ) -> bool:
-        """Check if this direct data object matches a given element type."""
-        _type = DataElementType.from_data(data, coordinate_system)
+        """Check if this direct data object matches a given element type.
+
+        Args:
+            data: The direct data object to check, which may be a spatial
+                element or table.
+            element_type: The element type or list of element types to check
+                against, which may be a string, enum, or list of either.
+            coordinate_system: An optional coordinate system to validate
+                against.
+            validate: Whether to raise an exception if they do not match
+                or return ``False``.
+        """
+        _type = DataElementType.from_data(
+            data, coordinate_system=coordinate_system
+        )
         if _type is None:
             return False
         if validate:
@@ -192,7 +241,8 @@ class ElementRequest:
         sampleid: str | int | None = None,
         name: str | int | None = None,
         sdata: SpatialData | None = None,
-        coordinate_system: str | None = None,
+        *,
+        coordinate_system: str | bool | None = None,
         kwargs: Mapping[str, Any] | None = None,
     ) -> Self:
         """Register a direct element in ``sdata`` and return its request.
@@ -245,12 +295,17 @@ class ElementRequest:
     def parse(
         cls,
         element_type: DataElementType | str | None = None,
-        element: Any | None = None,
+        element: Self
+        | ElementType
+        | int
+        | str
+        | Mapping[str | int, Any]
+        | None = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
         sdata: SpatialData | None = None,
-        coordinate_system: str | None = None,
         *,
+        coordinate_system: str | bool | None = None,
         use_keys: bool = True,
         **kwargs,
     ) -> Self:
@@ -289,11 +344,16 @@ class ElementRequest:
         """
         e = element
         #
+        if e is None:
+            e = name if sampleid is None else None
+            return cls(element_type, e, sampleid, name, kwargs=kwargs)
+        #
         if DataElementType.is_data_element_type(
-            e, element_type, coordinate_system, validate=True
+            e, element_type, coordinate_system=coordinate_system, validate=True
         ):
+            cs = coordinate_system
             return cls._from_element_type(
-                e, sampleid, name, sdata, coordinate_system, kwargs
+                e, sampleid, name, sdata, coordinate_system=cs, kwargs=kwargs
             )
         #
         if isinstance(e, Mapping):
@@ -304,10 +364,6 @@ class ElementRequest:
             sample = sampleid if e.sampleid is None else e.sampleid
             return cls(etype, e.element_id, sample, e.name, e.direct, e.kwargs)
         #
-        if e is None:
-            e = name if sampleid is None else None
-            return cls(element_type, e, sampleid, name, kwargs=kwargs)
-        #
         if isinstance(e, str | int):
             name = name if use_keys else e
             return cls(element_type, e, sampleid, name, kwargs=kwargs)
@@ -317,9 +373,14 @@ class ElementRequest:
 
 def element_request(
     element_type: DataElementType | str,
-    element: Any = None,
-    sampleid: str | None = None,
-    name: str | None = None,
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for a SpatialData element.
@@ -368,36 +429,96 @@ def element_request(
     )
     if request.element_type is None:
         msg = (
-            "``element_type`` must be provided to create an element request."
+            "'element_type' must be provided to create an element request."
             f"Got {element_type} with type {type(element_type).__name__}."
         )
         raise ValueError(msg)
     return request
 
 
-def images(*args, **kwargs) -> ElementRequest:
+def images(
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
+    **kwargs,
+) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for image elements."""
-    return element_request(DataElementType.IMAGES, *args, **kwargs)
+    return element_request(
+        DataElementType.IMAGES, element, sampleid, name, **kwargs
+    )
 
 
-def shapes(*args, **kwargs) -> ElementRequest:
+def shapes(
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
+    **kwargs,
+) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for shape elements."""
-    return element_request(DataElementType.SHAPES, *args, **kwargs)
+    return element_request(
+        DataElementType.SHAPES, element, sampleid, name, **kwargs
+    )
 
 
-def points(*args, **kwargs) -> ElementRequest:
+def points(
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
+    **kwargs,
+) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for points elements."""
-    return element_request(DataElementType.POINTS, *args, **kwargs)
+    return element_request(
+        DataElementType.POINTS, element, sampleid, name, **kwargs
+    )
 
 
-def labels(*args, **kwargs) -> ElementRequest:
+def labels(
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
+    **kwargs,
+) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for label elements."""
-    return element_request(DataElementType.LABELS, *args, **kwargs)
+    return element_request(
+        DataElementType.LABELS, element, sampleid, name, **kwargs
+    )
 
 
-def tables(*args, **kwargs) -> ElementRequest:
+def tables(
+    element: ElementRequest
+    | ElementType
+    | int
+    | str
+    | Mapping[str | int, Any]
+    | None = None,
+    sampleid: str | int | None = None,
+    name: str | int | None = None,
+    **kwargs,
+) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for table elements."""
-    return element_request(DataElementType.TABLES, *args, **kwargs)
+    return element_request(
+        DataElementType.TABLES, element, sampleid, name, **kwargs
+    )
 
 
 @dataclass(repr=False)

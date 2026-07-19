@@ -1,7 +1,6 @@
 """transformation, coordinate system and bounding box utilities."""
 
-from collections.abc import Mapping
-from typing import NamedTuple, Self
+from typing import NamedTuple, Self, TypeAlias
 
 import dask.dataframe as dd
 import numpy as np
@@ -27,38 +26,51 @@ def _validate_transform_attrs(
     element: (
         AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None
     ),
-    default_transform: str | None = None,
+    coordinate_system: str | None = None,
 ):
-    """Validate that the element has the necessary transforms attr."""
+    """Validate that an element has transforms attr, allowing for a fallback.
+
+    If the ``element`` is an :class:`~AnnData` or ``None``, it returns
+    ``None``.
+
+    If the ``coordinate_system`` is ``None``, it will check if the element
+    has any transforms. If it does not, it will add a ``"global"`` transform
+    as an ``Identity`` transform. This replicates the behavior of spatialdata
+    parsers when no transforms are provided.
+
+    If the ``coordinate_system`` is not ``None``, it will instead check if the
+    element has transforms or if it has a transform with that name. If it does
+    not, it will add a transform with that name as an ``Identity`` transform.
+    Creating the attrs if needed. This diverges from the spatialdata behavior.
+
+    Args:
+        element: The element to validate the transforms for.
+        coordinate_system: The coordinate system to check for. If ``None``,
+            it will check for any transforms. If not ``None``, it will check for
+            a transform with that name.
+
+    .. note::
+
+        The transforms are added in place.
+    """
     if isinstance(element, AnnData) or element is None:
         return
     #
     transforms = _get_transformations(element)
     #
     if transforms is not None and (
-        default_transform is None
+        coordinate_system is None
         or (
-            isinstance(default_transform, str)
-            and default_transform in transforms
+            isinstance(coordinate_system, str)
+            and coordinate_system in transforms
         )
     ):
         return
     #
-    if transforms is None:
-        transforms = {}
+    transforms = {} if transforms is None else transforms
+    name = "global" if coordinate_system is None else coordinate_system
+    transforms[name] = Identity()
     #
-    if default_transform is None:
-        transforms["global"] = Identity()
-    elif isinstance(default_transform, str):
-        transforms[default_transform] = Identity()
-    #
-    if not isinstance(transforms, Mapping):
-        msg = (
-            f"unsupported transform type, got {type(transforms)}, "
-            "must be a string, a dictionary, or None."
-        )
-        raise TypeError(msg)
-
     _set_transformations(element, transforms)
 
 
@@ -232,7 +244,7 @@ def _validate_transforms(
     return transforms
 
 
-type BBoxInputType = (
+BBoxInputType: TypeAlias = (
     dict[str, float | tuple[float, float]]
     | tuple[float, float, float, float]
     | tuple[float, float, float, float, float, float]
