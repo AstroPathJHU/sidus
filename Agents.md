@@ -49,7 +49,22 @@ Use these rules for all work in this repository.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
 
+
+## Conda environment selection
+
+For commands that need a conda environment, resolve `<conda-env>` before running
+the command:
+
+1. Use `AGENT_CONDA_ENV` when it is set.
+2. Otherwise use `CONDA_DEFAULT_ENV` when it is set and not `base`.
+3. Otherwise use a repository default only when one is explicitly declared in active agent instructions such as `AGENTS.md` or `.agents/rules/`.
+4. If no environment can be resolved, ask the user before running Python, pytest, pre-commit, git-hook, or project-dependent commands.
+
+Do not leave `<conda-env>` literally in commands. Substitute the resolved environment name, for example `conda run -n my-project-env pytest tests`.
+
 ## Finish criteria
 
 Before completing a code change, verify that naming conventions, sidus table
 attrs, public wrappers, tests, and related documentation still agree.
+
+
