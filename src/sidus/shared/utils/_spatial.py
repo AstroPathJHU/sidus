@@ -1,7 +1,7 @@
 """transformation, coordinate system and bounding box utilities."""
 
 from collections.abc import Mapping
-from typing import NamedTuple, Self, TypeAlias
+from typing import NamedTuple, Self
 
 import dask.dataframe as dd
 import numpy as np
@@ -232,7 +232,7 @@ def _validate_transforms(
     return transforms
 
 
-BBoxInputType: TypeAlias = (
+type BBoxInputType = (
     dict[str, float | tuple[float, float]]
     | tuple[float, float, float, float]
     | tuple[float, float, float, float, float, float]

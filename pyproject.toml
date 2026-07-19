@@ -20,6 +20,7 @@ dependencies = [
     "holoviews",
     "igraph",
     "imantics",
+    "ipython>=8.6.0",
     "nbformat",
     "nibabel",
     "orjson",
@@ -36,7 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 docs = [
     "ipykernel",
-    "ipython>=8.6.0",
+    
     "nbsphinx",
     "pandoc",
     "py2puml",

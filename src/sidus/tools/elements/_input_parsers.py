@@ -1,7 +1,7 @@
 """Helper classes for normalizing element inputs during element resolution."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any, TypeAlias
+from typing import Any
 
 import dask.dataframe as dd
 from anndata import AnnData
@@ -21,13 +21,13 @@ from sidus.tools.elements._elements import (
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementRequestSet
 
-ElementInputTypes: TypeAlias = (
+type ElementInputTypes = (
     str
     | int
     | Sequence[str | int | Mapping[str, Any] | ElementRequest]
     | Mapping[str, Any]
 )
-AllElementInputTypes: TypeAlias = (
+type AllElementInputTypes = (
     str
     | int
     | ElementRequest
