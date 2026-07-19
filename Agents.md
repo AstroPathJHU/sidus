@@ -4,17 +4,21 @@ Use these rules for all work in this repository.
 
 ## Use global and local rules
 
-- Always follow both global clinerules and local clinerules in this repository.
-  These rules define implementation expectations for `circuss` and are specific
-  to `circuss`; global clinerules should still be followed.
+- These rules define implementation expectations specific to `sidus`.
 
 ## Package architecture
 
-- `sidus` is a spatial-omics Python package built around
-  `SpatialData` and `AnnData` objects.
-- Core package areas are `src/sidus/io`, `src/sidus/tools`,
-  `src/sidus/plotting`, `src/sidus/analysis`, `src/sidus/externals`,
-  `src/sidus/preprocessing`, `src/sidus/shared`, and `src/sidus/logging`.
+- `sidus` is a spatial-omics Python package built around `SpatialData` and
+  `AnnData` objects.
+- Core package areas are:
+  - `src/sidus/io`
+  - `src/sidus/tools`
+  - `src/sidus/plotting`
+  - `src/sidus/analysis`
+  - `src/sidus/externals`
+  - `src/sidus/preprocessing`
+  - `src/sidus/shared`
+  - `src/sidus/logging`
 - Package import intentionally imports `sidus.shared._spatialdata_patch` from
   `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove,
   delay, or make this import optional unless the package design changes.
@@ -36,21 +40,14 @@ Use these rules for all work in this repository.
 
 ## Preferred implementation patterns
 
-- Keep public module functions as thin wrappers around classes when nearby code
-  uses that pattern. Example: `analysis.metrics.score_vars()` delegates to
+- Keep public module functions as thin wrappers around classes. Example:
+  `analysis.metrics.score_vars()` delegates to
   `GetMetrics`.
 - Prefer the typed handlers in `sidus.tools.handlers` (`ShapesHandler`,
   `PointsHandler`, `ImageHandler`, and `TablesHandler`) for behavior tied to
   SpatialData elements or tables.
-- Avoid broad refactors in plotting modules such as `viz_*` and `hv_base` unless
-  required by the task. These classes support both dynamic Panel widgets and
-  static layout returns.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
-- Public plotting compatibility wrappers (for legacy class names and renamed
-  keyword arguments) should use reusable decorators from
-  `sidus.logging.warnings` (`deprecated_class`, `deprecated_arg_name`) rather
-  than ad hoc `warnings.warn(...)` logic.
 
 ## Finish criteria
 

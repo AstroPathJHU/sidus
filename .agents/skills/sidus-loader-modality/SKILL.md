@@ -13,8 +13,7 @@ Read the closest existing modality implementation before editing. Check:
 
 - loader modules in `src/sidus/io/loaders/`;
 - path classes in `src/sidus/io/paths/`;
-- `LOADERS_MAPPING` and `LOADERS_ALLOWED_KWARGS` in
-  `src/sidus/io/sidus_io.py`;
+- `LOADERS_MAPPING` and `LOADERS_ALLOWED_KWARGS` in `src/sidus/io/sidus_io.py`;
 - related tests under `tests/io/loaders/` and `tests/io/paths/`.
 
 ## 2. Preserve metadata and naming
