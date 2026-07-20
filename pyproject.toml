@@ -31,25 +31,18 @@ dependencies = [
     "spatialdata>0.2.5",
     "spatialdata_io>0.1.7",
     "sphinx",
+    "sphinx-autoapi>=3.2",
     "torch",
 ]
 
 [project.optional-dependencies]
-docs = [
-    "ipykernel",
-    
-    "nbsphinx",
-    "pandoc",
-    "py2puml",
-    "pydata-sphinx-theme",
-    "sphinx-autoapi>=3.2",
-    "sphinx-autodoc-typehints",
-    "sphinx-design",
-]
-
 r = ["anndata2ri"]
 
+jupyter = ["ipykernel", "ipython>=8.6.0", "jupyter", "jupyter_bokeh"]
+
+[dependency-groups]
 test = [
+    "anndata2ri",
     "black",
     "flake8",
     "pylint",
@@ -59,12 +52,24 @@ test = [
     "pytest-mock",
     "pre-commit",
     "ruff",
-    "sidus[r]",
 ]
-
-jupyter = ["ipykernel", "ipython>=8.6.0", "jupyter", "jupyter_bokeh"]
-
-dev = ["sidus[docs,test,jupyter]", "selenium"]
+docs = [
+    "ipykernel",
+    "nbsphinx",
+    "pandoc",
+    "py2puml",
+    "pydata-sphinx-theme",
+    "sphinx-autodoc-typehints",
+    "sphinx-design",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "docs" },
+    "ipykernel",
+    "jupyter",
+    "jupyter-bokeh",
+    "selenium",
+]
 
 [tool.black]
 line-length = 80
@@ -87,7 +92,7 @@ filterwarnings = [
     'ignore:pkg_resources is deprecated as an API.',                  # xarray_schema
     'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',   # xarray_schema
     'ignore:The legacy Dask DataFrame implementation is deprecated',  # spatialdata
-    'ignore:functools.partial will be a method descriptor in future', # spatialdata 
+    'ignore:functools.partial will be a method descriptor in future', # spatialdata
     'ignore:Call to deprecated class Scaler.', # ome_zarr
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
