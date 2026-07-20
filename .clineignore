@@ -7,9 +7,18 @@ node_modules/
 /dist/
 /.next/
 /out/
+.venv/
+/build
+uv.lock
+
+# Documentation Builds
+/docs/_build
+/docs/_generated
 
 # Testing artifacts
 /coverage/
+.pytest_cache/
+**/__pycache__/
 
 # Environment variables
 .env
@@ -17,7 +26,6 @@ node_modules/
 **/scicreds/
 
 # Large data files
-*.csv
 *.xlsx
 *.sqlite
 

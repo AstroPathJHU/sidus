@@ -42,6 +42,7 @@ SciScript-Python/
 .ruff_cache/
 .venv/
 _version.py
+__pycache__/
 
 # Compiled source #
 ###################
