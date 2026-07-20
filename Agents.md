@@ -1,6 +1,6 @@
 # Sidus Project Context
 
-Use these rules for all work in this repository.
+Use these rules for work in this repository.
 
 ## Use global and local rules
 
@@ -37,6 +37,10 @@ Use these rules for all work in this repository.
   `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`.
 - Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`,
   infers behavior from these attrs. Treat metadata drift as a breaking change.
+- For Sidus element resolver/config/test tasks under `src/sidus/tools/elements/`
+  or `tests/tools/elements/`, do not load `sidus-loader-modality` unless the
+  requested change explicitly affects data loaders, modality support,
+  `LoadProject`, path reference classes, or loader kwargs.
 
 ## Preferred implementation patterns
 
@@ -48,7 +52,6 @@ Use these rules for all work in this repository.
   SpatialData elements or tables.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
-
 
 ## Python environment selection
 
