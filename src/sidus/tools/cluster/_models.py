@@ -29,12 +29,8 @@ class GraphConvolution1L(nn.Module):
 
     def __init__(self, in_features, out_features, *, bias=True):
         super().__init__()
-        self.weight = nn.parameter.Parameter(
-            torch.empty(in_features, out_features)
-        )
-        self.bias = (
-            nn.parameter.Parameter(torch.empty(out_features)) if bias else None
-        )
+        self.weight = nn.parameter.Parameter(torch.empty(in_features, out_features))
+        self.bias = nn.parameter.Parameter(torch.empty(out_features)) if bias else None
         self.reset_parameters()
 
     def reset_parameters(self):
@@ -60,11 +56,7 @@ class GraphConvolution1L(nn.Module):
             torch.Tensor: Output feature matrix.
         """
         support = x @ self.weight  # (N, Fout)
-        if a_hat.is_sparse:
-            # pylint: disable=E1102
-            z = torch_sparse.mm(a_hat, support)  # (N, Fout)
-        else:
-            z = a_hat.mm(support)
+        z = torch_sparse.mm(a_hat, support) if a_hat.is_sparse else a_hat.mm(support)
         if self.bias is not None:
             z = z + self.bias
         return z
@@ -103,11 +95,7 @@ class GCDEC1L(nn.Module):
     ):
         super().__init__()
         self.gc = GraphConvolution1L(n_features, n_hidden)
-        self.skip = (
-            nn.Linear(n_features, n_hidden, bias=False)
-            if use_residual
-            else None
-        )
+        self.skip = nn.Linear(n_features, n_hidden, bias=False) if use_residual else None
         self.row_l2 = row_l2
         self.mu = nn.Parameter(
             torch.empty(1, n_hidden), requires_grad=update_mu
@@ -235,9 +223,9 @@ class DECTrainer:
                 raise ValueError(msg)
             y_pred = np.array(self.cfg.init_labels)
         elif self.cfg.init_mode == "kmeans":
-            y_pred = KMeans(
-                self.cfg.n_clusters, n_init=20, random_state=0
-            ).fit_predict(z_np)
+            y_pred = KMeans(self.cfg.n_clusters, n_init=20, random_state=0).fit_predict(
+                z_np
+            )
         elif self.cfg.init_mode == "leiden":
             adata = anndata.AnnData(z_np)
             apply_leiden(
@@ -265,9 +253,7 @@ class DECTrainer:
     def _select_optimizer(self):
         """Select optimizer based on configuration."""
         if self.cfg.optimizer_name == "sgd":
-            return optim.SGD(
-                self.model.parameters(), lr=self.cfg.lr, momentum=0.9
-            )
+            return optim.SGD(self.model.parameters(), lr=self.cfg.lr, momentum=0.9)
         if self.cfg.optimizer_name == "adam":
             return optim.Adam(
                 self.model.parameters(),
@@ -323,9 +309,7 @@ class DECTrainer:
             loss = self.kld(self._p, q)
             loss.backward()
             if self.cfg.grad_clip:
-                nn.utils.clip_grad_norm_(
-                    self.model.parameters(), self.cfg.grad_clip
-                )
+                nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
             optimizer.step()
             # sch.step() noqa: ERA001
             # EMA centers

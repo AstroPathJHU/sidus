@@ -77,9 +77,7 @@ class AnnotatedHandler(DataHandlerBase):
             #
             vals = group.value
             anno = anno[
-                anno[group.field].isin(
-                    vals if isinstance(vals, list) else [vals]
-                )
+                anno[group.field].isin(vals if isinstance(vals, list) else [vals])
             ]
         #
         return anno
@@ -91,9 +89,7 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
-        columns = [
-            q for q in element.column.queries if q.table_name is not None
-        ]
+        columns = [q for q in element.column.queries if q.table_name is not None]
         groups = [q for q in element.groups.queries if q.table_name is not None]
         #
         table_name = _validate_table_name_consistency([*columns, *groups])
@@ -120,9 +116,7 @@ class AnnotatedHandler(DataHandlerBase):
         #
         if tables_filter.column.field is None:
             common_mask = slice(None) if common_mask is None else common_mask
-            common_mask = anno.index.isin(
-                table.obs.loc[common_mask, instance_key]
-            )
+            common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
             return anno.loc[common_mask]
         #
         anno_common = table.obs.loc[:, instance_key].isin(anno.index)
@@ -139,9 +133,9 @@ class AnnotatedHandler(DataHandlerBase):
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()
         #
-        anno.loc[
-            table.obs.loc[common_mask, instance_key], tables_filter.column.field
-        ] = instances
+        anno.loc[table.obs.loc[common_mask, instance_key], tables_filter.column.field] = (
+            instances
+        )
         #
         return anno.dropna(subset=[tables_filter.column.field])
 

@@ -81,12 +81,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             raise InvalidAstroPathSampleIDError(self.sampleid)
         #
         self.image = self._validate_element_args(image, *AstroPathCONST.IMAGE)
-        self.ihc_image = self._validate_element_args(
-            ihc_image, AstroPathCONST.IHC_IMAGE
-        )
-        self.he_image = self._validate_element_args(
-            he_image, AstroPathCONST.HE_IMAGE
-        )
+        self.ihc_image = self._validate_element_args(ihc_image, AstroPathCONST.IHC_IMAGE)
+        self.he_image = self._validate_element_args(he_image, AstroPathCONST.HE_IMAGE)
         self.dbload = self._validate_element_args(dbload, AstroPathCONST.DBLOAD)
         self.cells_table = self._validate_element_args(
             cells_table, *AstroPathCONST.CELLS_TABLE
@@ -103,9 +99,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             if self.batchid
             else f"{AstroPathCONST.MERGE_CONFIG}*.csv"
         )
-        self.merge_config = self._validate_element_args(
-            merge_config, mc_default
-        )
+        self.merge_config = self._validate_element_args(merge_config, mc_default)
 
     @property
     def batchid(self) -> str:
@@ -167,9 +161,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         """
         if self.dbload is None:
             return None
-        return self._search_on_path(
-            self.dbload / AstroPathCONST.ANNOTATIONS_METADATA
-        )
+        return self._search_on_path(self.dbload / AstroPathCONST.ANNOTATIONS_METADATA)
 
     @property
     def fields(self) -> Path | None:

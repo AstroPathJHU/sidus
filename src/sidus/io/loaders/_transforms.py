@@ -48,9 +48,7 @@ class TransformFromPathBase:
 
     def __init__(self, transform_path: str | Path | None = None):
         self._transform_path = None
-        self._base_path = (
-            Path(transform_path) if transform_path is not None else None
-        )
+        self._base_path = Path(transform_path) if transform_path is not None else None
 
     @property
     def type_of(self) -> TransformFromPathType:
@@ -87,9 +85,7 @@ class TransformFromPathBase:
 
     def _update_transform_path(self, path: str | Path | None):
         """Update the transform path."""
-        self._transform_path = (
-            Path(path) if path is not None else self._transform_path
-        )
+        self._transform_path = Path(path) if path is not None else self._transform_path
 
 
 AFFINE_2D_SHAPE = (3, 3)
@@ -117,13 +113,7 @@ class AffineFromPath(TransformFromPathBase):
 
     def __init__(
         self,
-        x: (
-            str
-            | Path
-            | np.ndarray
-            | da.Array
-            | tuple[np.ndarray, np.ndarray, np.ndarray]
-        ),
+        x: str | Path | np.ndarray | da.Array | tuple[np.ndarray, np.ndarray, np.ndarray],
         transform_path: str | Path | None = None,
         *,
         deshear: bool = False,
@@ -207,10 +197,7 @@ class AffineFromPath(TransformFromPathBase):
             return x
         #
         if len(x) != AFFINE_2D_NDIMS:
-            msg = (
-                f"Affine must be a tuple of (a, t, center); got {len(x)} "
-                "elements"
-            )
+            msg = f"Affine must be a tuple of (a, t, center); got {len(x)} elements"
             raise ValueError(msg)
         #
         x = list(x)
@@ -276,13 +263,7 @@ class AffineFromPath(TransformFromPathBase):
 
     def _parse_affine(
         self,
-        x: (
-            str
-            | Path
-            | np.ndarray
-            | da.Array
-            | tuple[np.ndarray, np.ndarray, np.ndarray]
-        ),
+        x: str | Path | np.ndarray | da.Array | tuple[np.ndarray, np.ndarray, np.ndarray],
     ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
         if isinstance(x, (str, Path)):
             p = Path(x)
@@ -356,9 +337,7 @@ class TransformFromPath:
             #
             return x
         #
-        inferred = instance._infer_transform_type(
-            x, input_transform_type=transform_type
-        )
+        inferred = instance._infer_transform_type(x, input_transform_type=transform_type)
         transform_class = instance.get_transform(inferred)
         #
         return transform_class(x, transform_path=transform_path, **kwargs)
@@ -387,9 +366,7 @@ class TransformFromPath:
             raise ValueError(msg)
         return transform_class
 
-    def _transform_type_from_path(
-        self, path: str | Path
-    ) -> TransformFromPathType:
+    def _transform_type_from_path(self, path: str | Path) -> TransformFromPathType:
         """Infer transform type from file path."""
         p = Path(path)
         suf = "".join(p.suffixes).lower()
@@ -457,9 +434,7 @@ def parse_transform_path(
     Returns:
         An instance of a TransformFromPathBase subclass.
     """
-    return TransformFromPath.create_transform(
-        x, transform_path=transform_path, **kwargs
-    )
+    return TransformFromPath.create_transform(x, transform_path=transform_path, **kwargs)
 
 
 def _get_spatial_axes(
@@ -472,10 +447,7 @@ def _get_spatial_axes(
     if not isinstance(axes, list):
         axes = list(axes)
     #
-    axes = [
-        axis if isinstance(axis, Mapping) else {"name": str(axis)}
-        for axis in axes
-    ]
+    axes = [axis if isinstance(axis, Mapping) else {"name": str(axis)} for axis in axes]
     #
     spatial_axes = [axis for axis in axes if axis.get("type") == "space"]
     #
@@ -496,9 +468,7 @@ def _spatial_indices(
     if spatial_axes is None:
         spatial_axes = _get_spatial_axes(axes)
     spatial_names = {axis.get("name") for axis in spatial_axes}
-    return [
-        i for i, axis in enumerate(axes) if axis.get("name") in spatial_names
-    ]
+    return [i for i, axis in enumerate(axes) if axis.get("name") in spatial_names]
 
 
 def _normalize_transform_parameters(
@@ -549,9 +519,7 @@ def _normalize_transform_parameters(
             return matrix[:n_spatial]
         # Full-axis affine: n x (n + 1) -> spatial x (spatial + 1).
         if dims == (n_all, n_all + 1):
-            return [
-                [matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep
-            ]
+            return [[matrix[i][j] for j in keep] + [matrix[i][-1]] for i in keep]
 
     msg = (
         "Could not resolve matrix-valued transformation. "
@@ -703,9 +671,7 @@ def _transform_from_xarray(image: DataArray) -> dict:
     if prop_dict["origin"] != [0.5] * properties.ndim:
         transform = {
             "type": "translation",
-            "translation": [
-                properties.origin[i] for i in range(properties.ndim)
-            ],
+            "translation": [properties.origin[i] for i in range(properties.ndim)],
         }
         transformations.append(transform)
     #

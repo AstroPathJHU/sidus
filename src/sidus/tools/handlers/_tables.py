@@ -145,9 +145,7 @@ class TablesHandler(DataHandlerBase):
             dtype_tables = self.sidus_key_groups[1][dtype]
             #
             _elements = {
-                e.element_id
-                for e in self.elements
-                if e.element_id in dtype_tables
+                e.element_id for e in self.elements if e.element_id in dtype_tables
             }
             if _elements:
                 valid_tables = []
@@ -341,9 +339,7 @@ class TablesHandler(DataHandlerBase):
                 )
                 raise RuntimeError(msg) from e
 
-    def apply_method_to_tables_from_dict(
-        self, method_kwargs, input_kwargs, table_name
-    ):
+    def apply_method_to_tables_from_dict(self, method_kwargs, input_kwargs, table_name):
         """Apply method configs from a dictionary to a selected table.
 
         Args:
@@ -377,18 +373,12 @@ class TablesHandler(DataHandlerBase):
         combined_kwargs = {**method_kwargs, **input_kwargs}
         # values with "<>" are references to attributes of the class
         for key, value in combined_kwargs.items():
-            if (
-                isinstance(value, str)
-                and value.startswith("<")
-                and value.endswith(">")
-            ):
+            if isinstance(value, str) and value.startswith("<") and value.endswith(">"):
                 combined_kwargs[key] = getattr(self, value[1:-1])
         #
         method(self.table(table_name), **combined_kwargs)
 
-    def set_valid_random_state(
-        self, table_name: str | AnnData | None = None
-    ) -> None:
+    def set_valid_random_state(self, table_name: str | AnnData | None = None) -> None:
         """Set the random state for all keys in use of anndata.
 
         Args:
@@ -473,10 +463,7 @@ class AwkwardFilter:
         if isinstance(query.value[0], str):
             # pylint: disable=no-member
             return ak.str.is_in(values, query.value)
-        if (
-            isinstance(query.value[0], Number)
-            and len(np.unique(ak.num(values))) == 1
-        ):
+        if isinstance(query.value[0], Number) and len(np.unique(ak.num(values))) == 1:
             return ak.from_regular(np.isin(values, query.value))
         mask = ak.zeros_like(values, dtype=bool)
         for value in query.value:
@@ -633,9 +620,7 @@ class TablesFilter:
     def from_inputs(
         cls,
         data: SpatialData | AnnData,
-        sampleid: (
-            str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
-        ) = None,
+        sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
         tables: str | list | Mapping[str, Any] | AnnData | None = None,
         column: (
             QueryConfig
@@ -698,9 +683,7 @@ class TablesFilter:
         op = query.operator.lower()
         return getattr(self.table.obs[query.field], op)(query.value)
 
-    def _handle_tables_groups_filter(
-        self, common_mask: np.ndarray
-    ) -> np.ndarray:
+    def _handle_tables_groups_filter(self, common_mask: np.ndarray) -> np.ndarray:
         """Handle the groups filter input."""
         table_groups = [v for name, v in self.groups.queries if ":" not in name]
         if not table_groups:
@@ -715,9 +698,7 @@ class TablesFilter:
         return pd.Series(common_mask, index=self.table.obs.index)
 
     def _handle_obsm_groups_filter(self) -> ak.Array | None:
-        obsm_groups = {
-            name: v for name, v in self.groups.queries if ":" in name
-        }
+        obsm_groups = {name: v for name, v in self.groups.queries if ":" in name}
         awkward_filter = AwkwardFilter(
             self.table, self.sampleid, self.table_name, queries=obsm_groups
         )
@@ -776,8 +757,7 @@ class TablesFilter:
         if idx is not None:
             if _x.shape[1] <= idx.max():
                 msg = (
-                    f"Index {idx.max()} is out of bounds for layer "
-                    f"with shape {_x.shape}"
+                    f"Index {idx.max()} is out of bounds for layer with shape {_x.shape}"
                 )
                 raise IndexError(msg)
             _x = _x[:, idx]
@@ -954,14 +934,10 @@ def _select_adata_elements_by_nunique(
         ].tolist()
     #
     if min_nunique is not None:
-        return unique_elements["inds"][
-            unique_elements["vals"] > min_nunique
-        ].tolist()
+        return unique_elements["inds"][unique_elements["vals"] > min_nunique].tolist()
     #
     if max_nunique is not None:
-        return unique_elements["inds"][
-            unique_elements["vals"] < max_nunique
-        ].tolist()
+        return unique_elements["inds"][unique_elements["vals"] < max_nunique].tolist()
     #
     return unique_elements["inds"].tolist()
 

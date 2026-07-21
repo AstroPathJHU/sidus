@@ -13,9 +13,7 @@ class TestShapesHandler:
     @pytest.mark.parametrize("column", [None, "total_counts", "phenotype"])
     def test_shape_output_when_column_is_specified(self, mock_sdata, column):
         """Test basic shape accessor."""
-        shape_handler = ShapesHandler.from_inputs(
-            mock_sdata, "test", column=column
-        )
+        shape_handler = ShapesHandler.from_inputs(mock_sdata, "test", column=column)
         shapes = shape_handler.get_shapes()
         shape = shapes["test_shapes"]
         #
@@ -53,13 +51,9 @@ class TestShapesHandler:
             assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
 
-    def test_should_return_shape_outputs_under_each_resolved_sample(
-        self, mock_sdata
-    ):
+    def test_should_return_shape_outputs_under_each_resolved_sample(self, mock_sdata):
         """`get_shapes` returns results for each resolved sample scope."""
-        mock_sdata["test2_shapes"] = _test_polygons(
-            sampleid="test2", offset=5.0
-        )
+        mock_sdata["test2_shapes"] = _test_polygons(sampleid="test2", offset=5.0)
 
         shape_handler = ShapesHandler.from_inputs(
             mock_sdata,

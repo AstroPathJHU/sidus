@@ -321,9 +321,7 @@ class XeniumSample(PathUtils):
         cell_index = _decode_cell_id_column(cell_index)
         # pylint: disable=unexpected-keyword-arg
         offsets = (
-            np.concatenate(
-                ([0], cell_groups.size().cumsum().to_numpy()), dtype=int
-            ),
+            np.concatenate(([0], cell_groups.size().cumsum().to_numpy()), dtype=int),
             np.linspace(
                 0,
                 len(cell_groups.size()),
@@ -333,22 +331,14 @@ class XeniumSample(PathUtils):
             ),
         )
         #
-        coords = np.ascontiguousarray(
-            df.loc[:, ["vertex_x", "vertex_y"]].values
-        )
-        out = from_ragged_array(
-            GeometryType.POLYGON, coords=coords, offsets=offsets
-        )
+        coords = np.ascontiguousarray(df.loc[:, ["vertex_x", "vertex_y"]].values)
+        out = from_ragged_array(GeometryType.POLYGON, coords=coords, offsets=offsets)
         #
-        gdf = GeoDataFrame(
-            {"geometry": out}, index=Index(cell_index, name="cell_id")
-        )
+        gdf = GeoDataFrame({"geometry": out}, index=Index(cell_index, name="cell_id"))
         #
         shape_label = sidus_element_label(self.paths.sampleid, label)
         #
-        sdata[shape_label] = ShapesModel.parse(
-            gdf, transformations=self.transformations
-        )
+        sdata[shape_label] = ShapesModel.parse(gdf, transformations=self.transformations)
 
     def _load_transcripts(self, sdata):
         """Load transcript points from a file and add them to the spatial data.
@@ -373,27 +363,19 @@ class XeniumSample(PathUtils):
         table = pq_read_table(self.paths.transcripts, columns=["feature_name"])
         unique_values = table.column("feature_name").unique()
         #
-        data["feature_name"] = (
-            data["feature_name"].astype(str).astype("category")
-        )
-        data["feature_name"] = data["feature_name"].cat.set_categories(
-            unique_values
-        )
+        data["feature_name"] = data["feature_name"].astype(str).astype("category")
+        data["feature_name"] = data["feature_name"].cat.set_categories(unique_values)
         #
         data = data.rename(
             columns={"x_location": "x", "y_location": "y", "z_location": "z"}
         )
         #
         default_columns = ["x", "y", "z", "feature_name", "cell_id"]
-        ordered_columns = default_columns + list(
-            set(data.columns) - set(default_columns)
-        )
+        ordered_columns = default_columns + list(set(data.columns) - set(default_columns))
         data = data[ordered_columns]
         _parse_transformations(data, self.transformations)
         #
-        points_label = sidus_element_label(
-            self.paths.sampleid, XeniumCONST.TRANSCRIPTS
-        )
+        points_label = sidus_element_label(self.paths.sampleid, XeniumCONST.TRANSCRIPTS)
         #
         sdata[points_label] = data
 

@@ -32,9 +32,7 @@ class SpatialLayer:
         self.style: SpatialStyleBase = SpatialStyleBase()
 
     @abstractmethod
-    def _get_renderers(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> None:
+    def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for elements in the handler."""
         raise NotImplementedError
 
@@ -74,9 +72,7 @@ class SpatialLayer:
         if self.renderers:
             self.renderers.clear()
 
-    def get_renderers(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> None:
+    def get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for elements in the handler."""
         if not self.renderers:
             self._get_renderers(ehandler, plot_context)
@@ -93,15 +89,11 @@ class ImageLayer(SpatialLayer):
     ELEMENT_TYPE = DataElementType.IMAGES
     RENDERER_FACTORY = ImageRendererFactory
 
-    def __init__(
-        self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})
-    ):
+    def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})):
         super().__init__()
         self.style = ImageStyle.from_inputs(**imshow_kwargs)
 
-    def _get_renderers(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> None:
+    def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)
@@ -129,9 +121,7 @@ class ShapesLayer(SpatialLayer):
         super().__init__()
         self.style = ShapeStyle.from_inputs(**legend_kwargs, **shapes_kwargs)
 
-    def _get_renderers(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> None:
+    def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)
@@ -159,15 +149,11 @@ class PointsLayer(SpatialLayer):
     ELEMENT_TYPE = DataElementType.POINTS
     RENDERER_FACTORY = PointsRendererFactory
 
-    def __init__(
-        self, points_kwargs: MutableMapping[str, Any] = MappingProxyType({})
-    ):
+    def __init__(self, points_kwargs: MutableMapping[str, Any] = MappingProxyType({})):
         super().__init__()
         self.style = PointsStyle.from_inputs(**points_kwargs)
 
-    def _get_renderers(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> None:
+    def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)

@@ -52,17 +52,12 @@ TYPE_ALIASES = {
 }
 RETURN_ANNOTATION = "return"
 # pylint: disable=protected-access
-_original_resolve_annotation = (
-    _astroid_utils._resolve_annotation  # noqa: SLF001
-)
+_original_resolve_annotation = _astroid_utils._resolve_annotation  # noqa: SLF001
 
 
 def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
     """Resolve type annotation to string, handling Ellipsis."""
-    if (
-        isinstance(annotation, astroid.nodes.Const)
-        and annotation.value is Ellipsis
-    ):
+    if isinstance(annotation, astroid.nodes.Const) and annotation.value is Ellipsis:
         return "..."
 
     return _original_resolve_annotation(annotation)
@@ -339,9 +334,7 @@ def docs_logger(
         if raise_exception:
             raise ValueError(msg)
     else:
-        logger.error(
-            "%s Invalid log type: %s - message: %s", prefix, _type, msg
-        )
+        logger.error("%s Invalid log type: %s - message: %s", prefix, _type, msg)
         msg = f"Invalid log type: {_type}"
         raise ValueError(msg)
 
@@ -419,9 +412,7 @@ def _docstring_match_score(obj, target):
     if candidate == target:
         return len(candidate)
     if len(candidate) > len(target):
-        return len(
-            [line for line in candidate if line in target and line.strip()]
-        )
+        return len([line for line in candidate if line in target and line.strip()])
     return len([line for line in target if line in candidate and line.strip()])
 
 
@@ -463,8 +454,7 @@ def find_object_to_process(
     #
     target = prepare_docstring("\n".join(lines or []))
     scored = [
-        (_docstring_match_score(obj, target), qualname, obj)
-        for qualname, obj in matches
+        (_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches
     ]
     #
     scored.sort(key=lambda item: item[0], reverse=True)
@@ -482,9 +472,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
     doc_lines = prepare_docstring(obj.__doc__)
     #
     params = inspect.signature(obj).parameters
-    arg_names = [
-        name for name, param in params.items() if param.kind not in VAR_ARGS
-    ]
+    arg_names = [name for name, param in params.items() if param.kind not in VAR_ARGS]
     # types not in the signature are those that were added via the
     # ``_docstring.interpd`` decorator.
     annotations = get_type_annotations(obj)
@@ -521,11 +509,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
         )
     # remove kwargs section if it exists
     idx = next(
-        (
-            i
-            for i, line in enumerate(doc_lines)
-            if line.lstrip().startswith("**kwargs:")
-        ),
+        (i for i, line in enumerate(doc_lines) if line.lstrip().startswith("**kwargs:")),
         None,
     )
     if idx is None:
@@ -580,9 +564,7 @@ def preprocess_notebooks(app):
             metadata = cell.setdefault("metadata", {})
             if "raw_mimetype" not in metadata:
                 cellid = cell.get("id", "<no-id>")
-                docs_logger(
-                    f"Adding raw_mimetype to {ipath} cell {cellid}", "info"
-                )
+                docs_logger(f"Adding raw_mimetype to {ipath} cell {cellid}", "info")
                 metadata["raw_mimetype"] = "text/restructuredtext"
                 edited = True
 

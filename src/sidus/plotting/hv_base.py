@@ -143,9 +143,7 @@ class HVRenderBase(param.Parameterized):
 
     def _set_watchers(self):
         """Set watchers for the parameters to trigger refresh on change."""
-        watched_params = [
-            p for p in self.param if p not in ("_nrenders", "name")
-        ]
+        watched_params = [p for p in self.param if p not in ("_nrenders", "name")]
         self.watchers = self.param.watch(self._refresh, list(watched_params))
 
     def _set_loading(self, loading: str = "on"):
@@ -281,9 +279,7 @@ class ParamPlotBase(ParamUtils):
         if self.kind == "histogram":
             self.legend_options = {
                 "legend_opts": self.plot_options.pop("legend_opts"),
-                "legend_position": self.plot_options.pop(
-                    "legend_position", "top_right"
-                ),
+                "legend_position": self.plot_options.pop("legend_position", "top_right"),
                 "legend_offset": self.plot_options.pop("legend_offset", (0, 0)),
                 "legend_cols": self.plot_options.pop("legend_cols", 1),
             }
@@ -298,11 +294,7 @@ class ParamPlotBase(ParamUtils):
         """
         _max_log_lines = 20
         # Convert and flatten tuple into a single string
-        if isinstance(msg, tuple):
-            msg = "\n".join(str(m) for m in msg)
-        else:
-            msg = str(msg)
-
+        msg = "\n".join(str(m) for m in msg) if isinstance(msg, tuple) else str(msg)
         # Split into lines
         new_lines = msg.splitlines()
 
@@ -349,18 +341,13 @@ class ParamPlotBase(ParamUtils):
         color_key = f"{colorby}_colors"
         categories = list(map(str, categories))
         #
-        if (
-            uns
-            and color_key in uns
-            and all(key in uns[color_key] for key in categories)
-        ):
+        if uns and color_key in uns and all(key in uns[color_key] for key in categories):
             colors = uns[color_key]
             if isinstance(colors, dict):
                 return colors
             return dict(zip(categories, colors, strict=True))
         colors = [
-            rgb2hex(color)
-            for color in get_cmap("tab20", lut=len(categories)).colors
+            rgb2hex(color) for color in get_cmap("tab20", lut=len(categories)).colors
         ]
         if uns:
             uns[color_key] = colors
@@ -398,23 +385,18 @@ class ParamPlotBase(ParamUtils):
         group="group",
     ):
         """Create an empty DataFrame with the same columns as expected data."""
-        return DataFrame(
-            [[0, colorby, groupby]], columns=[values, color, group]
-        )
+        return DataFrame([[0, colorby, groupby]], columns=[values, color, group])
 
     def _get_colors_from_cmap(self, cmap, color_groups):
         """Return a colors list from a dictionary color map or a cmap name."""
         if isinstance(cmap, dict):
-            return [
-                cmap.get(color, "#000000") for color in sorted(color_groups)
-            ]
+            return [cmap.get(color, "#000000") for color in sorted(color_groups)]
         #
         cmap = get_cmap(cmap, lut=len(color_groups))
         #
         if isinstance(cmap, LinearSegmentedColormap):
             return [
-                rgb2hex(color)
-                for color in cmap(np.linspace(0, 1, len(color_groups)))
+                rgb2hex(color) for color in cmap(np.linspace(0, 1, len(color_groups)))
             ]
         return [rgb2hex(color) for color in cmap.colors]
 
@@ -436,13 +418,9 @@ class HVSDataPlotBase(ParamPlotBase):
     """
 
     sdata = param.ClassSelector(class_=SpatialData, doc=PlotDocs.SDATA)
-    table_name = param.Selector(
-        default=None, objects=[], doc=PlotDocs.TABLE_NAME
-    )
+    table_name = param.Selector(default=None, objects=[], doc=PlotDocs.TABLE_NAME)
     basis = param.Selector(default=None, objects=[], doc=PlotDocs.BASIS)
-    var_column = param.Selector(
-        default=None, objects=[], doc=PlotDocs.VAR_COLUMN
-    )
+    var_column = param.Selector(default=None, objects=[], doc=PlotDocs.VAR_COLUMN)
     layer = param.Selector(default=None, objects=[], doc=PlotDocs.LAYER)
     colorby = param.Selector(default=None, objects=[], doc=PlotDocs.COLORBY)
     groupby = param.Selector(default=None, objects=[], doc=PlotDocs.GROUPBY)
@@ -522,14 +500,10 @@ class HVSDataPlotBase(ParamPlotBase):
         Can use these columns as alternative var_names for the plots
         """
         return ["None"] + [
-            col
-            for col in self.adata.var.columns
-            if self.adata.var[col].is_unique
+            col for col in self.adata.var.columns if self.adata.var[col].is_unique
         ]
 
-    def _validate_sdata_input(
-        self, sdata: SpatialData | AnnData
-    ) -> SpatialData:
+    def _validate_sdata_input(self, sdata: SpatialData | AnnData) -> SpatialData:
         """Initialize the SpatialData inputs for the plot."""
         if isinstance(sdata, AnnData):
             sdata = SpatialData(tables=sdata)
@@ -597,9 +571,7 @@ class HVSDataPlotBase(ParamPlotBase):
     def _update_column_options(self, column_options=None):
         """Update available columns for selection."""
         if column_options is None:
-            column_options = getattr(
-                self, f"_update_{self.basis}_column_options"
-            )()
+            column_options = getattr(self, f"_update_{self.basis}_column_options")()
         #
         self.column.options = column_options
         #
@@ -617,12 +589,8 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def _update_obs_column_options(self) -> list[str]:
         """On obs basis options."""
-        obs_cols_numeric = self.adata.obs.select_dtypes(
-            include=np.number
-        ).columns
-        obs_cols_nunique = _select_adata_elements_by_nunique(
-            self.adata, "obs", 5
-        )
+        obs_cols_numeric = self.adata.obs.select_dtypes(include=np.number).columns
+        obs_cols_nunique = _select_adata_elements_by_nunique(self.adata, "obs", 5)
         return list(set(obs_cols_numeric) & set(obs_cols_nunique))
 
     def _update_var_column_options(self):
@@ -647,9 +615,7 @@ class HVSDataPlotBase(ParamPlotBase):
             return self.adata
         # potential adata_element usage
         if groups[0] == "var_columns":
-            return self.adata[
-                :, self.adata.var.loc[:, groups[1]].isin(groups[2])
-            ]
+            return self.adata[:, self.adata.var.loc[:, groups[1]].isin(groups[2])]
         #
         return self.adata[self.adata.obs.loc[:, groups[1]].isin(groups[2])]
 
@@ -709,9 +675,7 @@ class HVSDataPlotBase(ParamPlotBase):
         """See method :meth:`~.HVSDataPlotBase._get_data`."""
         return self._get_adata(adata).var.loc[:, column]
 
-    def _get_obsm_data(
-        self, column, field: str, adata: AnnData | None = None, **_
-    ):
+    def _get_obsm_data(self, column, field: str, adata: AnnData | None = None, **_):
         """See method :meth:`~.HVSDataPlotBase._get_data`."""
         _x = self._get_adata(adata).obsm[field][:, column]
         if _x.ndim >= 1 and _x.shape[-1] == 1:
@@ -728,9 +692,7 @@ class HVSDataPlotBase(ParamPlotBase):
                 or set(column).issubset(self.adata.var_names)
                 or (
                     self.var_column not in (None, "None")
-                    and set(column).issubset(
-                        self.adata.var[self.var_column].values
-                    )
+                    and set(column).issubset(self.adata.var[self.var_column].values)
                 )
             ):
                 element = "var"
@@ -739,22 +701,15 @@ class HVSDataPlotBase(ParamPlotBase):
             elif set(column).issubset(self.adata.var.columns):
                 element = "var_columns"
             else:
-                column_msg = (
-                    f"Column(s) {column} not found in obs, var, or var_columns."
-                )
+                column_msg = f"Column(s) {column} not found in obs, var, or var_columns."
                 raise ValueError(column_msg)
         if element in ("var", "var_columns", "obs"):
-            return getattr(self, f"_get_{element}_data")(
-                column=column, **kwargs
-            )
+            return getattr(self, f"_get_{element}_data")(column=column, **kwargs)
         return getattr(self, f"_get_{element}_data")(column, field, **kwargs)
 
     def _get_grouping_options(self, grouping_col, option_type="categorical"):
         # possible adata_element usage
-        if (
-            grouping_col not in ("columns", "None")
-            and self.basis == "var_columns"
-        ):
+        if grouping_col not in ("columns", "None") and self.basis == "var_columns":
             col_data = self.adata.var.loc[:, grouping_col]
         elif grouping_col in self.adata.obs:
             col_data = self.adata.obs.loc[:, grouping_col]
@@ -784,9 +739,7 @@ class HVSDataPlotBase(ParamPlotBase):
         param_name = f"{which}_groups"
         # ### add all policy -> all subset, all global, neg, and none
         if group_opts is None:
-            group_opts = self._get_grouping_options(
-                getattr(self, which), **kwargs
-            )
+            group_opts = self._get_grouping_options(getattr(self, which), **kwargs)
         self.param[param_name].objects = group_opts
         #
         group_opts = self._get_updated_opts(param_name, group_opts)

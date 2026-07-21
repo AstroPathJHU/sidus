@@ -59,9 +59,7 @@ def join_geoms_on_category(
     )
     if filter_islands:
         # filter regions less than two spots in size
-        merged_gdf = merged_gdf.set_geometry("geometry").explode(
-            ignore_index=True
-        )
+        merged_gdf = merged_gdf.set_geometry("geometry").explode(ignore_index=True)
         merged_gdf["area"] = merged_gdf.geometry.area
         merged_gdf = merged_gdf[
             merged_gdf["area"] >= 2 * np.pi * (50 * 2) ** 2
@@ -69,9 +67,7 @@ def join_geoms_on_category(
         #
         merged_gdf = merged_gdf.sort_values(by="area", ascending=False)
         merged_gdf["geometry"] = (
-            merged_gdf.set_geometry("geometry")
-            .buffer(radius * 2.5)
-            .buffer(-radius * 2.5)
+            merged_gdf.set_geometry("geometry").buffer(radius * 2.5).buffer(-radius * 2.5)
         )
     #
     merged_gdf = merged_gdf.rename({column: "lname"}, axis=1).set_index("lname")

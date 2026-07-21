@@ -125,16 +125,13 @@ class SpatialObjectStyle(SpatialStyleBase):
             ganno_label = _get_std_title(element.element_id)
             #
             if column and column.queries is not None:
-                column_label = _get_std_title(
-                    self._get_filter_label(*column.queries)
-                )
+                column_label = _get_std_title(self._get_filter_label(*column.queries))
                 ganno_label += f" -\n color by: {column_label}"
             #
             if groups:
                 ganno_label += "; filtered on: "
                 filter_labels = [
-                    self._get_filter_label(group_set)
-                    for group_set in groups.queries
+                    self._get_filter_label(group_set) for group_set in groups.queries
                 ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
@@ -308,9 +305,7 @@ class GeomStyle(ShapeStyle):
         legend_kwds = {**legend_kwargs, **self.legend_kwds}
         #
         self.legend_kwds = (
-            asdict(self.legend_cls(**legend_kwargs))
-            if self.legend
-            else legend_kwds
+            asdict(self.legend_cls(**legend_kwargs)) if self.legend else legend_kwds
         )
         #
         if self.edgealpha is None:
@@ -400,9 +395,7 @@ class PointsGeomStyle(GeomStyle):
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
-        kwargs.update(
-            {"edgecolor": self.edgecolor, "markersize": self.markersize}
-        )
+        kwargs.update({"edgecolor": self.edgecolor, "markersize": self.markersize})
         return kwargs
 
 
@@ -437,8 +430,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
         is_point = _is_point(self.data)
         #
         if not is_point and (
-            len(self.data.index)
-            <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
+            len(self.data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return
         #
@@ -593,9 +585,7 @@ class DatashaderStyle(ShapeStyle):
     Optional key to use for coloring shaded data when 'column' is provided.
     """
     spread: int | DatashaderSpread | dict[str, str | int] | None = None
-    dynspread: (
-        float | DatashaderDynSpreadStyle | dict[str, str | int] | None
-    ) = None
+    dynspread: float | DatashaderDynSpreadStyle | dict[str, str | int] | None = None
     """
     Optional styles for spreading shaded data values to improve visibility.
     """
@@ -610,9 +600,7 @@ class DatashaderStyle(ShapeStyle):
         super().__post_init__(*args, **kwargs)
         #
         self._validate_agg_function()
-        self.spread = self._validate_spread(
-            self.spread, DatashaderSpread, "spread"
-        )
+        self.spread = self._validate_spread(self.spread, DatashaderSpread, "spread")
         self.dynspread = self._validate_spread(
             self.dynspread, DatashaderDynSpreadStyle, "dynspread"
         )
@@ -625,9 +613,7 @@ class DatashaderStyle(ShapeStyle):
         if self.agg is None or callable(self.agg):
             return
         if not isinstance(self.agg, str):
-            agg_error_msg = (
-                f"'agg' must be a string or a callable, got {type(self.agg)}."
-            )
+            agg_error_msg = f"'agg' must be a string or a callable, got {type(self.agg)}."
             raise TypeError(agg_error_msg)
         if self.agg not in self.valid_agg_functions:
             agg_error_msg = (
@@ -719,9 +705,7 @@ class DatashaderStyle(ShapeStyle):
         if self.agg == "sum":
             return ds.sum(self.resolved_column)
         #
-        agg_function_error_msg = (
-            f"Unsupported validated agg method {self.agg!r}."
-        )
+        agg_function_error_msg = f"Unsupported validated agg method {self.agg!r}."
         raise RuntimeError(agg_function_error_msg)
 
     def to_kwargs(self) -> dict[str, Any]:

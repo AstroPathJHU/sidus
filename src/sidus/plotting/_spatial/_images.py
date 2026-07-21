@@ -254,9 +254,7 @@ class ImageRendererFactory:
             image_element = self.images.get_element(element_id, as_object=False)
             image_data = self.images.get_element(element_id)
         #
-        self.style = ImageStyle.from_element(
-            image_data, image_element, self._init_style
-        )
+        self.style = ImageStyle.from_element(image_data, image_element, self._init_style)
 
     def get_scale(self) -> str:
         """Get the appropriate scale for the image element."""

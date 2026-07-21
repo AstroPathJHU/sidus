@@ -88,9 +88,7 @@ class ClusterExprScanpy(TablesAnalyzer):
     def import_clusters(self, table_name: str, clusters_filename: str | Path):
         """Imports the cluster file and appends it to the provided table."""
         clusters = pd_read_csv(clusters_filename)
-        clusters_formatted = clusters.set_index("index").drop(
-            columns="Unnamed: 0"
-        )
+        clusters_formatted = clusters.set_index("index").drop(columns="Unnamed: 0")
         adata = self.tables.table(table_name)
         adata.obs = adata.obs.join(clusters_formatted)
 

@@ -31,9 +31,7 @@ class TestQueryOperators:
             (LogicalOperator, "xor", LogicalOperator.XOR),
         ],
     )
-    def test_operator_normalizes_when_valid_input(
-        self, enum_cls, raw_operator, expected
-    ):
+    def test_operator_normalizes_when_valid_input(self, enum_cls, raw_operator, expected):
         """String, alias, and enum inputs normalize to operators."""
         assert enum_cls(raw_operator) == expected
 
@@ -68,9 +66,7 @@ class TestQueryConfig:
 
     def test_from_inputs_stores_sequence_value(self):
         """Sequences are stored as the query value."""
-        config = QueryConfig.from_inputs(
-            field="phenotype", value=["CD8", "Treg"]
-        )
+        config = QueryConfig.from_inputs(field="phenotype", value=["CD8", "Treg"])
 
         assert config.value == ["CD8", "Treg"]
         assert config.operator == QueryOperator.IN
@@ -167,9 +163,7 @@ class TestQueryConfig:
         ("value", "expected"),
         [(None, True), ("*", True), ("CD8", False)],
     )
-    def test_is_noop_returns_true_when_query_is_unconstrained(
-        self, value, expected
-    ):
+    def test_is_noop_returns_true_when_query_is_unconstrained(self, value, expected):
         """None and wildcard values are unconstrained queries."""
         assert QueryConfig(field="phenotype", value=value).is_noop() is expected
 
@@ -196,19 +190,16 @@ class TestQueryConfig:
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
 
-        assert (
-            QueryConfig(field="phenotype").get_query_keys("test", table)
-            == "obs"
-        )
+        assert QueryConfig(field="phenotype").get_query_keys("test", table) == "obs"
 
     def test_get_table_query_keys_resolves_var_column_value(self):
         """get_table_query_keys resolves configured var column values."""
         table = AnnData(np.zeros((2, 2)))
         table.var["gene_symbol"] = ["CD8A", "FOXP3"]
 
-        out = QueryConfig(
-            field="CD8A", var_column="gene_symbol"
-        ).get_query_keys("test", table)
+        out = QueryConfig(field="CD8A", var_column="gene_symbol").get_query_keys(
+            "test", table
+        )
 
         assert out == "var"
 
@@ -239,13 +230,11 @@ class TestQueryConfig:
         """Conflicting value and field alias entries raise clearly."""
         with pytest.raises(ValueError, match=r"received both"):
             QueryConfig.from_inputs(
-                field="phenotype",
-                value={"value": ["CD8"], "phenotype": ["Treg"]},
+                field="phenotype", value={"value": ["CD8"], "phenotype": ["Treg"]}
             )
 
         config = QueryConfig.from_inputs(
-            field="phenotype",
-            value={"value": ["CD8"], "phenotype": ["CD8"]},
+            field="phenotype", value={"value": ["CD8"], "phenotype": ["CD8"]}
         )
         assert config.value == ["CD8"]
 
@@ -277,9 +266,7 @@ class TestQueryConfig:
         table = AnnData(np.zeros((2, 1)))
 
         with pytest.raises(ValueError, match="not found"):
-            QueryConfig(field="missing").get_query_keys(
-                "test", table, strict=True
-            )
+            QueryConfig(field="missing").get_query_keys("test", table, strict=True)
 
     @pytest.mark.parametrize(
         ("operator", "expected"),
@@ -308,9 +295,7 @@ class TestQueryConfig:
 
         out = config.apply(np.array([1, 2, 3, 4, 5]))
 
-        np.testing.assert_array_equal(
-            out, np.array([False, True, True, True, False])
-        )
+        np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
 
     @pytest.mark.parametrize(
         ("join", "expected"),
@@ -320,9 +305,7 @@ class TestQueryConfig:
             ("xor", [True, True, False]),
         ],
     )
-    def test_apply_join_returns_joined_mask_when_binary_join(
-        self, join, expected
-    ):
+    def test_apply_join_returns_joined_mask_when_binary_join(self, join, expected):
         """Binary logical joins combine this and existing query masks."""
         config = QueryConfig(field="score", value=2, join=join)
         values = np.array([True, False, True])
@@ -403,14 +386,8 @@ class TestQueryConfigSet:
         out = config_set.update_queries("table_name", "cell_table")
 
         assert len(out) == len(config_set)
-        assert [query.table_name for query in out.queries] == [
-            "cell_table",
-            "cell_table",
-        ]
-        assert [query.table_name for query in config_set.queries] == [
-            None,
-            None,
-        ]
+        assert [query.table_name for query in out.queries] == ["cell_table", "cell_table"]
+        assert [query.table_name for query in config_set.queries] == [None, None]
 
     def test_parse_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
@@ -439,11 +416,7 @@ class TestQueryConfigNormalizer:
         """Mapping input is normalized into one QueryConfigSet."""
         out = QueryConfigNormalizer._normalize_field(
             "groups",
-            {
-                "phenotype": ["CD8", "Treg"],
-                "response": [1, 2, 3],
-                "other": None,
-            },
+            {"phenotype": ["CD8", "Treg"], "response": [1, 2, 3], "other": None},
         )
 
         assert len(out) == 1

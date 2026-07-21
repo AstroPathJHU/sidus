@@ -23,9 +23,7 @@ from sidus.shared.utils._utils import _as_2d
 
 
 def _validate_transform_attrs(
-    element: (
-        AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None
-    ),
+    element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None,
     coordinate_system: str | None = None,
 ):
     """Validate that an element has transforms attr, allowing for a fallback.
@@ -60,10 +58,7 @@ def _validate_transform_attrs(
     #
     if transforms is not None and (
         coordinate_system is None
-        or (
-            isinstance(coordinate_system, str)
-            and coordinate_system in transforms
-        )
+        or (isinstance(coordinate_system, str) and coordinate_system in transforms)
     ):
         return
     #
@@ -222,9 +217,7 @@ def _validate_transforms(
         The valid BaseTransformation.
     """
     if transforms is None and coordinate_system is not None:
-        coordinate_system = _validate_coordinate_system(
-            element, coordinate_system
-        )
+        coordinate_system = _validate_coordinate_system(element, coordinate_system)
         transforms = get_transformation(element, coordinate_system)
     #
     if transforms is None:

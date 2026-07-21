@@ -25,7 +25,8 @@ def _validate_lookup_elements(
     element_name: str,
     label: str | None,
     sampleid: str | int | None,
-    expected: int | None,
+    *,
+    expected: int | bool | None,
 ) -> list:
     """Validate the output of a lookup function for a given element type."""
     output = _as_list(output)
@@ -33,9 +34,9 @@ def _validate_lookup_elements(
     if expected is None or expected is False:
         return output
     #
-    if len(output) == 0:
+    if not output:
         msg = (
-            f"Could not find any matching elements for"
+            "Could not find any matching elements for"
             f" (label: {label}, sampleid: {sampleid}) in {element_name}"
         )
         raise ValueError(msg)
@@ -62,33 +63,82 @@ def lookup_element(
     element,
     label: str | None = None,
     sampleid: str | int | None = None,
-    expected: int | None = None,
     *,
-    exclusive_label: bool = False,
+    expected: int | bool | None = None,
+    exclusive_label: bool = True,
 ) -> list:
     """Lookup element keys by full name, suffix-like label, and/or sampleid.
 
     Elements are assumed to follow a naming scheme like
     sampleid_<sampleid>_<label> (e.g., sampleid_1_image,
-    sampleid_1_annotations, sampleid_1_cell_geoms)
+    sampleid_1_annotations, sampleid_1_cell_geoms).
+
+    The lookup will attempt to find the best match for the provided label and
+    sampleid. In broad strokes the ``sampleid`` is an optional prefix that
+    may or may not be in the element key. The ``label`` can also be optional
+    by setting exclusive_label to ``False``, but the default is for the
+    label to be required in the element key. The function will return all
+    matching keys that meet the criteria.
+
+    Search order is as follows:
+
+        1. If a full key is provided as the label, it will be returned as the
+           sole match regardless of the sampleid.
+        2. If a suffix-like label is provided, the function will search for
+           keys that end with the label, optionally prefixed by the sampleid.
+        3. If no label is provided, the function will search for keys that
+           start with the sampleid.
 
     Args:
-        element: The spatial data element to perform the lookup on
+        element: The :class:`SpatialData` element to perform the lookup on
             (EX: 'images', 'shapes', 'tables') or a list of keys.
-        label: Either a full key or the suffix-like label to search for.
+        label: Either a full key or the suffix-like label to search for. Set
+            ``exclusive_label`` to ``True`` to require the label in the
+            element key with no trailing characters.
         sampleid: A specific sampleid to lookup. This will be used to find
-            as a prefix with or without a prepending "sampleid _ ".
-        exclusive_label: If True, the label must be included in the
-            element key with no additional characters (other than the sampleid
-            prefix if sampleid is provided).
-        expected: If provided, will check the number of matching elements to
-            the expected number or throw an error. ``True`` evaluates to any.
+            keys that start with the sampleid, optionally followed by a
+            "sampleid _ " prefix. The sampleid is optional if the label is a
+            full key.
+        expected: If provided and is an integer, will check the number of
+            matching elements to the expected number or throw an error.
+            ``True`` evaluates to any and ``False`` or ``None`` evaluates
+            to no check.
+        exclusive_label: If ``True``, the label must be included in the
+            element key with no additional trailing characters (matches are
+            preferred to have the "sampleid" prefix if provided). If ``False``
+            the label does not need to be included in the element key, and
+            the search will return all keys that match the sampleid prefix.
+
 
     Returns:
-        A list of all matching keys.
+        If no matches are found, an empty list will be returned unless
+        ``expected`` is provided, in which case an error will be raised.
+        If one or multiple matches are found, all will be returned, again
+        validated against the ``expected`` argument if provided.
+
+    Examples:
+        >>> lookup_element(sdata.images, label="image")
+        ['sampleid_1_image', 'sampleid_2_image']
+        >>> lookup_element(sdata.images, label="image", sampleid=1)
+        ['sampleid_1_image']
+        >>> lookup_element(sdata.images, label="image", sampleid=1, expected=1)
+        ['sampleid_1_image']
+        >>> lookup_element(
+        ...     sdata.images, label="image", sampleid=3, exclusive_label=False
+        ... )
+        []
+
+    Raises:
+        ValueError: If neither ``label`` nor ``sampleid`` is provided.
+        TypeError: If the provided label is not a string.
+        TypeError: If the provided sampleid is not a string or integer.
+        ValueError: If no matching elements are found and ``expected`` is
+            not ``None`` or ``False``.
+        ValueError: If the number of matching elements does not match the
+            expected number when ``expected`` is an integer.
     """
     element_name = type(element).__name__
-    validation_args = (element_name, label, sampleid, expected)
+    validation_args = (element_name, label, sampleid)
     #
     keys = list(element.keys()) if not isinstance(element, list) else element
     #
@@ -110,17 +160,21 @@ def lookup_element(
     sampleid = str(sampleid) if sampleid is not None else None
     #
     if label is not None and label in keys:
-        return _validate_lookup_elements(label, *validation_args)
+        return _validate_lookup_elements(label, *validation_args, expected=expected)
     #
     if label and sampleid and f"{sampleid}_" not in label:
         #
         preferred = _join_list(sampleid, label)
         if preferred in keys:
-            return _validate_lookup_elements(preferred, *validation_args)
+            return _validate_lookup_elements(
+                preferred, *validation_args, expected=expected
+            )
         #
         preferred = _join_list(SIDUSCONST.SAMPLE_LABEL, sampleid, label)
         if preferred in keys:
-            return _validate_lookup_elements(preferred, *validation_args)
+            return _validate_lookup_elements(
+                preferred, *validation_args, expected=expected
+            )
     #
     sample_pattern = ""
     if sampleid is not None:
@@ -138,13 +192,16 @@ def lookup_element(
     #
     matched_elements = list(filter(re_compile(search_str).match, keys))
     #
-    if matched_elements or exclusive_label:
-        return _validate_lookup_elements(matched_elements, *validation_args)
+    if matched_elements or (exclusive_label and label is not None):
+        return _validate_lookup_elements(
+            matched_elements, *validation_args, expected=expected
+        )
     #
     if sampleid is not None:
         return _validate_lookup_elements(
             list(filter(re_compile(sample_pattern).match, keys)),
             *validation_args,
+            expected=expected,
         )
     #
-    return _validate_lookup_elements([], *validation_args)
+    return _validate_lookup_elements([], *validation_args, expected=expected)

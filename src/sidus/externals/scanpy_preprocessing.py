@@ -152,14 +152,10 @@ class PreProcessScanpy(TablesAnalyzer):
         if filter_genes_kwargs:
             filter_genes_kwargs = dict(filter_genes_kwargs)
             filter_genes_kwargs.setdefault("min_cells", 1)
-            sc.pp.filter_genes(
-                self.tables.table(table_name), **filter_genes_kwargs
-            )
+            sc.pp.filter_genes(self.tables.table(table_name), **filter_genes_kwargs)
         #
         if filter_cells_kwargs:
-            sc.pp.filter_cells(
-                self.tables.table(table_name), **filter_cells_kwargs
-            )
+            sc.pp.filter_cells(self.tables.table(table_name), **filter_cells_kwargs)
 
     @_docstring.interpd
     def preprocess(

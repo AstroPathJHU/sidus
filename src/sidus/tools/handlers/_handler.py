@@ -30,11 +30,7 @@ class ElementHandler:
         self,
         sdata: SpatialData,
         elements: Sequence[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ],
         context: SpatialContext,
     ):
@@ -43,11 +39,7 @@ class ElementHandler:
         Resolved SpatialData object, which may be a subset of the input data.
         """
         self.elements: list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ] = list(elements)
         """List of resolved element specifications from input args."""
         self.context: SpatialContext = context
@@ -78,9 +70,7 @@ class ElementHandler:
     @property
     def samples(self) -> list[str | None]:
         """Return selected sample identifiers."""
-        return list(
-            dict.fromkeys(element.sampleid for element in self.elements)
-        )
+        return list(dict.fromkeys(element.sampleid for element in self.elements))
 
     @property
     def element_ids(self) -> list[str]:
@@ -115,17 +105,11 @@ class ElementHandler:
     def elements_for(
         self, element_type: DataElementType
     ) -> list[
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
+        ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
     ]:
         """Return list of elements for a given element type."""
         return [
-            element
-            for element in self.elements
-            if element.element_type == element_type
+            element for element in self.elements if element.element_type == element_type
         ]
 
     def _make_handler(self, element_type, handler_cls):
@@ -152,17 +136,11 @@ class ElementHandler:
     def _get_element_bounds(
         self,
         element: (
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ),
     ) -> BBox | None:
         """Return spatial extent for one selected spatial element."""
-        handler = self.handler_for_element_type(
-            element.element_type, spatial=True
-        )
+        handler = self.handler_for_element_type(element.element_type, spatial=True)
         if handler is None:
             return None
         return handler.get_bounds(
@@ -217,9 +195,9 @@ class ElementHandler:
         element_type: DataElementType | None = None,
         label: str | None = None,
         sampleid: str | int | None = None,
-        expected: int | None = None,
         *,
-        exclusive_label: bool = False,
+        expected: int | bool | None = None,
+        exclusive_label: bool = True,
     ) -> list[str]:
         """Return elements matching a given label and/or sampleid."""
         if element_type is None:
@@ -272,9 +250,7 @@ class ElementHandler:
             self.sdata, sample_elements, coordinate_system=coordinate_system
         )
         #
-        return ElementHandler(
-            sdata=self.sdata, elements=sample_elements, context=context
-        )
+        return ElementHandler(sdata=self.sdata, elements=sample_elements, context=context)
 
     def tables_filter(self, *args, **kwargs) -> TablesFilter:
         """Get a :class:`~.TablesFilter` instance for the specified table."""

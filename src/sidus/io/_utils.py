@@ -139,9 +139,7 @@ class PathUtils:
                 opposite
         """
         if is_greater:
-            return self._parse_version(version_1) > self._parse_version(
-                version_2
-            )
+            return self._parse_version(version_1) > self._parse_version(version_2)
         return self._parse_version(version_1) < self._parse_version(version_2)
 
 
@@ -192,9 +190,7 @@ def _add_image_scale(
     if level == 0:
         transform = Identity()
     else:
-        transform = Sequence(
-            [Scale([_scale, _scale], axes=("x", "y")), Identity()]
-        )
+        transform = Sequence([Scale([_scale, _scale], axes=("x", "y")), Identity()])
     #
     im = Image2DModel.parse(
         xdata,

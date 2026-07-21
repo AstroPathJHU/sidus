@@ -74,8 +74,7 @@ def create_class_umls(output_directory, classes):
             class_puml.write("set namespaceSeparator none\n")
             class_puml.write(f"package {class_name} {{\n")
             class_def_lines = [
-                f"  {create_uml_links(class_def_line)}"
-                for class_def_line in class_def
+                f"  {create_uml_links(class_def_line)}" for class_def_line in class_def
             ]
             class_puml.writelines(class_def_lines)
             class_puml.write("}\n")
@@ -88,9 +87,7 @@ def create_associations_uml(output_directory, associations):
         "w", encoding="utf-8"
     ) as associations_puml:
         associations_puml.write("@startuml associations\n")
-        associations_lines = [
-            f"{association_line}" for association_line in associations
-        ]
+        associations_lines = [f"{association_line}" for association_line in associations]
         associations_puml.writelines(associations_lines)
         associations_puml.write("@enduml")
 
@@ -100,9 +97,7 @@ def create_pkg_sep_classes_uml(
 ):
     """Create a class uml file with classes sep by head pkg names w assos."""
     n = "classes_no_guts_" if no_guts else "classes_"
-    with pathlib.Path(output_directory, n).open(
-        "w", encoding="utf-8"
-    ) as classes_puml:
+    with pathlib.Path(output_directory, n).open("w", encoding="utf-8") as classes_puml:
         classes_puml.write(f"@startuml {n}\n")
         classes_puml.write("set namespaceSeparator none\n")
         #
@@ -111,9 +106,7 @@ def create_pkg_sep_classes_uml(
             for class_def_line in class_def:
                 if no_guts:
                     if "class" in class_def_line:
-                        classes_puml.write(
-                            f"  {create_uml_links(class_def_line)}"
-                        )
+                        classes_puml.write(f"  {create_uml_links(class_def_line)}")
                         classes_puml.write("  }\n")
                 else:
                     classes_puml.write(f"  {create_uml_links(class_def_line)}")

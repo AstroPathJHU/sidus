@@ -102,11 +102,7 @@ class ElementResolver:
         self._strict = strict
         self._resolved_keys: defaultdict[
             str | None,
-            set[
-                tuple[
-                    DataElementType | None, str | None, str | None, str | None
-                ]
-            ],
+            set[tuple[DataElementType | None, str | None, str | None, str | None]],
         ] = defaultdict(set)
 
     @_docstring.interpd
@@ -172,11 +168,7 @@ class ElementResolver:
     def _resolve_candidate(
         self, sampleid: str | None, c: ElementCandidate
     ) -> list[
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
+        ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
     ]:
         """Resolve one request to typed elements."""
         parsed_elements = _parse_request_from_candidate(
@@ -190,12 +182,7 @@ class ElementResolver:
         self,
         sampleid: str | None,
         requested: (
-            set[
-                tuple[
-                    DataElementType | None, str | None, str | None, str | None
-                ]
-            ]
-            | None
+            set[tuple[DataElementType | None, str | None, str | None, str | None]] | None
         ),
     ) -> None:
         """Validate that explicit requested selectors resolved at least once."""
@@ -216,11 +203,7 @@ class ElementResolver:
         self,
     ) -> tuple[
         list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ],
         SpatialContext,
     ]:
@@ -248,22 +231,14 @@ class ElementResolver:
 
 def _elements_from_requests(
     data: SpatialData,
-    element_type: (
-        DataElementType | str | Sequence[DataElementType | str] | None
-    ) = None,
+    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     context: SpatialContext | None = None,
     request_set: ElementRequestSet | None = None,
     *,
     strict: bool = True,
 ) -> tuple[
     SpatialData,
-    list[
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
-    ],
+    list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement],
     SpatialContext,
 ]:
     """Resolve a pre-built request set into typed elements and context.
@@ -299,24 +274,14 @@ def _elements_from_requests(
 @_docstring.interpd
 def resolve_elements(
     data: SpatialData | ElementType | None,
-    sampleid: (
-        str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
-    ) = None,
+    sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
     *,
-    element_type: (
-        DataElementType | str | Sequence[DataElementType | str] | None
-    ) = None,
+    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     strict: bool = True,
     **kwargs,
 ) -> tuple[
     SpatialData,
-    list[
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
-    ],
+    list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement],
     SpatialContext,
 ]:
     """Function to resolve elements in a :class:`~spatialdata.SpatialData`.
@@ -353,6 +318,4 @@ def resolve_elements(
         data, sampleid, element_type=element_type, **kwargs
     )
     #
-    return _elements_from_requests(
-        sdata, element_type, context, requests, strict=strict
-    )
+    return _elements_from_requests(sdata, element_type, context, requests, strict=strict)

@@ -135,9 +135,7 @@ def _average_degree(adj, bandwidth):
     return k.sum(1).mean() - 1.0
 
 
-def choose_bandwidth(
-    adj, k_target, b_lo=1e-6, b_hi=None, tol=1e-2, max_iter=60
-):
+def choose_bandwidth(adj, k_target, b_lo=1e-6, b_hi=None, tol=1e-2, max_iter=60):
     """Choose bandwidth parameter b to achieve target average degree k_target.
 
     Args:
@@ -153,11 +151,7 @@ def choose_bandwidth(
     """
     # Auto-bracket
     lo = float(b_lo)
-    hi = (
-        (np.linalg.norm(adj) / max(1, adj.shape[0]))
-        if b_hi is None
-        else float(b_hi)
-    )
+    hi = (np.linalg.norm(adj) / max(1, adj.shape[0])) if b_hi is None else float(b_hi)
 
     # Guard against zero hi
     if hi <= lo:

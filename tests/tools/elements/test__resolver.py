@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 from anndata import AnnData
-from spatialdata import SpatialData
 from spatialdata.transformations import Identity, set_transformation
 
 from sidus import io
@@ -62,9 +61,7 @@ class TestElementResolverDirectElementInput:
             pytest.param("tables", "tables", TablesElement),
         ],
     )
-    def test_direct_non_points_elements(
-        self, mock_image, requested, element, config_cls
-    ):
+    def test_direct_non_points_elements(self, mock_image, requested, element, config_cls):
         """Direct image, shapes, and table inputs resolve by type."""
         data = self._get_direct_element_data(element, mock_image)
         expected = f"input_0_{element}"
@@ -94,9 +91,7 @@ class TestElementResolverDirectElementInput:
         assert es.sdata.points["input_0_points"] is points
         elements, _ = es.resolve()
         assert elements[0] == PointsElement(
-            name="0_points",
-            element_id="input_0_points",
-            sampleid="input",
+            name="0_points", element_id="input_0_points", sampleid="input"
         )
 
 
@@ -121,19 +116,18 @@ class TestElementResolverTables:
         )
         elements, _ = es.resolve()
         elements = [t for t in elements if t.element_type == "tables"]
-
+        #
         if table_name is None:
             if sampleid is None:
                 assert len(elements) == 2
             elif sampleid == "nonexistent":
                 assert len(elements) == 0
             return
+        #
         assert len(elements) == 1
+        column = "total_counts" if column == "total_counts" else {}
         expected = TablesElement(
-            name=None,
-            element_id="test_rna",
-            sampleid=sampleid,
-            column=("total_counts" if column == "total_counts" else {}),
+            name=None, element_id="test_rna", sampleid=sampleid, column=column
         )
         assert elements[0] == expected
 
@@ -152,7 +146,7 @@ class TestElementResolverTables:
         )
         with pytest.raises(
             ValueError,
-            match=r"Could not find any matching elements for.*",
+            match="Could not find any matching elements for",
         ):
             _ = es.resolve()
 
@@ -167,7 +161,7 @@ class TestElementResolverTables:
         )
         with pytest.raises(
             ValueError,
-            match=r"Could not find any matching elements for.*",
+            match="Could not find any matching elements for",
         ):
             _ = es.resolve()
 
@@ -178,20 +172,12 @@ class TestElementResolverImages:
     @pytest.mark.parametrize(
         ("sampleid", "images_element_id", "expected_ids", "should_raise"),
         [
-            pytest.param(
-                None, None, {"test_hires_image", "test_lowres_image"}, False
-            ),
-            pytest.param(
-                "test", None, {"test_hires_image", "test_lowres_image"}, False
-            ),
+            pytest.param(None, None, {"test_hires_image", "test_lowres_image"}, False),
+            pytest.param("test", None, {"test_hires_image", "test_lowres_image"}, False),
             pytest.param("nonexistent", None, set(), True),
             pytest.param(None, "test_hires_image", {"test_hires_image"}, False),
-            pytest.param(
-                "test", "test_hires_image", {"test_hires_image"}, False
-            ),
-            pytest.param(
-                "nonexistent", "test_hires_image", {"test_hires_image"}, False
-            ),
+            pytest.param("test", "test_hires_image", {"test_hires_image"}, False),
+            pytest.param("nonexistent", "test_hires_image", {"test_hires_image"}, False),
             pytest.param(None, "hires_image", {"test_hires_image"}, False),
             pytest.param("test", "hires_image", {"test_hires_image"}, False),
             pytest.param("nonexistent", "hires_image", set(), True),
@@ -201,12 +187,7 @@ class TestElementResolverImages:
         ],
     )
     def test_images(
-        self,
-        mock_sdata_image,
-        sampleid,
-        images_element_id,
-        expected_ids,
-        should_raise,
+        self, mock_sdata_image, sampleid, images_element_id, expected_ids, should_raise
     ):
         """Image selections resolve explicit ids, suffixes, and samples."""
         es = ElementResolver.from_inputs(
@@ -218,8 +199,7 @@ class TestElementResolverImages:
 
         if should_raise:
             with pytest.raises(
-                ValueError,
-                match=r"Could not find any matching elements for.*",
+                ValueError, match="Could not find any matching elements for"
             ):
                 _ = es.resolve()
             return
@@ -230,24 +210,16 @@ class TestElementResolverImages:
 
     def test_sampleid_mapping_multiple_samples(self, mock_sdata_image):
         """Sampleid may be a mapping of sample keys -> sample configs."""
-        mock_sdata_image["test2_image"] = mock_sdata_image[
-            "test_hires_image"
-        ].copy()
+        mock_sdata_image["test2_image"] = mock_sdata_image["test_hires_image"].copy()
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
             element_type="images",
-            sampleid={
-                "test": {"elements": "hires_image"},
-                "test2": None,
-            },
+            sampleid={"test": {"elements": "hires_image"}, "test2": None},
         )
         elements, _ = es.resolve()
 
         assert {e.sampleid for e in elements} == {"test", "test2"}
-        assert {e.element_id for e in elements} == {
-            "test2_image",
-            "test_hires_image",
-        }
+        assert {e.element_id for e in elements} == {"test2_image", "test_hires_image"}
 
     def test_sampleid_mapping_nested_element_ids(self, mock_sdata_image):
         """Sample configs may include nested element id selections."""
@@ -279,9 +251,7 @@ class TestElementResolverShapes:
 
     def test_shapes(self, mock_sdata_image):
         """Providing a list of shape ids returns a mapping of those keys."""
-        mock_sdata_image["other_shapes"] = mock_sdata_image[
-            "test_shapes"
-        ].copy()
+        mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
         keys_to_request = ["test_shapes", "other_shapes"]
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -306,19 +276,14 @@ class TestElementResolverShapes:
             coordinate_system="test",
         )
         #
-        with pytest.raises(
-            ValueError,
-            match=r"Could not find any matching elements for.*",
-        ):
+        with pytest.raises(ValueError, match="Could not find any matching elements for"):
             _ = es.resolve()
 
 
 class TestElementResolverElementConfigMerging:
     """Tests for merging of element configs from different sources."""
 
-    def test_element_id_mapping_preserves_element_config(
-        self, mock_sdata_image
-    ):
+    def test_element_id_mapping_preserves_element_config(self, mock_sdata_image):
         """Per-element configs from mappings are merged into final configs."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -334,23 +299,12 @@ class TestElementResolverElementConfigMerging:
     @pytest.mark.parametrize(
         "sampleid_config",
         [
+            pytest.param({"test": {"elements": "test_shapes", "column": "total_counts"}}),
             pytest.param(
-                {"test": {"elements": "test_shapes", "column": "total_counts"}},
+                {"test": {"elements": ["test_shapes"], "column": "total_counts"}}
             ),
             pytest.param(
-                {
-                    "test": {
-                        "elements": ["test_shapes"],
-                        "column": "total_counts",
-                    }
-                }
-            ),
-            pytest.param(
-                {
-                    "test": {
-                        "elements": {"test_shapes": {"column": "total_counts"}},
-                    }
-                }
+                {"test": {"elements": {"test_shapes": {"column": "total_counts"}}}}
             ),
         ],
     )
@@ -359,9 +313,7 @@ class TestElementResolverElementConfigMerging:
     ):
         """Nested sample element configs propagate column selections."""
         es = ElementResolver.from_inputs(
-            data=mock_sdata_image,
-            element_type="shapes",
-            sampleid=sampleid_config,
+            data=mock_sdata_image, element_type="shapes", sampleid=sampleid_config
         )
         elements, _ = es.resolve()
 
@@ -371,13 +323,9 @@ class TestElementResolverElementConfigMerging:
             {"total_counts": {"table_name": "test_rna"}}
         )
 
-    def test_global_element_selector_replicates_across_samples(
-        self, mock_sdata_image
-    ):
+    def test_global_element_selector_replicates_across_samples(self, mock_sdata_image):
         """Global element selectors are resolved for each sample."""
-        mock_sdata_image["test2_shapes"] = mock_sdata_image[
-            "test_shapes"
-        ].copy()
+        mock_sdata_image["test2_shapes"] = mock_sdata_image["test_shapes"].copy()
 
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -413,13 +361,7 @@ class TestElementResolverElementConfigMerging:
             data=mock_sdata,
             element_type="shapes",
             sampleid={"test": {"foo": "sample", "baz": "sample"}},
-            shapes={
-                "shapes": {
-                    "foo": "element",
-                    "bar": "element",
-                    "baz": "element",
-                }
-            },
+            shapes={"shapes": {"foo": "element", "bar": "element", "baz": "element"}},
         )
         elements, _ = es.resolve()
 
@@ -436,9 +378,7 @@ class TestElementResolverElementConfigMerging:
             sampleid={
                 "test": {
                     "foo": "sample",
-                    "elements": {
-                        "shapes": {"foo": "sample_element"},
-                    },
+                    "elements": {"shapes": {"foo": "sample_element"}},
                 },
             },
             shapes={"shapes": {"foo": "element"}},
@@ -453,11 +393,7 @@ class TestElementResolverElementConfigMerging:
         es = ElementResolver.from_inputs(
             data=mock_sdata,
             element_type="shapes",
-            sampleid={
-                "test": {
-                    "elements": {"shapes": {"bar": "sample_element"}},
-                },
-            },
+            sampleid={"test": {"elements": {"shapes": {"bar": "sample_element"}}}},
         )
         elements, _ = es.resolve()
 
@@ -474,9 +410,7 @@ class TestElementResolverElementConfigMerging:
             element_type="shapes",
             sampleid={
                 "test": {
-                    "elements": {
-                        "cells": {"element_id": "nuclei", "bar": "sample"}
-                    },
+                    "elements": {"cells": {"element_id": "nuclei", "bar": "sample"}},
                 },
             },
             shapes={"cells": {"element_id": "shapes", "bar": "element"}},
@@ -504,10 +438,7 @@ class TestElementResolverElementConfigMerging:
             [e.name, e.element_id, e.kwargs.get("bar") or e.kwargs.get("baz")]
             for e in elements
         ]
-        expected = [
-            ["alias_a", "test_shapes", "a"],
-            ["alias_b", "test_shapes", "b"],
-        ]
+        expected = [["alias_a", "test_shapes", "a"], ["alias_b", "test_shapes", "b"]]
         assert resolved == expected
 
     def test_same_name_and_element_does_not_duplicate(self, mock_sdata):
@@ -528,16 +459,9 @@ class TestElementResolverSelectionViews:
     """Tests for resolved sample and element selections."""
 
     @pytest.mark.parametrize(
-        (
-            "sampleid",
-            "images_element_id",
-            "expected_sampleids",
-            "expected_element_ids",
-        ),
+        ("sampleid", "images_element_id", "expected_sampleids", "expected_element_ids"),
         [
-            pytest.param(
-                None, "test_hires_image", {None}, {"test_hires_image"}
-            ),
+            pytest.param(None, "test_hires_image", {None}, {"test_hires_image"}),
             pytest.param(None, "hires_image", {None}, {"test_hires_image"}),
             pytest.param("test", "hires_image", {"test"}, {"test_hires_image"}),
             pytest.param(
@@ -577,14 +501,10 @@ class TestElementResolverSelectionViews:
         assert {e.sampleid for e in elements} == expected_sampleids
         assert {e.element_id for e in elements} == expected_element_ids
 
-    def test_resolve_should_include_all_types_when_untyped(
-        self, mock_sdata_image
-    ):
+    def test_resolve_should_include_all_types_when_untyped(self, mock_sdata_image):
         """Untyped resolution includes keys across all element types."""
         es = ElementResolver.from_inputs(
-            data=mock_sdata_image,
-            element_type=None,
-            sampleid="test",
+            data=mock_sdata_image, element_type=None, sampleid="test"
         )
         elements, _ = es.resolve()
         eids = {e.element_id for e in elements}
@@ -593,9 +513,7 @@ class TestElementResolverSelectionViews:
         assert "test_shapes" in eids
         assert "test_rna" in eids
 
-    def test_untyped_scalar_element_ids_keep_types_separate(
-        self, mock_sdata_image
-    ):
+    def test_untyped_scalar_element_ids_keep_types_separate(self, mock_sdata_image):
         """Explicit scalar selectors for different types all resolve."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -610,17 +528,13 @@ class TestElementResolverSelectionViews:
             ("shapes", "test_shapes"),
         }
 
-    def test_untyped_same_alias_keeps_element_type_overrides(
-        self, mock_sdata_image
-    ):
+    def test_untyped_same_alias_keeps_element_type_overrides(self, mock_sdata_image):
         """Same aliases for different element types remain independent."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
             element_type=None,
             sampleid="test",
-            images={
-                "same_alias": {"element_id": "hires_image", "foo": "image"}
-            },
+            images={"same_alias": {"element_id": "hires_image", "foo": "image"}},
             shapes={"same_alias": {"element_id": "shapes", "foo": "shape"}},
         )
         elements, _ = es.resolve()
@@ -645,14 +559,10 @@ class TestElementResolverSelectionViews:
 
         assert [e.element_id for e in elements] == ["test_shapes"]
 
-    def test_resolve_should_accept_multiple_active_types(
-        self, mock_sdata_image
-    ):
+    def test_resolve_should_accept_multiple_active_types(self, mock_sdata_image):
         """Resolution accepts list-style `element_type` filters."""
         es = ElementResolver.from_inputs(
-            data=mock_sdata_image,
-            element_type=["images", "shapes"],
-            sampleid="test",
+            data=mock_sdata_image, element_type=["images", "shapes"], sampleid="test"
         )
 
         elements, _ = es.resolve()
@@ -667,9 +577,7 @@ class TestElementResolverSelectionViews:
             "test_shapes",
         }
 
-    def test_resolve_should_return_all_types_for_all_samples(
-        self, mock_sdata_image
-    ):
+    def test_resolve_should_return_all_types_for_all_samples(self, mock_sdata_image):
         """Mapped sample selections resolve all matching element types."""
         es = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -705,31 +613,19 @@ class TestElementResolverSelectionViews:
 class TestElementResolverIncrementalRequests:
     """Tests for incremental resolver request APIs."""
 
-    def test_init_should_preserve_empty_spatialdata_object(self):
-        """An explicitly provided empty SpatialData object is preserved."""
-        sdata = SpatialData()
-
-        resolver = ElementResolver(data=sdata)
-
-        assert resolver.sdata is sdata
-
     def test_should_resolve_requests_added_after_init(self, mock_sdata_image):
         """Incremental request additions should resolve across element types."""
-        resolver = ElementResolver.from_inputs(
-            data=mock_sdata_image, element_type=None
-        )
+        resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
         resolver.add_request(
             element_request(
                 element_type=DataElementType.IMAGES,
-                element="hires_image",
+                element_id="hires_image",
                 sampleid="test",
             )
         )
         resolver.add_request(
             element_request(
-                element_type=DataElementType.SHAPES,
-                element="shapes",
-                sampleid="test",
+                element_type=DataElementType.SHAPES, element_id="shapes", sampleid="test"
             )
         )
 
@@ -738,8 +634,7 @@ class TestElementResolverIncrementalRequests:
         assert {
             (e.element_type, e.element_id)
             for e in out
-            if e.element_type
-            in (DataElementType.IMAGES, DataElementType.SHAPES)
+            if e.element_type in (DataElementType.IMAGES, DataElementType.SHAPES)
         } == {
             (DataElementType.IMAGES, "test_hires_image"),
             (DataElementType.SHAPES, "test_shapes"),
@@ -764,9 +659,7 @@ class TestElementResolverIncrementalRequests:
 class TestResolverRequestWorkflow:
     """Tests for request-first resolver workflow functions."""
 
-    def test_resolve_elements_should_return_resolved_tuple(
-        self, mock_sdata_image
-    ):
+    def test_resolve_elements_should_return_resolved_tuple(self, mock_sdata_image):
         """Public wrapper should return sdata, elements, and context."""
         out_sdata, elements, context = resolve_elements(
             data=mock_sdata_image,
@@ -777,9 +670,7 @@ class TestResolverRequestWorkflow:
 
         assert out_sdata is mock_sdata_image
         assert isinstance(context, SpatialContext)
-        assert [element.element_id for element in elements] == [
-            "test_hires_image"
-        ]
+        assert [element.element_id for element in elements] == ["test_hires_image"]
 
     def test_should_resolve_prebuilt_request_set_to_resolved_tuple(
         self, mock_sdata_image

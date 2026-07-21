@@ -51,17 +51,11 @@ def _validate_table_name_consistency(
     Raises:
         ValueError: If requested targets reference multiple table names.
     """
-    queries = (
-        queries.queries if isinstance(queries, QueryConfigSet) else queries
-    )
-    table_names = sorted(
-        {t.table_name for t in queries if t.table_name is not None}
-    )
+    queries = queries.queries if isinstance(queries, QueryConfigSet) else queries
+    table_names = sorted({t.table_name for t in queries if t.table_name is not None})
     #
     if len(table_names) > 1:
-        raise InvalidTableNameConsistencyError(
-            table_names, [q.field for q in queries]
-        )
+        raise InvalidTableNameConsistencyError(table_names, [q.field for q in queries])
     #
     return next(iter(table_names), None)
 
@@ -75,7 +69,7 @@ class _ElementSelector:
     strict matching is disabled.
     """
 
-    _DEFAULT_LABELS: ClassVar[dict[DataElementType, str | None]] = {
+    _DEFAULTS: ClassVar[dict[DataElementType, str | None]] = {
         DataElementType.IMAGES: "image",
         DataElementType.LABELS: "labels",
         DataElementType.SHAPES: None,
@@ -86,9 +80,7 @@ class _ElementSelector:
     def __init__(
         self,
         sdata: SpatialData,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ),
+        element_type: DataElementType | str | Sequence[DataElementType | str] | None,
         *,
         strict: bool = False,
     ) -> None:
@@ -96,9 +88,7 @@ class _ElementSelector:
         self.element_type = DataElementType.parse(element_type)
         self.strict = strict
 
-    def valid_element_keys(
-        self, element_type: DataElementType | str
-    ) -> list[str]:
+    def valid_element_keys(self, element_type: DataElementType | str) -> list[str]:
         """Return available element keys for one ``SpatialData`` type.
 
         Args:
@@ -132,12 +122,20 @@ class _ElementSelector:
         self,
         request: ElementRequest,
         element_type: DataElementType | None = None,
+        *,
+        strict: bool | None = None,
     ) -> list[str]:
         """Lookup matching element keys using fallback label rules.
 
         Args:
             request: Element request to resolve.
             element_type: The type of element to look up.
+            strict: Whether to require a match for the request or if
+                missing elements can be ignored. This is used when the
+                element type is not explicitly set for the request so that
+                each element can be searched, the top level strict flag from
+                user input is still enforced if no matches are found.
+
 
         Returns:
             Matching concrete element keys. For shapes, points, and tables with
@@ -147,28 +145,36 @@ class _ElementSelector:
         if request.element_type is None and element_type is None:
             out = []
             for et in DataElementType:
-                out.extend(self.safe_lookup_element(request, element_type=et))
+                out.extend(
+                    self.safe_lookup_element(request, element_type=et, strict=False)
+                )
+            if strict and not out:
+                msg = (
+                    "Could not find any matching elements for (label: "
+                    f"{request.element_id}, sampleid: {request.sampleid}) in "
+                    "any element types."
+                )
+                raise ValueError(msg)
             return out
         #
         element_type = element_type or request.element_type
+        strict = self.strict if strict is None else strict
+        #
         keys = self.valid_element_keys(element_type)
         #
         if not keys:
             return []
         #
-        if request.element_id is not None:
-            eid, sampleid = request.element_id, request.sampleid
+        has_eid = request.element_id is not None
+        label = request.element_id if has_eid else self._DEFAULTS[element_type]
+        sid = request.sampleid
+        #
+        if sid is not None or label is not None:
             return lookup_element(
-                keys, eid, sampleid, exclusive_label=True, expected=self.strict
+                keys, label, sid, exclusive_label=has_eid, expected=strict
             )
         #
-        _label = self._DEFAULT_LABELS[element_type]
-        if request.sampleid is not None or _label is not None:
-            return lookup_element(
-                keys, _label, request.sampleid, expected=self.strict
-            )
-        #
-        return [] if self.strict else list(keys)
+        return [] if strict else list(keys)
 
 
 class _ElementParser:
@@ -220,9 +226,7 @@ class _ElementParser:
         for name in ("column", "groups"):
             if queries := candidate.get_query_config(name):
                 for query in queries:
-                    if query and query.is_table_valid(
-                        element_id, self.sdata[element_id]
-                    ):
+                    if query and query.is_table_valid(element_id, self.sdata[element_id]):
                         merged[name] = QueryConfigSet.parse(query)
                         break
                 if merged.get(name) is None and not request.direct:
@@ -253,9 +257,7 @@ class _ElementParser:
         merged = self._merge_configs(element_type, candidate)
         #
         if DataElementType.is_type(element_type, DataElementType.TABLES):
-            return self._get_table_config(
-                element_type, element_id, candidate, merged
-            )
+            return self._get_table_config(element_type, element_id, candidate, merged)
         #
         request = candidate.request
         return BaseElement.from_inputs(
@@ -267,18 +269,10 @@ def _parse_candidate_request(
     sdata: SpatialData,
     candidate: ElementCandidate,
     context: SpatialContext | None = None,
-    element_type: (
-        DataElementType | str | Sequence[DataElementType | str] | None
-    ) = None,
+    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     *,
     strict: bool = False,
-) -> list[
-    ImagesElement
-    | LabelsElement
-    | ShapesElement
-    | PointsElement
-    | TablesElement
-]:
+) -> list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement]:
     """Resolve one candidate to concrete element configs.
 
     Args:
@@ -412,9 +406,7 @@ class _AnnotationParser:
         # check match ranking
         matches = defaultdict(list)
         for table in tables:
-            if (
-                match := self._check_region_table_keys(element, table)
-            ) is not None:
+            if (match := self._check_region_table_keys(element, table)) is not None:
                 matches[match].append(table.element_id)
         # resolve the highest precedence match, or return False if no matches
         table_names = matches[max(matches)] if matches else []
@@ -449,9 +441,7 @@ class _AnnotationParser:
                 setattr(element, name, query)
                 return element
             #
-            table_name = self._get_annotation_target_from_tables(
-                element, query, name
-            )
+            table_name = self._get_annotation_target_from_tables(element, query, name)
             #
             if table_name:
                 new_query = query.update_queries("table_name", table_name)
@@ -491,7 +481,10 @@ class _AnnotationParser:
         element = self._parse_queries(element, query_configs, "groups")
         #
         _ = _validate_table_name_consistency(
-            [*element.column.queries, *element.groups.queries]
+            [
+                *element.column.queries,
+                *element.groups.queries,
+            ]
         )
         #
         if element.column.queries:
@@ -504,18 +497,10 @@ def _parse_request_from_candidate(
     sdata: SpatialData,
     candidate: ElementCandidate,
     context: SpatialContext | None = None,
-    element_type: (
-        DataElementType | str | Sequence[DataElementType | str] | None
-    ) = None,
+    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     *,
     strict: bool = False,
-) -> list[
-    ImagesElement
-    | LabelsElement
-    | ShapesElement
-    | PointsElement
-    | TablesElement
-]:
+) -> list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement]:
     """Resolve one request candidate and apply annotation filters.
 
     Args:

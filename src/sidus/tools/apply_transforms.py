@@ -98,8 +98,7 @@ class ApplyTransforms:
                 raise TypeError(msg)
             #
             if isinstance(self.transforms, Sequence) and any(
-                isinstance(t, Displacements)
-                for t in self.transforms.transformations
+                isinstance(t, Displacements) for t in self.transforms.transformations
             ):
                 msg = (
                     "Cannot invert a sequence of transforms that includes "
@@ -177,10 +176,7 @@ class ApplyTransforms:
             return self._apply_displacement_field_to_points(coords, tform)
         if isinstance(tform, BaseTransformation):
             return self._apply_affine_transform_to_points(coords, tform)
-        msg = (
-            "Unsupported transform type in apply transforms: "
-            f"{type(tform).__name__!r}"
-        )
+        msg = f"Unsupported transform type in apply transforms: {type(tform).__name__!r}"
         raise TypeError(msg)
 
     def apply_transforms_to_points(
@@ -250,9 +246,7 @@ def _apply_transforms_to_image(
     #
     coords = apply_transforms_to_points(yy.flatten(), xx.flatten(), **kwargs)
     #
-    coords = (coords - _properties.origin[:, None]) / _properties.spacing[
-        :, None
-    ]
+    coords = (coords - _properties.origin[:, None]) / _properties.spacing[:, None]
     #
     if image.ndim == C_Y_X_NDIMS:
         #
@@ -260,9 +254,9 @@ def _apply_transforms_to_image(
         out_image = np.empty((ndims, *output_shape), dtype=np.float64)
         #
         for d in range(ndims):
-            out_image[d] = map_coordinates(
-                image[d], coords, **image_interp
-            ).reshape(output_shape)
+            out_image[d] = map_coordinates(image[d], coords, **image_interp).reshape(
+                output_shape
+            )
         #
     else:
         #
@@ -312,9 +306,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         super().__init__(*args, **kwargs)
         #
         self._image_interp = asdict(
-            TransformInterpolationArgs(
-                **{**DCONST.IMAGE_INTERP, **image_interp}
-            )
+            TransformInterpolationArgs(**{**DCONST.IMAGE_INTERP, **image_interp})
         )
         #
         self._validate_image(image)
@@ -410,12 +402,8 @@ class ApplyTransformsToImages(ApplyTransforms):
             y_edges, x_edges, inverse=False
         )
         #
-        out_edge_min = np.array(
-            [np.min(y_trans), np.min(x_trans)], dtype=np.float64
-        )
-        out_edge_max = np.array(
-            [np.max(y_trans), np.max(x_trans)], dtype=np.float64
-        )
+        out_edge_min = np.array([np.min(y_trans), np.min(x_trans)], dtype=np.float64)
+        out_edge_max = np.array([np.max(y_trans), np.max(x_trans)], dtype=np.float64)
         span = np.maximum(out_edge_max - out_edge_min, self._properties.spacing)
 
         out_shape = np.maximum(
@@ -455,9 +443,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         """Get output image grid."""
         if output_chunks is None:
             if hasattr(self._image.data, "chunks") and self._image.data.chunks:
-                output_chunks = tuple(
-                    max(c) for c in self._image.data.chunks[-2:]
-                )
+                output_chunks = tuple(max(c) for c in self._image.data.chunks[-2:])
             else:
                 output_chunks = tuple(
                     np.minimum(1024, self._image.shape[-2:]).astype(int)
@@ -493,9 +479,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         mask = _get_image_mask_from_datatree(image, mask)
         #
         block_corners = self._output_grid.overlaps
-        original_corners = np.array_split(
-            np.reshape(block_corners, (-1, 4)), 2, axis=1
-        )
+        original_corners = np.array_split(np.reshape(block_corners, (-1, 4)), 2, axis=1)
         #
         output_edge_origin = self.output_origin - self._properties.spacing / 2.0
         #
@@ -522,9 +506,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             np.ceil(np.max(new_corners[1], axis=1)) + pad,
         )
         #
-        new_block_corners = np.reshape(
-            np.stack(aabb_array, axis=1), block_corners.shape
-        )
+        new_block_corners = np.reshape(np.stack(aabb_array, axis=1), block_corners.shape)
         self._input_grid = make_image_grid_2d(
             shape=input_shape,
             cores=new_block_corners,
@@ -537,9 +519,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         """Transform tile."""
         s = self._input_grid.tile(iy, ix).get_slice()
         im_slice = self._image.sel(y=s[0], x=s[1])
-        output_origin = (
-            self.output_origin + self._output_grid.tile(iy, ix).core_origin
-        )
+        output_origin = self.output_origin + self._output_grid.tile(iy, ix).core_origin
         #
         return delayed(_apply_transforms_to_image)(
             im_slice,
@@ -558,9 +538,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             return delayed(np.zeros)(output_shape, dtype=self._image.dtype)
         if bkg == 1:
             return delayed(np.ones)(output_shape, dtype=self._image.dtype)
-        return delayed(np.full)(
-            output_shape, fill_value=bkg, dtype=self._image.dtype
-        )
+        return delayed(np.full)(output_shape, fill_value=bkg, dtype=self._image.dtype)
 
     def _delayed_tile(self, iy, ix):
         """Get tile."""
@@ -572,17 +550,12 @@ class ApplyTransformsToImages(ApplyTransforms):
         if self._image.ndim == C_Y_X_NDIMS:
             output_shape = (self._image.shape[0], *output_shape)
         #
-        if (
-            self._output_grid.tile(iy, ix).keep
-            and self._input_grid.tile(iy, ix).keep
-        ):
+        if self._output_grid.tile(iy, ix).keep and self._input_grid.tile(iy, ix).keep:
             tile = self._transformed_tile(iy, ix, output_shape)
         else:
             tile = self._background_tile(output_shape)
         #
-        return da.from_delayed(
-            tile, shape=output_shape, dtype=self._image.dtype
-        )
+        return da.from_delayed(tile, shape=output_shape, dtype=self._image.dtype)
 
     def transformed_dask_array(self):
         """Get transformed dask array image."""
@@ -608,9 +581,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         dims = ("y", "x") if out_image.ndim == X_Y_NDIMS else ("c", "y", "x")
         #
-        image = to_spatial_image(
-            out_image, dims=dims, scale=scale, translation=origin
-        )
+        image = to_spatial_image(out_image, dims=dims, scale=scale, translation=origin)
         image.attrs["transform"] = {
             "global": Scale(self._properties.spacing[:2], ("y", "x"))
         }
@@ -624,12 +595,8 @@ def transform_bbox(
     if isinstance(transforms, Identity):
         return bbox
     #
-    ys = np.array(
-        [bbox.ymin, bbox.ymin, bbox.ymax, bbox.ymax], dtype=np.float64
-    )
-    xs = np.array(
-        [bbox.xmin, bbox.xmax, bbox.xmin, bbox.xmax], dtype=np.float64
-    )
+    ys = np.array([bbox.ymin, bbox.ymin, bbox.ymax, bbox.ymax], dtype=np.float64)
+    xs = np.array([bbox.xmin, bbox.xmax, bbox.xmin, bbox.xmax], dtype=np.float64)
     #
     transformed = apply_transforms_to_points(
         ys, xs, transforms=transforms, inverse=inverse
@@ -637,9 +604,7 @@ def transform_bbox(
     #
     ys, xs = transformed[0], transformed[1]
     #
-    return BBox(
-        ymin=np.min(ys), xmin=np.min(xs), ymax=np.max(ys), xmax=np.max(xs)
-    )
+    return BBox(ymin=np.min(ys), xmin=np.min(xs), ymax=np.max(ys), xmax=np.max(xs))
 
 
 def apply_transforms_to_geometry(

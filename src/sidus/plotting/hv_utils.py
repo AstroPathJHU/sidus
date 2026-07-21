@@ -75,17 +75,13 @@ class ObsVarElementBase(ParamPlotBase):
     @property
     def group_size_order(self):
         """Returns the order of the categories based on their size."""
-        return np.argsort([len(self.indices[v]) for v in self.groupby_order])[
-            ::-1
-        ]
+        return np.argsort([len(self.indices[v]) for v in self.groupby_order])[::-1]
 
 
 class CategorySegments(ObsVarElementBase):
     """Create category segment labels which can be added to a HoloViews plot."""
 
-    kind = param.Selector(
-        default="category_segments", objects=["category_segments"]
-    )
+    kind = param.Selector(default="category_segments", objects=["category_segments"])
     horizontal_padding = param.Integer(
         default=1,
         doc="Padding between segments when in the horizontal direction.",
@@ -160,18 +156,11 @@ class CategorySegments(ObsVarElementBase):
             The rendered buffers as a tuple of two lists, one for the
             top/left buffer and one for the bottom/right buffer.
         """
-        padding = (
-            self.horizontal_padding
-            if self.is_horizontal
-            else self.vertical_padding
-        )
+        padding = self.horizontal_padding if self.is_horizontal else self.vertical_padding
 
         return (
             [self._render_buffer("\n" * i) for i in range(padding)],
-            [
-                self._render_buffer("\n" * i)
-                for i in range(padding, padding * 2)
-            ],
+            [self._render_buffer("\n" * i) for i in range(padding, padding * 2)],
         )
 
     def render_segments(self):
@@ -199,9 +188,7 @@ class CategoryLabels(ObsVarElementBase):
     which pads empty categories using the newline character as names.
     """
 
-    kind = param.Selector(
-        default="category_labels", objects=["category_labels"]
-    )
+    kind = param.Selector(default="category_labels", objects=["category_labels"])
 
     @property
     def positions(self):
@@ -242,9 +229,7 @@ class Dendrogram(ObsVarElementBase):
 
     def __init__(self, *args, dendrogram_data=None, indices=None, **params):
         #
-        groupby_order, indices = self._on_dendrogram_data_change(
-            dendrogram_data, indices
-        )
+        groupby_order, indices = self._on_dendrogram_data_change(dendrogram_data, indices)
         #
         super().__init__(
             *args,
@@ -283,9 +268,7 @@ class Dendrogram(ObsVarElementBase):
             self.icoord = dendrogram_data["icoord"]
         #
         if not indices:
-            indices = dict(
-                zip(groupby_order, [None] * len(groupby_order), strict=True)
-            )
+            indices = dict(zip(groupby_order, [None] * len(groupby_order), strict=True))
         #
         return groupby_order, indices
 
@@ -342,11 +325,8 @@ class Dendrogram(ObsVarElementBase):
         for x, y in zip(self.icoord, self.dcoord, strict=True):
             _shifted = ((np.array(x) - 5) / imax) * n_groups
             x_new = [
-                self.dendro_locs[_base]
-                + self.dendro_mid_points[_base + 1] * _offset
-                for _base, _offset in zip(
-                    _shifted.astype(int), _shifted % 1, strict=True
-                )
+                self.dendro_locs[_base] + self.dendro_mid_points[_base + 1] * _offset
+                for _base, _offset in zip(_shifted.astype(int), _shifted % 1, strict=True)
             ]
             _paths.append(self._stack_coords(x_new, y))
         #

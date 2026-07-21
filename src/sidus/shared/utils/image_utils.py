@@ -240,11 +240,7 @@ class ImageProperties:
         origin = [image[i].values[0] for i in dims]
         #
         spacing = [
-            (
-                image[i].values[1] - image[i].values[0]
-                if len(image[i].values) > 1
-                else 1.0
-            )
+            (image[i].values[1] - image[i].values[0] if len(image[i].values) > 1 else 1.0)
             for i in dims
         ]
         #
@@ -399,17 +395,12 @@ class ImageProperties:
             raise ValueError(msg)
         return np.array([[0, self.shape[i]] for i in range(self.ndim)])
 
-    def __parse_input_to_array(
-        self, value, default, element_name, dtype=np.float64
-    ):
+    def __parse_input_to_array(self, value, default, element_name, dtype=np.float64):
         """Parse input value to a list of length ndim."""
         if value is None:
             return default
         #
-        if (
-            not isinstance(value, (tuple, list, np.ndarray))
-            or len(value) < self.ndim
-        ):
+        if not isinstance(value, (tuple, list, np.ndarray)) or len(value) < self.ndim:
             msg = (
                 f"{element_name} must be None, a numpy array, list, or tuple "
                 f"of at least ndim ({self.ndim}) elements."
@@ -425,9 +416,7 @@ def cache_display_limits(image: DataArray):
     vmin = image.min(dim=spatial_dims).compute()
     vmax = image.max(dim=spatial_dims).compute()
 
-    return image.assign_coords(
-        {"vmin": ("c", vmin.data), "vmax": ("c", vmax.data)}
-    )
+    return image.assign_coords({"vmin": ("c", vmin.data), "vmax": ("c", vmax.data)})
 
 
 def _parse_image_shape(image):
@@ -495,9 +484,7 @@ def get_channel_axis(image):
     """
     axis_sizes = image.shape
     # for rgb images, channel axis is usually the one with size 3 or 4
-    channel_candidates = [
-        i for i, s in enumerate(axis_sizes) if s <= RGBA_N_CHANNELS
-    ]
+    channel_candidates = [i for i, s in enumerate(axis_sizes) if s <= RGBA_N_CHANNELS]
     # return the minimum axis if no candidates found
     if not channel_candidates:
         return np.argmin(axis_sizes)
@@ -588,9 +575,7 @@ def _get_image_polarity(
     # Classification logic
     #
     if max(near_black, near_white) < min_bkg_fraction:
-        msg = (
-            "Image background is ambiguous; cannot classify as bright or dark."
-        )
+        msg = "Image background is ambiguous; cannot classify as bright or dark."
         raise ValueError(msg)
     if near_white > near_black:
         return "bright"
@@ -679,9 +664,7 @@ def get_image_mask(
     """
     img_gray = rgb_to_gray(image_like).astype(np.uint8)
     #
-    image_polarity = _get_image_polarity(
-        img_gray, image_polarity=image_polarity
-    )
+    image_polarity = _get_image_polarity(img_gray, image_polarity=image_polarity)
 
     #
     def _ostu_fall_back(img_gray, image_polarity):
@@ -741,10 +724,7 @@ def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
             scales = image.groups[1:]
             scale = scales[-1]
             for s in scales:
-                if (
-                    max(image[s]["y"].shape + image[s]["x"].shape)
-                    < SMALL_IMAGE_SIZE
-                ):
+                if max(image[s]["y"].shape + image[s]["x"].shape) < SMALL_IMAGE_SIZE:
                     scale = s
                     break
         #
@@ -811,10 +791,7 @@ def rescale_image(
         new_w = round(image.shape[1] * sx)
         new_h = round(image.shape[0] * sy)
     else:
-        msg = (
-            "Either output_shape or both input_scale and output_scale "
-            "must be provided."
-        )
+        msg = "Either output_shape or both input_scale and output_scale must be provided."
         raise ValueError(msg)
     #
     if is_mask:

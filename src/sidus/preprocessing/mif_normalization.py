@@ -64,9 +64,7 @@ def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
         raise ValueError(msg)
     #
     dummies = pd.get_dummies(adata.obs["phenotype"], dtype=int)
-    adata.obs = adata.obs.drop(columns=dummies.columns, errors="ignore").join(
-        dummies
-    )
+    adata.obs = adata.obs.drop(columns=dummies.columns, errors="ignore").join(dummies)
     #
     adata.obs["exprphenotype"] = adata.obs["exprphenotype"].astype(int)
     for key, val in adata.uns["astropath_keys"]["expr_bitvalues"].items():
@@ -197,9 +195,7 @@ class NoiseShiftBase:
             raise ValueError(msg)
         #
         sampleids = self.adata.obs[sample_key].to_numpy()
-        self._unique_samples, self._sample_idx = np.unique(
-            sampleids, return_inverse=True
-        )
+        self._unique_samples, self._sample_idx = np.unique(sampleids, return_inverse=True)
         self._n_groups = len(self._unique_samples)
 
     def _update_target_vectors(self, target, target_index):
@@ -210,9 +206,9 @@ class NoiseShiftBase:
         is_valid_negative = is_negative & is_valid
         _neg_sample_idx = self._sample_idx[is_valid_negative]
         #
-        n_j = np.bincount(
-            _neg_sample_idx, minlength=len(self._unique_samples)
-        ).astype(np.float64)
+        n_j = np.bincount(_neg_sample_idx, minlength=len(self._unique_samples)).astype(
+            np.float64
+        )
         #
         return _x, n_j, _neg_sample_idx, is_valid_negative, is_negative
 
@@ -242,9 +238,7 @@ class NoiseShiftBase:
         mu_j_err = np.max(relative_error(j_prev, j))
         mu_g_err = np.max(relative_error(g_prev, g))
         #
-        sidus_logger.debug(
-            " errors: latent - %.8f, reference - %.8f", mu_j_err, mu_g_err
-        )
+        sidus_logger.debug(" errors: latent - %.8f, reference - %.8f", mu_j_err, mu_g_err)
         #
         return max(mu_j_err, mu_g_err) < self.theta
 
@@ -257,9 +251,7 @@ class DenoiseCorrection(NoiseShiftBase):
         mu_w = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         sigma_w2 = np.var(_x_neg - mu_w[_neg_sample_idx])
         sigma_j2 = (
-            np.bincount(
-                _neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2
-            )
+            np.bincount(_neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2)
             / n_j
         )
 
@@ -296,9 +288,7 @@ class DenoiseCorrection(NoiseShiftBase):
             sxm = np.bincount(_neg_sample_idx, weights=mu_post * _x_neg)
             sigma_j2 = (sx2 - 2.0 * sxm + s2 + vsum) / n_j
             #
-            if self._test_convergence(
-                sigma_j2_prev, sigma_j2, sigma_w2_prev, sigma_w2
-            ):
+            if self._test_convergence(sigma_j2_prev, sigma_j2, sigma_w2_prev, sigma_w2):
                 break
         #
         return mu_w, sigma_j2, sigma_w2
@@ -319,15 +309,11 @@ class DenoiseCorrection(NoiseShiftBase):
     # pylint:disable = inconsistent-return-statements
     def denoise_samples(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
         """Compute noise correction for the data and apply it if specified."""
-        mu_w, sigma_j2, sigma_w2 = self._get_sample_data(
-            _x_neg, n_j, _neg_sample_idx
-        )
+        mu_w, sigma_j2, sigma_w2 = self._get_sample_data(_x_neg, n_j, _neg_sample_idx)
         mu_w, sigma_j2, sigma_w2 = self._compute_sample_shift(
             _x_neg, _neg_sample_idx, n_j, mu_w, sigma_j2, sigma_w2
         )
-        _x = self._derive_denoise_shift(
-            _x, is_negative, mu_w, sigma_j2, sigma_w2
-        )
+        _x = self._derive_denoise_shift(_x, is_negative, mu_w, sigma_j2, sigma_w2)
         #
         denoise_factors = {
             "sample_means": mu_w,
@@ -352,17 +338,13 @@ class SampleAlignment(NoiseShiftBase):
         #
         mu_j = np.bincount(_neg_sample_idx, weights=data) / n_j
         sigma_j2 = (
-            np.bincount(
-                _neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2
-            )
+            np.bincount(_neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2)
             / n_j
         )
         #
         return mu_j, sigma_j2
 
-    def _derive_sample_alignment_shift(
-        self, _x_neg, mu2_j, n_j, _neg_sample_idx
-    ):
+    def _derive_sample_alignment_shift(self, _x_neg, mu2_j, n_j, _neg_sample_idx):
         #
         mu_j_original = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         #
@@ -371,9 +353,7 @@ class SampleAlignment(NoiseShiftBase):
         #
         return mu2_j - mu_j_original
 
-    def compute_sample_alignment(
-        self, _x, _x_neg, n_j, _neg_sample_idx, is_negative
-    ):
+    def compute_sample_alignment(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
         """Compute noise correction for the data and apply it."""
         mu2_g, sigma2_g2 = self._update_global(_x_neg)
         mu2_j, sigma2_j2 = self._update_sample(_x_neg, n_j, _neg_sample_idx)
@@ -406,9 +386,7 @@ class SampleAlignment(NoiseShiftBase):
             if self._test_convergence(mu2_j_prev, mu2_j, mu2_g_prev, mu2_g):
                 break
         #
-        delta = self._derive_sample_alignment_shift(
-            _x_neg, mu2_j, n_j, _neg_sample_idx
-        )
+        delta = self._derive_sample_alignment_shift(_x_neg, mu2_j, n_j, _neg_sample_idx)
         _x += delta[self._sample_idx]
         #
         align_factors = {
@@ -434,9 +412,7 @@ class MarkersStandardization(NoiseShiftBase):
         and alignment at ~1e-6.
         """
         is_negative = np.zeros(self._x_all.shape, dtype=bool)
-        is_negative_temp = (
-            self.adata.obs.loc[:, self._targets] == 0
-        ).to_numpy()
+        is_negative_temp = (self.adata.obs.loc[:, self._targets] == 0).to_numpy()
         is_negative[:, self._target_idxs] = is_negative_temp
         is_valid_negative = is_negative & (self._x_all > self._epsilon)
         #
@@ -485,9 +461,7 @@ class MarkersStandardization(NoiseShiftBase):
         raise ValueError(msg)
 
 
-class NoiseShiftCorrection(
-    DenoiseCorrection, SampleAlignment, MarkersStandardization
-):
+class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardization):
     """Class for performing noise shift correction on mIF data."""
 
     MIN_NEGATIVE_CELLS = 2
@@ -495,9 +469,7 @@ class NoiseShiftCorrection(
     def _compute_target_shift(self, target, target_index):
         """Compute noise correction for a specific target."""
         #
-        sidus_logger.info(
-            "Processing target: %s - index: %d", target, target_index
-        )
+        sidus_logger.info("Processing target: %s - index: %d", target, target_index)
         #
         _x, n_j, _neg_sample_idx, is_valid_negative, is_negative = (
             self._update_target_vectors(target, target_index)

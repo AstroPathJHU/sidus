@@ -168,9 +168,7 @@ class ImageGrid2D:
     INPUT_SCALAR_SHAPE = 1
     MASK_SIZE_LIMIT = 10000
 
-    def __init__(
-        self, shape, output_chunks=None, overlap=0.2, min_coverage=0.2
-    ):
+    def __init__(self, shape, output_chunks=None, overlap=0.2, min_coverage=0.2):
         #
         self._input_overlap = None
         self._mask_scale = None
@@ -222,9 +220,7 @@ class ImageGrid2D:
         return mesh
 
     @classmethod
-    def from_cores(
-        cls, shape, cores: np.ndarray, mask: np.ndarray = None, **kwargs
-    ):
+    def from_cores(cls, shape, cores: np.ndarray, mask: np.ndarray = None, **kwargs):
         """Create ImageGrid2D from core definitions.
 
         Args:
@@ -279,12 +275,8 @@ class ImageGrid2D:
         if np.all((overlap >= 0) & (overlap <= 1)):
             core_h = self._cores[:, :, 1] - self._cores[:, :, 0]
             core_w = self._cores[:, :, 3] - self._cores[:, :, 2]
-            overlap[:, :, :2] = (overlap[:, :, :2] * core_h[:, :, None]).astype(
-                int
-            )
-            overlap[:, :, 2:] = (overlap[:, :, 2:] * core_w[:, :, None]).astype(
-                int
-            )
+            overlap[:, :, :2] = (overlap[:, :, :2] * core_h[:, :, None]).astype(int)
+            overlap[:, :, 2:] = (overlap[:, :, 2:] * core_w[:, :, None]).astype(int)
         # compute overlap windows
         overlap = self._cores + overlap * [-1, 1, -1, 1]
         # clip to image bounds
@@ -301,10 +293,7 @@ class ImageGrid2D:
     @cores.setter
     def cores(self, cores):
         #
-        if (
-            isinstance(cores, np.ndarray)
-            and cores.ndim == self.INPUT_ARRAY_NDIM
-        ):
+        if isinstance(cores, np.ndarray) and cores.ndim == self.INPUT_ARRAY_NDIM:
             if cores.shape[2] != self.INPUT_ARRAY_SHAPE:
                 msg = (
                     "cores must have shape (?, ?, 4) for h, w, "
@@ -321,9 +310,7 @@ class ImageGrid2D:
         cores = da.core.normalize_chunks(cores, tuple(self.shape))
         #
         block_offsets = [np.cumsum((0, *bds[:-1])) for bds in cores]
-        cy0, cx0 = np.meshgrid(
-            block_offsets[0], block_offsets[1], indexing="ij"
-        )
+        cy0, cx0 = np.meshgrid(block_offsets[0], block_offsets[1], indexing="ij")
         #
         block_stops = (
             np.r_[block_offsets[0][1:], self.shape[0]],
@@ -369,9 +356,7 @@ class ImageGrid2D:
                 return np.repeat(overlap, 2).reshape(1, 1, 4)
             if overlap.size == self.INPUT_ARRAY_SHAPE:
                 return overlap.reshape(1, 1, 4)
-            msg = (
-                f"1D overlap must have length 1, 2, or 4 (got {overlap.size})."
-            )
+            msg = f"1D overlap must have length 1, 2, or 4 (got {overlap.size})."
             raise ValueError(msg)
         if overlap.ndim in (2, 3):
             if overlap.shape[:2] != self.grid_shape:
@@ -383,9 +368,7 @@ class ImageGrid2D:
             if overlap.ndim == self.COMPUTED_OVERLAP_MIN_NDIM:
                 return overlap[:, :, None]
             return overlap
-        msg = (
-            f"overlap must be scalar, 1D, 2D, or 3D (got ndim={overlap.ndim})."
-        )
+        msg = f"overlap must be scalar, 1D, 2D, or 3D (got ndim={overlap.ndim})."
 
         raise ValueError(msg)
 
@@ -394,9 +377,7 @@ class ImageGrid2D:
         if overlap.shape[2] == self.INPUT_SCALAR_SHAPE:
             return np.broadcast_to(overlap, overlap_shape).copy()
         if overlap.shape[2] == self.INPUT_XY_SHAPE:
-            return np.repeat(
-                overlap, 2, axis=2
-            )  # (h,w,2)->(h,w,4) as [a,b]->[a,a,b,b]
+            return np.repeat(overlap, 2, axis=2)  # (h,w,2)->(h,w,4) as [a,b]->[a,a,b,b]
         if overlap.shape[2] == self.INPUT_ARRAY_SHAPE:
             return np.broadcast_to(overlap, overlap_shape).copy()
         msg = (
@@ -446,9 +427,7 @@ class ImageGrid2D:
             return mask.astype(np.uint8, copy=False)
         if np.all(self.shape > mask.shape):
             self._mask_scale = np.array(mask.shape) / self.shape
-            if np.all(
-                mask.shape == (self.shape * self._mask_scale).astype(int)
-            ):
+            if np.all(mask.shape == (self.shape * self._mask_scale).astype(int)):
                 return mask.astype(np.uint8, copy=False)
         #
         msg = (
@@ -490,16 +469,8 @@ class ImageGrid2D:
         """Create a unique cache key for a tile based on its indices."""
         key = (iy, ix)
         #
-        if (
-            iy < 0
-            or iy >= self.grid_shape[0]
-            or ix < 0
-            or ix >= self.grid_shape[1]
-        ):
-            msg = (
-                f"index ({iy}, {ix}) out of range. Tile shape: "
-                f"{self.grid_shape}"
-            )
+        if iy < 0 or iy >= self.grid_shape[0] or ix < 0 or ix >= self.grid_shape[1]:
+            msg = f"index ({iy}, {ix}) out of range. Tile shape: {self.grid_shape}"
             raise IndexError(msg)
         #
         self._tile_cache[key] = Tile(
@@ -537,10 +508,7 @@ class ImageGrid2D:
         """
         return np.array(
             [
-                [
-                    getattr(self.tile(iy, ix), prop)
-                    for ix in range(self.grid_shape[1])
-                ]
+                [getattr(self.tile(iy, ix), prop) for ix in range(self.grid_shape[1])]
                 for iy in range(self.grid_shape[0])
             ]
         )

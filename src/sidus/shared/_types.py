@@ -24,22 +24,15 @@ ElementType: TypeAlias = (
 )
 
 SpatialElementType: TypeAlias = (
-    xarray.DataArray
-    | xarray.DataTree
-    | geopandas.GeoDataFrame
-    | dask.dataframe.DataFrame
+    xarray.DataArray | xarray.DataTree | geopandas.GeoDataFrame | dask.dataframe.DataFrame
 )
 
 ImageElementType: TypeAlias = (
     str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
 )
 TablesElementType: TypeAlias = str | anndata.AnnData | Mapping[str, Any] | list
-ShapesElementType: TypeAlias = (
-    str | geopandas.GeoDataFrame | Mapping[str, Any] | list
-)
-PointsElementType: TypeAlias = (
-    str | dask.dataframe.DataFrame | Mapping[str, Any] | list
-)
+ShapesElementType: TypeAlias = str | geopandas.GeoDataFrame | Mapping[str, Any] | list
+PointsElementType: TypeAlias = str | dask.dataframe.DataFrame | Mapping[str, Any] | list
 
 TransformInputTypes: TypeAlias = (
     str | pathlib.Path | numpy.ndarray | dask.array.Array | list | tuple

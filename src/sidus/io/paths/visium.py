@@ -64,9 +64,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     """
     counts_file: Path | str | None
     annotations: Path | str | None
-    spatial_io_kwargs: Mapping[str, Any] = field(
-        default_factory=MappingProxyType({})
-    )
+    spatial_io_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
     """
     kwargs passed to :func:`spatialdata_io.visium`.
     """
@@ -94,10 +92,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         :term:`spatial_rna` for more details.
         """
         self.counts_file = counts_file
-        if (
-            not isinstance(cell_annotations, (Path, str))
-            and self.spatial_rna is None
-        ):
+        if not isinstance(cell_annotations, (Path, str)) and self.spatial_rna is None:
             cell_annotations = False
         #
         self.cell_annotations = self._validate_element_args(
@@ -195,9 +190,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         #
         if value is not None:
             sr_file = list(
-                filter(
-                    re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES
-                )
+                filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES)
             )
             if len(sr_file) == 0:
                 self.__counts_file = Path(value)
@@ -216,9 +209,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         """
         return self._path_join(self.spatial_rna, value)
 
-    def __append_spaceranger_spatial_path(
-        self, value: Path | str | None
-    ) -> Path:
+    def __append_spaceranger_spatial_path(self, value: Path | str | None) -> Path:
         """Return a new path with ``value`` appended.
 
         Appends to the :attr:`~.VisiumSpatialPaths.spaceranger_spatial` path.

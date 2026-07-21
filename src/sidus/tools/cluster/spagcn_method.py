@@ -68,9 +68,7 @@ def _tune_resolution(
 ):
     """Tune resolution parameter to get desired number of clusters."""
     embed = torch.tensor(embed.copy(), dtype=torch.float32)
-    adjacency_matrix = torch.tensor(
-        adjacency_matrix.copy(), dtype=torch.float32
-    )
+    adjacency_matrix = torch.tensor(adjacency_matrix.copy(), dtype=torch.float32)
 
     #
     def run_at(r):
@@ -223,9 +221,7 @@ class ClusterSpatialSpaGCN:
             uniq, cnts = np.unique(lab_codes[nb_idx[i]], return_counts=True)
             maj = uniq[np.argmax(cnts)]
             self_code = lab_codes[i]
-            self_cnt = (
-                cnts[uniq == self_code][0] if (uniq == self_code).any() else 0
-            )
+            self_cnt = cnts[uniq == self_code][0] if (uniq == self_code).any() else 0
             if self_cnt < 6 / 2 < cnts.max():
                 out_codes.append(maj)
             else:

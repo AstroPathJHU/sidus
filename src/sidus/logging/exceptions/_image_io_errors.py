@@ -31,8 +31,7 @@ class InvalidDataTreeConversionInputError(ValueError):
             self.INVALID_DATATREE_CONVERSION_INPUT, type(xarrays), element_types
         )
         super().__init__(
-            self.INVALID_DATATREE_CONVERSION_INPUT
-            % (type(xarrays), element_types)
+            self.INVALID_DATATREE_CONVERSION_INPUT % (type(xarrays), element_types)
         )
 
 
@@ -99,9 +98,7 @@ class InvalidOMEZarrMetadataCountError(ValueError):
             field_name,
             count,
         )
-        super().__init__(
-            self.INVALID_OME_ZARR_METADATA_COUNT % (field_name, count)
-        )
+        super().__init__(self.INVALID_OME_ZARR_METADATA_COUNT % (field_name, count))
 
 
 class MissingAxesMetadataError(ValueError):
@@ -170,8 +167,7 @@ class TransformAxesCountMismatchError(ValueError):
             self.TRANSFORM_AXES_COUNT_MISMATCH, input_len, output_len, transform
         )
         super().__init__(
-            self.TRANSFORM_AXES_COUNT_MISMATCH
-            % (input_len, output_len, transform)
+            self.TRANSFORM_AXES_COUNT_MISMATCH % (input_len, output_len, transform)
         )
 
 
@@ -223,9 +219,7 @@ class UnsupportedAstroPathImageVersionError(ValueError):
             self.UNSUPPORTED_ASTROPATH_IMAGE_VERSION,
             image_version,
         )
-        super().__init__(
-            self.UNSUPPORTED_ASTROPATH_IMAGE_VERSION % image_version
-        )
+        super().__init__(self.UNSUPPORTED_ASTROPATH_IMAGE_VERSION % image_version)
 
 
 class MissingDisplacementCoordinateSystemsError(ValueError):
@@ -265,9 +259,7 @@ class MultipleDisplacementMetadataEntriesError(ValueError):
 class InvalidDisplacementAxisCountError(ValueError):
     """Raised when displacement metadata does not define exactly one axis."""
 
-    INVALID_DISPLACEMENT_AXIS_COUNT = (
-        "Expected exactly one displacement axis. Found %s."
-    )
+    INVALID_DISPLACEMENT_AXIS_COUNT = "Expected exactly one displacement axis. Found %s."
 
     def __init__(self, axis_count):
         sidus_logger.error(self.INVALID_DISPLACEMENT_AXIS_COUNT, axis_count)
@@ -290,8 +282,7 @@ class InvalidScaleTranslationLengthError(ValueError):
             ndim,
         )
         super().__init__(
-            self.INVALID_SCALE_TRANSLATION_LENGTH
-            % (len(scale), len(translation), ndim)
+            self.INVALID_SCALE_TRANSLATION_LENGTH % (len(scale), len(translation), ndim)
         )
 
 

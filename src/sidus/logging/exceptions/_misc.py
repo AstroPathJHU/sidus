@@ -19,9 +19,7 @@ class ColumnInputError(TypeError):
 class CoordinateSystemError(ValueError):
     """Raised when an invalid coordinate system is passed."""
 
-    COORDINATE_SYSTEM = (
-        "Coordinate system %s not found in SpatialData instance."
-    )
+    COORDINATE_SYSTEM = "Coordinate system %s not found in SpatialData instance."
 
     COORDINATE_SYSTEM_ELEMENT = (
         "Coordinate system %s not found in SpatialData instance, element: %s."
@@ -51,6 +49,5 @@ class DeprecatedAndReplacementArgumentError(ValueError):
             replacement_arg,
         )
         super().__init__(
-            self.DEPRCATED_AND_REPLACEMENT_ARGUMENT
-            % (deprecated_arg, replacement_arg)
+            self.DEPRCATED_AND_REPLACEMENT_ARGUMENT % (deprecated_arg, replacement_arg)
         )

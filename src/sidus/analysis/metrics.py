@@ -61,9 +61,7 @@ class GetMetrics(TablesAnalyzer):
                 :func:`~scanpy.tl.score_genes`.
         """
         for var_set_id, var_ids in var_sets.items():
-            kwargs["score_name"] = _get_std_label(
-                var_set_id, DCONST.SCORE_EXTEN
-            )
+            kwargs["score_name"] = _get_std_label(var_set_id, DCONST.SCORE_EXTEN)
             adata = self.tables.table(table_name)
             sc.tl.score_genes(adata, var_ids, **kwargs)
 

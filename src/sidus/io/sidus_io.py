@@ -86,12 +86,8 @@ class BaseProject:
     ) -> SpatialData:
         #
         self.paths = ProjectSpatialPaths(*args, **kwargs)
-        self.sampleids = (
-            [sampleids] if isinstance(sampleids, (int, str)) else sampleids
-        )
-        self.sampleids = (
-            list(self.sampleids) if self.sampleids is not None else None
-        )
+        self.sampleids = [sampleids] if isinstance(sampleids, (int, str)) else sampleids
+        self.sampleids = list(self.sampleids) if self.sampleids is not None else None
         if self.sampleids:
             self.sampleids = [str(sample) for sample in self.sampleids]
         #
@@ -99,12 +95,8 @@ class BaseProject:
 
     def _process_sample(self, sampleid, **input_args):
         """Load a sample."""
-        sidus_logger.debug(
-            "Processing sample %s with %s", sampleid, self.operation_key
-        )
-        sidus_logger.debug(
-            "kwargs: %s", {**input_args, **self.paths.project_kwargs}
-        )
+        sidus_logger.debug("Processing sample %s with %s", sampleid, self.operation_key)
+        sidus_logger.debug("kwargs: %s", {**input_args, **self.paths.project_kwargs})
         if self.OPERATION_ALLOWED_KWARGS:
             subset_args = {
                 k: v
@@ -122,10 +114,7 @@ class BaseProject:
     def _process_samples_from_list(self, sampleids, **input_args):
         """Process samples from a list of sampleids."""
         sidus_logger.debug("Processing %d samples", len(sampleids))
-        return [
-            self._process_sample(sampleid, **input_args)
-            for sampleid in sampleids
-        ]
+        return [self._process_sample(sampleid, **input_args) for sampleid in sampleids]
 
     def _process_samples_from_file(self, **kwargs):
         """Process samples from the samples file."""
@@ -150,9 +139,7 @@ class BaseProject:
             sampleid = sample_row.pop(PCONST.SAMPLES_ID)
             isgood = sample_row.pop("isgood", 1)
             #
-            if (
-                self.sampleids and sampleid not in self.sampleids
-            ) or isgood == 0:
+            if (self.sampleids and sampleid not in self.sampleids) or isgood == 0:
                 continue
             #
             sdatas += [self._process_sample(sampleid, **kwargs, **sample_row)]
@@ -220,9 +207,7 @@ class LoadProject(BaseProject):
     ):
         #
         super().__init__(*args, **kwargs)
-        self.datatypes = (
-            [datatypes] if isinstance(datatypes, str) else datatypes
-        )
+        self.datatypes = [datatypes] if isinstance(datatypes, str) else datatypes
         #
         self.samples = samples
         self.operation_key = modality
@@ -260,11 +245,7 @@ class LoadProject(BaseProject):
     def _process_samples(self, **kwargs):
         #
         if self.samples is not None:
-            return (
-                self.samples
-                if isinstance(self.samples, list)
-                else [self.samples]
-            )
+            return self.samples if isinstance(self.samples, list) else [self.samples]
         #
         return super()._process_samples(**kwargs)
 

@@ -85,15 +85,8 @@ class MergeConfig(PathUtils):
     def _get_added_lineage_ptype_combinations(self) -> list[str]:
         # Handle coexpression status for lineage targets
         coex_targets = self.merge_config_data.loc[
-            (
-                self.merge_config_data[AstroPathCONST.TARGETTYPE]
-                == AstroPathCONST.LINEAGE
-            )
-            & (
-                self.merge_config_data[
-                    AstroPathCONST.COEXPRESSIONSTATUS
-                ].notna()
-            ),
+            (self.merge_config_data[AstroPathCONST.TARGETTYPE] == AstroPathCONST.LINEAGE)
+            & (self.merge_config_data[AstroPathCONST.COEXPRESSIONSTATUS].notna()),
             [AstroPathCONST.TARGET, AstroPathCONST.COEXPRESSIONSTATUS],
         ]
         # Identify and process unique combinations of targets
@@ -107,8 +100,7 @@ class MergeConfig(PathUtils):
 
             # Check if the combination is new
             if not any(
-                target in combo and target_b in combo
-                for combo in added_combinations
+                target in combo and target_b in combo for combo in added_combinations
             ):
                 added_combinations.append(f"{target_b}{target}")
         return added_combinations
@@ -119,8 +111,7 @@ class MergeConfig(PathUtils):
         # Extract lineage targets and initialize ptype values
         #
         ptype_targets = self.merge_config_data.loc[
-            self.merge_config_data[AstroPathCONST.TARGETTYPE]
-            == AstroPathCONST.LINEAGE,
+            self.merge_config_data[AstroPathCONST.TARGETTYPE] == AstroPathCONST.LINEAGE,
             [AstroPathCONST.TARGET, AstroPathCONST.IMAGEQA],
         ]
         ptype_values = {AstroPathCONST.OTHER: 0}
@@ -251,9 +242,7 @@ class AstroSample(PathUtils):
         merged_key: str = MODALITYCONST.MIF_MERGED_KEY,
         **kwargs,
     ):
-        self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(
-            *args, **kwargs
-        )
+        self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
         """
@@ -284,9 +273,7 @@ class AstroSample(PathUtils):
         if self.__fields is None:
             fields = read_csv(self.paths.fields)
             fields["sampleid"] = str(self.paths.sampleid)
-            fields["hpfid"] = fields["sampleid"] + fields["n"].astype(
-                str
-            ).str.zfill(4)
+            fields["hpfid"] = fields["sampleid"] + fields["n"].astype(str).str.zfill(4)
 
             cols_to_drop = [
                 col for col in fields.columns if col not in FIELDS_COLS_TO_KEEP
@@ -298,9 +285,7 @@ class AstroSample(PathUtils):
     def _sample_coordinate_system(self):
         name = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
         return {
-            name: SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS[
-                SpatialDataCONST.GLOBAL_CS
-            ]
+            name: SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS[SpatialDataCONST.GLOBAL_CS]
         }
 
     def _load_astropath_image(self, sdata: SpatialData):
@@ -325,9 +310,7 @@ class AstroSample(PathUtils):
             return
         #
         cs = sidus_element_label(self.paths.sampleid, "ihc", sample_label=True)
-        sdata[ihc_image_label] = _read_as_spatialdata_image(
-            self.paths.ihc_image, cs
-        )
+        sdata[ihc_image_label] = _read_as_spatialdata_image(self.paths.ihc_image, cs)
 
     def _load_he_image(self, sdata: SpatialData):
         """Load the astropath he image if the path is not `None`."""
@@ -339,9 +322,7 @@ class AstroSample(PathUtils):
             return
         #
         cs = sidus_element_label(self.paths.sampleid, "he", sample_label=True)
-        sdata[he_image_label] = _read_as_spatialdata_image(
-            self.paths.he_image, cs
-        )
+        sdata[he_image_label] = _read_as_spatialdata_image(self.paths.he_image, cs)
 
     def _post_processs_cells_boundaries(
         self,
@@ -381,9 +362,7 @@ class AstroSample(PathUtils):
             self.paths.cells_boundaries
         ):
             geoms_df = pq_read_table(self.paths.cells_boundaries).to_pandas()
-            self._post_processs_cells_boundaries(
-                sdata, shape_label, geoms_df, "geom"
-            )
+            self._post_processs_cells_boundaries(sdata, shape_label, geoms_df, "geom")
             return
 
         if None in (self.paths.fields, self.paths.cells_boundaries):
@@ -399,9 +378,9 @@ class AstroSample(PathUtils):
         geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
         #
-        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf[
-            "n"
-        ].astype(int).astype(str).str.zfill(5)
+        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf["n"].astype(
+            int
+        ).astype(str).str.zfill(5)
         geoms_ddf = geoms_ddf.map_partitions(
             filter_primary_area_geoms,
             meta=dict.fromkeys(GEOM_COLS_TO_KEEP, "object"),
@@ -409,15 +388,11 @@ class AstroSample(PathUtils):
         #
         geoms_df = geoms_ddf.compute()
         #
-        self._post_processs_cells_boundaries(
-            sdata, shape_label, geoms_df, "poly"
-        )
+        self._post_processs_cells_boundaries(sdata, shape_label, geoms_df, "poly")
 
     def _load_from_results_tables(self):
         #
-        expr_ddf = dd.read_csv(
-            f"{self.paths.cells_table!s}/*.csv", assume_missing=True
-        )
+        expr_ddf = dd.read_csv(f"{self.paths.cells_table!s}/*.csv", assume_missing=True)
         slideid = expr_ddf["SlideID"].astype(str)
         fx = expr_ddf["fx"].astype(int).astype(str)
         fy = expr_ddf["fy"].astype(int).astype(str)
@@ -429,18 +404,16 @@ class AstroSample(PathUtils):
         fields["file"] = fields["file"].astype("string[pyarrow]")
         #
         expr_ddf = expr_ddf.merge(fields, on="file", how="left")
-        expr_ddf = expr_ddf.rename(
-            columns={col: col.lower() for col in expr_ddf.columns}
+        expr_ddf = expr_ddf.rename(columns={col: col.lower() for col in expr_ddf.columns})
+        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf["px"].astype(
+            float
         )
-        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf[
-            "px"
-        ].astype(float)
-        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf[
-            "py"
-        ].astype(float)
-        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf[
-            "cellid"
-        ].astype(int).astype(str).str.zfill(5)
+        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf["py"].astype(
+            float
+        )
+        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf["cellid"].astype(
+            int
+        ).astype(str).str.zfill(5)
         # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
             filter_primary_area,
@@ -483,9 +456,7 @@ class AstroSample(PathUtils):
         )
         if cells_label in sdata:
             return
-        if self.merge_elements is not None and "parquet" in str(
-            self.paths.cells_table
-        ):
+        if self.merge_elements is not None and "parquet" in str(self.paths.cells_table):
             expr_df = pq_read_table(self.paths.cells_table).to_pandas()
             expr_df["cellid"] = expr_df["cellid"].astype(str).astype(object)
             pos_cols = ["px", "py"]
@@ -577,9 +548,7 @@ class AstroSample(PathUtils):
 
 
 @_docstring.interpd
-def load_astropath(
-    *args, sdata: SpatialData | None = None, **kwargs
-) -> SpatialData:
+def load_astropath(*args, sdata: SpatialData | None = None, **kwargs) -> SpatialData:
     """Load a spatial data of type `datatype`.
 
     Args:

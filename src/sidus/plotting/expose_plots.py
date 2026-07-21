@@ -30,9 +30,7 @@ def ensure_backend(backend="bokeh"):
 def metrics_plot(
     sdata: SpatialData | AnnData,
     table_name: str | list[str] | None = None,
-    column: (
-        str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
-    ) = None,
+    column: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
     basis: str = "obs",
     layer: str | None = None,
     var_column: str | None = None,

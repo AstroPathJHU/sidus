@@ -61,13 +61,9 @@ class SampleSpatialPaths(PathUtils):
         self.sampleid = str(sampleid)
         self.sample = Path(sample_path)
         self._modality = modality
-        self.h5ad_file = self._validate_element_args(
-            h5ad_file, PCONST.H5AD_FILE
-        )
+        self.h5ad_file = self._validate_element_args(h5ad_file, PCONST.H5AD_FILE)
 
-    def _append_sample_path(
-        self, *value: Path | str | Sequence[Path | str]
-    ) -> Path:
+    def _append_sample_path(self, *value: Path | str | Sequence[Path | str]) -> Path:
         """Returns a new path with ``value`` appended the :term:`sample_path`.
 
         Uses the value stored in the :attr:`~.SampleSpatialPaths.sample` to
@@ -79,13 +75,9 @@ class SampleSpatialPaths(PathUtils):
         if self._modality is not None:
             value = [self._modality, *value]
         path_value = self._path_join(self.sample, value)
-        return Path(
-            str(path_value).replace(PCONST.STATIC_SAMPLE_ID, self.sampleid)
-        )
+        return Path(str(path_value).replace(PCONST.STATIC_SAMPLE_ID, self.sampleid))
 
-    def _search_on_path(
-        self, value, *, use_dirname: bool = False
-    ) -> Path | None:
+    def _search_on_path(self, value, *, use_dirname: bool = False) -> Path | None:
         path_value = Path(value)
         #
         if not path_value.name:

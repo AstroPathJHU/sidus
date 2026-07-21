@@ -162,9 +162,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         #
         c_cycle = hv.Cycle(self._get_colors_from_cmap(cmap, unique_colors))
         #
-        _step_size, bounds = get_histogram_parameters(
-            df["values"].values, self.step_size
-        )
+        _step_size, bounds = get_histogram_parameters(df["values"].values, self.step_size)
         #
         overlays = hv.Overlay(
             [
@@ -176,9 +174,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         )
         #
         return overlays.opts(
-            opts.Area(
-                fill_color=c_cycle, line_color=c_cycle, **self.plot_options
-            ),
+            opts.Area(fill_color=c_cycle, line_color=c_cycle, **self.plot_options),
             opts.Overlay(**self.legend_options),
         )
 
@@ -187,9 +183,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         unique_colors, colorby_id, cmap = self._handle_histogram_colors(df)
         #
         if self.groupby == "None":
-            return self._render_histogram_overlay(
-                df, unique_colors, colorby_id, cmap
-            )
+            return self._render_histogram_overlay(df, unique_colors, colorby_id, cmap)
         #
         layouts = []
         cols = len(self.groupby_groups)
@@ -215,9 +209,7 @@ class MetricsPlotBase(HVSDataPlotBase):
 
         #
         if self.colorby != "None":
-            kdims.append(
-                hv.Dimension("color", label=_get_std_title(self.colorby))
-            )
+            kdims.append(hv.Dimension("color", label=_get_std_title(self.colorby)))
         #
         if not kdims:
             kdims.append(hv.Dimension("color", label="Group"))
@@ -256,9 +248,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         )
         #
         return bars.opts(
-            opts.Bars(
-                cmap=cmap, color=hv.dim(colorid).str(), **self.plot_options
-            )
+            opts.Bars(cmap=cmap, color=hv.dim(colorid).str(), **self.plot_options)
         )
 
     @abstractmethod
@@ -315,11 +305,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         if self.kind == "histogram" and self.groupby != "None":
             cols = len(self.groupby_groups)
         else:
-            cols = (
-                len(self.columns)
-                if len(self.columns) > 1
-                else len(self.table_names)
-            )
+            cols = len(self.columns) if len(self.columns) > 1 else len(self.table_names)
         #
         layouts = []
         for table_name in self.table_names:
@@ -437,9 +423,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         sampling_groupby_groups = {}
         #
         adata, group_counts = self._sample_adata()
-        df = self._get_data(
-            element=self.basis, column=self.column_value, adata=adata
-        )
+        df = self._get_data(element=self.basis, column=self.column_value, adata=adata)
         if isinstance(df, np.ndarray):
             df = DataFrame(
                 df,
@@ -455,9 +439,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
             raise TypeError(internal_return_error)
         #
         if self.groupby != "None":
-            df["group"] = (
-                self.adata_element(adata).loc[:, self.groupby].astype(str)
-            )
+            df["group"] = self.adata_element(adata).loc[:, self.groupby].astype(str)
             sampling_groups.append("group")
             sampling_groupby_groups["group"] = self.groupby_groups
         else:
@@ -470,9 +452,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         elif self.colorby != "None":
             # could do better if colorby is in obs and column in obs
             df = df.rename(columns={self.column_value[0]: "values"})
-            df["color"] = (
-                self.adata_element(adata).loc[:, self.colorby].astype(str)
-            )
+            df["color"] = self.adata_element(adata).loc[:, self.colorby].astype(str)
             sampling_groups.append("color")
             sampling_groupby_groups["color"] = self.colorby_groups
         else:
@@ -494,9 +474,7 @@ class ScatterPlotBase(HVSDataPlotBase):
     __abstract = True
 
     basis = param.Selector(default=None, objects=[])
-    dimensions = param.ListSelector(
-        default=[None, None], doc=PlotDocs.DIMENSIONS
-    )
+    dimensions = param.ListSelector(default=[None, None], doc=PlotDocs.DIMENSIONS)
     x_dimension = param.Selector(default=None, objects=[])
     y_dimension = param.Selector(default=None, objects=[])
     kind = param.Selector(default="scatter", objects=["scatter"])
@@ -570,16 +548,12 @@ class ScatterPlotBase(HVSDataPlotBase):
         self.param.x_dimension.objects = d_opts
         self.param.y_dimension.objects = d_opts
         #
-        self.param.update(
-            x_dimension=self.dimensions[0], y_dimension=self.dimensions[1]
-        )
+        self.param.update(x_dimension=self.dimensions[0], y_dimension=self.dimensions[1])
 
     def _on_table_name_change(self):
         #
         super()._on_table_name_change()
-        self._update_param(
-            "basis", self.default_basis_opts + self.obsm_array_basis_opts
-        )
+        self._update_param("basis", self.default_basis_opts + self.obsm_array_basis_opts)
         self._on_basis_change()
 
     def _on_basis_change(self):
@@ -615,9 +589,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         color = self._get_data(element=el, column=self.colorby)
         #
         if isinstance(color, np.ndarray):
-            color = Series(
-                color, index=self.adata_element().index, name="color"
-            )
+            color = Series(color, index=self.adata_element().index, name="color")
         #
         if not isinstance(color, (Series, DataFrame)):
             internal_return_error = (
@@ -642,18 +614,12 @@ class ScatterPlotBase(HVSDataPlotBase):
         if self.basis in self.default_basis_opts:
             df = self._get_default_basis_data()
         else:
-            df = self._get_data(
-                element="obsm", column=self.dimensions, field=self.basis
-            )
+            df = self._get_data(element="obsm", column=self.dimensions, field=self.basis)
         #
         if isinstance(df, np.ndarray):
-            df = DataFrame(
-                df, columns=["x", "y"], index=self.adata_element().index
-            )
+            df = DataFrame(df, columns=["x", "y"], index=self.adata_element().index)
         else:
-            df = df.rename(
-                columns={self.dimensions[0]: "x", self.dimensions[1]: "y"}
-            )
+            df = df.rename(columns={self.dimensions[0]: "x", self.dimensions[1]: "y"})
         #
         if self.colorby != "None":
             return self._get_colorby_column_data(df)
@@ -757,9 +723,9 @@ class ScatterPlotBase(HVSDataPlotBase):
                 threshold=0.95,
             )
         elif len(plots) == 1:
-            dynplot = rasterize(
-                hv.NdOverlay(plots, kdims=["color"]), dynamic=False
-            ).opts(cmap=[cmap[colors[0]]])
+            dynplot = rasterize(hv.NdOverlay(plots, kdims=["color"]), dynamic=False).opts(
+                cmap=[cmap[colors[0]]]
+            )
         else:
             internal_error = (
                 "Internal error, please report this issue. "
@@ -767,9 +733,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             )
             raise ValueError(internal_error)
         #
-        plot_opts = self._clean_plot_options(
-            plot_opts, ["colorbar", "colorbar_opts"]
-        )
+        plot_opts = self._clean_plot_options(plot_opts, ["colorbar", "colorbar_opts"])
         #
         return dynplot * hv.NdOverlay(color_key, kdims=vdims).opts(**plot_opts)
 
@@ -795,18 +759,14 @@ class ScatterPlotBase(HVSDataPlotBase):
             ).opts(cmap=self._get_cmap_sp(df), **_plot_opts)
         #
         if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD:
-            return self._render_scatter_color_large(
-                df, kdims, vdims, _plot_opts
-            )
+            return self._render_scatter_color_large(df, kdims, vdims, _plot_opts)
         #
         if "count" in df.columns:
             size_scaling = _plot_opts.pop("size", 10)
             _plot_opts["size"] = hv.dim("count").norm() * size_scaling
             vdims.append(hv.Dimension("count"))
             _plot_opts.setdefault("alpha", 0.5)
-        _plot_opts.update(
-            {"color": hv.dim("color"), "cmap": self._get_cmap_sp(df)}
-        )
+        _plot_opts.update({"color": hv.dim("color"), "cmap": self._get_cmap_sp(df)})
         #
         return hv.Points(df, kdims=kdims, vdims=vdims).opts(**_plot_opts)
 

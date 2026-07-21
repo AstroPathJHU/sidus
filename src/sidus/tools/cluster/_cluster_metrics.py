@@ -142,9 +142,7 @@ class ClusterEval(TablesAnalyzer):
         adata.obs[self.cluster_key(param)] = labels
         return labels
 
-    def _get_metrics(
-        self, c_table_name: str, param: float, labels: np.ndarray
-    ) -> None:
+    def _get_metrics(self, c_table_name: str, param: float, labels: np.ndarray) -> None:
         """Calculate clustering metrics for the given labels."""
         adata = self.tables.table(table_name=c_table_name)
         n_clusters = len(np.unique(labels))
@@ -157,9 +155,7 @@ class ClusterEval(TablesAnalyzer):
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
         if self._method == "leiden":
             labels_int = [int(lbl) for lbl in labels]
-            connectivities_key = adata.uns[self._neighbors_key][
-                "connectivities_key"
-            ]
+            connectivities_key = adata.uns[self._neighbors_key]["connectivities_key"]
             graph = adata.obsp.get(connectivities_key)
             mod = compute_igraph_modularity(adata, labels_int, graph=graph)
         else:
@@ -193,13 +189,9 @@ class ClusterEval(TablesAnalyzer):
         )
         #
         for c_table_name in table_names:
-            sidus_logger.debug(
-                "Evaluating clustering for table: %s", c_table_name
-            )
+            sidus_logger.debug("Evaluating clustering for table: %s", c_table_name)
             for param in self.param_list:
-                sidus_logger.debug(
-                    "Evaluating %s with param=%.2f", self._method, param
-                )
+                sidus_logger.debug("Evaluating %s with param=%.2f", self._method, param)
                 #
                 if self._method == "leiden":
                     labels = self._leiden_clustering(c_table_name, param)

@@ -77,16 +77,10 @@ class SpatialPlot:
     def __init__(  # noqa: PLR0913
         self,
         data: SpatialData | None = None,
-        sampleid: (
-            str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None
-        ) = None,
+        sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
         *,
-        images: (
-            str | list | Mapping[str, Any] | DataArray | DataTree | None
-        ) = None,
-        labels: (
-            str | list | Mapping[str, Any] | DataArray | DataTree | None
-        ) = None,
+        images: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
+        labels: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
         shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
         points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
         column: (
@@ -213,11 +207,7 @@ class SpatialPlot:
                 stacklevel=2,
             )
             if not imvisible:
-                return [
-                    et
-                    for et in elements_to_plot
-                    if et != DataElementType.IMAGES
-                ]
+                return [et for et in elements_to_plot if et != DataElementType.IMAGES]
             if imvisible and DataElementType.IMAGES not in elements_to_plot:
                 elements_to_plot.append(DataElementType.IMAGES)
         return elements_to_plot
@@ -317,9 +307,7 @@ class SpatialPlot:
         p.breakable()
         p.text(")")
 
-    def _add_layer(
-        self, element_type: DataElementType, *args, **kwargs
-    ) -> Self:
+    def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
         """Add one request and reset resolved plotting state."""
         request = element_request(element_type, *args, **kwargs)
         self._resolver.add_request(request)
@@ -450,9 +438,7 @@ class SubPlots:
             figure creation.
     """
 
-    def __init__(
-        self, *args: SpatialPlot, columns=2, set_aspect=True, **kwargs
-    ):
+    def __init__(self, *args: SpatialPlot, columns=2, set_aspect=True, **kwargs):
         #
         rows = ceil(len(args) / columns)
         self.fig = plt.figure(**self._fig_defaults(kwargs))

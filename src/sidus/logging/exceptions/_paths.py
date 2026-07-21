@@ -7,8 +7,7 @@ class InvalidInputPathError(TypeError):
     """Raised when an invalid input path is passed."""
 
     INVALID_INPUT_PATH = (
-        "Invalid input path: %s of type %s. "
-        "Input must be a boolean, Path or str."
+        "Invalid input path: %s of type %s. Input must be a boolean, Path or str."
     )
 
     def __init__(self, path):
@@ -20,8 +19,7 @@ class MissingLowResImageError(ValueError):
     """Raised when a low res image is missing for multiscale Visium."""
 
     MISSING_LOWRES_IMAGE = (
-        "low resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
+        "low resolution image is required for multiscale, but missing for sampleid: %s"
     )
 
     def __init__(self, sampleid):
@@ -33,8 +31,7 @@ class MissingHighResImageError(ValueError):
     """Raised when a high res image is missing for multiscale Visium."""
 
     MISSING_HIRES_IMAGE = (
-        "high resolution image is required for multiscale, "
-        "but missing for sampleid: %s"
+        "high resolution image is required for multiscale, but missing for sampleid: %s"
     )
 
     def __init__(self, sampleid):

@@ -72,13 +72,9 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     #
     imread_kwargs: InitVar[Mapping[str, Any]]
     image_models_kwargs: InitVar[Mapping[str, Any]]
-    labels_models_kwargs: Mapping[str, Any] = field(
-        default_factory=MappingProxyType({})
-    )
+    labels_models_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
     create_image_backing: bool
-    spatial_io_kwargs: Mapping[str, Any] = field(
-        default_factory=MappingProxyType({})
-    )
+    spatial_io_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
     """
     kwargs passed to :func:`spatialdata_io.xenium`.
     """
@@ -151,9 +147,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         if value is not None:
             self._spatial_rna = Path(value)
         else:
-            self._spatial_rna = self._append_sample_path(
-                XeniumCONST.SPATIAL_RNA_SPEC
-            )
+            self._spatial_rna = self._append_sample_path(XeniumCONST.SPATIAL_RNA_SPEC)
 
     @property
     def xenium_sdata(self) -> Path:

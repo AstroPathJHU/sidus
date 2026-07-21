@@ -7,6 +7,7 @@ from pathlib import Path
 import dask
 import geopandas as gpd
 import matplotlib as mpl
+from xarray import DataTree
 
 mpl.use("Agg")
 
@@ -14,7 +15,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 from shapely.geometry import Point
-from spatialdata.transformations.transformations import Identity
+from spatialdata import SpatialData
+from spatialdata.transformations.transformations import DataArray, Identity
 
 from tests._factories import (
     DEFAULT_RANDOM_SEED,
@@ -128,7 +130,7 @@ def axes3d():
     ],
     ids=["medium_1ch", "medium_3ch", "medium_4ch"],
 )
-def image_param(request):
+def image_param(request) -> DataArray:
     """2D image (128x128) with 1, 3, or 4 channels."""
     return create_image(request.param)
 
@@ -141,7 +143,7 @@ def image_param(request):
     ],
     ids=["small_3d_1ch", "small_3d_3ch", "small_3d_4ch"],
 )
-def image_3d_param(request):
+def image_3d_param(request) -> DataArray:
     """3D image (z=64, 32x64) with 1, 3, or 4 channels."""
     return create_image(request.param)
 
@@ -158,13 +160,13 @@ def image_3d_param(request):
         "medium_multiscale_4ch",
     ],
 )
-def image_multiscale_param(request):
+def image_multiscale_param(request) -> DataTree:
     """Medium multiscale 2D image (128x128) with 1, 3, or 4 channels."""
     return create_image(request.param)
 
 
 @pytest.fixture
-def image_multiscale():
+def image_multiscale() -> DataTree:
     """Medium multiscale 2D image (128x128) with 3 channels."""
     return create_image(
         ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True)
@@ -172,7 +174,7 @@ def image_multiscale():
 
 
 @pytest.fixture
-def points_gdf():
+def points_gdf() -> gpd.GeoDataFrame:
     """Create simple point geometry data for datashader rendering tests."""
     gdf = gpd.GeoDataFrame(
         {
@@ -193,41 +195,41 @@ def points_gdf():
 
 
 @pytest.fixture
-def polygon_small():
+def polygon_small() -> gpd.GeoDataFrame:
     """Small set of polygons (6 total)."""
     config = PolygonConfig(count=6, seed=DEFAULT_RANDOM_SEED)
     return create_polygons(config)
 
 
 @pytest.fixture
-def polygon_medium():
+def polygon_medium() -> gpd.GeoDataFrame:
     """Medium set of polygons (30 total)."""
     config = PolygonConfig(count=30, seed=DEFAULT_RANDOM_SEED)
     return create_polygons(config)
 
 
 @pytest.fixture
-def polygon_large():
+def polygon_large() -> gpd.GeoDataFrame:
     """Large set of polygons (100 total)."""
     config = PolygonConfig(count=100, seed=DEFAULT_RANDOM_SEED)
     return create_polygons(config)
 
 
 @pytest.fixture
-def mock_sdata(request):
+def mock_sdata(request) -> SpatialData:
     """Create a mock SpatialData with a table and shapes."""
     with_attrs = getattr(request, "param", True)
     return _mock_sdata(with_attrs=with_attrs)
 
 
 @pytest.fixture
-def mock_sdata_misaligned():
+def mock_sdata_misaligned() -> SpatialData:
     """Create a mock SpatialData with a table and shapes."""
     return _mock_sdata_misaligned()
 
 
 @pytest.fixture
-def mock_image():
+def mock_image() -> DataArray:
     """Create a mock single image (3 channel)."""
     return create_image(
         ImageConfig(
@@ -247,7 +249,7 @@ def mock_image():
     ],
     ids=["default", "no_attrs", "custom_sampleid"],
 )
-def mock_sdata_param(request):
+def mock_sdata_param(request) -> tuple[SpatialData, dict]:
     """Parametrized dummy SpatialData for testing different configurations.
 
     Covers common variations:
@@ -267,7 +269,7 @@ def mock_sdata_param(request):
 
 
 @pytest.fixture
-def mock_sdata_image(mock_image, request):
+def mock_sdata_image(mock_image, request) -> SpatialData:
     """Create a mock SpatialData with a mock image, table, and shapes."""
     n_images = getattr(request, "param", 1)
     sdata = _mock_sdata(image=mock_image)
@@ -278,7 +280,7 @@ def mock_sdata_image(mock_image, request):
 
 
 @pytest.fixture
-def mock_sdata_image_param(image_param):
+def mock_sdata_image_param(image_param) -> SpatialData:
     """Create a dummy SpatialData with image, table, and shapes.
 
     This variant includes an image (128x128, 3 channels),
@@ -294,7 +296,7 @@ def mock_sdata_image_param(image_param):
 
 
 @pytest.fixture
-def astropath_standard():
+def astropath_standard() -> SpatialData:
     """Standard AstroPath sample with 5 cells, 2 fields, 2 regions."""
     config = AstroPathConfig(
         cell_count=5,
@@ -306,7 +308,7 @@ def astropath_standard():
 
 
 @pytest.fixture
-def astropath_large():
+def astropath_large() -> SpatialData:
     """Large AstroPath sample with 40,000 cells, 10 fields, 5 regions."""
     config = AstroPathConfig(
         cell_count=LARGE_CELL_COUNT,

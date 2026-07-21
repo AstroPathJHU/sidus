@@ -52,9 +52,7 @@ class ProjectSpatialPaths(PathUtils):
     samples_csv_path: InitVar[Path | str | None]
     project: Path
     samples: Path
-    project_kwargs: Mapping[str, Any] = field(
-        default_factory=MappingProxyType({})
-    )
+    project_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
 
     def __init__(
         self,

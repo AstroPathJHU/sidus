@@ -2,9 +2,12 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from typing import Any, ClassVar, Self
+from typing import Annotated, Any, ClassVar, Self
 
 from IPython.lib.pretty import pretty
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.fields import computed_field
+from pydantic.functional_validators import BeforeValidator, model_validator
 from spatialdata import SpatialData
 from spatialdata.models import get_model
 from spatialdata.transformations import Identity, get_transformation
@@ -143,9 +146,7 @@ class DataElementType(BaseStrEnum):
             ElementTypeError: If the element type does not match the
                 expected type(s).
         """
-        if not DataElementType.is_type(
-            value, element_type, none_as_all=none_as_all
-        ):
+        if not DataElementType.is_type(value, element_type, none_as_all=none_as_all):
             raise ElementTypeError(element_type, element=value)
 
     @staticmethod
@@ -168,9 +169,7 @@ class DataElementType(BaseStrEnum):
             validate: Whether to raise an exception if they do not match
                 or return ``False``.
         """
-        _type = DataElementType.from_data(
-            data, coordinate_system=coordinate_system
-        )
+        _type = DataElementType.from_data(data, coordinate_system=coordinate_system)
         if _type is None:
             return False
         if validate:
@@ -178,55 +177,40 @@ class DataElementType(BaseStrEnum):
         return DataElementType.is_type(_type, element_type)
 
 
-@dataclass
-class ElementRequest:
+def ensure_normalized_query(value) -> QueryConfigNormalizer:
+    """Ensure that the value is a normalized query."""
+    return QueryConfigNormalizer.normalize(value)
+
+
+def ensure_element_type(value) -> DataElementType | None:
+    """Ensure that the value is a valid element type."""
+    return DataElementType.parse(value, as_list=False)
+
+
+NormalizedQueryType = Annotated[
+    QueryConfigNormalizer, BeforeValidator(ensure_normalized_query)
+]
+
+
+class ElementRequest(BaseModel):
     """Type-agnostic request created from user input before sdata lookup.
 
-    Requests carry unresolved user selectors before they are matched against a
-    :class:`~spatialdata.SpatialData` container. String element-type inputs are
-    normalized to :class:`~.DataElementType` during initialization, and extra
-    keyword arguments are normalized into a :class:`~.QueryConfigNormalizer`.
-
-    Args:
-        element_id: Raw requested element selector, which may be a name,
-            alias, or partial key.
-        element_type: Optional element type, which may be used for
-            disambiguation during resolution. Multi-typed requests are
-            forced to ``None`` because element ids are unique in
-            :class:`~spatialdata.SpatialData` and cannot be resolved
-            to multiple element types. Use ``element_type`` input to
-            :class:`~.ElementResolver` for multi-typed requests.
-        sampleid: Optional sample ID this request applies to. Requests without
-            a sample ID apply to all samples.
-        name: User-facing alias or request name.
-        direct: Whether this request came from a direct element object rather
-            than an element key lookup in an existing container.
-        kwargs: Additional unresolved kwargs that may be used for resolution or
-            validation or passed through to the resolved elements.
+    See the public wrapper :func:`~.element_request` for details on usage.
     """
 
-    element_type: DataElementType | str | None = None
+    element_type: Annotated[
+        DataElementType | None, BeforeValidator(ensure_element_type)
+    ] = None
     element_id: str | None = None
     sampleid: str | None = None
     name: str | None = None
     direct: bool = False
-    kwargs: dict[str, Any] | QueryConfigNormalizer = field(
-        default_factory=QueryConfigNormalizer
+    kwargs: NormalizedQueryType = Field(default_factory=QueryConfigNormalizer)
+    model_config = ConfigDict(
+        extra="allow", revalidate_instances="always", coerce_numbers_to_str=True
     )
 
-    def __post_init__(self) -> None:
-        self.kwargs = QueryConfigNormalizer.normalize(self.kwargs)
-        self.element_type = DataElementType.parse(
-            self.element_type, as_list=False
-        )
-        self.element_id = (
-            self.element_id if self.element_id is None else str(self.element_id)
-        )
-        self.sampleid = (
-            self.sampleid if self.sampleid is None else str(self.sampleid)
-        )
-        self.name = self.name if self.name is None else str(self.name)
-
+    @computed_field
     @property
     def resolution_key(
         self,
@@ -234,10 +218,46 @@ class ElementRequest:
         """Return a hashable key for the request."""
         return (self.element_type, self.element_id, self.sampleid, self.name)
 
-    @classmethod
+    @staticmethod
+    def _to_return_dict(
+        element_type: DataElementType | str | None,
+        element_id: Mapping[str, Any],
+        sampleid: str | int | None,
+        name: str | int | None,
+        *,
+        direct: bool = False,
+        kwargs: Mapping[str, Any] | None = None,
+    ):
+        """Return a dictionary representation of the request."""
+        if isinstance(kwargs, QueryConfigNormalizer):
+            kwargs = {
+                "column": kwargs.column,
+                "groups": kwargs.groups,
+                **kwargs.base_config,
+            }
+        kwargs = dict(kwargs) or {}
+        if "kwargs" in kwargs and isinstance(kwargs["kwargs"], QueryConfigNormalizer):
+            kwargs["kwargs"] = {
+                "column": kwargs["kwargs"].column,
+                "groups": kwargs["kwargs"].groups,
+                **kwargs["kwargs"].base_config,
+            }
+        #
+        return _parse_dataclass_fields(
+            ElementRequest,
+            {
+                "element_type": element_type,
+                "element_id": element_id,
+                "sampleid": sampleid,
+                "name": name,
+                "direct": direct,
+                **kwargs,
+            },
+        )
+
+    @staticmethod
     def _from_element_type(
-        cls,
-        element: ElementType,
+        element_id: ElementType,
         sampleid: str | int | None = None,
         name: str | int | None = None,
         sdata: SpatialData | None = None,
@@ -251,9 +271,7 @@ class ElementRequest:
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
         ``"input"`` and missing mapping keys use ``"0"``.
         """
-        etype = DataElementType.from_data(
-            element, coordinate_system=coordinate_system
-        )
+        etype = DataElementType.from_data(element_id, coordinate_system=coordinate_system)
         #
         sampleid = sampleid or "input"
         name = name or "0"
@@ -266,42 +284,22 @@ class ElementRequest:
         if element_key in sdata:
             raise DirectElementAssignmentError(etype, element_key)
         #
-        sdata[element_key] = element
+        sdata[element_key] = element_id
         #
-        return cls(
+        return ElementRequest._to_return_dict(
             etype, element_key, sampleid, name, direct=True, kwargs=kwargs
         )
 
-    @classmethod
-    def _from_mapping(
-        cls,
-        element_type: DataElementType | str | None,
-        element: Mapping[str, Any],
-        sampleid: str | int | None,
-        name: str | int | None,
-    ) -> Self:
-        """Parse mapping-style element request input."""
-        input_args = {
-            "element_type": element_type,
-            "element_id": name,
-            "sampleid": sampleid,
-            "name": name,
-            **element,
-        }
-        fld_kwargs = _parse_dataclass_fields(cls, input_args)
-        return cls(**fld_kwargs)
-
-    @classmethod
-    def parse(
-        cls,
+    @staticmethod
+    def _parse(
         element_type: DataElementType | str | None = None,
-        element: (
+        element_id: (
             Self | ElementType | int | str | Mapping[str | int, Any] | None
         ) = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
-        sdata: SpatialData | None = None,
         *,
+        sdata: SpatialData | None = None,
         coordinate_system: str | bool | None = None,
         use_keys: bool = True,
         **kwargs,
@@ -309,74 +307,58 @@ class ElementRequest:
         """Parse one non-direct named config into a request.
 
         See :func:`~.element_request` for a details on usage.
-
-        Args:
-            element_type: Element in a SpatialData instance to select from,
-                such as ``"images"`` or ``"tables"``.
-            element: Optional concrete key, suffix, or identifier to resolve.
-                Allows input to be parsed from a mapping, an existing request,
-                or a direct element object.
-            sampleid: Optional sampleid for the request, used as an optional
-                prefix for element lookup in the SpatialData instance.
-            name: Optional alias used for downstream processing and labeling.
-                In processing the mapping key or sequencevindex associated with
-                the ``element`` is used.
-            sdata: An optional SpatialData instance used to register direct
-                element objects. If provided, direct elements are added to
-                ``sdata`` and ``element`` is set to a generated key using
-                the detected element type.
-            coordinate_system: An optional coordinate system used to validate
-                direct element objects. If provided, direct elements are
-                validated to ensure they are in the requested coordinate
-                system, if they do have the requested coordinate system
-                an ``Identity`` transformation is set. If no coordinate
-                system was provided and the element does not have a
-                transformation, a 'global' transformation is set.
-            use_keys: Whether scalar ``element`` input should use ``name``
-                in their ``name`` field. Sequence-style parsing sets this to
-                ``False`` so the ``element`` is also the ``name``.
-            **kwargs: Additional keyword arguments to include in the request.
-                These are skipped for mappings and existing requests, which
-                are assumed to already contain the relevant configuration.
         """
-        e = element
+        e = element_id
         #
         if e is None:
             e = name if sampleid is None else None
-            return cls(element_type, e, sampleid, name, kwargs=kwargs)
+            return ElementRequest._to_return_dict(
+                element_type, e, sampleid, name, kwargs=kwargs
+            )
         #
         if DataElementType.is_data_element_type(
             e, element_type, coordinate_system=coordinate_system, validate=True
         ):
             cs = coordinate_system
-            return cls._from_element_type(
+            return ElementRequest._from_element_type(
                 e, sampleid, name, sdata, coordinate_system=cs, kwargs=kwargs
             )
-        #
+        # use the name as the default element_id, unless overridden
         if isinstance(e, Mapping):
-            return cls._from_mapping(element_type, e, sampleid, name)
+            return ElementRequest._to_return_dict(
+                element_type, name, sampleid, name, kwargs=e
+            )
         #
-        if isinstance(e, cls):
+        if isinstance(e, ElementRequest):
             etype = element_type if e.element_type is None else e.element_type
-            sample = sampleid if e.sampleid is None else e.sampleid
-            return cls(etype, e.element_id, sample, e.name, e.direct, e.kwargs)
+            s = sampleid if e.sampleid is None else e.sampleid
+            return ElementRequest._to_return_dict(
+                etype, e.element_id, s, e.name, direct=e.direct, kwargs=e.kwargs
+            )
         #
         if isinstance(e, str | int):
             name = name if use_keys else e
-            return cls(element_type, e, sampleid, name, kwargs=kwargs)
+            return ElementRequest._to_return_dict(
+                element_type, e, sampleid, name, kwargs=kwargs
+            )
         #
         raise ElementInputTypeError(element_type, e, sampleid, name)
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate(cls, data: Any) -> Any:
+        """Normalize nested data into a flat structure."""
+        if isinstance(data, dict):
+            return ElementRequest._parse(**data)
+        if isinstance(data, ElementRequest):
+            return ElementRequest._parse(element=data)
+        return data
 
 
 def element_request(
     element_type: DataElementType | str,
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
@@ -384,26 +366,36 @@ def element_request(
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for a SpatialData element.
 
-    This convenience helper supports spatial elements and tables. Additional
-    keyword arguments are stored on the request and normalized by
-    :class:`~.QueryConfigNormalizer` for downstream resolution.
+    Requests carry unresolved user selectors before they are matched against a
+    :class:`~spatialdata.SpatialData` container. ``element_type`` inputs are
+    normalized to :class:`~.DataElementType` during initialization, and extra
+    keyword arguments are normalized into a :class:`~.QueryConfigNormalizer`.
+
+    This convenience helper creates the requests for spatial elements and
+    tables.
 
     Args:
-        element_type: Element in a SpatialData instance to select from,
-            such as ``"images"`` or ``"tables"``.
-        element: Optional key, suffix, or identifier to resolve.
-            Allows input to be parsed from a mapping, an existing request,
-            or a direct element object.
-        sampleid: Optional sampleid for the request, used as an optional
-            prefix for element lookup in the SpatialData instance.
-        name: Optional alias used for downstream processing and labeling.
-            In processing the mapping key or sequencevindex associated with
+        element_type: Element type, which may be used for
+            disambiguation during resolution. Multi-typed requests are
+            forced to ``None`` because element ids are unique in
+            :class:`~spatialdata.SpatialData` and cannot be resolved
+            to multiple element types. Use ``element_type`` input to
+            :class:`~.ElementResolver` for multi-typed requests.
+        element_id: key, suffix, identifier, direct element object,
+            or mapping of element-specific configuration.
+        sampleid: Sampleid for the request, used as an optional
+            prefix for element lookup in the SpatialData instance. Requests
+            without a sample ID are taken to apply to all samples.
+        name: Alias used for downstream processing and labeling.
+            In processing the mapping key or sequence index associated with
             the ``element`` is used.
-        sdata: An optional SpatialData instance used to register direct
+        direct: Whether this request came from a direct element object rather
+            than an element key lookup in an existing container.
+        sdata: SpatialData instance used to register direct
             element objects. If provided, direct elements are added to
             ``sdata`` and ``element`` is set to a generated key using
             the detected element type.
-        coordinate_system: An optional coordinate system used to validate
+        coordinate_system: Coordinate system used to validate
             direct element objects. If provided, direct elements are
             validated to ensure they are in the requested coordinate
             system, if they do have the requested coordinate system
@@ -412,19 +404,24 @@ def element_request(
             transformation, a 'global' transformation is set.
         use_keys: Whether scalar ``element`` input should use ``name``
             in their ``name`` field. Sequence-style parsing sets this to
-            ``False`` so the ``element`` is also the ``name``.
+            ``False`` so the ``element`` is also the ``name``. Used
+            during configuration.
         **kwargs: Additional keyword arguments to include in the request.
             These are skipped for mappings and existing requests, which
             are assumed to already contain the relevant configuration.
             Additional kwargs include ``column``, ``groups``, ``bbox``.
 
     Returns:
-        A normalized element request, which can be used by the
+        A normalized :class:`~.ElementRequest`, which can be used by the
         :class:`~.ElementResolver` to resolve an element against a
         :class:`~spatialdata.SpatialData` instance.
     """
-    request = ElementRequest.parse(
-        element_type, element, sampleid, name, **kwargs
+    request = ElementRequest(
+        element_type=element_type,
+        element_id=element_id,
+        sampleid=sampleid,
+        name=name,
+        **kwargs,
     )
     if request.element_type is None:
         msg = (
@@ -436,98 +433,63 @@ def element_request(
 
 
 def images(
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for image elements."""
-    return element_request(
-        DataElementType.IMAGES, element, sampleid, name, **kwargs
-    )
+    return element_request(DataElementType.IMAGES, element_id, sampleid, name, **kwargs)
 
 
 def shapes(
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for shape elements."""
-    return element_request(
-        DataElementType.SHAPES, element, sampleid, name, **kwargs
-    )
+    return element_request(DataElementType.SHAPES, element_id, sampleid, name, **kwargs)
 
 
 def points(
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for points elements."""
-    return element_request(
-        DataElementType.POINTS, element, sampleid, name, **kwargs
-    )
+    return element_request(DataElementType.POINTS, element_id, sampleid, name, **kwargs)
 
 
 def labels(
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for label elements."""
-    return element_request(
-        DataElementType.LABELS, element, sampleid, name, **kwargs
-    )
+    return element_request(DataElementType.LABELS, element_id, sampleid, name, **kwargs)
 
 
 def tables(
-    element: (
-        ElementRequest
-        | ElementType
-        | int
-        | str
-        | Mapping[str | int, Any]
-        | None
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
 ) -> ElementRequest:
     """Create an :class:`~.ElementRequest` for table elements."""
-    return element_request(
-        DataElementType.TABLES, element, sampleid, name, **kwargs
-    )
+    return element_request(DataElementType.TABLES, element_id, sampleid, name, **kwargs)
 
 
 @dataclass(repr=False)
@@ -579,8 +541,7 @@ class BaseElement:
         self._show = [
             f.name
             for f in fields(self)
-            if f.name
-            not in ["kwargs", *self._identity, *self._context, *self._query]
+            if f.name not in ["kwargs", *self._identity, *self._context, *self._query]
         ]
 
     def __str__(self) -> str:
@@ -638,13 +599,9 @@ class BaseElement:
         self._repr_section(p, "Keys", dict(self._iter_fields(self._identity)))
         self._repr_section(p, "Properties", dict(self._iter_fields()))
         self._repr_section(p, "Keyword Arguments", self.kwargs)
-        self._repr_section(
-            p, "Spatial Context", dict(self._iter_fields(self._context))
-        )
+        self._repr_section(p, "Spatial Context", dict(self._iter_fields(self._context)))
         for field_name, query_field in self._iter_fields(self._query):
-            if query_field is None or not isinstance(
-                query_field, QueryConfigSet
-            ):
+            if query_field is None or not isinstance(query_field, QueryConfigSet):
                 continue
             query_dict = {
                 q.field: q.to_dict("field", operators_as_strings=True)
@@ -802,11 +759,7 @@ class SpatialContext:
         cls,
         sdata: SpatialData,
         elements: list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ],
         context: Self | None = None,
         *,
@@ -826,9 +779,7 @@ class SpatialContext:
             A resolved resolution context.
         """
         element_ids = [
-            e.element_id
-            for e in elements
-            if e.element_type != DataElementType.TABLES
+            e.element_id for e in elements if e.element_type != DataElementType.TABLES
         ]
         #
         context_coordinate_system = (
@@ -868,9 +819,7 @@ class SpatialContext:
             return coordinate_systems
         for element_type in SpatialDataCONST.ELEMENT_TYPES:
             model_elements = [
-                eid
-                for eid in getattr(sdata, element_type)
-                if eid in element_ids
+                eid for eid in getattr(sdata, element_type) if eid in element_ids
             ]
             for element_id in model_elements:
                 for cs in coordinate_systems:

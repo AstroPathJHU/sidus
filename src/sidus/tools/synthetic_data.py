@@ -20,10 +20,7 @@ def _validate_seed(seed: int | np.random.Generator = 0):
         return seed
     if isinstance(seed, int):
         return np.random.default_rng(seed)
-    msg = (
-        "Seed must be an integer or a numpy Generator. "
-        f"Got {type(seed).__name__}."
-    )
+    msg = f"Seed must be an integer or a numpy Generator. Got {type(seed).__name__}."
     raise ValueError(msg)
 
 
@@ -51,9 +48,7 @@ class SyntheticDataGenerator:
         """Calculate the size of the buffer area."""
         return self._buffer_shape[0] * self._buffer_shape[1]
 
-    def _validate_input_list_param(
-        self, param: list | float, n: int, name: str
-    ) -> list:
+    def _validate_input_list_param(self, param: list | float, n: int, name: str) -> list:
         """Validate that a parameter is either a list or a single value."""
         #
         if isinstance(param, str):
@@ -177,9 +172,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         initial tissue mask).
         """
         # Apply Gaussian filter for realistic texture
-        mask = gaussian_filter(
-            self.rng.normal(size=self._buffer_shape), sigma=sigma
-        )
+        mask = gaussian_filter(self.rng.normal(size=self._buffer_shape), sigma=sigma)
         #
         # Threshold to create binary mask with specified percentage
         if tissue_mask is not None:
@@ -255,9 +248,7 @@ class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
             img[c] = self._render_channel(c)
         # Add noise
         if self.noise_std > 0:
-            img += self.rng.normal(0, self.noise_std, size=img.shape).astype(
-                np.float32
-            )
+            img += self.rng.normal(0, self.noise_std, size=img.shape).astype(np.float32)
         # Zero outside tissue and clip
         img *= self.tissue_mask[None, ...]
         img = np.clip(img, 0, 1)

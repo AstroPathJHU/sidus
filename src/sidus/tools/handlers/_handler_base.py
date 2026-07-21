@@ -48,11 +48,7 @@ class ElementProperty:
 
     def parse_scope(self, update_scope: UpdateScope) -> UpdateScope:
         """Return the effective scope for this property."""
-        return (
-            self.update_scope
-            if update_scope is None
-            else UpdateScope(update_scope)
-        )
+        return self.update_scope if update_scope is None else UpdateScope(update_scope)
 
     def in_scope(
         self,
@@ -105,21 +101,13 @@ class DataHandlerBase:
         self,
         sdata: SpatialData,
         elements: list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ],
         context: SpatialContext,
     ):
         self.sdata: SpatialData = sdata
         self.elements: list[
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ] = list(elements)
         self.context: SpatialContext = context
 
@@ -149,21 +137,14 @@ class DataHandlerBase:
             *args, element_type=cls.element_type, **kwargs
         )
         if len(elements) == 0:
-            msg = (
-                "No elements found matching the requested filters. "
-                f"Filters: {kwargs}"
-            )
+            msg = f"No elements found matching the requested filters. Filters: {kwargs}"
             raise ValueError(msg)
         return cls(sdata, elements, context, **cls_kwargs)
 
     @staticmethod
     def _set_attr(
         element: (
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ),
         updates: dict[str, Any],
     ) -> None:
@@ -201,11 +182,7 @@ class DataHandlerBase:
     def _validate_element_query(
         self,
         element: (
-            ImagesElement
-            | LabelsElement
-            | ShapesElement
-            | PointsElement
-            | TablesElement
+            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
         ),
         *,
         as_objects: bool = False,
@@ -306,9 +283,7 @@ class DataHandlerBase:
         samples = {e.sampleid for e in queried}
 
         return {
-            sample: [
-                eid.element_id for eid in queried if eid.sampleid == sample
-            ]
+            sample: [eid.element_id for eid in queried if eid.sampleid == sample]
             for sample in samples
         }
 
@@ -398,9 +373,9 @@ class DataHandlerBase:
         self,
         label: str | None = None,
         sampleid: str | int | None = None,
-        expected: int | None = None,
         *,
-        exclusive_label: bool = False,
+        expected: int | bool | None = None,
+        exclusive_label: bool = True,
     ) -> list[str]:
         """Return elements matching a given label and/or sampleid."""
         return lookup_element(
@@ -429,10 +404,7 @@ class DataHandlerBase:
         #
         default_setter(element_id)
         #
-        if (
-            prop.in_scope(test_scope=UpdateScope.ELEMENT)
-            and element_id is not None
-        ):
+        if prop.in_scope(test_scope=UpdateScope.ELEMENT) and element_id is not None:
             element = self.get_element(element_id=element_id, as_object=False)
             return getattr(element, prop.name)
         #
@@ -502,9 +474,7 @@ class DataHandlerBase:
         First checks the input, then the element, and finally the shared
         context.
         """
-        return self.get_attr(
-            "coordinate_system", coordinate_system, element_id, scope
-        )
+        return self.get_attr("coordinate_system", coordinate_system, element_id, scope)
 
     def get_transformation(
         self,

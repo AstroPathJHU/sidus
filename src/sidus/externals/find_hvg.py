@@ -183,9 +183,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         RUtils.setup_r_home(r_path, r_version)
         RUtils.install_seurat()
         self._use_x = use_x
-        self._key_added = (
-            f"{key_added}{DCONST.LABEL_SPACER}" if key_added else ""
-        )
+        self._key_added = f"{key_added}{DCONST.LABEL_SPACER}" if key_added else ""
         self._mimic_seurat_v3 = mimic_seurat_v3
 
     def _handle_kwargs(self, **kwargs):
@@ -312,9 +310,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         vars_to_regress = []
         #
         for var_id in ["mt", "ribo", "hb"]:
-            vars_to_regress += cols[
-                cols.str.contains(f"^pct.*{var_id}$")
-            ].tolist()
+            vars_to_regress += cols[cols.str.contains(f"^pct.*{var_id}$")].tolist()
         #
         if len(vars_to_regress) > 0:
             kwargs.setdefault("vars_to_regress", vars_to_regress)

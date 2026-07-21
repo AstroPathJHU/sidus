@@ -19,9 +19,7 @@ class SidusTypeError(TypeError):
         input_value: Any,
         possible_type: type | None = None,
     ):
-        _type = (
-            possible_type if input_value is None else type(input_value).__name__
-        )
+        _type = possible_type if input_value is None else type(input_value).__name__
         base = (argument_name, expected_type, input_value, _type)
         sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
         super().__init__(self.SIDUS_TYPE_ERROR % base)
@@ -152,9 +150,7 @@ class TableRegionKeyMismatchError(SidusValueError):
         "`SpatialData.set_table_annotates_spatialelement`."
     )
 
-    def __init__(
-        self, element: str, table: str, instance_key: str, data_index: str
-    ):
+    def __init__(self, element: str, table: str, instance_key: str, data_index: str):
         base = (element, table, instance_key, data_index)
         super().__init__(self.TABLE_REGION_KEY_MISMATCH, base)
 
@@ -170,9 +166,7 @@ class ElementLookupError(SidusValueError):
         "coordinate system: '%s'."
     )
 
-    def __init__(
-        self, element_type, requested_ids, sampleid, coordinate_system
-    ):
+    def __init__(self, element_type, requested_ids, sampleid, coordinate_system):
         base = (element_type, requested_ids, sampleid, coordinate_system)
         #
         super().__init__(self.ELEMENT_LOOKUP_MISSING, base)

@@ -30,9 +30,7 @@ from sidus.tools.elements._elements import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 
 
-def add_image(
-    sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs
-):
+def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs):
     """Add an image to the `sdata` setting default coordinate systems and dims.
 
     This is useful for adding altered images to the object.
@@ -124,9 +122,7 @@ class ImageHandler(DataHandlerBase):
         scale = _validate_image_scale(element, scale)
         return element if scale is None else element[scale]["image"]
 
-    def _get_image_properties(
-        self, element_id: str | None = None
-    ) -> ImageProperties:
+    def _get_image_properties(self, element_id: str | None = None) -> ImageProperties:
         """Get the image properties for the image at the selected scale.
 
         Args:
@@ -206,9 +202,7 @@ class ImageHandler(DataHandlerBase):
         if channels is None:
             if use_af:
                 return element
-            channels = [
-                c for c in element.coords["c"].values if "AF" not in str(c)
-            ]
+            channels = [c for c in element.coords["c"].values if "AF" not in str(c)]
             if len(channels) == element.sizes["c"]:
                 return element
         #
@@ -247,9 +241,7 @@ class ImageHandler(DataHandlerBase):
         bbox = self.get_bounds(element_id, bbox, scope)
         #
         output_shape, output_origin = bbox.to_output_domain(properties.spacing)
-        transforms = self.get_transformation(
-            element_id, coordinate_system, scope
-        )
+        transforms = self.get_transformation(element_id, coordinate_system, scope)
         #
         if isinstance(transforms, Identity):
             if properties.shape == output_shape:
@@ -331,9 +323,7 @@ class ImageHandler(DataHandlerBase):
                 element_id, channels, scale, coordinate_system, bbox, **kwargs
             )
         #
-        coordinate_system = self.get_coordinate_system(
-            element_id, coordinate_system
-        )
+        coordinate_system = self.get_coordinate_system(element_id, coordinate_system)
         _set_transformations(out_img, {coordinate_system: Identity()})
         #
         return out_img

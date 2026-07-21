@@ -28,10 +28,7 @@ def _read_displacement_field(path: str | Path) -> DataArray:
     x = read_image(path)
     #
     if len(x.shape) != DISPLACEMENT_SHAPE:
-        msg = (
-            f"Displacement field must be {DISPLACEMENT_SHAPE}D with; "
-            f"got {x.shape}"
-        )
+        msg = f"Displacement field must be {DISPLACEMENT_SHAPE}D with; got {x.shape}"
         raise ValueError(msg)
     #
     if x.shape[0] != DISPLACEMENT_NDIMS:
@@ -210,10 +207,7 @@ class Displacements(BaseTransformation):
     ) -> None:
         #
         if path is None and displacements is None:
-            msg = (
-                "Must provide either a path or displacements to set the "
-                "displacements."
-            )
+            msg = "Must provide either a path or displacements to set the displacements."
             raise ValueError(msg)
         self.path = path
         self._displacements = displacements
@@ -235,10 +229,7 @@ class Displacements(BaseTransformation):
     def displacements(self, value: DataArray | str | Path) -> None:
         path = value or self.path
         if path is None:
-            msg = (
-                "Must provide either a path or displacements to set the "
-                "displacements."
-            )
+            msg = "Must provide either a path or displacements to set the displacements."
             raise ValueError(msg)
         #
         if isinstance(path, (str, Path)):
@@ -271,8 +262,7 @@ class Displacements(BaseTransformation):
         origin = [self._displacements[i].values[0] for i in output_axes]
         spacing = [
             (
-                self._displacements[i].values[1]
-                - self._displacements[i].values[0]
+                self._displacements[i].values[1] - self._displacements[i].values[0]
                 if len(self._displacements[i].values) > 1
                 else 1.0
             )
@@ -321,13 +311,10 @@ class Displacements(BaseTransformation):
     ) -> NgffBaseTransformation:
         if self.path is None:
             ngff_path_error = (
-                "Cannot convert to NGFF without a path to the displacement "
-                "field. "
+                "Cannot convert to NGFF without a path to the displacement field. "
             )
             raise ValueError(ngff_path_error)
-        input_cs = self._get_default_coordinate_system(
-            axes=input_axes, unit=unit
-        )
+        input_cs = self._get_default_coordinate_system(axes=input_axes, unit=unit)
         output_cs = self._get_default_coordinate_system(
             axes=output_axes,
             unit=unit,
@@ -345,9 +332,7 @@ class Displacements(BaseTransformation):
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, Displacements)
-            and np.allclose(
-                self.displacements.values, other.displacements.values
-            )
+            and np.allclose(self.displacements.values, other.displacements.values)
             and self.axes == other.axes
         )
 
@@ -395,9 +380,7 @@ class Bijection(BaseTransformation):
         output_coordinate_system_name: str | None = None,
     ) -> NgffBaseTransformation:
         #
-        input_cs = self._get_default_coordinate_system(
-            axes=input_axes, unit=unit
-        )
+        input_cs = self._get_default_coordinate_system(axes=input_axes, unit=unit)
         output_cs = self._get_default_coordinate_system(
             axes=output_axes,
             unit=unit,
@@ -442,13 +425,11 @@ class Bijection(BaseTransformation):
 spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS[
     "displacements"
 ] = NgffDisplacements
-spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[
-    NgffDisplacements
-] = Displacements
+spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[NgffDisplacements] = (
+    Displacements
+)
 #
 spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS[
     "bijection"
 ] = NgffBijection
-spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[
-    NgffBijection
-] = Bijection
+spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[NgffBijection] = Bijection

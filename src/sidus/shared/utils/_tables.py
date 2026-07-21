@@ -114,9 +114,7 @@ def update_sidus_attrs(
         if isinstance(sampleid, list) and len(sampleid) == 1:
             sampleid = sampleid[0]
         if isinstance(sampleid, (str, int)):
-            unlabeled_key = sidus_element_label(
-                sampleid, attrs[SIDUSCONST.DATATYPE_KEY]
-            )
+            unlabeled_key = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY])
             labeled_key = sidus_element_label(
                 sampleid, attrs[SIDUSCONST.DATATYPE_KEY], sample_label=True
             )
@@ -238,9 +236,7 @@ def __get_spatial_keys_from_dataframe(
         data[sample_id] = data[sample_id].astype(str)
     data[sample_id] = data[sample_id].astype("category")
     #
-    if "ptype" in data.columns and not isinstance(
-        data["ptype"], pd.CategoricalDtype
-    ):
+    if "ptype" in data.columns and not isinstance(data["ptype"], pd.CategoricalDtype):
         data["ptype"] = data["ptype"].astype(int)
         data["ptype"] = data["ptype"].astype("category")
     # sample_keys
@@ -414,9 +410,7 @@ def _get_table_value_keys(
     #
     column_keys = []
     #
-    if all(col is None for col in column) and all(
-        vc is None for vc in var_column
-    ):
+    if all(col is None for col in column) and all(vc is None for vc in var_column):
         return column_keys
     #
     for i, col in enumerate(column):
@@ -457,9 +451,7 @@ def _merge_vars(
     """
     if len(df1) == 0:
         df2 = df2.rename(
-            columns={
-                c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns
-            }
+            columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns}
         )
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
@@ -608,8 +600,5 @@ def _validate_awkward_field(array: ak.Array, field: str) -> None:
     """
     if field is None or field in ak.fields(array):
         return
-    msg = (
-        f"Invalid Awkward field {field!r}. "
-        f"Expected one of {ak.fields(array)!r}."
-    )
+    msg = f"Invalid Awkward field {field!r}. Expected one of {ak.fields(array)!r}."
     raise ValueError(msg)

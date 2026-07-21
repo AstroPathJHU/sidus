@@ -10,10 +10,7 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
 )
-from sidus.tools.elements._query_config import (
-    QueryConfig,
-    QueryConfigNormalizer,
-)
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer
 from sidus.tools.elements._request_parsers import (
     _AnnotationParser,
     _ElementParser,
@@ -21,9 +18,7 @@ from sidus.tools.elements._request_parsers import (
     _parse_candidate_request,
     _validate_table_name_consistency,
 )
-from sidus.tools.elements._request_set import (
-    ElementCandidate,
-)
+from sidus.tools.elements._request_set import ElementCandidate
 
 # pylint: disable=protected-access
 
@@ -31,43 +26,50 @@ from sidus.tools.elements._request_set import (
 class TestValidateTableNameConsistency:
     """Tests for table-name consistency validation."""
 
-    def test_validate_table_name_consistency_returns_single_table(self):
-        """A shared table_name is returned from all target configs."""
-        out = _validate_table_name_consistency(
-            [
-                QueryConfig("phenotype", table_name="cells"),
-                QueryConfig("response", table_name="cells"),
-            ]
-        )
-
-        assert out == "cells"
-
-    def test_validate_table_name_consistency_allows_unspecified_tables(self):
-        """Missing table_name values do not force a table selection."""
-        out = _validate_table_name_consistency([QueryConfig("phenotype")])
-
-        assert out is None
-
-    def test_validate_table_name_consistency_uses_specified_table(self):
-        """A specified table_name is returned when other targets omit it."""
-        out = _validate_table_name_consistency(
-            [
-                QueryConfig("phenotype", table_name="cells"),
-                QueryConfig("response"),
-            ]
-        )
-
-        assert out == "cells"
-
-    def test_validate_table_name_consistency_rejects_multiple_tables(self):
-        """Target configs must not reference multiple table names."""
-        with pytest.raises(ValueError, match=r"multiple table names"):
-            _validate_table_name_consistency(
+    @pytest.mark.parametrize(
+        ("configs", "expected"),
+        [
+            pytest.param(
+                [
+                    QueryConfig("phenotype", table_name="cells"),
+                    QueryConfig("response", table_name="cells"),
+                ],
+                "cells",
+                id="returns single table name when all configs match",
+            ),
+            pytest.param(
+                [QueryConfig("phenotype")],
+                None,
+                id="returns None when no table names are specified",
+            ),
+            pytest.param(
+                [
+                    QueryConfig("phenotype", table_name="cells"),
+                    QueryConfig("response"),
+                ],
+                "cells",
+                id="returns specified table name when others omit it",
+            ),
+            pytest.param(
                 [
                     QueryConfig("phenotype", table_name="other"),
                     QueryConfig("response", table_name="cells"),
-                ]
-            )
+                ],
+                ValueError,
+                id="raises ValueError when multiple table names are specified",
+            ),
+        ],
+    )
+    def test_validate_table_name_consistency_returns_single_table(
+        self, configs, expected
+    ):
+        """A shared table_name is returned from all target configs."""
+        if expected is ValueError:
+            with pytest.raises(ValueError, match="multiple table names"):
+                _validate_table_name_consistency(configs)
+        else:
+            out = _validate_table_name_consistency(configs)
+            assert out == expected
 
 
 class TestElementSelector:
@@ -100,22 +102,9 @@ class TestElementSelector:
         self, mock_sdata_image, global_element_type, element_type, expected
     ):
         """valid_element_keys returns keys for populated element mappings."""
-        selector = _ElementSelector(
-            mock_sdata_image, element_type=global_element_type
-        )
+        selector = _ElementSelector(mock_sdata_image, element_type=global_element_type)
 
         assert selector.valid_element_keys(element_type) == expected
-
-    def test_valid_element_keys_raises_for_requested_empty_type(
-        self, mock_sdata
-    ):
-        """Requested element types must exist in the data."""
-        selector = _ElementSelector(
-            mock_sdata, element_type=DataElementType.IMAGES
-        )
-
-        with pytest.raises(ValueError, match=r"No images elements"):
-            selector.valid_element_keys(DataElementType.IMAGES)
 
     @pytest.mark.parametrize(
         ("element_type", "element_id", "sampleid", "expected"),
@@ -159,12 +148,7 @@ class TestElementSelector:
                 None,
                 None,
                 "test",
-                [
-                    "test_hires_image",
-                    "test_lowres_image",
-                    "test_shapes",
-                    "test_rna",
-                ],
+                ["test_hires_image", "test_lowres_image", "test_shapes", "test_rna"],
                 id="sampleid and element_type None returns all for sample",
             ),
         ],
@@ -178,9 +162,7 @@ class TestElementSelector:
         assert (
             selector.safe_lookup_element(
                 ElementRequest(
-                    element_type=element_type,
-                    element_id=element_id,
-                    sampleid=sampleid,
+                    element_type=element_type, element_id=element_id, sampleid=sampleid
                 )
             )
             == expected
@@ -200,9 +182,7 @@ class TestElementSelector:
             == []
         )
 
-    def test_safe_lookup_element_skips_inactive_element_type(
-        self, mock_sdata_image
-    ):
+    def test_safe_lookup_element_skips_inactive_element_type(self, mock_sdata_image):
         """Configured element-type filters prevent unrelated lookups."""
         selector = _ElementSelector(mock_sdata_image, element_type="tables")
 
@@ -212,6 +192,13 @@ class TestElementSelector:
             )
             == []
         )
+
+    def test_valid_element_keys_raises_for_requested_empty_type(self, mock_sdata):
+        """Requested element types must exist in the data."""
+        selector = _ElementSelector(mock_sdata, element_type=DataElementType.IMAGES)
+
+        with pytest.raises(ValueError, match="No images elements"):
+            selector.valid_element_keys(DataElementType.IMAGES)
 
 
 class TestElementParser:
@@ -233,7 +220,7 @@ class TestElementParser:
         request = sample if request is None else ElementRequest(**request)
         #
         return ElementCandidate(
-            request,
+            request=request,
             sample=sample,
             element=element,
             sample_base=QueryConfigNormalizer.normalize(sample_base or {}),
@@ -280,9 +267,7 @@ class TestElementParser:
             ),
         ],
     )
-    def test_parse_resolved_element_requests(
-        self, mock_sdata, base_config, expected
-    ):
+    def test_parse_resolved_element_requests(self, mock_sdata, base_config, expected):
         """Resolved table configs resolves to expected TablesElement or None."""
         candidate = self._element_candidate(
             sample={"element_id": "test_rna", "element_type": "tables"},
@@ -328,9 +313,7 @@ class TestElementParser:
             scale=1,
         )
 
-    def test_merge_configs_resolves_precedence_correctly(
-        self, mock_sdata_image
-    ):
+    def test_merge_configs_resolves_precedence_correctly(self, mock_sdata_image):
         """Sample request configs override sample-base and element configs."""
         sample = {
             "sampleid": "sampleA",

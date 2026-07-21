@@ -111,9 +111,7 @@ class ShapesGeomRender:
         #
         if isinstance(colors[0], str):
             unique_groups = sorted(set(colors))
-            group_mapping = {
-                group: idx for idx, group in enumerate(unique_groups)
-            }
+            group_mapping = {group: idx for idx, group in enumerate(unique_groups)}
             colors = [group_mapping[group] for group in colors]
         #
         line_collection = LineCollection(
@@ -213,9 +211,7 @@ class DatashaderRender:
     def resolve_data_values(self):
         """Apply coordinate transformation to data values for datashader."""
         if self.style.resolved_column:
-            self.style.data.dropna(
-                subset=[self.style.resolved_column], inplace=True
-            )
+            self.style.data.dropna(subset=[self.style.resolved_column], inplace=True)
         if isinstance(self.style.data, GeoDataFrame):
             self.style.data = _geom_to_point(self.style.data)
             #
@@ -249,9 +245,7 @@ class DatashaderRender:
     def _render_to_canvas(self, canvas, agg_function) -> Any:
         """Aggregate the data onto the canvas."""
         if isinstance(self.style.data, GeoDataFrame):
-            return canvas.points(
-                self.style.data, geometry="geometry", agg=agg_function
-            )
+            return canvas.points(self.style.data, geometry="geometry", agg=agg_function)
         return canvas.points(self.style.data, x="x", y="y", agg=agg_function)
 
     def render(self) -> None:
@@ -273,9 +267,7 @@ class DatashaderRender:
         shaded = tf.shade(agg, **self.style.to_kwargs())
         rgba = uint32_to_uint8(shaded.data)
         #
-        self.plot_context.ax.imshow(
-            rgba, alpha=1, extent=extent, origin="upper"
-        )
+        self.plot_context.ax.imshow(rgba, alpha=1, extent=extent, origin="upper")
         # handles = [plt.Line2D([0], [0], marker='o', color=color,
         #    linestyle='None', markersize=10)
         #    for color in color_list]
@@ -316,9 +308,7 @@ class AnnotatedRendererFactory:
             hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
         ) or _is_discrete(ganno[self.style.resolved_column])
 
-    def _resolve_cmap(
-        self, ganno: GeoDataFrame, backend: str, *, discrete=True
-    ) -> None:
+    def _resolve_cmap(self, ganno: GeoDataFrame, backend: str, *, discrete=True) -> None:
         """Sets up defaults for the colors of all elements.
 
         If 'color' input is passed, will plot colors normally.
@@ -378,9 +368,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             return ganno[ganno["spot_id"].notna()].copy(), "spots"
         return ganno.copy(), "shapes"
 
-    def _update_shapes_style(
-        self, element_id: str, ganno: GeoDataFrame, shape_type: str
-    ):
+    def _update_shapes_style(self, element_id: str, ganno: GeoDataFrame, shape_type: str):
         """Update style and optionally re-resolve image properties."""
         #
         if isinstance(self.handler, ElementRequest):
@@ -392,9 +380,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
                 **self.handler.kwargs,
             )
         else:
-            shape_element = self.handler.get_element(
-                element_id, as_object=False
-            )
+            shape_element = self.handler.get_element(element_id, as_object=False)
         self.style = ShapeStyle.from_element(
             ganno, shape_element, self._init_style, f"{shape_type}_kwargs"
         )
@@ -402,15 +388,9 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     def _resolve_column_for_shapes(self, shape_type: str) -> None:
         """Resolve column for shapes based on shape type."""
         self.style.resolve_column()
-        column = (
-            self.style.resolved_column if self.style.color is None else None
-        )
+        column = self.style.resolved_column if self.style.color is None else None
         #
-        if (
-            shape_type == "annos"
-            and self.style.color is None
-            and column is None
-        ):
+        if shape_type == "annos" and self.style.color is None and column is None:
             column = "lname"
         #
         self.style.resolved_column = column
@@ -485,10 +465,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             render_cls = DatashaderRender
             #
         else:
-            msg = (
-                f"Unsupported backend '{self.style.backend}' for shapes "
-                "plotting."
-            )
+            msg = f"Unsupported backend '{self.style.backend}' for shapes plotting."
             raise ValueError(msg)
         #
         style = style_cls.from_inputs(**asdict(self.style))
@@ -506,9 +483,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
     ):
         super().__init__(points, plot_context, style)
 
-    def _update_points_style(
-        self, element_id: str, panno: dd.DataFrame
-    ) -> None:
+    def _update_points_style(self, element_id: str, panno: dd.DataFrame) -> None:
         """Update style and optionally re-resolve image properties."""
         #
         if isinstance(self.handler, ElementRequest):
@@ -520,12 +495,8 @@ class PointsRendererFactory(AnnotatedRendererFactory):
                 **self.handler.kwargs,
             )
         else:
-            points_element = self.handler.get_element(
-                element_id, as_object=False
-            )
-        self.style = PointsStyle.from_element(
-            panno, points_element, self._init_style
-        )
+            points_element = self.handler.get_element(element_id, as_object=False)
+        self.style = PointsStyle.from_element(panno, points_element, self._init_style)
 
     def resolve_renderer(
         self, element_id: str, panno: dd.DataFrame

@@ -206,8 +206,7 @@ class PlotDocs:
         "one ``basis`` can be provided at a time."
     )
     COLORBY = (
-        "A column from ``obs`` to use to color the plot by. The default is "
-        "``None``."
+        "A column from ``obs`` to use to color the plot by. The default is ``None``."
     )
     COLUMN = (
         "A column or list of column names to plot. If multiple columns are "

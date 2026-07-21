@@ -30,21 +30,13 @@ class PlotOptions:
         }
     }
     #
-    BASE_METRICS_OPTIONS: ClassVar[dict[str, bool | dict[str, int]]] = (
-        BASE.copy()
-    )
+    BASE_METRICS_OPTIONS: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
     BASE_METRICS_OPTIONS.update(CATEGORICAL_LEGEND.copy())
-    HISTOGRAM: ClassVar[dict[str, bool | dict[str, int]]] = (
-        BASE_METRICS_OPTIONS.copy()
-    )
+    HISTOGRAM: ClassVar[dict[str, bool | dict[str, int]]] = BASE_METRICS_OPTIONS.copy()
     HISTOGRAM.update({"alpha": 0.45})
-    VIOLIN: ClassVar[dict[str, bool | dict[str, int]]] = (
-        BASE_METRICS_OPTIONS.copy()
-    )
+    VIOLIN: ClassVar[dict[str, bool | dict[str, int]]] = BASE_METRICS_OPTIONS.copy()
     VIOLIN.update({"violin_fill_alpha": 0.75, "inner": None})
-    BAR: ClassVar[dict[str, bool | dict[str, int]]] = (
-        BASE_METRICS_OPTIONS.copy()
-    )
+    BAR: ClassVar[dict[str, bool | dict[str, int]]] = BASE_METRICS_OPTIONS.copy()
     BAR.update({"alpha": 0.75})
     # scatter options (also previously used width and height of 400).
     SCATTER: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
@@ -68,9 +60,7 @@ class PlotOptions:
     }
     HEATMAP.update(COLORBAR.copy())
     #
-    HEATMAP_DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = (
-        HEATMAP.copy()
-    )
+    HEATMAP_DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = HEATMAP.copy()
     HEATMAP_DENDROGRAM.update(
         {
             "xaxis": None,

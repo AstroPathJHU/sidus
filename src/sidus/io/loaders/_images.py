@@ -70,9 +70,7 @@ class ImageReaderBase:
         argument to the validation function, which is needed
         to resolve relative paths in transformations.
         """
-        return validate_transform_dict(
-            *args, reference_path=self._image_path, **kwargs
-        )
+        return validate_transform_dict(*args, reference_path=self._image_path, **kwargs)
 
     @abstractmethod
     def read(self, **kwargs):
@@ -297,9 +295,7 @@ class NDPIImageReader(ImageReaderBase):
             for i, level in enumerate(ndpi_tiff.series[0].levels):
                 #
                 if len(level.pages) != 1:
-                    raise _image_io_errors.InvalidNdpiLevelPagesError(
-                        len(level.pages), i
-                    )
+                    raise _image_io_errors.InvalidNdpiLevelPagesError(len(level.pages), i)
                 #
                 store = tifffile.imread(
                     str(self._image_path), aszarr=True, series=0, level=i
@@ -337,9 +333,7 @@ class NDPIImageReader(ImageReaderBase):
             self._validate_transform_dict(image),
         ]
 
-    def read(
-        self, target_scales: int = 10, method: str | None = None, **_
-    ) -> DataTree:
+    def read(self, target_scales: int = 10, method: str | None = None, **_) -> DataTree:
         #
         data = self._ndpi_to_spatial_images()
         _transforms = self._get_transform(data[0])
@@ -350,9 +344,7 @@ class NDPIImageReader(ImageReaderBase):
         #
         last_scale = data[-1]
         sf = np.repeat(2, (target_scales - num_scales)).tolist()
-        extra_scales = to_multiscale(
-            last_scale, scale_factors=sf, method=method
-        )
+        extra_scales = to_multiscale(last_scale, scale_factors=sf, method=method)
         #
         for scale_data in list(extra_scales.values())[1:]:
             data.append(scale_data.image)
@@ -394,18 +386,14 @@ class OMEZarrImageReader(ImageReaderBase):
         self._loaded_node = image_node_list[0].load(Multiscales)
         if self._loaded_node is None:
             error_type = "multiscale definition"
-            raise _image_io_errors.InvalidOMEZarrMetadataCountError(
-                error_type, 0
-            )
+            raise _image_io_errors.InvalidOMEZarrMetadataCountError(error_type, 0)
         self._node = self._loaded_node.node
         self._multiscale_attrs = self._get_multiscale_attrs()
         self.coordinate_systems = self._get_coordinate_systems()
 
     def _get_multiscale_attrs(self) -> list[dict, dict]:
         #
-        multiscale_attrs = self._loaded_node.zarr.root_attrs.get(
-            "multiscales", None
-        )
+        multiscale_attrs = self._loaded_node.zarr.root_attrs.get("multiscales", None)
         #
         if len(multiscale_attrs) != 1:
             error_type = "multiscale definition"
@@ -415,13 +403,9 @@ class OMEZarrImageReader(ImageReaderBase):
         return multiscale_attrs
 
     def _get_coordinate_systems(self) -> dict:
-        coordinate_systems = self._multiscale_attrs[0].get(
-            "coordinateSystems", []
-        )
+        coordinate_systems = self._multiscale_attrs[0].get("coordinateSystems", [])
         coordinate_systems = {cs["name"]: cs for cs in coordinate_systems}
-        default_coordinate_system = coordinate_systems.get(
-            DEFAULT_COORDINATE_SYSTEM
-        )
+        default_coordinate_system = coordinate_systems.get(DEFAULT_COORDINATE_SYSTEM)
         #
         axes = self._node.metadata.get("axes", None)
         #
@@ -463,9 +447,7 @@ class OMEZarrImageReader(ImageReaderBase):
         axes = coordinate_system.get("axes", [])
         #
         if not axes and fallback:
-            coordinate_system = self.coordinate_systems.get(
-                DEFAULT_COORDINATE_SYSTEM, {}
-            )
+            coordinate_system = self.coordinate_systems.get(DEFAULT_COORDINATE_SYSTEM, {})
             axes = coordinate_system.get("axes", [])
         #
         if not axes:
@@ -478,9 +460,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
     def _get_transforms(self) -> dict:
         #
-        transforms = self._multiscale_attrs[0].get(
-            "coordinateTransformations", []
-        )
+        transforms = self._multiscale_attrs[0].get("coordinateTransformations", [])
         if len(transforms) == 1:
             transform = transforms[0]
             transform.setdefault("input", DEFAULT_COORDINATE_SYSTEM)
@@ -492,9 +472,7 @@ class OMEZarrImageReader(ImageReaderBase):
         for transform in transforms:
             #
             if "input" not in transform or "output" not in transform:
-                raise _image_io_errors.MissingTransformCoordinateSystemsError(
-                    transform
-                )
+                raise _image_io_errors.MissingTransformCoordinateSystemsError(transform)
             #
             input_axes = self._get_coordinate_system_axes(transform["input"])
             output_axes = self._get_coordinate_system_axes(
@@ -507,16 +485,12 @@ class OMEZarrImageReader(ImageReaderBase):
                 )
             #
             new_transforms.append(
-                self._validate_transform_dict(
-                    axes=input_axes, transform=transform
-                )
+                self._validate_transform_dict(axes=input_axes, transform=transform)
             )
         #
         return new_transforms
 
-    def _validate_output_coordinate_systems(
-        self, transforms: list[dict]
-    ) -> list[dict]:
+    def _validate_output_coordinate_systems(self, transforms: list[dict]) -> list[dict]:
         """Validate the output coordinate systems across all transformations.
 
         Ensures only one transformation with the 'physical' output
@@ -532,9 +506,7 @@ class OMEZarrImageReader(ImageReaderBase):
             raise _image_io_errors.MultiplePhysicalTransformError
         #
         if len(set(output_cs)) != len(output_cs):
-            raise _image_io_errors.DuplicateOutputCoordinateSystemsError(
-                output_cs
-            )
+            raise _image_io_errors.DuplicateOutputCoordinateSystemsError(output_cs)
         #
         if "global" not in output_cs:
             spatial_axes = self._get_coordinate_system_axes(spatial=True)
@@ -565,9 +537,7 @@ class OMEZarrImageReader(ImageReaderBase):
         """Read the image and return as a DataTree."""
         image_version = _get_astropath_image_version(self._image_path)
         if image_version != "1.0":
-            raise _image_io_errors.UnsupportedAstroPathImageVersionError(
-                image_version
-            )
+            raise _image_io_errors.UnsupportedAstroPathImageVersionError(image_version)
         #
         transforms = self._get_transforms()
         transforms = self._validate_output_coordinate_systems(transforms)
@@ -613,9 +583,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
                 axis["type"] = "channel"
         #
         displacement_axes = [
-            axis
-            for axis in coordinate_system["axes"]
-            if axis.get("type") == "channel"
+            axis for axis in coordinate_system["axes"] if axis.get("type") == "channel"
         ]
         #
         if len(displacement_axes) != 1:
@@ -642,11 +610,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         if transform.get("type") != "sequence":
             return [transform] if transform else []
         #
-        return (
-            transform.get("transformations")
-            or transform.get("transformation")
-            or []
-        )
+        return transform.get("transformations") or transform.get("transformation") or []
 
     def _get_scale_translation(
         self, transform: dict, spatial_axes: list[dict]
@@ -684,9 +648,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         dims = [axis["name"] for axis in coordinate_system["axes"]]
         spatial_axes = [
-            axis
-            for axis in coordinate_system["axes"]
-            if axis.get("type") == "space"
+            axis for axis in coordinate_system["axes"] if axis.get("type") == "space"
         ]
         #
         if data.ndim != len(dims):

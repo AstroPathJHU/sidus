@@ -139,11 +139,7 @@ class SpatialStyleBase:
 
     def style_update_kwargs(self) -> dict[str, Any]:
         """Return constructor kwargs that preserve resolved style state."""
-        return {
-            fld.name: getattr(self, fld.name)
-            for fld in fields(self)
-            if fld.init
-        }
+        return {fld.name: getattr(self, fld.name) for fld in fields(self) if fld.init}
 
     @staticmethod
     def _resolve_datakey(
@@ -165,9 +161,7 @@ class SpatialStyleBase:
                 continue
             for key, value in config.items():
                 if key in ("groups", "column"):
-                    if (
-                        isinstance(value, QueryConfigSet) and value.queries
-                    ) or (
+                    if (isinstance(value, QueryConfigSet) and value.queries) or (
                         isinstance(value, Mapping) and value.get("queries", [])
                     ):
                         out[key] = value
@@ -189,9 +183,7 @@ class SpatialStyleBase:
         valid_flds = {
             k: v
             for k, v in flds_dict.items()
-            if v is not None
-            and not (isinstance(v, Mapping) and not v)
-            and k != "data"
+            if v is not None and not (isinstance(v, Mapping) and not v) and k != "data"
         }
         #
         for idx, (fld, value) in enumerate(valid_flds.items()):
@@ -270,9 +262,7 @@ class FontSizeStyle:
         if self.xx_small is None:
             self.xx_small = self.fontsize * 0.7
 
-    def _set_fontsize(
-        self, ax: Axes, element: str, color: ColorType | None = None
-    ):
+    def _set_fontsize(self, ax: Axes, element: str, color: ColorType | None = None):
         """Set the font size for an element on the given axes."""
         fontsize_key = self._used_for.get(element)
         fontsize = getattr(self, fontsize_key) if fontsize_key else None
@@ -331,9 +321,7 @@ class FontSizeStyle:
             if element in ["xticks", "yticks"]:
                 tick_id = element[0]
                 max_tick = xmax_tick if tick_id == "x" else ymax_tick
-                self._handle_tick_fontsize(
-                    ax, tick_id, color=color, max_tick=max_tick
-                )
+                self._handle_tick_fontsize(ax, tick_id, color=color, max_tick=max_tick)
             else:
                 self._set_fontsize(ax, element, color=color)
 
@@ -350,9 +338,7 @@ class FontSizeStyle:
         #
         if prop is None:
             with sidus_warning():
-                warnings.warn(
-                    "No arial font found in system fonts", stacklevel=2
-                )
+                warnings.warn("No arial font found in system fonts", stacklevel=2)
 
 
 @dataclass(repr=False)
@@ -438,9 +424,7 @@ class SpatialAxes(SpatialStyleBase):
     """
     Base font size for the plot, used to derive other font sizes.
     """
-    fontsize_style: FontSizeStyle = field(
-        default_factory=FontSizeStyle, init=False
-    )
+    fontsize_style: FontSizeStyle = field(default_factory=FontSizeStyle, init=False)
     """
     Stored FontSizeStyle for managing font sizes of plot elements.
     """
@@ -546,17 +530,11 @@ class PlotContext:
     ):
         """Update styles based on provided keyword arguments."""
         if fig_kwargs:
-            self.fig_style = SpatialFigure.from_style(
-                self.fig_style, **fig_kwargs
-            )
+            self.fig_style = SpatialFigure.from_style(self.fig_style, **fig_kwargs)
         if legend_kwargs:
-            self.legend_style = LegendStyle.from_style(
-                self.legend_style, **legend_kwargs
-            )
+            self.legend_style = LegendStyle.from_style(self.legend_style, **legend_kwargs)
         if axes_kwargs:
-            self.axes_style = SpatialAxes.from_style(
-                self.axes_style, **axes_kwargs
-            )
+            self.axes_style = SpatialAxes.from_style(self.axes_style, **axes_kwargs)
 
     def toggle_axes_visibility(self):
         """Toggle axes visibility based on the style setting."""
@@ -589,11 +567,7 @@ class PlotContext:
             return self.axes_style.label_color
         #
         facecolor = self.fig_style.facecolor
-        return (
-            "white"
-            if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)]
-            else "black"
-        )
+        return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
 
     def handle_fontsizes(
         self, xmax_tick: int | None = None, ymax_tick: int | None = None

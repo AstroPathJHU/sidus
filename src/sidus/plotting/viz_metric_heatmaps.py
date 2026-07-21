@@ -87,9 +87,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def _rank_options(self, element):
         """Returns the rank obs or var options for the heatmap."""
         options = (
-            getattr(self.adata, element)
-            .select_dtypes(include=np.number)
-            .columns.tolist()
+            getattr(self.adata, element).select_dtypes(include=np.number).columns.tolist()
         )
         return ["None", *options]
 
@@ -110,9 +108,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         self._on_table_name_change()
 
     def _on_var_column_change(self):
-        self._update_param(
-            "var_names", ["None", *self._update_var_column_options()]
-        )
+        self._update_param("var_names", ["None", *self._update_var_column_options()])
 
     def _select_var_indices_var_name(self):
         #
@@ -177,12 +173,8 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         group_order = self._groupby_order(adata_element)
         #
         if isinstance(indices, dict):
-            categories = np.ravel(
-                [cat for cat in group_order for _ in indices[cat]]
-            )
-            indices = np.ravel(
-                [ind for cat in group_order for ind in indices[cat]]
-            )
+            categories = np.ravel([cat for cat in group_order for _ in indices[cat]])
+            indices = np.ravel([ind for cat in group_order for ind in indices[cat]])
         #
         elif isinstance(indices, (np.ndarray, tuple)):
             indices = np.ravel(indices)
@@ -209,9 +201,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         #
         axes_translation = {"left": "bottom", "right": "top", "bare": "bare"}
         x = axes_translation[self.__init_axes.get("yaxis")]
-        axes_translation = {
-            value: key for key, value in axes_translation.items()
-        }
+        axes_translation = {value: key for key, value in axes_translation.items()}
         y = axes_translation[self.__init_axes.get("xaxis")]
         #
         self.plot_options.update(
@@ -238,13 +228,9 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             _hmap_data = np.log1p(_hmap_data)
         #
         if var_cats is not None:
-            var_names = [
-                f"{a}-{b}" for a, b in zip(var_cats, var_names, strict=True)
-            ]
+            var_names = [f"{a}-{b}" for a, b in zip(var_cats, var_names, strict=True)]
         if obs_cats is not None:
-            obs_names = [
-                f"{a}-{b}" for a, b in zip(obs_cats, obs_names, strict=True)
-            ]
+            obs_names = [f"{a}-{b}" for a, b in zip(obs_cats, obs_names, strict=True)]
         #
         # add vmin and vmax args
         rng = tuple(np.percentile(_hmap_data[2], [1, 99]))
@@ -310,9 +296,7 @@ class CompositeHeatmap(HeatmapBase):
         default=10,
         doc="Padding between segments when in the vertical direction.",
     )
-    segments_options = param.Dict(
-        default={}, doc="Holoviews options for segments."
-    )
+    segments_options = param.Dict(default={}, doc="Holoviews options for segments.")
     category_label_options = param.Dict(
         default={}, doc="Holoviews options for category labels."
     )
@@ -345,8 +329,7 @@ class CompositeHeatmap(HeatmapBase):
         #
         if self.dendrogram_key not in self.adata.uns:
             dendrogram_key_error = (
-                f"dendrogram_key '{self.dendrogram_key}' not found in "
-                "adata.uns. "
+                f"dendrogram_key '{self.dendrogram_key}' not found in adata.uns. "
             )
             raise ValueError(dendrogram_key_error)
         if self.groupby != "None":
@@ -369,9 +352,7 @@ class CompositeHeatmap(HeatmapBase):
                 "var_groups, var_names, or rank_var_by."
             )
             raise ValueError(dendrogram_key_error)
-        self.groupby_groups = self.adata.uns[self.dendrogram_key][
-            "categories_ordered"
-        ]
+        self.groupby_groups = self.adata.uns[self.dendrogram_key]["categories_ordered"]
         self.var_groups = self.groupby_groups
 
     def _validate_rank_key_input(self):
@@ -404,9 +385,7 @@ class CompositeHeatmap(HeatmapBase):
         if self.rank_var_by == "None":
             return
         if self.var_names[0] is not None or self.var_groups != ["All"]:
-            rank_key_error = (
-                "rank_var_by cannot be passed with var_names or var_groups."
-            )
+            rank_key_error = "rank_var_by cannot be passed with var_names or var_groups."
             raise ValueError(rank_key_error)
 
     def _validate_var_names_input(self):
@@ -422,8 +401,7 @@ class CompositeHeatmap(HeatmapBase):
             self.var_names[0] is not None
             and isinstance(self.var_names[0], list)
             and (
-                self.var_groups == ["All"]
-                or len(self.var_groups) != len(self.var_names)
+                self.var_groups == ["All"] or len(self.var_groups) != len(self.var_names)
             )
         ):
             var_groups_error = (
@@ -435,10 +413,7 @@ class CompositeHeatmap(HeatmapBase):
         #
         if (
             self.var_groups != ["All"]
-            and (
-                self.var_names[0] is None
-                or not isinstance(self.var_names[0], list)
-            )
+            and (self.var_names[0] is None or not isinstance(self.var_names[0], list))
             and self.groupby == "None"
             and self.rank_key == "None"
         ):
@@ -489,8 +464,7 @@ class CompositeHeatmap(HeatmapBase):
                 self.n_var = sum(len(v) for v in self.var_names)
             else:
                 self.n_var = int(
-                    len(self.var_groups)
-                    * np.floor(self.n_var / len(self.var_groups))
+                    len(self.var_groups) * np.floor(self.n_var / len(self.var_groups))
                 )
 
     def _on_groupby_groups_change(self):
@@ -500,8 +474,7 @@ class CompositeHeatmap(HeatmapBase):
         else:
             self.param.n_obs.step = len(self.groupby_groups)
             self.n_obs = int(
-                len(self.groupby_groups)
-                * np.floor(self.n_obs / len(self.groupby_groups))
+                len(self.groupby_groups) * np.floor(self.n_obs / len(self.groupby_groups))
             )
 
     def _on_table_name_change(self):
@@ -674,9 +647,7 @@ class CompositeHeatmap(HeatmapBase):
             dendrograms = (obs_dendrogram, var_dendrogram)
             positions = (self.n_obs, self.n_var)
         #
-        gspec = pn.GridSpec(
-            styles={"background": "White", "border": "0px"}, margin=0
-        )
+        gspec = pn.GridSpec(styles={"background": "White", "border": "0px"}, margin=0)
         gspec[0, :16] = dendrograms[0].opts(
             height=50,
             width=self.plot_options["width"],
@@ -684,9 +655,7 @@ class CompositeHeatmap(HeatmapBase):
             xlim=(0, positions[0] + 2 * self.vertical_padding + 1),
         )
         gspec[0, 16] = pn.Spacer(width=50, height=50)
-        gspec[1:8, :16] = group_hmap.opts(
-            toolbar="left", border=0, show_frame=False
-        )
+        gspec[1:8, :16] = group_hmap.opts(toolbar="left", border=0, show_frame=False)
         gspec[1:8, 16] = dendrograms[1].opts(
             height=self.plot_options["height"],
             width=50,
@@ -768,17 +737,13 @@ class PCAHeatmap(HeatmapBase):
 
     def render_heatmap(self):
         """Collect the data and render the heatmap when any settings change."""
-        sorted_var_indices = np.argsort(
-            self.adata.varm["PCs"][:, self.dimension]
-        )
+        sorted_var_indices = np.argsort(self.adata.varm["PCs"][:, self.dimension])
         self._indices["var"] = (
             sorted_var_indices[: self.n_var],
             sorted_var_indices[-self.n_var :],
         )
         #
-        sorted_obs_indices = np.argsort(
-            self.adata.obsm["X_pca"][:, self.dimension]
-        )
+        sorted_obs_indices = np.argsort(self.adata.obsm["X_pca"][:, self.dimension])
         self._indices["obs"] = (
             sorted_obs_indices[: self.n_obs],
             sorted_obs_indices[-self.n_obs :],

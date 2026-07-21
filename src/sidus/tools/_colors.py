@@ -153,10 +153,7 @@ class ColorSelector:
         if isinstance(fallback_cmap, mcolors.Colormap):
             fallback_cmap = fallback_cmap.name
         #
-        if (
-            fallback_cmap not in list(colormaps)
-            and fallback_cmap not in cc.palette
-        ):
+        if fallback_cmap not in list(colormaps) and fallback_cmap not in cc.palette:
             msg = f"Unknown colormap={fallback_cmap!r}"
             raise ValueError(msg)
         #
@@ -185,15 +182,11 @@ class ColorSelector:
         #
         for _ in range(self.max_iter or len(candidate_colors)):
             #
-            for color, color_lab in zip(
-                candidate_colors, candidate_lab, strict=True
-            ):
+            for color, color_lab in zip(candidate_colors, candidate_lab, strict=True):
                 if len(selected) >= n_colors:
                     return selected[:n_colors]
                 #
-                distance = float(
-                    np.linalg.norm(selected_lab - color_lab, axis=1).min()
-                )
+                distance = float(np.linalg.norm(selected_lab - color_lab, axis=1).min())
                 if distance >= min_distance:
                     selected.append(color)
                     selected_lab = np.vstack([selected_lab, color_lab])
@@ -341,9 +334,7 @@ class ColorMapNormalizer:
             colors=colors, values=tuple(keys), source=self.cmap, is_mapping=True
         )
 
-    def _colormap_to_colormap(
-        self, cmap: mcolors.Colormap
-    ) -> NormalizedColorMap:
+    def _colormap_to_colormap(self, cmap: mcolors.Colormap) -> NormalizedColorMap:
         """Convert a Matplotlib Colormap into a NormalizedColorMap.
 
         Requires that the colormap has enough colors to match 'n_colors'
@@ -354,22 +345,14 @@ class ColorMapNormalizer:
         """
         n_colors = (
             len(cmap.colors)
-            if self.n_colors is None
-            and hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
+            if self.n_colors is None and hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
             else self.n_colors
         )
-        if (
-            hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
-            and len(cmap.colors) >= n_colors
-        ):
+        if hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR) and len(cmap.colors) >= n_colors:
             colors = _normalize_to_colors(cmap.colors[:n_colors])
         else:
-            colors = _normalize_to_colors(
-                cmap(np.linspace(0, 1, n_colors))[:, :3]
-            )
-        return NormalizedColorMap(
-            colors=colors, values=self.values, source=self.cmap
-        )
+            colors = _normalize_to_colors(cmap(np.linspace(0, 1, n_colors))[:, :3])
+        return NormalizedColorMap(colors=colors, values=self.values, source=self.cmap)
 
     def _sequence_to_colormap(
         self, cmap: Sequence[ColorType | np.ndarray] | np.ndarray
@@ -433,16 +416,12 @@ class ColorMapNormalizer:
 
     def to_geopandas(self) -> mcolors.Colormap:
         """Export a Matplotlib colormap for GeoPandas."""
-        return self._continuous_colormap() or mcolors.ListedColormap(
-            self._color_rgbs()
-        )
+        return self._continuous_colormap() or mcolors.ListedColormap(self._color_rgbs())
 
     def to_datashader(
         self,
     ) -> (
-        Mapping[str, tuple[int, int, int]]
-        | list[tuple[int, int, int]]
-        | mcolors.Colormap
+        Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | mcolors.Colormap
     ):
         """Export a color map for Datashader."""
         continuous_cmap = self._continuous_colormap()
@@ -452,9 +431,7 @@ class ColorMapNormalizer:
         #
         cmap = self.normalize()
         #
-        colors = [
-            tuple(round(c * 255) for c in color.rgb) for color in cmap.colors
-        ]
+        colors = [tuple(round(c * 255) for c in color.rgb) for color in cmap.colors]
         #
         if self.categorical and cmap.values is not None:
             return dict(zip(cmap.values, colors, strict=True))
@@ -744,9 +721,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         arcsinh = da.arcsinh if isinstance(x, da.Array) else np.arcsinh
         return self.scaling * arcsinh(x / self.linear_width)
 
-    def _inverse_transform(
-        self, y: np.ndarray | da.Array
-    ) -> np.ndarray | da.Array:
+    def _inverse_transform(self, y: np.ndarray | da.Array) -> np.ndarray | da.Array:
         sinh = da.sinh if isinstance(y, da.Array) else np.sinh
         return self.linear_width * sinh(y / self.scaling)
 
@@ -775,9 +750,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
         # Match Normalize-like behavior: if vmin == vmax, map to zero.
         if mod is da:
-            return da.where(denom != 0, (t_data - t_min) / denom, 0).astype(
-                np.float32
-            )
+            return da.where(denom != 0, (t_data - t_min) / denom, 0).astype(np.float32)
 
         out = np.zeros_like(t_data, dtype=np.float32)
         np.divide(t_data - t_min, denom, out=out, where=denom != 0)
@@ -891,14 +864,10 @@ class ColorTransform:
 
     def _apply_multi_channel_scaling(self):
         #
-        colvector = self.image.stack(spatial=["y", "x"]).transpose(
-            "spatial", "c"
-        )
+        colvector = self.image.stack(spatial=["y", "x"]).transpose("spatial", "c")
         #
         if self.ctransform == "asinh":
-            norm = MultiChannelAsinhNorm(
-                channel_axis=-1, **self.ctransform_kwargs
-            )
+            norm = MultiChannelAsinhNorm(channel_axis=-1, **self.ctransform_kwargs)
             return norm(colvector.data)
         if self.ctransform == "linear":
             return colvector.compute()
@@ -915,9 +884,9 @@ class ColorTransform:
         """Apply the color transformation to the image data."""
         scaled_data = self._data_from_scaled_vector(scaled_vector)
         gamma = _reshape_param_to_ndim(self.gamma, scaled_vector.ndim, -1)
-        scaled_data = da.where(
-            scaled_data != 0, da.power(scaled_data, gamma), 0
-        ).astype(np.float32)
+        scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(
+            np.float32
+        )
         rgb_vec = da.dot(scaled_data, self.cmap)
         rgb_vec = da.clip(rgb_vec, 0, 1).astype(np.float32)
         shape = [self.image.sizes[d] for d in self.image.dims if d != "c"]

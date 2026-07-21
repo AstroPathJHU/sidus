@@ -127,9 +127,7 @@ class _QueryValidation:
     )
 
     @staticmethod
-    def resolve_value_key(
-        field: str, value: Any, kwargs: dict
-    ) -> tuple[Any, dict]:
+    def resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
         """Resolve the value key from the field alias if both are provided."""
         has_value_key = value is not None
         has_field_alias = field in kwargs
@@ -191,9 +189,7 @@ class _QueryValidation:
             TypeError: If the value is not of the expected type for the
                 operator.
         """
-        if operator in (QueryOperator.IN, QueryOperator.NOT_IN) and not _is_seq(
-            value
-        ):
+        if operator in (QueryOperator.IN, QueryOperator.NOT_IN) and not _is_seq(value):
             value = [value]
         #
         if operator == QueryOperator.EQ and _is_seq(value):
@@ -275,19 +271,13 @@ class QueryConfig:
         self.value, self.kwargs = _QueryValidation.resolve_value_key(
             self.field, self.value, self.kwargs
         )
-        self.operator = _QueryValidation.validate_operator(
-            self.value, self.operator
-        )
+        self.operator = _QueryValidation.validate_operator(self.value, self.operator)
         self.join = _QueryValidation.validate_join(self.join)
         if not self.is_noop():
-            self.value = _QueryValidation.validate_value(
-                self.value, self.operator
-            )
+            self.value = _QueryValidation.validate_value(self.value, self.operator)
 
     @classmethod
-    def from_inputs(
-        cls, field: str, value: Any | Mapping | None = None
-    ) -> Self:
+    def from_inputs(cls, field: str, value: Any | Mapping | None = None) -> Self:
         """Normalize user query input into an :class:`~.QueryConfig`.
 
         Args:
@@ -303,9 +293,7 @@ class QueryConfig:
         if isinstance(value, cls):
             return value
         if isinstance(value, Mapping):
-            fld_kwargs = _parse_dataclass_fields(
-                cls, value, positionals="field"
-            )
+            fld_kwargs = _parse_dataclass_fields(cls, value, positionals="field")
             return cls(field=str(field), **fld_kwargs)
         return cls(field=str(field), value=value)
 
@@ -348,9 +336,7 @@ class QueryConfig:
         Returns:
             A new :class:`~.QueryConfig` instance with updated keys.
         """
-        return QueryConfig.from_inputs(
-            self.field, {**self.to_dict("field"), **kwargs}
-        )
+        return QueryConfig.from_inputs(self.field, {**self.to_dict("field"), **kwargs})
 
     def get_query_keys(
         self, element_id: str, table: AnnData, *, strict: bool = False
@@ -479,8 +465,7 @@ class QueryConfigSet:
                 and isinstance(queries["queries"], Sequence)
             ):
                 return [
-                    QueryConfig(query.pop("field"), query)
-                    for query in queries["queries"]
+                    QueryConfig(query.pop("field"), query) for query in queries["queries"]
                 ]
             return [
                 QueryConfig.from_inputs(str(field), value)
@@ -534,11 +519,7 @@ class QueryConfigSet:
     def as_string(self) -> str:
         """Return a string representation of the query set."""
         return ", ".join(
-            [
-                str(q.to_dict(operators_as_strings=True))
-                for q in self.queries
-                if q.field
-            ]
+            [str(q.to_dict(operators_as_strings=True)) for q in self.queries if q.field]
         )
 
     def update_queries(self, key: str, value: Any) -> Self:
@@ -553,9 +534,7 @@ class QueryConfigSet:
             queries.append(new_query)
         return QueryConfigSet(queries=queries)
 
-    def is_table_valid(
-        self, element_id: str | None, table: ElementType | None
-    ) -> bool:
+    def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
         """Check if the query set is valid for the provided table.
 
         Args:
@@ -576,8 +555,7 @@ class QueryConfigSet:
             return True
         #
         return not any(
-            query.get_query_keys(element_id, table) is None
-            for query in self.queries
+            query.get_query_keys(element_id, table) is None for query in self.queries
         )
 
 
@@ -628,12 +606,8 @@ class QueryConfigNormalizer:
         groups: list[QueryConfigSet] | None = None,
         base_config: Mapping[str, Any] = MappingProxyType({}),
     ) -> None:
-        self.column: list[QueryConfigSet] = self._normalize_field(
-            "column", column
-        )
-        self.groups: list[QueryConfigSet] = self._normalize_field(
-            "groups", groups
-        )
+        self.column: list[QueryConfigSet] = self._normalize_field("column", column)
+        self.groups: list[QueryConfigSet] = self._normalize_field("groups", groups)
         self.base_config = dict(base_config)
 
     def __repr__(self) -> str:
@@ -651,9 +625,7 @@ class QueryConfigNormalizer:
             | Mapping[str, Any]
             | QueryConfig
             | QueryConfigSet
-            | Sequence[
-                str | Mapping[str, Any] | QueryConfig | QueryConfigSet | None
-            ]
+            | Sequence[str | Mapping[str, Any] | QueryConfig | QueryConfigSet | None]
             | None
         ) = None,
     ) -> list[QueryConfigSet]:
@@ -686,7 +658,7 @@ class QueryConfigNormalizer:
         return [QueryConfigSet.parse(item) for item in value]
 
     @classmethod
-    def normalize(cls, queries: Self | Mapping[str, Any]) -> Self:
+    def normalize(cls, queries: Self | Mapping[str, Any] | None) -> Self:
         """Normalize query fields inside a broader sample/element config.
 
         Normalizes by looking for ``"column"`` and ``"groups"`` in the
@@ -706,11 +678,11 @@ class QueryConfigNormalizer:
         if isinstance(queries, cls):
             return queries
         #
+        if queries is None:
+            return cls()
+        #
         if not isinstance(queries, Mapping):
-            msg = (
-                f"Expected a mapping or {cls.__name__}; got "
-                f"{type(queries).__name__!r}."
-            )
+            msg = f"Expected a mapping or {cls.__name__}; got {type(queries).__name__!r}."
             raise TypeError(msg)
         #
         queries = dict(queries)

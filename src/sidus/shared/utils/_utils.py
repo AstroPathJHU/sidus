@@ -21,14 +21,29 @@ from numpy.random import (
 from packaging.version import Version
 from pandas import CategoricalDtype, DataFrame, Series, concat
 from pandas.api.types import is_string_dtype
+from xarray import DataTree
 
 from sidus.shared._constants import DCONST
 
 
+def _is_mapping(value: Any) -> bool:
+    """Return True if the input is a mapping, excludes DataTree."""
+    return isinstance(value, Mapping) and not isinstance(value, DataTree)
+
+
 def _is_seq(value: Any) -> bool:
-    """Return True for list-like values, excluding strings and mappings."""
+    """Return ``True`` for list-like values with some exceptions.
+
+    Excludes strings, bytes, DataTree and mappings.
+
+    Args:
+        value: The value to check.
+
+    Returns:
+        bool: ``True`` if the value is a sequence, ``False`` otherwise.
+    """
     return isinstance(value, Sequence) and not isinstance(
-        value, str | bytes | Mapping
+        value, str | bytes | Mapping | DataTree
     )
 
 
@@ -108,9 +123,7 @@ def _get_std_title(s):
     return title.strip()
 
 
-def _series_to_category(
-    series: DataFrame | Series, col: str | None = None
-) -> Series:
+def _series_to_category(series: DataFrame | Series, col: str | None = None) -> Series:
     """Convert a series to category if not already done."""
     if isinstance(series, DataFrame):
         series = series.iloc[:, 0] if col is None else series[col]
@@ -125,9 +138,7 @@ def _column_to_category(df: DataFrame, col: str | None = None) -> None:
         df[col] = df[col].astype(str).astype("category")
 
 
-def _is_discrete(
-    series: DataFrame | Series, nunique: int = 50, col: str | None = None
-):
+def _is_discrete(series: DataFrame | Series, nunique: int = 50, col: str | None = None):
     """Determine if a pandas Series contains discrete values.
 
     From ChatGPT
@@ -239,12 +250,16 @@ def _parse_dataclass_fields(
     kwargs_kwargs = kwargs.pop("kwargs", {})
     kwargs = {**kwargs, **kwargs_kwargs}
     #
-    flds = cls.__dataclass_fields__
+    if hasattr(cls, "__dataclass_fields__"):
+        flds = cls.__dataclass_fields__
+    elif hasattr(cls, "model_fields"):
+        flds = cls.model_fields
+    else:
+        msg = f"Class {cls.__name__} is not a dataclass or Pydantic model."
+        raise TypeError(msg)
     #
     if positionals is not None:
-        positionals = (
-            [positionals] if isinstance(positionals, str) else positionals
-        )
+        positionals = [positionals] if isinstance(positionals, str) else positionals
         invalid_keys = [k for k in kwargs if k in positionals]
         if invalid_keys:
             msg = (
@@ -324,11 +339,7 @@ class RUtils:
             if Path(r_version).exists():
                 os.environ["R_HOME"] = str(r_version)
                 return
-            r_version = (
-                f"R-{r_version}"
-                if not r_version.startswith("R-")
-                else r_version
-            )
+            r_version = f"R-{r_version}" if not r_version.startswith("R-") else r_version
             if Path(r_path, r_version).exists():
                 os.environ["R_HOME"] = str(r_version)
                 return
@@ -381,9 +392,7 @@ class RUtils:
         utils = rpackages.importr("utils")
         utils.chooseCRANmirror(ind=1)
         packnames = ("BiocManager", "Seurat")
-        names_to_install = [
-            x for x in packnames if not rpackages.isinstalled(x)
-        ]
+        names_to_install = [x for x in packnames if not rpackages.isinstalled(x)]
 
         #
         if len(names_to_install) > 0:
@@ -467,10 +476,7 @@ class StratifiedSampler:
             )
         #
         if len(groupby_groups) != len(self.groups):
-            msg = (
-                "If groupby_groups is a list, it must match the "
-                "number of groups."
-            )
+            msg = "If groupby_groups is a list, it must match the number of groups."
             raise ValueError(msg)
         #
         if len(self.groups) == 1:
@@ -608,9 +614,7 @@ class StratifiedSampler:
         if self.groups is None or len(self.groups) == 0:
             if self.n_rows >= len(self.df.index):
                 return self.df.index.tolist()
-            return self._rng.choice(
-                self.df.index, self.n_rows, replace=False
-            ).tolist()
+            return self._rng.choice(self.df.index, self.n_rows, replace=False).tolist()
         group_indices, group_counts, total_n = self._group_and_summarize_rows()
         #
         if self.n_rows >= total_n:
@@ -622,9 +626,7 @@ class StratifiedSampler:
         if equal:
             allocated = self._allocate_equal_group_sizes(group_counts)
         else:
-            allocated = self._allocate_proportional_group_sizes(
-                group_counts, total_n
-            )
+            allocated = self._allocate_proportional_group_sizes(group_counts, total_n)
         inds = self._allocate_indices(group_indices, self.n_rows, allocated)
         #
         if as_dict:

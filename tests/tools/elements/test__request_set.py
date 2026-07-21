@@ -59,7 +59,7 @@ class TestElementRequestSetCandidates:
     ):
         """A sample default expands to one request per element type."""
         sample = ElementRequest(sampleid="sampleA")
-        request_set = ElementRequestSet([sample])
+        request_set = ElementRequestSet(sample=[sample])
         request_set.requests_across_samples()
         candidates = [c for _, c in request_set.iter_candidates()]
 
@@ -67,7 +67,7 @@ class TestElementRequestSetCandidates:
         element_types = ["images", "labels", "shapes", "points", "tables"]
         expected = [
             ElementCandidate(
-                ElementRequest(element_type=element_type, sampleid="sampleA"),
+                request=ElementRequest(element_type=element_type, sampleid="sampleA"),
                 sample=sample,
                 element=ElementRequest(element_type=element_type),
             )
@@ -97,7 +97,7 @@ class TestElementRequestSetCandidates:
         assert len(candidates) == 5
         assert candidates[:2] == [
             ElementCandidate(
-                ElementRequest(
+                request=ElementRequest(
                     name="cells",
                     element_id="cells",
                     element_type=DataElementType.SHAPES,
@@ -107,7 +107,7 @@ class TestElementRequestSetCandidates:
                 element=elements[0],
             ),
             ElementCandidate(
-                ElementRequest(
+                request=ElementRequest(
                     name="hires",
                     element_id="hires",
                     element_type=DataElementType.IMAGES,
@@ -121,9 +121,7 @@ class TestElementRequestSetCandidates:
     def test_requests_for_sample_uses_sample_default_when_no_elements(self):
         """A default sample request is retained when no elements are given."""
         request_set = ElementRequestSet(
-            sample=[
-                ElementRequest(sampleid="sampleA", kwargs={"foo": "sample"})
-            ]
+            sample=[ElementRequest(sampleid="sampleA", kwargs={"foo": "sample"})]
         )
         sample = request_set.sample[0]
 
@@ -144,7 +142,7 @@ class TestElementRequestSetCandidates:
 
         assert request_set.candidates["sampleA"] == [
             ElementCandidate(
-                ElementRequest(
+                request=ElementRequest(
                     element_id="cells",
                     element_type=DataElementType.SHAPES,
                     sampleid="sampleA",
@@ -170,14 +168,14 @@ class TestElementRequestSetCandidates:
         request_set.requests_across_samples(DataElementType.SHAPES)
         assert len(request_set.candidates["sampleA"]) == 2
         assert request_set.candidates["sampleA"][0] == ElementCandidate(
-            ElementRequest(
+            request=ElementRequest(
                 name="cells",
                 sampleid="sampleA",
             ),
             sample=request_set.sample[0],
         )
         assert request_set.candidates["sampleA"][1] == ElementCandidate(
-            ElementRequest(
+            request=ElementRequest(
                 name="other",
                 element_id="other_shapes",
                 sampleid="sampleA",
@@ -201,12 +199,8 @@ class TestElementRequestSetCandidates:
         request_set = ElementRequestSet(
             sample=[ElementRequest(name="cells", sampleid="sampleA")],
             element=[
-                ElementRequest(
-                    name="cells", element_id="a", element_type="shapes"
-                ),
-                ElementRequest(
-                    name="cells", element_id="b", element_type="shapes"
-                ),
+                ElementRequest(name="cells", element_id="a", element_type="shapes"),
+                ElementRequest(name="cells", element_id="b", element_type="shapes"),
             ],
         )
 
