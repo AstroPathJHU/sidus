@@ -53,15 +53,7 @@ Use these rules for work in this repository.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
 
-## Python environment selection
-
-- Use uv for Python versions, dependency installation, and command execution.
-- Run `uv sync` to create or update the local `.venv` from `uv.lock`.
-- Run project commands through uv, for example `uv run pytest tests`.
-- Do not use pip or Conda for project dependency management.
-
 ## Finish criteria
 
 Before completing a code change, verify that naming conventions, sidus table
 attrs, public wrappers, tests, and related documentation still agree.
-
