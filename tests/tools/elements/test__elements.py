@@ -7,6 +7,7 @@ from anndata import AnnData
 from spatialdata import SpatialData
 from xarray import DataArray
 
+from sidus import io
 from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -24,6 +25,7 @@ from sidus.tools.elements._elements import (
     tables,
 )
 from sidus.tools.elements._query_config import QueryConfigNormalizer
+from tests._helpers_tests import create_astropath_sample
 
 
 class TestDataElementType:
@@ -171,6 +173,22 @@ class TestElementRequestParser:
             sampleid="sampleA",
         )
 
+    def test_should_round_trip_serialized_request(self):
+        """Serialized requests reconstruct without derived or nested config drift."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="cells",
+            sampleid="sampleA",
+            column={"phenotype": "CD8"},
+            groups="region",
+            alpha=0.5,
+        )
+
+        serialized = request.model_dump()
+
+        assert "resolution_key" not in serialized
+        assert ElementRequest.model_validate(serialized) == request
+
     def test_should_raise_when_value_is_invalid(self):
         """Invalid values raise TypeError with element type and key context."""
         with pytest.raises(TypeError, match="Invalid input type for 'element'"):
@@ -239,6 +257,54 @@ class TestElementRequestDirectInput:
         )
         assert "sampleA_img_images" in sdata
 
+    def test_should_register_direct_shapes_in_sdata(self, polygon_small):
+        """Direct GeoDataFrame inputs infer shapes and retain their registration."""
+        sdata = SpatialData()
+
+        out = ElementRequest(
+            element_id=polygon_small,
+            name="cells",
+            sampleid="sampleA",
+            sdata=sdata,
+        )
+
+        assert out == ElementRequest(
+            name="cells_shapes",
+            element_id="sampleA_cells_shapes",
+            sampleid="sampleA",
+            element_type="shapes",
+            direct=True,
+            coordinate_system=None,
+        )
+        assert sdata.shapes["sampleA_cells_shapes"] is polygon_small
+
+    def test_should_register_direct_points_in_sdata(self, tmp_path):
+        """Direct Dask points infer points and retain their registration."""
+        sample_path = create_astropath_sample(
+            tmp_path, "1", cells=True, dbload=True, mergeconfig=True
+        )
+        points_data = io.load_astropath(
+            1, sample_path, cells_table=True, cells_boundaries=False
+        )["sampleid_1_cells_positions"]
+        sdata = SpatialData()
+
+        out = ElementRequest(
+            element_id=points_data,
+            name="positions",
+            sampleid="sampleA",
+            sdata=sdata,
+        )
+
+        assert out == ElementRequest(
+            name="positions_points",
+            element_id="sampleA_positions_points",
+            sampleid="sampleA",
+            element_type="points",
+            direct=True,
+            coordinate_system=None,
+        )
+        assert sdata.points["sampleA_positions_points"] is points_data
+
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
@@ -257,6 +323,21 @@ class TestElementRequestDirectInput:
         """Invalid values raise TypeError with element type and key context."""
         with pytest.raises(TypeError, match="Invalid input type for 'element_type'"):
             ElementRequest(element_type="tables", element_id=mock_image, name="cells")
+
+    def test_should_not_register_direct_element_when_request_is_invalid(self, mock_image):
+        """Direct registration occurs only after the whole request validates."""
+        sdata = SpatialData()
+
+        with pytest.raises(TypeError, match="`column` must be"):
+            ElementRequest(
+                element_type="images",
+                element_id=mock_image,
+                name="invalid",
+                sdata=sdata,
+                column=1.5,
+            )
+
+        assert "input_invalid_images" not in sdata
 
 
 class TestLayerHelpers:

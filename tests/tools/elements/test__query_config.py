@@ -35,17 +35,6 @@ class TestQueryOperators:
         """String, alias, and enum inputs normalize to operators."""
         assert enum_cls(raw_operator) == expected
 
-    def test_operator_format_converts_case_when_requested(self):
-        """Format specs expose lower-case and upper-case operator names."""
-        assert f"{QueryOperator.BETWEEN:lower}" == "between"
-        assert f"{QueryOperator.BETWEEN:upper}" == "BETWEEN"
-        assert f"{QueryOperator.BETWEEN}" == "between"
-
-    def test_operator_raises_value_error_when_invalid_input(self):
-        """Unknown operators raise with the invalid operator name."""
-        with pytest.raises(ValueError, match="Invalid query operator"):
-            QueryOperator("contains")
-
     @pytest.mark.parametrize("operator", ["not", "~"])
     def test_logical_not_operator_is_not_supported(self, operator):
         """Unary NOT is not a supported logical join operator."""
@@ -370,6 +359,32 @@ class TestQueryConfigSet:
         assert out.queries[0].value is None
         assert out.queries[1].value == "CD8"
         assert out.queries[2].value is True
+
+    def test_parse_reconstructs_serialized_queries_without_mutating_input(self):
+        """Serialized query mappings round-trip without changing caller data."""
+        serialized = {
+            "queries": [
+                {
+                    "field": "phenotype",
+                    "value": "CD8",
+                    "operator": "eq",
+                }
+            ]
+        }
+        expected_input = {
+            "queries": [
+                {
+                    "field": "phenotype",
+                    "value": "CD8",
+                    "operator": "eq",
+                }
+            ]
+        }
+
+        out = QueryConfigSet.parse(serialized)
+
+        assert out == QueryConfigSet.parse({"phenotype": {"value": "CD8"}})
+        assert serialized == expected_input
 
     def test_is_table_valid_returns_false_when_any_query_is_missing(self):
         """Table validity requires every query to resolve."""

@@ -113,7 +113,10 @@ class _ElementSelector:
             return list(possible_elements)
         #
         if self.element_type is not None and element_type in self.element_type:
-            msg = f"No {element_type} elements found in the data."
+            msg = (
+                f"Could not find any matching elements for 'label': '{element_type}' "
+                f"'sampleid': '{element_type}' in '{type(self.sdata).__name__}'."
+            )
             raise ValueError(msg)
         #
         return []
@@ -150,8 +153,8 @@ class _ElementSelector:
                 )
             if strict and not out:
                 msg = (
-                    "Could not find any matching elements for (label: "
-                    f"{request.element_id}, sampleid: {request.sampleid}) in "
+                    "Could not find any matching elements for 'label': "
+                    f"'{request.element_id}', sampleid: '{request.sampleid}' in "
                     "any element types."
                 )
                 raise ValueError(msg)
@@ -409,7 +412,7 @@ class _AnnotationParser:
             if (match := self._check_region_table_keys(element, table)) is not None:
                 matches[match].append(table.element_id)
         # resolve the highest precedence match, or return False if no matches
-        table_names = matches[max(matches)] if matches else []
+        table_names = matches[min(matches)] if matches else []
         if len(table_names) > 1:
             raise AnnotationTableLookupError(
                 element, ", ".join(table_names), query.as_string()

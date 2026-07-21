@@ -55,20 +55,22 @@ class TestLookupElement:
 
     def test_errors(self, mock_sdata):
         """Test lookup_element method raises expected errors."""
-        with pytest.raises(
-            ValueError, match="Either 'element label' or 'sampleid' must be"
-        ):
+        with pytest.raises(ValueError, match="Either element 'label' or 'sampleid'"):
             lookup_element(mock_sdata.shapes)
-        with pytest.raises(ValueError, match="Could not find any matching elements for"):
+        with pytest.raises(
+            ValueError, match="Could not find any matching elements for 'label'"
+        ):
             lookup_element(mock_sdata.shapes, "things", "test", expected=1)
 
         with pytest.raises(
-            ValueError, match="Expected 2 elements, but found 1 elements:"
+            ValueError, match="Expected '2' elements, but found '1' elements:"
         ):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected=2)
 
-        with pytest.raises(TypeError, match="Lookup element label must be a string"):
+        with pytest.raises(TypeError, match="Lookup element 'label' must be a string"):
             lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
-        with pytest.raises(TypeError, match="Lookup sampleid must be a string or int"):
+        with pytest.raises(
+            TypeError, match="Lookup element 'sampleid' must be a string or int"
+        ):
             lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)

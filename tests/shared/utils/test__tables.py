@@ -20,9 +20,7 @@ class TestUpdateSidusAttrs:
     def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(self):
         """Passing a SpatialData without a table_key should raise."""
         sdata = SpatialData()
-        with pytest.raises(
-            TypeError, match=r"input must be a SpatialData instance"
-        ):
+        with pytest.raises(TypeError, match="input must be a SpatialData instance"):
             update_sidus_attrs(sdata)
 
     def test_update_sidus_attrs_anndata(self, mock_sdata_param):
@@ -32,9 +30,7 @@ class TestUpdateSidusAttrs:
         sampleid = params["sampleid"]
         #
         table = sdata[f"{sampleid}_rna"]
-        updated = update_sidus_attrs(
-            table, datatype_key="rna", modality_key="visium"
-        )
+        updated = update_sidus_attrs(table, datatype_key="rna", modality_key="visium")
 
         # returns the same AnnData and sets attrs
         assert updated is table
@@ -69,12 +65,8 @@ class TestUpdateSidusAttrs:
         attrs = returned_table.uns[SIDUSCONST.ATTRS_KEY]
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col in returned_table.obs.columns
-        assert isinstance(
-            returned_table.obs[sample_col].dtype, CategoricalDtype
-        )
-        assert set(returned_table.obs[sample_col].astype(str).unique()) == {
-            "pt1"
-        }
+        assert isinstance(returned_table.obs[sample_col].dtype, CategoricalDtype)
+        assert set(returned_table.obs[sample_col].astype(str).unique()) == {"pt1"}
 
 
 class TestGetSidusKeys:
@@ -83,12 +75,12 @@ class TestGetSidusKeys:
     def test_get_sidus_keys_raises_for_non_anndata(self):
         """Passing a non-AnnData object should raise TypeError."""
         with pytest.raises(
-            TypeError, match=r"input must be a AnnData instance to get keys"
+            TypeError, match="input must be a AnnData instance to get keys"
         ):
             get_sidus_keys("not_anndata")
 
         with pytest.raises(
-            TypeError, match=r"input must be a AnnData instance to get keys"
+            TypeError, match="input must be a AnnData instance to get keys"
         ):
             get_sidus_keys({"dict": "object"})
 
@@ -98,9 +90,7 @@ class TestGetSidusKeys:
         df.index = df.index.astype(str)
         table = AnnData(obs=df)
 
-        datatype_key, merged_key, sampleid_key, modality_key = get_sidus_keys(
-            table
-        )
+        datatype_key, merged_key, sampleid_key, modality_key = get_sidus_keys(table)
         assert SIDUSCONST.ATTRS_KEY in table.uns
         assert datatype_key == "unknown"
         assert modality_key == "unknown"

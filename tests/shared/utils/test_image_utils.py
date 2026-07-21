@@ -87,9 +87,7 @@ class TestImageHelpers:
         ("scale", "expected"),
         [(0, "/scale0"), ("scale1", "scale1"), ("/scale0", "/scale0")],
     )
-    def test_validate_image_scale_should_resolve_supported_names(
-        self, scale, expected
-    ):
+    def test_validate_image_scale_should_resolve_supported_names(self, scale, expected):
         """Scale lookup accepts numeric, slash-prefixed, and plain labels."""
         out = iu._validate_image_scale(["/scale0", "scale1"], scale=scale)
 

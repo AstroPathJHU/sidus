@@ -199,6 +199,35 @@ class TestElementRequestNormalizerSamplesElements:
             )
         ]
 
+    def test_normalize_samples_expands_list_style_sample_mapping(self):
+        """List-style sample mappings use their sampleid as request scope."""
+        sample_input = [
+            {
+                "sampleid": "sampleA",
+                "column": "phenotype",
+                "elements": {"cells": {"element_type": "shapes"}},
+            }
+        ]
+
+        sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
+
+        assert sample_base["sampleA"].column == [QueryConfigSet.parse("phenotype")]
+        assert sample_elements == [
+            ElementRequest(
+                name="cells",
+                element_id="cells",
+                element_type="shapes",
+                sampleid="sampleA",
+            )
+        ]
+        assert sample_input == [
+            {
+                "sampleid": "sampleA",
+                "column": "phenotype",
+                "elements": {"cells": {"element_type": "shapes"}},
+            }
+        ]
+
     @pytest.mark.parametrize(
         ("sampleid", "expected", "column"),
         [
@@ -346,3 +375,74 @@ class TestElementRequestNormalizerInputs:
         assert isinstance(request_set, ElementRequestSet)
         assert isinstance(context, SpatialContext)
         assert len(request_set.element) > 0
+
+    def test_build_element_requests_preserves_sample_mapping_scopes(
+        self, mock_sdata_image
+    ):
+        """Sample mappings retain each sample scope and nested selector."""
+        _, request_set, _ = build_element_requests(
+            data=mock_sdata_image,
+            element_type="images",
+            sampleid={
+                "test": {"elements": "hires_image"},
+                "test2": None,
+            },
+        )
+
+        assert request_set.sample_base["test"].base_config == {}
+        assert request_set.sample_base["test2"].base_config == {}
+        assert request_set.sample == [
+            ElementRequest(
+                element_id="hires_image",
+                element_type="images",
+                sampleid="test",
+            ),
+            ElementRequest(sampleid="test2", element_type="images"),
+        ]
+
+    def test_build_element_requests_preserves_nested_sample_element_config(
+        self, mock_sdata_image
+    ):
+        """Nested sample element configs become scoped element requests."""
+        _, request_set, _ = build_element_requests(
+            data=mock_sdata_image,
+            element_type="shapes",
+            sampleid={
+                "test": {
+                    "column": "total_counts",
+                    "elements": {"cells": {"element_id": "shapes"}},
+                }
+            },
+        )
+
+        assert request_set.sample_base["test"].column == [
+            QueryConfigSet.parse("total_counts")
+        ]
+        assert request_set.sample == [
+            ElementRequest(
+                name="cells",
+                element_id="shapes",
+                element_type="shapes",
+                sampleid="test",
+            )
+        ]
+
+    def test_build_element_requests_normalizes_element_mapping_config(
+        self, mock_sdata_image
+    ):
+        """Element mapping aliases and kwargs become global element requests."""
+        _, request_set, _ = build_element_requests(
+            data=mock_sdata_image,
+            element_type="images",
+            sampleid="test",
+            images={"main": {"element_id": "hires_image", "alpha": 0.5}},
+        )
+
+        assert request_set.element == [
+            ElementRequest(
+                name="main",
+                element_id="hires_image",
+                element_type="images",
+                kwargs={"alpha": 0.5},
+            )
+        ]

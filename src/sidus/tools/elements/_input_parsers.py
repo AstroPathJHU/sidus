@@ -288,13 +288,26 @@ class ElementRequestNormalizer:
         #
         value = [value] if isinstance(value, str | int) else value
         if _is_seq(value):
+            sample_mappings = []
+            for entry in value:
+                if not _is_mapping(entry):
+                    continue
+                config = dict(entry)
+                sample = config.pop("sampleid", None)
+                if sample is None:
+                    base = (entry, type(entry).__name__)
+                    raise ValueError(self.UNSUPPORTED_SAMPLE_REQUEST % base)
+                sample_mappings.append((sample, config))
             # a list of ElementRequest objects or ElementTypes
-            other = [v for v in value if not isinstance(v, str | int)]
+            other = [
+                v for v in value if not isinstance(v, str | int) and not _is_mapping(v)
+            ]
             sample_elements = self.normalize(other)
             s = {r.sampleid for r in sample_elements if r.sampleid is not None}
             sample_configs = {sid: QueryConfigNormalizer() for sid in s}
             # scalars are used as sample keys for the sample configs
             value = {v: None for v in value if isinstance(v, str | int)}
+            value.update(sample_mappings)
         #
         if not value:
             return {}, sample_elements

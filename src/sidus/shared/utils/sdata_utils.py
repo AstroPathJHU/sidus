@@ -37,7 +37,7 @@ def _validate_lookup_elements(
     if not output:
         msg = (
             "Could not find any matching elements for"
-            f" (label: {label}, sampleid: {sampleid}) in {element_name}"
+            f" 'label': '{label}', 'sampleid': '{sampleid}' in '{element_name}'"
         )
         raise ValueError(msg)
     #
@@ -45,14 +45,13 @@ def _validate_lookup_elements(
         return output
     #
     if not isinstance(expected, int):
-        msg = f"'expected' must be None, bool, or int, got {type(expected)}"
+        msg = f"'expected' must be None, bool, or int, got '{type(expected)}'"
         raise TypeError(msg)
     #
     if len(output) != expected:
         msg = (
-            f"Expected {expected} elements, but found {len(output)} elements: "
-            f"{output} (label: {label}, sampleid: {sampleid}) in "
-            f"{element_name}"
+            f"Expected '{expected}' elements, but found '{len(output)}' elements: "
+            f"{output} 'label': '{label}', 'sampleid': '{sampleid}' in '{element_name}'"
         )
         raise ValueError(msg)
     #
@@ -144,17 +143,23 @@ def lookup_element(
     #
     if label is None and sampleid is None:
         msg = (
-            f"Either 'element label' or 'sampleid' must be provided"
-            f" for lookup in {element_name}."
+            "Either element 'label' or 'sampleid' must be provided "
+            f"for lookup in '{element_name}'."
         )
         raise ValueError(msg)
     #
     if label is not None and not isinstance(label, str):
-        msg = f"Lookup element label must be a string, got {type(label)}"
+        msg = (
+            "Lookup element 'label' must be a string, got "
+            f"expected 'label' of '{label}' with type '{type(label)}'"
+        )
         raise TypeError(msg)
     #
     if sampleid is not None and not isinstance(sampleid, (str, int)):
-        msg = f"Lookup sampleid must be a string or int, got {type(sampleid)}"
+        msg = (
+            "Lookup element 'sampleid' must be a string or int, got "
+            f"expected 'sampleid' of '{sampleid}' with type '{type(sampleid)}'"
+        )
         raise TypeError(msg)
 
     sampleid = str(sampleid) if sampleid is not None else None

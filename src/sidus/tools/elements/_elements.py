@@ -5,8 +5,7 @@ from dataclasses import dataclass, field, fields
 from typing import Annotated, Any, ClassVar, Self, TypeAlias
 
 from IPython.lib.pretty import pretty
-from pydantic import BaseModel, ConfigDict, Field
-from pydantic.fields import computed_field
+from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler
 from pydantic.functional_validators import BeforeValidator, model_validator
 from spatialdata import SpatialData
 from spatialdata.models import get_model
@@ -209,8 +208,8 @@ class ElementRequest(BaseModel):
     model_config = ConfigDict(
         extra="allow", revalidate_instances="always", coerce_numbers_to_str=True
     )
+    _DIRECT_REGISTRATION_KEY: ClassVar[str] = "_direct_element_registration"
 
-    @computed_field
     @property
     def resolution_key(
         self,
@@ -227,7 +226,7 @@ class ElementRequest(BaseModel):
         *,
         direct: bool = False,
         kwargs: Mapping[str, Any] | None = None,
-    ):
+    ) -> dict[str, Any]:
         """Return a dictionary representation of the request."""
         if isinstance(kwargs, QueryConfigNormalizer):
             kwargs = {
@@ -235,12 +234,20 @@ class ElementRequest(BaseModel):
                 "groups": kwargs.groups,
                 **kwargs.base_config,
             }
-        kwargs = dict(kwargs) or {}
-        if "kwargs" in kwargs and isinstance(kwargs["kwargs"], QueryConfigNormalizer):
-            kwargs["kwargs"] = {
-                "column": kwargs["kwargs"].column,
-                "groups": kwargs["kwargs"].groups,
-                **kwargs["kwargs"].base_config,
+        kwargs = dict(kwargs or {})
+        if "kwargs" in kwargs:
+            nested = kwargs.pop("kwargs")
+            if isinstance(nested, QueryConfigNormalizer):
+                normalized = nested
+            else:
+                nested = dict(nested)
+                base_config = nested.pop("base_config", {})
+                normalized = QueryConfigNormalizer.normalize({**base_config, **nested})
+            kwargs = {
+                **kwargs,
+                "column": normalized.column,
+                "groups": normalized.groups,
+                **normalized.base_config,
             }
         #
         return _parse_dataclass_fields(
@@ -264,8 +271,8 @@ class ElementRequest(BaseModel):
         *,
         coordinate_system: str | bool | None = None,
         kwargs: Mapping[str, Any] | None = None,
-    ) -> Self:
-        """Register a direct element in ``sdata`` and return its request.
+    ) -> dict[str, Any]:
+        """Prepare a direct element request and deferred registration.
 
         The generated element key has the form
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
@@ -284,11 +291,11 @@ class ElementRequest(BaseModel):
         if element_key in sdata:
             raise DirectElementAssignmentError(etype, element_key)
         #
-        sdata[element_key] = element_id
-        #
-        return ElementRequest._to_return_dict(
+        parsed = ElementRequest._to_return_dict(
             etype, element_key, sampleid, name, direct=True, kwargs=kwargs
         )
+        parsed[ElementRequest._DIRECT_REGISTRATION_KEY] = (sdata, element_key, element_id)
+        return parsed
 
     @staticmethod
     def _parse(
@@ -344,15 +351,27 @@ class ElementRequest(BaseModel):
         #
         raise ElementInputTypeError(element_type, e, sampleid, name)
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def validate(cls, data: Any) -> Any:
-        """Normalize nested data into a flat structure."""
+    def validate(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Normalize one request and register direct data after validation."""
         if isinstance(data, dict):
-            return ElementRequest._parse(**data)
-        if isinstance(data, ElementRequest):
-            return ElementRequest._parse(element=data)
-        return data
+            parsed = ElementRequest._parse(**data)
+        elif isinstance(data, ElementRequest):
+            parsed = ElementRequest._parse(element_id=data)
+        else:
+            return handler(data)
+        #
+        registration = parsed.pop(cls._DIRECT_REGISTRATION_KEY, None)
+        request = handler(parsed)
+        if registration is None:
+            return request
+        #
+        sdata, element_key, element = registration
+        if element_key in sdata:
+            raise DirectElementAssignmentError(request.element_type, element_key)
+        sdata[element_key] = element
+        return request
 
 
 def element_request(

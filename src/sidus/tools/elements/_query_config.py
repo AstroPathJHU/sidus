@@ -464,9 +464,12 @@ class QueryConfigSet:
                 and len(queries) == 1
                 and isinstance(queries["queries"], Sequence)
             ):
-                return [
-                    QueryConfig(query.pop("field"), query) for query in queries["queries"]
-                ]
+                normalized = []
+                for serialized_query in queries["queries"]:
+                    query_config = dict(serialized_query)
+                    field = query_config.pop("field")
+                    normalized.append(QueryConfig.from_inputs(field, query_config))
+                return normalized
             return [
                 QueryConfig.from_inputs(str(field), value)
                 for field, value in queries.items()

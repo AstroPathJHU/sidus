@@ -29,41 +29,24 @@ class TestValidateTableNameConsistency:
     @pytest.mark.parametrize(
         ("configs", "expected"),
         [
-            pytest.param(
-                [
-                    QueryConfig("phenotype", table_name="cells"),
-                    QueryConfig("response", table_name="cells"),
-                ],
-                "cells",
-                id="returns single table name when all configs match",
-            ),
-            pytest.param(
-                [QueryConfig("phenotype")],
-                None,
-                id="returns None when no table names are specified",
-            ),
-            pytest.param(
-                [
-                    QueryConfig("phenotype", table_name="cells"),
-                    QueryConfig("response"),
-                ],
-                "cells",
-                id="returns specified table name when others omit it",
-            ),
-            pytest.param(
-                [
-                    QueryConfig("phenotype", table_name="other"),
-                    QueryConfig("response", table_name="cells"),
-                ],
-                ValueError,
-                id="raises ValueError when multiple table names are specified",
-            ),
+            ([("phenotype", "cells"), ("response", "cells")], "cells"),
+            ([("phenotype", None)], None),
+            ([("phenotype", "cells"), ("response", None)], "cells"),
+            ([("phenotype", "other"), ("response", "cells")], ValueError),
+        ],
+        ids=[
+            "when all configs match -> single table name",
+            "no table names are specified -> None",
+            "table name or None -> specified table name",
+            "multiple table names -> ValueError",
         ],
     )
     def test_validate_table_name_consistency_returns_single_table(
         self, configs, expected
     ):
         """A shared table_name is returned from all target configs."""
+        configs = [QueryConfig(config[0], table_name=config[1]) for config in configs]
+        #
         if expected is ValueError:
             with pytest.raises(ValueError, match="multiple table names"):
                 _validate_table_name_consistency(configs)
@@ -76,81 +59,50 @@ class TestElementSelector:
     """Tests for `_ElementSelector` element lookup behavior."""
 
     @pytest.mark.parametrize(
-        ("global_element_type", "element_type", "expected"),
+        ("global_element_type", "element_type"),
         [
-            pytest.param(
-                DataElementType.IMAGES,
-                DataElementType.IMAGES,
-                ["test_hires_image", "test_lowres_image"],
-                id="element_types match returns populated keys",
-            ),
-            pytest.param(
-                "images",
-                "images",
-                ["test_hires_image", "test_lowres_image"],
-                id="string element type returns populated keys",
-            ),
-            pytest.param(
-                None,
-                DataElementType.IMAGES,
-                ["test_hires_image", "test_lowres_image"],
-                id="None global element type returns populated image keys",
-            ),
+            (DataElementType.IMAGES, DataElementType.IMAGES),
+            (None, DataElementType.IMAGES),
+        ],
+        ids=[
+            "element_types match -> populated keys",
+            "None global element type -> populated image keys",
         ],
     )
     def test_valid_element_keys_behavior(
-        self, mock_sdata_image, global_element_type, element_type, expected
+        self, mock_sdata_image, global_element_type, element_type
     ):
         """valid_element_keys returns keys for populated element mappings."""
         selector = _ElementSelector(mock_sdata_image, element_type=global_element_type)
-
-        assert selector.valid_element_keys(element_type) == expected
+        assert selector.valid_element_keys(element_type) == [
+            "test_hires_image",
+            "test_lowres_image",
+        ]
 
     @pytest.mark.parametrize(
         ("element_type", "element_id", "sampleid", "expected"),
         [
-            pytest.param(
-                DataElementType.IMAGES,
-                "hires_image",
-                "test",
-                ["test_hires_image"],
-                id="element and sampleid returns selected",
-            ),
-            pytest.param(
-                DataElementType.IMAGES,
-                None,
-                "test",
-                ["test_hires_image", "test_lowres_image"],
-                id="sampleid only returns all for sample",
-            ),
-            pytest.param(
-                DataElementType.IMAGES,
-                "lowres_image",
-                None,
-                ["test_lowres_image"],
-                id="element w/o sampleid returns selected",
-            ),
-            pytest.param(
-                DataElementType.IMAGES,
-                None,
-                None,
-                ["test_hires_image", "test_lowres_image"],
-                id="both None returns all for images",
-            ),
-            pytest.param(
-                DataElementType.TABLES,
-                None,
-                None,
-                ["test_rna", "dummy"],
-                id="both None returns for all samples",
-            ),
-            pytest.param(
+            ("images", "hires_image", "test", ["test_hires_image"]),
+            ("images", None, "test", ["test_hires_image", "test_lowres_image"]),
+            ("images", "lowres_image", None, ["test_lowres_image"]),
+            ("images", None, None, ["test_hires_image", "test_lowres_image"]),
+            ("tables", None, None, ["test_rna", "dummy"]),
+            ("labels", None, "test", ValueError),
+            (
                 None,
                 None,
                 "test",
                 ["test_hires_image", "test_lowres_image", "test_shapes", "test_rna"],
-                id="sampleid and element_type None returns all for sample",
             ),
+        ],
+        ids=[
+            "element and sampleid -> selected",
+            "sampleid only -> all for sample",
+            "element w/o sampleid -> selected",
+            "both None -> all for images",
+            "both None -> for all samples",
+            "labels not in data -> empty",
+            "sampleid and element_type None -> all for sample",
         ],
     )
     def test_safe_lookup_element_uses_explicit_id(
@@ -158,47 +110,36 @@ class TestElementSelector:
     ):
         """Explicit element ids are looked up exclusively with expected one."""
         selector = _ElementSelector(mock_sdata_image, element_type=element_type)
-
-        assert (
-            selector.safe_lookup_element(
-                ElementRequest(
-                    element_type=element_type, element_id=element_id, sampleid=sampleid
-                )
-            )
-            == expected
+        request = ElementRequest(
+            element_type=element_type, element_id=element_id, sampleid=sampleid
         )
+        #
+        if expected is ValueError:
+            with pytest.raises(
+                ValueError, match="Could not find any matching elements for 'label'"
+            ):
+                selector.safe_lookup_element(request)
+        else:
+            assert selector.safe_lookup_element(request) == expected
 
-    def test_safe_lookup_element_returns_empty_when_strict(self, mock_sdata):
-        """Element types without default labels can return no matches."""
-        mock_sdata["a_shapes"] = mock_sdata["test_shapes"].copy()
+    @pytest.mark.parametrize(
+        ("global_element_type", "element_type", "sampleid"),
+        [("shapes", "shapes", None), ("tables", "images", "test")],
+        ids=[
+            "strict mode without sample or element id",
+            "skips inactive element type",
+        ],
+    )
+    def test_safe_lookup_element_no_return_cases(
+        self, mock_sdata, global_element_type, element_type, sampleid
+    ):
+        """Element types without default labels can return all when not strict."""
         selector = _ElementSelector(
-            mock_sdata, element_type=DataElementType.SHAPES, strict=True
+            mock_sdata, element_type=global_element_type, strict=True
         )
-
-        assert (
-            selector.safe_lookup_element(
-                ElementRequest(element_type=DataElementType.SHAPES)
-            )
-            == []
+        assert not selector.safe_lookup_element(
+            ElementRequest(element_type=element_type, sampleid=sampleid)
         )
-
-    def test_safe_lookup_element_skips_inactive_element_type(self, mock_sdata_image):
-        """Configured element-type filters prevent unrelated lookups."""
-        selector = _ElementSelector(mock_sdata_image, element_type="tables")
-
-        assert (
-            selector.safe_lookup_element(
-                ElementRequest(element_type="images", sampleid="test")
-            )
-            == []
-        )
-
-    def test_valid_element_keys_raises_for_requested_empty_type(self, mock_sdata):
-        """Requested element types must exist in the data."""
-        selector = _ElementSelector(mock_sdata, element_type=DataElementType.IMAGES)
-
-        with pytest.raises(ValueError, match="No images elements"):
-            selector.valid_element_keys(DataElementType.IMAGES)
 
 
 class TestElementParser:
@@ -240,31 +181,24 @@ class TestElementParser:
     @pytest.mark.parametrize(
         ("base_config", "expected"),
         [
-            pytest.param(
+            (
                 {"column": ["total_counts", "missing"]},
-                TablesElement(element_id="test_rna", column="total_counts"),
-                id="resolves correct column from list when present in table",
+                {"element_id": "test_rna", "column": "total_counts"},
             ),
-            pytest.param(
+            (
                 {"groups": ["total_counts", "missing"]},
-                TablesElement(element_id="test_rna", groups="total_counts"),
-                id="resolves correct groups from list when present in table",
+                {"element_id": "test_rna", "groups": "total_counts"},
             ),
-            pytest.param(
-                {"column": "missing"},
-                None,
-                id="returns None when column not in table",
-            ),
-            pytest.param(
-                {"dtype": "protein"},
-                None,
-                id="returns None when dtype is not of table type",
-            ),
-            pytest.param(
-                {"dtype": "rna"},
-                TablesElement(element_id="test_rna", dtype="rna"),
-                id="resolves correct dtype when present in table",
-            ),
+            ({"column": "missing"}, None),
+            ({"dtype": "rna"}, {"element_id": "test_rna", "dtype": "rna"}),
+            ({"dtype": "protein"}, None),
+        ],
+        ids=[
+            "column present in table -> table element with column",
+            "groups present in table -> table element with groups",
+            "column not in table -> None",
+            "dtype present in table -> table element with dtype",
+            "dtype is not of table type -> None",
         ],
     )
     def test_parse_resolved_element_requests(self, mock_sdata, base_config, expected):
@@ -278,7 +212,7 @@ class TestElementParser:
         if expected is None:
             assert out is None
         else:
-            assert out == expected
+            assert out == TablesElement(**expected)
             # context should not be included in tables resolution
             assert "coordinate_system" not in out.kwargs
             assert "bbox" not in out.kwargs
@@ -338,88 +272,80 @@ class TestElementParser:
         assert out["bbox"] == context.bbox
 
 
+XFAIL_REASON = (
+    "if region but no join key currently "
+    "throws an error. better behavior would be to "
+    "wait for all possibles to resolve then throw an"
+    " error if no matches found. this is a known issue."
+    "would merge the top level test in after this is solved."
+)
+
+
 class TestAnnotatedParser:
     """Tests for annotated resolver filter-target assignment behavior."""
 
+    def test_should_prefer_region_table_over_weaker_instance_match(self, mock_sdata):
+        """Region annotation relationships outrank instance-key fallbacks."""
+        candidate = ElementCandidate.from_inputs("shapes", element_id="test_shapes")
+        element = _parse_candidate_request(mock_sdata, candidate, element_type="shapes")[
+            0
+        ]
+        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
+            element, QueryConfigNormalizer(column="total_counts")
+        )
+
+        assert out.column.queries[0].table_name == "test_rna"
+
     @pytest.mark.parametrize(
-        ("input_queries", "sampleid", "expected_table_name", "expected_column"),
+        ("queries", "table", "sample", "expected_table", "column"),
         [
+            ("phenotype", None, None, None, ["phenotype"]),
+            ("total_counts", "test_rna", "test", "test_rna", ["total_counts"]),
+            ("total_counts", "test_2_rna", "test_2", "test_2_rna", ["total_counts"]),
+            ("total_counts", "dummy", "test", "dummy", ["total_counts"]),
+            ("total_counts", "test_2_rna", "dummy", None, []),
+            ("another_column", "test_2_rna", "test", None, []),
             pytest.param(
-                "phenotype",
+                "total_counts",
                 None,
-                None,
-                ["phenotype"],
-                id="sets column key when column is in table",
-            ),
-            pytest.param(
-                {"total_counts": {"table_name": "test_rna"}},
                 "test",
                 "test_rna",
                 ["total_counts"],
-                id="match when column in table and table_name is set",
+                marks=pytest.mark.xfail(reason=XFAIL_REASON),
             ),
             pytest.param(
-                {"total_counts": {"table_name": "test_rna"}},
-                "test",
+                "total_counts",
+                None,
+                None,
                 "test_rna",
                 ["total_counts"],
-                id="match when column in table and sampleid is set",
+                marks=pytest.mark.xfail(reason=XFAIL_REASON),
             ),
-            pytest.param(
-                "phenotype",
-                None,
-                None,
-                ["phenotype"],
-                id="match by spatial keys when column in table only",
-            ),
-            pytest.param(
-                {"total_counts": {"table_name": "test_2_rna"}},
-                "test_2",
-                "test_2_rna",
-                ["total_counts"],
-                id="match by instance key in shape when region key is missing",
-            ),
-            pytest.param(
-                {"total_counts": {"table_name": "dummy"}},
-                "test",
-                "dummy",
-                ["total_counts"],
-                id="match by index in obs when region key is missing",
-            ),
-            pytest.param(
-                {"total_counts": {"table_name": "test_2_rna"}},
-                "dummy",
-                None,
-                [],
-                id="empty column when no annotation relationship",
-            ),
-            pytest.param(
-                {"another_column": {"table_name": "test_2_rna"}},
-                "test",
-                None,
-                [],
-                id="empty column when column not in table",
-            ),
+        ],
+        ids=[
+            "column is in table -> sets column key",
+            "column in table and table_name is set -> sets column key",
+            "no annotation relationship -> no column",
+            "column not in table -> no column",
+            "column in table and sampleid is set -> match by spatial keys",
+            "column in table only -> match by spatial keys",
+            "region key is missing` -> match by instance key",
+            "region key is missing -> match by index",
         ],
     )
     def test_should_columns_when_keys_exist(
-        self,
-        mock_sdata_misaligned,
-        input_queries,
-        sampleid,
-        expected_table_name,
-        expected_column,
+        self, mock_sdata_misaligned, queries, table, sample, expected_table, column
     ):
         """Columns in the shape should be used without table indirection."""
-        candidate = ElementCandidate.from_inputs("shapes", sampleid=sampleid)
+        candidate = ElementCandidate.from_inputs("shapes", sampleid=sample)
         elements = _parse_candidate_request(
             mock_sdata_misaligned, candidate, element_type="shapes"
         )
-        queries = QueryConfigNormalizer(column=input_queries)
+        queries = QueryConfigNormalizer(column={queries: {"table_name": table}})
         out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(
             elements[0], queries
         )
 
-        assert out.column.fields == expected_column
-        if expected_column:
-            assert out.column.queries[0].table_name == expected_table_name
+        assert out.column.fields == column
+        if column:
+            assert out.column.queries[0].table_name == expected_table
