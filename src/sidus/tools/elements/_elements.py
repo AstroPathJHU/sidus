@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from typing import Annotated, Any, ClassVar, Self
+from typing import Annotated, Any, ClassVar, Self, TypeAlias
 
 from IPython.lib.pretty import pretty
 from pydantic import BaseModel, ConfigDict, Field
@@ -868,3 +868,13 @@ class SpatialContext:
     def bbox(self, value: BBox | dict | tuple | None) -> None:
         """Set the bounding box for this context."""
         self._bbox = BBox.from_input(value)
+
+
+ElementObjectType: TypeAlias = (
+    ElementType
+    | ImagesElement
+    | LabelsElement
+    | ShapesElement
+    | PointsElement
+    | TablesElement
+)

@@ -15,17 +15,9 @@ from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._spatial import (
-    BBox,
-    BBoxInputType,
-    bbox_from_points_model,
-)
+from sidus.shared.utils._spatial import BBox, BBoxInputType, bbox_from_points_model
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import (
-    DataElementType,
-    PointsElement,
-    ShapesElement,
-)
+from sidus.tools.elements._elements import DataElementType, PointsElement, ShapesElement
 from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
@@ -54,10 +46,7 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame:
         """Filter the annotation by the bounding box."""
         _ = self.get_transformed_bbox(
-            element_id,
-            bbox=bbox,
-            scope=scope,
-            element_object=element_object,
+            element_id, bbox=bbox, scope=scope, element_object=element_object
         )
         return element_object
 
@@ -184,10 +173,7 @@ class ShapesHandler(AnnotatedHandler):
     ) -> GeoDataFrame:
         """Filter the shapes by the bounding box."""
         bbox = self.get_transformed_bbox(
-            element_id,
-            bbox=bbox,
-            scope=scope,
-            element_object=element_object,
+            element_id, bbox=bbox, scope=scope, element_object=element_object
         )
         bbox = box(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
         return element_object.loc[element_object.intersects(bbox)]
@@ -227,8 +213,7 @@ class PointsHandler(AnnotatedHandler):
         bbox = bbox_from_points_model(element)
         #
         transforms = self.get_transformation(
-            element_id,
-            self.get_coordinate_system(element_id=element_id),
+            element_id, self.get_coordinate_system(element_id=element_id)
         )
         #
         bbox = transform_bbox(bbox, transforms)
@@ -243,10 +228,7 @@ class PointsHandler(AnnotatedHandler):
     ) -> dd.DataFrame:
         """Filter the shapes by the bounding box."""
         bbox = self.get_transformed_bbox(
-            element_id,
-            bbox=bbox,
-            scope=scope,
-            element_object=element_object,
+            element_id, bbox=bbox, scope=scope, element_object=element_object
         )
         mask = None
 
@@ -317,17 +299,13 @@ def add_shape(
     kwargs = dict(kwargs)
     kwargs.setdefault(
         "transformations",
-        {
-            SpatialDataCONST.SCALE0: Identity(),
-            SpatialDataCONST.GLOBAL_CS: Identity(),
-        },
+        {SpatialDataCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if append and label in sdata.shapes:
         anno = sdata.shapes[label].copy()
         del sdata.shapes[label]
         sdata.shapes[label] = ShapesModel.parse(
-            pd.concat([anno, shape]).reset_index(drop=True),
-            **kwargs,
+            pd.concat([anno, shape]).reset_index(drop=True), **kwargs
         )
     else:
         sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)

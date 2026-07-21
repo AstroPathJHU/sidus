@@ -3,16 +3,11 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from types import MappingProxyType
-from typing import Any, TypeAlias
+from typing import Any
 
 from spatialdata import SpatialData, get_extent
-from spatialdata.transformations import (
-    BaseTransformation,
-    Identity,
-    get_transformation,
-)
+from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
-from sidus.shared._types import ElementType
 from sidus.shared.utils._spatial import BBox, BBoxInputType
 from sidus.shared.utils._utils import BaseStrEnum
 from sidus.shared.utils.sdata_utils import lookup_element
@@ -20,6 +15,7 @@ from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
+    ElementObjectType,
     ImagesElement,
     LabelsElement,
     PointsElement,
@@ -61,35 +57,18 @@ class ElementProperty:
 
 ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
     "bbox": ElementProperty(
-        name="bbox",
-        update_scope=UpdateScope.ELEMENT,
-        parser=BBox.from_input,
+        name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input
     ),
     "bounds": ElementProperty(
-        name="bounds",
-        update_scope=UpdateScope.BOTH,
-        parser=BBox.from_input,
+        name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input
     ),
     "coordinate_system": ElementProperty(
-        name="coordinate_system",
-        update_scope=UpdateScope.CONTEXT,
-        parser=lambda x: x,
+        name="coordinate_system", update_scope=UpdateScope.CONTEXT, parser=lambda x: x
     ),
     "scale": ElementProperty(
-        name="scale",
-        update_scope=UpdateScope.ELEMENT,
-        parser=lambda x: x,
+        name="scale", update_scope=UpdateScope.ELEMENT, parser=lambda x: x
     ),
 }
-
-ElementObjectType: TypeAlias = (
-    ElementType
-    | ImagesElement
-    | LabelsElement
-    | ShapesElement
-    | PointsElement
-    | TablesElement
-)
 
 
 class DataHandlerBase:
@@ -313,10 +292,7 @@ class DataHandlerBase:
             "config" key.
         """
         return self.query_elements(
-            element_id,
-            sampleid,
-            as_objects=as_objects,
-            include_configs=include_configs,
+            element_id, sampleid, as_objects=as_objects, include_configs=include_configs
         )
 
     def get_element(
@@ -343,10 +319,7 @@ class DataHandlerBase:
             The element object matching the specified filters.
         """
         matches = self.get_elements(
-            element_id,
-            sampleid,
-            as_objects=as_object,
-            include_configs=include_configs,
+            element_id, sampleid, as_objects=as_object, include_configs=include_configs
         )
         if len(matches) == 0:
             msg = (
@@ -578,9 +551,7 @@ class DataHandlerBase:
             bb = self.get_bbox(element_id=element.element_id)
             if bb is None:
                 bb = self.get_attr(
-                    "bounds",
-                    element_id=element.element_id,
-                    scope=UpdateScope.ELEMENT,
+                    "bounds", element_id=element.element_id, scope=UpdateScope.ELEMENT
                 )
             if bb is None:
                 msg = (
@@ -620,8 +591,7 @@ class DataHandlerBase:
             return
         #
         shape = get_extent(
-            self.sdata[element_id],
-            self.get_coordinate_system(element_id=element_id),
+            self.sdata[element_id], self.get_coordinate_system(element_id=element_id)
         )
         self.set_attrs(element_id, bounds=shape, scope=UpdateScope.ELEMENT)
 

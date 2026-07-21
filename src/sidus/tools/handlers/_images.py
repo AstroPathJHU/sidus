@@ -10,18 +10,13 @@ from typing import Any
 import numpy as np
 from spatialdata import SpatialData
 from spatialdata.models import Image2DModel
-from spatialdata.transformations import (
-    Identity,
-)
+from spatialdata.transformations import Identity
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared.utils._spatial import BBox, BBoxInputType
-from sidus.shared.utils.image_utils import (
-    ImageProperties,
-    _validate_image_scale,
-)
+from sidus.shared.utils.image_utils import ImageProperties, _validate_image_scale
 from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
@@ -48,10 +43,7 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
     kwargs = dict(kwargs)
     kwargs.setdefault(
         "transformations",
-        {
-            SpatialDataCONST.SCALE0: Identity(),
-            SpatialDataCONST.GLOBAL_CS: Identity(),
-        },
+        {SpatialDataCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if not isinstance(image, DataArray):
         kwargs.setdefault("dims", SpatialDataCONST.DEF_IMAGE_DIMS)
@@ -68,9 +60,7 @@ def _get_bbox_edges(min_samples: int, max_samples: int, props: ImageProperties):
     edge_max = bbox[:, 1]
     #
     n_samples = np.clip(
-        int(np.sqrt(props.shape[0] * props.shape[1])),
-        min_samples,
-        max_samples,
+        int(np.sqrt(props.shape[0] * props.shape[1])), min_samples, max_samples
     )
     #
     y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
@@ -103,9 +93,7 @@ class ImageHandler(DataHandlerBase):
     element_type = DataElementType.IMAGES
 
     def _image_at_scale(
-        self,
-        element_id: str | None = None,
-        scale: str | int | None = None,
+        self, element_id: str | None = None, scale: str | int | None = None
     ) -> DataArray:
         """Get the full size image at the selected scale.
 

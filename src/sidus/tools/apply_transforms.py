@@ -72,7 +72,10 @@ class ApplyTransforms:
         self.inverse = inverse
         self._displacement_interp = asdict(
             TransformInterpolationArgs(
-                **{**DCONST.DISPLACEMENT_INTERP, **displacement_interp}
+                **{
+                    **DCONST.DISPLACEMENT_INTERP,
+                    **displacement_interp,
+                }
             )
         )
 
@@ -114,11 +117,7 @@ class ApplyTransforms:
         return self.transforms
 
     def _apply_affine_transform_to_points(
-        self,
-        coords: np.ndarray,
-        affine: BaseTransformation,
-        *,
-        invert: bool = False,
+        self, coords: np.ndarray, affine: BaseTransformation, *, invert: bool = False
     ):
         """Apply an affine transform to the input data."""
         affine = affine.to_affine_matrix(("y", "x"), ("y", "x"))
@@ -167,9 +166,7 @@ class ApplyTransforms:
         return coords + du
 
     def _apply_transform(
-        self,
-        coords: np.ndarray,
-        tform: BaseTransformation,
+        self, coords: np.ndarray, tform: BaseTransformation
     ) -> np.ndarray:
         """Apply a single transform to the input points."""
         if isinstance(tform, Displacements):
@@ -383,9 +380,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         return y_edges, x_edges
 
     def _infer_output_domain(
-        self,
-        min_samples: int = 32,
-        max_samples: int = 256,
+        self, min_samples: int = 32, max_samples: int = 256
     ) -> dict[str, np.ndarray | tuple[int, int]]:
         """Infer output domain by forward-transforming edge-sampled bounds.
 

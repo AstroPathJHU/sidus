@@ -24,11 +24,7 @@ from sidus.shared.utils._tables import (
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import DataElementType
-from sidus.tools.elements._query_config import (
-    QueryConfig,
-    QueryConfigSet,
-    QueryOperator,
-)
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet, QueryOperator
 from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
@@ -227,10 +223,7 @@ class TablesHandler(DataHandlerBase):
         return self.sdata[tables[0]]
 
     def get_tables_to_iter(
-        self,
-        *,
-        on_project: bool = True,
-        on_samples: bool = True,
+        self, *, on_project: bool = True, on_samples: bool = True
     ) -> list:
         """Builds a list of tables to iter on based on the input."""
         if self.table_name is not None:
@@ -504,9 +497,7 @@ class AwkwardFilter:
         return ak.prod(obsm_mask, axis=0) == 1
 
     def get_queries_data(
-        self,
-        common_mask: np.ndarray | None,
-        awkward_mask: ak.Array | None = None,
+        self, common_mask: np.ndarray | None, awkward_mask: ak.Array | None = None
     ) -> ak.Array | None:
         """Combine all non-no-op filters with logical AND.
 
