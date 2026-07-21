@@ -29,4 +29,4 @@ repos:
     rev: 0.11.30
     hooks:
       - id: uv-lock
-    stages: [pre-push]
+        stages: [pre-push]
