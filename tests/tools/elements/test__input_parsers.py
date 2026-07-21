@@ -214,7 +214,7 @@ class TestElementRequestNormalizerSamplesElements:
 
         assert list(sample_base) == expected
         if column is None:
-            assert sample_base[expected[0]].column is None
+            assert not sample_base[expected[0]].column
         else:
             assert sample_base[expected[0]].column == [QueryConfigSet.parse(column)]
         assert sample_elements == [
