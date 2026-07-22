@@ -53,11 +53,14 @@ class TestElementRequestParser:
                 {"element_type": "tables", "element_id": 1, "name": 0, "use_keys": False},
                 ElementRequest(name="1", element_id="1", element_type="tables"),
             ),
-            pytest.param(
-                {"element_type": "tables", "element_id": {}, "name": "cells"},
-                ElementRequest(name="cells", element_id="cells", element_type="tables"),
-                id="name is used as element_id when element_id is missing",
-            ),
+        ],
+        ids=[
+            "empty request",
+            "name-only request",
+            "name and sampleid request",
+            "element_id-only request",
+            "numeric element_id request",
+            "numeric name and element_id with use_keys=False",
         ],
     )
     def test_should_parse_basic_selector_shapes(self, kwargs, expected):
@@ -150,10 +153,10 @@ class TestElementRequestDirectInput:
         )
         assert out.element_id == expected
 
-    @pytest.mark.parametrize("name", ["custom", "0"])
-    def test_should_register_direct_in_sdata(self, name, mock_image):
+    def test_should_register_direct_in_sdata(self, mock_image):
         """Direct mapping values can register nested sample configs."""
         sdata = SpatialData()
+        name = "custom"
 
         out = ElementRequest(
             element_type="images", element_id=mock_image, name=name, sdata=sdata

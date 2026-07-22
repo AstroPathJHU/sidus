@@ -114,32 +114,6 @@ class TestQueryConfig:
 
         assert out == {"field": "phenotype", "value": "CD8"}
 
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [(None, True), ("*", True), ("CD8", False)],
-    )
-    def test_is_noop_returns_true_when_query_is_unconstrained(self, value, expected):
-        """None and wildcard values are unconstrained queries."""
-        assert QueryConfig(field="phenotype", value=value).operator.is_noop() is expected
-
-    def test_is_noop_handles_array_values(self):
-        """Array-like values should not trigger ambiguous wildcard checks."""
-        config = QueryConfig(field="score", value=np.array([1, 2]))
-
-        assert not config.operator.is_noop()
-
-    def test_in_operator_wraps_scalar_value(self):
-        """Explicit IN queries convert scalar values to one-item lists."""
-        config = QueryConfig(field="phenotype", value="CD8", operation="in")
-
-        assert config.operator.operation == Operation.IN
-        assert config.value == ["CD8"]
-
-    def test_invalid_join_operator_raises_value_error(self):
-        """Removed or unknown join operators fail during normalization."""
-        with pytest.raises(ValueError, match="Invalid query operator"):
-            QueryConfig(field="score", value=1, join="not")
-
     def test_mapping_value_and_field_alias_must_match(self):
         """Conflicting value and field alias entries raise clearly."""
         with pytest.raises(ValueError, match=r"received both"):
@@ -151,76 +125,6 @@ class TestQueryConfig:
             field="phenotype", value={"value": ["CD8"], "phenotype": ["CD8"]}
         )
         assert config.value == ["CD8"]
-
-    def test_eq_operator_rejects_sequence_value(self):
-        """Explicit EQ queries require scalar values."""
-        with pytest.raises(ValueError, match="require a scalar value"):
-            QueryConfig(field="phenotype", value=["CD8"], operation="eq")
-
-    @pytest.mark.parametrize("operation", ["gt", "ge", "lt", "le"])
-    def test_numeric_operation_rejects_non_numeric_value(self, operation):
-        """Comparison queries require numeric values."""
-        with pytest.raises(TypeError, match="require a numeric value"):
-            QueryConfig(field="score", value="high", operation=operation)
-
-    @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
-    def test_between_operation_rejects_invalid_value(self, value):
-        """BETWEEN queries require exactly two numeric values."""
-        with pytest.raises(ValueError, match="sequence of two"):
-            QueryConfig(field="score", value=value, operation="between")
-
-    @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
-    def test_bitwise_operations_raise_not_implemented_error(self, operation):
-        """Bitwise query operations are intentionally not implemented."""
-        with pytest.raises(NotImplementedError, match="not implemented"):
-            QueryConfig(field="flags", value=1, operation=operation)
-
-    @pytest.mark.parametrize(
-        ("operation", "expected"),
-        [
-            ("eq", [False, True, False]),
-            ("ne", [True, False, True]),
-            ("gt", [False, False, True]),
-            ("ge", [False, True, True]),
-            ("lt", [True, False, False]),
-            ("le", [True, True, False]),
-        ],
-    )
-    def test_apply_returns_boolean_mask_when_operation_is_supported(
-        self, operation, expected
-    ):
-        """Supported scalar operations return value-level boolean masks."""
-        config = QueryConfig(field="score", value=2, operation=operation)
-
-        out = config.operator.apply(np.array([1, 2, 3]))
-
-        np.testing.assert_array_equal(out, np.array(expected))
-
-    def test_apply_returns_boolean_mask_when_operation_is_between(self):
-        """BETWEEN applies inclusive lower and upper bounds."""
-        config = QueryConfig(field="score", value=[2, 4], operation="between")
-
-        out = config.operator.apply(np.array([1, 2, 3, 4, 5]))
-
-        np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
-
-    @pytest.mark.parametrize(
-        ("join", "expected"),
-        [
-            ("and", [False, False, True]),
-            ("or", [True, True, True]),
-            ("xor", [True, True, False]),
-        ],
-    )
-    def test_apply_join_returns_joined_mask_when_binary_join(self, join, expected):
-        """Binary logical joins combine this and existing query masks."""
-        config = QueryConfig(field="score", value=2, join=join)
-        values = np.array([True, False, True])
-        other = np.array([False, True, True])
-
-        out = config.operator.apply_join(values, other)
-
-        np.testing.assert_array_equal(out, np.array(expected))
 
 
 class TestQueryConfigSet:

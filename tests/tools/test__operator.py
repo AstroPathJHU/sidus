@@ -1,8 +1,9 @@
 """tests for sidus.tools._operator.py."""
 
+import numpy as np
 import pytest
 
-from sidus.tools._operator import LogicalOperation, Operation
+from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
 
 
 class TestQueryOperators:
@@ -38,3 +39,96 @@ class TestQueryOperators:
         """Unary NOT is not a supported logical join operator."""
         with pytest.raises(ValueError, match="Invalid query operator"):
             LogicalOperation(operator)
+
+
+class TestQueryOperator:
+    """Tests for query operator validation and mask application."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [(None, True), ("*", True), ("CD8", False)],
+    )
+    def test_is_noop_returns_expected_value_for_query_value(self, value, expected):
+        """None and wildcard values are unconstrained queries."""
+        assert QueryOperator(value=value).is_noop() is expected
+
+    def test_is_noop_returns_false_for_array_value(self):
+        """Array-like values do not trigger an ambiguous wildcard check."""
+        assert not QueryOperator(value=np.array([1, 2])).is_noop()
+
+    def test_normalizes_scalar_value_to_list_when_operation_is_in(self):
+        """Explicit IN queries convert scalar values to one-item lists."""
+        operator = QueryOperator(value="CD8", operation="in")
+
+        assert operator.operation == Operation.IN
+        assert operator.value == ["CD8"]
+
+    def test_raises_value_error_when_join_operator_is_invalid(self):
+        """Removed or unknown join operators fail during normalization."""
+        with pytest.raises(ValueError, match="Invalid query operator"):
+            QueryOperator(value=1, join="not")
+
+    def test_raises_value_error_when_eq_value_is_a_sequence(self):
+        """Explicit EQ queries require scalar values."""
+        with pytest.raises(ValueError, match="require a scalar value"):
+            QueryOperator(value=["CD8"], operation="eq")
+
+    @pytest.mark.parametrize("operation", ["gt", "ge", "lt", "le"])
+    def test_raises_type_error_when_comparison_value_is_not_numeric(self, operation):
+        """Comparison queries require numeric values."""
+        with pytest.raises(TypeError, match="require a numeric value"):
+            QueryOperator(value="high", operation=operation)
+
+    @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
+    def test_raises_value_error_when_between_value_is_invalid(self, value):
+        """BETWEEN queries require exactly two numeric values."""
+        with pytest.raises(ValueError, match="sequence of two"):
+            QueryOperator(value=value, operation="between")
+
+    @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
+    def test_raises_not_implemented_error_when_operation_is_bitwise(self, operation):
+        """Bitwise query operations are intentionally not implemented."""
+        with pytest.raises(NotImplementedError, match="not implemented"):
+            QueryOperator(value=1, operation=operation)
+
+    @pytest.mark.parametrize(
+        ("operation", "expected"),
+        [
+            ("eq", [False, True, False]),
+            ("ne", [True, False, True]),
+            ("gt", [False, False, True]),
+            ("ge", [False, True, True]),
+            ("lt", [True, False, False]),
+            ("le", [True, True, False]),
+        ],
+    )
+    def test_apply_returns_expected_mask_for_scalar_operation(self, operation, expected):
+        """Supported scalar operations return value-level boolean masks."""
+        out = QueryOperator(value=2, operation=operation).apply(np.array([1, 2, 3]))
+
+        np.testing.assert_array_equal(out, np.array(expected))
+
+    def test_apply_returns_expected_mask_when_operation_is_between(self):
+        """BETWEEN applies inclusive lower and upper bounds."""
+        out = QueryOperator(value=[2, 4], operation="between").apply(
+            np.array([1, 2, 3, 4, 5])
+        )
+
+        np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
+
+    @pytest.mark.parametrize(
+        ("join", "expected"),
+        [
+            ("and", [False, False, True]),
+            ("or", [True, True, True]),
+            ("xor", [True, True, False]),
+        ],
+    )
+    def test_apply_join_returns_expected_mask_for_binary_join(self, join, expected):
+        """Binary logical joins combine this and existing query masks."""
+        values = np.array([True, False, True])
+        other = np.array([False, True, True])
+
+        out = QueryOperator(value=2, join=join).apply_join(values, other)
+
+        np.testing.assert_array_equal(out, np.array(expected))
