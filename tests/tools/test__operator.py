@@ -66,6 +66,18 @@ class TestQueryOperator:
             "include": True,
         }
 
+    def test_normalizes_explicit_none_defaults(self):
+        """Explicit None values use the inferred operation and default join."""
+        operator = QueryOperator(value=["CD8"], operation=None, join=None)
+
+        assert operator.operation == Operation.IN
+        assert operator.join == LogicalOperation.AND
+
+    def test_rejects_extra_fields(self):
+        """Unknown fields fail validation instead of being silently ignored."""
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            QueryOperator(value="CD8", unknown=True)
+
     def test_raises_validation_error_when_assigning_to_frozen_field(self):
         """Query operator fields cannot be changed after validation."""
         operator = QueryOperator(value="CD8")

@@ -68,8 +68,10 @@ class QueryOperator(BaseModel):
         value: Scalar, sequence, ``None``, or ``"*"`` query value. ``None``
             and ``"*"`` are treated as unconstrained queries by
             :meth:`is_noop`.
-        operator: Optional query operator. String inputs are normalized to
+        operation: Optional query operation. String inputs are normalized to
             :class:`~.Operation` during initialization.
+        join: Optional logical join. String inputs are normalized to
+            :class:`~.LogicalOperation` during initialization.
         include: Whether matching values should be included by downstream
             filters.
     """
