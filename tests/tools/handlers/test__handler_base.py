@@ -3,11 +3,7 @@
 import pytest
 
 from sidus.shared.utils._spatial import BBox
-from sidus.tools.elements._elements import (
-    ImagesElement,
-    SpatialContext,
-    TablesElement,
-)
+from sidus.tools.elements._elements import ImagesElement, SpatialContext, TablesElement
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesHandler
 
@@ -15,9 +11,7 @@ from sidus.tools.handlers._tables import TablesHandler
 class TestDataHandlerBase:
     """Focused tests for shared handler utilities in DataHandlerBase."""
 
-    def test_should_copy_sequence_and_expose_collection_helpers(
-        self, mock_sdata_image
-    ):
+    def test_should_copy_sequence_and_expose_collection_helpers(self, mock_sdata_image):
         """Constructor should store list copy and expose collection helpers."""
         elements = (
             ImagesElement(
@@ -63,9 +57,7 @@ class TestDataHandlerBase:
         by_sample = handler.element_ids(sampleid="test", by_sample=True)
         assert by_sample == {"test": ["test_hires_image", "test_lowres_image"]}
 
-        got = handler.get_element(
-            element_id="test_hires_image", as_object=False
-        )
+        got = handler.get_element(element_id="test_hires_image", as_object=False)
         assert got.element_id == "test_hires_image"
 
         with pytest.raises(ValueError, match="No elements found"):
@@ -74,9 +66,7 @@ class TestDataHandlerBase:
         with pytest.raises(ValueError, match="Multiple elements found"):
             handler.get_element(sampleid="test", as_object=False)
 
-    def test_should_return_objects_and_configs_when_requested(
-        self, mock_sdata_image
-    ):
+    def test_should_return_objects_and_configs_when_requested(self, mock_sdata_image):
         """Object/config toggles should return expected payload format."""
         elements = [
             ImagesElement(
@@ -95,9 +85,7 @@ class TestDataHandlerBase:
         assert out["element_id"] == "test_hires_image"
         assert out["sampleid"] == "test"
 
-    def test_from_inputs_should_validate_handler_typing_and_cls_kwargs(
-        self, mock_sdata
-    ):
+    def test_from_inputs_should_validate_handler_typing_and_cls_kwargs(self, mock_sdata):
         """from_inputs should require typed handlers and pass cls kwargs."""
         with pytest.raises(TypeError, match="typed handler class"):
             DataHandlerBase.from_inputs(mock_sdata, sampleid="test")
@@ -136,29 +124,20 @@ class TestDataHandlerBase:
         )
 
         # context fallback for context-scoped property
-        assert (
-            handler.get_coordinate_system(element_id="test_hires_image")
-            == "global"
-        )
+        assert handler.get_coordinate_system(element_id="test_hires_image") == "global"
 
         # unknown attrs go to element.kwargs
         handler.set_attrs(element_id="test_hires_image", custom_label="abc")
-        got_element = handler.get_element(
-            element_id="test_hires_image", as_object=False
-        )
+        got_element = handler.get_element(element_id="test_hires_image", as_object=False)
         assert got_element.kwargs["custom_label"] == "abc"
 
         # exercise BOTH behavior by patching registry for this test only
         handler.set_attrs(element_id="test_hires_image", bounds=(0, 10, 1, 9))
         assert handler.context.bounds == BBox.from_input((0, 10, 1, 9))
-        got_element = handler.get_element(
-            element_id="test_hires_image", as_object=False
-        )
+        got_element = handler.get_element(element_id="test_hires_image", as_object=False)
         assert getattr(got_element, "bounds", None) is None
 
-    def test_bounds_should_support_bbox_and_tables_guard(
-        self, mock_sdata_image
-    ):
+    def test_bounds_should_support_bbox_and_tables_guard(self, mock_sdata_image):
         """Spatial bounds APIs should set bbox and guard table-only handlers."""
         images = [
             ImagesElement(
@@ -190,8 +169,6 @@ class TestDataHandlerBase:
                 sampleid="test",
             )
         ]
-        table_handler = TablesHandler(
-            mock_sdata_image, table_elements, SpatialContext()
-        )
+        table_handler = TablesHandler(mock_sdata_image, table_elements, SpatialContext())
         with pytest.raises(NotImplementedError, match="cannot be computed"):
             _ = table_handler.get_attr("bounds", scope="context")

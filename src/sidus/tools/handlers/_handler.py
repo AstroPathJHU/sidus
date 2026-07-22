@@ -5,10 +5,11 @@ from typing import Self
 
 from spatialdata import SpatialData
 
-from sidus.shared.utils._spatial import BBox, BBoxInputType
+from sidus.shared._types import BBoxInputType
+from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.sdata_utils import lookup_element
+from sidus.tools._datafilters import TablesFilter
 from sidus.tools.elements._elements import (
-    DataElementType,
     ImagesElement,
     LabelsElement,
     PointsElement,
@@ -17,10 +18,11 @@ from sidus.tools.elements._elements import (
     TablesElement,
 )
 from sidus.tools.elements._resolver import resolve_elements
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._handler_base import UpdateScope
 from sidus.tools.handlers._images import ImageHandler
-from sidus.tools.handlers._tables import TablesFilter, TablesHandler
+from sidus.tools.handlers._tables import TablesHandler, tables_filter_from_handler
 
 
 class ElementHandler:
@@ -254,7 +256,7 @@ class ElementHandler:
 
     def tables_filter(self, *args, **kwargs) -> TablesFilter:
         """Get a :class:`~.TablesFilter` instance for the specified table."""
-        return TablesFilter.from_handler(self.tables, *args, **kwargs)
+        return tables_filter_from_handler(self.tables, *args, **kwargs)
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:

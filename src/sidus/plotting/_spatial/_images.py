@@ -13,11 +13,8 @@ from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared.utils.image_utils import ImageProperties
 from sidus.tools._colors import ColorTransform
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ElementRequest,
-    ImagesElement,
-)
+from sidus.tools.elements._elements import ElementRequest, ImagesElement
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._images import ImageHandler
 
 

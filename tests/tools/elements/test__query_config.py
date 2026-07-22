@@ -6,40 +6,12 @@ import numpy as np
 import pytest
 from anndata import AnnData
 
-from sidus.shared.utils._tables import update_sidus_attrs
+from sidus.tools._operator import Operation
 from sidus.tools.elements._query_config import (
-    LogicalOperator,
     QueryConfig,
     QueryConfigNormalizer,
     QueryConfigSet,
-    QueryOperator,
 )
-
-
-class TestQueryOperators:
-    """Tests for query and logical operator normalization helpers."""
-
-    @pytest.mark.parametrize(
-        ("enum_cls", "raw_operator", "expected"),
-        [
-            (QueryOperator, "eq", QueryOperator.EQ),
-            (QueryOperator, "==", QueryOperator.EQ),
-            (QueryOperator, "IN", QueryOperator.IN),
-            (QueryOperator, QueryOperator.GT, QueryOperator.GT),
-            (LogicalOperator, "and", LogicalOperator.AND),
-            (LogicalOperator, "&", LogicalOperator.AND),
-            (LogicalOperator, "xor", LogicalOperator.XOR),
-        ],
-    )
-    def test_operator_normalizes_when_valid_input(self, enum_cls, raw_operator, expected):
-        """String, alias, and enum inputs normalize to operators."""
-        assert enum_cls(raw_operator) == expected
-
-    @pytest.mark.parametrize("operator", ["not", "~"])
-    def test_logical_not_operator_is_not_supported(self, operator):
-        """Unary NOT is not a supported logical join operator."""
-        with pytest.raises(ValueError, match="Invalid query operator"):
-            LogicalOperator(operator)
 
 
 class TestQueryConfig:
@@ -51,21 +23,21 @@ class TestQueryConfig:
 
         assert isinstance(config, QueryConfig)
         assert config.value is None
-        assert config.operator == QueryOperator.EQ
+        assert config.operator.operation == Operation.EQ
 
     def test_from_inputs_stores_sequence_value(self):
         """Sequences are stored as the query value."""
         config = QueryConfig.from_inputs(field="phenotype", value=["CD8", "Treg"])
 
         assert config.value == ["CD8", "Treg"]
-        assert config.operator == QueryOperator.IN
+        assert config.operator.operation == Operation.IN
 
     def test_from_inputs_stores_scalar_value(self):
         """Scalar target values are stored directly as value."""
         config = QueryConfig.from_inputs(field="phenotype", value=True)
 
         assert config.value is True
-        assert config.operator == QueryOperator.EQ
+        assert config.operator.operation == Operation.EQ
 
     def test_from_inputs_returns_existing_query_config(self):
         """Existing QueryConfig inputs pass through unchanged."""
@@ -123,13 +95,7 @@ class TestQueryConfig:
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
         config = QueryConfig(field="phenotype", value=None, kwargs={"x": 1})
-        assert config.to_dict() == {
-            "field": "phenotype",
-            "include": True,
-            "operator": QueryOperator.EQ,
-            "join": LogicalOperator.AND,
-            "x": 1,
-        }
+        assert config.to_dict() == {"field": "phenotype", "x": 1}
 
         config = QueryConfig(
             field="phenotype", value=["a"], layer_name="raw", kwargs={"x": 1}
@@ -144,7 +110,7 @@ class TestQueryConfig:
         """to_dict can omit caller-provided field names."""
         config = QueryConfig(field="phenotype", value="CD8")
 
-        out = config.to_dict("operator", "include", "join")
+        out = config.to_dict("operation", "include", "join")
 
         assert out == {"field": "phenotype", "value": "CD8"}
 
@@ -154,66 +120,25 @@ class TestQueryConfig:
     )
     def test_is_noop_returns_true_when_query_is_unconstrained(self, value, expected):
         """None and wildcard values are unconstrained queries."""
-        assert QueryConfig(field="phenotype", value=value).is_noop() is expected
+        assert QueryConfig(field="phenotype", value=value).operator.is_noop() is expected
 
     def test_is_noop_handles_array_values(self):
         """Array-like values should not trigger ambiguous wildcard checks."""
         config = QueryConfig(field="score", value=np.array([1, 2]))
 
-        assert not config.is_noop()
+        assert not config.operator.is_noop()
 
     def test_in_operator_wraps_scalar_value(self):
         """Explicit IN queries convert scalar values to one-item lists."""
-        config = QueryConfig(field="phenotype", value="CD8", operator="in")
+        config = QueryConfig(field="phenotype", value="CD8", operation="in")
 
-        assert config.operator == QueryOperator.IN
+        assert config.operator.operation == Operation.IN
         assert config.value == ["CD8"]
 
     def test_invalid_join_operator_raises_value_error(self):
         """Removed or unknown join operators fail during normalization."""
         with pytest.raises(ValueError, match="Invalid query operator"):
             QueryConfig(field="score", value=1, join="not")
-
-    def test_get_table_query_keys_resolves_obs_column(self):
-        """get_table_query_keys resolves existing AnnData obs columns."""
-        table = AnnData(np.zeros((2, 1)))
-        table.obs["phenotype"] = ["A", "B"]
-
-        assert QueryConfig(field="phenotype").get_query_keys("test", table) == "obs"
-
-    def test_get_table_query_keys_resolves_var_column_value(self):
-        """get_table_query_keys resolves configured var column values."""
-        table = AnnData(np.zeros((2, 2)))
-        table.var["gene_symbol"] = ["CD8A", "FOXP3"]
-
-        out = QueryConfig(field="CD8A", var_column="gene_symbol").get_query_keys(
-            "test", table
-        )
-
-        assert out == "var"
-
-    def test_get_table_query_keys_returns_none_when_table_name_differs(self):
-        """Queries constrained to another table do not resolve."""
-        table = AnnData(np.zeros((2, 1)))
-        table.obs["phenotype"] = ["A", "B"]
-
-        out = QueryConfig(field="phenotype", table_name="other").get_query_keys(
-            "test", table
-        )
-
-        assert out is None
-
-    def test_get_table_query_keys_returns_none_when_dtype_differs(self):
-        """Queries constrained to another datatype do not resolve."""
-        table = AnnData(np.zeros((2, 1)))
-        table.obs["phenotype"] = ["A", "B"]
-        update_sidus_attrs(table, datatype_key="rna", modality_key="rna")
-
-        out = QueryConfig(field="phenotype", dtype="protein").get_query_keys(
-            "test", table
-        )
-
-        assert out is None
 
     def test_mapping_value_and_field_alias_must_match(self):
         """Conflicting value and field alias entries raise clearly."""
@@ -230,35 +155,28 @@ class TestQueryConfig:
     def test_eq_operator_rejects_sequence_value(self):
         """Explicit EQ queries require scalar values."""
         with pytest.raises(ValueError, match="require a scalar value"):
-            QueryConfig(field="phenotype", value=["CD8"], operator="eq")
+            QueryConfig(field="phenotype", value=["CD8"], operation="eq")
 
-    @pytest.mark.parametrize("operator", ["gt", "ge", "lt", "le"])
-    def test_numeric_operator_rejects_non_numeric_value(self, operator):
+    @pytest.mark.parametrize("operation", ["gt", "ge", "lt", "le"])
+    def test_numeric_operation_rejects_non_numeric_value(self, operation):
         """Comparison queries require numeric values."""
         with pytest.raises(TypeError, match="require a numeric value"):
-            QueryConfig(field="score", value="high", operator=operator)
+            QueryConfig(field="score", value="high", operation=operation)
 
     @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
-    def test_between_operator_rejects_invalid_value(self, value):
+    def test_between_operation_rejects_invalid_value(self, value):
         """BETWEEN queries require exactly two numeric values."""
         with pytest.raises(ValueError, match="sequence of two"):
-            QueryConfig(field="score", value=value, operator="between")
+            QueryConfig(field="score", value=value, operation="between")
 
-    @pytest.mark.parametrize("operator", ["bitwise_and", "bitwise_or"])
-    def test_bitwise_operators_raise_not_implemented_error(self, operator):
-        """Bitwise query operators are intentionally not implemented."""
+    @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
+    def test_bitwise_operations_raise_not_implemented_error(self, operation):
+        """Bitwise query operations are intentionally not implemented."""
         with pytest.raises(NotImplementedError, match="not implemented"):
-            QueryConfig(field="flags", value=1, operator=operator)
-
-    def test_get_table_query_keys_raises_when_strict_missing_target(self):
-        """Strict lookup raises when the field is missing from the table."""
-        table = AnnData(np.zeros((2, 1)))
-
-        with pytest.raises(ValueError, match="not found"):
-            QueryConfig(field="missing").get_query_keys("test", table, strict=True)
+            QueryConfig(field="flags", value=1, operation=operation)
 
     @pytest.mark.parametrize(
-        ("operator", "expected"),
+        ("operation", "expected"),
         [
             ("eq", [False, True, False]),
             ("ne", [True, False, True]),
@@ -268,21 +186,21 @@ class TestQueryConfig:
             ("le", [True, True, False]),
         ],
     )
-    def test_apply_returns_boolean_mask_when_operator_is_supported(
-        self, operator, expected
+    def test_apply_returns_boolean_mask_when_operation_is_supported(
+        self, operation, expected
     ):
-        """Supported scalar operators return value-level boolean masks."""
-        config = QueryConfig(field="score", value=2, operator=operator)
+        """Supported scalar operations return value-level boolean masks."""
+        config = QueryConfig(field="score", value=2, operation=operation)
 
-        out = config.apply(np.array([1, 2, 3]))
+        out = config.operator.apply(np.array([1, 2, 3]))
 
         np.testing.assert_array_equal(out, np.array(expected))
 
-    def test_apply_returns_boolean_mask_when_operator_is_between(self):
+    def test_apply_returns_boolean_mask_when_operation_is_between(self):
         """BETWEEN applies inclusive lower and upper bounds."""
-        config = QueryConfig(field="score", value=[2, 4], operator="between")
+        config = QueryConfig(field="score", value=[2, 4], operation="between")
 
-        out = config.apply(np.array([1, 2, 3, 4, 5]))
+        out = config.operator.apply(np.array([1, 2, 3, 4, 5]))
 
         np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
 
@@ -300,7 +218,7 @@ class TestQueryConfig:
         values = np.array([True, False, True])
         other = np.array([False, True, True])
 
-        out = config.apply_join(values, other)
+        out = config.operator.apply_join(values, other)
 
         np.testing.assert_array_equal(out, np.array(expected))
 
@@ -367,7 +285,7 @@ class TestQueryConfigSet:
                 {
                     "field": "phenotype",
                     "value": "CD8",
-                    "operator": "eq",
+                    "operation": "eq",
                 }
             ]
         }
@@ -376,7 +294,7 @@ class TestQueryConfigSet:
                 {
                     "field": "phenotype",
                     "value": "CD8",
-                    "operator": "eq",
+                    "operation": "eq",
                 }
             ]
         }

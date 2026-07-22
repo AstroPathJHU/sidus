@@ -4,20 +4,16 @@ import pytest
 from spatialdata import SpatialData
 
 from sidus.shared.utils._spatial import BBox
-from sidus.tools.elements._elements import DataElementType, SpatialContext
-from sidus.tools.elements._resolver import (
-    _elements_from_requests,
-    build_element_requests,
-)
+from sidus.tools.elements._elements import SpatialContext
+from sidus.tools.elements._resolver import _elements_from_requests, build_element_requests
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 
 
 class TestElementHandler:
     """Tests for local-scope construction and convenience input path."""
 
-    def test_should_construct_handler_from_resolved_local_scope(
-        self, mock_sdata_image
-    ):
+    def test_should_construct_handler_from_resolved_local_scope(self, mock_sdata_image):
         """Resolved constructor should preserve scoped typed handlers."""
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
@@ -36,16 +32,10 @@ class TestElementHandler:
         handler = ElementHandler(sdata, elements, context)
         assert len(handler.elements) == 3
 
-        assert all(
-            e.element_type == DataElementType.IMAGES for e in handler.images
-        )
-        assert all(
-            e.element_type == DataElementType.SHAPES for e in handler.shapes
-        )
+        assert all(e.element_type == DataElementType.IMAGES for e in handler.images)
+        assert all(e.element_type == DataElementType.SHAPES for e in handler.shapes)
 
-    def test_constructor_should_copy_element_sequence_to_list(
-        self, mock_sdata_image
-    ):
+    def test_constructor_should_copy_element_sequence_to_list(self, mock_sdata_image):
         """Constructor should accept a sequence and store a list copy."""
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
@@ -95,10 +85,7 @@ class TestElementHandler:
         #
         assert from_inputs_handler.element_ids == manual_handler.element_ids
         assert from_inputs_handler.samples == manual_handler.samples
-        assert (
-            from_inputs_handler.coordinate_system
-            == manual_handler.coordinate_system
-        )
+        assert from_inputs_handler.coordinate_system == manual_handler.coordinate_system
 
     def test_should_allow_empty_local_scope(self):
         """Empty local scope should be allowed for optional element groups."""
@@ -107,9 +94,7 @@ class TestElementHandler:
 
     def test_get_global_bounds_should_return_input_bbox(self, mock_sdata_image):
         """Explicit input bbox should be returned without mutating context."""
-        handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, sampleid="test"
-        )
+        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
 
         out = handler.get_global_bounds(bbox=(1, 2, 3, 4))
 
@@ -120,22 +105,16 @@ class TestElementHandler:
         self, mock_sdata_image
     ):
         """Cached context bounds should be preferred before recomputation."""
-        handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, sampleid="test"
-        )
+        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
         handler.context.bounds = (0, 10, 0, 20)
 
         out = handler.get_global_bounds()
 
         assert out == BBox.from_input((0, 10, 0, 20))
 
-    def test_set_global_bounds_should_aggregate_spatial_elements(
-        self, mock_sdata_image
-    ):
+    def test_set_global_bounds_should_aggregate_spatial_elements(self, mock_sdata_image):
         """Spatial extent should aggregate bbox/bounds across spatial types."""
-        handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, sampleid="test"
-        )
+        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
         for element in handler.elements:
             if element.element_type == DataElementType.TABLES:
                 continue
@@ -143,9 +122,7 @@ class TestElementHandler:
             element.bounds = None
 
         shape_element = next(
-            e
-            for e in handler.elements
-            if e.element_type == DataElementType.SHAPES
+            e for e in handler.elements if e.element_type == DataElementType.SHAPES
         )
         shape_element.bbox = BBox.from_input((-5, 20, 3, 30))
 
@@ -155,14 +132,10 @@ class TestElementHandler:
 
     def test_set_global_bounds_should_ignore_tables(self, mock_sdata_image):
         """Tables should not be considered when aggregating spatial extent."""
-        handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, sampleid="test"
-        )
+        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
 
         spatial = [
-            e
-            for e in handler.elements
-            if e.element_type != DataElementType.TABLES
+            e for e in handler.elements if e.element_type != DataElementType.TABLES
         ]
         assert spatial
         for element in spatial:
@@ -177,23 +150,17 @@ class TestElementHandler:
         """Table-only or empty element selections should raise clear errors."""
         handler = ElementHandler(SpatialData(), [], SpatialContext())
 
-        with pytest.raises(
-            ValueError, match=r"No elements found for provided inputs.*"
-        ):
+        with pytest.raises(ValueError, match=r"No elements found for provided inputs.*"):
             handler.set_global_bounds()
 
     def test_coordinate_system_change_should_reset_and_recompute_extent(
         self, mock_sdata_image
     ):
         """Coordinate-system changes should clear and allow extent recompute."""
-        handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, sampleid="test"
-        )
+        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
 
         spatial = [
-            e
-            for e in handler.elements
-            if e.element_type != DataElementType.TABLES
+            e for e in handler.elements if e.element_type != DataElementType.TABLES
         ]
         for element in spatial:
             element.bbox = BBox.from_input((0, 10, 0, 10))

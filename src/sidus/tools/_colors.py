@@ -18,16 +18,8 @@ from skimage import color as skicolor
 from xarray import DataArray
 
 from sidus.shared._constants import DCONST, MIFDEFCONST
+from sidus.shared._types import ColorInputType
 from sidus.shared.utils.image_utils import ImageProperties
-
-type ColorInputType = (
-    str
-    | Sequence[ColorType | np.ndarray]
-    | np.ndarray
-    | DataFrame
-    | Mapping[str | int | float, ColorType | np.ndarray]
-    | mcolors.Colormap
-)
 
 
 @dataclass(frozen=True)
@@ -66,12 +58,12 @@ class Color:
         #
         return cls(rgb=rgb, hex=mcolors.to_hex(rgb))
 
-
-def _normalize_to_colors(
-    colors: Sequence[ColorType | np.ndarray],
-) -> tuple[Color]:
-    """Normalize a sequence of colors into a tuple of Color objects."""
-    return tuple(Color.from_color_input(color) for color in colors)
+    @classmethod
+    def normalize_to_tuples(
+        cls, colors: Sequence[ColorType | np.ndarray]
+    ) -> tuple[Self, ...]:
+        """Convert a sequence of colors into a tuple of Color objects."""
+        return tuple(Color.from_color_input(color) for color in colors)
 
 
 @dataclass(frozen=True)
@@ -328,7 +320,7 @@ class ColorMapNormalizer:
             #
             raise ValueError(msg)
         #
-        colors = _normalize_to_colors(out_cmap)
+        colors = Color.normalize_to_tuples(out_cmap)
         #
         return NormalizedColorMap(
             colors=colors, values=tuple(keys), source=self.cmap, is_mapping=True
@@ -349,9 +341,9 @@ class ColorMapNormalizer:
             else self.n_colors
         )
         if hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR) and len(cmap.colors) >= n_colors:
-            colors = _normalize_to_colors(cmap.colors[:n_colors])
+            colors = Color.normalize_to_tuples(cmap.colors[:n_colors])
         else:
-            colors = _normalize_to_colors(cmap(np.linspace(0, 1, n_colors))[:, :3])
+            colors = Color.normalize_to_tuples(cmap(np.linspace(0, 1, n_colors))[:, :3])
         return NormalizedColorMap(colors=colors, values=self.values, source=self.cmap)
 
     def _sequence_to_colormap(
@@ -376,7 +368,7 @@ class ColorMapNormalizer:
             colors_in = colors_in[: self.n_colors]
         #
         return NormalizedColorMap(
-            colors=_normalize_to_colors(colors_in),
+            colors=Color.normalize_to_tuples(colors_in),
             values=self.values,
             source=self.cmap,
         )

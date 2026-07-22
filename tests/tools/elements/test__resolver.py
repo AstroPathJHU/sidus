@@ -5,7 +5,6 @@ from spatialdata.transformations import Identity, set_transformation
 
 from sidus.tools.elements._elements import (
     BaseElement,
-    DataElementType,
     ImagesElement,
     SpatialContext,
     TablesElement,
@@ -17,6 +16,7 @@ from sidus.tools.elements._resolver import (
     _elements_from_requests,
     resolve_elements,
 )
+from sidus.tools.elements._types import DataElementType
 
 # pylint: disable=no-value-for-parameter
 

@@ -19,12 +19,7 @@ from dask import delayed
 from geopandas import GeoDataFrame
 from scipy.ndimage import map_coordinates
 from spatial_image import to_spatial_image
-from spatialdata.transformations import (
-    BaseTransformation,
-    Identity,
-    Scale,
-    Sequence,
-)
+from spatialdata.transformations import BaseTransformation, Identity, Scale, Sequence
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import DCONST

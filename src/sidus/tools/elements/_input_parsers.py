@@ -13,13 +13,10 @@ from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.shared.utils._utils import _is_mapping, _is_seq
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ElementRequest,
-    SpatialContext,
-)
+from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementRequestSet
+from sidus.tools.elements._types import DataElementType
 
 type ElementInputTypes = (
     str
@@ -144,11 +141,7 @@ class _ElementInputParser:
 
         """
         element_ids = dict(
-            zip(
-                DataElementType,
-                [images, labels, shapes, points, tables],
-                strict=True,
-            )
+            zip(DataElementType, [images, labels, shapes, points, tables], strict=True)
         )
         #
         if (

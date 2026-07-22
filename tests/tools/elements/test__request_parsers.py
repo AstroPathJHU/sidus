@@ -4,7 +4,6 @@ import pytest
 from spatialdata import SpatialData
 
 from sidus.tools.elements._elements import (
-    DataElementType,
     ElementRequest,
     ImagesElement,
     SpatialContext,
@@ -19,6 +18,7 @@ from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
 from sidus.tools.elements._request_set import ElementCandidate
+from sidus.tools.elements._types import DataElementType
 
 # pylint: disable=protected-access
 
@@ -272,15 +272,6 @@ class TestElementParser:
         assert out["bbox"] == context.bbox
 
 
-XFAIL_REASON = (
-    "if region but no join key currently "
-    "throws an error. better behavior would be to "
-    "wait for all possibles to resolve then throw an"
-    " error if no matches found. this is a known issue."
-    "would merge the top level test in after this is solved."
-)
-
-
 class TestAnnotatedParser:
     """Tests for annotated resolver filter-target assignment behavior."""
 
@@ -305,22 +296,8 @@ class TestAnnotatedParser:
             ("total_counts", "dummy", "test", "dummy", ["total_counts"]),
             ("total_counts", "test_2_rna", "dummy", None, []),
             ("another_column", "test_2_rna", "test", None, []),
-            pytest.param(
-                "total_counts",
-                None,
-                "test",
-                "test_rna",
-                ["total_counts"],
-                marks=pytest.mark.xfail(reason=XFAIL_REASON),
-            ),
-            pytest.param(
-                "total_counts",
-                None,
-                None,
-                "test_rna",
-                ["total_counts"],
-                marks=pytest.mark.xfail(reason=XFAIL_REASON),
-            ),
+            pytest.param("total_counts", None, "test", "test_rna", ["total_counts"]),
+            pytest.param("total_counts", None, None, "test_rna", ["total_counts"]),
         ],
         ids=[
             "column is in table -> sets column key",

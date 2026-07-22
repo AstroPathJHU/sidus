@@ -2,11 +2,10 @@
 
 import os
 from collections.abc import Mapping, Sequence
-from enum import StrEnum
 from itertools import product
 from pathlib import Path
 from random import uniform
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 from dask import dataframe as dd
@@ -284,43 +283,6 @@ def _parse_dataclass_fields(
         raise ValueError(msg)
     #
     return fld_kwargs
-
-
-class BaseStrEnum(StrEnum):
-    """Base string enum class with case-insensitive matching and formatting.
-
-    Enum members should be defined with lower case string values to ensure
-    consistent behavior. Will match members from their enum name or value,
-    regardless of case.
-    """
-
-    def __format__(self, format_spec: str) -> str:
-        """Format operators with optional user-facing case conversion.
-
-        Used for string formatting of operators in error messages and other
-        user-facing contexts.
-        """
-        if format_spec == "lower":
-            return self.value.lower()
-        if format_spec == "upper":
-            return self.value.upper()
-        return str(self.value)
-
-    @classmethod
-    def _missing_(cls, value: str | Self) -> Self:
-        """Resolve a string or enum member to an enum member.
-
-        Allows case-insensitive string matching and direct enum member
-        matching in the constructor. Returns ``None`` when no match is found.
-
-        Avoids needing repeated isinstance() or try/except branches when
-        constructing an enum member internally.
-        """
-        value = value.lower() if isinstance(value, str) else value
-        for member in cls:
-            if value in (member.value, member):
-                return member
-        return None
 
 
 class RUtils:

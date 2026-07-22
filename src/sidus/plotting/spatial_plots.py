@@ -16,19 +16,11 @@ from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import WARN, deprecated_arg_name, sidus_warning
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.plotting._spatial._spatial_layers import (
-    ImageLayer,
-    PointsLayer,
-    ShapesLayer,
-)
+from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
 from sidus.shared._docs import _docstring
-from sidus.tools.elements._elements import (
-    DataElementType,
-    element_request,
-)
-from sidus.tools.elements._resolver import (
-    ElementResolver,
-)
+from sidus.tools.elements._elements import element_request
+from sidus.tools.elements._resolver import ElementResolver
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 
 

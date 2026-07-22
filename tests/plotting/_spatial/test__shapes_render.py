@@ -30,9 +30,7 @@ def _factory(mock_sdata, plot_context, style=None):
     )
 
 
-def _datashader_factory(
-    mock_sdata, plot_context, ganno, style=None, categorical=None
-):
+def _datashader_factory(mock_sdata, plot_context, ganno, style=None, categorical=None):
     """Build a ShapesRenderer with mocked shape handlers."""
     mock_sdata["shape_id"] = ganno
     shapes_handler = ShapesHandler.from_inputs(
@@ -119,9 +117,7 @@ class TestDatashaderRenderDiscrete:
         self, points_gdf, plot_context, agg_func, mock_sdata
     ):
         """Discrete agg=None should render without raising errors."""
-        style = DiscreteDatashaderStyle(
-            data=points_gdf, column="group", agg=agg_func
-        )
+        style = DiscreteDatashaderStyle(data=points_gdf, column="group", agg=agg_func)
         render = _datashader_factory(
             mock_sdata, plot_context, points_gdf, style=style, categorical=True
         )
@@ -141,9 +137,7 @@ class TestDatashaderRenderEdgeCases:
         points_gdf.loc[0, "value"] = pd.NA
 
         style = DatashaderStyle(data=points_gdf, column="value")
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style
-        )
+        render = _datashader_factory(mock_sdata, plot_context, points_gdf, style=style)
         plot_context.context.bbox = (0, 256, 0, 256)
 
         render.render()
@@ -180,9 +174,7 @@ class TestShapesRendererFactory:
         self, mock_sdata, plot_context
     ):
         """Annotation shapes should default plotting column to lname."""
-        factory = _factory(
-            mock_sdata, plot_context, style=ShapeStyle(column=None)
-        )
+        factory = _factory(mock_sdata, plot_context, style=ShapeStyle(column=None))
         factory._resolve_column_for_shapes("annos")
         assert factory.style.resolved_column == "lname"
 
@@ -190,9 +182,7 @@ class TestShapesRendererFactory:
         self, mock_sdata, plot_context
     ):
         """Auto backend should resolve to datashader for large shape tables."""
-        style = ShapeStyle(
-            backend="auto", datashader_threshold=1, column="value"
-        )
+        style = ShapeStyle(backend="auto", datashader_threshold=1, column="value")
         factory = _factory(mock_sdata, plot_context, style=style)
         gdf = gpd.GeoDataFrame(
             {

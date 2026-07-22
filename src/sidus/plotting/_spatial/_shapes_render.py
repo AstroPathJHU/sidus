@@ -34,12 +34,8 @@ from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
     apply_transforms_to_geodataframe,
 )
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ElementRequest,
-    PointsElement,
-    ShapesElement,
-)
+from sidus.tools.elements._elements import ElementRequest, PointsElement, ShapesElement
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.spatial import _geom_to_point, _is_point
 
@@ -184,7 +180,12 @@ class DatashaderRender:
             #
             bbox = self.plot_context.context.bbox
             canvas = self.style.compute_canvas_size(
-                (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
+                (
+                    bbox.xmin,
+                    bbox.ymin,
+                    bbox.xmax,
+                    bbox.ymax,
+                )
             )
             #
             p.breakable()

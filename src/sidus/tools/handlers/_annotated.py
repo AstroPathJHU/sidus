@@ -15,15 +15,17 @@ from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._spatial import BBox, BBoxInputType, bbox_from_points_model
+from sidus.shared._types import BBoxInputType
+from sidus.shared.utils._spatial import BBox, bbox_from_points_model
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import DataElementType, PointsElement, ShapesElement
+from sidus.tools.elements._elements import PointsElement, ShapesElement
 from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
-from sidus.tools.handlers._tables import TablesFilter
+from sidus.tools.handlers._tables import tables_filter_from_inputs
 
 
 class AnnotatedHandler(DataHandlerBase):
@@ -86,7 +88,7 @@ class AnnotatedHandler(DataHandlerBase):
         if table_name is None:
             return anno
         #
-        tables_filter = TablesFilter.from_inputs(
+        tables_filter = tables_filter_from_inputs(
             self.sdata, tables=table_name, column=columns, groups=groups
         )
         common_mask, awkward_mask = tables_filter.handle_groups_filter()

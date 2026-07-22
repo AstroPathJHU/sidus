@@ -1,6 +1,6 @@
 """transformation, coordinate system and bounding box utilities."""
 
-from typing import NamedTuple, Self, TypeAlias
+from typing import NamedTuple, Self
 
 import dask.dataframe as dd
 import numpy as np
@@ -19,6 +19,7 @@ from spatialdata.transformations._utils import (
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import CoordinateSystemError
+from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._utils import _as_2d
 
 
@@ -235,13 +236,6 @@ def _validate_transforms(
         raise TypeError(msg)
     #
     return transforms
-
-
-BBoxInputType: TypeAlias = (
-    dict[str, float | tuple[float, float]]
-    | tuple[float, float, float, float]
-    | tuple[float, float, float, float, float, float]
-)
 
 
 class BBox(NamedTuple):

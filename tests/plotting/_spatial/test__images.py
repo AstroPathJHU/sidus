@@ -6,10 +6,7 @@ from spatialdata.transformations.transformations import Identity
 from xarray import DataArray
 
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.plotting._spatial._images import (
-    ImageRendererFactory,
-    ImageStyle,
-)
+from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
 from sidus.tools.elements._elements import ImagesElement, SpatialContext
 
 
@@ -68,8 +65,7 @@ class TestImageStyle:
             mocker.Mock(spacing=(0.1, 0.1)),
         ]
         mocker.patch(
-            "sidus.plotting._spatial._images."
-            "ImageProperties.from_spatial_image",
+            "sidus.plotting._spatial._images.ImageProperties.from_spatial_image",
             side_effect=props,
         )
 
@@ -81,9 +77,7 @@ class TestImageStyle:
 class TestImageRenderer:
     """Coverage for image renderer integration flow."""
 
-    def test_return_none_scale_for_non_datatree_data(
-        self, mocker, plot_context
-    ):
+    def test_return_none_scale_for_non_datatree_data(self, mocker, plot_context):
         """Renderer scale lookup should return None for non-DataTree style."""
         handler = mocker.Mock()
         renderer = ImageRendererFactory(
@@ -121,13 +115,9 @@ class TestImageRenderer:
             plot_context=plot_context,
             style=ImageStyle(kwargs={"alpha": 0.8}),
         )
-        mocker.patch.object(
-            renderer_factory, "get_scale", return_value="scale0"
-        )
+        mocker.patch.object(renderer_factory, "get_scale", return_value="scale0")
 
-        renderer_cls = renderer_factory.resolve_renderer(
-            "sampleid_test_hires_image"
-        )
+        renderer_cls = renderer_factory.resolve_renderer("sampleid_test_hires_image")
         renderer_cls.render()
         #
         image_handler.get_image.assert_called_once()

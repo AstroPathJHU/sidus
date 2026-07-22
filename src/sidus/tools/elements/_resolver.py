@@ -9,7 +9,6 @@ from spatialdata import SpatialData
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
-    DataElementType,
     ElementRequest,
     ImagesElement,
     LabelsElement,
@@ -24,6 +23,7 @@ from sidus.tools.elements._request_set import (
     ElementCandidate,
     ElementRequestSet,
 )
+from sidus.tools.elements._types import DataElementType
 
 
 @_docstring.interpd

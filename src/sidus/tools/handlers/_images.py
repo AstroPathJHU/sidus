@@ -15,13 +15,14 @@ from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared.utils._spatial import BBox, BBoxInputType
+from sidus.shared._types import BBoxInputType
+from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.image_utils import ImageProperties, _validate_image_scale
 from sidus.tools.apply_transforms import (
     ApplyTransformsToImages,
     apply_transforms_to_points,
 )
-from sidus.tools.elements._elements import DataElementType
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 
 

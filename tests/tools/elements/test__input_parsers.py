@@ -5,11 +5,7 @@ import pytest
 from spatialdata import SpatialData
 from xarray import DataArray
 
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ElementRequest,
-    SpatialContext,
-)
+from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     ElementRequestSet,
@@ -17,6 +13,7 @@ from sidus.tools.elements._input_parsers import (
     build_element_requests,
 )
 from sidus.tools.elements._query_config import QueryConfigSet
+from sidus.tools.elements._types import DataElementType
 
 # pylint: disable=protected-access
 

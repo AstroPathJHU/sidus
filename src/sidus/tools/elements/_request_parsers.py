@@ -11,7 +11,6 @@ from spatialdata.models import get_table_keys
 from sidus.logging.exceptions import AnnotationTableLookupError
 from sidus.logging.exceptions._element_lookup import (
     InvalidTableNameConsistencyError,
-    TableRegionKeyMismatchError,
 )
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import get_sidus_keys
@@ -366,11 +365,6 @@ class _AnnotationParser:
                 return RegionTableMatchOrder.REGION_DATA_INDEX
             if set(data_index) & set(table_keys):
                 return RegionTableMatchOrder.REGION_TABLE_KEYS
-            #
-            raise TableRegionKeyMismatchError(
-                str(element), str(table), instance_key, ", ".join(data_keys)
-            )
-        #
         if instance_key in data_index:
             return RegionTableMatchOrder.INSTANCE
         #
@@ -411,7 +405,7 @@ class _AnnotationParser:
         for table in tables:
             if (match := self._check_region_table_keys(element, table)) is not None:
                 matches[match].append(table.element_id)
-        # resolve the highest precedence match, or return False if no matches
+        # resolve the highest precedence match (min), or return False if no matches
         table_names = matches[min(matches)] if matches else []
         if len(table_names) > 1:
             raise AnnotationTableLookupError(

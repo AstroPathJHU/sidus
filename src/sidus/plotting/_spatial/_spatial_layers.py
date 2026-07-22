@@ -13,7 +13,7 @@ from sidus.plotting._spatial._shapes_render import (
     ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import PointsStyle, ShapeStyle
-from sidus.tools.elements._elements import DataElementType
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 
 

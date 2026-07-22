@@ -11,10 +11,7 @@ from sidus.plotting._spatial._base_styles import (
 )
 from sidus.plotting._spatial._shapes_styles import GeomStyle
 from sidus.shared.utils._spatial import BBox
-from sidus.tools.elements._elements import (
-    BaseElement,
-    SpatialContext,
-)
+from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.tools.elements._query_config import QueryConfigSet
 
 # pylint: disable=protected-access
