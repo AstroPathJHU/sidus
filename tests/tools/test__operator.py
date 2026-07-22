@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
 
@@ -44,6 +45,46 @@ class TestQueryOperators:
 class TestQueryOperator:
     """Tests for query operator validation and mask application."""
 
+    def test_is_pydantic_model(self):
+        """Query operators are Pydantic models for safe nested validation."""
+        assert issubclass(QueryOperator, BaseModel)
+
+    def test_model_dump_preserves_enums_and_json_uses_canonical_strings(self):
+        """Model serialization retains Python enums and uses JSON values."""
+        operator = QueryOperator(value="CD8", operation="eq", join="or")
+
+        assert operator.model_dump() == {
+            "value": "CD8",
+            "operation": Operation.EQ,
+            "join": LogicalOperation.OR,
+            "include": True,
+        }
+        assert operator.model_dump(mode="json") == {
+            "value": "CD8",
+            "operation": "eq",
+            "join": "or",
+            "include": True,
+        }
+
+    def test_raises_validation_error_when_assigning_to_frozen_field(self):
+        """Query operator fields cannot be changed after validation."""
+        operator = QueryOperator(value="CD8")
+
+        with pytest.raises(ValidationError, match="Instance is frozen"):
+            operator.value = "CD4"
+
+    def test_revalidates_unchecked_constructed_instance(self):
+        """Model validation rejects invalid instances built without validation."""
+        unchecked = QueryOperator.model_construct(
+            value=["CD8"],
+            operation=Operation.EQ,
+            join=LogicalOperation.AND,
+            include=True,
+        )
+
+        with pytest.raises(ValidationError, match="require a scalar value"):
+            QueryOperator.model_validate(unchecked)
+
     @pytest.mark.parametrize(
         ("value", "expected"),
         [(None, True), ("*", True), ("CD8", False)],
@@ -63,14 +104,14 @@ class TestQueryOperator:
         assert operator.operation == Operation.IN
         assert operator.value == ["CD8"]
 
-    def test_raises_value_error_when_join_operator_is_invalid(self):
+    def test_raises_validation_error_when_join_operator_is_invalid(self):
         """Removed or unknown join operators fail during normalization."""
-        with pytest.raises(ValueError, match="Invalid query operator"):
+        with pytest.raises(ValidationError, match="Invalid query operator"):
             QueryOperator(value=1, join="not")
 
-    def test_raises_value_error_when_eq_value_is_a_sequence(self):
+    def test_raises_validation_error_when_eq_value_is_a_sequence(self):
         """Explicit EQ queries require scalar values."""
-        with pytest.raises(ValueError, match="require a scalar value"):
+        with pytest.raises(ValidationError, match="require a scalar value"):
             QueryOperator(value=["CD8"], operation="eq")
 
     @pytest.mark.parametrize("operation", ["gt", "ge", "lt", "le"])
@@ -80,9 +121,9 @@ class TestQueryOperator:
             QueryOperator(value="high", operation=operation)
 
     @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
-    def test_raises_value_error_when_between_value_is_invalid(self, value):
+    def test_raises_validation_error_when_between_value_is_invalid(self, value):
         """BETWEEN queries require exactly two numeric values."""
-        with pytest.raises(ValueError, match="sequence of two"):
+        with pytest.raises(ValidationError, match="sequence of two"):
             QueryOperator(value=value, operation="between")
 
     @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
