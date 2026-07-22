@@ -41,6 +41,7 @@ SciScript-Python/
 .pytest_cache/
 .ruff_cache/
 .venv/
+.worktrees/
 _version.py
 __pycache__/
 
