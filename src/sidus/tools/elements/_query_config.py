@@ -9,7 +9,7 @@ from typing import Annotated, Any, ClassVar, Self
 from anndata import AnnData
 from pydantic.functional_validators import BeforeValidator
 
-from sidus.shared._types import BaseStrEnumWithAlias, ElementType
+from sidus.shared._types import ElementType
 from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _parse_dataclass_fields
 from sidus.tools._operator import Operation, QueryOperator
@@ -125,15 +125,8 @@ class QueryConfig:
         )
         raise ValueError(msg)
 
-    def to_dict(
-        self, *keys_to_exclude, operators_as_strings: bool = False
-    ) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert this config to a plain dictionary representation.
-
-        Args:
-            *keys_to_exclude: Field names to omit from the returned mapping.
-            operators_as_strings: Whether to convert query operators to
-                strings.
 
         Returns:
             Non-``None`` dataclass fields plus any extra ``kwargs`` values.
@@ -141,14 +134,8 @@ class QueryConfig:
         out = {
             k: v
             for k, v in asdict(self).items()
-            if v is not None and k not in ["kwargs", *keys_to_exclude]
+            if v is not None and k not in ["kwargs", "_operator"]
         }
-        if operators_as_strings:
-            for key in ["operation", "join"]:
-                if key in out.get("operation", {}) and isinstance(
-                    out["operation"][key], BaseStrEnumWithAlias
-                ):
-                    out["operation"][key] = str(out["operation"][key])
         return {**out, **self.kwargs}
 
 
@@ -249,9 +236,7 @@ class QueryConfigSet:
 
     def as_string(self) -> str:
         """Return a string representation of the query set."""
-        return ", ".join(
-            [str(q.to_dict(operators_as_strings=True)) for q in self.queries if q.field]
-        )
+        return ", ".join([str(q.to_dict()) for q in self.queries if q.field])
 
     def update_queries(self, key: str, value: Any) -> Self:
         """Update a query in the set."""

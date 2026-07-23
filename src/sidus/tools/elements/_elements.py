@@ -439,10 +439,7 @@ class BaseElement:
         for field_name, query_field in self._iter_fields(self._query):
             if query_field is None or not isinstance(query_field, QueryConfigSet):
                 continue
-            query_dict = {
-                q.field: q.to_dict("field", operators_as_strings=True)
-                for q in query_field.queries
-            }
+            query_dict = {q.field: q.to_dict() for q in query_field.queries}
             self._repr_section(p, f"{field_name.title()}", query_dict)
 
     def _iter_fields(

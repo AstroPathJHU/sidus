@@ -106,14 +106,6 @@ class TestQueryConfig:
         assert out["layer_name"] == "raw"
         assert out["x"] == 1
 
-    def test_to_dict_excludes_requested_keys(self):
-        """to_dict can omit caller-provided field names."""
-        config = QueryConfig(field="phenotype", value="CD8")
-
-        out = config.to_dict("operation", "include", "join")
-
-        assert out == {"field": "phenotype", "value": "CD8"}
-
     def test_mapping_value_and_field_alias_must_match(self):
         """Conflicting value and field alias entries raise clearly."""
         with pytest.raises(ValueError, match=r"received both"):
