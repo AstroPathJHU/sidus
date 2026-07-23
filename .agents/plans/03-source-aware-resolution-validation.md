@@ -2,145 +2,182 @@
 
 > **For agentic workers:** Start from a clean working tree. Required skills: `superpowers:test-driven-development`, `superpowers:systematic-debugging`, `sidus-python-conventions`, and `sidus-pytest-conventions`.
 
-**Goal:** After one complete workflow pass, validate that every selector resolves and every effective input `column`/`groups` config attaches to at least one eligible resolved element.
+**Goal:** After shapes/points annotation parsing completes, validate that every effective input `column`/`groups` config attached to at least one eligible final resolved element in its intended scope.
 
-**Architecture:** Reuse `ElementCandidate`, `QueryConfigSet`, `ElementRequestSet`, and the existing parser/resolver route. Treat the existing `QueryConfigSet` instance as the source identity. The parser records an attachment on existing candidate state only when that exact query is stored on a final resolved element. The resolver preserves its existing selector bookkeeping, then performs one ordered validation pass over effective query objects. Do not add an intermediate provenance model or structured parser-result layer.
+**Prerequisite:** Implement [08-table-filtering-annotation-parser.md](08-table-filtering-annotation-parser.md) first. That plan separates selector-driven output table resolution from `_AnnotationParser`'s query-specific supporting-table discovery.
 
-**Tech Stack:** Python, Pydantic request objects, SpatialData, pytest, Ruff, uv.
+**Architecture:** Reuse `QueryConfigSet`, `ElementCandidate`, `ElementRequestSet`, and the existing parser/resolver route. `QueryConfigSet` receives a small private, copy-stable source token because Pydantic revalidation copies nested instances. Candidates record a token only when a query is stored on a final output table, shape, or point. The resolver then performs one ordered validation pass over `iter_candidates()` after all annotation parsing has completed.
+
+**Tech Stack:** Python, Pydantic v2, SpatialData, pytest, Ruff, uv.
 
 ## Required Semantics
 
-- Each effective input config must attach to at least one eligible element in its scope; one config may attach to multiple elements.
-- Not every selected element needs a config. Element selection and annotation assignment remain decoupled.
-- Each resolved element still stores at most one `column` and one `groups` config.
-- Preserve first-match assignment; only the config actually stored on the element counts as attached.
-- Preserve precedence: `sample-element` > `sample-level` > `element-level` > `global`.
-- Completely shadowed lower-precedence configs are not effective and must not be reported missing.
-- Equal-valued but separately supplied `QueryConfigSet` objects are distinct inputs and must be validated independently. Compare source identity, not Pydantic equality.
-- Preserve the pre-Task-3 selector-success definition: a selector is resolved only when its normal parser route returns at least one resolved element. A successful key lookup alone is insufficient if later filtering removes every element.
-- Aggregate unresolved selectors and unattached effective configs after the workflow pass, in deterministic input order.
-- Repeated calls to `resolve_elements(...)` must not retain attachment state from earlier calls.
-
-## Design Guardrails
-
-Before implementation, write the intended data flow in three to five steps and confirm that it requires only normal candidate resolution plus one final validation pass.
-
-Do not:
-
-- add provenance wrappers such as `_EffectiveQueryConfig`, structured outcomes such as `_CandidateParseResult`, or equivalent aliases/dataclasses;
-- add source-index strings or rescan `self.sample`/`self.element` lists to rediscover where a candidate came from;
-- duplicate `_parse_candidate_request()` or create a second selector/element parsing route;
-- add a resolver-level `seen_selectors` set or replace the existing `_resolved_keys`/`iter_resolution_keys()` selector validation;
-- cache a second materialized hierarchy of effective configs when it can be derived from `candidate_configs` and existing precedence behavior;
-- compare query configs by equality when recording attachments;
-- catch broad `ValueError` exceptions to turn programming or validation errors into lookup failures;
-- change public resolver inputs or successful return values;
-- modify `_query_config.py` merely to support validation bookkeeping—the existing `QueryConfigSet` object should be sufficient unless a failing test proves otherwise.
+- Selection is already complete before this validation: `sampleid`, element type, element ID/name, and existing selection filters choose output elements.
+- A source passes when it attaches to at least one eligible final `TablesElement`, `ShapesElement`, or `PointsElement` in every candidate where it remains effective. Internal supporting-table lookup alone does not count.
+- Sample-element configs must attach in their one candidate scope. Sample, element, and global configs may attach to any unshadowed candidate within their respective fan-out scope.
+- Preserve field-wise precedence: sample-element > sample-level > element-level > global. Completely shadowed lower-precedence configs are not effective and are not reported.
+- Preserve first-match assignment within an effective list. Only the exact `QueryConfigSet` stored on a final element counts as attached.
+- Equal-valued, separately supplied query sets are distinct sources; one attachment cannot satisfy the other. One supplied set copied across Pydantic models or candidate expansion remains one source.
+- Validate only after shapes/points have used direct fields, indexes, supporting-table relationships, and other existing metadata routes. A shapes/points-only call may succeed without returning any `TablesElement`.
+- Preserve existing immediate errors for explicit selector lookup failure. Keep `_validate_requested_elements()` for keys that look up successfully but produce no final element after normal parsing.
+- Do not add a provenance class, parser-result wrapper, second parser route, or parallel request hierarchy.
 
 ---
 
-### Task 1: Add minimal attachment bookkeeping to existing candidates
+### Task 1: Give existing query and candidate classes stable source bookkeeping
 
 **Files:**
 
+- Modify: `src/sidus/tools/elements/_query_config.py`
 - Modify: `src/sidus/tools/elements/_request_set.py`
+- Test: `tests/tools/elements/test__query_config.py`
 - Test: `tests/tools/elements/test__request_set.py`
 
-**Intended interface:**
+**Interfaces:**
 
-- Keep effective config selection based on the existing ordered `candidate_configs`/`get_query_config()` behavior.
-- Add only small private candidate state or methods needed to record the identities of `QueryConfigSet` objects that actually attach.
-- If the resolver needs config context for an error, derive `(scope, field, query)` on demand from the candidate's existing ordered configs. Do not persist a parallel provenance record.
-- Prefer storing object references when practical; if integer identities are stored, keep the referenced query objects alive through the request set and never use value equality as a fallback.
+- `QueryConfigSet.source_token` is a read-only, non-serialized value retained through Pydantic revalidation.
+- `ElementCandidate.mark_query_attached(query)` records a source only for its fresh, per-resolution candidate state.
+- `ElementRequestSet.iter_candidates()` remains the ordered flattened candidate stream.
+- `ElementRequestSet.iter_resolution_keys()` yields ordered, de-duplicated explicit keys per sample rather than an unordered set.
 
-- [ ] Add failing tests for the winning effective `column` and `groups` sources at all four precedence levels.
-- [ ] Prove completely shadowed sources are excluded from effective validation.
-- [ ] Prove candidate expansion reuses the same source `QueryConfigSet` object where one input config legitimately spans multiple candidates.
-- [ ] Prove two equal-valued, separately supplied configs retain different source identities.
-- [ ] Implement the smallest candidate-owned attachment ledger and explicit reset/new-candidate behavior needed for repeated resolution.
-- [ ] Keep `merged_config` and the existing candidate-generation route intact.
-- [ ] Run `tests/tools/elements/test__request_set.py`.
+- [ ] **Step 1: Write focused source-token and candidate tests.**
 
-### Task 2: Record actual attachments in the single parser route
+  ```python
+  def test_query_config_set_source_token_survives_pydantic_revalidation():
+      """A validated copy remains accountable to its original input source."""
+      query = QueryConfigSet("phenotype")
+
+      copied = QueryConfigNormalizer(column=[query]).column[0]
+
+      assert copied.source_token == query.source_token
+      assert copied is not query
+  ```
+
+  ```python
+  def test_equal_query_sets_have_distinct_source_tokens():
+      """Equal independent user inputs must be validated independently."""
+      first = QueryConfigSet("phenotype")
+      second = QueryConfigSet("phenotype")
+
+      assert first == second
+      assert first.source_token != second.source_token
+  ```
+
+  Add request-set tests showing that a shared source token spanning candidates is observed once, a source shadowed by a higher-precedence field config is absent from effective iteration, and `iter_resolution_keys()` preserves input order.
+
+- [ ] **Step 2: Add private source and attachment state.**
+
+  In `QueryConfigSet`, add a `PrivateAttr` initialized with `uuid.uuid4()` and expose it through a read-only `source_token` property. It must neither accept input nor appear in `model_dump()`.
+
+  In `ElementCandidate`, add a private token set and these narrow methods:
+
+  ```python
+  def mark_query_attached(self, query: QueryConfigSet) -> None:
+      self._attached_query_tokens.add(query.source_token)
+
+  def is_query_attached(self, query: QueryConfigSet) -> bool:
+      return query.source_token in self._attached_query_tokens
+  ```
+
+  Candidate construction in `requests_across_samples()` already creates fresh candidates, so do not place mutable resolution state on `QueryConfigSet`, `QueryConfigNormalizer`, or `ElementRequestSet`.
+
+- [ ] **Step 3: Make selector validation deterministic without changing its scope.**
+
+  Change `iter_resolution_keys()` to yield an ordered tuple:
+
+  ```python
+  keys = tuple(
+      dict.fromkeys(
+          candidate.request.resolution_key
+          for candidate in candidates
+          if candidate.request.element_id is not None
+      )
+  )
+  yield sampleid, keys
+  ```
+
+  Update `_validate_requested_elements()` to compute missing keys in that order, rather than using unordered set subtraction. It must still validate only explicit selectors that reached normal parser filtering.
+
+- [ ] **Step 4: Run focused tests.**
+
+  ```bash
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run pytest \
+    tests/tools/elements/test__query_config.py \
+    tests/tools/elements/test__request_set.py -q
+  ```
+
+### Task 2: Record attachments at final-element assignment sites
 
 **Files:**
 
 - Modify: `src/sidus/tools/elements/_request_parsers.py`
 - Test: `tests/tools/elements/test__request_parsers.py`
 
-**Intended interface:**
+**Interfaces:**
 
-- Keep `_parse_candidate_request()` as the one selection-and-parsing route; `_parse_request_from_candidate()` should call it rather than reproduce its work.
-- Keep parser return values as resolved elements. Do not introduce a result dataclass carrying selector and provenance state.
-- Mark a query attached at the point where the final table or annotation element stores that exact `QueryConfigSet`.
+- `_parse_candidate_request()` remains the single selection-and-element-construction route.
+- `_AnnotationParser` receives the existing `ElementCandidate` so it can mark the original effective source after it assigns a query to a final shape or point.
 
-- [ ] Add a failing test where a selector matches but an inapplicable query attaches nowhere.
-- [ ] Add a test where one source query attaches to multiple eligible elements and is recorded once by identity.
-- [ ] Add a test where selected elements without applicable configs remain valid.
-- [ ] Add a first-match regression test with equal-valued but distinct query inputs; only the exact winning query may be marked attached.
-- [ ] For tables, mark attachment only after the chosen table query passes validation and is stored on the final `TablesElement`.
-- [ ] For spatial annotations, mark attachment only after `_AnnotationParser` stores the chosen query on the returned element.
-- [ ] Avoid repeatedly filtering provenance/config lists inside per-element loops; select the field's effective query through the existing precedence route.
-- [ ] Run `tests/tools/elements/test__request_parsers.py`.
+- [ ] **Step 1: Add parser-level attachment tests.**
 
-### Task 3: Add aggregate validation without replacing selector bookkeeping
+  Cover a selected table, direct shapes/points match, and supporting-table annotation match. In each case assert that only the first `QueryConfigSet` actually stored on the final element is marked attached; later unmatched sets and separate equal-valued source tokens remain unattached.
+
+- [ ] **Step 2: Mark only final assignments.**
+
+  - In `_ElementParser._get_table_config()`, retain the selected query set for each field, build the table element, then mark that source only when it is stored on the final `TablesElement`.
+  - Change `_AnnotationParser.parse_annotations()` and its field-assignment helper to receive the candidate. After direct-data, index, metadata, or supporting-table resolution stores a query on a final shape/point, mark the original query source.
+  - When annotation resolution stores `query.update_queries("table_name", table_name)`, mark the pre-update effective query source.
+  - Change `_parse_request_from_candidate()` to pass the candidate into annotation parsing and continue to obtain field-wise effective lists with `candidate.get_query_config(name)`.
+
+- [ ] **Step 3: Run parser coverage.**
+
+  ```bash
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run pytest \
+    tests/tools/elements/test__request_parsers.py -q
+  ```
+
+### Task 3: Validate effective sources after the full resolver pass
 
 **Files:**
 
-- Modify: `src/sidus/logging/exceptions/_element_lookup.py`
-- Modify: `src/sidus/logging/exceptions/__init__.py`
 - Modify: `src/sidus/tools/elements/_resolver.py`
 - Test: `tests/tools/elements/test__resolver.py`
 
-**Intended interface:**
+**Interfaces:**
 
-- Preserve `_resolved_keys` and `ElementRequestSet.iter_resolution_keys()` as the selector-validation mechanism.
-- Preserve `_resolve_candidate()` returning resolved elements and mark a selector resolved only when that list is nonempty.
-- After all candidates are processed, iterate effective configs once in deterministic request order, deduplicate shared source objects by identity, union attached identities from candidates, and report any missing source objects.
-- Use the existing exception hierarchy and project conventions for a dedicated aggregate resolution error; it must remain `ValueError`-compatible if current callers/tests expect `ValueError`.
+- The resolver consumes the already-built candidate order from `iter_candidates()` and candidate attachment state.
+- It raises one deterministic `ValueError` listing effective query sources that attached nowhere.
 
-- [ ] First add a failing resolver test where an element resolves but its effective config attaches nowhere.
-- [ ] Add a failing test aggregating missing `column` and `groups` configs.
-- [ ] Add a failing test aggregating an unresolved selector and an unattached config in one exception.
-- [ ] Ensure non-explicit selectors—type, sample, and default/all requests—participate in aggregation through the same lookup path.
-- [ ] Catch only the precise expected no-match/domain exception if aggregation requires suppressing an early lookup failure; do not catch unrelated `ValueError`s.
-- [ ] Produce deterministic, actionable diagnostics containing the field, available scope context, and selector/request context. Do not invent numeric source indexes solely for the message.
-- [ ] Keep `resolve_elements(...)` success behavior and return type unchanged.
-- [ ] Run `tests/tools/elements/test__resolver.py`.
+- [ ] **Step 1: Add public workflow tests.**
 
-### Task 4: Lock boundary semantics at the lowest useful test layer
+  Cover a shapes/points-only request resolved through a supporting table, a missing sample-element query, a sample-level query that attaches to one eligible sibling only, an element-level query that attaches in one unshadowed sample expansion, a global query resolved via direct metadata, shadowing, equal independent inputs, and repeated `resolve()` calls.
 
-**Files:**
+- [ ] **Step 2: Add one final source-validation pass.**
 
-- Modify: `tests/tools/elements/test__resolver.py`
-- Modify when ownership is lower-level: `tests/tools/elements/test__request_set.py`
-- Modify when ownership is lower-level: `tests/tools/elements/test__request_parsers.py`
+  After all candidates have resolved and after `_validate_requested_elements()`, traverse `iter_candidates()` in order. For each `("column", "groups")` field, obtain `candidate.get_query_config(field)`, deduplicate by `query.source_token`, retain the first candidate/field/query context, and report a source missing only when no candidate recorded that token attached. The diagnostic must include the field, `query.as_string()`, and request/scope context.
 
-- [ ] A sample-scoped config applied across selected points and shapes succeeds when only a shape is eligible.
-- [ ] One effective config may attach to multiple eligible elements and is reported at most once.
-- [ ] Selected elements without configs do not fail.
-- [ ] A completely shadowed lower-precedence config is ignored.
-- [ ] Equal-valued but separately supplied effective configs are each validated; one attachment must not satisfy both.
-- [ ] First-match behavior marks only the input config actually stored.
-- [ ] A selector whose looked-up elements are all removed by normal dtype/query parsing retains the existing unresolved behavior.
-- [ ] Repeated resolution is idempotent and does not reuse a mutable attachment ledger.
-- [ ] Keep combinatorial precedence and parser cases in parameterized lower-level tests; reserve resolver tests for aggregation and end-to-end boundaries.
+- [ ] **Step 3: Verify integration and commit.**
 
-### Task 5: Review the implementation for accidental complexity
+  ```bash
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run pytest \
+    tests/tools/elements/test__query_config.py \
+    tests/tools/elements/test__request_set.py \
+    tests/tools/elements/test__request_parsers.py \
+    tests/tools/elements/test__resolver.py -q
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run pytest \
+    tests/tools/elements -q
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run ruff check \
+    src/sidus/tools/elements tests/tools/elements
+  uv --cache-dir /private/tmp/sidus-source-aware-uv-cache run ruff format --check \
+    src/sidus/tools/elements tests/tools/elements
+  git diff --check -- src/sidus/tools/elements tests/tools/elements
+  ```
 
-- [ ] Confirm the data flow is: generate candidates, resolve each candidate through the existing parser route, record exact attachments, validate selectors and unique effective sources once.
-- [ ] Confirm no new nested scan over all request layers was added at candidate construction, parsing, or resolver reduction.
-- [ ] Confirm there is one parser route and no parallel representation of candidates, queries, or parser results.
-- [ ] Run `rg "_EffectiveQueryConfig|_CandidateParseResult|seen_selectors|source_index" src/sidus/tools/elements tests/tools/elements` and investigate any match; the stopped implementation's symbols must not return.
-- [ ] Inspect the final diff and challenge every new private type or collection: retain it only if an existing class cannot own the behavior more simply.
-- [ ] Confirm `_query_config.py` has no bookkeeping-only or formatting-only changes.
-
-### Task 6: Verify integration impact
-
-- [ ] Run `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run pytest tests/tools/elements/test__request_set.py tests/tools/elements/test__request_parsers.py tests/tools/elements/test__resolver.py -q`.
-- [ ] Run `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run pytest tests/tools/elements -q`.
-- [ ] Run resolver consumers: `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run pytest tests/tools/handlers tests/plotting -q`.
-- [ ] Run the full suite: `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run pytest -q`.
-- [ ] Run `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run ruff check src/sidus/tools/elements src/sidus/logging/exceptions tests/tools/elements`.
-- [ ] Run `UV_CACHE_DIR=/private/tmp/sidus-uv-cache uv run ruff format --check src/sidus/tools/elements src/sidus/logging/exceptions tests/tools/elements`.
-- [ ] Confirm naming conventions, public wrappers, exported exception, tests, and related docstrings agree.
+  ```bash
+  git add src/sidus/tools/elements/_query_config.py \
+    src/sidus/tools/elements/_request_set.py \
+    src/sidus/tools/elements/_request_parsers.py \
+    src/sidus/tools/elements/_resolver.py \
+    tests/tools/elements
+  git commit -m "feat: validate effective element query configs"
+  ```

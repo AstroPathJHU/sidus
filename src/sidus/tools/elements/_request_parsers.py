@@ -230,8 +230,6 @@ class _ElementParser:
                     if query and query.is_table_valid(element_id, self.sdata[element_id]):
                         merged[name] = QueryConfigSet(query)
                         break
-                if merged.get(name) is None and not request.direct:
-                    return None
         #
         return BaseElement.from_inputs(
             element_type, element_id=element_id, request=request, **merged
@@ -376,10 +374,7 @@ class _AnnotationParser:
         return None
 
     def _get_annotation_target_from_tables(
-        self,
-        element: ShapesElement | PointsElement,
-        query: QueryConfigSet,
-        name: str,
+        self, element: ShapesElement | PointsElement, query: QueryConfigSet
     ) -> str | bool:
         """Resolve table and target element for table-derived filter keys.
 
@@ -393,12 +388,16 @@ class _AnnotationParser:
                ``False``.
         """
         table_id = _validate_table_name_consistency(query)
-        candidate = ElementCandidate.from_inputs(
-            DataElementType.TABLES, table_id, element.sampleid, **{name: query}
+        table_candidate = ElementCandidate.from_inputs(
+            DataElementType.TABLES, table_id, element.sampleid
         )
-        tables = _parse_candidate_request(
-            self.sdata, candidate, element_type=DataElementType.TABLES
-        )
+        tables = [
+            table
+            for table in _parse_candidate_request(
+                self.sdata, table_candidate, element_type=DataElementType.TABLES
+            )
+            if query.is_table_valid(table.element_id, self.sdata[table.element_id])
+        ]
         # check match ranking
         matches = defaultdict(list)
         for table in tables:
@@ -437,7 +436,7 @@ class _AnnotationParser:
                 setattr(element, name, query)
                 return element
             #
-            table_name = self._get_annotation_target_from_tables(element, query, name)
+            table_name = self._get_annotation_target_from_tables(element, query)
             #
             if table_name:
                 new_query = query.update_queries("table_name", table_name)

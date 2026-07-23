@@ -191,14 +191,12 @@ class TestElementParser:
                 {"groups": ["total_counts", "missing"]},
                 {"element_id": "test_rna", "groups": "total_counts"},
             ),
-            ({"column": "missing"}, None),
             ({"dtype": "rna"}, {"element_id": "test_rna", "dtype": "rna"}),
             ({"dtype": "protein"}, None),
         ],
         ids=[
             "column present in table -> table element with column",
             "groups present in table -> table element with groups",
-            "column not in table -> None",
             "dtype present in table -> table element with dtype",
             "dtype is not of table type -> None",
         ],
@@ -218,6 +216,19 @@ class TestElementParser:
             # context should not be included in tables resolution
             assert "coordinate_system" not in out.kwargs
             assert "bbox" not in out.kwargs
+
+    def test_parse_table_keeps_selected_table_when_column_does_not_apply(
+        self, mock_sdata
+    ):
+        """A query miss leaves a selector-matched output table selected."""
+        candidate = self._element_candidate(
+            sample={"element_id": "test_rna", "element_type": "tables"},
+            base_config={"column": "missing"},
+        )
+
+        out = self._parse_element_candidate(mock_sdata, "test_rna", candidate)
+
+        assert out == TablesElement(element_id="test_rna")
 
     def test_parse_resolved_element_requests_builds_spatial_element(
         self, mock_sdata_image
