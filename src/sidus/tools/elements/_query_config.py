@@ -52,12 +52,12 @@ class QueryConfig:
     """
 
     VALUE_KEY_ERROR = (
-        "Query config for {field!r} received both value and field alias "
+        "Query config for {field!r} received both named and alias "
         "{field!r} with different values value: {value!r} and alias: "
         "{alias!r}."
     )
 
-    field: str
+    field: str | None = None
     value: Any = None
     #
     layer_name: str | None = None
@@ -83,26 +83,10 @@ class QueryConfig:
         )
         self.value = self._operator.value  # normalize value to operator type
 
-    @staticmethod
-    def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
-        """Resolve the value key from the field alias if both are provided."""
-        has_value_key = value is not None
-        has_field_alias = field in kwargs
-        #
-        if has_value_key and has_field_alias:
-            if value != kwargs[field]:
-                msg = QueryConfig.VALUE_KEY_ERROR.format(
-                    field=field, value=value, alias=kwargs[field]
-                )
-                raise ValueError(msg)
-            _ = kwargs.pop(field)
-        elif has_field_alias:
-            value = kwargs.pop(field)
-        #
-        return value, kwargs
-
     @classmethod
-    def from_inputs(cls, field: str, value: Any | Mapping | None = None) -> Self:
+    def from_inputs(
+        cls, field: str | None = None, value: Any | Self | Mapping | None = None
+    ) -> Self:
         """Normalize user query input into an :class:`~.QueryConfig`.
 
         Args:
@@ -118,14 +102,28 @@ class QueryConfig:
         if isinstance(value, cls):
             return value
         if isinstance(value, Mapping):
-            fld_kwargs = _parse_dataclass_fields(cls, value, positionals="field")
-            return cls(field=str(field), **fld_kwargs)
-        return cls(field=str(field), value=value)
+            field, value = cls._resolve_value_key(
+                "field", field, _parse_dataclass_fields(cls, value)
+            )
+            return cls(field=field, **value)
+        return cls(field=field, value=value)
 
     @property
     def operator(self) -> QueryOperator:
         """Return the query operator for this config."""
         return self._operator
+
+    @staticmethod
+    def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
+        """Resolve the value key from the field alias if both are provided."""
+        if field not in kwargs:
+            return value, kwargs
+        if value in (None, kwargs.get(field)):
+            return kwargs.pop(field), kwargs
+        msg = QueryConfig.VALUE_KEY_ERROR.format(
+            field=field, value=value, alias=kwargs[field]
+        )
+        raise ValueError(msg)
 
     def to_dict(
         self, *keys_to_exclude, operators_as_strings: bool = False
@@ -200,16 +198,10 @@ class QueryConfigSet:
                 and len(queries) == 1
                 and isinstance(queries["queries"], Sequence)
             ):
-                normalized = []
-                for serialized_query in queries["queries"]:
-                    query_config = dict(serialized_query)
-                    field = query_config.pop("field")
-                    normalized.append(QueryConfig.from_inputs(field, query_config))
-                return normalized
-            return [
-                QueryConfig.from_inputs(str(field), value)
-                for field, value in queries.items()
-            ]
+                return [
+                    QueryConfig.from_inputs(value=dict(q)) for q in queries["queries"]
+                ]
+            return [QueryConfig.from_inputs(field, q) for field, q in queries.items()]
         #
         if isinstance(queries, Sequence):
             return [q for query in queries for q in cls._normalize(query)]
@@ -265,12 +257,10 @@ class QueryConfigSet:
         """Update a query in the set."""
         queries = []
         for query in self.queries:
-            new_query = query
-            if hasattr(query, key):
-                new_query = QueryConfig.from_inputs(
-                    query.field, {**query.to_dict("field"), key: value}
-                )
-            queries.append(new_query)
+            if not hasattr(query, key):
+                msg = f"QueryConfig has no attribute {key!r}."
+                raise AttributeError(msg)
+            queries.append(QueryConfig.from_inputs(value={**query.to_dict(), key: value}))
         return QueryConfigSet(queries=queries)
 
     def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
@@ -352,7 +342,7 @@ class QueryConfigNormalizer:
     ) -> None:
         self.column: list[QueryConfigSet] = self._normalize_field("column", column)
         self.groups: list[QueryConfigSet] = self._normalize_field("groups", groups)
-        self.base_config = dict(base_config)
+        self.base_config: dict[str, Any] = dict(base_config)
 
     def __repr__(self) -> str:
         o = f"{self.__class__.__name__}("
@@ -421,18 +411,20 @@ class QueryConfigNormalizer:
         """
         if isinstance(queries, cls):
             return queries
-        #
+
         if queries is None:
             return cls()
-        #
+
         if not isinstance(queries, Mapping):
             msg = f"Expected a mapping or {cls.__name__}; got {type(queries).__name__!r}."
             raise TypeError(msg)
-        #
+
         queries = dict(queries)
         column = queries.pop("column", None)
         groups = queries.pop("groups", None)
-        #
+        config = queries.pop("base_config", {})
+        queries.update(config)
+
         return cls(column=column, groups=groups, base_config=dict(queries))
 
 

@@ -10,16 +10,10 @@ from pydantic.functional_validators import BeforeValidator, model_validator
 from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
-from sidus.logging.exceptions import (
-    DirectElementAssignmentError,
-    ElementInputTypeError,
-)
+from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import ElementType
-from sidus.shared.utils._spatial import (
-    BBox,
-    _validate_coordinate_system_consistency,
-)
+from sidus.shared.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._query_config import (
     NormalizedQueryType,
@@ -67,26 +61,14 @@ class ElementRequest(BaseModel):
         kwargs: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Return a dictionary representation of the request."""
-        if isinstance(kwargs, QueryConfigNormalizer):
-            kwargs = {
-                "column": kwargs.column,
-                "groups": kwargs.groups,
-                **kwargs.base_config,
-            }
         kwargs = dict(kwargs or {})
-        if "kwargs" in kwargs:
-            nested = kwargs.pop("kwargs")
-            if isinstance(nested, QueryConfigNormalizer):
-                normalized = nested
-            else:
-                nested = dict(nested)
-                base_config = nested.pop("base_config", {})
-                normalized = QueryConfigNormalizer.normalize({**base_config, **nested})
-            kwargs = {
-                **kwargs,
-                "column": normalized.column,
-                "groups": normalized.groups,
-                **normalized.base_config,
+        old_keys = kwargs.pop("kwargs", {})
+        #
+        if isinstance(old_keys, QueryConfigNormalizer):
+            old_keys = {
+                "column": old_keys.column,
+                "groups": old_keys.groups,
+                **old_keys.base_config,
             }
         #
         return _parse_dataclass_fields(
@@ -97,6 +79,7 @@ class ElementRequest(BaseModel):
                 "sampleid": sampleid,
                 "name": name,
                 "direct": direct,
+                **old_keys,
                 **kwargs,
             },
         )
@@ -117,21 +100,25 @@ class ElementRequest(BaseModel):
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
         ``"input"`` and missing mapping keys use ``"0"``.
         """
-        etype = DataElementType.from_data(element_id, coordinate_system=coordinate_system)
+        element_type = DataElementType.from_data(
+            element_id, coordinate_system=coordinate_system
+        )
         #
         sampleid = sampleid or "input"
         name = name or "0"
-        name = name if name.endswith(f"_{etype}") else f"{name}_{etype}"
+        name = name if name.endswith(f"_{element_type}") else f"{name}_{element_type}"
         element_key = f"{sampleid}_{name}"
         #
         if sdata is None:
-            raise DirectElementAssignmentError(etype, element_key)
+            raise DirectElementAssignmentError(element_type, element_key)
         #
         if element_key in sdata:
-            raise DirectElementAssignmentError(etype, element_key)
+            raise DirectElementAssignmentError(
+                element_type, element_key, has_spatialdata=True
+            )
         #
         parsed = ElementRequest._to_return_dict(
-            etype, element_key, sampleid, name, direct=True, kwargs=kwargs
+            element_type, element_key, sampleid, name, direct=True, kwargs=kwargs
         )
         parsed[ElementRequest._DIRECT_REGISTRATION_KEY] = (sdata, element_key, element_id)
         return parsed
@@ -148,47 +135,38 @@ class ElementRequest(BaseModel):
         sdata: SpatialData | None = None,
         coordinate_system: str | bool | None = None,
         use_keys: bool = True,
-        **kwargs,
-    ) -> Self:
+        **kwargs: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
         """Parse one non-direct named config into a request.
 
         See :func:`~.element_request` for a details on usage.
         """
-        e = element_id
-        #
-        if e is None:
-            e = name if sampleid is None else None
-            return ElementRequest._to_return_dict(
-                element_type, e, sampleid, name, kwargs=kwargs
-            )
-        #
         if DataElementType.is_data_element_type(
-            e, element_type, coordinate_system=coordinate_system, validate=True
+            element_id, element_type, coordinate_system=coordinate_system, validate=True
         ):
             cs = coordinate_system
             return ElementRequest._from_element_type(
-                e, sampleid, name, sdata, coordinate_system=cs, kwargs=kwargs
-            )
-        # use the name as the default element_id, unless overridden
-        if isinstance(e, Mapping):
-            return ElementRequest._to_return_dict(
-                element_type, name, sampleid, name, kwargs=e
+                element_id, sampleid, name, sdata, coordinate_system=cs, kwargs=kwargs
             )
         #
-        if isinstance(e, ElementRequest):
-            etype = element_type if e.element_type is None else e.element_type
-            s = sampleid if e.sampleid is None else e.sampleid
-            return ElementRequest._to_return_dict(
-                etype, e.element_id, s, e.name, direct=e.direct, kwargs=e.kwargs
-            )
+        if isinstance(element_id, ElementRequest):
+            element = element_id.model_dump(exclude_none=True)
+            element["kwargs"] = {**element.pop("kwargs", {}), **kwargs}
+            return {"sampleid": sampleid, "element_type": element_type, **element}
         #
-        if isinstance(e, str | int):
-            name = name if use_keys else e
-            return ElementRequest._to_return_dict(
-                element_type, e, sampleid, name, kwargs=kwargs
-            )
+        if element_id is None:
+            element_id = name if sampleid is None else None
+        elif isinstance(element_id, Mapping):
+            kwargs = element_id
+            element_id = name
+        elif isinstance(element_id, str | int):
+            name = name if use_keys else element_id
+        else:
+            raise ElementInputTypeError(element_type, element_id, sampleid, name)
         #
-        raise ElementInputTypeError(element_type, e, sampleid, name)
+        return ElementRequest._to_return_dict(
+            element_type, element_id, sampleid, name, kwargs=kwargs
+        )
 
     @model_validator(mode="wrap")
     @classmethod

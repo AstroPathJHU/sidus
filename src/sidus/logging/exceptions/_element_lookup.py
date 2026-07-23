@@ -8,9 +8,7 @@ from sidus.logging.sidus_logging import sidus_logger
 class SidusTypeError(TypeError):
     """Base class for Sidus type errors with consistent error logging."""
 
-    SIDUS_TYPE_ERROR = (
-        "Invalid input type for '%s'. Expected '%s'. Got '%s' of type '%s'."
-    )
+    SIDUS_TYPE_ERROR = "Invalid input type for '%s'. Expected %s. Got '%s' of type '%s'."
 
     def __init__(
         self,
@@ -84,10 +82,10 @@ class DirectElementAssignmentError(SidusValueError):
         "mapping with a unique key/name or sampleid for the direct element."
     )
 
-    def __init__(self, element_type, name, *, has_spatial_data: bool = True):
+    def __init__(self, element_type, name, *, has_spatialdata: bool = True):
         message = (
             self.DIRECT_ELEMENT_ASSIGNMENT
-            if has_spatial_data
+            if has_spatialdata
             else self.SPATIAL_DATA_NOT_PROVIDED
         )
         #

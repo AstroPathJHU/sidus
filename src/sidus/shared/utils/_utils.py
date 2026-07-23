@@ -217,7 +217,7 @@ def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
 def _parse_dataclass_fields(
     cls: type,
     kwargs: Mapping[str, Any],
-    positionals: str | list[str] | None = None,
+    extra: str | list[str] | None = None,
     *,
     strict: bool = False,
 ) -> dict[str, Any]:
@@ -231,9 +231,9 @@ def _parse_dataclass_fields(
         kwargs: The input keyword arguments to parse.
         strict: If True, raises an error for unrecognized fields. If False,
             unrecognized fields are collected into a 'kwargs' field.
-        positionals: Optional; a string or list of strings representing
-            keys that should be treated as positional arguments and not
-            included in the kwargs mapping.
+        extra: Optional; a string or list of strings representing
+            keys that should be treated as extra fields. These keys will be
+            included in the returned dictionary as if they were part of the dataclass.
 
     Returns:
         A dictionary containing the parsed dataclass fields and any
@@ -257,16 +257,9 @@ def _parse_dataclass_fields(
         msg = f"Class {cls.__name__} is not a dataclass or Pydantic model."
         raise TypeError(msg)
     #
-    if positionals is not None:
-        positionals = [positionals] if isinstance(positionals, str) else positionals
-        invalid_keys = [k for k in kwargs if k in positionals]
-        if invalid_keys:
-            msg = (
-                f"Invalid filter keys {invalid_keys!r} for {cls.__name__}. "
-                f"Positional keys {positionals!r} should not be included "
-                "in kwargs."
-            )
-            raise ValueError(msg)
+    if extra is not None:
+        extra = [extra] if isinstance(extra, str) else extra
+        flds = [*flds, *extra]
     #
     fld_kwargs = {f: kwargs.pop(f) for f in flds if f in kwargs}
     #

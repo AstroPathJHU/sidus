@@ -179,13 +179,9 @@ class TablesFilter:
             raise NotImplementedError(msg)
         if len(columns.queries) == 1:
             query = columns.queries[0]
-            self.column = QueryConfig.from_inputs(
-                query.field, {**query.to_dict("field"), **kwargs}
-            )
-        elif kwargs:
-            self.column = QueryConfig.from_inputs(field=None, value=kwargs)
+            self.column = QueryConfig.from_inputs(value={**query.to_dict(), **kwargs})
         else:
-            self.column = None
+            self.column = QueryConfig.from_inputs(value=kwargs)
         #
         self.groups = QueryConfigSet.parse(groups)
 
@@ -242,7 +238,7 @@ class TablesFilter:
         awkward_mask = self._handle_obsm_groups_filter()
         if awkward_mask is None:
             return common_mask, None
-        if self.column is None or ":" not in self.column.field:
+        if self.column.field is None or ":" not in self.column.field:
             awkward_mask = np.asarray(ak.any(awkward_mask, axis=1))
             if common_mask is not None:
                 return awkward_mask & common_mask, None
@@ -319,7 +315,7 @@ class TablesFilter:
         """See method :meth:`~.TablesFilter.get_data`."""
         idx = None
         #
-        if self.column is not None:
+        if self.column.field is not None:
             column_names = (
                 [self.column.field]
                 if isinstance(self.column.field, str)
@@ -369,7 +365,7 @@ class TablesFilter:
             **kwargs: Additional keyword arguments to pass to the underlying
                 methods for getting data from the specified element.
         """
-        if self.column is None or self.column.field is None:
+        if self.column.field is None:
             msg = (
                 "Column field must be specified to get data. "
                 "Please provide a column filter or specify the column field."
