@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 from anndata import AnnData
-from pydantic import ValidationError
+from pydantic import BaseModel, PydanticUserError, ValidationError
 
 from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
 from sidus.tools.elements._query_config import (
@@ -199,6 +199,49 @@ class TestQueryConfig:
 class TestQueryConfigSet:
     """Tests for `QueryConfigSet` normalization helpers."""
 
+    def test_is_mutable_pydantic_model(self):
+        """Legacy positional construction yields a mutable Pydantic model."""
+        config_set = QueryConfigSet({"phenotype": "CD8"})
+
+        assert isinstance(config_set, BaseModel)
+        assert config_set.queries[0].field == "phenotype"
+        config_set.queries.append(QueryConfig(field="response", value=True))
+        assert config_set.fields == ["phenotype", "response"]
+
+    def test_validates_and_serializes_legacy_shapes(self):
+        """Model validation preserves flat nested query serialization."""
+        config_set = QueryConfigSet.model_validate(
+            {"queries": [{"field": "phenotype", "value": "CD8", "operation": "ne"}]}
+        )
+
+        serialized = config_set.model_dump(mode="json")
+
+        assert config_set.queries[0].operator.operation == Operation.NE
+        assert list(serialized) == ["queries"]
+        assert serialized["queries"][0]["field"] == "phenotype"
+        assert serialized["queries"][0]["operation"] == "ne"
+        assert "operator" not in serialized["queries"][0]
+
+    def test_revalidates_unchecked_nested_queries(self):
+        """Model validation revalidates unchecked nested query instances."""
+        invalid_query = QueryConfig.model_construct(
+            field="phenotype",
+            operator=QueryOperator.model_construct(value=["CD8"], operation=Operation.EQ),
+            kwargs={},
+        )
+        unchecked_set = QueryConfigSet.model_construct(queries=[invalid_query])
+
+        with pytest.raises(ValidationError, match="require a scalar value"):
+            QueryConfigSet.model_validate(unchecked_set)
+
+    def test_accepts_keyword_queries_and_rejects_unknown_keyword(self):
+        """Named construction remains compatible while unknown keys are rejected."""
+        config_set = QueryConfigSet(queries=[{"field": "phenotype", "value": "CD8"}])
+
+        assert config_set.fields == ["phenotype"]
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            QueryConfigSet(unknown="value")
+
     def test_parse_returns_existing_query_config_set(self):
         """Existing QueryConfigSet inputs pass through unchanged."""
         config_set = QueryConfigSet.parse("phenotype")
@@ -325,6 +368,55 @@ class TestQueryConfigSet:
 
 class TestQueryConfigNormalizer:
     """Tests for `QueryConfigNormalizer` field normalization."""
+
+    def test_is_mutable_pydantic_model_with_compatible_fields(self):
+        """Normalizer containers stay mutable after Pydantic conversion."""
+        normalizer = QueryConfigNormalizer(
+            column="phenotype", base_config={"table": "cells"}
+        )
+
+        assert isinstance(normalizer, BaseModel)
+        assert normalizer.column[0].fields == ["phenotype"]
+        normalizer.base_config["layer"] = "raw"
+        normalizer.groups.append(QueryConfigSet("response"))
+        assert normalizer.base_config["layer"] == "raw"
+        assert normalizer.groups[0].fields == ["response"]
+
+    def test_model_validate_partitions_mapping_and_serializes(self):
+        """Model validation partitions unknown mapping keys into base config."""
+        normalizer = QueryConfigNormalizer.model_validate(
+            {"column": "phenotype", "groups": {"response": True}, "table": "cells"}
+        )
+
+        serialized = normalizer.model_dump(mode="json")
+
+        assert normalizer.base_config == {"table": "cells"}
+        assert serialized["column"][0]["queries"][0]["field"] == "phenotype"
+        assert serialized["groups"][0]["queries"][0]["value"] is True
+
+    def test_model_validate_preserves_pydantic_option_validation(self):
+        """Model validation retains Pydantic's standard argument checks."""
+        with pytest.raises(PydanticUserError, match=r"by_alias.*by_name"):
+            QueryConfigNormalizer.model_validate(
+                {"column": "phenotype"}, by_alias=False, by_name=False
+            )
+
+    def test_constructor_rejects_unexpected_keywords(self):
+        """Direct construction retains the strict keyword boundary."""
+        with pytest.raises(TypeError, match="unexpected keyword argument 'table'"):
+            QueryConfigNormalizer(table="cells")
+
+    def test_model_validate_revalidates_unchecked_nested_query_sets(self):
+        """Model validation revalidates unchecked child query sets."""
+        invalid_query = QueryConfig.model_construct(
+            field="phenotype",
+            operator=QueryOperator.model_construct(value=["CD8"], operation=Operation.EQ),
+            kwargs={},
+        )
+        unchecked_set = QueryConfigSet.model_construct(queries=[invalid_query])
+
+        with pytest.raises(ValidationError, match="require a scalar value"):
+            QueryConfigNormalizer.model_validate({"column": unchecked_set})
 
     def test_normalize_returns_empty_list_when_value_is_none(self):
         """None normalizes to an empty list."""
