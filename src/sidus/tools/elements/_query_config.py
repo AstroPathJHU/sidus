@@ -90,9 +90,10 @@ class QueryConfig(BaseModel):
         #
         field = parsed.get("field")
         kwargs = parsed.get("kwargs", {})
+        has_value_alias = field in kwargs
         value, kwargs = _resolve_value_key(field, flat.get("value"), kwargs)
         #
-        if value is not None:
+        if has_value_alias:
             flat.update(value=value)
         #
         if "operator" in parsed and flat:
@@ -162,14 +163,7 @@ class QueryConfigSet:
 
     @classmethod
     def _normalize(cls, queries: Any) -> list[QueryConfig]:
-        """Normalize a query specification entry.
-
-        Args:
-            queries: Query input to normalize into query configs.
-
-        Returns:
-            List of normalized query configs.
-        """
+        """Normalize a query specification entry a list of :class:`~.QueryConfig`."""
         if queries is None:
             return []
         #
@@ -354,16 +348,7 @@ class QueryConfigNormalizer:
             | None
         ) = None,
     ) -> list[QueryConfigSet]:
-        """Normalize column/group-like input to a list of query configs.
-
-        Returned structure::
-
-            [QueryConfigSet(...)]
-
-        Used for ``column`` and ``groups`` key words. Existing
-        :class:`~.QueryConfigSet` objects may be passed directly, but mappings
-        are interpreted as field-to-query-value mappings.
-        """
+        """Normalize column/group-like input to a list of query configs."""
         if value is None:
             return []
         #

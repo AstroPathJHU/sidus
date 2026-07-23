@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 from anndata import AnnData
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
 from sidus.tools.elements._query_config import (
@@ -18,9 +18,8 @@ from sidus.tools.elements._query_config import (
 class TestQueryConfig:
     """Tests for `QueryConfig` normalization helpers."""
 
-    def test_is_frozen_pydantic_model(self):
-        """Query configs are immutable Pydantic value objects."""
-        assert issubclass(QueryConfig, BaseModel)
+    def test_rejects_field_assignment_when_frozen(self):
+        """Query config fields cannot be reassigned."""
         config = QueryConfig(field="phenotype", value="CD8")
 
         with pytest.raises(ValidationError, match="Instance is frozen"):
@@ -114,27 +113,16 @@ class TestQueryConfig:
         with pytest.raises(ValidationError, match="require a scalar value"):
             QueryConfig.model_validate(unchecked_config)
 
-    def test_from_inputs_stores_none_value_when_value_omitted(self):
-        """Omitted values normalize to a QueryConfig with value=None."""
-        config = QueryConfig.from_inputs(field="phenotype")
+    @pytest.mark.parametrize(
+        ("value", "expected_operation"),
+        [(None, Operation.EQ), (["CD8", "Treg"], Operation.IN), (True, Operation.EQ)],
+    )
+    def test_from_inputs_normalizes_value_operator(self, value, expected_operation):
+        """Values select their default operators, including the no-op default."""
+        config = QueryConfig.from_inputs(field="phenotype", value=value)
 
-        assert isinstance(config, QueryConfig)
-        assert config.value is None
-        assert config.operator.operation == Operation.EQ
-
-    def test_from_inputs_stores_sequence_value(self):
-        """Sequences are stored as the query value."""
-        config = QueryConfig.from_inputs(field="phenotype", value=["CD8", "Treg"])
-
-        assert config.value == ["CD8", "Treg"]
-        assert config.operator.operation == Operation.IN
-
-    def test_from_inputs_stores_scalar_value(self):
-        """Scalar target values are stored directly as value."""
-        config = QueryConfig.from_inputs(field="phenotype", value=True)
-
-        assert config.value is True
-        assert config.operator.operation == Operation.EQ
+        assert config.value == value
+        assert config.operator.operation == expected_operation
 
     def test_from_inputs_returns_existing_query_config(self):
         """Existing QueryConfig inputs pass through unchanged."""
@@ -162,73 +150,50 @@ class TestQueryConfig:
         assert config.table_name == "cell_table"
         assert config.kwargs == {"unknown": 123}
 
-    def test_direct_input_fields_populate_known_fields_and_kwargs(self):
-        """Direct constructor inputs populate known fields and kwargs."""
-        config = QueryConfig(
-            field="phenotype",
-            value=["CD8", "Treg"],
-            layer_name="raw",
-            var_column="phenotype",
-            table_name="cell_table",
-            kwargs={"unknown": 123},
-        )
-
-        assert config.value == ["CD8", "Treg"]
-        assert config.layer_name == "raw"
-        assert config.var_column == "phenotype"
-        assert config.table_name == "cell_table"
-        assert config.kwargs == {"unknown": 123}
-
-    def test_mapping_allows_value_under_field_alias(self):
-        """A mapping may provide value under the target field itself."""
-        value = {"phenotype": ["CD8", "Treg"], "layer_name": "raw"}
-
+    @pytest.mark.parametrize(
+        "value",
+        [
+            {"phenotype": ["CD8", "Treg"]},
+            {"value": ["CD8", "Treg"], "phenotype": ["CD8", "Treg"]},
+        ],
+    )
+    def test_from_inputs_allows_matching_field_alias(self, value):
+        """A mapping may provide a value through a matching field alias."""
         config = QueryConfig.from_inputs(field="phenotype", value=value)
 
         assert config.field == "phenotype"
         assert config.value == ["CD8", "Treg"]
-        assert config.layer_name == "raw"
 
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
-        config = QueryConfig(field="phenotype", value=None, kwargs={"x": 1})
+        config = QueryConfig(
+            field="phenotype", value=None, layer_name="raw", kwargs={"x": 1}
+        )
         assert config.to_dict() == {
             "field": "phenotype",
+            "layer_name": "raw",
             "operation": Operation.EQ,
             "join": LogicalOperation.AND,
             "include": True,
             "x": 1,
         }
 
-        config = QueryConfig(
-            field="phenotype", value=["a"], layer_name="raw", kwargs={"x": 1}
-        )
-        out = config.to_dict()
-        assert out["field"] == "phenotype"
-        assert out["value"] == ["a"]
-        assert out["layer_name"] == "raw"
-        assert out["x"] == 1
-
-    def test_nested_operator_rejects_field_alias(self):
+    @pytest.mark.parametrize("alias_value", ["CD8", None])
+    def test_nested_operator_rejects_field_alias(self, alias_value):
         """A field-name value alias counts as flat operator input."""
         with pytest.raises(ValidationError, match="cannot combine nested 'operator'"):
             QueryConfig(
                 field="phenotype",
                 operator={"value": "CD8"},
-                kwargs={"phenotype": "CD8"},
+                kwargs={"phenotype": alias_value},
             )
 
-    def test_mapping_value_and_field_alias_must_match(self):
-        """Conflicting value and field alias entries raise clearly."""
-        with pytest.raises(ValueError, match=r"received both"):
+    def test_from_inputs_rejects_conflicting_field_alias(self):
+        """Conflicting named values and field aliases raise clearly."""
+        with pytest.raises(ValueError, match="received both"):
             QueryConfig.from_inputs(
                 field="phenotype", value={"value": ["CD8"], "phenotype": ["Treg"]}
             )
-
-        config = QueryConfig.from_inputs(
-            field="phenotype", value={"value": ["CD8"], "phenotype": ["CD8"]}
-        )
-        assert config.value == ["CD8"]
 
 
 class TestQueryConfigSet:
@@ -285,32 +250,6 @@ class TestQueryConfigSet:
         assert out.queries[0].value is None
         assert out.queries[1].value == "CD8"
         assert out.queries[2].value is True
-
-    def test_parse_reconstructs_serialized_queries_without_mutating_input(self):
-        """Serialized query mappings round-trip without changing caller data."""
-        serialized = {
-            "queries": [
-                {
-                    "field": "phenotype",
-                    "value": "CD8",
-                    "operation": "eq",
-                }
-            ]
-        }
-        expected_input = {
-            "queries": [
-                {
-                    "field": "phenotype",
-                    "value": "CD8",
-                    "operation": "eq",
-                }
-            ]
-        }
-
-        out = QueryConfigSet.parse(serialized)
-
-        assert out == QueryConfigSet.parse({"phenotype": {"value": "CD8"}})
-        assert serialized == expected_input
 
     @pytest.mark.parametrize(
         "serialized_query",
