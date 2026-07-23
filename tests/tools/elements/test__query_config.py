@@ -5,8 +5,9 @@
 import numpy as np
 import pytest
 from anndata import AnnData
+from pydantic import BaseModel, ValidationError
 
-from sidus.tools._operator import Operation
+from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
 from sidus.tools.elements._query_config import (
     QueryConfig,
     QueryConfigNormalizer,
@@ -16,6 +17,102 @@ from sidus.tools.elements._query_config import (
 
 class TestQueryConfig:
     """Tests for `QueryConfig` normalization helpers."""
+
+    def test_is_frozen_pydantic_model(self):
+        """Query configs are immutable Pydantic value objects."""
+        assert issubclass(QueryConfig, BaseModel)
+        config = QueryConfig(field="phenotype", value="CD8")
+
+        with pytest.raises(ValidationError, match="Instance is frozen"):
+            config.field = "response"
+
+    def test_flat_input_builds_nested_operator(self):
+        """Flat operator state becomes the owned nested operator."""
+        config = QueryConfig(
+            field="phenotype",
+            value=["CD8", "Treg"],
+            operation="in",
+            join="or",
+            include=False,
+        )
+
+        assert config.value == ["CD8", "Treg"]
+        assert config.operator == QueryOperator(
+            value=["CD8", "Treg"],
+            operation=Operation.IN,
+            join=LogicalOperation.OR,
+            include=False,
+        )
+
+    def test_preserves_positional_field_construction(self):
+        """The Pydantic boundary keeps the legacy positional field argument."""
+        config = QueryConfig("phenotype", table_name="cell_table")
+
+        assert config.field == "phenotype"
+        assert config.table_name == "cell_table"
+
+    @pytest.mark.parametrize("operator", [QueryOperator(value="CD8"), {"value": "CD8"}])
+    def test_accepts_nested_operator(self, operator):
+        """Nested operator models and mappings are accepted."""
+        config = QueryConfig(field="phenotype", operator=operator)
+
+        assert config.value == "CD8"
+        assert config.operator.operation == Operation.EQ
+
+    def test_nested_operator_mapping_is_not_mutated(self):
+        """Nested operator mappings remain caller-owned during normalization."""
+        operator = {"value": ["CD8"], "operation": "in"}
+
+        config = QueryConfig(field="phenotype", operator=operator)
+
+        assert config.operator.operation == Operation.IN
+        assert operator == {"value": ["CD8"], "operation": "in"}
+
+    @pytest.mark.parametrize(
+        "flat_input",
+        [{"value": "CD8"}, {"operation": "eq"}, {"join": "and"}, {"include": True}],
+    )
+    def test_rejects_mixed_nested_and_flat_operator_input(self, flat_input):
+        """Nested and flat operator representations cannot be combined."""
+        with pytest.raises(ValidationError, match="cannot combine nested 'operator'"):
+            QueryConfig(field="phenotype", operator={"value": "CD8"}, **flat_input)
+
+    def test_from_inputs_reconstructs_self_contained_mapping(self):
+        """Serialized mappings may carry their own requested field."""
+        config = QueryConfig.from_inputs(value={"field": "phenotype", "value": "CD8"})
+
+        assert config.field == "phenotype"
+        assert config.value == "CD8"
+
+    def test_model_dump_and_to_dict_flatten_operator(self):
+        """Pydantic and compatibility serialization retain the flat wire shape."""
+        config = QueryConfig(
+            field="phenotype", value="CD8", operation="ne", join="or", include=False
+        )
+
+        assert config.model_dump()["operation"] == Operation.NE
+        assert config.model_dump(mode="json")["operation"] == "ne"
+        assert config.model_dump(mode="json")["join"] == "or"
+        assert config.to_dict() == {
+            "field": "phenotype",
+            "value": "CD8",
+            "operation": Operation.NE,
+            "join": LogicalOperation.OR,
+            "include": False,
+        }
+        assert QueryConfig.from_inputs(value=config.to_dict()) == config
+
+    def test_revalidates_unchecked_nested_operator(self):
+        """Model validation revalidates embedded operator instances."""
+        unchecked_operator = QueryOperator.model_construct(
+            value=["CD8"], operation=Operation.EQ, join=LogicalOperation.AND, include=True
+        )
+        unchecked_config = QueryConfig.model_construct(
+            field="phenotype", operator=unchecked_operator, kwargs={}
+        )
+
+        with pytest.raises(ValidationError, match="require a scalar value"):
+            QueryConfig.model_validate(unchecked_config)
 
     def test_from_inputs_stores_none_value_when_value_omitted(self):
         """Omitted values normalize to a QueryConfig with value=None."""
@@ -95,7 +192,13 @@ class TestQueryConfig:
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
         config = QueryConfig(field="phenotype", value=None, kwargs={"x": 1})
-        assert config.to_dict() == {"field": "phenotype", "x": 1}
+        assert config.to_dict() == {
+            "field": "phenotype",
+            "operation": Operation.EQ,
+            "join": LogicalOperation.AND,
+            "include": True,
+            "x": 1,
+        }
 
         config = QueryConfig(
             field="phenotype", value=["a"], layer_name="raw", kwargs={"x": 1}
@@ -105,6 +208,15 @@ class TestQueryConfig:
         assert out["value"] == ["a"]
         assert out["layer_name"] == "raw"
         assert out["x"] == 1
+
+    def test_nested_operator_rejects_field_alias(self):
+        """A field-name value alias counts as flat operator input."""
+        with pytest.raises(ValidationError, match="cannot combine nested 'operator'"):
+            QueryConfig(
+                field="phenotype",
+                operator={"value": "CD8"},
+                kwargs={"phenotype": "CD8"},
+            )
 
     def test_mapping_value_and_field_alias_must_match(self):
         """Conflicting value and field alias entries raise clearly."""
@@ -200,6 +312,36 @@ class TestQueryConfigSet:
         assert out == QueryConfigSet.parse({"phenotype": {"value": "CD8"}})
         assert serialized == expected_input
 
+    @pytest.mark.parametrize(
+        "serialized_query",
+        [
+            {"field": "phenotype", "value": "CD8", "operation": "ne"},
+            {"field": "phenotype", "operator": {"value": "CD8", "operation": "ne"}},
+        ],
+    )
+    def test_parse_reconstructs_flat_and_nested_operator_queries(self, serialized_query):
+        """Serialized flat and nested operator queries reconstruct unchanged."""
+        serialized = {"queries": [serialized_query]}
+        expected = {
+            "queries": [
+                {
+                    **serialized_query,
+                    "operator": (
+                        dict(serialized_query["operator"])
+                        if "operator" in serialized_query
+                        else None
+                    ),
+                }
+            ]
+        }
+        if "operator" not in serialized_query:
+            expected["queries"][0].pop("operator")
+
+        out = QueryConfigSet.parse(serialized)
+
+        assert out.queries[0].operator.operation == Operation.NE
+        assert serialized == expected
+
     def test_is_table_valid_returns_false_when_any_query_is_missing(self):
         """Table validity requires every query to resolve."""
         table = AnnData(np.zeros((2, 1)))
@@ -217,6 +359,24 @@ class TestQueryConfigSet:
         assert len(out) == len(config_set)
         assert [query.table_name for query in out.queries] == ["cell_table", "cell_table"]
         assert [query.table_name for query in config_set.queries] == [None, None]
+
+    def test_update_queries_revalidates_flat_operator_fields(self):
+        """Flat operator updates reconstruct a validated query."""
+        config_set = QueryConfigSet.parse({"phenotype": "CD8"})
+
+        out = config_set.update_queries("operation", "ne")
+
+        assert out.queries[0].operator.operation == Operation.NE
+        assert config_set.queries[0].operator.operation == Operation.EQ
+
+    def test_update_queries_rejects_unknown_key(self):
+        """Query updates preserve the actionable unknown-key error."""
+        config_set = QueryConfigSet.parse("phenotype")
+
+        with pytest.raises(
+            AttributeError, match="QueryConfig has no attribute 'unknown'"
+        ):
+            config_set.update_queries("unknown", "value")
 
     def test_parse_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""

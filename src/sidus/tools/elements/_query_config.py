@@ -1,64 +1,62 @@
 """Normalize table column and group query configurations."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import InitVar, asdict, dataclass
+from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from types import MappingProxyType
 from typing import Annotated, Any, ClassVar, Self
 
 from anndata import AnnData
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 from pydantic.functional_validators import BeforeValidator
 
 from sidus.shared._types import ElementType
 from sidus.shared.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.shared.utils._utils import _is_seq, _parse_dataclass_fields
-from sidus.tools._operator import Operation, QueryOperator
+from sidus.tools._operator import QueryOperator
 
 # pylint: disable=no-value-for-parameter
 
+VALUE_KEY_ERROR = (
+    "Query config for {field!r} received both named and alias "
+    "{field!r} with different values value: {value!r} and alias: "
+    "{alias!r}."
+)
 
-@dataclass
-class QueryConfig:
-    """Represent one normalized table query specification.
 
-    A query config stores one requested table field and the optional value,
-    table context, and lookup modifiers used to resolve or filter that field.
-    The ``value`` attribute is the canonical query value. Mappings passed to
-    :meth:`from_inputs` may also provide the value under the requested
-    ``field`` name as a convenience alias.
+def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
+    """Resolve the value key from the field alias if both are provided."""
+    if field not in kwargs:
+        return value, kwargs
+    if value in (None, kwargs.get(field)):
+        return kwargs.pop(field), kwargs
+    msg = VALUE_KEY_ERROR.format(field=field, value=value, alias=kwargs[field])
+    raise ValueError(msg)
 
-    Args:
-        field: Requested table field. The field may resolve to ``obs``,
-            ``var``, ``var`` columns, ``obsm``, or nested awkward ``obsm``
-            data depending on the query table.
-        value: Scalar, sequence, ``None``, or ``"*"`` query value. ``None``
-            and ``"*"`` are treated as unconstrained queries by
-            :meth:`is_noop`.
-        layer_name: Optional AnnData layer or representation name used by
-            downstream table value extraction.
-        var_column: Optional ``table.var`` column used to resolve feature
-            values when ``field`` names values inside a variable annotation.
-        table_name: Optional table element key that this query must resolve
-            against.
-        dtype: Optional Sidus :term:`datatype_key` required for a table to be
-            valid for this query.
-        instance_key: Optional instance key metadata propagated to downstream
-            table or element handlers.
-        operation: Optional query operator. String inputs are normalized to
-            :class:`~.QueryOperator` during initialization.
-        include: Whether matching values should be included by downstream
-            filters.
-        kwargs: Additional keyword metadata preserved with the query.
-    """
 
-    VALUE_KEY_ERROR = (
-        "Query config for {field!r} received both named and alias "
-        "{field!r} with different values value: {value!r} and alias: "
-        "{alias!r}."
+class QueryConfig(BaseModel):
+    """Represent one immutable, normalized table query specification."""
+
+    FLAT_OPERATOR_KEYS: ClassVar[tuple[str, ...]] = (
+        "value",
+        "operation",
+        "join",
+        "include",
+    )
+    MIXED_OPERATOR_ERROR: ClassVar[str] = (
+        "Query config for {field!r} cannot combine nested 'operator' with "
+        "flat operator keys {keys!r}. Use one representation."
     )
 
     field: str | None = None
-    value: Any = None
+    operator: QueryOperator = Field(default_factory=QueryOperator)
     #
     layer_name: str | None = None
     var_column: str | None = None
@@ -66,77 +64,82 @@ class QueryConfig:
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
     #
-    operation: InitVar[str | Operation | None] = None
-    join: InitVar[str | None] = None
-    include: InitVar[bool] = True
-    #
-    kwargs: dict[str, Any] = dataclass_field(default_factory=dict)
+    kwargs: dict[str, Any] = Field(default_factory=dict)
 
-    def __post_init__(
-        self, operation: str | Operation | None, join: str | None, include: bool
-    ) -> None:
-        self.value, self.kwargs = self._resolve_value_key(
-            self.field, self.value, self.kwargs
-        )
-        self._operator = QueryOperator(
-            value=self.value, operation=operation, join=join, include=include
-        )
-        self.value = self._operator.value  # normalize value to operator type
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
+
+    def __init__(self, field: str | None = None, /, **data: Any) -> None:
+        """Initialize a query config, preserving the legacy positional field."""
+        if field is not None:
+            if "field" in data:
+                msg = "QueryConfig received both positional and named 'field' arguments."
+                raise TypeError(msg)
+            data["field"] = field
+        super().__init__(**data)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_operator_input(cls, data: Any) -> Any:
+        """Normalize flat operator input into the nested operator field."""
+        if not isinstance(data, Mapping):
+            return data
+        #
+        d = dict(data)
+        flat = {key: d.pop(key) for key in cls.FLAT_OPERATOR_KEYS if key in d}
+        parsed = _parse_dataclass_fields(cls, d)
+        #
+        field = parsed.get("field")
+        kwargs = parsed.get("kwargs", {})
+        value, kwargs = _resolve_value_key(field, flat.get("value"), kwargs)
+        #
+        if value is not None:
+            flat.update(value=value)
+        #
+        if "operator" in parsed and flat:
+            msg = cls.MIXED_OPERATOR_ERROR.format(field=field, keys=sorted(flat))
+            raise ValueError(msg)
+        #
+        if "operator" not in parsed:
+            parsed.update(operator=flat, kwargs=kwargs)
+            return parsed
+        #
+        if isinstance(parsed.get("operator"), Mapping):
+            parsed["operator"] = dict(parsed["operator"])
+        parsed.update(kwargs=kwargs)
+        #
+        return parsed
 
     @classmethod
     def from_inputs(
         cls, field: str | None = None, value: Any | Self | Mapping | None = None
     ) -> Self:
-        """Normalize user query input into an :class:`~.QueryConfig`.
-
-        Args:
-            field: Requested table field name. Ignored when ``value`` is
-                already a :class:`~.QueryConfig`.
-            value: Scalar, sequence, mapping, ``None``, or existing query
-                object. Mapping keys matching dataclass fields populate those
-                fields. Unknown mapping keys are preserved in ``kwargs``.
-
-        Returns:
-            A normalized query specification.
-        """
+        """Normalize user query input into an :class:`~.QueryConfig`."""
         if isinstance(value, cls):
             return value
         if isinstance(value, Mapping):
-            field, value = cls._resolve_value_key(
-                "field", field, _parse_dataclass_fields(cls, value)
-            )
-            return cls(field=field, **value)
+            parsed = _parse_dataclass_fields(cls, value, extra=cls.FLAT_OPERATOR_KEYS)
+            field, parsed = _resolve_value_key("field", field, parsed)
+            return cls(field=field, **parsed)
+        #
         return cls(field=field, value=value)
 
     @property
-    def operator(self) -> QueryOperator:
-        """Return the query operator for this config."""
-        return self._operator
+    def value(self) -> Any:
+        """Return the normalized value owned by this config's operator."""
+        return self.operator.value
 
-    @staticmethod
-    def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
-        """Resolve the value key from the field alias if both are provided."""
-        if field not in kwargs:
-            return value, kwargs
-        if value in (None, kwargs.get(field)):
-            return kwargs.pop(field), kwargs
-        msg = QueryConfig.VALUE_KEY_ERROR.format(
-            field=field, value=value, alias=kwargs[field]
-        )
-        raise ValueError(msg)
+    @model_serializer(mode="wrap")
+    def _serialize_flat(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Serialize the nested operator in the established flat wire shape."""
+        serialized = handler(self)
+        operator = serialized.pop("operator")
+        return {**serialized, **operator}
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert this config to a plain dictionary representation.
-
-        Returns:
-            Non-``None`` dataclass fields plus any extra ``kwargs`` values.
-        """
-        out = {
-            k: v
-            for k, v in asdict(self).items()
-            if v is not None and k not in ["kwargs", "_operator"]
-        }
-        return {**out, **self.kwargs}
+        """Convert this config to its flat compatibility representation."""
+        out = self.model_dump(mode="python", exclude_none=True)
+        metadata = out.pop("kwargs", {})
+        return {**out, **metadata}
 
 
 @dataclass
@@ -240,12 +243,15 @@ class QueryConfigSet:
 
     def update_queries(self, key: str, value: Any) -> Self:
         """Update a query in the set."""
-        queries = []
-        for query in self.queries:
-            if not hasattr(query, key):
-                msg = f"QueryConfig has no attribute {key!r}."
-                raise AttributeError(msg)
-            queries.append(QueryConfig.from_inputs(value={**query.to_dict(), key: value}))
+        known_keys = set(QueryConfig.model_fields) | set(QueryConfig.FLAT_OPERATOR_KEYS)
+        if key not in known_keys:
+            msg = f"QueryConfig has no attribute {key!r}."
+            raise AttributeError(msg)
+        #
+        queries = [
+            QueryConfig.from_inputs(value={**query.to_dict(), key: value})
+            for query in self.queries
+        ]
         return QueryConfigSet(queries=queries)
 
     def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
