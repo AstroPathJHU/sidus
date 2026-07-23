@@ -296,10 +296,7 @@ class ElementRequestSet(BaseModel):
         ]
 
     def _add_candidate(
-        self,
-        merged: ElementRequest,
-        sample: ElementRequest,
-        element: ElementRequest,
+        self, merged: ElementRequest, sample: ElementRequest, element: ElementRequest
     ) -> None:
         """Add a candidate for a merged element/sample request."""
         sample_base = self.sample_base.get(merged.sampleid, QueryConfigNormalizer())
@@ -314,10 +311,7 @@ class ElementRequestSet(BaseModel):
         )
 
     def _find_matching_element_request(
-        self,
-        sampleid: str | None,
-        sample: ElementRequest,
-        elements: list[ElementRequest],
+        self, sampleid: str | None, sample: ElementRequest, elements: list[ElementRequest]
     ) -> ElementRequest | None:
         """Find a compatible element request by name, then element id.
 

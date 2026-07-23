@@ -452,9 +452,7 @@ class _AnnotationParser:
         return element
 
     def parse_annotations(
-        self,
-        element: ShapesElement | PointsElement,
-        candidate: ElementCandidate,
+        self, element: ShapesElement | PointsElement, candidate: ElementCandidate
     ) -> ShapesElement | PointsElement:
         """Parse the correct annotation to the appropriate element.
 

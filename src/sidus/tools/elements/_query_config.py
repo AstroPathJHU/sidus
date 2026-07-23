@@ -151,9 +151,9 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
     @classmethod
     def _retain_source_token(cls, data: Any, handler: Any) -> Self:
         """Retain provenance when Pydantic validates an existing query set."""
-        query_set = handler(data)
+        query_set: Self = handler(data)
         if isinstance(data, cls):
-            query_set._source_token = data.source_token  # noqa: SLF001
+            query_set._source_token = data.source_token
         return query_set
 
     @property
