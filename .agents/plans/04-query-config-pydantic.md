@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Convert `QueryConfig` into a frozen Pydantic value object that owns a validated `QueryOperator` while preserving its flat caller and serialization contracts.
+**Goal:** Convert `QueryConfig` into a frozen Pydantic value object that owns a validated `QueryOperator` while preserving its current query-input, normalization, collection, and flat serialization contracts.
 
-**Architecture:** Store `operator: QueryOperator` as the single source of truth for `value`, `operation`, `join`, and `include`; expose `value` as a delegated read-only property. A before-model validator accepts either the existing flat operator arguments or one nested operator, while a wrap serializer returns the established flat wire shape. Keep `QueryConfigSet` and `QueryConfigNormalizer` as dataclasses and change only the small normalization paths that must recognize the new model.
+**Architecture:** Store `operator: QueryOperator` as the single source of truth for `value`, `operation`, `join`, and `include`; expose `value` as a delegated read-only property. A before-model validator accepts either flat operator arguments or one nested operator, while a wrap serializer returns the established flat wire shape. Keep `QueryConfigSet` and `QueryConfigNormalizer` as dataclasses. Keep `_parse_dataclass_fields()` as the mapping-partitioning seam: its `extra=` argument recognizes flat operator keys after they stop being model fields.
 
 **Tech Stack:** Python 3.13, Pydantic v2, dataclasses, pytest, Ruff, uv.
 
@@ -12,14 +12,18 @@
 
 - Configure `QueryConfig` with `ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")`.
 - Keep `QueryOperator` unchanged and store it as the real `operator` field.
+- Keep `field` optional: `field: str | None = None`.
 - Preserve flat construction: `QueryConfig(field="phenotype", value="CD8", operation="eq", join="and", include=True)`.
 - Also accept nested construction with either `operator=QueryOperator(...)` or `operator={...}`.
 - Reject every input that mixes nested `operator` with any flat operator key (`value`, `operation`, `join`, or `include`), including a field-name value alias.
 - Keep `to_dict()` and `model_dump()` flat; do not emit an `operator` wrapper in their output.
-- Treat the current omission of operator state from `QueryConfig.to_dict()` as intentional intermediate migration scaffolding. This task completes that migration by defining and testing the final flat operator serialization; it must not preserve the temporary omission.
+- Serialize operator state as flat `value`, `operation`, `join`, and `include` keys. `model_dump(mode="json")` returns enum values as strings; Python-mode output and `to_dict()` retain native enum values.
+- Keep the simplified no-argument `to_dict()` API. Do not restore key-exclusion or `operators_as_strings` options; `to_dict()` omits `None` context fields and flattens `kwargs` metadata into its output.
 - Preserve field-name value aliases, unknown mapping metadata in `kwargs`, existing actionable errors, and caller-input immutability.
+- Preserve `from_inputs()` support for scalar inputs, field-to-value mappings, self-contained serialized mappings containing `field`, and existing-instance identity.
 - Keep `QueryConfigSet` and `QueryConfigNormalizer` as dataclasses; do not broaden this into a collection-model refactor.
 - Do not add unchecked update helpers or use `model_copy(update=...)`; reconstruct through validation.
+- Preserve `QueryConfigSet.update_queries()` behavior that raises `AttributeError` for unknown keys.
 - Preserve CRLF line endings in the two existing Python files.
 
 ## Input and Wire Contract
@@ -64,11 +68,13 @@ Canonical serialization remains flat:
 {
     "field": "phenotype",
     "value": ["CD8", "Treg"],
-    "operation": "in",
-    "join": "or",
+    "operation": Operation.IN,
+    "join": LogicalOperation.OR,
     "include": False,
 }
 ```
+
+`model_dump(mode="json")` emits `"in"` and `"or"` for the enum values.
 
 ---
 
@@ -120,6 +126,10 @@ def test_flat_input_builds_nested_operator():
     )
 ```
 
+Also prove that direct construction may omit `field`, and that
+`QueryConfig.from_inputs(value={"field": "phenotype", ...})` reconstructs a
+self-contained serialized mapping.
+
 - [ ] **Step 2: Add failing nested-input and conflict tests**
 
 ```python
@@ -152,7 +162,8 @@ def test_rejects_mixed_nested_and_flat_operator_input(flat_input):
         )
 ```
 
-Also add one field-alias case where `kwargs={"phenotype": "CD8"}` conflicts with nested `operator`.
+Also retain matching/conflicting field-alias tests. Add one field-alias case
+where `kwargs={"phenotype": "CD8"}` conflicts with nested `operator`.
 
 - [ ] **Step 3: Run the new tests and observe the dataclass failures**
 
@@ -184,7 +195,7 @@ class QueryConfig(BaseModel):
         "flat operator keys {keys!r}. Use one representation."
     )
 
-    field: str
+    field: str | None = None
     operator: QueryOperator = Field(default_factory=QueryOperator)
     layer_name: str | None = None
     var_column: str | None = None
@@ -245,45 +256,35 @@ class QueryConfig(BaseModel):
         return self.operator.value
 ```
 
-Use `Field`, `BaseModel`, `ConfigDict`, `model_validator`, and `model_serializer` from Pydantic. Remove QueryConfig-only dataclass imports such as `InitVar` and `asdict`, but retain `dataclass` and `dataclass_field` for the collection classes.
+Use `Field`, `BaseModel`, `ConfigDict`, `model_validator`, and `model_serializer` from Pydantic. Make defensive copies of caller mappings. Remove QueryConfig-only dataclass imports such as `InitVar` and `asdict`, but retain `dataclass` and `dataclass_field` for the collection classes.
 
 - [ ] **Step 5: Preserve `from_inputs()` and unknown metadata routing**
 
-Replace `_parse_dataclass_fields()` for this class with explicit partitioning so flat operator keys are not accidentally moved into `kwargs`:
+Keep `_parse_dataclass_fields()` and use its new `extra=` argument so flat
+operator keys are not accidentally moved into `kwargs`:
 
 ```python
 @classmethod
-def from_inputs(cls, field: str, value: Any | Mapping | None = None) -> Self:
+def from_inputs(
+    cls, field: str | None = None, value: Any | Self | Mapping | None = None
+) -> Self:
     if isinstance(value, cls):
         return value
     if not isinstance(value, Mapping):
-        return cls(field=str(field), value=value)
+        return cls(field=field, value=value)
 
-    payload = dict(value)
-    if "field" in payload:
-        msg = (
-            f"Invalid filter keys ['field'] for {cls.__name__}. "
-            "Positional keys ['field'] should not be included in kwargs."
-        )
-        raise ValueError(msg)
-
-    metadata = dict(payload.pop("kwargs", {}))
-    accepted = (set(cls.model_fields) - {"field", "kwargs"}) | set(
-        cls.FLAT_OPERATOR_KEYS
+    parsed = _parse_dataclass_fields(
+        cls,
+        value,
+        extra=cls.FLAT_OPERATOR_KEYS,
     )
-    model_input = {
-        key: payload.pop(key)
-        for key in tuple(payload)
-        if key in accepted
-    }
-    return cls(
-        field=str(field),
-        kwargs={**metadata, **payload},
-        **model_input,
-    )
+    field, parsed = cls._resolve_value_key("field", field, parsed)
+    return cls(field=field, **parsed)
 ```
 
-Retain the existing tests for field-name aliases, matching duplicate aliases, conflicting aliases, unknown metadata, caller-mapping immutability, and existing-instance identity.
+Retain tests for field-name aliases, matching duplicate aliases, conflicting
+aliases, unknown metadata, caller-mapping immutability, self-contained
+serialized mappings, and existing-instance identity.
 
 - [ ] **Step 6: Implement flat Pydantic and compatibility serialization**
 
@@ -297,27 +298,22 @@ def _serialize_flat(self, handler: SerializerFunctionWrapHandler) -> dict[str, A
     return {**serialized, **operator}
 ```
 
-Implement `to_dict()` on top of that flat model output. Omit `None` and default operator fields so the current no-op result remains `{"field": "phenotype"}`; retain non-default operations, joins, and inclusion flags so round-trips do not lose behavior:
+Implement the simplified no-argument `to_dict()` on top of the flat Python-mode
+model output. Omit `None` context fields, retain all operator fields including
+defaults, pop `kwargs`, then flatten its metadata into the result:
 
 ```python
-def to_dict(
-    self,
-    *keys_to_exclude: str,
-    operators_as_strings: bool = False,
-) -> dict[str, Any]:
-    mode = "json" if operators_as_strings else "python"
+def to_dict(self) -> dict[str, Any]:
     out = self.model_dump(
-        mode=mode,
+        mode="python",
         exclude_none=True,
-        exclude_defaults=True,
     )
     metadata = out.pop("kwargs", {})
-    for key in keys_to_exclude:
-        out.pop(key, None)
     return {**out, **metadata}
 ```
 
-Add exact assertions for `model_dump()` and `model_dump(mode="json")`, and round-trip both results through `QueryConfig.from_inputs()`.
+Add exact assertions for `model_dump()`, `model_dump(mode="json")`, and
+`to_dict()`, then round-trip the flat output through `QueryConfig.from_inputs()`.
 
 - [ ] **Step 7: Prove nested instance revalidation**
 
@@ -347,6 +343,7 @@ Run:
 
 ```bash
 uv --cache-dir /private/tmp/sidus-query-config-uv-cache run pytest \
+  tests/shared/utils/test__utils.py \
   tests/tools/test__operator.py \
   tests/tools/elements/test__query_config.py -q
 ```
@@ -410,7 +407,7 @@ def test_parse_reconstructs_flat_and_nested_operator_queries(serialized_query):
     assert serialized == expected
 ```
 
-- [ ] **Step 2: Add a failing flat operator update test**
+- [ ] **Step 2: Add failing flat operator update and unknown-key tests**
 
 ```python
 def test_update_queries_revalidates_flat_operator_fields():
@@ -422,20 +419,24 @@ def test_update_queries_revalidates_flat_operator_fields():
     assert config_set.queries[0].operator.operation == Operation.EQ
 ```
 
+Also assert that an unknown key raises
+`AttributeError("QueryConfig has no attribute ...")`.
+
 - [ ] **Step 3: Recognize model and flat operator update keys**
 
-Keep reconstruction through `from_inputs()` and replace the dataclass-oriented `hasattr()` check:
+Keep reconstruction through `from_inputs()`, recognize model and flat operator
+keys, and preserve the current unknown-key error:
 
 ```python
 known_keys = set(QueryConfig.model_fields) | set(QueryConfig.FLAT_OPERATOR_KEYS)
-for query in self.queries:
-    new_query = query
-    if key in known_keys:
-        new_query = QueryConfig.from_inputs(
-            query.field,
-            {**query.to_dict("field"), key: value},
-        )
-    queries.append(new_query)
+if key not in known_keys:
+    msg = f"QueryConfig has no attribute {key!r}."
+    raise AttributeError(msg)
+
+queries = [
+    QueryConfig.from_inputs(value={**query.to_dict(), key: value})
+    for query in self.queries
+]
 ```
 
 Do not mutate `QueryConfig`, its nested `QueryOperator`, or the original `QueryConfigSet`.
@@ -469,7 +470,6 @@ git commit -m "test: preserve query config collection inputs"
 - Modify only if a failing compatibility test proves necessary: `src/sidus/tools/elements/_elements.py`
 - Test: `tests/tools/elements/`
 - Test: `tests/tools/handlers/`
-- Test: `tests/plotting/`
 
 **Interfaces:**
 
@@ -522,6 +522,9 @@ Confirm:
 - Flat and nested inputs normalize identically, but mixed input fails clearly.
 - Pydantic and compatibility serialization remain flat and round-trip safely.
 - `QueryConfigSet` and `QueryConfigNormalizer` remain dataclasses.
+- `from_inputs()` retains self-contained serialized mapping support through
+  `_parse_dataclass_fields(..., extra=QueryConfig.FLAT_OPERATOR_KEYS)`.
+- `to_dict()` retains its simplified no-argument API.
 - No unchecked update path, unrelated cleanup, or broad caller rewrite was introduced.
 
 - [ ] **Step 6: Commit only proven integration adjustments**

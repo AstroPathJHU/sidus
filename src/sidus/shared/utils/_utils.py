@@ -241,9 +241,7 @@ def _parse_dataclass_fields(
 
     Raises:
         ValueError: If strict is True and unrecognized fields are found in
-            kwargs, or if positionals are included in kwargs.
-        ValueError: If positionals is provided and any of those keys are
-            present in kwargs.
+            kwargs.
     """
     kwargs = dict(kwargs)
     kwargs_kwargs = kwargs.pop("kwargs", {})
