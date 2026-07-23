@@ -235,7 +235,9 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
             raise AttributeError(msg)
         #
         queries = [QueryConfig(**{**query.to_dict(), key: value}) for query in self]
-        return QueryConfigSet(queries)
+        updated = QueryConfigSet(queries)
+        updated._source_token = self.source_token
+        return updated
 
     def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
         """Check if the query set is valid for the provided table.

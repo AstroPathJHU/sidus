@@ -300,6 +300,10 @@ class TestAnnotatedParser:
 
         assert out.column[0].table_name == "test_rna"
         assert candidate.is_query_attached(candidate.get_query_config("column")[0])
+        assert (
+            out.column.source_token
+            == candidate.get_query_config("column")[0].source_token
+        )
 
     @pytest.mark.parametrize(
         ("queries", "table", "sample", "expected_table", "column"),

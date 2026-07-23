@@ -375,6 +375,14 @@ class TestQueryConfigSet:
         assert [query.table_name for query in out] == ["cell_table", "cell_table"]
         assert [query.table_name for query in config_set] == [None, None]
 
+    def test_update_queries_preserves_source_token(self):
+        """Derived query sets retain their originating input source identity."""
+        config_set = QueryConfigSet("phenotype")
+
+        out = config_set.update_queries("table_name", "cell_table")
+
+        assert out.source_token == config_set.source_token
+
     def test_update_queries_revalidates_flat_operator_fields(self):
         """Flat operator updates reconstruct a validated query."""
         config_set = QueryConfigSet({"phenotype": "CD8"})
