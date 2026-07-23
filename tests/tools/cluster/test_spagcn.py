@@ -1,10 +1,13 @@
 """tests for clustering module."""
 
+import pytest
+
 from sidus import externals as ext
 from sidus import io
 from sidus import tools as tl
 
 
+@pytest.mark.slow
 def test_basic_spagcn(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
     #
