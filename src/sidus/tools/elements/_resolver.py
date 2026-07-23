@@ -18,6 +18,7 @@ from sidus.tools.elements._elements import (
     TablesElement,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
+from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._request_parsers import _parse_request_from_candidate
 from sidus.tools.elements._request_set import (
     ElementCandidate,
@@ -182,21 +183,54 @@ class ElementResolver:
         self,
         sampleid: str | None,
         requested: (
-            set[tuple[DataElementType | None, str | None, str | None, str | None]] | None
+            Sequence[tuple[DataElementType | None, str | None, str | None, str | None]]
+            | None
         ),
     ) -> None:
         """Validate that explicit requested selectors resolved at least once."""
         #
-        if requested.issubset(self._resolved_keys[sampleid]):
+        missing = tuple(
+            key for key in requested if key not in self._resolved_keys[sampleid]
+        )
+        if not missing:
             return
-        #
-        missing = requested - self._resolved_keys[sampleid]
-        #
         msg = (
             "Could not find any matching elements for requested element "
             f"selectors: {missing}. The following requested selectors resolved "
             f"to at least one element: {self._resolved_keys[sampleid]}."
         )
+        raise ValueError(msg)
+
+    def _validate_query_attachments(self) -> None:
+        """Validate that each effective query source reached a final element."""
+        sources: dict[
+            object,
+            tuple[str, str | None, ElementCandidate, QueryConfigSet, bool],
+        ] = {}
+        for sampleid, candidate in self.request_set.iter_candidates():
+            for field in ("column", "groups"):
+                for query in candidate.get_query_config(field):
+                    attached = candidate.is_query_attached(query)
+                    source = sources.get(query.source_token)
+                    if source is None:
+                        sources[query.source_token] = (
+                            field,
+                            sampleid,
+                            candidate,
+                            query,
+                            attached,
+                        )
+                    elif attached and not source[-1]:
+                        sources[query.source_token] = (*source[:-1], True)
+        missing = [source for source in sources.values() if not source[-1]]
+        if not missing:
+            return
+        details = "; ".join(
+            f"{field} query {query.as_string()} for sample {sampleid!r}, "
+            f"request {candidate.request.resolution_key!r}"
+            for field, sampleid, candidate, query, _ in missing
+        )
+        msg = f"Could not attach effective element query configurations: {details}."
         raise ValueError(msg)
 
     def resolve(
@@ -221,6 +255,8 @@ class ElementResolver:
         #
         for sampleid, candidates in self.request_set.iter_resolution_keys():
             self._validate_requested_elements(sampleid, candidates)
+        #
+        self._validate_query_attachments()
         #
         resolved_context = SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context

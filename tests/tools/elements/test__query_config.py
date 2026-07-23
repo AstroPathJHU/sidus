@@ -177,6 +177,23 @@ class TestQueryConfig:
 class TestQueryConfigSet:
     """Tests for `QueryConfigSet` normalization helpers."""
 
+    def test_source_token_survives_pydantic_revalidation(self):
+        """A validated copy remains accountable to its original input source."""
+        query = QueryConfigSet("phenotype")
+
+        copied = QueryConfigNormalizer(column=[query]).column[0]
+
+        assert copied.source_token == query.source_token
+        assert copied is not query
+
+    def test_equal_query_sets_have_distinct_source_tokens(self):
+        """Equal independent user inputs remain separate validation sources."""
+        first = QueryConfigSet("phenotype")
+        second = QueryConfigSet("phenotype")
+
+        assert first == second
+        assert first.source_token != second.source_token
+
     def test_is_mutable_pydantic_root_model(self):
         """Root-model construction yields a mutable Pydantic model."""
         config_set = QueryConfigSet({"phenotype": "CD8"})

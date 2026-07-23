@@ -64,6 +64,19 @@ class TestElementResolverTables:
         with pytest.raises(ValueError, match="Could not find any matching elements for"):
             resolver.resolve()
 
+    def test_raises_when_effective_table_query_attaches_nowhere(self, mock_sdata_image):
+        """Effective query sources must attach to a final resolved element."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image,
+            element_type="tables",
+            sampleid="test",
+            tables="test_rna",
+            column="missing_column",
+        )
+
+        with pytest.raises(ValueError, match=r"column.*missing_column"):
+            resolver.resolve()
+
 
 class TestElementResolverShapes:
     """Representative public spatial-resolution coverage."""

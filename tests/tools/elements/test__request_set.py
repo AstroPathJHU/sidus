@@ -284,3 +284,41 @@ class TestElementRequestSetCandidates:
             "sample_base": True,
             "sample_element": True,
         }
+
+    def test_tracks_query_attachment_on_the_fresh_candidate(self):
+        """Candidate attachment state is local while shared sources use one token."""
+        query = QueryConfigNormalizer(column="phenotype").column[0]
+        candidate = ElementCandidate.from_inputs("shapes", column=query)
+        other_candidate = ElementCandidate.from_inputs("points", column=query)
+
+        candidate.mark_query_attached(query)
+
+        assert candidate.is_query_attached(query)
+        assert not other_candidate.is_query_attached(query)
+
+    def test_get_query_config_omits_shadowed_lower_precedence_sources(self):
+        """Only the highest-precedence query field remains effective."""
+        candidate = ElementCandidate(
+            request=ElementRequest(element_type="shapes"),
+            sample=ElementRequest(element_type="shapes", kwargs={"column": "sample"}),
+            element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
+        )
+
+        assert [query.fields for query in candidate.get_query_config("column")] == [
+            ["sample"]
+        ]
+
+    def test_iter_resolution_keys_preserves_explicit_input_order(self):
+        """Explicit selector validation reports candidates in stable input order."""
+        request_set = ElementRequestSet(
+            element=[
+                ElementRequest(element_type="shapes", element_id="second"),
+                ElementRequest(element_type="shapes", element_id="first"),
+                ElementRequest(element_type="shapes", element_id="second"),
+            ]
+        )
+        request_set.requests_across_samples("shapes")
+
+        _, keys = next(request_set.iter_resolution_keys())
+
+        assert [key[1] for key in keys] == ["second", "first"]

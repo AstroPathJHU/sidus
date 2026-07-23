@@ -29,7 +29,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._query_config import (
     QueryConfig,
-    QueryConfigNormalizer,
     QueryConfigSet,
 )
 from sidus.tools.elements._request_set import ElementCandidate
@@ -224,16 +223,21 @@ class _ElementParser:
         if dtype is not None and dtype_key != dtype:
             return None
         #
+        attached_queries: list[QueryConfigSet] = []
         for name in ("column", "groups"):
             if queries := candidate.get_query_config(name):
                 for query in queries:
                     if query and query.is_table_valid(element_id, self.sdata[element_id]):
                         merged[name] = QueryConfigSet(query)
+                        attached_queries.append(query)
                         break
         #
-        return BaseElement.from_inputs(
+        table = BaseElement.from_inputs(
             element_type, element_id=element_id, request=request, **merged
         )
+        for query in attached_queries:
+            candidate.mark_query_attached(query)
+        return table
 
     def parse_resolved_requests(
         self, element_id: str, candidate: ElementCandidate
@@ -424,16 +428,17 @@ class _AnnotationParser:
     def _parse_queries(
         self,
         element: ShapesElement | PointsElement,
-        query_config: QueryConfigNormalizer,
+        candidate: ElementCandidate,
         name: str,
     ) -> ShapesElement | PointsElement:
         """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
-        queries: list[QueryConfigSet] = getattr(query_config, name)
+        queries = candidate.get_query_config(name)
         #
         for query in queries:
             #
             if self._resolve_direct_element_matches(element, query):
                 setattr(element, name, query)
+                candidate.mark_query_attached(query)
                 return element
             #
             table_name = self._get_annotation_target_from_tables(element, query)
@@ -441,6 +446,7 @@ class _AnnotationParser:
             if table_name:
                 new_query = query.update_queries("table_name", table_name)
                 setattr(element, name, new_query)
+                candidate.mark_query_attached(query)
                 return element
         #
         return element
@@ -448,7 +454,7 @@ class _AnnotationParser:
     def parse_annotations(
         self,
         element: ShapesElement | PointsElement,
-        query_configs: QueryConfigNormalizer,
+        candidate: ElementCandidate,
     ) -> ShapesElement | PointsElement:
         """Parse the correct annotation to the appropriate element.
 
@@ -460,8 +466,8 @@ class _AnnotationParser:
         Args:
             element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
                 to match against the query configs.
-            query_configs: A :class:`~.QueryConfigNormalizer` object with
-                queries to match against the element. Precedence order is
+            candidate: The candidate with queries to match against the
+                element. Precedence order is
                 applied in the request set already at this point, so the
                 first matching query from the groups and column set are
                 applied to the element.
@@ -472,8 +478,8 @@ class _AnnotationParser:
         ):
             return element
         #
-        element = self._parse_queries(element, query_configs, "column")
-        element = self._parse_queries(element, query_configs, "groups")
+        element = self._parse_queries(element, candidate, "column")
+        element = self._parse_queries(element, candidate, "groups")
         #
         _ = _validate_table_name_consistency([*element.column, *element.groups])
         #
@@ -498,12 +504,8 @@ def _parse_request_from_candidate(
         strict: Whether to enforce strict matching of element types and IDs.
     """
     parser = _AnnotationParser(sdata)
-    query_config_normalizer = QueryConfigNormalizer(
-        column=candidate.get_query_config("column"),
-        groups=candidate.get_query_config("groups"),
-    )
     return [
-        parser.parse_annotations(element, query_config_normalizer)
+        parser.parse_annotations(element, candidate)
         for element in _parse_candidate_request(
             sdata, candidate, context, element_type, strict=strict
         )

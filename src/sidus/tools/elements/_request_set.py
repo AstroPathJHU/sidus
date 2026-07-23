@@ -3,8 +3,9 @@
 from collections import defaultdict
 from collections.abc import Generator, Sequence
 from typing import Any, Self
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from pydantic.fields import computed_field
 from pydantic.functional_validators import model_validator
 
@@ -37,6 +38,8 @@ class ElementCandidate(BaseModel):
     element: ElementRequest = Field(default_factory=ElementRequest)
     sample_base: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
     base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
+
+    _attached_query_tokens: set[UUID] = PrivateAttr(default_factory=set)
 
     @classmethod
     def from_inputs(
@@ -109,6 +112,14 @@ class ElementCandidate(BaseModel):
             getattr(q, name) for q in self.candidate_configs if getattr(q, name)
         ]
         return queries_list[0] if queries_list else []
+
+    def mark_query_attached(self, query: QueryConfigSet) -> None:
+        """Record that this candidate stored a query on a final element."""
+        self._attached_query_tokens.add(query.source_token)
+
+    def is_query_attached(self, query: QueryConfigSet) -> bool:
+        """Return whether this candidate stored the query on a final element."""
+        return query.source_token in self._attached_query_tokens
 
 
 SAMPLE_MISMATCH_IN_SAMPLE_BASE = (
@@ -442,16 +453,18 @@ class ElementRequestSet(BaseModel):
     ) -> Generator[
         tuple[
             str | None,
-            set[tuple[DataElementType | None, str | None, str | None, str | None]],
+            tuple[tuple[DataElementType | None, str | None, str | None, str | None], ...],
         ]
     ]:
         """Iterate over all candidates across samples."""
         for sampleid, candidates in self.candidates.items():
             yield (
                 sampleid,
-                {
-                    candidate.request.resolution_key
-                    for candidate in candidates
-                    if candidate.request.element_id is not None
-                },
+                tuple(
+                    dict.fromkeys(
+                        candidate.request.resolution_key
+                        for candidate in candidates
+                        if candidate.request.element_id is not None
+                    )
+                ),
             )

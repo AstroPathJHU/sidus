@@ -290,15 +290,16 @@ class TestAnnotatedParser:
 
     def test_should_prefer_region_table_over_weaker_instance_match(self, mock_sdata):
         """Region annotation relationships outrank instance-key fallbacks."""
-        candidate = ElementCandidate.from_inputs("shapes", element_id="test_shapes")
+        candidate = ElementCandidate.from_inputs(
+            "shapes", element_id="test_shapes", column="total_counts"
+        )
         element = _parse_candidate_request(mock_sdata, candidate, element_type="shapes")[
             0
         ]
-        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(
-            element, QueryConfigNormalizer(column="total_counts")
-        )
+        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(element, candidate)
 
         assert out.column[0].table_name == "test_rna"
+        assert candidate.is_query_attached(candidate.get_query_config("column")[0])
 
     @pytest.mark.parametrize(
         ("queries", "table", "sample", "expected_table", "column"),
@@ -327,13 +328,16 @@ class TestAnnotatedParser:
         self, mock_sdata_misaligned, queries, table, sample, expected_table, column
     ):
         """Columns in the shape should be used without table indirection."""
-        candidate = ElementCandidate.from_inputs("shapes", sampleid=sample)
+        candidate = ElementCandidate.from_inputs(
+            "shapes",
+            sampleid=sample,
+            column={queries: {"table_name": table}},
+        )
         elements = _parse_candidate_request(
             mock_sdata_misaligned, candidate, element_type="shapes"
         )
-        queries = QueryConfigNormalizer(column={queries: {"table_name": table}})
         out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(
-            elements[0], queries
+            elements[0], candidate
         )
 
         assert out.column.fields == column

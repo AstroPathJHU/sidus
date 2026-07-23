@@ -2,12 +2,14 @@
 
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Self
+from uuid import UUID, uuid4
 
 from anndata import AnnData
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     RootModel,
     SerializerFunctionWrapHandler,
     model_serializer,
@@ -132,6 +134,10 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
 
     root: list[QueryConfig] = Field(default_factory=list)
 
+    _source_token: UUID = PrivateAttr(default_factory=uuid4)
+
+    __hash__ = None
+
     model_config = ConfigDict(revalidate_instances="always", validate_default=True)
 
     @model_validator(mode="before")
@@ -141,9 +147,29 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
             return data.root
         return cls._expand_query_entries(data)
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def _retain_source_token(cls, data: Any, handler: Any) -> Self:
+        """Retain provenance when Pydantic validates an existing query set."""
+        query_set = handler(data)
+        if isinstance(data, cls):
+            query_set._source_token = data.source_token  # noqa: SLF001
+        return query_set
+
+    @property
+    def source_token(self) -> UUID:
+        """Return the private identity of the user-supplied query source."""
+        return self._source_token
+
     def __len__(self) -> int:
         """Return the number of query fields in this set."""
         return len(self.root)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare query contents without exposing private source provenance."""
+        if not isinstance(other, QueryConfigSet):
+            return NotImplemented
+        return self.root == other.root
 
     def __iter__(self):
         return iter(self.root)
