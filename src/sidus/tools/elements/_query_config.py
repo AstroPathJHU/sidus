@@ -22,22 +22,6 @@ from sidus.tools._operator import QueryOperator
 
 # pylint: disable=no-value-for-parameter
 
-VALUE_KEY_ERROR = (
-    "Query config for {field!r} received both named and alias "
-    "{field!r} with different values value: {value!r} and alias: "
-    "{alias!r}."
-)
-
-
-def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
-    """Resolve the value key from the field alias if both are provided."""
-    if field not in kwargs:
-        return value, kwargs
-    if value in (None, kwargs.get(field)):
-        return kwargs.pop(field), kwargs
-    msg = VALUE_KEY_ERROR.format(field=field, value=value, alias=kwargs[field])
-    raise ValueError(msg)
-
 
 class QueryConfig(BaseModel):
     """Represent one immutable, normalized table query specification."""
@@ -47,6 +31,11 @@ class QueryConfig(BaseModel):
         "operation",
         "join",
         "include",
+    )
+    VALUE_KEY_ERROR: ClassVar[str] = (
+        "Query config for {field!r} received both named and alias "
+        "{field!r} with different values value: {value!r} and alias: "
+        "{alias!r}."
     )
     MIXED_OPERATOR_ERROR: ClassVar[str] = (
         "Query config for {field!r} cannot combine nested 'operator' with "
@@ -66,6 +55,18 @@ class QueryConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
+    @staticmethod
+    def _resolve_value_key(field: str, value: Any, kwargs: dict) -> tuple[Any, dict]:
+        """Resolve the value key from the field alias if both are provided."""
+        if field not in kwargs:
+            return value, kwargs
+        if value in (None, kwargs.get(field)):
+            return kwargs.pop(field), kwargs
+        msg = QueryConfig.VALUE_KEY_ERROR.format(
+            field=field, value=value, alias=kwargs[field]
+        )
+        raise ValueError(msg)
+
     @model_validator(mode="before")
     @classmethod
     def _normalize_operator_input(cls, data: Any) -> Any:
@@ -80,7 +81,7 @@ class QueryConfig(BaseModel):
         field = parsed.get("field")
         kwargs = parsed.get("kwargs", {})
         has_value_alias = field in kwargs
-        value, kwargs = _resolve_value_key(field, flat.get("value"), kwargs)
+        value, kwargs = cls._resolve_value_key(field, flat.get("value"), kwargs)
         #
         if has_value_alias:
             flat.update(value=value)
@@ -158,7 +159,7 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
         if isinstance(value, Mapping):
             mapping = dict(value)
             if "field" in mapping and mapping["field"] != field:
-                msg = VALUE_KEY_ERROR.format(
+                msg = QueryConfig.VALUE_KEY_ERROR.format(
                     field="field", value=field, alias=mapping["field"]
                 )
                 raise ValueError(msg)
