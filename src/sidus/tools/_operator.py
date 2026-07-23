@@ -2,13 +2,19 @@
 
 from collections.abc import Callable, Mapping
 from numbers import Number
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, Self
 
 import awkward as ak
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
-from pydantic.functional_validators import model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticUseDefault
 
 from sidus.shared._types import BaseStrEnumWithAlias
 from sidus.shared.utils._utils import _is_seq
@@ -61,6 +67,12 @@ LOGICAL_OPS = {
 }
 
 
+def default_if_none(value: Any) -> Any:
+    if value is None:
+        raise PydanticUseDefault
+    return value
+
+
 class QueryOperator(BaseModel):
     """Validated, immutable query operation applied to a set of values.
 
@@ -84,59 +96,80 @@ class QueryOperator(BaseModel):
 
     value: Any = None
     operation: Operation = Operation.EQ
-    join: LogicalOperation = LogicalOperation.AND
+    join: Annotated[LogicalOperation, BeforeValidator(default_if_none)] = (
+        LogicalOperation.AND
+    )
     include: bool = True
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @model_validator(mode="before")
     @classmethod
     def _normalize_query(cls, data: Any) -> Any:
-        """Normalize and validate query fields before creating the frozen model."""
+        """Validate and normalize the query operator.
+
+        Raises:
+            ValueError: If the operator is not supported.
+        """
         if not isinstance(data, Mapping):
             return data
         #
-        data = dict(data)
-        value = data.get("value")
         operation = data.get("operation")
+        value = data.get("value")
+        #
         if operation is None:
             operation = Operation.IN if _is_seq(value) else Operation.EQ
-        operation = Operation(operation)
-        join = data.get("join")
-        join = LogicalOperation.AND if join is None else LogicalOperation(join)
         #
+        operation = Operation(operation)
+        #
+        if (
+            operation in (Operation.IN, Operation.NOT_IN)
+            and not (isinstance(value, str) and value == cls.ANY)
+            and not _is_seq(value)
+        ):
+            value = [value]
+        #
+        data.update(value=value, operation=operation)
+        #
+        return data
+
+    @field_validator("operation", mode="after")
+    @classmethod
+    def _validate_operator(cls, operation: Operation) -> Operation:
+        """Normalize and validate query fields before creating the frozen model."""
         if operation in (Operation.BITWISE_AND, Operation.BITWISE_OR):
             msg = cls.OPERATOR_NOT_IMPLEMENTED_ERROR.format(operator=operation)
             raise NotImplementedError(msg)
+        return operation
+
+    @model_validator(mode="after")
+    def _validate_value(self) -> Self:
+        """Validate the query value based on the operator."""
+        if self.is_noop():
+            return self
         #
-        is_noop = value is None or (isinstance(value, str) and value == cls.ANY)
-        if not is_noop:
-            if operation in (Operation.IN, Operation.NOT_IN) and not _is_seq(value):
-                value = [value]
-            #
-            if operation == Operation.EQ and _is_seq(value):
-                msg = f"Table 'eq' queries require a scalar value. Got {value!r}."
-                raise ValueError(msg)
-            #
-            if operation in _OPS and not isinstance(value, Number):
-                msg = (
-                    f"Table '{operation.lower()}' queries require a "
-                    f"numeric value. Got {type(value)!r}."
-                )
-                raise TypeError(msg)
-            #
-            if operation == Operation.BETWEEN and (
-                not _is_seq(value)
-                or len(value) != cls.N_BETWEEN
-                or not all(isinstance(v, Number) for v in value)
-            ):
-                msg = (
-                    "Table 'between' queries require a sequence of two "
-                    f"numeric values. Got {value!r}."
-                )
-                raise ValueError(msg)
+        if self.operation == Operation.EQ and _is_seq(self.value):
+            msg = f"Table 'eq' queries require a scalar value. Got {self.value!r}."
+            raise ValueError(msg)
         #
-        data.update(value=value, operation=operation, join=join)
-        return data
+        if self.operation in _OPS and not isinstance(self.value, Number):
+            msg = (
+                f"Table '{self.operation.lower()}' queries require a "
+                f"numeric value. Got {type(self.value)!r}."
+            )
+            raise TypeError(msg)
+        #
+        if self.operation == Operation.BETWEEN and (
+            not _is_seq(self.value)
+            or len(self.value) != self.N_BETWEEN
+            or not all(isinstance(v, Number) for v in self.value)
+        ):
+            msg = (
+                "Table 'between' queries require a sequence of two "
+                f"numeric values. Got {self.value!r}."
+            )
+            raise ValueError(msg)
+        #
+        return self
 
     def is_noop(self) -> bool:
         """Return whether this query should not constrain the query."""
@@ -153,10 +186,7 @@ class QueryOperator(BaseModel):
         Returns:
             A boolean array indicating which values match the query.
         """
-        if self.is_noop() or self.operation in (
-            Operation.IN,
-            Operation.NOT_IN,
-        ):
+        if self.is_noop() or self.operation in (Operation.IN, Operation.NOT_IN):
             msg = (
                 "QueryOperator.apply() does not support 'in', 'not_in', or "
                 "no-op queries. Use the table filter methods instead."
