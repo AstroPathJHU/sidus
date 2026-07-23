@@ -81,8 +81,8 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
 
     def __post_init__(self):
-        self.column = QueryConfigSet.parse(self.column)
-        self.groups = QueryConfigSet.parse(self.groups)
+        self.column = QueryConfigSet(self.column)
+        self.groups = QueryConfigSet(self.groups)
         self.resolve_column()
 
     def _get_filter_label(self, column: QueryConfig) -> str:
@@ -124,14 +124,14 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column and column.queries is not None:
-                column_label = _get_std_title(self._get_filter_label(*column.queries))
+            if column and column.root is not None:
+                column_label = _get_std_title(self._get_filter_label(*column.root))
                 ganno_label += f" -\n color by: {column_label}"
             #
             if groups:
                 ganno_label += "; filtered on: "
                 filter_labels = [
-                    self._get_filter_label(group_set) for group_set in groups.queries
+                    self._get_filter_label(group_set) for group_set in groups.root
                 ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
@@ -155,7 +155,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     def resolve_column(self) -> None:
         """Resolve the column name for coloring shape elements."""
         # parsed initially by style._merge_dicts in style.from_element
-        column_filter = self.column.queries
+        column_filter = self.column.root
         self.resolved_column = column_filter[0].field if column_filter else None
 
 

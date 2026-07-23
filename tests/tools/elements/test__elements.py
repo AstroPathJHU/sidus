@@ -80,12 +80,7 @@ class TestElementRequestParser:
             },
             name="fallback",
         )
-        config = QueryConfigNormalizer.normalize(
-            {
-                "column": "phenotype",
-                "groups": "response",
-            }
-        )
+        config = QueryConfigNormalizer(column="phenotype", groups="response")
         assert out == ElementRequest(
             name="alias",
             element_id="cells",
@@ -122,6 +117,14 @@ class TestElementRequestParser:
 
         assert "resolution_key" not in serialized
         assert ElementRequest.model_validate(serialized) == request
+
+    def test_should_validate_kwargs_through_query_config_normalizer_model(self):
+        """ElementRequest validates raw kwargs without an adapter type."""
+        request = ElementRequest(kwargs={"column": "phenotype", "table": "cells"})
+
+        assert isinstance(request.kwargs, QueryConfigNormalizer)
+        assert request.kwargs.column[0].root[0].field == "phenotype"
+        assert request.kwargs.base_config == {"table": "cells"}
 
     def test_should_raise_when_value_is_invalid(self):
         """Invalid values raise TypeError with element type and key context."""

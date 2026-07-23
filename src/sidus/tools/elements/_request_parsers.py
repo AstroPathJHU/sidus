@@ -50,7 +50,6 @@ def _validate_table_name_consistency(
     Raises:
         ValueError: If requested targets reference multiple table names.
     """
-    queries = queries.queries if isinstance(queries, QueryConfigSet) else queries
     table_names = sorted({t.table_name for t in queries if t.table_name is not None})
     #
     if len(table_names) > 1:
@@ -229,7 +228,7 @@ class _ElementParser:
             if queries := candidate.get_query_config(name):
                 for query in queries:
                     if query and query.is_table_valid(element_id, self.sdata[element_id]):
-                        merged[name] = QueryConfigSet.parse(query)
+                        merged[name] = QueryConfigSet(query)
                         break
                 if merged.get(name) is None and not request.direct:
                     return None
@@ -477,15 +476,7 @@ class _AnnotationParser:
         element = self._parse_queries(element, query_configs, "column")
         element = self._parse_queries(element, query_configs, "groups")
         #
-        _ = _validate_table_name_consistency(
-            [
-                *element.column.queries,
-                *element.groups.queries,
-            ]
-        )
-        #
-        if element.column.queries:
-            return element
+        _ = _validate_table_name_consistency([*element.column, *element.groups])
         #
         return element
 

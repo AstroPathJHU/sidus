@@ -186,7 +186,7 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         assert list(sample_base) == ["sampleA"]
-        assert sample_base["sampleA"].column == [QueryConfigSet.parse("phenotype")]
+        assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
         assert sample_elements == [
             ElementRequest(
                 name="cells",
@@ -208,7 +208,7 @@ class TestElementRequestNormalizerSamplesElements:
 
         sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
 
-        assert sample_base["sampleA"].column == [QueryConfigSet.parse("phenotype")]
+        assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
         assert sample_elements == [
             ElementRequest(
                 name="cells",
@@ -242,7 +242,7 @@ class TestElementRequestNormalizerSamplesElements:
         if column is None:
             assert not sample_base[expected[0]].column
         else:
-            assert sample_base[expected[0]].column == [QueryConfigSet.parse(column)]
+            assert sample_base[expected[0]].column == [QueryConfigSet(column)]
         assert sample_elements == [
             ElementRequest(sampleid=expected[0], element_type=None)
         ]
@@ -412,9 +412,7 @@ class TestElementRequestNormalizerInputs:
             },
         )
 
-        assert request_set.sample_base["test"].column == [
-            QueryConfigSet.parse("total_counts")
-        ]
+        assert request_set.sample_base["test"].column == [QueryConfigSet("total_counts")]
         assert request_set.sample == [
             ElementRequest(
                 name="cells",

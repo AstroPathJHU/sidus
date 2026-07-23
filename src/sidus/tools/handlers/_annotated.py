@@ -19,10 +19,7 @@ from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._spatial import BBox, bbox_from_points_model
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import PointsElement, ShapesElement
-from sidus.tools.elements._query_config import QueryConfigSet
-from sidus.tools.elements._request_parsers import (
-    _validate_table_name_consistency,
-)
+from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 from sidus.tools.handlers._tables import tables_filter_from_inputs
@@ -56,21 +53,16 @@ class AnnotatedHandler(DataHandlerBase):
         self,
         anno: GeoDataFrame | dd.DataFrame,
         element: ShapesElement | PointsElement,
-    ) -> tuple[GeoDataFrame | dd.DataFrame, QueryConfigSet]:
+    ) -> tuple[GeoDataFrame | dd.DataFrame]:
         """Query the shapes filters on the ganno and return rest."""
-        #
-        groups = [q for q in element.groups.queries if q.table_name is None]
-        #
-        for group in groups:
-            #
-            if group.value is None:
+        for group in element.groups:
+            if group.table_name is not None or group.value is None:
                 continue
-            #
-            vals = group.value
             anno = anno[
-                anno[group.field].isin(vals if isinstance(vals, list) else [vals])
+                anno[group.field].isin(
+                    group.value if isinstance(group.value, list) else [group.value]
+                )
             ]
-        #
         return anno
 
     def get_table_annotation(
@@ -80,8 +72,8 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
-        columns = [q for q in element.column.queries if q.table_name is not None]
-        groups = [q for q in element.groups.queries if q.table_name is not None]
+        columns = [q for q in element.column if q.table_name is not None]
+        groups = [q for q in element.groups if q.table_name is not None]
         #
         table_name = _validate_table_name_consistency([*columns, *groups])
         #

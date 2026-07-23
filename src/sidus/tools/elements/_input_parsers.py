@@ -315,7 +315,7 @@ class ElementRequestNormalizer:
             pconf = {} if config is None else config
             conf = dict(pconf) if _is_mapping(pconf) else pconf
             e = conf.pop("elements", None) if _is_mapping(pconf) else conf
-            sample_configs[sample] = QueryConfigNormalizer.normalize(conf)
+            sample_configs[sample] = QueryConfigNormalizer.model_validate(conf)
             sample_elements.extend(self.normalize(e, sampleid=sample))
         #
         return sample_configs, sample_elements
@@ -361,7 +361,7 @@ class ElementRequestNormalizer:
             raise ValueError(self.UNSUPPORTED_SAMPLE_REQUEST % base)
         #
         e = [] if element_ids is None else self._normalize_elements(element_ids)
-        base = QueryConfigNormalizer.normalize(kwargs)
+        base = QueryConfigNormalizer.model_validate(kwargs)
         #
         return ElementRequestSet(
             sample=sample, element=e, sample_base=sample_base, base_config=base

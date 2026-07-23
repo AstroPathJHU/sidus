@@ -52,6 +52,17 @@ Use these rules for work in this repository.
   SpatialData elements or tables.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
+- When an input-classification defect originates in a shared predicate or helper, fix it at that shared seam; do not add a model-local guard solely to compensate.
+
+## scope whitespace checks in dirty worktrees
+
+When unrelated edits are present, run git diff --check -- <intended files> first. Report broad-worktree whitespace findings separately; do not treat them as failures of the current task.
+
+## require useful progress checkpoints
+
+For multi-step tasks, report after the baseline and after the first edited file. A controller may interrupt only after two checks with neither a repository change nor a progress report.
+
+
 
 ## Finish criteria
 

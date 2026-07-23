@@ -9,15 +9,8 @@ from pydantic.fields import computed_field
 from pydantic.functional_validators import model_validator
 
 from sidus.shared.utils._utils import _merge_dicts
-from sidus.tools.elements._elements import (
-    DataElementType,
-    ElementRequest,
-    NormalizedQueryType,
-)
-from sidus.tools.elements._query_config import (
-    QueryConfigNormalizer,
-    QueryConfigSet,
-)
+from sidus.tools.elements._elements import DataElementType, ElementRequest
+from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
 
 
 class ElementCandidate(BaseModel):
@@ -42,8 +35,8 @@ class ElementCandidate(BaseModel):
     request: ElementRequest
     sample: ElementRequest = Field(default_factory=ElementRequest)
     element: ElementRequest = Field(default_factory=ElementRequest)
-    sample_base: NormalizedQueryType = Field(default_factory=QueryConfigNormalizer)
-    base_config: NormalizedQueryType = Field(default_factory=QueryConfigNormalizer)
+    sample_base: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
+    base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
 
     @classmethod
     def from_inputs(
@@ -164,10 +157,10 @@ class ElementRequestSet(BaseModel):
     sample: list[ElementRequest] = Field(default_factory=list, frozen=True)
     element: list[ElementRequest] = Field(default_factory=list)
     #
-    sample_base: dict[str | None, NormalizedQueryType] = Field(
+    sample_base: dict[str | None, QueryConfigNormalizer] = Field(
         default_factory=dict, frozen=True
     )
-    base_config: NormalizedQueryType = Field(
+    base_config: QueryConfigNormalizer = Field(
         default_factory=QueryConfigNormalizer, frozen=True
     )
     #

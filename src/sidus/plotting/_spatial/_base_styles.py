@@ -161,8 +161,8 @@ class SpatialStyleBase:
                 continue
             for key, value in config.items():
                 if key in ("groups", "column"):
-                    if (isinstance(value, QueryConfigSet) and value.queries) or (
-                        isinstance(value, Mapping) and value.get("queries", [])
+                    if (isinstance(value, QueryConfigSet) and value.root) or (
+                        isinstance(value, list) and value
                     ):
                         out[key] = value
                 elif value is not None:

@@ -42,7 +42,7 @@ def _is_seq(value: Any) -> bool:
         bool: ``True`` if the value is a sequence, ``False`` otherwise.
     """
     return isinstance(value, Sequence) and not isinstance(
-        value, str | bytes | Mapping | DataTree
+        value, str | bytes | bytearray | Mapping | DataTree
     )
 
 

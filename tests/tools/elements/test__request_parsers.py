@@ -45,7 +45,9 @@ class TestValidateTableNameConsistency:
         self, configs, expected
     ):
         """A shared table_name is returned from all target configs."""
-        configs = [QueryConfig(config[0], table_name=config[1]) for config in configs]
+        configs = [
+            QueryConfig(field=config[0], table_name=config[1]) for config in configs
+        ]
         #
         if expected is ValueError:
             with pytest.raises(ValueError, match="multiple table names"):
@@ -164,8 +166,8 @@ class TestElementParser:
             request=request,
             sample=sample,
             element=element,
-            sample_base=QueryConfigNormalizer.normalize(sample_base or {}),
-            base_config=QueryConfigNormalizer.normalize(base_config or {}),
+            sample_base=QueryConfigNormalizer(**(sample_base or {})),
+            base_config=QueryConfigNormalizer(**(base_config or {})),
         )
 
     @staticmethod
@@ -285,7 +287,7 @@ class TestAnnotatedParser:
             element, QueryConfigNormalizer(column="total_counts")
         )
 
-        assert out.column.queries[0].table_name == "test_rna"
+        assert out.column[0].table_name == "test_rna"
 
     @pytest.mark.parametrize(
         ("queries", "table", "sample", "expected_table", "column"),
@@ -325,4 +327,4 @@ class TestAnnotatedParser:
 
         assert out.column.fields == column
         if column:
-            assert out.column.queries[0].table_name == expected_table
+            assert out.column[0].table_name == expected_table

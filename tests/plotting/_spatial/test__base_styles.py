@@ -56,10 +56,10 @@ class TestSpatialStyleBase:
         assert merged["column"] == QueryConfigSet({"my_col": 1})
         #
         merged = SpatialStyleBase._merge_dicts(
-            {"column": {"queries": [{"my_col": 1}]}},
-            {"column": {"queries": []}},
+            {"column": [{"my_col": 1}]},
+            {"column": []},
         )
-        assert merged["column"] == {"queries": [{"my_col": 1}]}
+        assert merged["column"] == [{"my_col": 1}]
 
 
 class TestFontSizeStyle:

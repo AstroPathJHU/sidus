@@ -273,8 +273,8 @@ class TestElementRequestSetCandidates:
             request=request,
             sample=sample,
             element=element,
-            sample_base=QueryConfigNormalizer.normalize(sample_base),
-            base_config=QueryConfigNormalizer.normalize(base_config),
+            sample_base=QueryConfigNormalizer(**sample_base),
+            base_config=QueryConfigNormalizer(**base_config),
         )
 
         assert candidate.merged_config == {

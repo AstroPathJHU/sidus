@@ -15,11 +15,7 @@ from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import ElementType
 from sidus.shared.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.shared.utils._utils import _parse_dataclass_fields
-from sidus.tools.elements._query_config import (
-    NormalizedQueryType,
-    QueryConfigNormalizer,
-    QueryConfigSet,
-)
+from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._types import DataElementType
 
 
@@ -37,7 +33,7 @@ class ElementRequest(BaseModel):
     sampleid: str | None = None
     name: str | None = None
     direct: bool = False
-    kwargs: NormalizedQueryType = Field(default_factory=QueryConfigNormalizer)
+    kwargs: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
     model_config = ConfigDict(
         extra="allow", revalidate_instances="always", coerce_numbers_to_str=True
     )
@@ -439,7 +435,7 @@ class BaseElement:
         for field_name, query_field in self._iter_fields(self._query):
             if query_field is None or not isinstance(query_field, QueryConfigSet):
                 continue
-            query_dict = {q.field: q.to_dict() for q in query_field.queries}
+            query_dict = {q.field: q.to_dict() for q in query_field}
             self._repr_section(p, f"{field_name.title()}", query_dict)
 
     def _iter_fields(
@@ -502,8 +498,8 @@ class AnnotatedElement(BaseElement):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.column = QueryConfigSet.parse(self.column)
-        self.groups = QueryConfigSet.parse(self.groups)
+        self.column = QueryConfigSet(self.column)
+        self.groups = QueryConfigSet(self.groups)
 
 
 @dataclass(repr=False)

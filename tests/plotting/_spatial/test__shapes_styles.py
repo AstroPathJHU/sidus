@@ -31,8 +31,8 @@ class TestSpatialObjectStyle:
         style = SpatialObjectStyle()
         element = SimpleNamespace(
             element_id="sampleid_test_shapes",
-            column=QueryConfigSet.parse({"phenotype": "T-cell"}),
-            groups=QueryConfigSet.parse({"region": ["tumor", "stroma"]}),
+            column=QueryConfigSet({"phenotype": "T-cell"}),
+            groups=QueryConfigSet({"region": ["tumor", "stroma"]}),
         )
         title = style.plot_title([element])
         assert "Sampleid Test Shapes" in str(title)
@@ -49,9 +49,7 @@ class TestSpatialObjectStyle:
 class TestShapeStyle:
     """Coverage for base shape style behavior."""
 
-    def test_set_backend_and_log_when_using_deprecated_backend_flags(
-        self, caplog
-    ):
+    def test_set_backend_and_log_when_using_deprecated_backend_flags(self, caplog):
         """Deprecated as_datashader/as_geopandas flags should set backend."""
         with caplog.at_level("WARNING", logger="sidus"):
             style = ShapeStyle(as_datashader=True)
@@ -277,9 +275,7 @@ class TestDatashaderStyleAgg:
 
     def test_coerce_spread_and_dynspread_from_numeric_or_mapping(self):
         """Spread/dynspread inputs should normalize to style objects."""
-        style = DatashaderStyle(
-            spread=2, dynspread={"threshold": 0.2, "max_px": 4}
-        )
+        style = DatashaderStyle(spread=2, dynspread={"threshold": 0.2, "max_px": 4})
         assert style.spread.px == 2
         assert style.dynspread.threshold == pytest.approx(0.2)
         assert style.dynspread.max_px == 4
@@ -328,7 +324,5 @@ class TestDiscreteDatashaderStyleAgg:
 
         style = DiscreteDatashaderStyle(agg=_callable, column="label")
         data = pd.DataFrame({"label": ["a", "b"]})
-        with pytest.raises(
-            ValueError, match="must return a datashader reduction"
-        ):
+        with pytest.raises(ValueError, match="must return a datashader reduction"):
             style.get_agg_func(data)

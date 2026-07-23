@@ -38,7 +38,7 @@ class AwkwardFilter:
         self.table = table
         #
         self.array = array
-        self.queries = QueryConfigSet.parse(queries)
+        self.queries = QueryConfigSet(queries)
         #
         if (self.table is None and self.array is None) or (
             self.table is not None and self.array is not None
@@ -99,7 +99,7 @@ class AwkwardFilter:
         """
         obsm_mask = []
         #
-        for query in self.queries.queries:
+        for query in self.queries:
             #
             if query.operator.is_noop():
                 continue
@@ -125,9 +125,9 @@ class AwkwardFilter:
         Raises:
             ValueError: If a requested Awkward field is not present.
         """
-        if not self.queries.queries:
+        if not self.queries:
             return None
-        array = self._get_awkward_field_from_iter(self.queries.queries[0])
+        array = self._get_awkward_field_from_iter(self.queries[0])
         if awkward_mask is not None:
             array = array[awkward_mask]
         array = ak.sum(array, axis=1)
@@ -170,20 +170,20 @@ class TablesFilter:
         self.table = table
         self.sampleid = sampleid
         self.table_name = table_name
-        columns = QueryConfigSet.parse(column)
-        if len(columns.queries) > 1:
+        columns = QueryConfigSet(column)
+        if len(columns) > 1:
             msg = (
                 "Only one column filter is allowed. "
-                f"Got {len(columns.queries)} filters: {columns.queries}"
+                f"Got {len(columns)} filters: {columns}"
             )
             raise NotImplementedError(msg)
-        if len(columns.queries) == 1:
-            query = columns.queries[0]
-            self.column = QueryConfig.from_inputs(value={**query.to_dict(), **kwargs})
+        if len(columns) == 1:
+            query = columns[0]
+            self.column = QueryConfig(**query.to_dict(), **kwargs)
         else:
-            self.column = QueryConfig.from_inputs(value=kwargs)
+            self.column = QueryConfig(**kwargs)
         #
-        self.groups = QueryConfigSet.parse(groups)
+        self.groups = QueryConfigSet(groups)
 
     def _get_sample_mask(self, common_mask: np.ndarray) -> np.ndarray:
         """Get the sample mask for the table."""
@@ -207,7 +207,7 @@ class TablesFilter:
 
     def _handle_tables_groups_filter(self, common_mask: np.ndarray) -> np.ndarray:
         """Handle the groups filter input."""
-        table_groups = [v for v in self.groups.queries if ":" not in v.field]
+        table_groups = [v for v in self.groups if ":" not in v.field]
         if not table_groups:
             return common_mask
         for query in table_groups:
@@ -221,7 +221,7 @@ class TablesFilter:
 
     def _handle_obsm_groups_filter(self) -> ak.Array | None:
         """Handle the obsm groups filter input."""
-        obsm_groups = [v for v in self.groups.queries if ":" in v.field]
+        obsm_groups = [v for v in self.groups if ":" in v.field]
         return AwkwardFilter(self.table, queries=obsm_groups).get_queries_mask()
 
     def handle_groups_filter(
@@ -229,7 +229,7 @@ class TablesFilter:
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Return table and obsm masks from the provided groups filter."""
         common_mask = self._get_sample_mask(common_mask)
-        if not self.groups.queries:
+        if not self.groups:
             return common_mask, None
         if common_mask is None:
             common_mask = np.ones(self.table.n_obs, dtype=bool)
