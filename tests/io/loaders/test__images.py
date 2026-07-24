@@ -7,7 +7,7 @@ from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
 from sidus.logging.exceptions import _image_io_errors
-from tests._helpers_tests import (
+from tests.io._test_io_factories._images import (
     create_displacement_zarr,
     create_ome_zarr,
     create_xarray_zarr,
@@ -17,9 +17,7 @@ from tests._helpers_tests import (
 class TestImageReader:
     """Tests for ImageReader class."""
 
-    @pytest.mark.parametrize(
-        "image_type", ["dataarray", "datatree", "ome_zarr"]
-    )
+    @pytest.mark.parametrize("image_type", ["dataarray", "datatree", "ome_zarr"])
     def test_infer_image_type(self, tmp_path, image_type):
         """Test inferring image type from xarray DataArray."""
         test_store = None
@@ -32,43 +30,6 @@ class TestImageReader:
             test_store = create_xarray_zarr(tmp_path, multiscale=True)
         #
         assert ImageReader.create(test_store).type_of == image_type
-
-    def _coordinate_system_assertions(self, image, sf):
-        #
-        assert "transform_dict" in image.attrs
-        assert isinstance(image.attrs["transform_dict"], list)
-        assert len(image.attrs["transform_dict"]) == 2
-        #
-        if sf:
-            assert image.attrs["transform_dict"][0]["type"] == "scale"
-            assert image.attrs["transform_dict"][0]["scale"] == sf
-        else:
-            assert image.attrs["transform_dict"][0]["type"] == "identity"
-        #
-        assert image.attrs["transform_dict"][0]["output"]["name"] == "physical"
-        #
-        assert image.attrs["transform_dict"][1]["type"] == "identity"
-        assert image.attrs["transform_dict"][1]["output"]["name"] == "global"
-        #
-        for t in image.attrs["transform_dict"]:
-            t["input"]["name"] = "intrinsic"
-            input_axes = t["input"]["axes"]
-            assert [axis["name"] for axis in input_axes] == ["y", "x"]
-            output_axes = t["output"]["axes"]
-            assert [axis["name"] for axis in output_axes] == ["y", "x"]
-
-    def _datatree_assertions(self, image: DataTree):
-        #
-        assert isinstance(image, DataTree)
-        assert image["scale0"].image.shape == (4, 512, 512)
-        assert image["scale1"].image.shape == (4, 256, 256)
-        assert image["scale2"].image.shape == (4, 128, 128)
-        # check the y and x coordinates at index 0 are .5 * spacing
-        for i, sc in enumerate(image):
-            y_coord = image[sc].image.coords["y"].values[0]
-            x_coord = image[sc].image.coords["x"].values[0]
-            assert np.isclose(y_coord, 0.5 * (2**i))
-            assert np.isclose(x_coord, 0.5 * (2**i))
 
 
 class TestReadImage:
@@ -115,9 +76,7 @@ class TestReadImage:
     @pytest.mark.parametrize("scale", [None, {"y": [0.49], "x": [0.49]}])
     def test_read_dataarray_image(self, tmp_path, transpose, scale):
         """Test reading an xarray DataArray image."""
-        test_store = create_xarray_zarr(
-            tmp_path, transpose_dims=transpose, scale=scale
-        )
+        test_store = create_xarray_zarr(tmp_path, transpose_dims=transpose, scale=scale)
         image = read_image(test_store)
         assert image.dims == ("c", "y", "x")
         assert image.shape == (4, 512, 512)
@@ -159,15 +118,9 @@ class TestReadImage:
 
         assert len(result.coords["c"].values) == 2
 
-        np.testing.assert_allclose(
-            result.coords["y"].values[:3],
-            np.array([2, 6, 10]),
-        )
+        np.testing.assert_allclose(result.coords["y"].values[:3], np.array([2, 6, 10]))
 
-        np.testing.assert_allclose(
-            result.coords["x"].values[:4],
-            np.array([2, 6, 10, 14]),
-        )
+        np.testing.assert_allclose(result.coords["x"].values[:4], np.array([2, 6, 10, 14]))
 
         assert result.attrs["transform_dict"][0]["type"] == "identity"
         assert result.attrs["transform_dict"][0]["output"]["name"] == "global"
@@ -177,9 +130,7 @@ class TestReadImage:
 class TestReadImageErrors:
     """Regression tests for image-loader exception paths."""
 
-    def test_raise_invalid_omezarr_metadata_when_missing_multiscale(
-        self, tmp_path
-    ):
+    def test_raise_invalid_omezarr_metadata_when_missing_multiscale(self, tmp_path):
         """Should raise combined OME-Zarr metadata-count error."""
         test_store = create_ome_zarr(tmp_path, use_multiscales=False)
 
@@ -189,28 +140,20 @@ class TestReadImageErrors:
         ):
             read_image(test_store)
 
-    def test_raise_multiple_displacement_when_multiple_coordinate_systems(
-        self, tmp_path
-    ):
+    def test_raise_multiple_displacement_when_multiple_coordinate_systems(self, tmp_path):
         """Should raise displacement metadata multiplicity error."""
         zarr_path = create_displacement_zarr(tmp_path)
         store = zarr.open_group(zarr_path.parent, mode="a")
         ome = store["displacements"].attrs["ome"]
-        ome["coordinateSystems"] = [
-            ome["coordinateSystems"][0],
-            ome["coordinateSystems"][0],
-        ]
+        ome["coordinateSystems"] = [ome["coordinateSystems"][0], ome["coordinateSystems"][0]]
         store["displacements"].attrs["ome"] = ome
 
         with pytest.raises(
-            _image_io_errors.MultipleDisplacementMetadataEntriesError,
-            match="coordinateSystems",
+            _image_io_errors.MultipleDisplacementMetadataEntriesError, match="coordinateSystems"
         ):
             read_image(zarr_path)
 
-    def test_raise_missing_transform_when_transform_missing_output(
-        self, tmp_path
-    ):
+    def test_raise_missing_transform_when_transform_missing_output(self, tmp_path):
         """Should include transform context when output/input is missing."""
         test_store = create_ome_zarr(tmp_path)
         root = zarr.open_group(test_store, mode="a")

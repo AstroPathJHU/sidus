@@ -19,36 +19,14 @@ class TestNormalizeTransformParameters:
     @pytest.mark.parametrize(
         ("transform", "param_name", "expected"),
         [
-            (
-                [2.0, 1.0],
-                "scale",
-                [2.0, 1.0],
-            ),
-            (
-                [1.0, 2.0, 3.0],
-                "scale",
-                [2.0, 3.0],
-            ),
-            (
-                [1.5, 2.5],
-                "translation",
-                [1.5, 2.5],
-            ),
-            (
-                [[1, 2], [3, 4]],
-                "rotation",
-                [[1, 2], [3, 4]],
-            ),
-            (
-                [[1, 2, 0.5], [3, 4, 0.5]],
-                "affine",
-                [[1, 2, 0.5], [3, 4, 0.5]],
-            ),
+            ([2.0, 1.0], "scale", [2.0, 1.0]),
+            ([1.0, 2.0, 3.0], "scale", [2.0, 3.0]),
+            ([1.5, 2.5], "translation", [1.5, 2.5]),
+            ([[1, 2], [3, 4]], "rotation", [[1, 2], [3, 4]]),
+            ([[1, 2, 0.5], [3, 4, 0.5]], "affine", [[1, 2, 0.5], [3, 4, 0.5]]),
         ],
     )
-    def test_normalize_parameters(
-        self, transform, param_name, axes2d, expected
-    ):
+    def test_normalize_parameters(self, transform, param_name, axes2d, expected):
         """Test normalization of transform parameters."""
         result = _normalize_transform_parameters(transform, param_name, axes2d)
         assert result == expected
@@ -56,9 +34,7 @@ class TestNormalizeTransformParameters:
     def test_scale_invalid_length(self, axes2d):
         """Test scale with invalid length raises ValueError."""
         transform = [1.0, 2.0, 3.0, 4.0]
-        with pytest.raises(
-            ValueError, match="Could not resolve vector-valued transformation"
-        ):
+        with pytest.raises(ValueError, match="Could not resolve vector-valued transformation"):
             _normalize_transform_parameters(transform, "scale", axes2d)
 
     def test_rotation_matrix(self, axes2d):
@@ -69,27 +45,15 @@ class TestNormalizeTransformParameters:
 
     def test_affine_matrix(self, axes2d):
         """Test affine matrix transform."""
-        transform = [
-            [0, 0, 0, 0],
-            [0, 1, 0, 0.5],
-            [0, 0, 1, 0.5],
-        ]
+        transform = [[0, 0, 0, 0], [0, 1, 0, 0.5], [0, 0, 1, 0.5]]
         result = _normalize_transform_parameters(transform, "affine", axes2d)
         assert result == [[1, 0, 0.5], [0, 1, 0.5]]
 
-    @pytest.mark.parametrize(
-        "matrix",
-        [
-            [[1, 2], [3, 4], [5, 6]],
-            [],
-        ],
-    )
+    @pytest.mark.parametrize("matrix", [[[1, 2], [3, 4], [5, 6]], []])
     def test_invalid_matrix_shape(self, matrix, axes2d):
         """Test invalid matrix shape raises ValueError."""
         matrix = [[1, 2], [3, 4], [5, 6]]
-        with pytest.raises(
-            ValueError, match="Could not resolve matrix-valued transformation"
-        ):
+        with pytest.raises(ValueError, match="Could not resolve matrix-valued transformation"):
             _normalize_transform_parameters(matrix, "rotation", axes2d)
 
 
@@ -102,10 +66,7 @@ class TestNormalizeTransform:
             {"type": "identity"},
             {
                 "type": "sequence",
-                "transformations": [
-                    {"type": "identity"},
-                    {"type": "identity"},
-                ],
+                "transformations": [{"type": "identity"}, {"type": "identity"}],
             },
             {"type": "scale", "scale": [2.0, 1.0]},
         ],
@@ -135,19 +96,13 @@ class TestValidateTransformDict:
 
     def test_none_axes_requires_image(self):
         """Test None axes requires image."""
-        with pytest.raises(
-            ValueError, match="Must provide either `image` or `axes`"
-        ):
+        with pytest.raises(ValueError, match="Must provide either `image` or `axes`"):
             validate_transform_dict(axes=None, image=None)
 
-    def test_with_image_infers_axes(
-        self, mock_image, mock_image_properties_axes
-    ):
+    def test_with_image_infers_axes(self, mock_image, mock_image_properties_axes):
         """Test axes inferred from image."""
         axs = mock_image_properties_axes
-        result = validate_transform_dict(
-            image=mock_image, transform={"type": "identity"}
-        )
+        result = validate_transform_dict(image=mock_image, transform={"type": "identity"})
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"
         #
@@ -167,9 +122,7 @@ class TestValidateTransformDict:
             "output": "deformed",
         }
         result = validate_transform_dict(
-            image=mock_image,
-            transform=transform,
-            reference_path="/test/test.zarr",
+            image=mock_image, transform=transform, reference_path="/test/test.zarr"
         )
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "deformed"
@@ -186,28 +139,18 @@ class TestValidateTransformDict:
 
     @pytest.mark.parametrize(
         ("input_name", "output_name"),
-        [
-            ("custom_input", "custom_output"),
-            ("source", "target"),
-            ("input", "output"),
-        ],
+        [("custom_input", "custom_output"), ("source", "target"), ("input", "output")],
     )
     def test_custom_input_output_names(self, input_name, output_name, axes2d):
         """Test custom input/output names."""
-        transform = {
-            "type": "identity",
-            "input": input_name,
-            "output": output_name,
-        }
+        transform = {"type": "identity", "input": input_name, "output": output_name}
         result = validate_transform_dict(axes=axes2d, transform=transform)
         assert result["input"]["name"] == input_name
         assert result["output"]["name"] == output_name
 
     def test_spatial_axes_in_output(self, axes2d):
         """Test spatial axes included in output."""
-        result = validate_transform_dict(
-            axes=axes2d, transform={"type": "identity"}
-        )
+        result = validate_transform_dict(axes=axes2d, transform={"type": "identity"})
         assert list(result["input"]["axes"]) == axes2d[1:]
         assert list(result["output"]["axes"]) == axes2d[1:]
         ngff_result = _get_transformations_from_ngff_dict([result])
@@ -221,14 +164,8 @@ class TestBijectionValidation:
         """Test bijection validation with affine forward and inverse."""
         transform = {
             "type": "bijection",
-            "forward": {
-                "type": "affine",
-                "affine": [[2.0, 0.0, 1.0], [0.0, 2.0, -1.0]],
-            },
-            "inverse": {
-                "type": "affine",
-                "affine": [[0.5, 0.0, -0.5], [0.0, 0.5, 0.5]],
-            },
+            "forward": {"type": "affine", "affine": [[2.0, 0.0, 1.0], [0.0, 2.0, -1.0]]},
+            "inverse": {"type": "affine", "affine": [[0.5, 0.0, -0.5], [0.0, 0.5, 0.5]]},
             "input": "source",
             "output": "target",
         }
@@ -265,15 +202,9 @@ class TestBijectionValidation:
             "type": "bijection",
             "forward": {
                 "type": "sequence",
-                "transformations": [
-                    {"type": "scale", "scale": [2.0, 2.0]},
-                    {"type": "identity"},
-                ],
+                "transformations": [{"type": "scale", "scale": [2.0, 2.0]}, {"type": "identity"}],
             },
-            "inverse": {
-                "type": "affine",
-                "affine": [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0]],
-            },
+            "inverse": {"type": "affine", "affine": [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0]]},
         }
         result = validate_transform_dict(axes=axes2d, transform=transform)
 
@@ -341,9 +272,7 @@ class TestAffineTransformFromPath:
             "input": "intrinsic",
             "output": "global",
         }
-        result = validate_transform_dict(
-            axes=axes2d, transform=transform, reference_path=tmp_path
-        )
+        result = validate_transform_dict(axes=axes2d, transform=transform, reference_path=tmp_path)
         assert result["type"] == "affine"
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"

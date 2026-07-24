@@ -23,7 +23,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._types import DataElementType
-from tests._helpers_tests import create_astropath_sample
+from tests.io._test_io_factories._astropath import create_astropath_sample
 
 
 class TestElementRequestParser:

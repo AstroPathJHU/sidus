@@ -40,11 +40,7 @@ class TestApplyTransformsToImages:
     def test_infer_output_domain_from_forward_scale(self, mock_image):
         """Output shape should be inferred from forward scaling."""
         m = np.array(
-            [
-                [2.0, 0.0, 0.0],
-                [0.0, 2.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
+            [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]],
             dtype=np.float64,
         )
         t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
@@ -72,14 +68,7 @@ class TestApplyTransformsToImages:
 
     def test_should_shift_input_grid_when_output_origin_changes(self, mock_image):
         """Input windows should use absolute output edge coordinates."""
-        m = np.array(
-            [
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
-            dtype=np.float64,
-        )
+        m = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
         transform = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         first = ApplyTransformsToImages(
@@ -108,10 +97,7 @@ class TestApplyTransformsToImages:
         shifted_tile_origin = shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
 
         assert np.allclose(first_tile_origin, (0.5, 0.5))
-        assert np.allclose(
-            shifted_tile_origin,
-            (5.5, 5.5),
-        )
+        assert np.allclose(shifted_tile_origin, (5.5, 5.5))
         assert np.all(
             shifted._input_grid.tile(0, 0).core_win > first._input_grid.tile(0, 0).core_win
         )

@@ -3,7 +3,7 @@
 import pytest
 
 from sidus import io
-from tests._helpers_tests import create_astropath_sample
+from tests.io._test_io_factories._astropath import create_astropath_sample
 
 
 class TestLoadAstroPath:
@@ -17,13 +17,9 @@ class TestLoadAstroPath:
         # create sample without cells so only annotations are present by default
 
         if test_path == "sampleid" or slideid is None:
-            sample_path = create_astropath_sample(
-                tmp_path, sampleid, dbload=True
-            )
+            sample_path = create_astropath_sample(tmp_path, sampleid, dbload=True)
         else:
-            sample_path = create_astropath_sample(
-                tmp_path, sampleid, slideid=slideid, dbload=True
-            )
+            sample_path = create_astropath_sample(tmp_path, sampleid, slideid=slideid, dbload=True)
 
         spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
 
@@ -40,13 +36,9 @@ class TestLoadAstroPath:
     @pytest.mark.parametrize("merge_config", [False, True])
     @pytest.mark.parametrize("cells_table", [False, True])
     @pytest.mark.parametrize("cells_boundaries", [False, True])
-    def test_astropath_load_cells(
-        self, tmp_path, merge_config, cells_table, cells_boundaries
-    ):
+    def test_astropath_load_cells(self, tmp_path, merge_config, cells_table, cells_boundaries):
         """Load an astropath sample with different cell/table options."""
-        sample_path = create_astropath_sample(
-            tmp_path, "1", cells=True, dbload=True
-        )
+        sample_path = create_astropath_sample(tmp_path, "1", cells=True, dbload=True)
         spatialobj = io.load_astropath(
             1,
             sample_path,
@@ -62,10 +54,7 @@ class TestLoadAstroPath:
             assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
             #
             assert "sampleid_1_cells_positions" in spatialobj.points
-            assert spatialobj["sampleid_1_cells_positions"].compute().shape == (
-                10,
-                4,
-            )
+            assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
         else:
             assert "sampleid_1_mIF" not in spatialobj.tables
         #

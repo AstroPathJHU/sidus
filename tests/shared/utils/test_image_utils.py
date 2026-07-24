@@ -6,7 +6,7 @@ import pytest
 from xarray import DataArray
 
 from sidus.shared.utils import image_utils as iu
-from tests._helpers_tests import _test_spatial_image
+from tests._factories import ImageConfig, create_image
 
 
 @pytest.mark.parametrize(
@@ -18,7 +18,7 @@ from tests._helpers_tests import _test_spatial_image
 )
 def test_imageproperties(ndim, dims):
     """Test ImageProperties."""
-    image = _test_spatial_image(ndim=ndim, dims=dims)
+    image = create_image(ImageConfig(ndim=ndim, dims=dims))
     #
     assert image.ndim == ndim
     #
@@ -347,9 +347,7 @@ class TestCoverage:
 
         starts = np.array([[2, 2]])
         stops = np.array([[2, 2]])  # zero area
-        coverage = iu.compute_coverage(
-            s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1]
-        )
+        coverage = iu.compute_coverage(s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1])
         assert coverage[0] == 0.0
 
     def test_rect_sum_and_compute_coverage_partial_coverage(self):
@@ -363,7 +361,5 @@ class TestCoverage:
         stops = np.array([[4, 4]])
         area = (4 - 1) * (4 - 1)
         covered = mask[1:4, 1:4].sum()
-        coverage = iu.compute_coverage(
-            s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1]
-        )
+        coverage = iu.compute_coverage(s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1])
         assert np.isclose(coverage[0], covered / area)

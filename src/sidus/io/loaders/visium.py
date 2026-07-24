@@ -151,12 +151,25 @@ class VisiumSample(PathUtils):
         if self.paths.cell_annotations is None:
             return
         annos = read_csv(self.paths.cell_annotations)
+        annos.columns = [c.lower() for c in annos.columns]
+        #
+        instance_key = get_table_keys(sdata[table_name])[2]
+        if instance_key not in annos.columns:
+            if "spot_id" in annos.columns:
+                annos.rename(columns={"spot_id": instance_key}, inplace=True)
+            elif "barcode" in annos.columns:
+                annos.rename(columns={"barcode": instance_key}, inplace=True)
+            else:
+                msg = (
+                    f"Visium annotations file {self.paths.cell_annotations} "
+                    f"must contain a column named 'spot_id' or 'barcode' to match the "
+                    f"RNA table instance key: '{instance_key}'"
+                )
+                raise ValueError(msg)
+        #
         table = sdata[table_name]
         #
-        common_mask = annos["Barcode"].isin(table.obs.index)
-        table.obs.loc[annos.loc[common_mask, "Barcode"], "pathology_annotations"] = annos.loc[
-            common_mask, "Anns"
-        ].array
+        table.obs = table.obs.join(annos, how="left", on=instance_key, rsuffix="_anno")
 
     def load_visium(self) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.

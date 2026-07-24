@@ -156,19 +156,11 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         :attr:`~.VisiumSpatialPaths.spaceranger_spatial`. Logic for building
         the path is from :func:`spatialdata_io.visium`.
         """
-        if self.__append_spaceranger_spatial_path(
-            VisiumCONST.TISSUE_POSITIONS_SPEC_1
-        ).is_file():
-            return self.__append_spaceranger_spatial_path(
-                VisiumCONST.TISSUE_POSITIONS_SPEC_1
-            )
+        if self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_1).is_file():
+            return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_1)
         #
-        if self.__append_spaceranger_spatial_path(
-            VisiumCONST.TISSUE_POSITIONS_SPEC_2
-        ).is_file():
-            return self.__append_spaceranger_spatial_path(
-                VisiumCONST.TISSUE_POSITIONS_SPEC_2
-            )
+        if self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_2).is_file():
+            return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_2)
         #
         sidus_logger.warning(WARN.SPOTS_FILE_WARNING)
         #
@@ -189,9 +181,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def counts_file(self, value: Path | str | None):
         #
         if value is not None:
-            sr_file = list(
-                filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES)
-            )
+            sr_file = list(filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES))
             if len(sr_file) == 0:
                 self.__counts_file = Path(value)
             else:

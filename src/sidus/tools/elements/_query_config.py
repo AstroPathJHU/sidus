@@ -64,9 +64,7 @@ class QueryConfig(BaseModel):
             return value, kwargs
         if value in (None, kwargs.get(field)):
             return kwargs.pop(field), kwargs
-        msg = QueryConfig.VALUE_KEY_ERROR.format(
-            field=field, value=value, alias=kwargs[field]
-        )
+        msg = QueryConfig.VALUE_KEY_ERROR.format(field=field, value=value, alias=kwargs[field])
         raise ValueError(msg)
 
     @model_validator(mode="before")
@@ -207,9 +205,7 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
             mapping = dict(value)
             if "field" in mapping:
                 return [mapping]
-            return [
-                cls._expand_one_query_entry(field, val) for field, val in mapping.items()
-            ]
+            return [cls._expand_one_query_entry(field, val) for field, val in mapping.items()]
         if _is_seq(value):
             return [entry for item in value for entry in cls._expand_query_entries(item)]
         msg = (
@@ -227,16 +223,23 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
         """Return a string representation of the query set."""
         return ", ".join([str(q.to_dict()) for q in self if q.field])
 
-    def update_queries(self, key: str, value: Any) -> Self:
-        """Update a query in the set."""
+    def update_queries(self, key: str, value: Any, on_queries: Self | None = None) -> Self:
+        """Update a query in the set, returning a new query set with the updated value."""
         known_keys = set(QueryConfig.model_fields) | set(QueryConfig.FLAT_OPERATOR_KEYS)
         if key not in known_keys:
             msg = f"QueryConfig has no attribute {key!r}."
             raise AttributeError(msg)
         #
-        queries = [QueryConfig(**{**query.to_dict(), key: value}) for query in self]
+        queries = []
+        for query in self:
+            if on_queries is None or query in on_queries:
+                queries.append(QueryConfig(**{**query.to_dict(), key: value}))
+            else:
+                queries.append(query)
+        #
         updated = QueryConfigSet(queries)
         updated._source_token = self.source_token
+        #
         return updated
 
     def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
@@ -252,11 +255,7 @@ class QueryConfigSet(RootModel[list[QueryConfig]]):
             is not an AnnData object for compatibility with other
             annotated elements.
         """
-        if (
-            element_id is not None
-            and table is not None
-            and not isinstance(table, AnnData)
-        ):
+        if element_id is not None and table is not None and not isinstance(table, AnnData):
             return True
         #
         dtype = get_sidus_keys(table)[0]

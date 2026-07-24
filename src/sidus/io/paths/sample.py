@@ -60,6 +60,8 @@ class SampleSpatialPaths(PathUtils):
     ):
         self.sampleid = str(sampleid)
         self.sample = Path(sample_path)
+        if not self.sample.is_dir():
+            raise InvalidInputPathError(self.sample)
         self._modality = modality
         self.h5ad_file = self._validate_element_args(h5ad_file, PCONST.H5AD_FILE)
 

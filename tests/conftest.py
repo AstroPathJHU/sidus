@@ -9,6 +9,8 @@ import geopandas as gpd
 import matplotlib as mpl
 from xarray import DataTree
 
+from tests._data import ConfigSettings
+
 mpl.use("Agg")
 
 import matplotlib.pyplot as plt
@@ -19,20 +21,32 @@ from spatialdata import SpatialData
 from spatialdata.transformations.transformations import DataArray, Identity
 
 from tests._factories import (
-    DEFAULT_RANDOM_SEED,
-    LARGE_CELL_COUNT,
-    LARGE_FIELD_COUNT,
-    LARGE_REGION_COUNT,
-    AstroPathConfig,
     ImageConfig,
     PolygonConfig,
-    create_astropath_data,
     create_axes,
     create_image,
     create_polygons,
     materialize_mergeconfig_file,
 )
 from tests._helpers_tests import _mock_sdata, _mock_sdata_misaligned
+
+
+@pytest.fixture(autouse=True)
+def use_sync_dask_scheduler():
+    """Force Dask to use the synchronous scheduler during tests."""
+    with dask.config.set(scheduler="synchronous"):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def close_matplotlib_figures():
+    """Automatically close Matplotlib figures before and after each test.
+
+    prevents resource leaks.
+    """
+    plt.close("all")
+    yield
+    plt.close("all")
 
 
 @pytest.fixture
@@ -48,7 +62,7 @@ def sampleid_pt19():
 
 
 @pytest.fixture(params=["pt15", "pt19"])
-def visium_sampleid(request):
+def visium_sampleid(request: pytest.FixtureRequest):
     """Parametrized fixture for visium sample IDs."""
     return request.param
 
@@ -59,28 +73,7 @@ def sampleid_astropath():
     return "test_astrosample"
 
 
-@pytest.fixture(autouse=True)
-def use_sync_dask_scheduler():
-    """Force Dask to use the synchronous scheduler during tests."""
-    with dask.config.set(scheduler="synchronous"):
-        yield
-
-
 DATA_DIR = Path(__file__).parent / "data"
-
-
-def create_samples_csv(data_path):
-    """A samples csv file for testing."""
-    samples = pd.DataFrame(
-        [
-            ["pt15", "GSM5420749"],
-            ["pt19", "GSM5420750"],
-        ],
-        columns=["sampleid", "spatial_rna_id"],
-    )
-
-    samples_path = data_path / "samples.csv"
-    samples.to_csv(samples_path, index=False)
 
 
 @pytest.fixture(scope="session")
@@ -89,7 +82,12 @@ def datafiles(tmp_path_factory):
     dst = tmp_path_factory.mktemp("data")
     shutil.copytree(DATA_DIR, dst, dirs_exist_ok=True)
     #
-    create_samples_csv(dst)
+    samples = pd.DataFrame(
+        [["pt15", "GSM5420749"], ["pt19", "GSM5420750"]], columns=["sampleid", "spatial_rna_id"]
+    )
+
+    samples_path = dst / "samples.csv"
+    samples.to_csv(samples_path, index=False)
     materialize_mergeconfig_file(dst)
 
     try:
@@ -99,7 +97,7 @@ def datafiles(tmp_path_factory):
 
 
 @pytest.fixture
-def mock_image_properties_axes(mocker):
+def mock_image_properties_axes(mocker) -> list[dict]:
     """Mock the axes property of ImageProperties.from_spatial_image."""
     axes = create_axes()
     _ = mocker.patch(
@@ -120,57 +118,6 @@ def axes2d():
 def axes3d():
     """Create standard 3D axes configuration for testing."""
     return create_axes(ndim=3)
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(128, 128), n_channels=1, ndim=3),
-        ImageConfig(shape=(128, 128), n_channels=3, ndim=3),
-        ImageConfig(shape=(128, 128), n_channels=4, ndim=3),
-    ],
-    ids=["medium_1ch", "medium_3ch", "medium_4ch"],
-)
-def image_param(request) -> DataArray:
-    """2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(32, 64), n_channels=1, ndim=4),
-        ImageConfig(shape=(32, 64), n_channels=3, ndim=4),
-        ImageConfig(shape=(32, 64), n_channels=4, ndim=4),
-    ],
-    ids=["small_3d_1ch", "small_3d_3ch", "small_3d_4ch"],
-)
-def image_3d_param(request) -> DataArray:
-    """3D image (z=64, 32x64) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(128, 128), n_channels=1, ndim=3, multiscale=True),
-        ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True),
-        ImageConfig(shape=(128, 128), n_channels=4, ndim=3, multiscale=True),
-    ],
-    ids=[
-        "medium_multiscale_1ch",
-        "medium_multiscale_3ch",
-        "medium_multiscale_4ch",
-    ],
-)
-def image_multiscale_param(request) -> DataTree:
-    """Medium multiscale 2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
-@pytest.fixture
-def image_multiscale() -> DataTree:
-    """Medium multiscale 2D image (128x128) with 3 channels."""
-    return create_image(
-        ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True)
-    )
 
 
 @pytest.fixture
@@ -197,22 +144,79 @@ def points_gdf() -> gpd.GeoDataFrame:
 @pytest.fixture
 def polygon_small() -> gpd.GeoDataFrame:
     """Small set of polygons (6 total)."""
-    config = PolygonConfig(count=6, seed=DEFAULT_RANDOM_SEED)
+    config = PolygonConfig(count=6, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_polygons(config)
 
 
 @pytest.fixture
 def polygon_medium() -> gpd.GeoDataFrame:
     """Medium set of polygons (30 total)."""
-    config = PolygonConfig(count=30, seed=DEFAULT_RANDOM_SEED)
+    config = PolygonConfig(count=30, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_polygons(config)
 
 
 @pytest.fixture
 def polygon_large() -> gpd.GeoDataFrame:
     """Large set of polygons (100 total)."""
-    config = PolygonConfig(count=100, seed=DEFAULT_RANDOM_SEED)
+    config = PolygonConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_polygons(config)
+
+
+@pytest.fixture(
+    params=[
+        ImageConfig(shape=(128, 128), n_channels=1, ndim=3),
+        ImageConfig(shape=(128, 128), n_channels=3, ndim=3),
+        ImageConfig(shape=(128, 128), n_channels=4, ndim=3),
+    ],
+    ids=["medium_1ch", "medium_3ch", "medium_4ch"],
+)
+def image_param(request: pytest.FixtureRequest) -> DataArray:
+    """2D image (128x128) with 1, 3, or 4 channels."""
+    return create_image(request.param)
+
+
+@pytest.fixture(
+    params=[
+        ImageConfig(shape=(32, 64), n_channels=1, ndim=4),
+        ImageConfig(shape=(32, 64), n_channels=3, ndim=4),
+        ImageConfig(shape=(32, 64), n_channels=4, ndim=4),
+    ],
+    ids=["small_3d_1ch", "small_3d_3ch", "small_3d_4ch"],
+)
+def image_3d_param(request: pytest.FixtureRequest) -> DataArray:
+    """3D image (z=64, 32x64) with 1, 3, or 4 channels."""
+    return create_image(request.param)
+
+
+@pytest.fixture(
+    params=[
+        ImageConfig(shape=(128, 128), n_channels=1, ndim=3, multiscale=True),
+        ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True),
+        ImageConfig(shape=(128, 128), n_channels=4, ndim=3, multiscale=True),
+    ],
+    ids=[
+        "medium_multiscale_1ch",
+        "medium_multiscale_3ch",
+        "medium_multiscale_4ch",
+    ],
+)
+def image_multiscale_param(request: pytest.FixtureRequest) -> DataTree:
+    """Medium multiscale 2D image (128x128) with 1, 3, or 4 channels."""
+    return create_image(request.param)
+
+
+@pytest.fixture
+def image_multiscale() -> DataTree:
+    """Medium multiscale 2D image (128x128) with 3 channels."""
+    return create_image(ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True))
+
+
+@pytest.fixture
+def mock_image() -> DataArray:
+    """Create a mock single image (3 channel)."""
+    return create_image(
+        ImageConfig(shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"])
+    )
 
 
 @pytest.fixture
@@ -228,19 +232,6 @@ def mock_sdata_misaligned() -> SpatialData:
     return _mock_sdata_misaligned()
 
 
-@pytest.fixture
-def mock_image() -> DataArray:
-    """Create a mock single image (3 channel)."""
-    return create_image(
-        ImageConfig(
-            shape=(64, 128),
-            n_channels=3,
-            ndim=3,
-            channel_names=["DAPI", "CD3", "CD8"],
-        )
-    )
-
-
 @pytest.fixture(
     params=[
         {"sampleid": "test", "with_attrs": True},
@@ -249,7 +240,7 @@ def mock_image() -> DataArray:
     ],
     ids=["default", "no_attrs", "custom_sampleid"],
 )
-def mock_sdata_param(request) -> tuple[SpatialData, dict]:
+def mock_sdata_param(request: pytest.FixtureRequest) -> tuple[SpatialData, dict]:
     """Parametrized dummy SpatialData for testing different configurations.
 
     Covers common variations:
@@ -269,7 +260,7 @@ def mock_sdata_param(request) -> tuple[SpatialData, dict]:
 
 
 @pytest.fixture
-def mock_sdata_image(mock_image, request) -> SpatialData:
+def mock_sdata_image(mock_image: DataArray, request: pytest.FixtureRequest) -> SpatialData:
     """Create a mock SpatialData with a mock image, table, and shapes."""
     n_images = getattr(request, "param", 1)
     sdata = _mock_sdata(image=mock_image)
@@ -280,7 +271,7 @@ def mock_sdata_image(mock_image, request) -> SpatialData:
 
 
 @pytest.fixture
-def mock_sdata_image_param(image_param) -> SpatialData:
+def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
     """Create a dummy SpatialData with image, table, and shapes.
 
     This variant includes an image (128x128, 3 channels),
@@ -293,38 +284,3 @@ def mock_sdata_image_param(image_param) -> SpatialData:
         SpatialData object with image, table, and shapes.
     """
     return _mock_sdata(image=image_param)
-
-
-@pytest.fixture
-def astropath_standard() -> SpatialData:
-    """Standard AstroPath sample with 5 cells, 2 fields, 2 regions."""
-    config = AstroPathConfig(
-        cell_count=5,
-        field_count=2,
-        region_count=2,
-        seed=DEFAULT_RANDOM_SEED,
-    )
-    return create_astropath_data(config)
-
-
-@pytest.fixture
-def astropath_large() -> SpatialData:
-    """Large AstroPath sample with 40,000 cells, 10 fields, 5 regions."""
-    config = AstroPathConfig(
-        cell_count=LARGE_CELL_COUNT,
-        field_count=LARGE_FIELD_COUNT,
-        region_count=LARGE_REGION_COUNT,
-        seed=DEFAULT_RANDOM_SEED,
-    )
-    return create_astropath_data(config)
-
-
-@pytest.fixture(autouse=True)
-def close_matplotlib_figures():
-    """Automatically close Matplotlib figures before and after each test.
-
-    prevents resource leaks.
-    """
-    plt.close("all")
-    yield
-    plt.close("all")

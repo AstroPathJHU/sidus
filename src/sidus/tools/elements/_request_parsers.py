@@ -403,12 +403,28 @@ class _AnnotationParser:
         return table_names[0] if table_names else False
 
     def _resolve_direct_element_matches(
-        self, element: ShapesElement | PointsElement, query: QueryConfigSet
-    ) -> bool:
-        """Find selected elements that directly contain all requested keys."""
-        key_set = set(query.fields)
-        element_data = self.sdata[element.element_id]
-        return key_set.issubset(set(element_data.columns) | set(_get_index_name(element_data)))
+        self, element: ShapesElement | PointsElement, query_set: QueryConfigSet
+    ) -> tuple[QueryConfigSet, QueryConfigSet]:
+        """Check the query fields against the element's columns and index names.
+
+        Returns:
+            The a query config removing fields that are present in the table so that
+            the rest can be checked against table columns.
+        """
+        in_element = []
+        not_in_element = []
+        #
+        for query in query_set:
+            if query.field is None or query.field in [
+                *_get_index_name(self.sdata[element.element_id]),
+                *self.sdata[element.element_id].columns,
+            ]:
+                in_element.append(query)
+
+            else:
+                not_in_element.append(query)
+
+        return QueryConfigSet(not_in_element), QueryConfigSet(in_element)
 
     def _parse_queries(
         self,
@@ -416,27 +432,31 @@ class _AnnotationParser:
         candidate: ElementCandidate,
         name: str,
     ) -> ShapesElement | PointsElement:
-        """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
+        """Normalize ``column`` / ``groups`` and dispatch filter assignments.
+
+        Finds a matching query config that is compatible with the element's columns or groups.
+        """
         idx_queries = candidate.get_query_config_with_source(name)
         #
         if not idx_queries:
             return element
         #
-        queries, idx = idx_queries
+        query_sets, idx = idx_queries
         #
-        for query in queries:
+        for query_set in query_sets:
             #
-            if self._resolve_direct_element_matches(element, query):
-                setattr(element, name, query)
-                candidate.mark_query_attached(idx, name, query)
+            not_in_element, in_element = self._resolve_direct_element_matches(element, query_set)
+            if len(in_element) == len(query_set):
+                setattr(element, name, query_set)
+                candidate.mark_query_attached(idx, name, query_set)
                 return element
             #
-            table_name = self._get_annotation_target_from_tables(element, query)
+            table_name = self._get_annotation_target_from_tables(element, not_in_element)
             #
             if table_name:
-                new_query = query.update_queries("table_name", table_name)
+                new_query = query_set.update_queries("table_name", table_name, not_in_element)
                 setattr(element, name, new_query)
-                candidate.mark_query_attached(idx, name, query)
+                candidate.mark_query_attached(idx, name, query_set)
                 return element
         #
         return element
@@ -471,29 +491,3 @@ class _AnnotationParser:
         _ = _validate_table_name_consistency([*element.column, *element.groups])
         #
         return element
-
-
-def _parse_request_from_candidate(
-    sdata: SpatialData,
-    candidate: ElementCandidate,
-    context: SpatialContext | None = None,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
-    *,
-    strict: bool = False,
-) -> list[ElementObjectType]:
-    """Resolve one request candidate and apply annotation filters.
-
-    Args:
-        sdata: A :class:`~spatialdata.SpatialData` object.
-        candidate: A :class:`~.ElementCandidate` object to resolve.
-        element_type: Element type or types to resolve.
-        context: Optional spatial context to apply to the resolved element.
-        strict: Whether to enforce strict matching of element types and IDs.
-    """
-    parser = _AnnotationParser(sdata)
-    return [
-        parser.parse_annotations(element, candidate)
-        for element in _parse_candidate_request(
-            sdata, candidate, context, element_type, strict=strict
-        )
-    ]

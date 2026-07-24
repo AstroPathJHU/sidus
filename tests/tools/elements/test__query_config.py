@@ -173,7 +173,6 @@ class TestQueryConfigSet:
     def test_source_token_survives_pydantic_revalidation(self):
         """A validated copy remains accountable to its original input source."""
         query = QueryConfigSet("phenotype")
-
         copied = QueryConfigNormalizer(column=[query]).column[0]
 
         assert copied.source_token == query.source_token
@@ -196,6 +195,18 @@ class TestQueryConfigSet:
         assert config_set[0].field == "phenotype"
         config_set.root.append(QueryConfig(field="response", value=True))
         assert config_set.fields == ["phenotype", "response"]
+
+    def test_update_queries_with_new_queries_preserves_source_token_and_field_order(self):
+        """Root-model update preserves the source token and field order."""
+        config_set = QueryConfigSet([{"response": True}, {"phenotype": "CD8"}])
+        on_queries = QueryConfigSet({"phenotype": "CD8"})
+
+        updated_set = config_set.update_queries("table_name", "cell_table", on_queries=on_queries)
+
+        assert config_set.source_token == updated_set.source_token
+        assert updated_set.fields == ["response", "phenotype"]
+        assert updated_set[1].table_name == "cell_table"
+        assert updated_set[0].table_name is None
 
     def test_is_list_root_model_and_serializes_flat_queries(self):
         """Root-model dumps are lists with QueryConfig's flat operator shape."""
@@ -225,7 +236,6 @@ class TestQueryConfigSet:
     def test_accepts_standard_root_model_keyword_construction(self):
         """The RootModel keyword form validates an expanded root list."""
         query = QueryConfig(field="phenotype", value="CD8")
-
         assert QueryConfigSet(root=[query]).root == [query]
 
     def test_revalidates_unchecked_nested_queries(self):

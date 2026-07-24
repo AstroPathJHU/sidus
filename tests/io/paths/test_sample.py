@@ -6,124 +6,85 @@ import pytest
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging.exceptions import InvalidInputPathError
+from tests._data import Data
 
 # pylint: disable=protected-access
-
-SAMPLE_PATH_2 = "X:/sample_2"
-SAMPLE_PATH_1 = "X:/sample_1"
-SAMPLE_ID_1 = "sample_1"
-SAMPLE_ID_2 = "sample_2"
 
 
 class TestSampleSpatialPaths:
     """Tests for SampleSpatialPaths."""
 
-    @pytest.mark.parametrize(
-        ("sampleid", "sample_path"),
-        [
-            pytest.param(
-                SAMPLE_ID_1,
-                SAMPLE_PATH_1,
-                id="sample-1-path-sample-1",
-            ),
-            pytest.param(
-                SAMPLE_ID_1,
-                SAMPLE_PATH_2,
-                id="sample-1-path-sample-2",
-            ),
-            pytest.param(
-                SAMPLE_ID_2,
-                SAMPLE_PATH_1,
-                id="sample-2-path-sample-1",
-            ),
-            pytest.param(
-                SAMPLE_ID_2,
-                SAMPLE_PATH_2,
-                id="sample-2-path-sample-2",
-            ),
-        ],
-    )
-    def test_init(self, sampleid, sample_path):
-        """Test init with alternative sample IDs and sample paths."""
-        s = SampleSpatialPaths(sampleid, sample_path)
-        assert s.sampleid == sampleid
-        assert s.sample == Path(sample_path)
+    @pytest.fixture(autouse=True)
+    def setup(self, tmp_path):
+        """Setup a temporary sample path for testing."""
+        self.tmp_path = tmp_path
+        self.sample_path = tmp_path / Data.SAMPLEID
+        self.sample_path.mkdir(parents=True)
+        (self.sample_path / "spatial_rna").mkdir()
+        (self.sample_path / "spatial_rna" / "matrix.h5").touch()
 
-    def test_init_sampleid_cast_to_str(self):
+    def test_init(self, tmp_path):
+        """Test init with alternative sample IDs and sample paths."""
+        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
+        assert s.sampleid == Data.SAMPLEID
+        assert s.sample == tmp_path / Data.SAMPLEID
+
+    def test_init_sampleid_cast_to_str(self, tmp_path):
         """Test sampleid is normalized to string during init."""
-        s = SampleSpatialPaths(10, SAMPLE_PATH_1)
+        sample_path = tmp_path / "10"
+        sample_path.mkdir(parents=True)
+        s = SampleSpatialPaths(10, tmp_path / "10")
         assert s.sampleid == "10"
 
-    def test_init_h5ad_file_defaults_to_none(self):
+    def test_init_h5ad_file(self, tmp_path):
         """Test h5ad_file default False resolves to None."""
-        s = SampleSpatialPaths(SAMPLE_ID_1, SAMPLE_PATH_1)
+        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
         assert s.h5ad_file is None
 
-    def test_init_h5ad_file_detected(self, tmp_path):
-        """Test h5ad_file is auto-detected when default exists."""
-        sample_path = tmp_path / SAMPLE_ID_1
-        sample_path.mkdir(parents=True)
-        expected = sample_path / "adata.h5ad"
+        expected = tmp_path / Data.SAMPLEID / "adata.h5ad"
         expected.touch()
 
-        s = SampleSpatialPaths(SAMPLE_ID_1, sample_path, h5ad_file=True)
+        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID, h5ad_file=True)
         assert s.h5ad_file == expected
 
-    def test_init_h5ad_file_as_explicit_path(self):
+    def test_init_h5ad_file_as_explicit_path(self, tmp_path):
         """Test explicit h5ad_file path is preserved."""
         s = SampleSpatialPaths(
-            SAMPLE_ID_1,
-            SAMPLE_PATH_1,
-            h5ad_file="custom/sample.h5ad",
+            Data.SAMPLEID, tmp_path / Data.SAMPLEID, h5ad_file="custom/sample.h5ad"
         )
         assert s.h5ad_file == Path("custom/sample.h5ad")
 
-    def test_append_sample_path(self):
+    def test_append_sample_path(self, tmp_path):
         """Test sample-level path appending."""
-        s = SampleSpatialPaths(SAMPLE_ID_1, SAMPLE_PATH_1)
+        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
         new_path = s._append_sample_path("thing")
-        assert Path(SAMPLE_PATH_1).joinpath("thing") == new_path
+        assert Path(tmp_path / Data.SAMPLEID).joinpath("thing") == new_path
 
-    def test_append_sample_path_with_modality(self):
+    def test_append_sample_path_with_modality(self, tmp_path):
         """Test append includes modality prefix when set."""
-        s = SampleSpatialPaths(
-            SAMPLE_ID_1,
-            SAMPLE_PATH_1,
-            modality="spatial_rna",
-        )
+        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID, modality="spatial_rna")
         new_path = s._append_sample_path("spatial", "image.png")
-        expected = Path(
-            SAMPLE_PATH_1,
-            "spatial_rna",
-            "spatial",
-            "image.png",
-        )
+        expected = Path(tmp_path / Data.SAMPLEID, "spatial_rna", "spatial", "image.png")
         assert new_path == expected
 
     def test_search_on_path_use_dirname(self, tmp_path):
         """Test _search_on_path returns parent path when requested."""
-        sample_path = tmp_path / SAMPLE_ID_1
+        sample_path = tmp_path / Data.SAMPLEID
         target = sample_path / "spatial_rna" / "matrix.h5"
-        target.parent.mkdir(parents=True)
-        target.touch()
 
-        s = SampleSpatialPaths(SAMPLE_ID_1, sample_path)
+        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         result = s._search_on_path(str(sample_path / "**" / "matrix.h5"))
         assert result == target
 
-        result_dir = s._search_on_path(
-            str(sample_path / "**" / "matrix.h5"),
-            use_dirname=True,
-        )
+        result_dir = s._search_on_path(str(sample_path / "**" / "matrix.h5"), use_dirname=True)
         assert result_dir == target.parent
 
     def test_validate_element_args(self, tmp_path):
         """Test _validate_element_args behavior for supported input types."""
-        sample_path = tmp_path / SAMPLE_ID_1
+        sample_path = tmp_path / Data.SAMPLEID
         spatial_rna_path = sample_path / "spatial_rna"
-        spatial_rna_path.mkdir(parents=True)
 
-        s = SampleSpatialPaths(SAMPLE_ID_1, sample_path)
+        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         spatial_rna_path = Path.joinpath(sample_path, "spatial_rna")
         # None input, should find default
         new_path = s._validate_element_args(None, "spatial_rna")
@@ -156,32 +117,25 @@ class TestSampleSpatialPaths:
         with pytest.raises(InvalidInputPathError):
             s._validate_element_args(3.4, "spatial_rna")
 
-    def test_validate_element_args_stops_after_second_default_for_none(
-        self, tmp_path
-    ):
+    def test_validate_element_args_stops_after_second_default_for_none(self, tmp_path):
         """Test None only checks first two defaults by design."""
-        sample_path = tmp_path / SAMPLE_ID_1
-        sample_path.mkdir(parents=True)
+        sample_path = tmp_path / Data.SAMPLEID
+
         (sample_path / "third_only").mkdir()
 
-        s = SampleSpatialPaths(SAMPLE_ID_1, sample_path)
-        new_path = s._validate_element_args(
-            None,
-            "first_missing",
-            "second_missing",
-            "third_only",
-        )
+        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
+        new_path = s._validate_element_args(None, "first_missing", "second_missing", "third_only")
         assert new_path is None
 
     def test_validate_element_args_with_append_to_method(self, tmp_path):
         """Test custom append function is used for default path lookup."""
-        sample_path = tmp_path / SAMPLE_ID_1
+        sample_path = tmp_path / Data.SAMPLEID
         alt_root = sample_path / "alt"
         target = alt_root / "thing.txt"
         target.parent.mkdir(parents=True)
         target.touch()
 
-        s = SampleSpatialPaths(SAMPLE_ID_1, sample_path)
+        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         new_path = s._validate_element_args(
             True,  # noqa: FBT003
             "thing.txt",

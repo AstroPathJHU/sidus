@@ -86,8 +86,8 @@ class ElementCandidate(BaseModel):
     ) -> tuple[list[QueryConfigSet], ConfigurationSource] | None:
         """Return the effective enum, query config pair for column or groups."""
         effective_queries = [
-            (getattr(q, name), ConfigurationSource(i))
-            for (i, q) in enumerate(self.candidate_configs)
+            (getattr(q, name), idx)
+            for (idx, q) in zip(ConfigurationSource, self.candidate_configs, strict=True)
             if getattr(q, name)
         ]
         return effective_queries[0] if effective_queries else None
@@ -193,7 +193,6 @@ class ElementRequestSet(BaseModel):
         self._sample_defaults = generic_request
         return self
 
-    @computed_field
     @property
     def samples(self) -> tuple[str | None]:
         """Return deterministic samples implied by sample/element requests.
@@ -209,7 +208,6 @@ class ElementRequestSet(BaseModel):
             return (None,)
         return tuple(sorted(samples))
 
-    @computed_field
     @property
     def candidates(self) -> dict[str | None, list[ElementCandidate]]:
         """Return the current list of merged request candidates."""
@@ -356,7 +354,6 @@ class ElementRequestSet(BaseModel):
         that type was supplied.
         """
         element_type = DataElementType.parse(element_type, none_as_all=True)
-        #
         elements = [
             e
             for e in element_type
@@ -385,6 +382,7 @@ class ElementRequestSet(BaseModel):
               have no candidate.
 
         .. warning::
+
             The resolution expects that ``element`` requests are already
             typed by the ``element_type`` field. Untyped element requests
             are ignored because the requests violate the API contract and

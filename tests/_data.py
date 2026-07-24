@@ -8,6 +8,51 @@ import pandas as pd
 import pyarrow as pa
 from shapely.geometry import Polygon
 
+from sidus.shared._constants.pathconst import VisiumCONST
+from sidus.shared._constants.pkgconst import MODALITYCONST
+
+
+class ConfigSettings:
+    DEFAULT_SHAPE: tuple[int, int] = (512, 512)
+    CHANNEL_VARIATIONS: tuple[int, ...] = (1, 3, 4)
+    DEFAULT_RANDOM_SEED: int = 42
+    DEFAULT_CELL_COUNT: int = 5
+    LARGE_CELL_COUNT: int = 5000
+    DEFAULT_FIELD_COUNT: int = 2
+    LARGE_FIELD_COUNT: int = 10
+    DEFAULT_REGION_COUNT: int = 2
+    LARGE_REGION_COUNT: int = 5
+    MULTISCALE_FACTORS: tuple[int, ...] = (2, 2)
+    DEFAULT_REGIONS: tuple[str, ...] = ("tumor", "stroma")
+
+
+class Data:
+    """deterministic metadata for tests."""
+
+    SAMPLEID = "test_sample"
+    SAMPLEID_2 = "second_sample"
+    SAMPLE_PATH_2 = "X:/sample_2"
+    SAMPLE_PATH_1 = "X:/sample_1"
+
+
+class VisiumData:
+    """Small deterministic metadata for Visium IR tests."""
+
+    RNA_DATATYPE = MODALITYCONST.RNA_DATATYPE
+    RNA_TABLE_KEY = f"{Data.SAMPLEID}_{RNA_DATATYPE}"
+
+    OBS_NAMES = ("AAAC-1", "GGGT-1", "TTTA-1")
+    AIRR_ONLY_OBS_NAME = "CCCC-1"
+    VAR_NAMES = ("GeneA", "GeneB")
+
+    REGION = f"{Data.SAMPLEID}_spots"
+    REGION_KEY = VisiumCONST.REGION_KEY
+    INSTANCE_KEY = VisiumCONST.INSTANCE_KEY
+    IN_TISSUE = (1, 1, 0)
+    SPOT_IDS = (10, 11, 12)
+
+    RNA_X: ClassVar[list[list[int]]] = [[1, 2], [3, 4], [5, 6]]
+
 
 class AxesTestData:
     """Class to generate synthetic axes data for testing."""
@@ -27,8 +72,6 @@ class AxesTestData:
 
 
 # fmt: off
-
-
 class AstroPathTestData:
     """Class to generate synthetic AstroPath data for testing."""
 

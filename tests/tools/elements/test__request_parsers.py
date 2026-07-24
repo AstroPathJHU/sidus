@@ -270,17 +270,44 @@ class TestElementParser:
 class TestAnnotatedParser:
     """Tests for annotated resolver filter-target assignment behavior."""
 
+    def _annotated_parser_assertions(self, data, request, expected_column, expected_table):
+        """Run assertions on the parsed annotation output."""
+        __tracebackhide__ = True
+        #
+        candidate = ElementCandidate(request=request, sample=request)
+        element = _parse_candidate_request(data, candidate, element_type="shapes")[0]
+        out = _AnnotationParser(sdata=data).parse_annotations(element, candidate)
+
+        assert out.column.fields == expected_column
+        #
+        if not expected_column:
+            assert not candidate.attached_query_index
+            return
+        #
+        for i, expected in enumerate(expected_table):
+            assert out.column[i].table_name == expected
+            assert out.column[i].field == expected_column[i]
+        #
+        query = candidate.get_query_config_with_source("column")[0][0]
+        idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
+        assert idx in candidate.attached_query_index
+        assert (
+            out.column.source_token
+            == candidate.get_query_config_with_source("column")[0][0].source_token
+        )
+
     @pytest.mark.parametrize(
-        ("queries", "table", "sample", "expected_table", "column"),
+        ("queries", "table", "sample", "expected_table", "expected_column"),
         [
-            ("phenotype", None, None, None, ["phenotype"]),
-            ("total_counts", "test_rna", None, "test_rna", ["total_counts"]),
-            ("total_counts", None, "test", "test_rna", ["total_counts"]),
-            ("total_counts", None, None, "test_rna", ["total_counts"]),
-            ("total_counts", "dummy", "test", "dummy", ["total_counts"]),
-            ("total_counts", "test_2_rna", "dummy", None, []),
-            ("total_counts", None, "test_2", None, []),
-            ("another_column", None, "test", None, []),
+            (["phenotype"], None, None, [None], ["phenotype"]),
+            (["total_counts"], "test_rna", None, ["test_rna"], ["total_counts"]),
+            (["total_counts"], None, "test", ["test_rna"], ["total_counts"]),
+            (["total_counts"], None, None, ["test_rna"], ["total_counts"]),
+            (["total_counts"], "dummy", "test", ["dummy"], ["total_counts"]),
+            (["total_counts"], "test_2_rna", "dummy", [None], []),
+            (["total_counts"], None, "test_2", [None], []),
+            (["another_column"], None, "test", [None], []),
+            ([None], None, None, [], []),
         ],
         ids=[
             "column is in shapes -> sets column key from shape",
@@ -291,37 +318,44 @@ class TestAnnotatedParser:
             "different sampleid, table_name is region key match only -> no column key",
             "sampleid from table with region key match only -> no column",
             "column not in table with sampleid -> no column",
+            "no column or table_name -> no column",
         ],
     )
-    def test_should_columns_when_keys_exist(
-        self, mock_sdata_misaligned, queries, table, sample, expected_table, column
+    def test_table_name_resolution_conditions(
+        self, mock_sdata_misaligned, queries, table, sample, expected_table, expected_column
     ):
         """Columns in the shape should be used without table indirection."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
             sampleid=sample,
-            column={queries: {"table_name": table}},
+            column={query: {"table_name": table} for query in queries},
         )
-        candidate = ElementCandidate(request=request, sample=request)
-        element = _parse_candidate_request(mock_sdata_misaligned, candidate, element_type="shapes")[
-            0
-        ]
-        out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(element, candidate)
+        self._annotated_parser_assertions(
+            mock_sdata_misaligned, request, expected_column, expected_table
+        )
 
-        assert out.column.fields == column
-        #
-        if column:
-            assert out.column[0].table_name == expected_table
-            query = candidate.get_query_config_with_source("column")[0][0]
-            idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
-            assert idx in candidate.attached_query_index
-            assert (
-                out.column.source_token
-                == candidate.get_query_config_with_source("column")[0][0].source_token
-            )
-        else:
-            assert not candidate.attached_query_index
+    @pytest.mark.parametrize(
+        ("queries", "expected_table", "expected_column"),
+        [
+            (["phenotype", "total_counts"], [None, "test_rna"], ["phenotype", "total_counts"]),
+            (["phenotype", "missing"], [None, None], []),
+            (["total_counts", "another_column"], ["dummy"] * 2, ["total_counts", "another_column"]),
+            (["phenotype", "region"], [None, None], ["phenotype", "region"]),
+        ],
+        ids=[
+            "two columns; one matching table and one in element -> set table on one and keep both",
+            "two columns; one matching element and one not in anything -> no columns",
+            "two columns; both in table -> set table on both",
+            "both in element --> keep both with no table",
+        ],
+    )
+    def test_multiple_columns_inputs(self, mock_sdata, queries, expected_table, expected_column):
+        """Columns in the shape should be used without table indirection."""
+        request = ElementRequest(
+            element_type="shapes", element_id="test_shapes", column={query: {} for query in queries}
+        )
+        self._annotated_parser_assertions(mock_sdata, request, expected_column, expected_table)
 
     def test_should_index_key_only_match_when_available(self, mock_sdata_misaligned):
         """Columns in the shape should be used without table indirection."""
@@ -331,22 +365,10 @@ class TestAnnotatedParser:
             element_id="test_shapes",
             column={"total_counts": {"table_name": "test_2_rna"}},
         )
-        candidate = ElementCandidate(request=request, sample=request)
         mock_sdata_misaligned["test_2_rna"].obs["cell_id"] = mock_sdata_misaligned[
             "test_rna"
         ].obs.loc[:, "cell_id"]
-        element = _parse_candidate_request(mock_sdata_misaligned, candidate, element_type="shapes")[
-            0
-        ]
-        out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(element, candidate)
-
-        assert out.column.fields == ["total_counts"]
         #
-        assert out.column[0].table_name == "test_2_rna"
-        query = candidate.get_query_config_with_source("column")[0][0]
-        idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
-        assert idx in candidate.attached_query_index
-        assert (
-            out.column.source_token
-            == candidate.get_query_config_with_source("column")[0][0].source_token
+        self._annotated_parser_assertions(
+            mock_sdata_misaligned, request, ["total_counts"], ["test_2_rna"]
         )

@@ -12,56 +12,22 @@ class TestProjectSpatialPaths:
     """Tests for ProjectSpatialPaths."""
 
     @pytest.mark.parametrize(
-        (
-            "project_path",
-            "samples_csv_path",
-            "expected_project",
-            "expected_samples",
-        ),
+        ("project_path", "samples_csv_path", "expected_project", "expected_samples"),
         [
+            pytest.param("c:/", None, "c:/", "c:/samples.csv", id="project-only"),
+            pytest.param(None, "c:/samples.csv", "c:/", "c:/samples.csv", id="samples-only"),
             pytest.param(
-                "c:/",
-                None,
-                Path("c:/"),
-                Path("c:/", "samples.csv"),
-                id="project-only",
+                "d:/project", "c:/samples.csv", "d:/project", "c:/samples.csv", id="samples-path"
             ),
-            pytest.param(
-                None,
-                "c:/samples.csv",
-                Path("c:/"),
-                Path("c:/", "samples.csv"),
-                id="samples-only",
-            ),
-            pytest.param(
-                "d:/project",
-                "c:/samples.csv",
-                Path("d:/project"),
-                Path("c:/samples.csv"),
-                id="explicit-samples-path-preserved",
-            ),
-            pytest.param(
-                None,
-                None,
-                None,
-                None,
-                id="both-none",
-            ),
+            pytest.param(None, None, None, None, id="both-none"),
         ],
     )
-    def test_init(
-        self,
-        project_path,
-        samples_csv_path,
-        expected_project,
-        expected_samples,
-    ):
+    def test_init(self, project_path, samples_csv_path, expected_project, expected_samples):
         """Test project/sample path resolution and defaults."""
-        s = ProjectSpatialPaths(
-            project_path=project_path,
-            samples_csv_path=samples_csv_path,
-        )
+        s = ProjectSpatialPaths(project_path=project_path, samples_csv_path=samples_csv_path)
+        expected_project = None if expected_project is None else Path(expected_project)
         assert s.project == expected_project
+        expected_samples = None if expected_samples is None else Path(expected_samples)
         assert s.samples == expected_samples
 
     def test_append_project_path(self):
@@ -71,11 +37,7 @@ class TestProjectSpatialPaths:
 
     def test_project_kwargs_are_retained(self):
         """Test extra kwargs are stored as project_kwargs."""
-        s = ProjectSpatialPaths(
-            project_path="c:/project",
-            modality="visium",
-            merge_tables=True,
-        )
+        s = ProjectSpatialPaths(project_path="c:/project", modality="visium", merge_tables=True)
         assert s.project_kwargs == {"modality": "visium", "merge_tables": True}
 
     def test_samples_default_uses_project_constant(self):
