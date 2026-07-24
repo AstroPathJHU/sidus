@@ -106,7 +106,7 @@ class ImageConfig:
         """Generate channel names if not provided."""
         if self.channel_names is not None:
             return self.channel_names
-        return [f"Channel_{i + 1}" for i in range(self.n_channels)]
+        return [f"Channel_{i}" for i in range(self.n_channels)]
 
     def get_transform(self) -> dict | None:
         """Return the transform dictionary, defaulting to identity if not set."""
