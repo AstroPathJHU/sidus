@@ -1,11 +1,13 @@
 """Tests for tools.elements._request_set."""
 
+from collections import defaultdict
+
 import pytest
 from pydantic import ValidationError
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._query_config import QueryConfigNormalizer
-from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet
+from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet, ResolvedValidator
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 
@@ -26,21 +28,80 @@ class TestElementRequestSet:
         assert len(first.element) == 1
         assert first.base_config.base_config["scale"] == 1
 
-    def test_samples_returns_none_when_no_samples_are_requested(self):
-        """Empty request sets should resolve in the ``None`` samples."""
+        # Empty request sets should resolve in the ``None`` samples.
         assert ElementRequestSet().samples == (None,)
 
-    def test_samples_returns_sorted_requested_sampleids(self):
-        """Samples include sorted sample IDs from requests."""
+        # Samples include sorted sample IDs from requests.
         request_set = ElementRequestSet(
             sample=[ElementRequest(sampleid="b")], element=[ElementRequest(sampleid="a")]
         )
         assert request_set.samples == ("a", "b")
 
-    def test_init_rejects_sample_base_without_request(self):
-        """Sample-base configs must correspond to requested samples."""
+        # Sample-base configs must correspond to requested samples.
         with pytest.raises(ValueError, match="must also correspond to a requested sample"):
             ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
+
+    def test_candidate_merged_config_uses_documented_precedence(self):
+        """Sample-element, sample-base, element, and global configs merge in order."""
+        request = ElementRequest(
+            name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
+        )
+        sample = ElementRequest(
+            name="cells",
+            sampleid="sampleA",
+            kwargs={"shared": "sample_element", "sample_element": True},
+        )
+        element = ElementRequest(
+            name="cells",
+            element_id="cells",
+            element_type="shapes",
+            kwargs={"shared": "element", "element": True},
+        )
+        #
+        sample_base = {"shared": "sample_base", "sample_base": True}
+        base_config = {"shared": "global", "global": True}
+        #
+        candidate = ElementCandidate(
+            request=request,
+            sample=sample,
+            element=element,
+            sample_base=QueryConfigNormalizer(**sample_base),
+            base_config=QueryConfigNormalizer(**base_config),
+        )
+
+        assert candidate.merged_config == {
+            "shared": "sample_element",
+            "global": True,
+            "element": True,
+            "sample_base": True,
+            "sample_element": True,
+        }
+
+    def test_tracks_query_attachment_on_the_fresh_candidate(self):
+        """Candidate attachment state is local while shared sources use one token."""
+        query = QueryConfigNormalizer(column="phenotype").column[0]
+        request = ElementRequest(element_type="shapes", kwargs={"column": query})
+        other_request = ElementRequest(element_type="points", kwargs={"column": query})
+        #
+        candidate = ElementCandidate(request=request, sample=request)
+        other_candidate = ElementCandidate(request=other_request, sample=other_request)
+        candidate.mark_query_attached(ConfigurationSource.GLOBAL_BASE, "column", query)
+        idx = (ConfigurationSource.GLOBAL_BASE, "column", query.source_token)
+
+        assert idx in candidate.attached_query_index
+        assert idx not in other_candidate.attached_query_index
+
+    def test_get_query_config_with_source_omits_shadowed_lower_precedence_sources(self):
+        """Only the highest-precedence query field remains effective."""
+        candidate = ElementCandidate(
+            request=ElementRequest(element_type="shapes"),
+            sample=ElementRequest(element_type="shapes", kwargs={"column": "sample"}),
+            element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
+        )
+
+        assert [query.fields for query in candidate.get_query_config_with_source("column")[0]] == [
+            ["sample"]
+        ]
 
 
 class TestElementRequestSetCandidates:
@@ -239,70 +300,123 @@ class TestElementRequestSetCandidates:
             with pytest.raises(ValueError, match=match):
                 request_set.requests_across_samples(DataElementType.SHAPES)
 
-    def test_candidate_merged_config_uses_documented_precedence(self):
-        """Sample-element, sample-base, element, and global configs merge in order."""
-        request = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="shapes",
-            sampleid="sampleA",
-        )
-        sample = ElementRequest(
-            name="cells",
-            sampleid="sampleA",
-            kwargs={"shared": "sample_element", "sample_element": True},
-        )
-        element = ElementRequest(
-            name="cells",
-            element_id="cells",
-            element_type="shapes",
-            kwargs={"shared": "element", "element": True},
-        )
-        #
-        sample_base = {"shared": "sample_base", "sample_base": True}
-        base_config = {"shared": "global", "global": True}
-        #
-        candidate = ElementCandidate(
-            request=request,
-            sample=sample,
-            element=element,
-            sample_base=QueryConfigNormalizer(**sample_base),
-            base_config=QueryConfigNormalizer(**base_config),
-        )
 
-        assert candidate.merged_config == {
-            "shared": "sample_element",
-            "global": True,
-            "element": True,
-            "sample_base": True,
-            "sample_element": True,
+class TestResolvedValidatorQueries:
+    """Tests for effective query-source validation after resolution."""
+
+    @staticmethod
+    def _mark_all_queries_except(
+        request_set: ElementRequestSet,
+        missing: set[tuple[ConfigurationSource, str]],
+    ) -> None:
+        """Mark every effective query except the selected source-level fields."""
+        for _, candidate in request_set.iter_candidates():
+            for (source, name, _), query in candidate.candidate_query_index.items():
+                if (source, name) not in missing:
+                    candidate.mark_query_attached(source, name, query)
+
+    def test_accepts_global_query_when_it_attaches_to_one_of_multiple_candidates(self):
+        """A shared effective source needs to attach to only one final element."""
+        request_set = ElementRequestSet(
+            element=[
+                ElementRequest(element_type="shapes", element_id="cells"),
+                ElementRequest(element_type="shapes", element_id="nuclei"),
+            ],
+            base_config={"column": "phenotype"},
+        )
+        request_set.requests_across_samples("shapes")
+        first_candidate = next(candidate for _, candidate in request_set.iter_candidates())
+        source, name, _ = next(iter(first_candidate.candidate_query_index))
+        query = first_candidate.candidate_query_index[(source, name, _)]
+
+        first_candidate.mark_query_attached(source, name, query)
+
+        ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+
+    def test_reports_missing_effective_sources_in_candidate_index_order(self):
+        """Diagnostics retain source levels and stable order for missing queries."""
+        request_set = ElementRequestSet(
+            sample=[
+                ElementRequest(
+                    name="sample_shapes",
+                    element_type="shapes",
+                    sampleid="sample_a",
+                    column="sample_column",
+                ),
+                ElementRequest(sampleid="sample_b"),
+            ],
+            element=[
+                ElementRequest(element_type="shapes", element_id="cells", column="element_column")
+            ],
+            sample_base={"sample_b": {"groups": "sample_base_groups"}},
+            base_config={"groups": "global_groups"},
+        )
+        request_set.requests_across_samples("shapes")
+        missing = {
+            (ConfigurationSource.ELEMENT, "column"),
+            (ConfigurationSource.SAMPLE_BASE, "groups"),
         }
 
-    def test_tracks_query_attachment_on_the_fresh_candidate(self):
-        """Candidate attachment state is local while shared sources use one token."""
-        query = QueryConfigNormalizer(column="phenotype").column[0]
-        request = ElementRequest(element_type="shapes", kwargs={"column": query})
-        other_request = ElementRequest(element_type="points", kwargs={"column": query})
-        #
-        candidate = ElementCandidate(request=request, sample=request)
-        other_candidate = ElementCandidate(request=other_request, sample=other_request)
-        candidate.mark_query_attached(ConfigurationSource.GLOBAL_BASE, "column", query)
-        idx = (ConfigurationSource.GLOBAL_BASE, "column", query.source_token)
+        self._mark_all_queries_except(request_set, missing)
 
-        assert idx in candidate.attached_query_index
-        assert idx not in other_candidate.attached_query_index
+        assert {(source, name) for source, name, _ in request_set.candidate_query_index} == {
+            (ConfigurationSource.SAMPLE_ELEMENT, "column"),
+            (ConfigurationSource.GLOBAL_BASE, "groups"),
+            (ConfigurationSource.ELEMENT, "column"),
+            (ConfigurationSource.SAMPLE_BASE, "groups"),
+        }
+        with pytest.raises(ValueError, match="source input level:'2' - category:'column'"):
+            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
 
-    def test_get_query_config_with_source_omits_shadowed_lower_precedence_sources(self):
-        """Only the highest-precedence query field remains effective."""
-        candidate = ElementCandidate(
-            request=ElementRequest(element_type="shapes"),
-            sample=ElementRequest(element_type="shapes", kwargs={"column": "sample"}),
-            element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
+    def test_requests_across_samples_resets_query_index_for_new_type_filter(self):
+        """A second candidate expansion discards queries for the prior type filter."""
+        request_set = ElementRequestSet(
+            element=[
+                ElementRequest(element_type="shapes", element_id="cells", column="shape_column"),
+                ElementRequest(element_type="points", element_id="spots", groups="point_groups"),
+            ]
         )
 
-        assert [query.fields for query in candidate.get_query_config_with_source("column")[0]] == [
-            ["sample"]
+        request_set.requests_across_samples("shapes")
+        shape_index = list(request_set.candidate_query_index.values())
+        request_set.requests_across_samples("points")
+        point_index = list(request_set.candidate_query_index.values())
+
+        assert [resolution[0] for resolution, _ in shape_index] == [DataElementType.SHAPES]
+        assert [query.fields for _, query in shape_index] == [["shape_column"]]
+        assert [resolution[0] for resolution, _ in point_index] == [DataElementType.POINTS]
+        assert [query.fields for _, query in point_index] == [["point_groups"]]
+
+    def test_tracks_reused_source_separately_for_column_and_groups(self):
+        """A reused query source requires attachment for each effective field."""
+        shared_query = QueryConfigNormalizer(column="phenotype").column[0]
+        request_set = ElementRequestSet(
+            element=[ElementRequest(element_type="shapes", element_id="cells")],
+            base_config=QueryConfigNormalizer(column=[shared_query], groups=[shared_query]),
+        )
+        request_set.requests_across_samples("shapes")
+        candidate = next(candidate for _, candidate in request_set.iter_candidates())
+        column_source, _, _ = next(
+            token for token in candidate.candidate_query_index if token[1] == "column"
+        )
+        column_query = candidate.candidate_query_index[
+            next(token for token in candidate.candidate_query_index if token[1] == "column")
         ]
+
+        candidate.mark_query_attached(column_source, "column", column_query)
+
+        with pytest.raises(ValueError, match="category:'groups'"):
+            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+
+        groups_source, _, _ = next(
+            token for token in candidate.candidate_query_index if token[1] == "groups"
+        )
+        groups_query = candidate.candidate_query_index[
+            next(token for token in candidate.candidate_query_index if token[1] == "groups")
+        ]
+        candidate.mark_query_attached(groups_source, "groups", groups_query)
+
+        assert ResolvedValidator(request_set, defaultdict(set)).validate_queries() is None
 
     def test_iter_effective_queries_yields_ordered_field_query_pairs(self):
         """Effective query iteration keeps candidate, field, and query order."""
@@ -327,18 +441,3 @@ class TestElementRequestSetCandidates:
             (None, DataElementType.SHAPES, "column", ["global_columns"]),
             (None, DataElementType.SHAPES, "groups", ["global_groups"]),
         ]
-
-    def test_iter_resolution_keys_preserves_explicit_input_order(self):
-        """Explicit selector validation reports candidates in stable input order."""
-        request_set = ElementRequestSet(
-            element=[
-                ElementRequest(element_type="shapes", element_id="second"),
-                ElementRequest(element_type="shapes", element_id="first"),
-                ElementRequest(element_type="shapes", element_id="second"),
-            ]
-        )
-        request_set.requests_across_samples("shapes")
-
-        _, keys = next(request_set.iter_resolution_keys())
-
-        assert [key[1] for key in keys] == ["second", "first"]

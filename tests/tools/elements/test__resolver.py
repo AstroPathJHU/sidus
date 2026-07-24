@@ -79,6 +79,16 @@ class TestElementResolverTables:
 class TestElementResolverShapes:
     """Representative public spatial-resolution coverage."""
 
+    def test_query_only_shapes_resolve_after_annotation_attachment(self, mock_sdata_image):
+        """A direct shape query attaches before resolver validation runs."""
+        elements, _ = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type="shapes", shapes="shapes", column="phenotype"
+        ).resolve()
+
+        queried_shapes = {element.element_id: element for element in elements}
+        assert "test_shapes" in queried_shapes
+        assert queried_shapes["test_shapes"].column.fields == ["phenotype"]
+
     def test_shapes_resolve_requested_ids(self, mock_sdata_image):
         """Requested shape ids resolve to the corresponding typed elements."""
         mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()

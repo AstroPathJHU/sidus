@@ -419,27 +419,6 @@ class ElementRequestSet(BaseModel):
         for sampleid, candidates in self.candidates.items():
             yield from ((sampleid, candidate) for candidate in candidates)
 
-    def iter_resolution_keys(
-        self,
-    ) -> Generator[
-        tuple[
-            str | None,
-            tuple[tuple[DataElementType | None, str | None, str | None, str | None], ...],
-        ]
-    ]:
-        """Iterate over all candidates across samples."""
-        for sampleid, candidates in self.candidates.items():
-            yield (
-                sampleid,
-                tuple(
-                    dict.fromkeys(
-                        candidate.request.resolution_key
-                        for candidate in candidates
-                        if candidate.request.element_id is not None
-                    )
-                ),
-            )
-
 
 class ResolvedValidator:
     """A small class to encapsulate the valiation logic for resolved elements."""
@@ -468,9 +447,30 @@ class ResolvedValidator:
         )
         raise ValueError(msg)
 
+    def _iter_resolution_keys(
+        self,
+    ) -> Generator[
+        tuple[
+            str | None,
+            tuple[tuple[DataElementType | None, str | None, str | None, str | None], ...],
+        ]
+    ]:
+        """Iterate over all candidates across samples."""
+        for sampleid, candidates in self.request_set.candidates.items():
+            yield (
+                sampleid,
+                tuple(
+                    dict.fromkeys(
+                        candidate.request.resolution_key
+                        for candidate in candidates
+                        if candidate.request.element_id is not None
+                    )
+                ),
+            )
+
     def validate_requested_elements(self) -> None:
         """Validate that explicit requested selectors resolved at least once."""
-        for sampleid, requested in self.request_set.iter_resolution_keys():
+        for sampleid, requested in self._iter_resolution_keys():
             self._validate_requested_elements(sampleid, requested)
 
     def validate_queries(self) -> tuple:
