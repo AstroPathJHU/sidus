@@ -44,38 +44,6 @@ class ElementCandidate(BaseModel):
         default_factory=set
     )
 
-    @classmethod
-    def from_inputs(
-        cls,
-        element_type: DataElementType | str | None = None,
-        element_id: str | None = None,
-        sampleid: str | None = None,
-        name: str | None = None,
-        **kwargs,
-    ) -> Self:
-        """Create an explicit request from resolver-style keyword inputs.
-
-        Args:
-            element_type: Optional element type hint used for lookup
-                disambiguation.
-            element_id: Optional element selector or concrete key.
-            sampleid: Optional sample id. Nested sample mappings are not
-                accepted by this direct constructor.
-            name: Optional logical request alias.
-            **kwargs: Additional element configuration to normalize.
-
-        Returns:
-            A normalized candidate.
-        """
-        request = ElementRequest(
-            element_type=element_type,
-            element_id=element_id,
-            sampleid=sampleid,
-            name=name,
-            kwargs=kwargs,
-        )
-        return cls(request=request, sample=request)
-
     @computed_field
     @property
     def candidate_configs(self) -> list[QueryConfigNormalizer]:
@@ -185,10 +153,7 @@ class ElementRequestSet(BaseModel):
     _candidates: dict[str | None, list[ElementCandidate]]
     _attached_query_index: dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[
-            tuple[DataElementType | None, str | None, str | None, str | None],
-            QueryConfigSet,
-        ],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet],
     ]
 
     @model_validator(mode="after")
@@ -255,10 +220,7 @@ class ElementRequestSet(BaseModel):
         self,
     ) -> dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[
-            tuple[DataElementType | None, str | None, str | None, str | None],
-            QueryConfigSet,
-        ],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet],
     ]:
         """Return the current dictionary of query configs for all candidates."""
         return self._candidate_query_index
@@ -535,11 +497,11 @@ class ResolvedValidator:
             return
         #
         details = "; ".join(
-            f"level {idx} - {name} query keys {queries} for resolution of request "
-            f"{resolution_key!r}"
+            f"source input level:'{idx}' - category:'{name}' - resolution key:'{resolution_key!r}' "
+            f"- query keys:'{queries}'."
             for (idx, name, _), (resolution_key, queries) in missing
         )
-        msg = f"Could not attach effective element query configurations: {details}."
+        msg = f"Some queries for requested elements were not resolved: {details}."
         raise ValueError(msg)
 
     @classmethod

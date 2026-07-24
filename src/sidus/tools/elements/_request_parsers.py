@@ -380,9 +380,10 @@ class _AnnotationParser:
                ``False``.
         """
         table_id = _validate_table_name_consistency(query)
-        table_candidate = ElementCandidate.from_inputs(
-            DataElementType.TABLES, table_id, element.sampleid
+        request = ElementRequest(
+            element_type=DataElementType.TABLES, element_id=table_id, sampleid=element.sampleid
         )
+        table_candidate = ElementCandidate(request=request, sample=request)
         tables = [
             table
             for table in _parse_candidate_request(

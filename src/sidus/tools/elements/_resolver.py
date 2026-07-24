@@ -164,9 +164,7 @@ class ElementResolver:
             self._resolved_keys[sampleid].add(candidate.request.resolution_key)
         return parsed_elements
 
-    def resolve(
-        self,
-    ) -> tuple[list[ElementObjectType], SpatialContext]:
+    def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples.
 
         Validate coordinate-system consistency during resolution.

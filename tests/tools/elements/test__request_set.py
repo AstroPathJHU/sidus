@@ -281,10 +281,12 @@ class TestElementRequestSetCandidates:
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
         query = QueryConfigNormalizer(column="phenotype").column[0]
-        candidate = ElementCandidate.from_inputs("shapes", column=query)
-        other_candidate = ElementCandidate.from_inputs("points", column=query)
-
-        candidate.mark_query_attached(query)
+        request = ElementRequest(element_type="shapes", kwargs={"column": query})
+        other_request = ElementRequest(element_type="points", kwargs={"column": query})
+        #
+        candidate = ElementCandidate(request=request, sample=request)
+        other_candidate = ElementCandidate(request=other_request, sample=other_request)
+        candidate.mark_query_attached(ConfigurationSource.GLOBAL_BASE, "column", query)
         idx = (ConfigurationSource.GLOBAL_BASE, "column", query.source_token)
 
         assert idx in candidate.attached_query_index
@@ -315,9 +317,10 @@ class TestElementRequestSetCandidates:
             base_config={"column": "global_columns", "groups": "global_groups"},
         )
         request_set.requests_across_samples("shapes")
-        out = list(request_set._candidate_query_index.items())
+        out = list(request_set.candidate_query_index.items())
         assert [
-            (resolution[2], resolution[0], _ids[1], _ids[2]) for _, (resolution, _ids) in out
+            (resolution[2], resolution[0], _ids[1], query.fields)
+            for (_ids), (resolution, query) in out
         ] == [
             (None, DataElementType.SHAPES, "column", ["element_1_columns"]),
             (None, DataElementType.SHAPES, "groups", ["element_1_groups"]),

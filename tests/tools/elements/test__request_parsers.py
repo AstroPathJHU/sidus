@@ -297,12 +297,13 @@ class TestAnnotatedParser:
         self, mock_sdata_misaligned, queries, table, sample, expected_table, column
     ):
         """Columns in the shape should be used without table indirection."""
-        candidate = ElementCandidate.from_inputs(
-            "shapes",
+        request = ElementRequest(
+            element_type="shapes",
             element_id="test_shapes",
             sampleid=sample,
             column={queries: {"table_name": table}},
         )
+        candidate = ElementCandidate(request=request, sample=request)
         element = _parse_candidate_request(mock_sdata_misaligned, candidate, element_type="shapes")[
             0
         ]
@@ -325,11 +326,12 @@ class TestAnnotatedParser:
     def test_should_index_key_only_match_when_available(self, mock_sdata_misaligned):
         """Columns in the shape should be used without table indirection."""
         # new table with different instance key and region key, but with index (4)
-        candidate = ElementCandidate.from_inputs(
-            "shapes",
+        request = ElementRequest(
+            element_type="shapes",
             element_id="test_shapes",
             column={"total_counts": {"table_name": "test_2_rna"}},
         )
+        candidate = ElementCandidate(request=request, sample=request)
         mock_sdata_misaligned["test_2_rna"].obs["cell_id"] = mock_sdata_misaligned[
             "test_rna"
         ].obs.loc[:, "cell_id"]
