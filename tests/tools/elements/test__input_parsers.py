@@ -92,9 +92,7 @@ class TestElementInputParser:
         """Unsupported direct element objects raise TypeError."""
         element_ids = dict.fromkeys(DataElementType, None)
         with pytest.raises(TypeError, match="Expected data to be a SpatialData"):
-            _ElementInputParser._parse_direct_element_input(
-                object(), SpatialContext(), element_ids
-            )
+            _ElementInputParser._parse_direct_element_input(object(), SpatialContext(), element_ids)
 
 
 class TestElementRequestNormalizerNormalize:
@@ -146,12 +144,8 @@ class TestElementRequestNormalizerNormalize:
 
     def test_should_normalize_mapping_values_when_config_mapping(self):
         """Mapping inputs delegate each keyed config into a request."""
-        out = self.nrm.normalize(
-            {"cells": {"name": "alias", "element_id": "cell_table"}}, "tables"
-        )
-        assert out == [
-            ElementRequest(name="alias", element_id="cell_table", element_type="tables")
-        ]
+        out = self.nrm.normalize({"cells": {"name": "alias", "element_id": "cell_table"}}, "tables")
+        assert out == [ElementRequest(name="alias", element_id="cell_table", element_type="tables")]
 
     def test_should_raise_when_mapping_value_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
@@ -211,10 +205,7 @@ class TestElementRequestNormalizerSamplesElements:
         assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
         assert sample_elements == [
             ElementRequest(
-                name="cells",
-                element_id="cells",
-                element_type="shapes",
-                sampleid="sampleA",
+                name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
             )
         ]
         assert sample_input == [
@@ -232,9 +223,7 @@ class TestElementRequestNormalizerSamplesElements:
             ({123: {"column": "phenotype"}}, ["123"], "phenotype"),
         ],
     )
-    def test_normalize_samples_normalizes_integer_sampleid(
-        self, sampleid, expected, column
-    ):
+    def test_normalize_samples_normalizes_integer_sampleid(self, sampleid, expected, column):
         """Integer sample IDs are converted to string request sample IDs."""
         sample_base, sample_elements = self.nrm._normalize_samples(sampleid)
 
@@ -243,9 +232,7 @@ class TestElementRequestNormalizerSamplesElements:
             assert not sample_base[expected[0]].column
         else:
             assert sample_base[expected[0]].column == [QueryConfigSet(column)]
-        assert sample_elements == [
-            ElementRequest(sampleid=expected[0], element_type=None)
-        ]
+        assert sample_elements == [ElementRequest(sampleid=expected[0], element_type=None)]
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
@@ -296,9 +283,7 @@ class TestElementRequestNormalizerDirectInput:
     def test_normalize_samples_registers_nested_direct_element(self):
         """Nested sample elements can register direct objects into sdata."""
         sdata = SpatialData()
-        nrm = ElementRequestNormalizer(
-            sdata=sdata, context=SpatialContext(coordinate_system=False)
-        )
+        nrm = ElementRequestNormalizer(sdata=sdata, context=SpatialContext(coordinate_system=False))
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
         sample_base, sample_elements = nrm._normalize_samples(
@@ -362,10 +347,7 @@ class TestElementRequestNormalizerInputs:
     ):
         """Request building returns unresolved request artifacts only."""
         out_sdata, request_set, context = build_element_requests(
-            data=mock_sdata_image,
-            sampleid="test",
-            images="hires_image",
-            element_type="images",
+            data=mock_sdata_image, sampleid="test", images="hires_image", element_type="images"
         )
 
         assert out_sdata is mock_sdata_image
@@ -373,58 +355,39 @@ class TestElementRequestNormalizerInputs:
         assert isinstance(context, SpatialContext)
         assert len(request_set.element) > 0
 
-    def test_build_element_requests_preserves_sample_mapping_scopes(
-        self, mock_sdata_image
-    ):
+    def test_build_element_requests_preserves_sample_mapping_scopes(self, mock_sdata_image):
         """Sample mappings retain each sample scope and nested selector."""
         _, request_set, _ = build_element_requests(
             data=mock_sdata_image,
             element_type="images",
-            sampleid={
-                "test": {"elements": "hires_image"},
-                "test2": None,
-            },
+            sampleid={"test": {"elements": "hires_image"}, "test2": None},
         )
 
         assert request_set.sample_base["test"].base_config == {}
         assert request_set.sample_base["test2"].base_config == {}
         assert request_set.sample == [
-            ElementRequest(
-                element_id="hires_image",
-                element_type="images",
-                sampleid="test",
-            ),
+            ElementRequest(element_id="hires_image", element_type="images", sampleid="test"),
             ElementRequest(sampleid="test2", element_type="images"),
         ]
 
-    def test_build_element_requests_preserves_nested_sample_element_config(
-        self, mock_sdata_image
-    ):
+    def test_build_element_requests_preserves_nested_sample_element_config(self, mock_sdata_image):
         """Nested sample element configs become scoped element requests."""
         _, request_set, _ = build_element_requests(
             data=mock_sdata_image,
             element_type="shapes",
             sampleid={
-                "test": {
-                    "column": "total_counts",
-                    "elements": {"cells": {"element_id": "shapes"}},
-                }
+                "test": {"column": "total_counts", "elements": {"cells": {"element_id": "shapes"}}}
             },
         )
 
         assert request_set.sample_base["test"].column == [QueryConfigSet("total_counts")]
         assert request_set.sample == [
             ElementRequest(
-                name="cells",
-                element_id="shapes",
-                element_type="shapes",
-                sampleid="test",
+                name="cells", element_id="shapes", element_type="shapes", sampleid="test"
             )
         ]
 
-    def test_build_element_requests_normalizes_element_mapping_config(
-        self, mock_sdata_image
-    ):
+    def test_build_element_requests_normalizes_element_mapping_config(self, mock_sdata_image):
         """Element mapping aliases and kwargs become global element requests."""
         _, request_set, _ = build_element_requests(
             data=mock_sdata_image,
@@ -435,9 +398,6 @@ class TestElementRequestNormalizerInputs:
 
         assert request_set.element == [
             ElementRequest(
-                name="main",
-                element_id="hires_image",
-                element_type="images",
-                kwargs={"alpha": 0.5},
+                name="main", element_id="hires_image", element_type="images", kwargs={"alpha": 0.5}
             )
         ]

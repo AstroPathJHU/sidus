@@ -10,11 +10,7 @@ from spatialdata.transformations.ngff.ngff_transformations import (
     NgffBaseTransformation,
     NgffSequence,
 )
-from spatialdata.transformations.transformations import (
-    Affine,
-    Identity,
-    Sequence,
-)
+from spatialdata.transformations.transformations import Affine, Identity, Sequence
 from xarray import DataArray
 
 from sidus.shared._spatialdata_patch import (
@@ -38,9 +34,7 @@ def _test_ngff_transformation(transformation):
 
     # test to_json roundtrip
     assert json.dumps(transformation.to_dict()) == json.dumps(
-        NgffBaseTransformation.from_dict(
-            json.loads(json.dumps(transformation.to_dict()))
-        ).to_dict()
+        NgffBaseTransformation.from_dict(json.loads(json.dumps(transformation.to_dict()))).to_dict()
     )
 
     # test repr
@@ -69,12 +63,8 @@ class TestNgffBijection:
 
     def test_bijection(self):
         """Test the ngff bijection class."""
-        test_forward_transform = NgffAffine(
-            np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]])
-        )
-        test_inverse_transform = NgffAffine(
-            np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]])
-        )
+        test_forward_transform = NgffAffine(np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]]))
+        test_inverse_transform = NgffAffine(np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]]))
         transformation = NgffBijection(
             forward=test_forward_transform,
             inverse=test_inverse_transform,
@@ -87,22 +77,16 @@ class TestNgffBijection:
 
     def test_bijection_sequence(self):
         """Test the ngff bijection class with sequence class."""
-        test_forward_transform = NgffAffine(
-            np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]])
-        )
+        test_forward_transform = NgffAffine(np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]]))
         #
         fwd_transforms = NgffSequence(
             transformations=[test_forward_transform, test_forward_transform]
         )
-        test_inverse_transform = NgffAffine(
-            np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]])
-        )
+        test_inverse_transform = NgffAffine(np.array([[1, 2, 3], [4, 5, 6], [0, 0, 1]]))
         inv_transforms = NgffSequence(
             transformations=[test_inverse_transform, test_inverse_transform]
         )
-        transformation = NgffBijection(
-            forward=fwd_transforms, inverse=inv_transforms
-        )
+        transformation = NgffBijection(forward=fwd_transforms, inverse=inv_transforms)
         #
         assert transformation.forward == fwd_transforms
         assert transformation.inverse() == inv_transforms
@@ -158,9 +142,7 @@ class TestDisplacements:
 
     def test_to_ngff_and_from_ngff_roundtrip(self, tmp_path):
         """Test displacements BaseTransformation <-> NGFF roundtrip."""
-        t = Displacements(
-            path=tmp_path / "fake_field.tif", interpolation="linear"
-        )
+        t = Displacements(path=tmp_path / "fake_field.tif", interpolation="linear")
 
         ngff = t.to_ngff(input_axes=("x", "y"), output_axes=("x", "y"))
         assert isinstance(ngff, NgffDisplacements)

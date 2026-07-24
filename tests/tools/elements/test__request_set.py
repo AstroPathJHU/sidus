@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 
 class TestElementRequestSet:
@@ -39,9 +39,7 @@ class TestElementRequestSet:
 
     def test_init_rejects_sample_base_without_request(self):
         """Sample-base configs must correspond to requested samples."""
-        with pytest.raises(
-            ValueError, match="must also correspond to a requested sample"
-        ):
+        with pytest.raises(ValueError, match="must also correspond to a requested sample"):
             ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
 
 
@@ -58,10 +56,7 @@ class TestElementRequestSetCandidates:
     ) -> list[tuple[str | None, ElementRequest, dict]]:
         """Return the expected candidate tuples for a request set."""
         if not candidates:
-            return [
-                ElementRequest(**dict(zip(self.FIELDS, r, strict=False)))
-                for r in requests
-            ]
+            return [ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in requests]
         return [
             (r[3], ElementRequest(**dict(zip(self.FIELDS[:4], r[:4], strict=True))), r[4])
             for r in requests
@@ -171,7 +166,7 @@ class TestElementRequestSetCandidates:
     ):
         """Candidate merging preserves identity, cardinality, and configuration."""
         request_set = self._request_set(sample, element)
-        request_set.requests_for_sample("sampleA", element_type)
+        request_set._requests_for_sample("sampleA", element_type)
         assert self._candidate_results(request_set) == self._to_requests(expected)
 
     @pytest.mark.parametrize(
@@ -234,9 +229,7 @@ class TestElementRequestSetCandidates:
             ),
         ],
     )
-    def test_candidate_construction_rejects_invalid_conditions(
-        self, sample, element, match
-    ):
+    def test_candidate_construction_rejects_invalid_conditions(self, sample, element, match):
         """Invalid request combinations raise actionable errors."""
         if match == "Multiple sample":
             with pytest.raises(ValidationError, match=match):
@@ -292,11 +285,12 @@ class TestElementRequestSetCandidates:
         other_candidate = ElementCandidate.from_inputs("points", column=query)
 
         candidate.mark_query_attached(query)
+        idx = (ConfigurationSource.GLOBAL_BASE, "column", query.source_token)
 
-        assert candidate.is_query_attached(query)
-        assert not other_candidate.is_query_attached(query)
+        assert idx in candidate.attached_query_index
+        assert idx not in other_candidate.attached_query_index
 
-    def test_get_query_config_omits_shadowed_lower_precedence_sources(self):
+    def test_get_query_config_with_source_omits_shadowed_lower_precedence_sources(self):
         """Only the highest-precedence query field remains effective."""
         candidate = ElementCandidate(
             request=ElementRequest(element_type="shapes"),
@@ -304,8 +298,31 @@ class TestElementRequestSetCandidates:
             element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
         )
 
-        assert [query.fields for query in candidate.get_query_config("column")] == [
+        assert [query.fields for query in candidate.get_query_config_with_source("column")[0]] == [
             ["sample"]
+        ]
+
+    def test_iter_effective_queries_yields_ordered_field_query_pairs(self):
+        """Effective query iteration keeps candidate, field, and query order."""
+        request_set = ElementRequestSet(
+            element=[
+                ElementRequest(
+                    element_type="shapes",
+                    kwargs={"column": "element_1_columns", "groups": "element_1_groups"},
+                ),
+                ElementRequest(element_type="shapes"),
+            ],
+            base_config={"column": "global_columns", "groups": "global_groups"},
+        )
+        request_set.requests_across_samples("shapes")
+        out = list(request_set._candidate_query_index.items())
+        assert [
+            (resolution[2], resolution[0], _ids[1], _ids[2]) for _, (resolution, _ids) in out
+        ] == [
+            (None, DataElementType.SHAPES, "column", ["element_1_columns"]),
+            (None, DataElementType.SHAPES, "groups", ["element_1_groups"]),
+            (None, DataElementType.SHAPES, "column", ["global_columns"]),
+            (None, DataElementType.SHAPES, "groups", ["global_groups"]),
         ]
 
     def test_iter_resolution_keys_preserves_explicit_input_order(self):

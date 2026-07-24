@@ -165,10 +165,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         _step_size, bounds = get_histogram_parameters(df["values"].values, self.step_size)
         #
         overlays = hv.Overlay(
-            [
-                self._histogram_from_df(df, c_color, _step_size, bounds)
-                for c_color in unique_colors
-            ],
+            [self._histogram_from_df(df, c_color, _step_size, bounds) for c_color in unique_colors],
             group=self._column_name(),
             kdims=hv.Dimension("color", label=_get_std_title(colorby_id)),
         )
@@ -192,9 +189,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             group_id = f"{self.groupby}: {group!s} - "
             group_df = df.loc[df["group"] == group]
             unique_colors = sorted(group_df["color"].unique())
-            overlay = self._render_histogram_overlay(
-                group_df, unique_colors, colorby_id, cmap
-            )
+            overlay = self._render_histogram_overlay(group_df, unique_colors, colorby_id, cmap)
             layouts.append(overlay.relabel(group_id))
         #
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
@@ -242,14 +237,10 @@ class MetricsPlotBase(HVSDataPlotBase):
         kdims, vdims, group = self._get_dims()
         colorid, cmap = self._set_cmap(df)
         bars = (
-            hv.Bars(df, kdims=kdims, vdims=vdims, group=group)
-            .aggregate(function=agg_func)
-            .sort()
+            hv.Bars(df, kdims=kdims, vdims=vdims, group=group).aggregate(function=agg_func).sort()
         )
         #
-        return bars.opts(
-            opts.Bars(cmap=cmap, color=hv.dim(colorid).str(), **self.plot_options)
-        )
+        return bars.opts(opts.Bars(cmap=cmap, color=hv.dim(colorid).str(), **self.plot_options))
 
     @abstractmethod
     def _get_data_df(self):
@@ -314,9 +305,7 @@ class MetricsPlotBase(HVSDataPlotBase):
                 self._on_table_name_change()
             if isinstance(self.columns, list):
                 for column in self.columns:
-                    layouts.append(  # noqa: PERF401
-                        self._render_layout(column, table_name)
-                    )
+                    layouts.append(self._render_layout(column, table_name))  # noqa: PERF401
             elif isinstance(self.columns, dict):
                 for (
                     self.column_id,  # noqa: B020
@@ -410,10 +399,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         )
         inds = sampler.select_indices(as_dict=False)
         #
-        if self.basis == "var_columns":
-            adata = self.adata[:, inds]
-        else:
-            adata = self.adata[inds, :]
+        adata = self.adata[:, inds] if self.basis == "var_columns" else self.adata[inds, :]
         #
         return adata, sampler.group_sizes
 
@@ -489,18 +475,12 @@ class ScatterPlotBase(HVSDataPlotBase):
         }
         i_dim_vals = self._init_iterable_params(**i_dims)
         #
-        super().__init__(
-            *args, dimensions=i_dim_vals[:2], colorby=i_dim_vals[2], **params
-        )
+        super().__init__(*args, dimensions=i_dim_vals[:2], colorby=i_dim_vals[2], **params)
 
     @property
     def as_layout(self):
         """Determines when plotting should be returned as a layout."""
-        return (
-            len(self.x_dimensions) > 1
-            or len(self.colorbys) > 1
-            or len(self.table_names) > 1
-        )
+        return len(self.x_dimensions) > 1 or len(self.colorbys) > 1 or len(self.table_names) > 1
 
     @property
     def obsm_array_basis_opts(self):
@@ -692,9 +672,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             _plot_opts = self._clean_plot_options(_plot_opts)
             plot = rasterize(plot, dynamic=False)
         #
-        return plot.opts(
-            cmap=self._get_cmap_sp(), xlim=lims[0], ylim=lims[1], **_plot_opts
-        )
+        return plot.opts(cmap=self._get_cmap_sp(), xlim=lims[0], ylim=lims[1], **_plot_opts)
 
     def _render_scatter_color_large(self, df, kdims, vdims, plot_opts):
         """Render a scatter plot with color grouping for large datasets."""
@@ -707,9 +685,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         for color in colors:
             df1 = df.loc[df["color"] == color]
             plots[color] = hv.Points(df1, kdims)
-            color_key[color] = hv.Points([(0, 0)], label=str(color)).opts(
-                color=cmap[color], size=0
-            )
+            color_key[color] = hv.Points([(0, 0)], label=str(color)).opts(color=cmap[color], size=0)
         #
         if len(plots) > 1:
             dynplot = dynspread(
@@ -746,9 +722,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         _plot_opts = self.plot_options.copy()
         #
-        if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD and not _is_discrete(
-            df["color"], 20
-        ):
+        if df.shape[0] > PlotOptions.DATASHADER_THRESHOLD and not _is_discrete(df["color"], 20):
             #
             _plot_opts = self._clean_plot_options(_plot_opts)
             # pylint: disable = no-member
@@ -779,9 +753,7 @@ class ScatterPlotBase(HVSDataPlotBase):
 
     def render_layout(self):
         """Render a layout with multiple columns or groups."""
-        n_dims, n_colors, n_tables = map(
-            len, [self.x_dimensions, self.colorbys, self.table_names]
-        )
+        n_dims, n_colors, n_tables = map(len, [self.x_dimensions, self.colorbys, self.table_names])
         #
         self.plot_options.setdefault("width", 350)
         self.plot_options.setdefault("height", 350)

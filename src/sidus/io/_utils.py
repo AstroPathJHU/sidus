@@ -77,10 +77,7 @@ class PathUtils:
     """
 
     @staticmethod
-    def _path_join(
-        value1: Path | str,
-        value2: Path | str | list[Path | str],
-    ) -> Path:
+    def _path_join(value1: Path | str, value2: Path | str | list[Path | str]) -> Path:
         """:meth:`~pathlib.PurePath.joinpath` wrapper for convience.
 
         Args:
@@ -123,9 +120,7 @@ class PathUtils:
         """
         return data.replace(nan, mval)
 
-    def _compare_versions(
-        self, version_1: str, version_2: str, *, is_greater: bool = True
-    ) -> bool:
+    def _compare_versions(self, version_1: str, version_2: str, *, is_greater: bool = True) -> bool:
         """Compare two version numbers using ``packaging.version.parse``.
 
         Will return true if ``version_1`` > ``version_2`` and ``is_greater``
@@ -143,9 +138,7 @@ class PathUtils:
         return self._parse_version(version_1) < self._parse_version(version_2)
 
 
-def _get_data_from_ome_image(
-    image_path: Path | str, level: int
-) -> tuple[DataArray, list[str]]:
+def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single OME image scale."""
     darr = dask.array.from_zarr(image_path, component=str(level))
     xdata = DataArray(darr, dims=("c", "y", "x"), name="image")
@@ -156,13 +149,9 @@ def _get_data_from_ome_image(
     return xdata, c_coords
 
 
-def _get_data_from_image(
-    image_path: Path | str, scale_name: str
-) -> tuple[DataArray, list[str]]:
+def _get_data_from_image(image_path: Path | str, scale_name: str) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single image scale."""
-    xdata = open_zarr(
-        image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1}
-    )
+    xdata = open_zarr(image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1})
     #
     c_coords = xdata.coords["c"].array.tolist()
     return xdata["image"].transpose("c", "y", "x"), c_coords
@@ -222,9 +211,7 @@ def read_multiscale_image(image_path: Path | str) -> DataTree:
     data_objects = {}
     for level, scale_name in enumerate(z.keys()):
         scale_id = scale_name if "scale" in scale_name else f"scale{level}"
-        data_objects[scale_id] = _add_image_scale(
-            image_path, level, scale_name, is_ome=is_ome
-        )
+        data_objects[scale_id] = _add_image_scale(image_path, level, scale_name, is_ome=is_ome)
     img = compute_coordinates(DataTree.from_dict(data_objects))
     img.attrs["source_path"] = str(image_path)
     return img

@@ -73,7 +73,7 @@ dev = [
 ]
 
 [tool.black]
-line-length = 90
+line-length = 100
 
 [tool.hatch.build.targets.wheel]
 packages = ['src/sidus']
@@ -123,7 +123,7 @@ min-public-methods = 0        # 2
 max-positional-arguments = 15
 
 [tool.pylint.format]
-max-line-length = 95
+max-line-length = 105
 
 [tool.pylint.similarities]
 min-similarity-lines = 10 # 4
@@ -132,7 +132,7 @@ min-similarity-lines = 10 # 4
 generated-members = ['cv2.*', 'torch.*']
 
 [tool.ruff]
-line-length = 90
+line-length = 100
 include = ["src/**/*.py", "test/**/*.py"]
 
 [tool.ruff.format]
@@ -171,7 +171,7 @@ max-returns = 8          # 6
 max-positional-args = 15
 
 [tool.ruff.lint.pycodestyle]
-max-line-length = 90
+max-line-length = 100
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

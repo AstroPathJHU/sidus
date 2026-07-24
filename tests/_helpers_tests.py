@@ -89,14 +89,10 @@ def _get_multiscale_transforms(multiscale_data, dims):
     for scale in range(len(multiscale_data)):
         #
         scale_value = 2.0 ** int(scale)
-        scale_transform = [
-            scale_value if d in ("y", "x") else 1.0 for d in dims
-        ]
+        scale_transform = [scale_value if d in ("y", "x") else 1.0 for d in dims]
         #
         translation_value = 0.5 * (2.0 ** int(scale) - 1)
-        translation_transform = [
-            translation_value if d in ("y", "x") else 0.0 for d in dims
-        ]
+        translation_transform = [translation_value if d in ("y", "x") else 0.0 for d in dims]
 
         transform = {
             "path": str(scale),
@@ -117,9 +113,7 @@ def _get_multiscale_transforms(multiscale_data, dims):
     return scale_transforms
 
 
-def _get_ome_metadata(
-    labels, multiscale_data, ome_axes, dims, *, use_multiscales=True
-):
+def _get_ome_metadata(labels, multiscale_data, ome_axes, dims, *, use_multiscales=True):
     #
     channels_metadata = _get_channel_metadata(labels)
     scale_transforms = _get_multiscale_transforms(multiscale_data, dims)
@@ -285,24 +279,18 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     )
     #
     multiscale_data = to_multiscale(data, scale_factors=scale_factors)
-    ome_metadata = _get_ome_metadata(
-        labels, multiscale_data, ome_axes, dimension_names
-    )
+    ome_metadata = _get_ome_metadata(labels, multiscale_data, ome_axes, dimension_names)
     #
     # Create displacement field array
     displacement_field = _test_spatial_image(n_channels=2, ndim=3)
-    displacement_field_transposed = da.transpose(
-        displacement_field, (1, 2, 0)
-    )  # (y, x, d)
+    displacement_field_transposed = da.transpose(displacement_field, (1, 2, 0))  # (y, x, d)
     #
     # Define bijection transform with forward and inverse sequences
 
     #
     # Add bijection transform to OME metadata
     if "multiscales" in ome_metadata and len(ome_metadata["multiscales"]) > 0:
-        ome_metadata["multiscales"][0]["coordinateTransformations"] = [
-            TransformsTestData.BIJECTION
-        ]
+        ome_metadata["multiscales"][0]["coordinateTransformations"] = [TransformsTestData.BIJECTION]
     #
     test_store = tmp_path / "test_ome_bijection.zarr"
     root = zarr.open_group(test_store, mode="w")
@@ -324,13 +312,9 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     return test_store
 
 
-def create_xarray_zarr(
-    tmp_path, *, transpose_dims=False, multiscale=False, scale=None
-):
+def create_xarray_zarr(tmp_path, *, transpose_dims=False, multiscale=False, scale=None):
     """Create a synthetic image and save it as an xarray in Zarr format."""
-    img_gen = SyntheticTissueImageGenerator(
-        n_regions=3, channel_regions=[0, [1], [1, 3], 2]
-    )
+    img_gen = SyntheticTissueImageGenerator(n_regions=3, channel_regions=[0, [1], [1, 3], 2])
     config = ImageConfig(
         shape=(512, 512),
         n_channels=4,
@@ -348,9 +332,7 @@ def create_xarray_zarr(
     test_store = tmp_path / "test_image.zarr"
     #
     if multiscale:
-        encoding = {
-            i: {"c": {"dtype": "object"}} for i in img.groups if i != "/"
-        }
+        encoding = {i: {"c": {"dtype": "object"}} for i in img.groups if i != "/"}
     else:
         encoding = {"c": {"dtype": "object"}}
     img.to_zarr(test_store, mode="w", consolidated=False, encoding=encoding)
@@ -401,9 +383,7 @@ def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
     #
     with catch_warnings():
         simplefilter("ignore")
-        sdata = visum_rna_io(
-            path=sample_path / "spatial_rna", dataset_id=sampleid
-        )
+        sdata = visum_rna_io(path=sample_path / "spatial_rna", dataset_id=sampleid)
     #
     if not with_attrs:
         return sdata
@@ -469,9 +449,7 @@ def preprocessed_sample(
     if awkward_array:
         cat_1 = ["A", "B", "C", "D"]
         _sample_1 = rng.choice(cat_1, len(sample[sample_name].obs.index))
-        _sample_2 = rng.integers(
-            low=0, high=100, size=len(sample[sample_name].obs.index)
-        )
+        _sample_2 = rng.integers(low=0, high=100, size=len(sample[sample_name].obs.index))
         result = [
             [{"locus": _sample_1[i], "umi_count": _sample_2[i]}]
             for i, _ in enumerate(sample[sample_name].obs.index)
@@ -510,9 +488,7 @@ def parametrize_with_names(argnames, argvalues, **kwargs):
     return pytest.mark.parametrize(argnames, argvalues, **kwargs)
 
 
-def _test_polygons(
-    sampleid="test", count=3, n_extra_samples=1, offset=0.0
-) -> gpd.GeoDataFrame:
+def _test_polygons(sampleid="test", count=3, n_extra_samples=1, offset=0.0) -> gpd.GeoDataFrame:
     """Create a GeoDataFrame with synthetic polygon geometries for testing.
 
     This is a backward-compatible wrapper around the factory function.
@@ -550,6 +526,7 @@ def _mock_sdata(
     This function creates a SpatialData object with the following structure:
         - One table with n_cells rows, containing specified obs_cols.
         - One mock table with the same number of rows and an additional column.
+            "another_column" that is pointed to the "dummy_shapes" region.
         - One polygon shape GeoDataFrame with n_cells geometries.
         - Optional image data if provided.
 
@@ -652,12 +629,8 @@ def _mock_sdata_misaligned(
     #
     test_2_table = sdata[f"{sampleid}_{dtype}"].copy()
     #
-    test_2_table.obs["spots_id"] = (
-        test_2_table.obs["cell_id"].astype(str) + "_spots"
-    )
-    test_2_table.obs["regions"] = pd.Categorical(
-        [f"{sampleid}_shapes"] * n_cells
-    )
+    test_2_table.obs["spots_id"] = test_2_table.obs["cell_id"].astype(str) + "_spots"
+    test_2_table.obs["regions"] = pd.Categorical([f"{sampleid}_shapes"] * n_cells)
     test_2_table.obs = test_2_table.obs.drop(columns=["cell_id"])
     #
     test_2_table.uns["spatialdata_attrs"] = {

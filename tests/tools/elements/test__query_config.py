@@ -30,10 +30,7 @@ class TestQueryConfig:
 
         assert config.value == ["CD8", "Treg"]
         assert config.operator == QueryOperator(
-            value=["CD8", "Treg"],
-            operation=Operation.IN,
-            join=LogicalOperation.OR,
-            include=False,
+            value=["CD8", "Treg"], operation=Operation.IN, join=LogicalOperation.OR, include=False
         )
 
     @pytest.mark.parametrize("operator", [QueryOperator(value="CD8"), {"value": "CD8"}])
@@ -145,9 +142,7 @@ class TestQueryConfig:
 
     def test_to_dict_drops_none_fields_and_keeps_kwargs(self):
         """to_dict omits None fields and merges in kwargs keys."""
-        config = QueryConfig(
-            field="phenotype", value=None, layer_name="raw", kwargs={"x": 1}
-        )
+        config = QueryConfig(field="phenotype", value=None, layer_name="raw", kwargs={"x": 1})
         assert config.to_dict() == {
             "field": "phenotype",
             "layer_name": "raw",
@@ -162,9 +157,7 @@ class TestQueryConfig:
         """A field-name value alias counts as flat operator input."""
         with pytest.raises(ValidationError, match="cannot combine nested 'operator'"):
             QueryConfig(
-                field="phenotype",
-                operator={"value": "CD8"},
-                kwargs={"phenotype": alias_value},
+                field="phenotype", operator={"value": "CD8"}, kwargs={"phenotype": alias_value}
             )
 
     def test_direct_constructor_rejects_conflicting_field_value_alias(self):
@@ -281,9 +274,7 @@ class TestQueryConfigSet:
 
     def test_constructor_normalizes_submapping_values_to_queries(self):
         """A mapping maps each key to a QueryConfig from its value."""
-        out = QueryConfigSet(
-            {"phenotype": {"value": ["CD8", "Treg"], "var_column": "phenotype"}}
-        )
+        out = QueryConfigSet({"phenotype": {"value": ["CD8", "Treg"], "var_column": "phenotype"}})
         assert out[0].value == ["CD8", "Treg"]
         assert out[0].var_column == "phenotype"
 
@@ -305,18 +296,14 @@ class TestQueryConfigSet:
             {"field": "phenotype", "operator": {"value": "CD8", "operation": "ne"}},
         ],
     )
-    def test_constructor_reconstructs_flat_and_nested_operator_queries(
-        self, serialized_query
-    ):
+    def test_constructor_reconstructs_flat_and_nested_operator_queries(self, serialized_query):
         """Serialized flat and nested operator queries reconstruct unchanged."""
         serialized = [serialized_query]
         expected = [
             {
                 **serialized_query,
                 "operator": (
-                    dict(serialized_query["operator"])
-                    if "operator" in serialized_query
-                    else None
+                    dict(serialized_query["operator"]) if "operator" in serialized_query else None
                 ),
             }
         ]
@@ -344,9 +331,7 @@ class TestQueryConfigSet:
 
     def test_rejects_conflicting_outer_and_nested_field_names(self):
         """A nested field cannot silently replace its field-to-value key."""
-        with pytest.raises(
-            ValidationError, match="received both named and alias 'field'"
-        ):
+        with pytest.raises(ValidationError, match="received both named and alias 'field'"):
             QueryConfigSet.model_validate({"phenotype": {"field": "other"}})
 
     def test_does_not_mutate_nested_field_mapping_input(self):
@@ -396,9 +381,7 @@ class TestQueryConfigSet:
         """Query updates preserve the actionable unknown-key error."""
         config_set = QueryConfigSet("phenotype")
 
-        with pytest.raises(
-            AttributeError, match="QueryConfig has no attribute 'unknown'"
-        ):
+        with pytest.raises(AttributeError, match="QueryConfig has no attribute 'unknown'"):
             config_set.update_queries("unknown", "value")
 
     def test_constructor_raises_type_error_when_invalid_type(self):
@@ -412,9 +395,7 @@ class TestQueryConfigNormalizer:
 
     def test_is_mutable_pydantic_model_with_compatible_fields(self):
         """Normalizer containers stay mutable after Pydantic conversion."""
-        normalizer = QueryConfigNormalizer(
-            column="phenotype", base_config={"table": "cells"}
-        )
+        normalizer = QueryConfigNormalizer(column="phenotype", base_config={"table": "cells"})
 
         assert isinstance(normalizer, BaseModel)
         assert normalizer.column[0].fields == ["phenotype"]

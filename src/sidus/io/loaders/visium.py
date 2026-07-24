@@ -9,12 +9,7 @@ from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 from spatialdata.models import get_table_keys
-from spatialdata.transformations import (
-    Identity,
-    Sequence,
-    get_transformation,
-    set_transformation,
-)
+from spatialdata.transformations import Identity, Sequence, get_transformation, set_transformation
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
 from xarray import DataTree
@@ -22,16 +17,8 @@ from xarray import DataTree
 from sidus.io._utils import PathUtils
 from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.logging import LOGDEFS
-from sidus.logging.exceptions import (
-    MissingHighResImageError,
-    MissingLowResImageError,
-)
-from sidus.shared._constants import (
-    MODALITYCONST,
-    SIDUSCONST,
-    SpatialDataCONST,
-    VisiumCONST,
-)
+from sidus.logging.exceptions import MissingHighResImageError, MissingLowResImageError
+from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, VisiumCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
@@ -117,9 +104,7 @@ class VisiumSample(PathUtils):
         image_label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES)
         return lowres_label, hires_label, image_label
 
-    def _update_transforms(
-        self, sdata, transforms, spots_label, hires_label, lowres_label
-    ):
+    def _update_transforms(self, sdata, transforms, spots_label, hires_label, lowres_label):
         #
         tform_low_id = [k for k in transforms if SpatialDataCONST.LOWRES_CS in k]
         #
@@ -137,9 +122,7 @@ class VisiumSample(PathUtils):
         tforms_hires = {spots_tform: tform_hi}
         tforms_spots = {spots_tform: transforms[spots_tform]}
         #
-        set_transformation(
-            sdata[lowres_label], transformation=tforms_lowres, set_all=True
-        )
+        set_transformation(sdata[lowres_label], transformation=tforms_lowres, set_all=True)
         set_transformation(sdata[hires_label], transformation=tforms_hires, set_all=True)
         set_transformation(sdata[spots_label], transformation=tforms_spots, set_all=True)
         return transforms[tform_hi_id[0]]
@@ -147,12 +130,8 @@ class VisiumSample(PathUtils):
     def _create_multiscale_datatree(self, sdata, hires, lowres):
         #
         dt = {
-            SpatialDataCONST.SCALE0: sdata[hires].to_dataset(
-                name="image", promote_attrs=True
-            ),
-            SpatialDataCONST.SCALE1: sdata[lowres].to_dataset(
-                name="image", promote_attrs=True
-            ),
+            SpatialDataCONST.SCALE0: sdata[hires].to_dataset(name="image", promote_attrs=True),
+            SpatialDataCONST.SCALE1: sdata[lowres].to_dataset(name="image", promote_attrs=True),
         }
         del sdata[hires]
         del sdata[lowres]
@@ -162,9 +141,7 @@ class VisiumSample(PathUtils):
     def _update_image_element_to_multiscale(self, sdata: SpatialData, spots_label: str):
         transforms = get_transformation(sdata[spots_label], get_all=True)
         lowres, hires, image = self._get_image_labels(sdata)
-        hires_transform = self._update_transforms(
-            sdata, transforms, spots_label, hires, lowres
-        )
+        hires_transform = self._update_transforms(sdata, transforms, spots_label, hires, lowres)
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
         set_transformation(sdata[image], Identity(), image)
         set_transformation(sdata[spots_label], hires_transform, image)
@@ -177,9 +154,9 @@ class VisiumSample(PathUtils):
         table = sdata[table_name]
         #
         common_mask = annos["Barcode"].isin(table.obs.index)
-        table.obs.loc[annos.loc[common_mask, "Barcode"], "pathology_annotations"] = (
-            annos.loc[common_mask, "Anns"].array
-        )
+        table.obs.loc[annos.loc[common_mask, "Barcode"], "pathology_annotations"] = annos.loc[
+            common_mask, "Anns"
+        ].array
 
     def load_visium(self) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.

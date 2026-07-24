@@ -542,11 +542,7 @@ def make_image_grid_2d(
     """
     if cores is not None:
         return ImageGrid2D.from_cores(
-            shape,
-            cores=cores,
-            mask=mask,
-            overlap=overlap,
-            min_coverage=min_coverage,
+            shape, cores=cores, mask=mask, overlap=overlap, min_coverage=min_coverage
         )
     if mask is not None:
         return ImageGrid2D.from_mask(
@@ -557,8 +553,5 @@ def make_image_grid_2d(
             min_coverage=min_coverage,
         )
     return ImageGrid2D(
-        shape,
-        output_chunks=output_chunks,
-        overlap=overlap,
-        min_coverage=min_coverage,
+        shape, output_chunks=output_chunks, overlap=overlap, min_coverage=min_coverage
     )

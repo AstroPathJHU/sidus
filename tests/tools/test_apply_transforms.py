@@ -25,10 +25,7 @@ class TestApplyTransformsToImages:
         t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         transformer = ApplyTransformsToImages(
-            mock_image,
-            transforms=t,
-            output_shape=None,
-            output_origin=None,
+            mock_image, transforms=t, output_shape=None, output_origin=None
         )
 
         mapped_origin = transformer.apply_transforms_to_points(
@@ -53,10 +50,7 @@ class TestApplyTransformsToImages:
         t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         transformer = ApplyTransformsToImages(
-            mock_image,
-            transforms=t,
-            output_shape=None,
-            output_origin=None,
+            mock_image, transforms=t, output_shape=None, output_origin=None
         )
 
         expected_shape = tuple(np.array(mock_image.shape[-2:]) * 2)
@@ -76,9 +70,7 @@ class TestApplyTransformsToImages:
         assert transformer._image_interp["order"] == 1
         assert transformer._image_interp["cval"] == 2.0
 
-    def test_should_shift_input_grid_when_output_origin_changes(
-        self, mock_image
-    ):
+    def test_should_shift_input_grid_when_output_origin_changes(self, mock_image):
         """Input windows should use absolute output edge coordinates."""
         m = np.array(
             [
@@ -112,12 +104,8 @@ class TestApplyTransformsToImages:
         assert np.allclose(shifted.output_origin, (5.5, 5.5))
         assert np.allclose(first._output_grid.tile(0, 0).core_origin, (0, 0))
         assert np.allclose(shifted._output_grid.tile(0, 0).core_origin, (0, 0))
-        first_tile_origin = (
-            first.output_origin + first._output_grid.tile(0, 0).core_origin
-        )
-        shifted_tile_origin = (
-            shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
-        )
+        first_tile_origin = first.output_origin + first._output_grid.tile(0, 0).core_origin
+        shifted_tile_origin = shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
 
         assert np.allclose(first_tile_origin, (0.5, 0.5))
         assert np.allclose(
@@ -125,8 +113,7 @@ class TestApplyTransformsToImages:
             (5.5, 5.5),
         )
         assert np.all(
-            shifted._input_grid.tile(0, 0).core_win
-            > first._input_grid.tile(0, 0).core_win
+            shifted._input_grid.tile(0, 0).core_win > first._input_grid.tile(0, 0).core_win
         )
 
     def test_should_use_image_cval_for_background_tiles(self, mock_image):

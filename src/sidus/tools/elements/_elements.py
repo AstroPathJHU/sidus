@@ -12,7 +12,7 @@ from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._constants import SpatialDataCONST
-from sidus.shared._types import ElementType
+from sidus.shared._types import BBoxInputType, ElementType
 from sidus.shared.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
@@ -96,9 +96,7 @@ class ElementRequest(BaseModel):
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
         ``"input"`` and missing mapping keys use ``"0"``.
         """
-        element_type = DataElementType.from_data(
-            element_id, coordinate_system=coordinate_system
-        )
+        element_type = DataElementType.from_data(element_id, coordinate_system=coordinate_system)
         #
         sampleid = sampleid or "input"
         name = name or "0"
@@ -109,9 +107,7 @@ class ElementRequest(BaseModel):
             raise DirectElementAssignmentError(element_type, element_key)
         #
         if element_key in sdata:
-            raise DirectElementAssignmentError(
-                element_type, element_key, has_spatialdata=True
-            )
+            raise DirectElementAssignmentError(element_type, element_key, has_spatialdata=True)
         #
         parsed = ElementRequest._to_return_dict(
             element_type, element_key, sampleid, name, direct=True, kwargs=kwargs
@@ -122,9 +118,7 @@ class ElementRequest(BaseModel):
     @staticmethod
     def _parse(
         element_type: DataElementType | str | None = None,
-        element_id: (
-            Self | ElementType | int | str | Mapping[str | int, Any] | None
-        ) = None,
+        element_id: Self | ElementType | int | str | Mapping[str | int, Any] | None = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
         *,
@@ -189,9 +183,7 @@ class ElementRequest(BaseModel):
 
 def element_request(
     element_type: DataElementType | str,
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -265,9 +257,7 @@ def element_request(
 
 
 def images(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -277,9 +267,7 @@ def images(
 
 
 def shapes(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -289,9 +277,7 @@ def shapes(
 
 
 def points(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -301,9 +287,7 @@ def points(
 
 
 def labels(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -313,9 +297,7 @@ def labels(
 
 
 def tables(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
+    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -438,9 +420,7 @@ class BaseElement:
             query_dict = {q.field: q.to_dict() for q in query_field}
             self._repr_section(p, f"{field_name.title()}", query_dict)
 
-    def _iter_fields(
-        self, field_names: Sequence[str] | None = None
-    ) -> Iterator[tuple[str, Any]]:
+    def _iter_fields(self, field_names: Sequence[str] | None = None) -> Iterator[tuple[str, Any]]:
         """Iterate over configured fields on this element.
 
         Args:
@@ -460,21 +440,9 @@ class SpatialElement(BaseElement):
     :class:`~.SpatialContext` defaults downstream.
     """
 
-    bbox: (
-        BBox
-        | dict[str, float | tuple[float, float]]
-        | tuple[float, float, float, float]
-        | tuple[float, float, float, float, float, float]
-        | None
-    ) = None
+    bbox: BBoxInputType | BBox | None = None
     coordinate_system: str | bool | None = None
-    bounds: (
-        BBox
-        | dict[str, float | tuple[float, float]]
-        | tuple[float, float, float, float]
-        | tuple[float, float, float, float, float, float]
-        | None
-    ) = None
+    bounds: BBoxInputType | BBox | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -548,6 +516,11 @@ class TablesElement(AnnotatedElement):
     dtype: str | None = None
 
 
+ElementObjectType: TypeAlias = (
+    ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
+)
+
+
 class SpatialContext:
     """Final shared/default spatial context after element resolution.
 
@@ -560,23 +533,11 @@ class SpatialContext:
 
     def __init__(
         self,
-        bbox: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
+        bbox: BBoxInputType | BBox | None = None,
         *,
         coordinate_system: str | bool | None = None,
         scale: str | int | None = None,
-        bounds: (
-            BBox
-            | dict[str, float | tuple[float, float]]
-            | tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-            | None
-        ) = None,
+        bounds: BBoxInputType | BBox | None = None,
     ) -> None:
         self.bbox = bbox
         self.scale = scale
@@ -587,9 +548,7 @@ class SpatialContext:
     def from_resolved_elements(
         cls,
         sdata: SpatialData,
-        elements: list[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ],
+        elements: list[ElementObjectType],
         context: Self | None = None,
         *,
         coordinate_system: str | bool | None = None,
@@ -607,22 +566,16 @@ class SpatialContext:
         Returns:
             A resolved resolution context.
         """
-        element_ids = [
-            e.element_id for e in elements if e.element_type != DataElementType.TABLES
-        ]
+        element_ids = [e.element_id for e in elements if e.element_type != DataElementType.TABLES]
         #
-        context_coordinate_system = (
-            context.coordinate_system if context else coordinate_system
-        )
+        context_coordinate_system = context.coordinate_system if context else coordinate_system
         #
         if context_coordinate_system is False or len(element_ids) == 0:
             cs = None
         else:
             coordinate_system = context_coordinate_system
             cs = _validate_coordinate_system_consistency(
-                sdata,
-                elements=element_ids,
-                coordinate_system=context_coordinate_system,
+                sdata, elements=element_ids, coordinate_system=context_coordinate_system
             )
         #
         coordinate_system = cls._preferred_coordinate_system_from_list(
@@ -647,9 +600,7 @@ class SpatialContext:
         if not isinstance(coordinate_systems, list):
             return coordinate_systems
         for element_type in SpatialDataCONST.ELEMENT_TYPES:
-            model_elements = [
-                eid for eid in getattr(sdata, element_type) if eid in element_ids
-            ]
+            model_elements = [eid for eid in getattr(sdata, element_type) if eid in element_ids]
             for element_id in model_elements:
                 for cs in coordinate_systems:
                     transform = get_transformation(sdata[element_id], cs)
@@ -697,13 +648,3 @@ class SpatialContext:
     def bbox(self, value: BBox | dict | tuple | None) -> None:
         """Set the bounding box for this context."""
         self._bbox = BBox.from_input(value)
-
-
-ElementObjectType: TypeAlias = (
-    ElementType
-    | ImagesElement
-    | LabelsElement
-    | ShapesElement
-    | PointsElement
-    | TablesElement
-)

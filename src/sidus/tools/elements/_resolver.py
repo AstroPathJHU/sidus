@@ -8,22 +8,10 @@ from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
-from sidus.tools.elements._elements import (
-    ElementRequest,
-    ImagesElement,
-    LabelsElement,
-    PointsElement,
-    ShapesElement,
-    SpatialContext,
-    TablesElement,
-)
+from sidus.tools.elements._elements import ElementObjectType, ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import build_element_requests
-from sidus.tools.elements._query_config import QueryConfigSet
-from sidus.tools.elements._request_parsers import _parse_request_from_candidate
-from sidus.tools.elements._request_set import (
-    ElementCandidate,
-    ElementRequestSet,
-)
+from sidus.tools.elements._request_parsers import _AnnotationParser, _parse_candidate_request
+from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet, ResolvedValidator
 from sidus.tools.elements._types import DataElementType
 
 
@@ -89,9 +77,7 @@ class ElementResolver:
         self,
         data: SpatialData | None = None,
         *,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ) = None,
+        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
         context: SpatialContext | None = None,
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
@@ -111,9 +97,7 @@ class ElementResolver:
     def from_inputs(
         cls,
         *args,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ) = None,
+        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
         strict: bool = True,
         **kwargs,
     ) -> Self:
@@ -167,80 +151,22 @@ class ElementResolver:
         return self
 
     def _resolve_candidate(
-        self, sampleid: str | None, c: ElementCandidate
-    ) -> list[
-        ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-    ]:
+        self, parser: _AnnotationParser, sampleid: str | None, candidate: ElementCandidate
+    ) -> list[ElementObjectType]:
         """Resolve one request to typed elements."""
-        parsed_elements = _parse_request_from_candidate(
-            self.sdata, c, self.context, self.element_type, strict=self._strict
-        )
+        parsed_elements = [
+            parser.parse_annotations(element, candidate)
+            for element in _parse_candidate_request(
+                self.sdata, candidate, self.context, self.element_type, strict=self._strict
+            )
+        ]
         if parsed_elements:
-            self._resolved_keys[sampleid].add(c.request.resolution_key)
+            self._resolved_keys[sampleid].add(candidate.request.resolution_key)
         return parsed_elements
-
-    def _validate_requested_elements(
-        self,
-        sampleid: str | None,
-        requested: (
-            Sequence[tuple[DataElementType | None, str | None, str | None, str | None]]
-            | None
-        ),
-    ) -> None:
-        """Validate that explicit requested selectors resolved at least once."""
-        #
-        missing = tuple(
-            key for key in requested if key not in self._resolved_keys[sampleid]
-        )
-        if not missing:
-            return
-        msg = (
-            "Could not find any matching elements for requested element "
-            f"selectors: {missing}. The following requested selectors resolved "
-            f"to at least one element: {self._resolved_keys[sampleid]}."
-        )
-        raise ValueError(msg)
-
-    def _validate_query_attachments(self) -> None:
-        """Validate that each effective query source reached a final element."""
-        sources: dict[
-            object,
-            tuple[str, str | None, ElementCandidate, QueryConfigSet, bool],
-        ] = {}
-        for sampleid, candidate in self.request_set.iter_candidates():
-            for field in ("column", "groups"):
-                for query in candidate.get_query_config(field):
-                    attached = candidate.is_query_attached(query)
-                    source = sources.get(query.source_token)
-                    if source is None:
-                        sources[query.source_token] = (
-                            field,
-                            sampleid,
-                            candidate,
-                            query,
-                            attached,
-                        )
-                    elif attached and not source[-1]:
-                        sources[query.source_token] = (*source[:-1], True)
-        missing = [source for source in sources.values() if not source[-1]]
-        if not missing:
-            return
-        details = "; ".join(
-            f"{field} query {query.as_string()} for sample {sampleid!r}, "
-            f"request {candidate.request.resolution_key!r}"
-            for field, sampleid, candidate, query, _ in missing
-        )
-        msg = f"Could not attach effective element query configurations: {details}."
-        raise ValueError(msg)
 
     def resolve(
         self,
-    ) -> tuple[
-        list[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ],
-        SpatialContext,
-    ]:
+    ) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples.
 
         Validate coordinate-system consistency during resolution.
@@ -250,17 +176,13 @@ class ElementResolver:
         self.request_set.requests_across_samples(self.element_type)
         #
         elements = []
+        parser = _AnnotationParser(self.sdata)
         for sampleid, candidate in self.request_set.iter_candidates():
-            elements.extend(self._resolve_candidate(sampleid, candidate))
+            elements.extend(self._resolve_candidate(parser, sampleid, candidate))
         #
-        for sampleid, candidates in self.request_set.iter_resolution_keys():
-            self._validate_requested_elements(sampleid, candidates)
+        ResolvedValidator.validate(self.request_set, self._resolved_keys)
         #
-        self._validate_query_attachments()
-        #
-        resolved_context = SpatialContext.from_resolved_elements(
-            self.sdata, elements, self.context
-        )
+        resolved_context = SpatialContext.from_resolved_elements(self.sdata, elements, self.context)
         #
         return elements, resolved_context
 
@@ -272,11 +194,7 @@ def _elements_from_requests(
     request_set: ElementRequestSet | None = None,
     *,
     strict: bool = True,
-) -> tuple[
-    SpatialData,
-    list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement],
-    SpatialContext,
-]:
+) -> tuple[SpatialData, list[ElementObjectType], SpatialContext]:
     """Resolve a pre-built request set into typed elements and context.
 
     Args:
@@ -315,11 +233,7 @@ def resolve_elements(
     element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     strict: bool = True,
     **kwargs,
-) -> tuple[
-    SpatialData,
-    list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement],
-    SpatialContext,
-]:
+) -> tuple[SpatialData, list[ElementObjectType], SpatialContext]:
     """Function to resolve elements in a :class:`~spatialdata.SpatialData`.
 
     Wraps :func:`~.build_element_requests` and

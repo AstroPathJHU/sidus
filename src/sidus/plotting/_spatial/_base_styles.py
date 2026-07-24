@@ -103,9 +103,7 @@ class SpatialStyleBase:
         if sub_key is not None and sub_key in style_kwargs:
             style_kwargs = style_kwargs.get(sub_key)
         #
-        element_kwargs_in_style = {
-            k: v for k, v in element_dict.items() if k in style_dict
-        }
+        element_kwargs_in_style = {k: v for k, v in element_dict.items() if k in style_dict}
         #
         merged_kwargs = cls._merge_dicts(
             style_dict, style_kwargs, element_kwargs, element_kwargs_in_style
@@ -277,11 +275,7 @@ class FontSizeStyle:
             setter(element_text, fontsize=fontsize, color=color)
 
     def _handle_tick_fontsize(
-        self,
-        ax: Axes,
-        tick_id: str,
-        color: ColorType | None = None,
-        max_tick: int | None = None,
+        self, ax: Axes, tick_id: str, color: ColorType | None = None, max_tick: int | None = None
     ):
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
@@ -294,11 +288,7 @@ class FontSizeStyle:
         if max_tick is not None:
             tick_max = max_tick
         # bound to tick limits
-        ticks = [
-            tick
-            for tick in getattr(ax, f"get_{element}")()
-            if tick_min <= tick <= tick_max
-        ]
+        ticks = [tick for tick in getattr(ax, f"get_{element}")() if tick_min <= tick <= tick_max]
         getattr(ax, f"set_{element}")(ticks)
 
         fontsize_key = self._used_for.get(element)
@@ -569,9 +559,7 @@ class PlotContext:
         facecolor = self.fig_style.facecolor
         return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
 
-    def handle_fontsizes(
-        self, xmax_tick: int | None = None, ymax_tick: int | None = None
-    ):
+    def handle_fontsizes(self, xmax_tick: int | None = None, ymax_tick: int | None = None):
         """Set font sizes for all elements on the current axes."""
         self.create_axes()
         label_color = self._get_label_color()

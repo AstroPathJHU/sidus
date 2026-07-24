@@ -11,13 +11,13 @@ import matplotlib.pyplot as plt
 from geopandas import GeoDataFrame
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import WARN, deprecated_arg_name, sidus_warning
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
 from sidus.shared._docs import _docstring
+from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import element_request
 from sidus.tools.elements._resolver import ElementResolver
 from sidus.tools.elements._types import DataElementType
@@ -68,19 +68,15 @@ class SpatialPlot:
     # pylint: disable=too-many-arguments, too-many-locals
     def __init__(  # noqa: PLR0913
         self,
-        data: SpatialData | None = None,
+        data: ElementType | None = None,
         sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
         *,
         images: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
         labels: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
         shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
         points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
-        column: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
-        groups: (
-            str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None
-        ) = None,
+        column: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
+        groups: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
         coordinate_system: str | None = None,
         bbox: tuple | None = None,
         scale: str | int | None = None,
@@ -150,8 +146,7 @@ class SpatialPlot:
         """Return resolved coordinate system for the active plotting context."""
         if self.ehandler is None:
             resolution_error_msg = (
-                "Elements are not resolved. Resolve elements first to access "
-                "coordinate system."
+                "Elements are not resolved. Resolve elements first to access coordinate system."
             )
             raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
@@ -175,9 +170,7 @@ class SpatialPlot:
         #
         elements_to_plot = []
         for element_type, model in zip(
-            DataElementType.spatial(),
-            [image, labels, shapes, points],
-            strict=True,
+            DataElementType.spatial(), [image, labels, shapes, points], strict=True
         ):
             if model is not None:
                 elements_to_plot.append(element_type)
@@ -253,9 +246,7 @@ class SpatialPlot:
             p.breakable()
             p.text("with Elements:")
         #
-        selected_types = set(self.ehandler.element_types).intersection(
-            self._element_types_to_plot
-        )
+        selected_types = set(self.ehandler.element_types).intersection(self._element_types_to_plot)
         #
         for element_type in DataElementType.spatial():
             if element_type not in selected_types:
@@ -400,9 +391,7 @@ class SpatialPlot:
         self.resolve()
         self.plot_context.create_axes()
         #
-        selected_types = set(self.ehandler.element_types).intersection(
-            self._element_types_to_plot
-        )
+        selected_types = set(self.ehandler.element_types).intersection(self._element_types_to_plot)
         for element_type in DataElementType.spatial():
             if element_type not in selected_types:
                 continue

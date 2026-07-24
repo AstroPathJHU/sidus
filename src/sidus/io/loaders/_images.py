@@ -94,9 +94,9 @@ class ImageReaderBase:
         #
         for i, arr in enumerate(xarrays):
             scale_name = f"scale{i}"
-            data_sets[scale_name] = _compute_coordinates(
-                arr, reference_shape=ref_shape
-            ).to_dataset(name="image")
+            data_sets[scale_name] = _compute_coordinates(arr, reference_shape=ref_shape).to_dataset(
+                name="image"
+            )
         #
         data_tree = DataTree.from_dict(data_sets)
         #
@@ -221,9 +221,7 @@ class NIFTIImageReader(ImageReaderBase):
         super().__init__(image_path)
 
     def _to_spatial_image(self, image: SpatialImage) -> DataArray:
-        properties = ImageProperties.from_ras_affine(
-            image.affine, zooms=image.header.get_zooms()
-        )
+        properties = ImageProperties.from_ras_affine(image.affine, zooms=image.header.get_zooms())
         #
         image = _validate_image_dims(image, input_dims=("y", "x", "c"))
         #
@@ -232,9 +230,7 @@ class NIFTIImageReader(ImageReaderBase):
         #
         dims = ("y", "x") if image.ndim == LABEL_NDIMS else ("c", "y", "x")
         #
-        image: DataArray = to_spatial_image(
-            image, dims=dims, scale=scale, translation=origin
-        )
+        image: DataArray = to_spatial_image(image, dims=dims, scale=scale, translation=origin)
         #
         image.attrs["transform_dict"] = [self._validate_transform_dict(image)]
         #
@@ -297,9 +293,7 @@ class NDPIImageReader(ImageReaderBase):
                 if len(level.pages) != 1:
                     raise _image_io_errors.InvalidNdpiLevelPagesError(len(level.pages), i)
                 #
-                store = tifffile.imread(
-                    str(self._image_path), aszarr=True, series=0, level=i
-                )
+                store = tifffile.imread(str(self._image_path), aszarr=True, series=0, level=i)
                 scale_data = da.moveaxis(da.from_zarr(store), 2, 0)
                 #
                 data.append(to_spatial_image(scale_data, dims=dims))
@@ -439,10 +433,7 @@ class OMEZarrImageReader(ImageReaderBase):
         system if the specified coordinate system is not found.
         """
         name = name or DEFAULT_COORDINATE_SYSTEM
-        if isinstance(name, str):
-            coordinate_system = self.coordinate_systems.get(name, {})
-        else:
-            coordinate_system = name
+        coordinate_system = self.coordinate_systems.get(name, {}) if isinstance(name, str) else name
         #
         axes = coordinate_system.get("axes", [])
         #
@@ -523,11 +514,7 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         axes = self._get_coordinate_system_axes()
         dims = [axis["name"] for axis in axes]
-        units = {
-            axis["name"]: axis.get("unit", None)
-            for axis in axes
-            if axis["type"] == "space"
-        }
+        units = {axis["name"]: axis.get("unit", None) for axis in axes if axis["type"] == "space"}
         #
         kw = {"dims": dims, "c_coords": labels, "axis_units": units}
         #
@@ -587,9 +574,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         ]
         #
         if len(displacement_axes) != 1:
-            raise _image_io_errors.InvalidDisplacementAxisCountError(
-                len(displacement_axes)
-            )
+            raise _image_io_errors.InvalidDisplacementAxisCountError(len(displacement_axes))
         return coordinate_system
 
     def _get_transform_to_coordinate_system(self) -> list:
@@ -598,9 +583,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         if len(transforms) > 1:
             error_type = "coordinateTransformations"
-            raise _image_io_errors.MultipleDisplacementMetadataEntriesError(
-                error_type, transforms
-            )
+            raise _image_io_errors.MultipleDisplacementMetadataEntriesError(error_type, transforms)
         #
         if not transforms:
             return [{}]
@@ -628,9 +611,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
                 translation = list(step["translation"])
 
         if len(scale) != ndim or len(translation) != ndim:
-            raise _image_io_errors.InvalidScaleTranslationLengthError(
-                scale, translation, ndim
-            )
+            raise _image_io_errors.InvalidScaleTranslationLengthError(scale, translation, ndim)
         #
         translation = [t + 0.5 for t in translation]
         spatial_axes_names = [axis["name"] for axis in spatial_axes]
@@ -647,25 +628,17 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         coordinate_system = self._get_coordinate_system()
         #
         dims = [axis["name"] for axis in coordinate_system["axes"]]
-        spatial_axes = [
-            axis for axis in coordinate_system["axes"] if axis.get("type") == "space"
-        ]
+        spatial_axes = [axis for axis in coordinate_system["axes"] if axis.get("type") == "space"]
         #
         if data.ndim != len(dims):
-            raise _image_io_errors.DisplacementDataAxesMismatchError(
-                data.ndim, len(dims), dims
-            )
+            raise _image_io_errors.DisplacementDataAxesMismatchError(data.ndim, len(dims), dims)
         #
         data = _validate_image_dims(data, input_dims=dims)
         #
         transform = self._get_transform_to_coordinate_system()
-        spacing, origin = self._get_scale_translation(
-            transform, spatial_axes=spatial_axes
-        )
+        spacing, origin = self._get_scale_translation(transform, spatial_axes=spatial_axes)
         #
-        data = to_spatial_image(
-            data, dims=("c", "y", "x"), scale=spacing, translation=origin
-        )
+        data = to_spatial_image(data, dims=("c", "y", "x"), scale=spacing, translation=origin)
         #
         data.attrs["transform_dict"] = [
             self._validate_transform_dict(data),

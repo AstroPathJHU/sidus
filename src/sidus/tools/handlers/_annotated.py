@@ -28,9 +28,7 @@ from sidus.tools.handlers._tables import tables_filter_from_inputs
 class AnnotatedHandler(DataHandlerBase):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
-    def _reset_index(
-        self, anno: GeoDataFrame | dd.DataFrame
-    ) -> GeoDataFrame | dd.DataFrame:
+    def _reset_index(self, anno: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
         """Reset the index if the index name is not in the columns."""
         if anno.index.name and anno.index.name not in anno.columns:
             return anno.reset_index(drop=False)
@@ -50,9 +48,7 @@ class AnnotatedHandler(DataHandlerBase):
         return element_object
 
     def _query_anno_table_groups(
-        self,
-        anno: GeoDataFrame | dd.DataFrame,
-        element: ShapesElement | PointsElement,
+        self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
     ) -> tuple[GeoDataFrame | dd.DataFrame]:
         """Query the shapes filters on the ganno and return rest."""
         for group in element.groups:
@@ -66,9 +62,7 @@ class AnnotatedHandler(DataHandlerBase):
         return anno
 
     def get_table_annotation(
-        self,
-        anno: GeoDataFrame | dd.DataFrame,
-        element: ShapesElement | PointsElement,
+        self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
@@ -104,21 +98,14 @@ class AnnotatedHandler(DataHandlerBase):
         #
         anno_common = table.obs.loc[:, instance_key].isin(anno.index)
         #
-        if common_mask is not None:
-            common_mask = anno_common & common_mask
-        else:
-            common_mask = anno_common
+        common_mask = anno_common if common_mask is None else anno_common & common_mask
         #
-        instances = tables_filter.get_data(
-            common_mask=common_mask, awkward_mask=awkward_mask
-        )
+        instances = tables_filter.get_data(common_mask=common_mask, awkward_mask=awkward_mask)
         #
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], tables_filter.column.field] = (
-            instances
-        )
+        anno.loc[table.obs.loc[common_mask, instance_key], tables_filter.column.field] = instances
         #
         return anno.dropna(subset=[tables_filter.column.field])
 
@@ -180,9 +167,7 @@ class ShapesHandler(AnnotatedHandler):
         """Get the shapes for the given element filters."""
         out = {}
         elements = self.get_elements(as_objects=False)
-        for element in sorted(
-            elements, key=lambda item: len(self.sdata[item.element_id].index)
-        ):
+        for element in sorted(elements, key=lambda item: len(self.sdata[item.element_id].index)):
             out[element.element_id] = self.get_shape(element.element_id)
         return out
 
@@ -233,9 +218,7 @@ class PointsHandler(AnnotatedHandler):
             if min_key not in bbox or max_key not in bbox:
                 continue
 
-            ax_mask = (element_object[ax] >= bbox[min_key]) & (
-                element_object[ax] <= bbox[max_key]
-            )
+            ax_mask = (element_object[ax] >= bbox[min_key]) & (element_object[ax] <= bbox[max_key])
 
             mask = ax_mask if mask is None else mask & ax_mask
 
@@ -252,21 +235,14 @@ class PointsHandler(AnnotatedHandler):
         """Get the points for the given element filters."""
         out = {}
         elements = self.get_elements(as_objects=False)
-        for element in sorted(
-            elements, key=lambda item: len(self.sdata[item.element_id].index)
-        ):
+        for element in sorted(elements, key=lambda item: len(self.sdata[item.element_id].index)):
             panno = self.get_points_table(element.element_id)
             out[element.element_id] = panno
         return out
 
 
 def add_shape(
-    sdata: SpatialData,
-    shape: GeoDataFrame,
-    label: str,
-    *,
-    append: bool = False,
-    **kwargs,
+    sdata: SpatialData, shape: GeoDataFrame, label: str, *, append: bool = False, **kwargs
 ):
     """Add shapes with default coordinate systems.
 

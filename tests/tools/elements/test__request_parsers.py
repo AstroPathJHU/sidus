@@ -18,7 +18,7 @@ from sidus.tools.elements._request_parsers import (
     _validate_table_name_consistency,
 )
 from sidus.tools.elements._request_set import ElementCandidate
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 # pylint: disable=protected-access
 
@@ -41,13 +41,9 @@ class TestValidateTableNameConsistency:
             "multiple table names -> ValueError",
         ],
     )
-    def test_validate_table_name_consistency_returns_single_table(
-        self, configs, expected
-    ):
+    def test_validate_table_name_consistency_returns_single_table(self, configs, expected):
         """A shared table_name is returned from all target configs."""
-        configs = [
-            QueryConfig(field=config[0], table_name=config[1]) for config in configs
-        ]
+        configs = [QueryConfig(field=config[0], table_name=config[1]) for config in configs]
         #
         if expected is ValueError:
             with pytest.raises(ValueError, match="multiple table names"):
@@ -71,12 +67,10 @@ class TestElementSelector:
             "None global element type -> populated image keys",
         ],
     )
-    def test_valid_element_keys_behavior(
-        self, mock_sdata_image, global_element_type, element_type
-    ):
+    def test_valid_element_keys_behavior(self, mock_sdata_image, global_element_type, element_type):
         """valid_element_keys returns keys for populated element mappings."""
         selector = _ElementSelector(mock_sdata_image, element_type=global_element_type)
-        assert selector.valid_element_keys(element_type) == [
+        assert selector._valid_element_keys(element_type) == [
             "test_hires_image",
             "test_lowres_image",
         ]
@@ -136,9 +130,7 @@ class TestElementSelector:
         self, mock_sdata, global_element_type, element_type, sampleid
     ):
         """Element types without default labels can return all when not strict."""
-        selector = _ElementSelector(
-            mock_sdata, element_type=global_element_type, strict=True
-        )
+        selector = _ElementSelector(mock_sdata, element_type=global_element_type, strict=True)
         assert not selector.safe_lookup_element(
             ElementRequest(element_type=element_type, sampleid=sampleid)
         )
@@ -171,14 +163,10 @@ class TestElementParser:
         )
 
     @staticmethod
-    def _parse_element_candidate(
-        sdata: SpatialData, element_id: str, candidate: ElementCandidate
-    ):
+    def _parse_element_candidate(sdata: SpatialData, element_id: str, candidate: ElementCandidate):
         """Parse a table candidate into a resolved element or None."""
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
-        return _ElementParser(sdata, context=context).parse_resolved_requests(
-            element_id, candidate
-        )
+        return _ElementParser(sdata, context=context).parse_resolved_requests(element_id, candidate)
 
     @pytest.mark.parametrize(
         ("base_config", "expected"),
@@ -217,9 +205,7 @@ class TestElementParser:
             assert "coordinate_system" not in out.kwargs
             assert "bbox" not in out.kwargs
 
-    def test_parse_table_keeps_selected_table_when_column_does_not_apply(
-        self, mock_sdata
-    ):
+    def test_parse_table_keeps_selected_table_when_column_does_not_apply(self, mock_sdata):
         """A query miss leaves a selector-matched output table selected."""
         candidate = self._element_candidate(
             sample={"element_id": "test_rna", "element_type": "tables"},
@@ -230,9 +216,7 @@ class TestElementParser:
 
         assert out == TablesElement(element_id="test_rna")
 
-    def test_parse_resolved_element_requests_builds_spatial_element(
-        self, mock_sdata_image
-    ):
+    def test_parse_resolved_element_requests_builds_spatial_element(self, mock_sdata_image):
         """Resolved non-table requests include context and merged kwargs."""
         candidate = self._element_candidate(
             sample={"sampleid": "test", "kwargs": {"channels": "FITC"}},
@@ -246,9 +230,7 @@ class TestElementParser:
             },
         )
         #
-        out = self._parse_element_candidate(
-            mock_sdata_image, "test_hires_image", candidate
-        )
+        out = self._parse_element_candidate(mock_sdata_image, "test_hires_image", candidate)
         assert out == ImagesElement.from_inputs(
             name="image",
             element_id="test_hires_image",
@@ -288,44 +270,27 @@ class TestElementParser:
 class TestAnnotatedParser:
     """Tests for annotated resolver filter-target assignment behavior."""
 
-    def test_should_prefer_region_table_over_weaker_instance_match(self, mock_sdata):
-        """Region annotation relationships outrank instance-key fallbacks."""
-        candidate = ElementCandidate.from_inputs(
-            "shapes", element_id="test_shapes", column="total_counts"
-        )
-        element = _parse_candidate_request(mock_sdata, candidate, element_type="shapes")[
-            0
-        ]
-        out = _AnnotationParser(sdata=mock_sdata).parse_annotations(element, candidate)
-
-        assert out.column[0].table_name == "test_rna"
-        assert candidate.is_query_attached(candidate.get_query_config("column")[0])
-        assert (
-            out.column.source_token
-            == candidate.get_query_config("column")[0].source_token
-        )
-
     @pytest.mark.parametrize(
         ("queries", "table", "sample", "expected_table", "column"),
         [
             ("phenotype", None, None, None, ["phenotype"]),
-            ("total_counts", "test_rna", "test", "test_rna", ["total_counts"]),
-            ("total_counts", "test_2_rna", "test_2", "test_2_rna", ["total_counts"]),
+            ("total_counts", "test_rna", None, "test_rna", ["total_counts"]),
+            ("total_counts", None, "test", "test_rna", ["total_counts"]),
+            ("total_counts", None, None, "test_rna", ["total_counts"]),
             ("total_counts", "dummy", "test", "dummy", ["total_counts"]),
             ("total_counts", "test_2_rna", "dummy", None, []),
-            ("another_column", "test_2_rna", "test", None, []),
-            pytest.param("total_counts", None, "test", "test_rna", ["total_counts"]),
-            pytest.param("total_counts", None, None, "test_rna", ["total_counts"]),
+            ("total_counts", None, "test_2", None, []),
+            ("another_column", None, "test", None, []),
         ],
         ids=[
-            "column is in table -> sets column key",
-            "column in table and table_name is set -> sets column key",
-            "no annotation relationship -> no column",
-            "column not in table -> no column",
-            "column in table and sampleid is set -> match by spatial keys",
-            "column in table only -> match by spatial keys",
-            "region key is missing` -> match by instance key",
-            "region key is missing -> match by index",
+            "column is in shapes -> sets column key from shape",
+            "column in table and table_name is set -> sets column key from table (0)",
+            "table_name is missing with sampleid -> match by spatial keys (0)",
+            "column only with instance / region matches -> match by spatial keys (0)",
+            "column in table and only instance key matches -> match by instance key (3)",
+            "different sampleid, table_name is region key match only -> no column key",
+            "sampleid from table with region key match only -> no column",
+            "column not in table with sampleid -> no column",
         ],
     )
     def test_should_columns_when_keys_exist(
@@ -334,16 +299,52 @@ class TestAnnotatedParser:
         """Columns in the shape should be used without table indirection."""
         candidate = ElementCandidate.from_inputs(
             "shapes",
+            element_id="test_shapes",
             sampleid=sample,
             column={queries: {"table_name": table}},
         )
-        elements = _parse_candidate_request(
-            mock_sdata_misaligned, candidate, element_type="shapes"
-        )
-        out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(
-            elements[0], candidate
-        )
+        element = _parse_candidate_request(mock_sdata_misaligned, candidate, element_type="shapes")[
+            0
+        ]
+        out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(element, candidate)
 
         assert out.column.fields == column
+        #
         if column:
             assert out.column[0].table_name == expected_table
+            query = candidate.get_query_config_with_source("column")[0][0]
+            idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
+            assert idx in candidate.attached_query_index
+            assert (
+                out.column.source_token
+                == candidate.get_query_config_with_source("column")[0][0].source_token
+            )
+        else:
+            assert not candidate.attached_query_index
+
+    def test_should_index_key_only_match_when_available(self, mock_sdata_misaligned):
+        """Columns in the shape should be used without table indirection."""
+        # new table with different instance key and region key, but with index (4)
+        candidate = ElementCandidate.from_inputs(
+            "shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_2_rna"}},
+        )
+        mock_sdata_misaligned["test_2_rna"].obs["cell_id"] = mock_sdata_misaligned[
+            "test_rna"
+        ].obs.loc[:, "cell_id"]
+        element = _parse_candidate_request(mock_sdata_misaligned, candidate, element_type="shapes")[
+            0
+        ]
+        out = _AnnotationParser(sdata=mock_sdata_misaligned).parse_annotations(element, candidate)
+
+        assert out.column.fields == ["total_counts"]
+        #
+        assert out.column[0].table_name == "test_2_rna"
+        query = candidate.get_query_config_with_source("column")[0][0]
+        idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
+        assert idx in candidate.attached_query_index
+        assert (
+            out.column.source_token
+            == candidate.get_query_config_with_source("column")[0][0].source_token
+        )

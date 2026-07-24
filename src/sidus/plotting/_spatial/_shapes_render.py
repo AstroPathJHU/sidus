@@ -225,9 +225,7 @@ class DatashaderRender:
                 self.style.data, self.plot_context.context.coordinate_system
             )
 
-    def _get_canvas(
-        self,
-    ) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
+    def _get_canvas(self) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
         """Create a Datashader canvas based on bounding box."""
         bbox = self.plot_context.context.bbox
         extent = (bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin)
@@ -305,9 +303,9 @@ class AnnotatedRendererFactory:
         if self.style.categorical is not None:
             return self.style.categorical
         #
-        return (
-            hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
-        ) or _is_discrete(ganno[self.style.resolved_column])
+        return (hasattr(self.style, "scheme") and self.style.scheme == "quantiles") or _is_discrete(
+            ganno[self.style.resolved_column]
+        )
 
     def _resolve_cmap(self, ganno: GeoDataFrame, backend: str, *, discrete=True) -> None:
         """Sets up defaults for the colors of all elements.
@@ -346,10 +344,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     """
 
     def __init__(
-        self,
-        shapes: ShapesHandler | ElementRequest,
-        plot_context: PlotContext,
-        style: ShapeStyle,
+        self, shapes: ShapesHandler | ElementRequest, plot_context: PlotContext, style: ShapeStyle
     ):
         super().__init__(shapes, plot_context, style)
 
@@ -399,16 +394,11 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: str
     ) -> (
-        GeomStyle
-        | CellsPolygonGeomStyle
-        | PointsGeomStyle
-        | CellsPointsGeomStyle
-        | SpotsGeomStyle
+        GeomStyle | CellsPolygonGeomStyle | PointsGeomStyle | CellsPointsGeomStyle | SpotsGeomStyle
     ):
         """Resolve style for geopandas plotting."""
         if shape_type == "cells" and (
-            _is_point(ganno)
-            or len(ganno.index) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
+            _is_point(ganno) or len(ganno.index) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return CellsPointsGeomStyle
         if shape_type == "cells":
@@ -453,9 +443,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             #
             style_cls = self._resolve_geopandas_style(ganno, shape_type)
             render_cls = ShapesGeomRender
-            self.style.kwargs["legend_cls"] = self._resolve_geopandas_legend(
-                discrete=discrete
-            )
+            self.style.kwargs["legend_cls"] = self._resolve_geopandas_legend(discrete=discrete)
             #
             if discrete:
                 _column_to_category(ganno, self.style.resolved_column)
@@ -477,10 +465,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
     """Factory for resolving style kwargs for point shapes plotting."""
 
     def __init__(
-        self,
-        points: PointsHandler | ElementRequest,
-        plot_context: PlotContext,
-        style: ShapeStyle,
+        self, points: PointsHandler | ElementRequest, plot_context: PlotContext, style: ShapeStyle
     ):
         super().__init__(points, plot_context, style)
 
@@ -499,9 +484,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
             points_element = self.handler.get_element(element_id, as_object=False)
         self.style = PointsStyle.from_element(panno, points_element, self._init_style)
 
-    def resolve_renderer(
-        self, element_id: str, panno: dd.DataFrame
-    ) -> DatashaderRender | None:
+    def resolve_renderer(self, element_id: str, panno: dd.DataFrame) -> DatashaderRender | None:
         """Resolve style and merged kwargs for point geometries."""
         #
         self._update_points_style(element_id, panno)

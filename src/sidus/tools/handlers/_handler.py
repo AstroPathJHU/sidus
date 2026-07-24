@@ -9,14 +9,7 @@ from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools._datafilters import TablesFilter
-from sidus.tools.elements._elements import (
-    ImagesElement,
-    LabelsElement,
-    PointsElement,
-    ShapesElement,
-    SpatialContext,
-    TablesElement,
-)
+from sidus.tools.elements._elements import ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
@@ -31,37 +24,23 @@ class ElementHandler:
     def __init__(
         self,
         sdata: SpatialData,
-        elements: Sequence[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ],
+        elements: Sequence[ElementObjectType],
         context: SpatialContext,
     ):
         self.sdata: SpatialData = sdata
         """
         Resolved SpatialData object, which may be a subset of the input data.
         """
-        self.elements: list[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ] = list(elements)
+        self.elements: list[ElementObjectType] = list(elements)
         """List of resolved element specifications from input args."""
         self.context: SpatialContext = context
         """Resolved spatial context for elements selected."""
 
-        self.images: ImageHandler = self._make_handler(
-            DataElementType.IMAGES, ImageHandler
-        )
-        self.labels: ImageHandler = self._make_handler(
-            DataElementType.LABELS, ImageHandler
-        )
-        self.shapes: ShapesHandler = self._make_handler(
-            DataElementType.SHAPES, ShapesHandler
-        )
-        self.points: PointsHandler = self._make_handler(
-            DataElementType.POINTS, PointsHandler
-        )
-        self.tables: TablesHandler = self._make_handler(
-            DataElementType.TABLES, TablesHandler
-        )
+        self.images: ImageHandler = self._make_handler(DataElementType.IMAGES, ImageHandler)
+        self.labels: ImageHandler = self._make_handler(DataElementType.LABELS, ImageHandler)
+        self.shapes: ShapesHandler = self._make_handler(DataElementType.SHAPES, ShapesHandler)
+        self.points: PointsHandler = self._make_handler(DataElementType.POINTS, PointsHandler)
+        self.tables: TablesHandler = self._make_handler(DataElementType.TABLES, TablesHandler)
 
     @classmethod
     def from_inputs(cls, *args, **kwargs):
@@ -104,20 +83,12 @@ class ElementHandler:
             element.bounds = None
             element.bbox = None
 
-    def elements_for(
-        self, element_type: DataElementType
-    ) -> list[
-        ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-    ]:
+    def elements_for(self, element_type: DataElementType) -> list[ElementObjectType]:
         """Return list of elements for a given element type."""
-        return [
-            element for element in self.elements if element.element_type == element_type
-        ]
+        return [element for element in self.elements if element.element_type == element_type]
 
     def _make_handler(self, element_type, handler_cls):
-        return handler_cls(
-            self.sdata, self.elements_for(element_type), context=self.context
-        )
+        return handler_cls(self.sdata, self.elements_for(element_type), context=self.context)
 
     def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
@@ -135,19 +106,12 @@ class ElementHandler:
             return self.tables
         return None
 
-    def _get_element_bounds(
-        self,
-        element: (
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ),
-    ) -> BBox | None:
+    def _get_element_bounds(self, element: ElementObjectType) -> BBox | None:
         """Return spatial extent for one selected spatial element."""
         handler = self.handler_for_element_type(element.element_type, spatial=True)
         if handler is None:
             return None
-        return handler.get_bounds(
-            element_id=element.element_id, scope=UpdateScope.ELEMENT
-        )
+        return handler.get_bounds(element_id=element.element_id, scope=UpdateScope.ELEMENT)
 
     def set_global_bounds(self) -> None:
         """Compute and cache context bounds across selected spatial elements."""
@@ -178,10 +142,7 @@ class ElementHandler:
             xmax=max(box.xmax for box in boxes),
         )
 
-    def get_global_bounds(
-        self,
-        bbox: BBox | BBoxInputType | None = None,
-    ) -> BBox | None:
+    def get_global_bounds(self, bbox: BBox | BBoxInputType | None = None) -> BBox | None:
         """Return explicit bbox, cached context bounds, or computed extent."""
         if bbox is not None:
             return BBox.from_input(bbox)
@@ -213,17 +174,11 @@ class ElementHandler:
         #
         handler = self.handler_for_element_type(element_type)
         return handler.lookup_element(
-            label=label,
-            sampleid=sampleid,
-            expected=expected,
-            exclusive_label=exclusive_label,
+            label=label, sampleid=sampleid, expected=expected, exclusive_label=exclusive_label
         )
 
     def get_sample_context(
-        self,
-        sampleid: str | None,
-        *,
-        coordinate_system: str | bool | None = None,
+        self, sampleid: str | None, *, coordinate_system: str | bool | None = None
     ) -> Self:
         """Return a new handler with only elements from a given sample.
 
@@ -243,9 +198,7 @@ class ElementHandler:
         #
         sample_element_ids = self.lookup_element(sampleid=sampleid)
         sample_elements = [
-            element
-            for element in self.elements
-            if element.element_id in sample_element_ids
+            element for element in self.elements if element.element_id in sample_element_ids
         ]
         #
         context = SpatialContext.from_resolved_elements(

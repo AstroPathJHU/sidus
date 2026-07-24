@@ -8,20 +8,11 @@ from typing import Any
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
-from sidus.shared._types import BaseStrEnum, BBoxInputType
+from sidus.shared._types import BaseStrEnum, BBoxInputType, ElementType
 from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import (
-    BaseElement,
-    ElementObjectType,
-    ImagesElement,
-    LabelsElement,
-    PointsElement,
-    ShapesElement,
-    SpatialContext,
-    TablesElement,
-)
+from sidus.tools.elements._elements import BaseElement, ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType
 
@@ -47,27 +38,19 @@ class ElementProperty:
         return self.update_scope if update_scope is None else UpdateScope(update_scope)
 
     def in_scope(
-        self,
-        update_scope: UpdateScope | None = None,
-        test_scope: UpdateScope | None = None,
+        self, update_scope: UpdateScope | None = None, test_scope: UpdateScope | None = None
     ) -> bool:
         """Check if this property is in scope for the current update."""
         return self.parse_scope(update_scope) in (UpdateScope.BOTH, test_scope)
 
 
 ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
-    "bbox": ElementProperty(
-        name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input
-    ),
-    "bounds": ElementProperty(
-        name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input
-    ),
+    "bbox": ElementProperty(name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input),
+    "bounds": ElementProperty(name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input),
     "coordinate_system": ElementProperty(
         name="coordinate_system", update_scope=UpdateScope.CONTEXT, parser=lambda x: x
     ),
-    "scale": ElementProperty(
-        name="scale", update_scope=UpdateScope.ELEMENT, parser=lambda x: x
-    ),
+    "scale": ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT, parser=lambda x: x),
 }
 
 
@@ -77,17 +60,10 @@ class DataHandlerBase:
     element_type: DataElementType | None = None
 
     def __init__(
-        self,
-        sdata: SpatialData,
-        elements: list[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ],
-        context: SpatialContext,
+        self, sdata: SpatialData, elements: list[ElementObjectType], context: SpatialContext
     ):
         self.sdata: SpatialData = sdata
-        self.elements: list[
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ] = list(elements)
+        self.elements: list[ElementObjectType] = list(elements)
         self.context: SpatialContext = context
 
     def __len__(self) -> int:
@@ -97,12 +73,7 @@ class DataHandlerBase:
         return iter(self.elements)
 
     @classmethod
-    def from_inputs(
-        cls,
-        *args,
-        cls_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        **kwargs,
-    ):
+    def from_inputs(cls, *args, cls_kwargs: Mapping[str, Any] = MappingProxyType({}), **kwargs):
         """Generate a handler instance from resolver-normalized inputs.
 
         This is a convenience method for creating type-specific handlers
@@ -112,21 +83,14 @@ class DataHandlerBase:
         if cls.element_type is None:
             msg = "`from_inputs` can only be used on a typed handler class."
             raise TypeError(msg)
-        sdata, elements, context = resolve_elements(
-            *args, element_type=cls.element_type, **kwargs
-        )
+        sdata, elements, context = resolve_elements(*args, element_type=cls.element_type, **kwargs)
         if len(elements) == 0:
             msg = f"No elements found matching the requested filters. Filters: {kwargs}"
             raise ValueError(msg)
         return cls(sdata, elements, context, **cls_kwargs)
 
     @staticmethod
-    def _set_attr(
-        element: (
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ),
-        updates: dict[str, Any],
-    ) -> None:
+    def _set_attr(element: ElementObjectType, updates: dict[str, Any]) -> None:
         for key, value in updates.items():
             if hasattr(element, key):
                 setattr(element, key, value)
@@ -159,13 +123,7 @@ class DataHandlerBase:
         return sample[0] if len(sample) == 1 else None
 
     def _validate_element_query(
-        self,
-        element: (
-            ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement
-        ),
-        *,
-        as_objects: bool = False,
-        include_configs: bool = False,
+        self, element: ElementObjectType, *, as_objects: bool = False, include_configs: bool = False
     ) -> Any:
         """Return a queried element value in the requested output format.
 
@@ -193,7 +151,7 @@ class DataHandlerBase:
         *,
         as_objects: bool = False,
         include_configs: bool = False,
-    ) -> list[ElementObjectType] | list[dict[str, ElementObjectType]]:
+    ) -> list[ElementObjectType | ElementType] | list[dict[str, ElementObjectType | ElementType]]:
         """Return nested elements filtered by id, sample, and/or type.
 
         The output format is a nested mapping of sampleid -> element type
@@ -273,7 +231,7 @@ class DataHandlerBase:
         *,
         as_objects: bool = True,
         include_configs: bool = False,
-    ) -> list[ElementObjectType] | list[dict[str, ElementObjectType]]:
+    ) -> list[ElementObjectType | ElementType] | list[dict[str, ElementObjectType | ElementType]]:
         """Return element objects filtered by id, sample, and/or type.
 
         Args:
@@ -302,7 +260,7 @@ class DataHandlerBase:
         *,
         as_object: bool = True,
         include_configs: bool = False,
-    ) -> dict[str, ElementObjectType] | ElementObjectType:
+    ) -> dict[str, ElementObjectType | ElementType] | ElementObjectType | ElementType:
         """Get the image element to use.
 
         Args:
@@ -408,9 +366,7 @@ class DataHandlerBase:
         if isinstance(element_id, BaseElement):
             element_id = element_id.element_id
         #
-        if element_id is not None and (
-            prop is None or prop.in_scope(scope, UpdateScope.ELEMENT)
-        ):
+        if element_id is not None and (prop is None or prop.in_scope(scope, UpdateScope.ELEMENT)):
             element = self.get_element(element_id=element_id, as_object=False)
             element_value = getattr(element, attr_name)
             if element_value is not None:
@@ -480,9 +436,7 @@ class DataHandlerBase:
         if element_object is None:
             element_object = self.get_element(element_id)
         #
-        coordinate_system = self.get_coordinate_system(
-            element_id, coordinate_system, scope
-        )
+        coordinate_system = self.get_coordinate_system(element_id, coordinate_system, scope)
         #
         if coordinate_system is None:
             return Identity()
@@ -612,9 +566,7 @@ class DataHandlerBase:
         bbox = self.get_bbox(element_id, bbox, scope)
         #
         if bbox is None and prop.in_scope(scope, UpdateScope.CONTEXT):
-            bbox = self.get_attr(
-                "bounds", element_id=element_id, scope=UpdateScope.CONTEXT
-            )
+            bbox = self.get_attr("bounds", element_id=element_id, scope=UpdateScope.CONTEXT)
         #
         if bbox is None:
             bbox = self.get_attr("bounds", element_id=element_id, scope=scope)

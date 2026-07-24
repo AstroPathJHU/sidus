@@ -14,11 +14,7 @@ from sidus.shared._constants import PCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import _get_table_groups, concat_tables
 
-LOADERS_MAPPING = {
-    "astropath": load_astropath,
-    "visium": load_visium,
-    "xenium": load_xenium,
-}
+LOADERS_MAPPING = {"astropath": load_astropath, "visium": load_visium, "xenium": load_xenium}
 LOADERS_ALLOWED_KWARGS = {
     "astropath": [
         "image",
@@ -78,12 +74,7 @@ class BaseProject:
     OPERATION_MAPPING: ClassVar[dict[str, Callable]] = {}
     OPERATION_ALLOWED_KWARGS: ClassVar[dict[str, list[str]]] = {}
 
-    def __init__(
-        self,
-        *args,
-        sampleids: str | list[str] | None = None,
-        **kwargs,
-    ) -> SpatialData:
+    def __init__(self, *args, sampleids: str | list[str] | None = None, **kwargs) -> SpatialData:
         #
         self.paths = ProjectSpatialPaths(*args, **kwargs)
         self.sampleids = [sampleids] if isinstance(sampleids, (int, str)) else sampleids

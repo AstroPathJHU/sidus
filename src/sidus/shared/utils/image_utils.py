@@ -16,9 +16,7 @@ RGBA_N_CHANNELS = 4
 SMALL_IMAGE_SIZE = 4_000
 
 
-def _compute_coordinates(
-    image: DataArray, reference_shape: tuple | None = None
-) -> DataArray:
+def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None) -> DataArray:
     """Compute coordinates for the image based on its shape and a reference.
 
     Args:
@@ -86,10 +84,7 @@ def _validate_image_dims(
         )
         raise TypeError(msg)
     #
-    if input_dims is None:
-        channel_axis = np.argmin(np.array(image.shape))
-    else:
-        channel_axis = input_dims.index("c")
+    channel_axis = np.argmin(np.array(image.shape)) if input_dims is None else input_dims.index("c")
     #
     if channel_axis == 0:
         return image
@@ -116,8 +111,7 @@ def _validate_image_scale(
     #
     if scale is None:
         msg = (
-            "Scale must be provided for multiscale images. "
-            f"image has scales: {list(image.groups)}"
+            f"Scale must be provided for multiscale images. image has scales: {list(image.groups)}"
         )
         raise ValueError(msg)
     #
@@ -201,10 +195,7 @@ class ImageProperties:
         direction = _affine / np.array(spacing)[:, np.newaxis]
         #
         if origin is None:
-            if affine.shape == (3, 3):
-                origin = np.zeros(3).tolist()
-            else:
-                origin = affine[:3, 3].tolist()
+            origin = np.zeros(3).tolist() if affine.shape == (3, 3) else affine[:3, 3].tolist()
         #
         return cls(spacing, origin, direction, ndim)
 
@@ -863,10 +854,7 @@ class ImageWeights:
             return self.raised_cosine_weights()
         if method == "distance":
             return self.distance_weights()
-        msg = (
-            f"Unknown method '{method}'. Supported methods are "
-            "'raised-cosine' and 'distance'."
-        )
+        msg = f"Unknown method '{method}'. Supported methods are 'raised-cosine' and 'distance'."
         raise ValueError(msg)
 
     def _rc_asym_1d(self, n, left_w, right_w):

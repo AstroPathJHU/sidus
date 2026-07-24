@@ -56,9 +56,7 @@ class TestElementResolverTables:
     def test_explicit_missing_table_raises_in_strict_mode(self, mock_sdata_image):
         """The resolver raises when an explicit table selector cannot resolve."""
         resolver = ElementResolver.from_inputs(
-            data=mock_sdata_image,
-            element_type="tables",
-            tables="nonexistent",
+            data=mock_sdata_image, element_type="tables", tables="nonexistent"
         )
 
         with pytest.raises(ValueError, match="Could not find any matching elements for"):
@@ -86,9 +84,7 @@ class TestElementResolverShapes:
         mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
         keys_to_request = ["test_shapes", "other_shapes"]
         resolver = ElementResolver.from_inputs(
-            data=mock_sdata_image,
-            shapes=keys_to_request,
-            element_type="shapes",
+            data=mock_sdata_image, shapes=keys_to_request, element_type="shapes"
         )
 
         elements, _ = resolver.resolve()
@@ -99,15 +95,11 @@ class TestElementResolverShapes:
             for element in elements
         )
 
-    def test_shapes_raise_when_requested_coordinate_system_excludes_one(
-        self, mock_sdata_image
-    ):
+    def test_shapes_raise_when_requested_coordinate_system_excludes_one(self, mock_sdata_image):
         """Resolution raises when a requested shape lacks the coordinate system."""
         mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
         set_transformation(
-            mock_sdata_image["other_shapes"],
-            transformation=Identity(),
-            to_coordinate_system="test",
+            mock_sdata_image["other_shapes"], transformation=Identity(), to_coordinate_system="test"
         )
         resolver = ElementResolver.from_inputs(
             data=mock_sdata_image,
@@ -147,9 +139,7 @@ class TestElementResolverIncrementalRequests:
         resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
         resolver.add_request(
             element_request(
-                element_type=DataElementType.IMAGES,
-                element_id="hires_image",
-                sampleid="test",
+                element_type=DataElementType.IMAGES, element_id="hires_image", sampleid="test"
             )
         )
         resolver.add_request(
@@ -191,19 +181,14 @@ class TestResolverRequestWorkflow:
     def test_resolve_elements_should_return_resolved_tuple(self, mock_sdata_image):
         """Public wrapper should return sdata, elements, and context."""
         out_sdata, elements, context = resolve_elements(
-            data=mock_sdata_image,
-            sampleid="test",
-            element_type="images",
-            images="hires_image",
+            data=mock_sdata_image, sampleid="test", element_type="images", images="hires_image"
         )
 
         assert out_sdata is mock_sdata_image
         assert isinstance(context, SpatialContext)
         assert [element.element_id for element in elements] == ["test_hires_image"]
 
-    def test_should_resolve_prebuilt_request_set_to_resolved_tuple(
-        self, mock_sdata_image
-    ):
+    def test_should_resolve_prebuilt_request_set_to_resolved_tuple(self, mock_sdata_image):
         """Request-set resolution should return resolver tuple output."""
         sdata, request_set, context_request = build_element_requests(
             data=mock_sdata_image,
@@ -227,44 +212,28 @@ class TestResolverRequestWorkflow:
             "test_shapes",
         }
 
-    def test_elements_from_requests_should_not_mutate_request_lists(
-        self, mock_sdata_image
-    ):
+    def test_elements_from_requests_should_not_mutate_request_lists(self, mock_sdata_image):
         """Resolving should not mutate request counts on input request_set."""
         sdata, request_set, context_request = build_element_requests(
-            data=mock_sdata_image,
-            sampleid="test",
-            images="hires_image",
-            element_type="images",
+            data=mock_sdata_image, sampleid="test", images="hires_image", element_type="images"
         )
         in_sample = len(request_set.sample)
         in_element = len(request_set.element)
 
         _ = _elements_from_requests(
-            data=sdata,
-            element_type="images",
-            context=context_request,
-            request_set=request_set,
+            data=sdata, element_type="images", context=context_request, request_set=request_set
         )
         _ = _elements_from_requests(
-            data=sdata,
-            element_type="images",
-            context=context_request,
-            request_set=request_set,
+            data=sdata, element_type="images", context=context_request, request_set=request_set
         )
 
         assert len(request_set.sample) == in_sample
         assert len(request_set.element) == in_element
 
-    def test_elements_from_requests_should_return_same_sdata_object(
-        self, mock_sdata_image
-    ):
+    def test_elements_from_requests_should_return_same_sdata_object(self, mock_sdata_image):
         """Resolution should return the shared normalized SpatialData object."""
         normalized_sdata, request_set, context_request = build_element_requests(
-            data=mock_sdata_image,
-            sampleid="test",
-            images="hires_image",
-            element_type="images",
+            data=mock_sdata_image, sampleid="test", images="hires_image", element_type="images"
         )
         out_sdata, _, _ = _elements_from_requests(
             data=normalized_sdata,

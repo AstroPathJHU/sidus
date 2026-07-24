@@ -28,11 +28,7 @@ from spatialdata_io.readers.xenium import (
 from sidus.io._utils import PathUtils
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import (
-    MODALITYCONST,
-    SpatialDataCONST,
-    XeniumCONST,
-)
+from sidus.shared._constants import MODALITYCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.shared.utils.sdata_utils import sidus_element_label
@@ -195,13 +191,9 @@ class XeniumSample(PathUtils):
 
     def _parse_xenium_analyzer_specs(self) -> None:
         """Parse the xenium analyzer specs file and version."""
-        with Path.open(
-            self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8"
-        ) as f:
+        with Path.open(self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8") as f:
             self.specs = loads(f.read())
-        self.xenium_version = _parse_version_of_xenium_analyzer(
-            self.specs, hide_warning=False
-        )
+        self.xenium_version = _parse_version_of_xenium_analyzer(self.specs, hide_warning=False)
 
     def _get_table_target(self) -> str:
 
@@ -244,9 +236,7 @@ class XeniumSample(PathUtils):
         zgroup = zarr.open(store, mode="r")
         # this is in version greater than 2.0.0
         x = zgroup["cell_summary"]
-        adata.obs[XeniumCONST.Z_LEVEL] = x[
-            :, x.attrs["column_names"].index(XeniumCONST.Z_LEVEL)
-        ]
+        adata.obs[XeniumCONST.Z_LEVEL] = x[:, x.attrs["column_names"].index(XeniumCONST.Z_LEVEL)]
         adata.obs[XeniumCONST.NUCLEUS_COUNT] = x[
             :, x.attrs["column_names"].index(XeniumCONST.NUCLEUS_COUNT)
         ]
@@ -366,9 +356,7 @@ class XeniumSample(PathUtils):
         data["feature_name"] = data["feature_name"].astype(str).astype("category")
         data["feature_name"] = data["feature_name"].cat.set_categories(unique_values)
         #
-        data = data.rename(
-            columns={"x_location": "x", "y_location": "y", "z_location": "z"}
-        )
+        data = data.rename(columns={"x_location": "x", "y_location": "y", "z_location": "z"})
         #
         default_columns = ["x", "y", "z", "feature_name", "cell_id"]
         ordered_columns = default_columns + list(set(data.columns) - set(default_columns))
@@ -399,12 +387,8 @@ class XeniumSample(PathUtils):
         self._parse_xenium_analyzer_specs()
         self._load_cells_table(sdata)
         #
-        self._load_polygons(
-            sdata, self.paths.cells_boundaries, XeniumCONST.CELLS_BOUNDARIES
-        )
-        self._load_polygons(
-            sdata, self.paths.nucleus_boundaries, XeniumCONST.NUCLEUS_BOUNDARIES
-        )
+        self._load_polygons(sdata, self.paths.cells_boundaries, XeniumCONST.CELLS_BOUNDARIES)
+        self._load_polygons(sdata, self.paths.nucleus_boundaries, XeniumCONST.NUCLEUS_BOUNDARIES)
         self._load_transcripts(sdata)
 
         # sidus keys
@@ -412,9 +396,7 @@ class XeniumSample(PathUtils):
 
 
 @_docstring.interpd
-def load_xenium(
-    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs
-) -> SpatialData:
+def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> SpatialData:
     """Load a spatial data of type ``datatype``
 
     Args:

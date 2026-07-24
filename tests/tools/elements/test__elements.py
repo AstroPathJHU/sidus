@@ -96,10 +96,7 @@ class TestElementRequestParser:
         assert ElementRequest(
             element_type="tables", element_id=request, sampleid="sampleA"
         ) == ElementRequest(
-            name="cells",
-            element_id="cell_table",
-            element_type="tables",
-            sampleid="sampleA",
+            name="cells", element_id="cell_table", element_type="tables", sampleid="sampleA"
         )
 
     def test_should_round_trip_serialized_request(self):
@@ -148,11 +145,7 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         out = ElementRequest(
-            element_type=element_type,
-            element_id=image,
-            name=key,
-            sampleid=sampleid,
-            sdata=sdata,
+            element_type=element_type, element_id=image, name=key, sampleid=sampleid, sdata=sdata
         )
         assert out.element_id == expected
 
@@ -161,9 +154,7 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
         name = "custom"
 
-        out = ElementRequest(
-            element_type="images", element_id=mock_image, name=name, sdata=sdata
-        )
+        out = ElementRequest(element_type="images", element_id=mock_image, name=name, sdata=sdata)
         expected = ElementRequest(
             name=f"{name}_images",
             element_id=f"input_{name}_images",
@@ -180,9 +171,7 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
-        out = ElementRequest(
-            element_id=image, name="img", sampleid="sampleA", sdata=sdata
-        )
+        out = ElementRequest(element_id=image, name="img", sampleid="sampleA", sdata=sdata)
 
         assert out == ElementRequest(
             name="img_images",
@@ -199,10 +188,7 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
 
         out = ElementRequest(
-            element_id=polygon_small,
-            name="cells",
-            sampleid="sampleA",
-            sdata=sdata,
+            element_id=polygon_small, name="cells", sampleid="sampleA", sdata=sdata
         )
 
         assert out == ElementRequest(
@@ -220,16 +206,13 @@ class TestElementRequestDirectInput:
         sample_path = create_astropath_sample(
             tmp_path, "1", cells=True, dbload=True, mergeconfig=True
         )
-        points_data = io.load_astropath(
-            1, sample_path, cells_table=True, cells_boundaries=False
-        )["sampleid_1_cells_positions"]
+        points_data = io.load_astropath(1, sample_path, cells_table=True, cells_boundaries=False)[
+            "sampleid_1_cells_positions"
+        ]
         sdata = SpatialData()
 
         out = ElementRequest(
-            element_id=points_data,
-            name="positions",
-            sampleid="sampleA",
-            sdata=sdata,
+            element_id=points_data, name="positions", sampleid="sampleA", sdata=sdata
         )
 
         assert out == ElementRequest(
@@ -247,14 +230,10 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
 
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        _ = ElementRequest(
-            element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-        )
+        _ = ElementRequest(element_type="images", element_id=image, sampleid="sampleA", sdata=sdata)
 
         with pytest.raises(ValueError, match="The key already exists in the SpatialData"):
-            ElementRequest(
-                element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-            )
+            ElementRequest(element_type="images", element_id=image, sampleid="sampleA", sdata=sdata)
 
     def test_should_raise_when_type_is_invalid(self, mock_image):
         """Invalid values raise TypeError with element type and key context."""
@@ -317,15 +296,10 @@ class TestBaseElement:
     def test_from_inputs_should_dispatch_to_registered_element_class(self):
         """BaseElement.from_inputs creates the registered concrete class."""
         out = BaseElement.from_inputs(
-            element_type="images",
-            name="image",
-            element_id="sample_image",
-            channels="DAPI",
+            element_type="images", name="image", element_id="sample_image", channels="DAPI"
         )
 
-        assert out == ImagesElement(
-            name="image", element_id="sample_image", channels="DAPI"
-        )
+        assert out == ImagesElement(name="image", element_id="sample_image", channels="DAPI")
 
     def test_alias_should_prefer_name_and_fallback_to_element_id(self):
         """Alias uses the logical name when available."""
@@ -340,19 +314,14 @@ class TestBaseElement:
             TablesElement(element_id="sample_table"),
         ],
     )
-    def test_string_representation_should_not_require_spatial_context(
-        self, element_config
-    ):
+    def test_string_representation_should_not_require_spatial_context(self, element_config):
         """Element representations should tolerate missing context attrs."""
         assert element_config.__class__.__name__ in str(element_config)
 
     def test_spatial_element_should_normalize_bbox_and_bounds(self):
         """Spatial element bbox and bounds inputs become BBox objects."""
         element_config = ShapesElement(
-            name="cells",
-            element_id="sample_cells",
-            bbox=[0, 0, 10, 10],
-            bounds=[1, 1, 9, 9],
+            name="cells", element_id="sample_cells", bbox=[0, 0, 10, 10], bounds=[1, 1, 9, 9]
         )
 
         assert element_config.bbox == BBox.from_input([0, 0, 10, 10])
@@ -389,9 +358,7 @@ class TestSpatialContext:
     def test_coordinate_system_update_should_clear_cached_extents(self):
         """Changing coordinate systems invalidates bbox and bounds state."""
         context = SpatialContext(
-            coordinate_system="global",
-            bbox=[0, 0, 10, 10],
-            bounds=[1, 1, 9, 9],
+            coordinate_system="global", bbox=[0, 0, 10, 10], bounds=[1, 1, 9, 9]
         )
 
         context.coordinate_system = "aligned"
@@ -400,9 +367,7 @@ class TestSpatialContext:
         assert context.bbox is None
         assert context.bounds is None
 
-    def test_from_resolved_elements_skips_coordinate_system_for_tables_only(
-        self, mock_sdata
-    ):
+    def test_from_resolved_elements_skips_coordinate_system_for_tables_only(self, mock_sdata):
         """Table-only selections should not resolve spatial coordinates."""
         context_request = SpatialContext(coordinate_system="global", bbox=[0, 0, 10, 10])
         elements = [TablesElement(name="table", element_id="test_rna")]

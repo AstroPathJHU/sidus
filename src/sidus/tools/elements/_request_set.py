@@ -10,8 +10,9 @@ from pydantic.fields import computed_field
 from pydantic.functional_validators import model_validator
 
 from sidus.shared.utils._utils import _merge_dicts
-from sidus.tools.elements._elements import DataElementType, ElementRequest
+from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
+from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 
 class ElementCandidate(BaseModel):
@@ -39,7 +40,9 @@ class ElementCandidate(BaseModel):
     sample_base: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
     base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
 
-    _attached_query_tokens: set[UUID] = PrivateAttr(default_factory=set)
+    _attached_query_index: set[tuple[ConfigurationSource, str, UUID]] = PrivateAttr(
+        default_factory=set
+    )
 
     @classmethod
     def from_inputs(
@@ -77,12 +80,7 @@ class ElementCandidate(BaseModel):
     @property
     def candidate_configs(self) -> list[QueryConfigNormalizer]:
         """List of query configs from highest to lowest precedence."""
-        return [
-            self.sample.kwargs,
-            self.sample_base,
-            self.element.kwargs,
-            self.base_config,
-        ]
+        return [self.sample.kwargs, self.sample_base, self.element.kwargs, self.base_config]
 
     @computed_field
     @property
@@ -97,29 +95,40 @@ class ElementCandidate(BaseModel):
         """
         return _merge_dicts(*[c.base_config for c in self.candidate_configs[::-1]])
 
-    def get_query_config(self, name: str) -> list[QueryConfigSet]:
-        """Return the candidates query config.
+    @property
+    def candidate_query_index(
+        self,
+    ) -> dict[tuple[ConfigurationSource, str, UUID], QueryConfigSet]:
+        """Return a dictionary of query configs for the candidate."""
+        out = {}
+        for name in QueryConfigNormalizer.FILTER_FIELDS:
+            if idx_queries := self.get_query_config_with_source(name):
+                queries, idx = idx_queries
+                for query in queries:
+                    out[(idx, name, query.source_token)] = query
+        return out
 
-        The highest precedence query config is returned from the candidate's
-        sample, sample_base, element, and base configs. If no query config
-        matches the element ID and table, an empty list is returned.
+    @property
+    def attached_query_index(self) -> set[tuple[ConfigurationSource, str, UUID]]:
+        """Return the set of query tokens attached to a final element."""
+        return self._attached_query_index
 
-        Args:
-            name: Query config attribute to resolve, either ``"column"`` or
-                ``"groups"``.
-        """
-        queries_list = [
-            getattr(q, name) for q in self.candidate_configs if getattr(q, name)
+    def get_query_config_with_source(
+        self, name: str
+    ) -> tuple[list[QueryConfigSet], ConfigurationSource] | None:
+        """Return the effective enum, query config pair for column or groups."""
+        effective_queries = [
+            (getattr(q, name), ConfigurationSource(i))
+            for (i, q) in enumerate(self.candidate_configs)
+            if getattr(q, name)
         ]
-        return queries_list[0] if queries_list else []
+        return effective_queries[0] if effective_queries else None
 
-    def mark_query_attached(self, query: QueryConfigSet) -> None:
+    def mark_query_attached(
+        self, idx: ConfigurationSource, name: str, query: QueryConfigSet
+    ) -> None:
         """Record that this candidate stored a query on a final element."""
-        self._attached_query_tokens.add(query.source_token)
-
-    def is_query_attached(self, query: QueryConfigSet) -> bool:
-        """Return whether this candidate stored the query on a final element."""
-        return query.source_token in self._attached_query_tokens
+        self._attached_query_index.add((idx, name, query.source_token))
 
 
 SAMPLE_MISMATCH_IN_SAMPLE_BASE = (
@@ -168,16 +177,19 @@ class ElementRequestSet(BaseModel):
     sample: list[ElementRequest] = Field(default_factory=list, frozen=True)
     element: list[ElementRequest] = Field(default_factory=list)
     #
-    sample_base: dict[str | None, QueryConfigNormalizer] = Field(
-        default_factory=dict, frozen=True
-    )
-    base_config: QueryConfigNormalizer = Field(
-        default_factory=QueryConfigNormalizer, frozen=True
-    )
+    sample_base: dict[str | None, QueryConfigNormalizer] = Field(default_factory=dict, frozen=True)
+    base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer, frozen=True)
     #
     _samples_sampleids: set[str]
     _sample_defaults: dict[str | None, ElementRequest]
     _candidates: dict[str | None, list[ElementCandidate]]
+    _attached_query_index: dict[
+        tuple[ConfigurationSource, str, UUID],
+        tuple[
+            tuple[DataElementType | None, str | None, str | None, str | None],
+            QueryConfigSet,
+        ],
+    ]
 
     @model_validator(mode="after")
     def _validate_sample_base(self) -> Self:
@@ -192,10 +204,9 @@ class ElementRequestSet(BaseModel):
             base = (sampleid, sample_string, element_string)
             raise ValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE % base)
         #
-        self._samples_sampleids = {
-            r.sampleid for r in self.sample if r.sampleid is not None
-        }
+        self._samples_sampleids = {r.sampleid for r in self.sample if r.sampleid is not None}
         self._candidates = defaultdict(list)
+        self._candidate_query_index = {}
         return self
 
     @model_validator(mode="after")
@@ -239,10 +250,21 @@ class ElementRequestSet(BaseModel):
         """Return the current list of merged request candidates."""
         return self._candidates
 
+    @property
+    def candidate_query_index(
+        self,
+    ) -> dict[
+        tuple[ConfigurationSource, str, UUID],
+        tuple[
+            tuple[DataElementType | None, str | None, str | None, str | None],
+            QueryConfigSet,
+        ],
+    ]:
+        """Return the current dictionary of query configs for all candidates."""
+        return self._candidate_query_index
+
     @staticmethod
-    def _elements_match(
-        element: ElementRequest, sample: ElementRequest, stage: int
-    ) -> bool:
+    def _elements_match(element: ElementRequest, sample: ElementRequest, stage: int) -> bool:
         """Return whether an element request can merge with a sample request.
 
         Args:
@@ -289,9 +311,7 @@ class ElementRequestSet(BaseModel):
         return [
             element
             for element in self.element
-            if DataElementType.is_type(
-                element.element_type, element_type, none_as_all=False
-            )
+            if DataElementType.is_type(element.element_type, element_type, none_as_all=False)
             and (element.sampleid is None or element.sampleid == sampleid)
         ]
 
@@ -300,15 +320,16 @@ class ElementRequestSet(BaseModel):
     ) -> None:
         """Add a candidate for a merged element/sample request."""
         sample_base = self.sample_base.get(merged.sampleid, QueryConfigNormalizer())
-        self._candidates[merged.sampleid].append(
-            ElementCandidate(
-                request=merged,
-                sample=sample,
-                element=element,
-                sample_base=sample_base,
-                base_config=self.base_config,
-            )
+        candidate = ElementCandidate(
+            request=merged,
+            sample=sample,
+            element=element,
+            sample_base=sample_base,
+            base_config=self.base_config,
         )
+        self._candidates[merged.sampleid].append(candidate)
+        for token, _id in candidate.candidate_query_index.items():
+            self._candidate_query_index.setdefault(token, (merged.resolution_key, _id))
 
     def _find_matching_element_request(
         self, sampleid: str | None, sample: ElementRequest, elements: list[ElementRequest]
@@ -377,9 +398,7 @@ class ElementRequestSet(BaseModel):
         elements = [
             e
             for e in element_type
-            if not any(
-                c.request.element_type == e for c in self.candidates.get(sampleid, [])
-            )
+            if not any(c.request.element_type == e for c in self.candidates.get(sampleid, []))
         ]
         sample_defaults = self._sample_defaults.get(sampleid, self._sample_defaults[None])
         #
@@ -388,12 +407,10 @@ class ElementRequestSet(BaseModel):
             merged = self.merge(sample_defaults, element, sampleid=sampleid)
             self._add_candidate(merged, sample_defaults, element)
 
-    def requests_for_sample(
+    def _requests_for_sample(
         self,
         sampleid: str | None,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ) = None,
+        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     ) -> None:
         """Get merged request candidates for one sample.
 
@@ -422,10 +439,7 @@ class ElementRequestSet(BaseModel):
             self._with_missing_type_defaults(sampleid, element_type)
 
     def requests_across_samples(
-        self,
-        element_type: (
-            DataElementType | str | Sequence[DataElementType | str] | None
-        ) = None,
+        self, element_type: DataElementType | str | Sequence[DataElementType | str] | None = None
     ) -> None:
         """Get merged request candidates for all samples.
 
@@ -434,8 +448,9 @@ class ElementRequestSet(BaseModel):
                 returned candidates. If ``None``, all candidates are returned.
         """
         self._candidates = defaultdict(list)
+        self._candidate_query_index = {}
         for sampleid in self.samples:
-            self.requests_for_sample(sampleid, element_type)
+            self._requests_for_sample(sampleid, element_type)
 
     def iter_candidates(self) -> Generator[tuple[str | None, ElementCandidate]]:
         """Iterate over all candidates across samples."""
@@ -462,3 +477,73 @@ class ElementRequestSet(BaseModel):
                     )
                 ),
             )
+
+
+class ResolvedValidator:
+    """A small class to encapsulate the valiation logic for resolved elements."""
+
+    def __init__(self, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
+        """Initialize the validator with a request set."""
+        self.request_set = request_set
+        self._resolved_keys = resolved_keys
+
+    def _validate_requested_elements(
+        self,
+        sampleid: str | None,
+        requested: (
+            Sequence[tuple[DataElementType | None, str | None, str | None, str | None]] | None
+        ),
+    ) -> None:
+        """Validate that explicit requested selectors resolved at least once."""
+        #
+        missing = tuple(key for key in requested if key not in self._resolved_keys[sampleid])
+        if not missing:
+            return
+        msg = (
+            "Could not find any matching elements for requested element "
+            f"selectors: {missing}. The following requested selectors resolved "
+            f"to at least one element: {self._resolved_keys[sampleid]}."
+        )
+        raise ValueError(msg)
+
+    def validate_requested_elements(self) -> None:
+        """Validate that explicit requested selectors resolved at least once."""
+        for sampleid, requested in self.request_set.iter_resolution_keys():
+            self._validate_requested_elements(sampleid, requested)
+
+    def validate_queries(self) -> tuple:
+        """Return attached field queries across candidates in resolution order.
+
+        Returns:
+            A set correspnding to the keys in ``candidate_query_index`` dictionary
+            for the queries that were attached and resolved to an element.
+        """
+        resolved_queries = {
+            token
+            for sample_candidates in self.request_set.candidates.values()
+            for candidate in sample_candidates
+            for token in candidate.attached_query_index
+        }
+        #
+        missing = tuple(
+            (query, data)
+            for query, data in self.request_set.candidate_query_index.items()
+            if query not in resolved_queries
+        )
+        #
+        if not missing:
+            return
+        #
+        details = "; ".join(
+            f"level {idx} - {name} query keys {queries} for resolution of request "
+            f"{resolution_key!r}"
+            for (idx, name, _), (resolution_key, queries) in missing
+        )
+        msg = f"Could not attach effective element query configurations: {details}."
+        raise ValueError(msg)
+
+    @classmethod
+    def validate(cls, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
+        """Validate that all requested elements and queries resolved at least once."""
+        cls(request_set, resolved_keys).validate_requested_elements()
+        cls(request_set, resolved_keys).validate_queries()

@@ -62,9 +62,7 @@ def _red_blue_rgbs() -> tuple[tuple[float, float, float], ...]:
 
 def _tab10_rgbs() -> tuple[tuple[float, float, float], ...]:
     """Return the first two colors from Matplotlib's tab10 colormap."""
-    return tuple(
-        mcolors.to_rgb(color) for color in get_cmap("tab10").colors[:2]
-    )
+    return tuple(mcolors.to_rgb(color) for color in get_cmap("tab10").colors[:2])
 
 
 def _hex_colors(rgbs: tuple[tuple[float, float, float], ...]) -> list[str]:
@@ -121,9 +119,7 @@ CMAP_INPUT_CASES = [
         _red_blue_rgbs(),
         id="float-rgb-list",
     ),
-    pytest.param(
-        ((255, 0, 0), (0, 0, 255)), _red_blue_rgbs(), id="byte-rgb-tuple"
-    ),
+    pytest.param(((255, 0, 0), (0, 0, 255)), _red_blue_rgbs(), id="byte-rgb-tuple"),
     pytest.param(
         np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
         _red_blue_rgbs(),
@@ -167,17 +163,11 @@ class TestColorMapNormalizer:
     """Coverage for normalized maps and backend exports."""
 
     @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_normalize_supported_color_map_input_types(
-        self, cmap, expected_rgbs
-    ):
+    def test_normalize_supported_color_map_input_types(self, cmap, expected_rgbs):
         """Supported cmap inputs should normalize to NormalizedColorMaps."""
-        out = ColorMapNormalizer(
-            cmap, values=VALUES, n_colors=2, column_name="group"
-        ).normalize()
+        out = ColorMapNormalizer(cmap, values=VALUES, n_colors=2, column_name="group").normalize()
         assert out.values == VALUES
-        np.testing.assert_allclose(
-            [color.rgb for color in out.colors], expected_rgbs
-        )
+        np.testing.assert_allclose([color.rgb for color in out.colors], expected_rgbs)
 
     @pytest.mark.parametrize("backend", BACKENDS)
     @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
@@ -185,9 +175,7 @@ class TestColorMapNormalizer:
         self, cmap, expected_rgbs, backend
     ):
         """Supported cmap inputs should export through every backend."""
-        normalizer = ColorMapNormalizer(
-            cmap, values=VALUES, n_colors=2, column_name="group"
-        )
+        normalizer = ColorMapNormalizer(cmap, values=VALUES, n_colors=2, column_name="group")
         backend_exports: dict[str, Callable[[], object]] = {
             "geopandas": normalizer.to_geopandas,
             "datashader": normalizer.to_datashader,
@@ -195,9 +183,7 @@ class TestColorMapNormalizer:
             "image": normalizer.to_image_matrix,
         }
         out = backend_exports[backend]()
-        _assert_backend_output(
-            out, backend=backend, expected_rgbs=expected_rgbs
-        )
+        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
 
     def test_sort_when_mapping_keys_are_not_provided(self):
         """Mapping-backed categories should use sorted keys without values."""
@@ -230,14 +216,10 @@ class TestColorMapNormalizer:
             (_dataframe_cmap(), "missing", "specified by column_name"),
         ],
     )
-    def test_raise_when_dataframe_color_map_schema_is_invalid(
-        self, cmap, column_name, match
-    ):
+    def test_raise_when_dataframe_color_map_schema_is_invalid(self, cmap, column_name, match):
         """DataFrame cmap inputs require a color and column_name column."""
         with pytest.raises(ValueError, match=match):
-            ColorMapNormalizer(
-                cmap, values=VALUES, column_name=column_name
-            ).normalize()
+            ColorMapNormalizer(cmap, values=VALUES, column_name=column_name).normalize()
 
     def test_raise_when_user_list_is_too_short(self):
         """User-provided lists should not be auto-extended."""
@@ -255,14 +237,9 @@ class TestDataFrameColorMapNormalizer:
     ):
         """Supported cmap inputs should export through dataframe backends."""
         out = DataFrameColorMapNormalizer(
-            cmap=cmap,
-            column="group",
-            data_df=_dataframe_values(),
-            plotting_backend=backend,
+            cmap=cmap, column="group", data_df=_dataframe_values(), plotting_backend=backend
         ).validate_cmap()
-        _assert_backend_output(
-            out, backend=backend, expected_rgbs=expected_rgbs
-        )
+        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
 
     @pytest.mark.parametrize("backend", DATAFRAME_BACKENDS)
     @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
@@ -271,31 +248,19 @@ class TestDataFrameColorMapNormalizer:
     ):
         """The public dataframe cmap wrapper should preserve backend exports."""
         out = validate_dataframe_cmap(
-            cmap=cmap,
-            column="group",
-            data_df=_dataframe_values(),
-            plotting_backend=backend,
+            cmap=cmap, column="group", data_df=_dataframe_values(), plotting_backend=backend
         )
-        _assert_backend_output(
-            out, backend=backend, expected_rgbs=expected_rgbs
-        )
+        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
 
     def test_preserve_categorical_order_when_dataframe_column_is_categorical(
         self,
     ):
         """Categorical columns should define value order for dataframe cmaps."""
         data_df = pd.DataFrame(
-            {
-                "group": pd.Categorical(
-                    ["b", "a"], categories=["b", "a"], ordered=True
-                )
-            }
+            {"group": pd.Categorical(["b", "a"], categories=["b", "a"], ordered=True)}
         )
         out = DataFrameColorMapNormalizer(
-            cmap=_dataframe_cmap(),
-            column="group",
-            data_df=data_df,
-            plotting_backend="bokeh",
+            cmap=_dataframe_cmap(), column="group", data_df=data_df, plotting_backend="bokeh"
         ).validate_cmap()
         assert out == ["#0000ff", "#ff0000"]
 
@@ -331,9 +296,7 @@ class TestImageColorMapNormalizer:
                 id="class-string-values",
             ),
             pytest.param(
-                lambda cmap, values: validate_image_cmap(
-                    cmap, values=values, n_colors=2
-                ),
+                lambda cmap, values: validate_image_cmap(cmap, values=values, n_colors=2),
                 VALUES,
                 id="wrapper-string-values",
             ),
@@ -345,9 +308,7 @@ class TestImageColorMapNormalizer:
     ):
         """Supported cmap inputs should normalize through image pathways."""
         out = normalizer_factory(cmap, values)
-        _assert_backend_output(
-            out, backend="image", expected_rgbs=expected_rgbs
-        )
+        _assert_backend_output(out, backend="image", expected_rgbs=expected_rgbs)
 
     @pytest.mark.parametrize(
         "normalizer_factory",
@@ -359,33 +320,25 @@ class TestImageColorMapNormalizer:
                 id="class",
             ),
             pytest.param(
-                lambda cmap, values: validate_image_cmap(
-                    cmap, values=values, n_colors=2
-                ),
+                lambda cmap, values: validate_image_cmap(cmap, values=values, n_colors=2),
                 id="wrapper",
             ),
         ],
     )
-    @pytest.mark.parametrize(
-        ("cmap", "expected_rgbs"), INTEGER_CMAP_INPUT_CASES
-    )
+    @pytest.mark.parametrize(("cmap", "expected_rgbs"), INTEGER_CMAP_INPUT_CASES)
     def test_normalize_supported_color_map_input_types_with_integer_values(
         self, cmap, expected_rgbs, normalizer_factory
     ):
         """Image cmap inputs should normalize when values are integers."""
         out = normalizer_factory(cmap, (1, 2))
-        _assert_backend_output(
-            out, backend="image", expected_rgbs=expected_rgbs
-        )
+        _assert_backend_output(out, backend="image", expected_rgbs=expected_rgbs)
 
     @pytest.mark.parametrize("n_channels", sorted(MIFDEFCONST.MIXING_MATRIX))
     @pytest.mark.parametrize(
         "values_factory",
         [
             pytest.param(
-                lambda n_channels: tuple(
-                    f"marker_{i}" for i in range(n_channels)
-                ),
+                lambda n_channels: tuple(f"marker_{i}" for i in range(n_channels)),
                 id="string-values",
             ),
             pytest.param(
@@ -400,15 +353,10 @@ class TestImageColorMapNormalizer:
         """Default image cmaps should use exact known mixing matrices."""
         values = values_factory(n_channels)
 
-        out = ImageColorMapNormalizer(
-            None, values=values, n_channels=n_channels
-        ).validate_cmap()
+        out = ImageColorMapNormalizer(None, values=values, n_channels=n_channels).validate_cmap()
 
         expected = np.asarray(
-            [
-                mcolors.to_rgb(color)
-                for color in MIFDEFCONST.MIXING_MATRIX[n_channels].values()
-            ]
+            [mcolors.to_rgb(color) for color in MIFDEFCONST.MIXING_MATRIX[n_channels].values()]
         )
         np.testing.assert_allclose(out, expected)
 
@@ -435,9 +383,7 @@ class TestReshapeParamToNdim:
             pytest.param(1, (1, 3, 1), id="middle-axis"),
         ],
     )
-    def test_reshape_numpy_vector_to_channel_axis(
-        self, channel_axis, expected_shape
-    ):
+    def test_reshape_numpy_vector_to_channel_axis(self, channel_axis, expected_shape):
         """NumPy vectors should reshape for channel-axis broadcasting."""
         values = np.asarray([1.0, 2.0, 3.0])
 
@@ -569,9 +515,7 @@ class TestColorTransformRgbDetection:
             coords={"c": ["CD3", "CD8", "DAPI"], "y": [0, 1], "x": [0, 1]},
         )
 
-        out = ColorTransform(
-            image=image, ctransform="linear"
-        ).get_display_image()
+        out = ColorTransform(image=image, ctransform="linear").get_display_image()
 
         assert out.shape == (2, 2, 3)
 
@@ -634,9 +578,7 @@ class TestColorTransformValues:
         )
         cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 0.5, 0.0]], dtype=float)
 
-        out = ColorTransform(
-            image=image, cmap=cmap, ctransform="linear"
-        ).get_display_image()
+        out = ColorTransform(image=image, cmap=cmap, ctransform="linear").get_display_image()
 
         expected = np.asarray(
             [
@@ -657,9 +599,7 @@ class TestColorTransformValues:
         )
         cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=float)
 
-        out = ColorTransform(
-            image=image, cmap=cmap, ctransform="linear"
-        ).get_display_image()
+        out = ColorTransform(image=image, cmap=cmap, ctransform="linear").get_display_image()
 
         expected = np.asarray([[[1, 1, 0], [0, 1, 0]]], dtype=np.float32)
         np.testing.assert_array_equal(out, expected)
@@ -751,9 +691,7 @@ class TestColorTransformValues:
             ctransform_kwargs={"contrast": 4},
         )
 
-        assert ctransform.ctransform_kwargs["linear_width"] == pytest.approx(
-            0.25
-        )
+        assert ctransform.ctransform_kwargs["linear_width"] == pytest.approx(0.25)
         assert "contrast" not in ctransform.ctransform_kwargs
 
     def test_preserve_linear_width_when_contrast_is_also_provided(self):

@@ -1,6 +1,7 @@
 """Common base types for the elements module."""
 
 from collections.abc import Sequence
+from enum import IntEnum
 from typing import Any, Self
 
 from spatialdata.models import get_model
@@ -9,6 +10,20 @@ from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import BaseStrEnum, ElementType
 from sidus.shared.utils._spatial import _validate_transform_attrs
+
+
+class ConfigurationSource(IntEnum):
+    """Configuration level specifications for requests.
+
+    These are used to determine how requests are merged and resolved.
+    The precedence from highest to lowest is sample-element request,
+    sample-base config, element-wise request, then global base config.
+    """
+
+    SAMPLE_ELEMENT = 0
+    SAMPLE_BASE = 1
+    ELEMENT = 2
+    GLOBAL_BASE = 3
 
 
 class DataElementType(BaseStrEnum):
@@ -60,9 +75,7 @@ class DataElementType(BaseStrEnum):
         raise ElementTypeError(element_type)
 
     @classmethod
-    def from_data(
-        cls, data: Any, *, coordinate_system: str | bool | None = None
-    ) -> Self | None:
+    def from_data(cls, data: Any, *, coordinate_system: str | bool | None = None) -> Self | None:
         """Return the element type for a direct spatial element object.
 
         The element is first validated for a coordinate system. In brief

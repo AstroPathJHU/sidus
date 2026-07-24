@@ -59,9 +59,7 @@ class Color:
         return cls(rgb=rgb, hex=mcolors.to_hex(rgb))
 
     @classmethod
-    def normalize_to_tuples(
-        cls, colors: Sequence[ColorType | np.ndarray]
-    ) -> tuple[Self, ...]:
+    def normalize_to_tuples(cls, colors: Sequence[ColorType | np.ndarray]) -> tuple[Self, ...]:
         """Convert a sequence of colors into a tuple of Color objects."""
         return tuple(Color.from_color_input(color) for color in colors)
 
@@ -264,9 +262,7 @@ class ColorMapNormalizer:
         #
         return DEFAULT_CONTINUOUS
 
-    def _dataframe_to_mapping(
-        self, cmap: DataFrame
-    ) -> Mapping[str, ColorType | np.ndarray]:
+    def _dataframe_to_mapping(self, cmap: DataFrame) -> Mapping[str, ColorType | np.ndarray]:
         """Convert a DataFrame with 'color' and value columns into a mapping.
 
         Requires a 'color' column and a column specified by 'column_name' to
@@ -368,9 +364,7 @@ class ColorMapNormalizer:
             colors_in = colors_in[: self.n_colors]
         #
         return NormalizedColorMap(
-            colors=Color.normalize_to_tuples(colors_in),
-            values=self.values,
-            source=self.cmap,
+            colors=Color.normalize_to_tuples(colors_in), values=self.values, source=self.cmap
         )
 
     def normalize(self, cmap=None) -> NormalizedColorMap:
@@ -412,9 +406,7 @@ class ColorMapNormalizer:
 
     def to_datashader(
         self,
-    ) -> (
-        Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | mcolors.Colormap
-    ):
+    ) -> Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | mcolors.Colormap:
         """Export a color map for Datashader."""
         continuous_cmap = self._continuous_colormap()
         #
@@ -591,8 +583,7 @@ class ImageColorMapNormalizer:
             is_int_values = True
         else:
             is_int_values = all(
-                isinstance(v, int) or (isinstance(v, str) and v.isdigit())
-                for v in self.values
+                isinstance(v, int) or (isinstance(v, str) and v.isdigit()) for v in self.values
             )
         #
         max_color = ColorShapes.MAX_DEFAULT_COLORS.value
@@ -717,9 +708,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         sinh = da.sinh if isinstance(y, da.Array) else np.sinh
         return self.linear_width * sinh(y / self.scaling)
 
-    def _reshape_param(
-        self, value: np.ndarray | da.Array, ndim: int
-    ) -> np.ndarray | da.Array:
+    def _reshape_param(self, value: np.ndarray | da.Array, ndim: int) -> np.ndarray | da.Array:
         """Reshape param to be broadcastable with the input data."""
         return _reshape_param_to_ndim(value, ndim, self.channel_axis)
 
@@ -870,15 +859,11 @@ class ColorTransform:
         )
         raise ValueError(msg)
 
-    def _color_transform(
-        self, scaled_vector: np.ndarray | da.Array
-    ) -> np.ndarray | da.Array:
+    def _color_transform(self, scaled_vector: np.ndarray | da.Array) -> np.ndarray | da.Array:
         """Apply the color transformation to the image data."""
         scaled_data = self._data_from_scaled_vector(scaled_vector)
         gamma = _reshape_param_to_ndim(self.gamma, scaled_vector.ndim, -1)
-        scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(
-            np.float32
-        )
+        scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(np.float32)
         rgb_vec = da.dot(scaled_data, self.cmap)
         rgb_vec = da.clip(rgb_vec, 0, 1).astype(np.float32)
         shape = [self.image.sizes[d] for d in self.image.dims if d != "c"]

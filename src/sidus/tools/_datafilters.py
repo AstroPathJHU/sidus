@@ -160,10 +160,7 @@ class TablesFilter:
             | None
         ) = None,
         groups: (
-            QueryConfigSet
-            | Mapping[str, Any]
-            | Sequence[QueryConfigSet | Mapping[str, Any]]
-            | None
+            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
         ) = None,
         **kwargs,
     ):
@@ -172,10 +169,7 @@ class TablesFilter:
         self.table_name = table_name
         columns = QueryConfigSet(column)
         if len(columns) > 1:
-            msg = (
-                "Only one column filter is allowed. "
-                f"Got {len(columns)} filters: {columns}"
-            )
+            msg = f"Only one column filter is allowed. Got {len(columns)} filters: {columns}"
             raise NotImplementedError(msg)
         if len(columns) == 1:
             query = columns[0]
@@ -193,9 +187,9 @@ class TablesFilter:
         if common_mask is None:
             common_mask = np.ones(self.table.n_obs, dtype=bool)
         #
-        sample_mask = (
-            self.table.obs[get_sidus_keys(self.table)[2]] == self.sampleid
-        ).to_numpy(dtype=bool, na_value=False)
+        sample_mask = (self.table.obs[get_sidus_keys(self.table)[2]] == self.sampleid).to_numpy(
+            dtype=bool, na_value=False
+        )
         return sample_mask & common_mask
 
     def _eval_op(self, query: QueryConfig) -> ak.Array:
@@ -245,9 +239,7 @@ class TablesFilter:
             return awkward_mask, None
         return common_mask, awkward_mask
 
-    def _get_table_rep(
-        self, common_mask: np.ndarray | None = None
-    ) -> np.ndarray | csr_matrix:
+    def _get_table_rep(self, common_mask: np.ndarray | None = None) -> np.ndarray | csr_matrix:
         table = self.table if common_mask is None else self.table[common_mask]
         #
         if self.column.layer_name in (None, "X"):
@@ -276,9 +268,7 @@ class TablesFilter:
         #
         if idx is not None:
             if _x.shape[1] <= idx.max():
-                msg = (
-                    f"Index {idx.max()} is out of bounds for layer with shape {_x.shape}"
-                )
+                msg = f"Index {idx.max()} is out of bounds for layer with shape {_x.shape}"
                 raise IndexError(msg)
             _x = _x[:, idx]
         #
@@ -317,9 +307,7 @@ class TablesFilter:
         #
         if self.column.field is not None:
             column_names = (
-                [self.column.field]
-                if isinstance(self.column.field, str)
-                else self.column.field
+                [self.column.field] if isinstance(self.column.field, str) else self.column.field
             )
             if self.column.var_column not in (None, "None"):
                 temp = self.table.var.set_index(self.column.var_column)

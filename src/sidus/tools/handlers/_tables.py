@@ -9,10 +9,7 @@ from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import (
-    _get_table_groups,
-    get_sidus_keys,
-)
+from sidus.shared.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.shared.utils._utils import SIDUSRAND
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools._datafilters import TablesFilter
@@ -47,9 +44,7 @@ class TablesHandler(DataHandlerBase):
         """
         self.layer_name = None
         #
-        self.sidus_key_groups = _get_table_groups(
-            self.sdata.tables, elements=self.element_ids()
-        )
+        self.sidus_key_groups = _get_table_groups(self.sdata.tables, elements=self.element_ids())
         #
         key_table_name = self._find_table_for_keys_inference(dtype)
         if key_table_name is not None:
@@ -59,8 +54,7 @@ class TablesHandler(DataHandlerBase):
         #
         if dtype is not None and dtype != keys[0]:
             msg = (
-                f"datatype key of detected table ({keys[0]}) does not match "
-                f"dtype input ({dtype})."
+                f"datatype key of detected table ({keys[0]}) does not match dtype input ({dtype})."
             )
             raise ValueError(msg)
         self.dtype: str = keys[0]
@@ -133,9 +127,7 @@ class TablesHandler(DataHandlerBase):
             #
             dtype_tables = self.sidus_key_groups[1][dtype]
             #
-            _elements = {
-                e.element_id for e in self.elements if e.element_id in dtype_tables
-            }
+            _elements = {e.element_id for e in self.elements if e.element_id in dtype_tables}
             if _elements:
                 valid_tables = []
                 for element in _elements:
@@ -163,9 +155,7 @@ class TablesHandler(DataHandlerBase):
         return merged_tables[0]
 
     def search_tables(
-        self,
-        table_name: str | AnnData | None = None,
-        sampleid: str | int | None = None,
+        self, table_name: str | AnnData | None = None, sampleid: str | int | None = None
     ) -> list[str]:
         """Search for tables matching the input `table_name` and `sampleid`.
 
@@ -187,9 +177,7 @@ class TablesHandler(DataHandlerBase):
         return lookup_element(elements, table_name, sampleid, expected=True)
 
     def table(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | int | None = None,
+        self, table_name: str | list[str] | AnnData | None = None, sampleid: str | int | None = None
     ) -> AnnData:
         """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
         if isinstance(table_name, AnnData):
@@ -215,9 +203,7 @@ class TablesHandler(DataHandlerBase):
         #
         return self.sdata[tables[0]]
 
-    def get_tables_to_iter(
-        self, *, on_project: bool = True, on_samples: bool = True
-    ) -> list:
+    def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""
         if self.table_name is not None:
             return [self.table_name]
@@ -232,9 +218,7 @@ class TablesHandler(DataHandlerBase):
 
         return list(table_names)
 
-    def get_samples_to_iter(
-        self, *, on_project: bool = True, on_samples: bool = True
-    ) -> list:
+    def get_samples_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of sampleids to iter on based on the input."""
         if self.sampleid is not None:
             return [self.sampleid]
@@ -271,9 +255,7 @@ class TablesHandler(DataHandlerBase):
             *args: Positional arguments to pass to func.
             **kwargs: Keyword arguments to pass to func.
         """
-        table_names = self.get_tables_to_iter(
-            on_project=on_project, on_samples=on_samples
-        )
+        table_names = self.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
         for c_table_name in table_names:
             #
             try:
@@ -308,9 +290,7 @@ class TablesHandler(DataHandlerBase):
             *args: Positional arguments to pass to func.
             **kwargs: Keyword arguments to pass to func.
         """
-        table_names = self.get_tables_to_iter(
-            on_project=on_project, on_samples=on_samples
-        )
+        table_names = self.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
         for c_table_name in table_names:
             #
             table = self.table(c_table_name)
@@ -320,8 +300,7 @@ class TablesHandler(DataHandlerBase):
                 func(*args, **kwargs)
             except Exception as e:  # pylint: disable=broad-except
                 msg = (
-                    f"Error applying {cls.__name__}.{method.__name__} to "
-                    f"table {c_table_name}: {e}"
+                    f"Error applying {cls.__name__}.{method.__name__} to table {c_table_name}: {e}"
                 )
                 raise RuntimeError(msg) from e
 
@@ -393,10 +372,7 @@ class TablesHandler(DataHandlerBase):
 
 
 def tables_filter_from_handler(
-    tables: TablesHandler,
-    table: str | AnnData | None = None,
-    sampleid: str | None = None,
-    **kwargs,
+    tables: TablesHandler, table: str | AnnData | None = None, sampleid: str | None = None, **kwargs
 ) -> TablesFilter:
     """Build a local-scope handler by normalizing and resolving inputs.
 
@@ -441,10 +417,7 @@ def tables_filter_from_inputs(
         | None
     ) = None,
     groups: (
-        QueryConfigSet
-        | Mapping[str, Any]
-        | Sequence[QueryConfigSet | Mapping[str, Any]]
-        | None
+        QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
     ) = None,
     **kwargs,
 ) -> TablesFilter:
@@ -493,9 +466,7 @@ class TablesAnalyzer:
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)
-        self.tables = TablesHandler.from_inputs(
-            *args, cls_kwargs={"dtype": dtype}, **kwargs
-        )
+        self.tables = TablesHandler.from_inputs(*args, cls_kwargs={"dtype": dtype}, **kwargs)
 
     def tables_filter(self, *args, **kwargs) -> TablesFilter:
         """Get a :class:`~.TablesFilter` instance for the specified table."""
@@ -525,13 +496,13 @@ def set_adata_nunique(adata: AnnData, unique_key: str = "data_nunique") -> None:
     if unique_key not in adata.uns:
         adata.uns[unique_key] = {}
     #
-    if "obs" not in adata.uns[unique_key] or len(
-        adata.uns[unique_key]["obs"]["inds"]
-    ) != len(adata.obs.columns):
+    if "obs" not in adata.uns[unique_key] or len(adata.uns[unique_key]["obs"]["inds"]) != len(
+        adata.obs.columns
+    ):
         adata.uns[unique_key]["obs"] = _unique_adata_obs_var(adata, "obs")
-    if "var" not in adata.uns[unique_key] or len(
-        adata.uns[unique_key]["var"]["inds"]
-    ) != len(adata.var.columns):
+    if "var" not in adata.uns[unique_key] or len(adata.uns[unique_key]["var"]["inds"]) != len(
+        adata.var.columns
+    ):
         adata.uns[unique_key]["var"] = _unique_adata_obs_var(adata, "var")
 
 
@@ -561,8 +532,7 @@ def _select_adata_elements_by_nunique(
     #
     if max_nunique is not None and min_nunique is not None:
         return unique_elements["inds"][
-            (unique_elements["vals"] < max_nunique)
-            & (unique_elements["vals"] > min_nunique)
+            (unique_elements["vals"] < max_nunique) & (unique_elements["vals"] > min_nunique)
         ].tolist()
     #
     if min_nunique is not None:

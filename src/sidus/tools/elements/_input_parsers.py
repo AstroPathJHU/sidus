@@ -19,10 +19,7 @@ from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import DataElementType
 
 type ElementInputTypes = (
-    str
-    | int
-    | Sequence[str | int | Mapping[str, Any] | ElementRequest]
-    | Mapping[str, Any]
+    str | int | Sequence[str | int | Mapping[str, Any] | ElementRequest] | Mapping[str, Any]
 )
 type AllElementInputTypes = (
     str
@@ -45,9 +42,7 @@ class _ElementInputParser:
 
     @staticmethod
     def _parse_direct_element_input(
-        data: ElementType,
-        context: SpatialContext,
-        element_ids: dict[DataElementType, Any],
+        data: ElementType, context: SpatialContext, element_ids: dict[DataElementType, Any]
     ) -> tuple[SpatialData, dict[DataElementType, Any]]:
         """Return an empty container and direct-element request mapping.
 
@@ -78,9 +73,7 @@ class _ElementInputParser:
             )
             raise TypeError(msg)
         #
-        element_type = DataElementType.from_data(
-            data, coordinate_system=context.coordinate_system
-        )
+        element_type = DataElementType.from_data(data, coordinate_system=context.coordinate_system)
         #
         elements = element_ids[element_type]
         if elements is None:
@@ -291,14 +284,16 @@ class ElementRequestNormalizer:
                     base = (entry, type(entry).__name__)
                     raise ValueError(self.UNSUPPORTED_SAMPLE_REQUEST % base)
                 sample_mappings.append((sample, config))
+            #
             # a list of ElementRequest objects or ElementTypes
-            other = [
-                v for v in value if not isinstance(v, str | int) and not _is_mapping(v)
-            ]
+            #
+            other = [v for v in value if not isinstance(v, str | int) and not _is_mapping(v)]
             sample_elements = self.normalize(other)
             s = {r.sampleid for r in sample_elements if r.sampleid is not None}
             sample_configs = {sid: QueryConfigNormalizer() for sid in s}
+            #
             # scalars are used as sample keys for the sample configs
+            #
             value = {v: None for v in value if isinstance(v, str | int)}
             value.update(sample_mappings)
         #
@@ -320,9 +315,7 @@ class ElementRequestNormalizer:
         #
         return sample_configs, sample_elements
 
-    def _normalize_elements(
-        self, value: Mapping[DataElementType, Any]
-    ) -> list[ElementRequest]:
+    def _normalize_elements(self, value: Mapping[DataElementType, Any]) -> list[ElementRequest]:
         """Normalize explicit element configs.
 
         Element configs are keyed by :class:`~.DataElementType` after

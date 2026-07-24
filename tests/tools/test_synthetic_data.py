@@ -35,33 +35,21 @@ class TestValidateInputListParam:
         """Scalar values expand to the required list length."""
         g = synth.SyntheticDataGenerator(shape=(8, 8))
         # pyright: ignore[reportPrivateUsage]
-        out = g._validate_input_list_param(
-            1.25,
-            3,
-            "x",
-        )
+        out = g._validate_input_list_param(1.25, 3, "x")
         assert out == [1.25, 1.25, 1.25]
 
     def test_singleton_list_expands_to_length(self):
         """Singleton lists are repeated to match the required length."""
         g = synth.SyntheticDataGenerator(shape=(8, 8))
         # pyright: ignore[reportPrivateUsage]
-        out = g._validate_input_list_param(
-            [7],
-            3,
-            "x",
-        )
+        out = g._validate_input_list_param([7], 3, "x")
         assert out == [7, 7, 7]
 
     def test_exact_length_list_is_preserved(self):
         """Lists of exact required length are preserved."""
         g = synth.SyntheticDataGenerator(shape=(8, 8))
         # pyright: ignore[reportPrivateUsage]
-        out = g._validate_input_list_param(
-            [1, 2, 3],
-            3,
-            "x",
-        )
+        out = g._validate_input_list_param([1, 2, 3], 3, "x")
         assert out == [1, 2, 3]
 
     def test_mismatched_length_raises(self):
@@ -69,22 +57,14 @@ class TestValidateInputListParam:
         g = synth.SyntheticDataGenerator(shape=(8, 8))
         with pytest.raises(ValueError, match=r"Length of x must match"):
             # pyright: ignore[reportPrivateUsage]
-            g._validate_input_list_param(
-                [1, 2],
-                3,
-                "x",
-            )
+            g._validate_input_list_param([1, 2], 3, "x")
 
     def test_string_raises_typeerror(self):
         """Strings are rejected because they are iterable but not valid."""
         g = synth.SyntheticDataGenerator(shape=(8, 8))
         with pytest.raises(TypeError, match=r"x cannot be a string"):
             # pyright: ignore[reportPrivateUsage]
-            g._validate_input_list_param(
-                "abc",
-                3,
-                "x",
-            )
+            g._validate_input_list_param("abc", 3, "x")
 
 
 class TestSyntheticTissueMaskGenerator:
@@ -102,22 +82,15 @@ class TestSyntheticTissueMaskGenerator:
 
         assert tissue_generator.tissue_mask.shape == (512, 512)
         tissue_area = tissue_generator.tissue_mask.sum()
-        assert np.allclose(
-            tissue_area / tissue_generator.buffer_area,
-            0.65,
-            atol=0.005,
-        )
+        assert np.allclose(tissue_area / tissue_generator.buffer_area, 0.65, atol=0.005)
 
         # only 4 unique values in region masks
         assert np.array_equal(
-            np.unique(tissue_generator.region_mask),
-            np.array([0, 1, 2, 3], dtype=np.uint8),
+            np.unique(tissue_generator.region_mask), np.array([0, 1, 2, 3], dtype=np.uint8)
         )
 
         # region areas should be close to specified percentages of tissue area
-        region_areas = [
-            (tissue_generator.region_mask == i).sum() for i in range(1, 4)
-        ]
+        region_areas = [(tissue_generator.region_mask == i).sum() for i in range(1, 4)]
         assert np.allclose(sum(region_areas) / tissue_area, 0.95, atol=0.005)
         assert np.allclose(region_areas[0] / tissue_area, 0.80, atol=0.005)
         assert np.allclose(region_areas[1] / tissue_area, 0.10, atol=0.005)
@@ -126,10 +99,7 @@ class TestSyntheticTissueMaskGenerator:
     def test_region_pcts_are_normalized_when_sum_exceeds_100(self):
         """Region percentages are normalized to sum to 100 when needed."""
         g = synth.SyntheticTissueMaskGenerator(
-            shape=(64, 64),
-            seed=0,
-            n_regions=2,
-            region_pcts=[80.0, 80.0],
+            shape=(64, 64), seed=0, n_regions=2, region_pcts=[80.0, 80.0]
         )
         assert np.isclose(sum(g.region_pcts), 100.0)
         assert np.allclose(g.region_pcts, [50.0, 50.0])
@@ -151,10 +121,7 @@ class TestSyntheticTissueMaskGenerator:
     def test_edge_buffer_is_empty_in_tissue_mask(self):
         """Edge buffer area should contain no tissue pixels."""
         g = synth.SyntheticTissueMaskGenerator(
-            shape=(64, 64),
-            seed=0,
-            edge_buffer=8,
-            tissue_pct=90.0,
+            shape=(64, 64), seed=0, edge_buffer=8, tissue_pct=90.0
         )
         t = g.tissue_mask
         b = 8
@@ -196,8 +163,7 @@ class TestSyntheticTissueImageGenerator:
 
         # third layer should have signal in regions 1 and 3 pixels
         region_1_and_3_area = (
-            (image_generator.region_mask == 1)
-            | (image_generator.region_mask == 3)
+            (image_generator.region_mask == 1) | (image_generator.region_mask == 3)
         ).sum()
         assert region_1_and_3_area == (image_generator.image[2] > 0).sum()
 
@@ -251,7 +217,5 @@ class TestSyntheticTissueImageGenerator:
         """channel_regions length must match n_channels."""
         with pytest.raises(ValueError, match=r"Length of channel_regions"):
             _ = synth.SyntheticTissueImageGenerator(
-                shape=(64, 64),
-                n_channels=3,
-                channel_regions=[0, 1],
+                shape=(64, 64), n_channels=3, channel_regions=[0, 1]
             )

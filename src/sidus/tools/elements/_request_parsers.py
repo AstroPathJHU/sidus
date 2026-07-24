@@ -9,9 +9,7 @@ from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import AnnotationTableLookupError
-from sidus.logging.exceptions._element_lookup import (
-    InvalidTableNameConsistencyError,
-)
+from sidus.logging.exceptions._element_lookup import InvalidTableNameConsistencyError
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import get_sidus_keys
 from sidus.shared.utils._utils import _get_index_name
@@ -19,18 +17,14 @@ from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     BaseElement,
     DataElementType,
+    ElementObjectType,
     ElementRequest,
-    ImagesElement,
-    LabelsElement,
     PointsElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
 )
-from sidus.tools.elements._query_config import (
-    QueryConfig,
-    QueryConfigSet,
-)
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._request_set import ElementCandidate
 
 
@@ -85,7 +79,7 @@ class _ElementSelector:
         self.element_type = DataElementType.parse(element_type)
         self.strict = strict
 
-    def valid_element_keys(self, element_type: DataElementType | str) -> list[str]:
+    def _valid_element_keys(self, element_type: DataElementType | str) -> list[str]:
         """Return available element keys for one ``SpatialData`` type.
 
         Args:
@@ -118,71 +112,75 @@ class _ElementSelector:
         #
         return []
 
-    def safe_lookup_element(
+    def _safe_lookup_element(
         self,
         request: ElementRequest,
         element_type: DataElementType | None = None,
         *,
         strict: bool | None = None,
     ) -> list[str]:
-        """Lookup matching element keys using fallback label rules.
+        """Private method to safely lookup element keys.
+
+        Additional arguments are used internally to iterate over all elements
+        when element type is not explicitly set on the request.
 
         Args:
             request: Element request to resolve.
-            element_type: The type of element to look up.
-            strict: Whether to require a match for the request or if
-                missing elements can be ignored. This is used when the
-                element type is not explicitly set for the request so that
-                each element can be searched, the top level strict flag from
-                user input is still enforced if no matches are found.
-
-
-        Returns:
-            Matching concrete element keys. For shapes, points, and tables with
-            no explicit selector, all keys are returned only when ``strict`` is
-            ``False``.
+            element_type: Optional element type to override the request's type.
+            strict: Whether to enforce strict matching of element types and IDs.
         """
-        if request.element_type is None and element_type is None:
-            out = []
-            for et in DataElementType:
-                out.extend(
-                    self.safe_lookup_element(request, element_type=et, strict=False)
-                )
-            if strict and not out:
-                msg = (
-                    "Could not find any matching elements for 'label': "
-                    f"'{request.element_id}', sampleid: '{request.sampleid}' in "
-                    "any element types."
-                )
-                raise ValueError(msg)
-            return out
         #
         element_type = element_type or request.element_type
         strict = self.strict if strict is None else strict
         #
-        keys = self.valid_element_keys(element_type)
+        keys = self._valid_element_keys(element_type)
         #
         if not keys:
             return []
         #
         has_eid = request.element_id is not None
         label = request.element_id if has_eid else self._DEFAULTS[element_type]
-        sid = request.sampleid
         #
-        if sid is not None or label is not None:
+        if request.sampleid is not None or label is not None:
             return lookup_element(
-                keys, label, sid, exclusive_label=has_eid, expected=strict
+                keys, label, request.sampleid, exclusive_label=has_eid, expected=strict
             )
         #
         return [] if strict else list(keys)
+
+    def safe_lookup_element(self, request: ElementRequest) -> list[str]:
+        """Lookup matching element keys using fallback label rules.
+
+        Args:
+            request: Element request to resolve.
+
+        Returns:
+            Matching concrete element keys. For shapes, points, and tables with
+            no explicit selector, all keys are returned only when ``strict`` is
+            ``False``.
+        """
+        if request.element_type is not None:
+            return self._safe_lookup_element(request)
+
+        out = []
+        for et in DataElementType:
+            out.extend(self._safe_lookup_element(request, element_type=et, strict=False))
+        #
+        if self.strict and not out:
+            msg = (
+                "Could not find any matching elements for 'label': "
+                f"'{request.element_id}', sampleid: '{request.sampleid}' in "
+                "any element types."
+            )
+            raise ValueError(msg)
+        #
+        return out
 
 
 class _ElementParser:
     """Parse concrete element keys from resolved selections to typed configs."""
 
-    def __init__(
-        self, sdata: SpatialData, *, context: SpatialContext | None = None
-    ) -> None:
+    def __init__(self, sdata: SpatialData, *, context: SpatialContext | None = None) -> None:
         self.sdata = sdata
         self.context = context or SpatialContext()
 
@@ -223,32 +221,23 @@ class _ElementParser:
         if dtype is not None and dtype_key != dtype:
             return None
         #
-        attached_queries: list[QueryConfigSet] = []
-        for name in ("column", "groups"):
-            if queries := candidate.get_query_config(name):
+        for name in QueryConfigNormalizer.FILTER_FIELDS:
+            if idx_queries := candidate.get_query_config_with_source(name):
+                queries, idx = idx_queries
                 for query in queries:
                     if query and query.is_table_valid(element_id, self.sdata[element_id]):
                         merged[name] = QueryConfigSet(query)
-                        attached_queries.append(query)
+                        candidate.mark_query_attached(idx, name, query)
                         break
+                    #
         #
-        table = BaseElement.from_inputs(
+        return BaseElement.from_inputs(
             element_type, element_id=element_id, request=request, **merged
         )
-        for query in attached_queries:
-            candidate.mark_query_attached(query)
-        return table
 
     def parse_resolved_requests(
         self, element_id: str, candidate: ElementCandidate
-    ) -> (
-        ImagesElement
-        | LabelsElement
-        | ShapesElement
-        | PointsElement
-        | TablesElement
-        | None
-    ):
+    ) -> ElementObjectType | None:
         """Parse resolved element requests to typed element configs.
 
         This is used to convert resolved element requests to typed configs that
@@ -275,7 +264,7 @@ def _parse_candidate_request(
     element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     *,
     strict: bool = False,
-) -> list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement]:
+) -> list[ElementObjectType]:
     """Resolve one candidate to concrete element configs.
 
     Args:
@@ -288,15 +277,14 @@ def _parse_candidate_request(
     Returns:
         Resolved element configs without annotation parsing.
     """
-    candidate_ids = _ElementSelector(
-        sdata, element_type, strict=strict
-    ).safe_lookup_element(candidate.request)
+    candidate_ids = _ElementSelector(sdata, element_type, strict=strict).safe_lookup_element(
+        candidate.request
+    )
     #
     parser = _ElementParser(sdata, context=context)
     #
     elements = [
-        parser.parse_resolved_requests(candidate_id, candidate)
-        for candidate_id in candidate_ids
+        parser.parse_resolved_requests(candidate_id, candidate) for candidate_id in candidate_ids
     ]
     return [e for e in elements if e is not None]
 
@@ -410,9 +398,7 @@ class _AnnotationParser:
         # resolve the highest precedence match (min), or return False if no matches
         table_names = matches[min(matches)] if matches else []
         if len(table_names) > 1:
-            raise AnnotationTableLookupError(
-                element, ", ".join(table_names), query.as_string()
-            )
+            raise AnnotationTableLookupError(element, ", ".join(table_names), query.as_string())
         return table_names[0] if table_names else False
 
     def _resolve_direct_element_matches(
@@ -421,9 +407,7 @@ class _AnnotationParser:
         """Find selected elements that directly contain all requested keys."""
         key_set = set(query.fields)
         element_data = self.sdata[element.element_id]
-        return key_set.issubset(
-            set(element_data.columns) | set(_get_index_name(element_data))
-        )
+        return key_set.issubset(set(element_data.columns) | set(_get_index_name(element_data)))
 
     def _parse_queries(
         self,
@@ -432,13 +416,18 @@ class _AnnotationParser:
         name: str,
     ) -> ShapesElement | PointsElement:
         """Normalize ``column`` / ``groups`` and dispatch filter assignments."""
-        queries = candidate.get_query_config(name)
+        idx_queries = candidate.get_query_config_with_source(name)
+        #
+        if not idx_queries:
+            return element
+        #
+        queries, idx = idx_queries
         #
         for query in queries:
             #
             if self._resolve_direct_element_matches(element, query):
                 setattr(element, name, query)
-                candidate.mark_query_attached(query)
+                candidate.mark_query_attached(idx, name, query)
                 return element
             #
             table_name = self._get_annotation_target_from_tables(element, query)
@@ -446,7 +435,7 @@ class _AnnotationParser:
             if table_name:
                 new_query = query.update_queries("table_name", table_name)
                 setattr(element, name, new_query)
-                candidate.mark_query_attached(query)
+                candidate.mark_query_attached(idx, name, query)
                 return element
         #
         return element
@@ -471,8 +460,7 @@ class _AnnotationParser:
                 applied to the element.
         """
         if not DataElementType.is_type(
-            element.element_type,
-            (DataElementType.SHAPES, DataElementType.POINTS),
+            element.element_type, (DataElementType.SHAPES, DataElementType.POINTS)
         ):
             return element
         #
@@ -491,7 +479,7 @@ def _parse_request_from_candidate(
     element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     *,
     strict: bool = False,
-) -> list[ImagesElement | LabelsElement | ShapesElement | PointsElement | TablesElement]:
+) -> list[ElementObjectType]:
     """Resolve one request candidate and apply annotation filters.
 
     Args:

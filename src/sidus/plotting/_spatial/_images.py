@@ -79,9 +79,7 @@ class ImageStyle(SpatialStyleBase):
             **self.ctransform_kwargs,
         }
 
-    def scale_from_bbox_and_axes(
-        self, scales: list[str], plot_context: PlotContext
-    ) -> str:
+    def scale_from_bbox_and_axes(self, scales: list[str], plot_context: PlotContext) -> str:
         """Get the best resolution provided a bounding box and viewport size.
 
         The viewport size, found by the hxw and dpi, best size around 1024x1024
@@ -191,9 +189,7 @@ class ImageRenderer:
             return [left, right, bottom, top]
         if self.style.origin == "lower":
             return [left, right, top, bottom]
-        origin_error_msg = (
-            f"Invalid origin '{self.style.origin}'. Must be 'upper' or 'lower'."
-        )
+        origin_error_msg = f"Invalid origin '{self.style.origin}'. Must be 'upper' or 'lower'."
         raise ValueError(origin_error_msg)
 
     def render(self):
@@ -227,10 +223,7 @@ class ImageRendererFactory:
     """
 
     def __init__(
-        self,
-        images: ImageHandler | ElementRequest,
-        plot_context: PlotContext,
-        style: ImageStyle,
+        self, images: ImageHandler | ElementRequest, plot_context: PlotContext, style: ImageStyle
     ):
         self.images = images
         self.plot_context = plot_context
@@ -260,9 +253,7 @@ class ImageRendererFactory:
         scales = list(self.style.data.groups)
         return self.style.scale_from_bbox_and_axes(scales, self.plot_context)
 
-    def resolve_renderer(
-        self, element_id: str, image_data: DataTree | None = None
-    ) -> None:
+    def resolve_renderer(self, element_id: str, image_data: DataTree | None = None) -> None:
         """Render one image element onto the provided axis."""
         self.update_style(element_id, image_data)
         scale = self.get_scale()
@@ -275,8 +266,5 @@ class ImageRendererFactory:
             bbox=self.plot_context.context.bbox,
         )
         return ImageRenderer(
-            style=self.style,
-            element_id=element_id,
-            plot_context=self.plot_context,
-            scale=scale,
+            style=self.style, element_id=element_id, plot_context=self.plot_context, scale=scale
         )
