@@ -184,6 +184,45 @@ class AstroPathTestData:
             ),
         }
     )
+# fmt: on
+
+
+class InFormData:
+    """Class to hold metadata for generating InForm data for testing."""
+
+    INFORM_BASE_CELL_COLUMNS: ClassVar[list[str]] = [
+        "CellID",
+        "SlideID",
+        "fx",
+        "fy",
+        "CellNum",
+        "Phenotype",
+        "CellXPos",
+        "CellYPos",
+        "EntireCellArea",
+        "ExprPhenotype",
+    ]
+    INFORM_EXPRESSION_COLUMNS: ClassVar[list[str]] = [
+        "MeanNucleusXXX",
+        "MeanMembraneXXX",
+        "MeanEntireCellXXX",
+        "MeanCytoplasmXXX",
+        "TotalNucleusXXX",
+        "TotalMembraneXXX",
+        "TotalEntireCellXXX",
+        "TotalCytoplasmXXX",
+    ]
+    INFORM_OPALS: ClassVar[list[str]] = [
+        "DAPI",
+        "480",
+        "520",
+        "540",
+        "570",
+        "620",
+        "650",
+        "690",
+        "780",
+    ]
 
 
 class SyntheticTestData:
@@ -239,8 +278,6 @@ class SyntheticTestData:
             "geometry": Polygon([(3, 2), (4, 2), (4, 3), (3, 3)]),
         },
     ]
-
-# fmt: on
 
 
 class TransformsTestData:

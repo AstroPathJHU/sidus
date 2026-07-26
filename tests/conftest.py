@@ -1,34 +1,37 @@
 # pylint: skip-file
 """my conftest."""
 
+import matplotlib as mpl
+
+mpl.use("Agg")
+
 import shutil
 from pathlib import Path
 
 import dask
+import dask.dataframe as dd
 import geopandas as gpd
-import matplotlib as mpl
-from xarray import DataTree
-
-from tests._data import ConfigSettings
-
-mpl.use("Agg")
-
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 from shapely.geometry import Point
 from spatialdata import SpatialData
 from spatialdata.transformations.transformations import DataArray, Identity
+from xarray import DataTree
 
+from tests._data import ConfigSettings
 from tests._factories import (
     ImageConfig,
     PolygonConfig,
     create_axes,
     create_image,
+    create_points,
     create_polygons,
     materialize_mergeconfig_file,
 )
 from tests._helpers_tests import _mock_sdata, _mock_sdata_misaligned
+
+DATA_DIR = Path(__file__).parent / "data"
 
 
 @pytest.fixture(autouse=True)
@@ -71,9 +74,6 @@ def visium_sampleid(request: pytest.FixtureRequest):
 def sampleid_astropath():
     """An astropath sampleid to test, has mIF data."""
     return "test_astrosample"
-
-
-DATA_DIR = Path(__file__).parent / "data"
 
 
 @pytest.fixture(scope="session")
@@ -160,6 +160,13 @@ def polygon_large() -> gpd.GeoDataFrame:
     """Large set of polygons (100 total)."""
     config = PolygonConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_polygons(config)
+
+
+@pytest.fixture
+def mock_points() -> dd.DataFrame:
+    """Create a mock DaskDataFrame with point data for testing."""
+    config = ConfigSettings(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
+    return create_points(config)
 
 
 @pytest.fixture(

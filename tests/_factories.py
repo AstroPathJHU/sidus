@@ -10,11 +10,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import dask.array as da
+import dask.dataframe as dd
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 from multiscale_spatial_image import to_multiscale
 from shapely.geometry import Polygon
 from spatial_image import to_spatial_image
+from spatialdata.models import PointsModel
 from spatialdata.transformations import Affine, BaseTransformation, Identity, Sequence
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
@@ -346,3 +349,43 @@ def create_ome_transforms(config: OMETransformConfig) -> dict:
 
     msg = f"Unknown transform type: {config.transform_type}"
     raise ValueError(msg)
+
+
+@dataclass
+class PointsConfig:
+    """Configuration for generating synthetic polygon geometries.
+
+    Attributes:
+        count: Number of polygons to generate. Defaults to 6.
+        seed: Random seed for reproducible data generation. Defaults to 42.
+        sampleid: Sample ID to assign to all polygons. Defaults to "test".
+        phenotypes: List of phenotype labels to cycle through. If None, uses
+            defaults. Defaults to None.
+        regions: List of region labels to cycle through. If None, uses
+            defaults. Defaults to None.
+    """
+
+    count: int = 400
+    seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
+    sampleid: str = "test"
+    phenotypes: tuple[str, ...] | None = ("CD8", "Treg", "Tumor", "Macrophage")
+    feature_key: str = "genes"
+    second: str = "genes_anno"
+    annos: int = 300
+    instance_key: str = "instance_id"
+
+
+def create_points(config: PointsConfig) -> dd.DataFrame:
+
+    rng = np.random.default_rng(seed=config.seed)
+    arr = rng.normal(size=(config.count, 2))
+    # randomly assign some values from v to the points
+    points_assignment0 = rng.integers(0, 10, size=arr.shape[0]).astype(np.int_)
+    genes = rng.choice(config.phenotypes, size=arr.shape[0])
+    annos = np.tile(np.array(list(map(str, range(config.annos)))), 2)[: config.count]
+    annotation = pd.DataFrame(
+        {config.feature_key: genes, config.second: annos, config.instance_key: points_assignment0},
+    )
+    return PointsModel.parse(
+        arr, annotation=annotation, feature_key=config.feature_key, instance_key=config.instance_key
+    )
