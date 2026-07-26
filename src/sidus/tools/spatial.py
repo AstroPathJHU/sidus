@@ -10,10 +10,9 @@ import shapely
 from shapely.affinity import translate
 from xarray import DataArray
 
+from sidus.shared._constants import SpatialCONST
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.handlers._annotated import ShapesHandler, add_shape
-
-MIN_POINTS_IN_POLYGON = 4
 
 
 def join_geoms_on_category(
@@ -54,16 +53,14 @@ def join_geoms_on_category(
     #
     # grow and shrink each group again by 4 spots to fill holes
     #
-    merged_gdf["geometry"] = (
-        merged_gdf.set_geometry("geometry").buffer(radius).buffer(-radius)
-    )
+    merged_gdf["geometry"] = merged_gdf.set_geometry("geometry").buffer(radius).buffer(-radius)
     if filter_islands:
         # filter regions less than two spots in size
         merged_gdf = merged_gdf.set_geometry("geometry").explode(ignore_index=True)
         merged_gdf["area"] = merged_gdf.geometry.area
-        merged_gdf = merged_gdf[
-            merged_gdf["area"] >= 2 * np.pi * (50 * 2) ** 2
-        ].reset_index(drop=True)
+        merged_gdf = merged_gdf[merged_gdf["area"] >= 2 * np.pi * (50 * 2) ** 2].reset_index(
+            drop=True
+        )
         #
         merged_gdf = merged_gdf.sort_values(by="area", ascending=False)
         merged_gdf["geometry"] = (
@@ -159,9 +156,7 @@ def _label_values(gdf: gpd.GeoDataFrame, label_col=None, dtype=np.int32):
     return gdf[label_col].to_numpy().astype(dtype)
 
 
-def _points_to_polygons(
-    gdf: gpd.GeoDataFrame, buffer_size: float | None = None, *, copy=True
-):
+def _points_to_polygons(gdf: gpd.GeoDataFrame, buffer_size: float | None = None, *, copy=True):
     """Convert point geometries to polygons by buffering."""
     if copy:
         gdf = gdf.copy()
@@ -287,7 +282,7 @@ def mask_to_geom(input_mask):
     #
     points = []
     for poly_set in polygons.points:
-        if np.shape(poly_set)[0] > MIN_POINTS_IN_POLYGON:
+        if np.shape(poly_set)[0] > SpatialCONST.MIN_POINTS_IN_POLYGON:
             #
             poly = {"type": "Polygon", "coordinates": [poly_set.tolist()]}
             #

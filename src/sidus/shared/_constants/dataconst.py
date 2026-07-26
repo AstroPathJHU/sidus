@@ -34,6 +34,8 @@ class SpatialCONST:
     DIMS: ClassVar[str] = "dims"
     TREE_SEP: ClassVar[str] = "/"
     DATATREE_SEPARATOR: ClassVar[str] = TREE_SEP
+    #
+    MIN_POINTS_IN_POLYGON = 4
 
 
 class ColorShapes(Enum):
