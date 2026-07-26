@@ -62,8 +62,8 @@ class ProjectSpatialPaths(PathUtils):
     ):
         #
         if project_path is None and samples_csv_path is not None:
-            samples_csv_path = self._resolve_path(
-                samples_csv_path, validate=True, var_name=PathCONST.SAMPLES_CSV_PATH
+            samples_csv_path = self._resolve_relative_path(
+                input_path=samples_csv_path, validate=True
             )
             project_path = samples_csv_path.parent
         #
@@ -83,9 +83,7 @@ class ProjectSpatialPaths(PathUtils):
     @project.setter
     def project(self, value: Path | str | None):
         self.__project = (
-            value
-            if value is None
-            else self._resolve_path(value, validate=True, var_name=PathCONST.PROJECT_PATH)
+            value if value is None else self._resolve_relative_path(input_path=value, validate=True)
         )
 
     @property
@@ -97,9 +95,7 @@ class ProjectSpatialPaths(PathUtils):
     def samples(self, value: Path | str | None):
         #
         if value is not None:
-            self.__samples = self._resolve_path(
-                value, validate=True, var_name=PathCONST.SAMPLES_CSV_PATH
-            )
+            self.__samples = self._resolve_relative_path(input_path=value, validate=True)
         elif self.project is not None:
             self.__samples = self.append_project_path(PathCONST.SAMPLES_SPEC)
         else:

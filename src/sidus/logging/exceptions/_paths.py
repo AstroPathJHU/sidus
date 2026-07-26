@@ -6,9 +6,7 @@ from sidus.logging.sidus_logging import sidus_logger
 class InvalidInputPathError(TypeError):
     """Raised when an invalid input path is passed."""
 
-    INVALID_INPUT_PATH = (
-        "Invalid input path: %s of type %s. Input must be a boolean, Path or str."
-    )
+    INVALID_INPUT_PATH = "Invalid input path: %s of type %s. Input must be a boolean, Path or str."
 
     def __init__(self, path):
         sidus_logger.error(self.INVALID_INPUT_PATH, path, type(path))
@@ -43,8 +41,7 @@ class InvalidAstroPathSampleIDError(ValueError):
     """Raised when an invalid sampleid is passed."""
 
     INVALID_SAMPLEID = (
-        "Invalid sampleid: %s. SampleID must be convertable to integer "
-        "for AstroPath loading"
+        "Invalid sampleid: %s. SampleID must be convertable to integer for AstroPath loading"
     )
 
     def __init__(self, sampleid):

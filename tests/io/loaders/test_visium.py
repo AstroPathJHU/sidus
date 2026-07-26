@@ -4,6 +4,7 @@ import pytest
 from xarray import DataTree
 
 from sidus import io
+from sidus.io.loaders.visium import VisiumSample
 from tests._data import Data, VisiumData
 from tests.io._test_io_factories._visium import _write_annotations_csv, make_visium_sample
 
@@ -44,3 +45,11 @@ class TestLoadVisium:
         )
 
         assert "pathology_annotations" in spatialobj[f"{Data.SAMPLEID}_rna"].obs.columns
+
+    def test_load_visium_raises_when_spatial_rna_is_disabled(self, tmp_path):
+        """Reject a Visium load without an available spatial RNA directory."""
+        sample_path = tmp_path / Data.SAMPLEID
+        sample = VisiumSample(Data.SAMPLEID, sample_path, spatial_rna=False)
+
+        with pytest.raises(ValueError, match="'spatial_rna' path is required"):
+            sample.load_visium()

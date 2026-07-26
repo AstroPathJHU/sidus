@@ -14,6 +14,7 @@ from sidus.logging.exceptions._misc import (
     CoordinateSystemError,
 )
 from sidus.logging.exceptions._paths import (
+    AmbiguousPathError,
     InvalidAstroPathSampleIDError,
     InvalidInputPathError,
     MissingHighResImageError,
@@ -21,6 +22,7 @@ from sidus.logging.exceptions._paths import (
 )
 
 __all__ = [
+    "AmbiguousPathError",
     "AnnotationTableLookupError",
     "ColumnInputError",
     "CoordinateSystemError",

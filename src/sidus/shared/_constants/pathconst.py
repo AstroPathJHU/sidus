@@ -119,21 +119,21 @@ class AstroPathCONST:
     IMAGE: ClassVar[list[str]] = ["*zarr", "wsi/*zarr"]
     IHC_IMAGE: ClassVar[str] = "IHC/*.ndpi"
     HE_IMAGE: ClassVar[str] = "HE/*.ndpi"
-    CELLS_TABLE: ClassVar[list[str]] = [
+    CELLS_TABLE_DATABASE: ClassVar[list[str]] = [
         "cells.parquet",
         "wsi/cells.parquet",
-        "inform_data/Phenotyped/Results/Tables",
     ]
-    CELLS_BOUNDARIES: ClassVar[list[str]] = [
+    CELLS_TABLE_INFORM: ClassVar[list[str]] = ["inform_data/Phenotyped/Results/Tables"]
+    CELLS_BOUNDARIES_DATABASE: ClassVar[list[str]] = [
         "cells_boundaries.parquet",
         "wsi/cells_boundaries.parquet",
-        "geom/inform",
     ]
-    NUCLEUS_BOUNDARIES: ClassVar[list[str]] = [
+    CELLS_BOUNDARIES_INFORM: ClassVar[list[str]] = ["geom/inform"]
+    NUCLEUS_BOUNDARIES_DATABASE: ClassVar[list[str]] = [
         "nucleus_boundaries.parquet",
         "wsi/nucleus_boundaries.parquet",
-        "geom/inform",
     ]
+    NUCLEUS_BOUNDARIES_INFORM: ClassVar[list[str]] = ["geom/inform"]
     IM3_FOLDER: ClassVar[str] = "im3"
     BATCHID_TXT_CANDIDATES: ClassVar[list[str]] = ["BatchID.txt", "batchid.txt"]
     MERGE_CONFIG: ClassVar[str] = "../Batch/MergeConfig"

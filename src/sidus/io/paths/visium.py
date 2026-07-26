@@ -58,12 +58,12 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     %{path_io_note}s
     """
 
-    spatial_rna: Path | str | None
+    spatial_rna: Path | None
     """
     Path to the spatial rna data, see :term:`spatial_rna` for more details.
     """
     counts_file: Path | str | None
-    annotations: Path | str | None
+    annotations: Path | None
     spatial_io_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
     """
     kwargs passed to :func:`spatialdata_io.visium`.
@@ -72,7 +72,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        spatial_rna: Path | str | None = None,
+        spatial_rna: Path | str | bool | None = None,
         counts_file: Path | str | None = None,
         cell_annotations: Path | str | None = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -80,7 +80,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     ):
         super().__init__(*args, **kwargs)
         self.spatial_rna = self._validate_element_args(
-            *VisiumCONST.SPATIAL_RNA_SPEC, value=spatial_rna, use_dirname=True
+            defaults=VisiumCONST.SPATIAL_RNA_SPEC, input_path=spatial_rna, use_dirname=True
         )
         """
         The full path to the spatial rna data folder (i.e. spaceranger output).
@@ -97,8 +97,8 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         #
         self.cell_annotations = self._validate_element_args(
             VisiumCONST.CELL_ANNOTATIONS,
-            value=cell_annotations,
             append_to_method=self.__append_spatial_rna_path,
+            input_path=cell_annotations,
         )
         self.spatial_io_kwargs: dict[str, Any] = dict(spatial_io_kwargs)
 
@@ -182,7 +182,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         #
         if value is not None:
             sr_file = list(filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES))
-            if len(sr_file) == 0:
+            if not sr_file:
                 self.__counts_file = Path(value)
             else:
                 self.__counts_file = sr_file[0]

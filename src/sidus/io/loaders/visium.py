@@ -203,6 +203,12 @@ class VisiumSample(PathUtils):
             - ``datatype_key`` (defaults to "rna")
             - ``merged_key`` (defaults to "merged")
         """
+        if self.paths.spatial_rna is None:
+            msg = (
+                "The 'spatial_rna' path is required to load Visium data. "
+                "Please provide a valid path to the 'spatial_rna' directory."
+            )
+            raise ValueError(msg)
         #
         spots_label = sidus_element_label(self.paths.sampleid, SIDUSCONST.SPOTS_LABEL)
         #

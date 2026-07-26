@@ -9,6 +9,11 @@ from sidus.logging.exceptions import InvalidInputPathError
 from sidus.shared._constants.pathconst import PathCONST
 from sidus.shared._docs import _docstring
 
+ERROR_MSG = (
+    "Elements for {sampleid} could not be found on the specified paths. "
+    "Searched in {sample_path} and {default_paths}."
+)
+
 
 @_docstring.interpd
 @dataclass(init=False)
@@ -47,7 +52,7 @@ class SampleSpatialPaths(PathUtils):
     here :term:`sample_path`.
     """
     sample_path: InitVar[Path | str]
-    h5ad_file: Path | str | bool | None = None
+    h5ad_file: Path | None = None
 
     def __init__(
         self,
@@ -59,9 +64,11 @@ class SampleSpatialPaths(PathUtils):
         **_,
     ):
         self.sampleid = str(sampleid)
-        self.sample = self._resolve_path(sample_path, validate=True, var_name=PathCONST.SAMPLE_PATH)
+        self.sample = self._resolve_relative_path(input_path=sample_path, validate=True)
         self._modality = modality
-        self.h5ad_file = self._validate_element_args(PathCONST.H5AD_FILE, value=h5ad_file)
+        self.h5ad_file = self._validate_element_args(
+            defaults=PathCONST.H5AD_FILE, input_path=h5ad_file
+        )
 
     def _append_sample_path(self, *value: Path | str | Sequence[Path | str]) -> Path:
         """Returns a new path with ``value`` appended the :term:`sample_path`.
@@ -81,77 +88,50 @@ class SampleSpatialPaths(PathUtils):
         path_value = self.sample.joinpath(*value)
         return Path(str(path_value).replace(PathCONST.STATIC_SAMPLE_ID, self.sampleid))
 
-    def _search_on_path(self, value, *, use_dirname: bool = False) -> Path | None:
-        path_value = Path(value)
-        #
-        if not path_value.name:
-            if not path_value.parent.is_dir():
-                return None
-            return path_value.parent if use_dirname else path_value
-        #
-        parts = path_value.parts
-        if "**" in parts:
-            split_idx = parts.index("**")
-            base_path = Path(*parts[:split_idx])
-            pattern = Path(*parts[split_idx:]).as_posix()
-            _files = list(base_path.glob(pattern))
-        else:
-            _files = list(path_value.parent.glob(path_value.name))
-        if not _files:
-            return None
-        return Path(_files[0]).parent if use_dirname else Path(_files[0])
-
     def _validate_element_args(
         self,
-        *defaults: str,
-        value: bool | Path | str | None = None,
-        append_to_method: Callable | None = None,
+        defaults: Path | str | Sequence[Path | str],
+        fallbacks: Sequence[Path | str] = (),
+        append_to_method: Callable[[Path | str], Path] | None = None,
+        *,
+        input_path: bool | Path | str | None = None,
         use_dirname: bool = False,
     ) -> Path | None:
-        """Validate the input args for elements.
+        """Validate an input path or discover it from defaults and fallbacks.
 
-        This allows passing a path, string or a boolean value to element
-        input args. By default arguments are typically set to ``None`` or
-        ``False``. When set to ``False``, the element will be skipped.  When
-        set to a string or :class:`~pathlib.Path` the value will be used as
-        the literal path to the element. When set to ``None`` or ``True`` the
-        element path will be searched for using the default paths provided.
-
-        Behavior details:
-            - If the value is ``None``, the method will search only the first
-              two provided defaults and return the first match (or ``None``).
-            - If the value is ``True``, the method will search all provided
-              defaults and return the first match (or ``None``).
+        Args:
+            defaults: A default path or list of paths to search for the element.
+            fallbacks: A fallback path or list of paths to search for the element.
+            append_to_method: A method to append the default and fallback paths to.
+            input_path: An optional input path to validate or discover.
+            use_dirname: Whether to return the directory name of the found path.
         """
-        if isinstance(value, bool):
-            if value is False:
-                return None
-            search_all = True
-        elif value is None:
-            search_all = False
-        elif isinstance(value, Path | str):
-            return self._resolve_path(value)
-        else:
-            raise InvalidInputPathError(value)
-
+        if input_path is False:
+            return None
+        if isinstance(input_path, Path | str):
+            return self._resolve_relative_path(
+                input_path, append_to_method=self._append_sample_path, validate=True
+            )
+        if not (isinstance(input_path, bool) or input_path is None):
+            raise InvalidInputPathError(input_path)
+        #
         if append_to_method is None:
             append_to_method = self._append_sample_path
-
-        for idx, default in enumerate(defaults):
-            if not search_all and idx > 1:
-                return None
-            element_path = append_to_method(default)
-            _valid = self._search_on_path(element_path, use_dirname=use_dirname)
-            if _valid:
-                return _valid
         #
-        if search_all:
-            defaults_str = ", ".join(defaults)
-            msg = (
-                f"Element set to 'True' for sampleid {self.sampleid}, but the default "
-                f"storage locations '{defaults_str}' were not found on the path '"
-                f"{element_path}'."
+        defaults = defaults if defaults and isinstance(defaults, tuple | list) else [defaults]
+        fallbacks = (
+            [fallbacks] if fallbacks and not isinstance(fallbacks, tuple | list) else fallbacks
+        )
+        #
+        out = self._search_default_paths(
+            defaults, fallbacks, append_to_method, input_path=input_path, use_dirname=use_dirname
+        )
+        #
+        if out is None and input_path is True:
+            all_paths = [*defaults, *fallbacks]
+            raise FileNotFoundError(
+                ERROR_MSG.format(
+                    sampleid=self.sampleid, sample_path=self.sample, default_paths=all_paths
+                )
             )
-            raise FileNotFoundError(msg)
-        #
-        return None
+        return out

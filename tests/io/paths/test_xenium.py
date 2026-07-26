@@ -1,7 +1,5 @@
 """Tests for Xenium path references."""
 
-from pathlib import Path
-
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.shared._constants import XeniumCONST
 from sidus.shared._constants.pathconst import PathCONST
@@ -50,10 +48,16 @@ class TestXeniumSpatialPaths:
         assert s.transcripts == spatial_rna / XeniumCONST.TRANSCRIPTS_SPEC
 
     def test_explicit_paths_and_spatial_rna_override(self, tmp_path):
-        """Test explicit path values are preserved."""
+        """Test explicit path values are resolved from the sample rna path."""
         sample_path = _create_xenium_tree(tmp_path, Data.SAMPLEID)
         custom_spatial = tmp_path / "custom_spatial"
         custom_spatial.mkdir(parents=True)
+        cells_boundaries = sample_path / "c.parquet"
+        nucleus_boundaries = sample_path / "n.parquet"
+        transcripts = sample_path / "t.parquet"
+        cells_boundaries.touch()
+        nucleus_boundaries.touch()
+        transcripts.touch()
 
         s = XeniumSpatialPaths(
             Data.SAMPLEID,
@@ -65,9 +69,9 @@ class TestXeniumSpatialPaths:
         )
 
         assert s.spatial_rna == custom_spatial
-        assert s.cells_boundaries == Path("c.parquet")
-        assert s.nucleus_boundaries == Path("n.parquet")
-        assert s.transcripts == Path("t.parquet")
+        assert s.cells_boundaries == cells_boundaries
+        assert s.nucleus_boundaries == nucleus_boundaries
+        assert s.transcripts == transcripts
 
     def test_spatial_io_kwargs_and_labels_model_kwargs(self, tmp_path):
         """Test kwargs wiring for xenium read configuration."""

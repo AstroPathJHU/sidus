@@ -61,9 +61,9 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     %{path_io_note}s
     """
 
-    spatial_rna: Path | str | None
-    cells_boundaries: Path | str | bool | None
-    nucleus_boundaries: bool | Path | str | None
+    spatial_rna: Path
+    cells_boundaries: Path | None
+    nucleus_boundaries: Path | None
     cells_labels: bool
     nucleus_labels: bool
     transcripts: bool
@@ -103,19 +103,19 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         self.spatial_rna = spatial_rna
         #
         self.cells_boundaries = self._validate_element_args(
-            XeniumCONST.CELLS_BOUNDARIES_SPEC,
-            value=cells_boundaries,
+            defaults=XeniumCONST.CELLS_BOUNDARIES_SPEC,
             append_to_method=self.__append_spatial_rna_path,
+            input_path=cells_boundaries,
         )
         self.nucleus_boundaries = self._validate_element_args(
-            XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
-            value=nucleus_boundaries,
+            defaults=XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
             append_to_method=self.__append_spatial_rna_path,
+            input_path=nucleus_boundaries,
         )
         self.transcripts = self._validate_element_args(
-            XeniumCONST.TRANSCRIPTS_SPEC,
-            value=transcripts,
+            defaults=XeniumCONST.TRANSCRIPTS_SPEC,
             append_to_method=self.__append_spatial_rna_path,
+            input_path=transcripts,
         )
         #
         self.cells_labels = cells_labels
@@ -146,7 +146,9 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     def spatial_rna(self, value: Path | str | None):
         #
         if value is not None:
-            self._spatial_rna = Path(value)
+            self._spatial_rna = self._resolve_relative_path(
+                value, self._append_sample_path, validate=True
+            )
         else:
             self._spatial_rna = self._append_sample_path(PathCONST.SPATIAL_RNA)
 

@@ -33,6 +33,7 @@ class Data:
     SAMPLEID_2 = "second_sample"
     SAMPLE_PATH_2 = "X:/sample_2"
     SAMPLE_PATH_1 = "X:/sample_1"
+    SAMPLEID_NUM = "1"
 
 
 class VisiumData:

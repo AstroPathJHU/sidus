@@ -1,5 +1,7 @@
 """Utilities for data input and output."""
 
+from collections.abc import Callable
+from collections.abc import Sequence as SequenceABC
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -25,9 +27,9 @@ def _writetsv(data, path, *, index=False, **kwargs):
     data.to_csv(path, sep="\t", index=index, **kwargs)
 
 
-def _is_url(path: str) -> bool:
+def _is_url(path: str | Path) -> bool:
     """Check if a path is a URL."""
-    parsed = urlparse(path)
+    parsed = urlparse(str(path))
     return bool(parsed.scheme and parsed.netloc)
 
 
@@ -59,22 +61,6 @@ def _resolve_path(
     return qualified_path if as_string else Path(qualified_path)
 
 
-def _resolve_relative_path(
-    input_path: Path | str, *, validate: bool = False, var_name: str | None = None
-) -> Path:
-    """Resolve a path to an absolute path."""
-    input_path = Path(input_path)
-    input_path = input_path.expanduser()
-    #
-    if validate and not input_path.exists():
-        msg = f"Path '{input_path}' does not exist."
-        if var_name:
-            msg = f"Path '{input_path}' for variable '{var_name}' does not exist."
-        raise FileNotFoundError(msg)
-    #
-    return input_path
-
-
 @dataclass
 class PathUtils:
     """Base class for utility methods when working with paths classes.
@@ -88,21 +74,79 @@ class PathUtils:
     is its more useful than its function.
     """
 
+    URL_ERROR = "URL paths are not implemented, got: '{input_path}'"
+
     @staticmethod
-    def _resolve_path(
-        input_path: Path | str, *, validate: bool = False, var_name: str | None = None
+    def _resolve_relative_path(
+        input_path: Path | str,
+        append_to_method: Callable[[Path | str], Path] | None = None,
+        *,
+        validate: bool = False,
     ) -> Path:
-        """Resolve a path to an absolute path."""
+        """Resolve a native path relative to an optional reference path."""
+        if _is_url(input_path):
+            raise NotImplementedError(PathUtils.URL_ERROR.format(input_path=input_path))
         input_path = Path(input_path)
+        #
         input_path = input_path.expanduser()
+        if append_to_method is not None and not input_path.is_absolute():
+            input_path = append_to_method(input_path)
+        input_path = input_path.resolve()
         #
         if validate and not input_path.exists():
-            msg = f"Path '{input_path}' does not exist."
-            if var_name:
-                msg = f"Path '{input_path}' for variable '{var_name}' does not exist."
+            msg = f"Could not find path '{input_path}'."
             raise FileNotFoundError(msg)
         #
         return input_path
+
+    def _search_on_path(self, path_value: Path | str, *, use_dirname: bool = False) -> Path | None:
+        """Return normalized filesystem matches for a path or glob pattern."""
+        path_value = Path(path_value)
+        #
+        if not path_value.name:
+            if not path_value.parent.is_dir():
+                return None
+            return path_value.parent if use_dirname else path_value
+        #
+        parts = path_value.parts
+        #
+        if "**" in parts:
+            split_idx = parts.index("**")
+            base_path = Path(*parts[:split_idx])
+            pattern = Path(*parts[split_idx:]).as_posix()
+            matches = list(base_path.glob(pattern))
+        else:
+            matches = list(path_value.parent.glob(path_value.name))
+        #
+        if not matches:
+            return None
+        #
+        return Path(matches[0]).parent if use_dirname else Path(matches[0])
+
+    def _search_default_paths(
+        self,
+        defaults: SequenceABC[Path | str],
+        fallbacks: SequenceABC[Path | str] = (),
+        append_to_method: Callable[[Path | str], Path] | None = None,
+        *,
+        input_path: bool | Path | str | None = None,
+        use_dirname: bool = False,
+    ) -> Path | None:
+        """Search for a valid path from defaults and fallbacks."""
+        for default in defaults:
+            element_path = default if append_to_method is None else append_to_method(default)
+            if valid := self._search_on_path(element_path, use_dirname=use_dirname):
+                return valid
+        #
+        if input_path is None:
+            return None
+        #
+        for fallback in fallbacks:
+            element_path = fallback if append_to_method is None else append_to_method(fallback)
+            if _valid := self._search_on_path(element_path, use_dirname=use_dirname):
+                return _valid
+        #
+        return None
 
 
 def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataArray, list[str]]:

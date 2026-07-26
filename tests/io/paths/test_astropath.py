@@ -1,14 +1,11 @@
 """Tests for AstroPath path references."""
 
-from pathlib import Path
-
 import pytest
 
 from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.logging.exceptions import InvalidAstroPathSampleIDError
+from tests._data import Data
 from tests.io._test_io_factories._astropath import _create_astropath_sample_tree
-
-SAMPLEID = "1"
 
 
 class TestAstroPathMxFSpatialPaths:
@@ -16,17 +13,19 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_init_with_defaults(self, tmp_path):
         """Test default element lookup on a fake AstroPath tree."""
-        sample_path = _create_astropath_sample_tree(tmp_path, SAMPLEID)
+        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
 
-        s = AstroPathMxFSpatialPaths(SAMPLEID, sample_path)
+        s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path)
 
-        assert s.sampleid == SAMPLEID
+        assert s.sampleid == Data.SAMPLEID_NUM
         assert s.sample == sample_path
         assert s.image == sample_path / "image.zarr"
         assert s.dbload == sample_path / "dbload"
-        assert s.annotations == sample_path / f"dbload/{SAMPLEID}_regions.csv"
-        assert s.annotations_metadata == (sample_path / f"dbload/{SAMPLEID}_annotations.csv")
-        assert s.fields == sample_path / f"dbload/{SAMPLEID}_fields.csv"
+        assert s.annotations == sample_path / f"dbload/{Data.SAMPLEID_NUM}_regions.csv"
+        assert s.annotations_metadata == (
+            sample_path / f"dbload/{Data.SAMPLEID_NUM}_annotations.csv"
+        )
+        assert s.fields == sample_path / f"dbload/{Data.SAMPLEID_NUM}_fields.csv"
         assert s.cells_table == sample_path / "cells.parquet"
         assert s.cells_boundaries == sample_path / "cells_boundaries.parquet"
         assert s.batchid == "01"
@@ -42,18 +41,18 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_slideid_updates_sample_path(self, tmp_path):
         """Test slideid swaps the sample folder name."""
-        sample_path = _create_astropath_sample_tree(tmp_path, SAMPLEID)
+        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         slide_path = sample_path.with_name("pt99") / "image.zarr"
         slide_path.parent.mkdir(parents=True)
         slide_path.touch()
 
-        s = AstroPathMxFSpatialPaths(SAMPLEID, sample_path, slideid="pt99")
+        s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path, slideid="pt99")
 
         assert s.sample == sample_path.with_name("pt99")
 
     def test_batchid_lookup_from_im3_scan_folder(self, tmp_path):
         """Test batchid lookup from im3/ScanN batch id files."""
-        sample_path = _create_astropath_sample_tree(tmp_path, SAMPLEID)
+        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         scan = sample_path / "im3" / "Scan2"
         scan.mkdir(parents=True)
         (scan / "batchid.txt").write_text("7")
@@ -61,21 +60,31 @@ class TestAstroPathMxFSpatialPaths:
         batch_dir = tmp_path / "Batch"
         (batch_dir / "MergeConfig_07.csv").touch()
 
-        s = AstroPathMxFSpatialPaths(SAMPLEID, sample_path, merge_config=None)
+        s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path, merge_config=None)
 
         assert s.batchid == "07"
         assert s.merge_config.name == "MergeConfig_07.csv"
 
     def test_explicit_batchid_and_merge_config(self, tmp_path):
-        """Test explicit batchid/merge_config are respected."""
-        sample_path = _create_astropath_sample_tree(tmp_path, SAMPLEID)
+        """Test explicit batchid/merge_config are resolved from the sample."""
+        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        merge_config = sample_path / "custom_merge.csv"
+        merge_config.touch()
 
         s = AstroPathMxFSpatialPaths(
-            SAMPLEID,
-            sample_path,
-            batchid=3,
-            merge_config="custom_merge.csv",
+            Data.SAMPLEID_NUM, sample_path, batchid=3, merge_config="custom_merge.csv"
         )
 
         assert s.batchid == "03"
-        assert s.merge_config == Path("custom_merge.csv")
+        assert s.merge_config == merge_config
+
+    def test_cells_table_uses_fallback_when_explicitly_enabled(self, tmp_path):
+        """Use the slower AstroPath table format only after an explicit request."""
+        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        (sample_path / "cells.parquet").unlink()
+        fallback_path = sample_path / "inform_data" / "Phenotyped" / "Results" / "Tables"
+        fallback_path.mkdir(parents=True)
+
+        s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path, cells_table=True)
+
+        assert s.cells_table == fallback_path

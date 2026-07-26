@@ -48,11 +48,14 @@ class TestSampleSpatialPaths:
         assert s.h5ad_file == expected
 
     def test_init_h5ad_file_as_explicit_path(self, tmp_path):
-        """Test explicit h5ad_file path is preserved."""
+        """Test explicit h5ad_file paths are resolved from the sample."""
+        expected = tmp_path / Data.SAMPLEID / "custom" / "sample.h5ad"
+        expected.parent.mkdir()
+        expected.touch()
         s = SampleSpatialPaths(
             Data.SAMPLEID, tmp_path / Data.SAMPLEID, h5ad_file="custom/sample.h5ad"
         )
-        assert s.h5ad_file == Path("custom/sample.h5ad")
+        assert s.h5ad_file == expected
 
     def test_append_sample_path(self, tmp_path):
         """Test sample-level path appending."""
@@ -87,55 +90,48 @@ class TestSampleSpatialPaths:
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         spatial_rna_path = Path.joinpath(sample_path, "spatial_rna")
         # None input, should find default
-        new_path = s._validate_element_args("spatial_rna", value=None)
+        new_path = s._validate_element_args(defaults=("spatial_rna",))
         assert spatial_rna_path == new_path
         # boolean True input, should find default
-        new_path = s._validate_element_args("spatial_rna", value=True)
+        new_path = s._validate_element_args(input_path=True, defaults=("spatial_rna",))
         assert spatial_rna_path == new_path
-        # boolean False input, should return None
-        new_path = s._validate_element_args("spatial_rna", value=False)
+        # boolean False input, should skip lookup
+        new_path = s._validate_element_args(input_path=False, defaults=("spatial_rna",))
         assert new_path is None
-        # string input, should return Path of string
-        new_path = s._validate_element_args("spatial_rna", value="a/b/c")
-        assert Path("a/b/c") == new_path
-        # Path input, should return Path input
-        new_path = s._validate_element_args("spatial_rna", value=Path("a/b/c"))
-        assert Path("a/b/c") == new_path
-        # None input, with 2 defaults, should find first default
-        new_path = s._validate_element_args("spatial_rna", value=None)
+        # None input, with multiple preferred paths, should find first matching path
+        new_path = s._validate_element_args(
+            defaults=("spatial_rna", "other_path2"), input_path="spatial_rna"
+        )
         assert spatial_rna_path == new_path
-        # None input, 2 defaults, first default does not exist, find second
-        new_path = s._validate_element_args("other_path2", "spatial_rna", value=None)
-        assert spatial_rna_path == new_path
-        # None input, 2 defaults, neither exists; should return None
-        new_path = s._validate_element_args("other_path2", "other_path3", value=None)
+        # None input ignores the fallback paths
+        new_path = s._validate_element_args(defaults=("other_path2",), fallbacks=("spatial_rna",))
         assert new_path is None
+        # True input searches fallback paths after preferred paths
+        new_path = s._validate_element_args(
+            input_path=True, defaults=("other_path2",), fallbacks=("spatial_rna",)
+        )
+        assert spatial_rna_path == new_path
         # invalid input type should raise InvalidInputPathError
         with pytest.raises(InvalidInputPathError):
-            s._validate_element_args("spatial_rna", value=3.4)
+            s._validate_element_args(input_path=3.4, defaults=("spatial_rna",))
 
-    def test_validate_element_args_stops_after_second_default_for_none(self, tmp_path):
-        """Test None only checks first two defaults by design."""
+    def test_validate_element_args_raises_when_true_has_no_match(self, tmp_path):
+        """Require a matching candidate when an element is explicitly enabled."""
         sample_path = tmp_path / Data.SAMPLEID
-
-        (sample_path / "third_only").mkdir()
-
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        new_path = s._validate_element_args(
-            "first_missing", "second_missing", "third_only", value=None
-        )
-        assert new_path is None
+        with pytest.raises(FileNotFoundError, match="test_sample"):
+            s._validate_element_args(
+                input_path=True, defaults=("first_missing",), fallbacks=("second_missing",)
+            )
 
-    def test_validate_element_args_with_append_to_method(self, tmp_path):
-        """Test custom append function is used for default path lookup."""
+    def test_validate_element_args_resolves_explicit_path_from_sample(self, tmp_path):
+        """Resolve an explicit relative element path from the sample directory."""
         sample_path = tmp_path / Data.SAMPLEID
-        alt_root = sample_path / "alt"
-        target = alt_root / "thing.txt"
-        target.parent.mkdir(parents=True)
+        target = sample_path / "custom" / "adata.h5ad"
+        target.parent.mkdir()
         target.touch()
-
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        new_path = s._validate_element_args(
-            "thing.txt", value=True, append_to_method=lambda p: alt_root / p
-        )
-        assert new_path == target
+
+        result = s._validate_element_args(input_path="custom/adata.h5ad", defaults=())
+
+        assert result == target

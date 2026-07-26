@@ -47,16 +47,16 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     %{path_io_note}s
     """
 
-    image: str | Path | bool
-    dbload: str | Path | bool
-    cells_table: str | Path | bool | None
-    cells_boundaries: str | Path | bool | None
-    nucleus_boundaries: str | Path | bool | None
+    image: Path | None
+    dbload: Path | None
+    cells_table: Path | None
+    cells_boundaries: Path | None
+    nucleus_boundaries: Path | None
     slideid: InitVar[str | None]
     batchid: str | None
-    merge_config: str | Path | None
-    ihc_image: str | Path | bool | None
-    he_image: str | Path | bool | None
+    merge_config: Path | None
+    ihc_image: Path | None
+    he_image: Path | None
 
     def __init__(
         self,
@@ -80,18 +80,28 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         if not self.sampleid.isdigit():
             raise InvalidAstroPathSampleIDError(self.sampleid)
         #
-        self.image = self._validate_element_args(*AstroPathCONST.IMAGE, value=image)
-        self.ihc_image = self._validate_element_args(AstroPathCONST.IHC_IMAGE, value=ihc_image)
-        self.he_image = self._validate_element_args(AstroPathCONST.HE_IMAGE, value=he_image)
-        self.dbload = self._validate_element_args(AstroPathCONST.DBLOAD, value=dbload)
+        self.image = self._validate_element_args(defaults=AstroPathCONST.IMAGE, input_path=image)
+        self.ihc_image = self._validate_element_args(
+            defaults=AstroPathCONST.IHC_IMAGE, input_path=ihc_image
+        )
+        self.he_image = self._validate_element_args(
+            defaults=AstroPathCONST.HE_IMAGE, input_path=he_image
+        )
+        self.dbload = self._validate_element_args(defaults=AstroPathCONST.DBLOAD, input_path=dbload)
         self.cells_table = self._validate_element_args(
-            *AstroPathCONST.CELLS_TABLE, value=cells_table
+            defaults=AstroPathCONST.CELLS_TABLE_DATABASE,
+            fallbacks=AstroPathCONST.CELLS_TABLE_INFORM,
+            input_path=cells_table,
         )
         self.cells_boundaries = self._validate_element_args(
-            *AstroPathCONST.CELLS_BOUNDARIES, value=cells_boundaries
+            defaults=AstroPathCONST.CELLS_BOUNDARIES_DATABASE,
+            fallbacks=AstroPathCONST.CELLS_BOUNDARIES_INFORM,
+            input_path=cells_boundaries,
         )
         self.nucleus_boundaries = self._validate_element_args(
-            *AstroPathCONST.NUCLEUS_BOUNDARIES, value=nucleus_boundaries
+            defaults=AstroPathCONST.NUCLEUS_BOUNDARIES_DATABASE,
+            fallbacks=AstroPathCONST.NUCLEUS_BOUNDARIES_INFORM,
+            input_path=nucleus_boundaries,
         )
         self.batchid = batchid
         mc_default = (
@@ -99,7 +109,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             if self.batchid
             else f"{AstroPathCONST.MERGE_CONFIG}*.csv"
         )
-        self.merge_config = self._validate_element_args(mc_default, value=merge_config)
+        self.merge_config = self._validate_element_args(mc_default, input_path=merge_config)
 
     @property
     def batchid(self) -> str:
@@ -108,8 +118,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
 
     @batchid.setter
     def batchid(self, value: str):
-        if value is None:
-            value = self._lookup_batchid()
+        value = self._lookup_batchid() if value is None else value
         self.__batchid = str(value).zfill(2) if value is not None else value
 
     def _lookup_batchid(self) -> str:
@@ -119,9 +128,9 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             return None
         #
         scan_dirs = [
-            (int(m.group(1)), p)
-            for p in im3_path.iterdir()
-            if p.is_dir() and (m := re.fullmatch(r"Scan(\d+)", p.name))
+            (int(match.group(1)), path)
+            for path in im3_path.iterdir()
+            if path.is_dir() and (match := re.fullmatch(r"Scan(\d+)", path.name))
         ]
 
         # Sort by N descending
@@ -133,14 +142,15 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         for _, scan_path in scan_dirs:
             for candidate in AstroPathCONST.BATCHID_TXT_CANDIDATES:
                 batch_file = scan_path / candidate
-                if batch_file.exists():
-                    # Normalize the batch id read from file: strip whitespace,
-                    # prefer digit groups if present, and skip empty files.
-                    content = batch_file.read_text().strip()
-                    if content == "":
-                        continue
-                    m = re.search(r"\d+", content)
-                    return m.group(0) if m else content
+                if not batch_file.exists():
+                    continue
+                # Normalize the batch id read from file: strip whitespace,
+                # prefer digit groups if present, and skip empty files.
+                content = batch_file.read_text().strip()
+                if content == "":
+                    continue
+                m = re.search(r"\d+", content)
+                return m.group(0) if m else content
         return None
 
     @property

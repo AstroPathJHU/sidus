@@ -30,6 +30,8 @@ class TestVisiumSpatialPathsInit:
         """Test visium-path init with sampleid/path/rna_spatial_path."""
         # with spatial_rna_path
         sample_path = _create_visium_sample_tree(tmp_path, Data.SAMPLEID)
+        spatial_rna = sample_path / "spatial_rna_2"
+        spatial_rna.mkdir()
         s = VisiumSpatialPaths(
             Data.SAMPLEID,
             sample_path,
@@ -37,7 +39,7 @@ class TestVisiumSpatialPathsInit:
         )
         assert s.sampleid == Data.SAMPLEID
         assert s.sample == Path(sample_path)
-        assert s.spatial_rna == Path("spatial_rna_2")
+        assert s.spatial_rna == spatial_rna
         assert s.spaceranger_spatial == Path.joinpath(s.spatial_rna, "spatial")
 
     def test_init_spatial_io_kwargs_copied(self, tmp_path):
