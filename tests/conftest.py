@@ -70,12 +70,6 @@ def visium_sampleid(request: pytest.FixtureRequest):
     return request.param
 
 
-@pytest.fixture
-def sampleid_astropath():
-    """An astropath sampleid to test, has mIF data."""
-    return "test_astrosample"
-
-
 @pytest.fixture(scope="session")
 def datafiles(tmp_path_factory):
     """Copy the data files to a temporary directory for testing."""

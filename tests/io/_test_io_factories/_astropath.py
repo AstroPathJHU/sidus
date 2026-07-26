@@ -1,5 +1,6 @@
 """Test I/O factories for AstroPath data."""
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,6 +48,7 @@ def materialize_astropath_to_disk(
     dbload=False,
     batchid=True,
     mergeconfig=True,
+    inform_data=False,
 ) -> Path:
     """Materialize AstroPath data to disk with realistic directory structure.
 
@@ -63,6 +65,7 @@ def materialize_astropath_to_disk(
             Defaults to True.
         mergeconfig: Whether to create a Batch/MergeConfig_01.csv file. Defaults
             to True.
+        inform_data: Whether to include InForm output data. Defaults to False.
 
     Returns:
         Path to the created sample directory.
@@ -98,6 +101,16 @@ def materialize_astropath_to_disk(
         nucleus_boundaries_df = astropath_data["nucleus_boundaries"]
         pq.write_table(nucleus_boundaries_df, sample_root / "nuclei_boundaries.parquet")
 
+    if inform_data:
+        # Save one InForm CSV per field.
+        inform_root = sample_root / "inform_data/Phenotyped/Results/Tables"
+        inform_root.mkdir(parents=True, exist_ok=True)
+        inform_data = astropath_data["inform_data"].to_pandas()
+        for (fx, fy), field_data in inform_data.groupby(["fx", "fy"], sort=False):
+            slideid = field_data["SlideID"].iloc[0]
+            field_filename = f"{slideid}_[{int(fx)},{int(fy)}]_cleaned_phenotype_table.csv"
+            field_data.to_csv(inform_root / field_filename, index=False)
+
     if batchid:
         # Create im3/Scan3 structure with batchid
         scan = sample_root / "im3" / "Scan3"
@@ -124,15 +137,16 @@ class AstroPathConfig:
 
     sampleid: str = "1"
     field_start: int = 100
-    field_end: int = 100 + ConfigSettings.DEFAULT_FIELD_COUNT
-    cell_count: int = ConfigSettings.DEFAULT_CELL_COUNT
     field_count: int = ConfigSettings.DEFAULT_FIELD_COUNT
+    field_end: int = 100 + field_count
+    cell_count: int = ConfigSettings.DEFAULT_CELL_COUNT
     region_count: int = ConfigSettings.DEFAULT_REGION_COUNT
     unique_regions: list[str] = field(default_factory=lambda: ConfigSettings.DEFAULT_REGIONS)
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
     width: int = 1000
     height: int = 1000
     area: int = (1000 * 1000) / 2
+    opals: tuple[str, ...] = tuple(InFormData.INFORM_OPALS)
     ptype_range: tuple[int, int] = (1, 3)
     marker_expressions: tuple[str, ...] = (
         "centirecell520",
@@ -143,8 +157,55 @@ class AstroPathConfig:
         "cmembrane690",
         "cmembrane780",
     )
+    rand: np.random.Generator = field(
+        default_factory=lambda: np.random.default_rng(seed=ConfigSettings.DEFAULT_RANDOM_SEED)
+    )
+    phenotypes: tuple[str, ...] = ("CD8", "Treg", "Tumor", "Macrophage")
     exprphenotype_values: tuple[int, ...] = (0, 4, 64, 68)
     colors: tuple[str, ...] = ("#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF")
+
+
+def get_cells_table(
+    config: AstroPathConfig,
+    sample_ids: np.ndarray,
+    cell_ids: np.ndarray,
+    field_ids: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+) -> pa.Table:
+    """Create synthetic cells table for AstroPath data."""
+    regions = np.array(
+        [f"region_{(i % len(config.unique_regions)) + 1}" for i in range(config.cell_count)],
+        dtype="object",
+    )
+
+    return pa.table(
+        {
+            "cellid": pa.array(cell_ids, type=pa.string()),
+            "sampleid": pa.array(sample_ids, type=pa.int64()),
+            "hpfid": field_ids,
+            "px": pa.array(px, type=pa.float64()),
+            "py": pa.array(py, type=pa.float64()),
+            "ptype": pa.array(
+                config.rand.integers(*config.ptype_range, size=config.cell_count, dtype=np.int64),
+                type=pa.int64(),
+            ),
+            "exprPhenotype": pa.array(
+                config.rand.choice(config.exprphenotype_values, size=config.cell_count),
+                type=pa.int64(),
+            ),
+            "tdist": pa.array(config.rand.uniform(3, 8, size=config.cell_count), type=pa.float64()),
+            "region": pa.array(regions, type=pa.string()),
+            **{
+                marker: pa.array(
+                    config.rand.binomial(1, 0.6, size=config.cell_count),
+                    size=config.cell_count,
+                    type=pa.float64(),
+                )
+                for marker in config.marker_expressions
+            },
+        }
+    )
 
 
 def _create_cell_geoms(
@@ -172,115 +233,29 @@ def _create_cell_geoms(
 
     return pa.table(
         {
-            "cellid": pa.array(cell_ids, type=pa.int64()),
+            "cellid": pa.array(cell_ids, type=pa.string()),
             "hpfid": pa.array(field_ids, type=pa.int64()),
             "geom": pa.array(cell_geoms, type=pa.string()),
         }
     )
 
 
-def get_fields(
-    config: AstroPathConfig, cell_ids: np.ndarray, px: np.ndarray, py: np.ndarray
-) -> pa.Table:
-    """Create synthetic fields table for AstroPath data."""
-    px_lower = np.array([px] * config.cell_count).astype(np.float64)
-    px_upper = np.array([px + config.width / 2] * config.cell_count).astype(np.float64)
-    py_lower = np.array([py] * config.cell_count).astype(np.float64)
-    py_upper = np.array([py + config.height / 2] * config.cell_count).astype(np.float64)
+def create_astropath_hpf(config: AstroPathConfig, field_id: int, cx: int, cy: int) -> tuple:
+    """Create synthetic AstroPath HPF data (cells, boundaries, regions)."""
+    field_ids = pa.array([field_id] * config.cell_count, type=pa.int64())
     #
-    return pa.table(
-        {
-            "n": pa.array(cell_ids, type=pa.int64()),
-            "w": pa.array([config.width] * config.cell_count, type=pa.int64()),
-            "h": pa.array([config.height] * config.cell_count, type=pa.int64()),
-            "px": pa.array(px_lower, type=pa.float64()),
-            "py": pa.array(py_lower, type=pa.float64()),
-            "mx1": pa.array(px_upper, type=pa.float64()),
-            "my1": pa.array(py_upper, type=pa.float64()),
-            "mx2": pa.array(
-                [px + config.width / 2 + config.width] * config.cell_count, type=pa.float64()
-            ),
-            "my2": pa.array(
-                [py + config.height / 2 + config.height] * config.cell_count, type=pa.float64()
-            ),
-            "file": pa.array(
-                [f"{config.sampleid}_{px}_{py}.im3"] * config.cell_count, type=pa.string()
-            ),
-        }
-    )
-
-
-def get_cells_table(
-    config: AstroPathConfig,
-    sample_ids: np.ndarray,
-    cell_ids: np.ndarray,
-    field_ids: np.ndarray,
-    px: np.ndarray,
-    py: np.ndarray,
-    rng: np.random.Generator,
-) -> pa.Table:
-    """Create synthetic cells table for AstroPath data."""
-    regions = np.array(
-        [f"region_{(i % len(config.unique_regions)) + 1}" for i in range(config.cell_count)],
-        dtype="object",
-    )
-    return pa.table(
-        {
-            "cellid": pa.array(cell_ids, type=pa.int64()),
-            "sampleid": pa.array(sample_ids, type=pa.int64()),
-            "hpfid": pa.array(field_ids, type=pa.int64()),
-            "px": pa.array(px, type=pa.float64()),
-            "py": pa.array(py, type=pa.float64()),
-            "ptype": pa.array(
-                rng.integers(*config.ptype_range, size=config.cell_count, dtype=np.int64),
-                type=pa.int64(),
-            ),
-            "exprPhenotype": pa.array(
-                rng.choice(config.exprphenotype_values, size=config.cell_count), type=pa.int64()
-            ),
-            "tdist": pa.array(rng.uniform(3, 8, size=config.cell_count), type=pa.float64()),
-            "region": pa.array(regions, type=pa.string()),
-            **{
-                marker: pa.array(
-                    rng.binomial(1, 0.6, size=config.cell_count),
-                    size=config.cell_count,
-                    type=pa.float64(),
-                )
-                for marker in config.marker_expressions
-            },
-        }
-    )
-
-
-def create_astropath_hpf(config: AstroPathConfig, field_id: int) -> tuple:
-    """Create synthetic AstroPath HPF data (cells, boundaries, regions).
-
-    Args:
-        config: Configuration specifying cell count, field count, region count,
-            and seed.
-        field_id: ID to assign to the generated field. Defaults to 100.
-    """
-    rng = np.random.default_rng(seed=config.seed)
-    cell_ids = np.arange(1, config.cell_count + 1, dtype=np.int64)
+    px = cx + config.rand.uniform(0, config.width, size=config.cell_count)
+    py = cy + config.rand.uniform(0, config.height, size=config.cell_count)
     #
-    cell_ids = (cell_ids + (field_id * 1000)).astype(np.int64)
     sample_ids = np.ones(config.cell_count, dtype=np.int64)
-    field_ids = [field_id] * config.cell_count
+    cell_ids = np.arange(1, config.cell_count + 1, dtype=np.int64)
+    cell_ids = config.sampleid + str(field_id).zfill(4) + np.char.zfill(cell_ids.astype(str), 5)
     #
-    px = config.width * (field_id - 1)
-    py = config.height * (field_id - 1)
-    #
-    fields = get_fields(config, cell_ids, px, py)
-    #
-    px = px + rng.uniform(0, config.width, size=config.cell_count)
-    py = py + rng.uniform(0, config.height, size=config.cell_count)
-    #
-    cells = get_cells_table(config, sample_ids, cell_ids, field_ids, px, py, rng)
-    #
+    cells = get_cells_table(config, sample_ids, cell_ids, field_ids, px, py)
     boundaries = _create_cell_geoms(cell_ids, field_ids, px, py, radius=50)
     nucleus_boundaries = _create_cell_geoms(cell_ids, field_ids, px, py, radius=25)
     #
-    return cells, boundaries, nucleus_boundaries, fields
+    return cells, boundaries, nucleus_boundaries
 
 
 def get_geoms(config: AstroPathConfig) -> pa.array:
@@ -350,6 +325,95 @@ def get_annotations(
     )
 
 
+def get_fields(config: AstroPathConfig, new_data: dict[str, list[int] | list[float]]) -> pa.Table:
+    """Create synthetic fields table for AstroPath data."""
+    n, cx, cy = (
+        np.array(new_data["n"]).astype(np.int64),
+        np.array(new_data["px"]).astype(np.int64),
+        np.array(new_data["py"]).astype(np.int64),
+    )
+    #
+    file = np.array(
+        [f"{config.sampleid}_[{x},{y}].im3" for x, y in zip(cx, cy, strict=True)], dtype=np.bytes_
+    )
+    #
+    return pa.table(
+        {
+            "n": pa.array(n, type=pa.int64()),
+            "w": pa.array([config.width] * config.field_count, type=pa.int64()),
+            "h": pa.array([config.height] * config.field_count, type=pa.int64()),
+            "px": pa.array(cx, type=pa.float64()),
+            "py": pa.array(cy, type=pa.float64()),
+            "cx": pa.array(cx, type=pa.int64()),
+            "cy": pa.array(cy, type=pa.int64()),
+            "mx1": pa.array(cx, type=pa.float64()),
+            "my1": pa.array(cy, type=pa.float64()),
+            "mx2": pa.array(cx + config.width, type=pa.float64()),
+            "my2": pa.array(cy + config.height, type=pa.float64()),
+            "file": pa.array(file, type=pa.string()),
+        }
+    )
+
+
+def get_inform_data(config: AstroPathConfig, fields: pa.Table, cells: pa.Table) -> pa.Table:
+    """Create synthetic InForm data for all fields in an AstroPath sample.
+
+    Args:
+        config: Configuration specifying synthetic field and cell data.
+        fields: Fields table containing each field's identifier and origin.
+        cells: Processed cell table containing global positions and field IDs.
+
+    Returns:
+        A table with the InForm cleaned-phenotype schema for all fields.
+    """
+    field_data = fields.select(["n", "cx", "cy"])
+    eff = cells.join(field_data, "hpfid", right_keys="n", coalesce_keys=True)
+    #
+    cx, cy = eff["cx"].to_numpy(), eff["cy"].to_numpy()
+    cell_px = eff["px"].to_numpy() - cx
+    cell_py = eff["py"].to_numpy() - cy
+    cell_ids = np.array([int(cellid[-5:]) for cellid in eff["cellid"].to_pylist()])
+    #
+    size = eff.num_rows
+    #
+    expression_columns = [
+        template.replace("XXX", opal)
+        for template in InFormData.INFORM_EXPRESSION_COLUMNS
+        for opal in config.opals
+    ]
+
+    #
+    expression_data = {
+        column: pa.array(
+            config.rand.uniform(0, 1_000 if column.startswith("Total") else 50, size=size),
+            type=pa.float64(),
+        )
+        for column in expression_columns
+    }
+
+    return pa.table(
+        {
+            "CellID": pa.array(cell_ids, type=pa.int64()),
+            "SlideID": pa.array([config.sampleid] * size, type=pa.string()),
+            "fx": pa.array(cx, type=pa.int64()),
+            "fy": pa.array(cy, type=pa.int64()),
+            "CellNum": pa.array(np.arange(1, size + 1), type=pa.int64()),
+            "Phenotype": pa.array(
+                config.rand.choice(config.phenotypes, size=size), type=pa.string()
+            ),
+            "CellXPos": pa.array(cell_px, type=pa.float64()),
+            "CellYPos": pa.array(cell_py, type=pa.float64()),
+            "EntireCellArea": pa.array(
+                config.rand.uniform(100, config.area, size=size), type=pa.float64()
+            ),
+            **expression_data,
+            "ExprPhenotype": pa.array(
+                config.rand.choice(config.exprphenotype_values, size=size), type=pa.int64()
+            ),
+        }
+    )
+
+
 def create_astropath_data(config: AstroPathConfig) -> dict:
     """Create AstroPath test data (cells, boundaries, regions, fields).
 
@@ -361,23 +425,32 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
         Dictionary with keys "cells", "boundaries", "nucleus_boundaries",
         "fields", "regions" containing PyArrow Tables or GeoDataFrames.
     """
-    cells, boundaries, nucleus_boundaries, fields = [], [], [], []
+    new_data = defaultdict(list)
+    cells, boundaries, nucleus_boundaries = [], [], []
     for field_id in range(config.field_start, config.field_end):
-        c, b, n, f = create_astropath_hpf(config, field_id=field_id)
+        px = config.width * (field_id - 1)
+        py = config.height * (field_id - 1)
+        new_data["n"].append(field_id)
+        new_data["py"].append(py)
+        new_data["px"].append(px)
+        #
+        c, b, n = create_astropath_hpf(config, field_id, px, py)
+        #
         cells.append(c)
         boundaries.append(b)
         nucleus_boundaries.append(n)
-        fields.append(f)
+
     #
     cells = pa.concat_tables(cells)
     boundaries = pa.concat_tables(boundaries)
     nucleus_boundaries = pa.concat_tables(nucleus_boundaries)
-    fields = pa.concat_tables(fields)
     # Generate regions and annotations
+    fields = get_fields(config, new_data)
     layers, names = get_layers_names(config)
     region_geoms = get_geoms(config)
     regions, layers = get_regions(config, layers, region_geoms)
     annotations = get_annotations(config, layers, names, region_geoms)
+    inform_data = get_inform_data(config, fields, cells)
 
     return {
         "cells": cells,
@@ -386,6 +459,7 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
         "fields": fields,
         "regions": regions,
         "annotations": annotations,
+        "inform_data": inform_data,
     }
 
 
@@ -398,6 +472,7 @@ def create_astropath_sample(
     dbload=False,
     batchid=True,
     mergeconfig=True,
+    inform_data=False,
 ):
     """Create a complete synthetic AstroPath sample with realistic structure.
 
@@ -413,7 +488,8 @@ def create_astropath_sample(
         Path: The root sample directory path.
     """
     slideid = slideid if slideid is not None else sampleid
-    config = AstroPathConfig(sampleid=str(sampleid))
+    inform_slideid = f"AP{sampleid}" if inform_data else str(sampleid)
+    config = AstroPathConfig(sampleid=inform_slideid)
     sample_data = create_astropath_data(config)
     return materialize_astropath_to_disk(
         sample_data,
@@ -423,119 +499,5 @@ def create_astropath_sample(
         dbload=dbload,
         batchid=batchid,
         mergeconfig=mergeconfig,
-    )
-
-
-@dataclass
-class InFormConfig:
-    """Configuration for generating synthetic InForm test data.
-
-    Attributes:
-        cell_count: Number of cells to generate. Defaults to 5.
-        field_count: Number of fields (HPFs) to generate. Defaults to 10.
-        seed: Random seed for reproducible data generation. Defaults to 42.
-    """
-
-    sampleid: str = "1"
-    field_start: int = 100
-    field_end: int = 100 + 10
-    cell_count: int = ConfigSettings.DEFAULT_CELL_COUNT
-    field_count: int = 10
-    seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
-    width: int = 1500
-    height: int = 1500
-    area: int = (1500 * 1500) / 2
-    opals: tuple[str, ...] = tuple(InFormData.INFORM_OPALS)
-    exprphenotype_values: tuple[int, ...] = (0, 4, 64, 68)
-    colors: tuple[str, ...] = (
-        "#0000FF",
-        "#00FF00",
-        "#FFFF00",
-        "#FF0000",
-        "#FF5900",
-        "#00ffff",
-        "#FF00FF",
-    )
-    phenotypes: tuple[str, ...] = ("CD8", "Treg", "Tumor", "Macrophage")
-
-
-def get_inform_data(
-    config: InFormConfig,
-    field_id: int,
-    fx: int,
-    fy: int,
-    cell_ids: np.ndarray,
-    px: np.ndarray,
-    py: np.ndarray,
-) -> pa.Table:
-    """Create synthetic inform data for a single field.
-
-    Args:
-        config: Configuration specifying cell count, field dimensions, and seed.
-        field_id: ID used to derive deterministic field-specific values.
-        fx: Global x-coordinate of the field origin, used in the InForm file name.
-        fy: Global y-coordinate of the field origin, used in the InForm file name.
-        cell_ids: Global cell IDs shared with the corresponding processed data.
-        px: Global x-coordinates shared with the corresponding processed data.
-        py: Global y-coordinates shared with the corresponding processed data.
-
-    Returns:
-        A table with the InForm cleaned-phenotype schema for one field.
-
-    Raises:
-        ValueError: If the cell IDs or coordinates are not one-dimensional,
-            do not match ``config.cell_count``, or do not fall within the field.
-    """
-    arrays = {"cell_ids": cell_ids, "px": px, "py": py}
-    for name, values in arrays.items():
-        if values.ndim != 1:
-            msg = f"{name} must be a one-dimensional array."
-            raise ValueError(msg)
-        if len(values) != config.cell_count:
-            msg = f"{name} must contain exactly {config.cell_count} values."
-            raise ValueError(msg)
-
-    local_x = px - fx
-    local_y = py - fy
-    if np.any((local_x < 0) | (local_x > config.width)):
-        msg = "px values must fall within the field defined by fx and width."
-        raise ValueError(msg)
-    if np.any((local_y < 0) | (local_y > config.height)):
-        msg = "py values must fall within the field defined by fy and height."
-        raise ValueError(msg)
-
-    rng = np.random.default_rng(seed=np.random.SeedSequence([config.seed, field_id]))
-    expression_columns = [
-        template.replace("XXX", opal)
-        for template in InFormData.INFORM_EXPRESSION_COLUMNS
-        for opal in config.opals
-    ]
-    expression_data = {
-        column: pa.array(
-            rng.uniform(0, 1_000 if column.startswith("Total") else 50, size=config.cell_count),
-            type=pa.float64(),
-        )
-        for column in expression_columns
-    }
-    cell_ids = (cell_ids - (field_id * 1000)).astype(np.int64)
-    return pa.table(
-        {
-            "CellID": pa.array(cell_ids, type=pa.int64()),
-            "SlideID": pa.array([config.sampleid] * config.cell_count, type=pa.string()),
-            "fx": pa.array([fx] * config.cell_count, type=pa.int64()),
-            "fy": pa.array([fy] * config.cell_count, type=pa.int64()),
-            "CellNum": pa.array(np.arange(1, config.cell_count + 1), type=pa.int64()),
-            "Phenotype": pa.array(
-                rng.choice(config.phenotypes, size=config.cell_count), type=pa.string()
-            ),
-            "CellXPos": pa.array(local_x, type=pa.float64()),
-            "CellYPos": pa.array(local_y, type=pa.float64()),
-            "EntireCellArea": pa.array(
-                rng.uniform(100, config.area, size=config.cell_count), type=pa.float64()
-            ),
-            **expression_data,
-            "ExprPhenotype": pa.array(
-                rng.choice(config.exprphenotype_values, size=config.cell_count), type=pa.int64()
-            ),
-        }
+        inform_data=inform_data,
     )

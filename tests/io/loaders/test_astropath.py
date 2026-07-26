@@ -64,13 +64,20 @@ class TestLoadAstroPath:
         else:
             assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
 
-    def test_astropath_load_inform_cells(self, datafiles, sampleid_astropath):
-        """Cells table loads correctly for mIF samples."""
-        sample_path = datafiles / sampleid_astropath
+    def test_astropath_load_inform_cells(self, tmp_path):
+        """Load synthetic raw InForm cell tables through the AstroPath loader."""
+        sample_path = create_astropath_sample(tmp_path, "1", dbload=True, inform_data=True)
+        inform_directory = sample_path / "inform_data/Phenotyped/Results/Tables"
 
         spatialobj = io.load_astropath(
-            1, sample_path, slideid=sampleid_astropath, cells_table=True, cells_boundaries=True
+            1,
+            sample_path,
+            cells_table=inform_directory,
+            cells_boundaries=False,
         )
 
         assert "sampleid_1_mIF" in spatialobj.tables
-        assert spatialobj["sampleid_1_mIF"].shape == (40020, 7)
+        assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
+        assert "sampleid_1_cells_positions" in spatialobj.points
+        assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
+        assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
