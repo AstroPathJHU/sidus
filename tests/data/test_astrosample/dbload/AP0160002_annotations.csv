@@ -1,8 +1,0 @@
-sampleid,layer,name,color,visible,poly
-0,1,good tissue,FFFF00,1,poly
-0,2,tumor,00FF00,1,poly
-0,3,empty,FF0000,0,poly
-0,4,empty,00FFFF,0,poly
-0,5,empty,FF00FF,0,poly
-0,6,empty,0000FF,0,poly
-0,7,outline,FFFFFF,1,poly
