@@ -7,7 +7,6 @@ from urllib.parse import urlparse
 import dask
 import pandas as pd
 import zarr
-from packaging.version import Version, parse
 from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity, Scale, Sequence
 from spatialdata.transformations._utils import compute_coordinates
@@ -60,6 +59,22 @@ def _resolve_path(
     return qualified_path if as_string else Path(qualified_path)
 
 
+def _resolve_relative_path(
+    input_path: Path | str, *, validate: bool = False, var_name: str | None = None
+) -> Path:
+    """Resolve a path to an absolute path."""
+    input_path = Path(input_path)
+    input_path = input_path.expanduser()
+    #
+    if validate and not input_path.exists():
+        msg = f"Path '{input_path}' does not exist."
+        if var_name:
+            msg = f"Path '{input_path}' for variable '{var_name}' does not exist."
+        raise FileNotFoundError(msg)
+    #
+    return input_path
+
+
 @dataclass
 class PathUtils:
     """Base class for utility methods when working with paths classes.
@@ -70,7 +85,7 @@ class PathUtils:
 
     Using it as a base of all paths classes also allows setting up the
     argument documentation inheritance schema starting with this class, which
-    is its more useful function.
+    is its more useful than its function.
     """
 
     @staticmethod
@@ -88,48 +103,6 @@ class PathUtils:
             raise FileNotFoundError(msg)
         #
         return input_path
-
-    @staticmethod
-    def _path_join(value1: Path | str, value2: Path | str | list[Path | str]) -> Path:
-        """:meth:`~pathlib.PurePath.joinpath` convience; second value can be a list.
-
-        Args:
-            value1: left side of path join
-            value2: right side of path join
-        """
-        if isinstance(value2, (tuple, list)):
-            p = value1
-            for v in value2:
-                p = Path.joinpath(p, v)
-            return p
-        return Path.joinpath(value1, value2)
-
-    @staticmethod
-    def _parse_version(version_number) -> Version:
-        """Parse a version number using version.parse to compare two versions.
-
-        Args:
-            version_number: the version number to parse into numeric that can
-                be compared.
-        """
-        return parse(version_number)
-
-    def _compare_versions(self, version_1: str, version_2: str, *, is_greater: bool = True) -> bool:
-        """Compare two version numbers using ``packaging.version.parse``.
-
-        Will return true if ``version_1`` > ``version_2`` and ``is_greater``
-        is ``True``.
-
-        Args:
-            version_1: the left side of the comparison
-            version_2: the right side of the comparison
-            is_greater: check if ``version_1`` is greater than
-                ``version_2`` (default: ``True``) else check the
-                opposite
-        """
-        if is_greater:
-            return parse(version_1) > parse(version_2)
-        return parse(version_1) < parse(version_2)
 
 
 def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataArray, list[str]]:

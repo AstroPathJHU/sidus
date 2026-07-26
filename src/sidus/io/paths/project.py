@@ -61,9 +61,6 @@ class ProjectSpatialPaths(PathUtils):
         **kwargs,
     ):
         #
-        # Use the samples_csv_path directory if samples_csv_path is provided
-        # but not project.
-        #
         if project_path is None and samples_csv_path is not None:
             samples_csv_path = self._resolve_path(
                 samples_csv_path, validate=True, var_name=PathCONST.SAMPLES_CSV_PATH

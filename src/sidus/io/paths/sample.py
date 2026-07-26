@@ -76,8 +76,6 @@ class SampleSpatialPaths(PathUtils):
         Returns:
             A new path with ``value`` appended to the :term:`sample_path`.
         """
-        if isinstance(value, bool):
-            return self.sample
         if self._modality is not None:
             value = [self._modality, *value]
         path_value = self.sample.joinpath(*value)

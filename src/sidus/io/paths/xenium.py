@@ -156,7 +156,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
 
         This is the path to an exported xenium spatial data zarr store.
         """
-        return self._path_join(self.spatial_rna, XeniumCONST.SDATA_ZARR_STORE)
+        return self.spatial_rna.joinpath(XeniumCONST.SDATA_ZARR_STORE)
 
     def __append_spatial_rna_path(self, value: Path | str) -> Path:
         """Return a new path with ``value`` appended.
@@ -166,4 +166,4 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         Args:
             value: the value to append the path with
         """
-        return self._path_join(self.spatial_rna, value)
+        return self.spatial_rna.joinpath(value)

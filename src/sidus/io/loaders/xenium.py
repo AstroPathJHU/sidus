@@ -10,6 +10,7 @@ from dask.array import from_zarr
 from dask.dataframe import read_parquet as dd_read_parquet
 from geopandas import GeoDataFrame
 from orjson import loads
+from packaging.version import parse
 from pandas import Index, Series
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
@@ -99,7 +100,7 @@ class XeniumSample(PathUtils):
         """
         if self.xenium_version is None:
             return False
-        return self.xenium_version >= self._parse_version(version)
+        return self.xenium_version >= parse(version)
 
     def _load_images(self):
         """The images are loaded using the :func:`spatialdata_io.xenium`.
@@ -126,9 +127,7 @@ class XeniumSample(PathUtils):
             cells_table=False,
             **self.paths.spatial_io_kwargs,
         )
-        #
         # rename the images to include the sampleid
-        #
         for imname in list(sdata.images.keys()):
             label = sidus_element_label(self.paths.sampleid, imname)
             sdata[label] = sdata.images.pop(imname)
