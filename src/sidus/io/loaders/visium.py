@@ -19,6 +19,8 @@ from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import MissingHighResImageError, MissingLowResImageError
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, VisiumCONST
+from sidus.shared._constants.dataconst import DCONST
+from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import update_sidus_attrs
 from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
@@ -85,18 +87,14 @@ class VisiumSample(PathUtils):
         sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
-    def _get_image_labels(self, sdata: SpatialData):
+    def _get_image_labels(self, sdata: SpatialData) -> tuple[str, str, str]:
         #
-        lowres_label = lookup_element(
-            sdata.images, SpatialDataCONST.LOWRES_IMAGE, self.paths.sampleid
-        )
+        lowres_label = lookup_element(sdata.images, VisiumCONST.LOWRES_IMAGE, self.paths.sampleid)
         if len(lowres_label) == 0:
             raise MissingLowResImageError(self.paths.sampleid)
         lowres_label = lowres_label[0]
         #
-        hires_label = lookup_element(
-            sdata.images, SpatialDataCONST.HIRES_IMAGE, self.paths.sampleid
-        )
+        hires_label = lookup_element(sdata.images, VisiumCONST.HIRES_IMAGE, self.paths.sampleid)
         if len(hires_label) == 0:
             raise MissingHighResImageError(self.paths.sampleid)
         hires_label = hires_label[0]
@@ -104,12 +102,19 @@ class VisiumSample(PathUtils):
         image_label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES)
         return lowres_label, hires_label, image_label
 
-    def _update_transforms(self, sdata, transforms, spots_label, hires_label, lowres_label):
+    def _update_transforms(
+        self,
+        sdata: SpatialData,
+        transforms: dict,
+        spots_label: str,
+        hires_label: str,
+        lowres_label: str,
+    ) -> dict:
         #
-        tform_low_id = [k for k in transforms if SpatialDataCONST.LOWRES_CS in k]
+        tform_low_id = [k for k in transforms if VisiumCONST.LOWRES_CS in k]
         #
         tform_low = transforms[tform_low_id[0]].inverse()
-        tform_hi_id = [k for k in transforms if SpatialDataCONST.HIRES_CS in k]
+        tform_hi_id = [k for k in transforms if VisiumCONST.HIRES_CS in k]
         tform_hi = transforms[tform_hi_id[0]].inverse()
         tform_low.scale = tform_low.scale / tform_hi.scale
         #
@@ -127,18 +132,22 @@ class VisiumSample(PathUtils):
         set_transformation(sdata[spots_label], transformation=tforms_spots, set_all=True)
         return transforms[tform_hi_id[0]]
 
-    def _create_multiscale_datatree(self, sdata, hires, lowres):
+    def _create_multiscale_datatree(self, sdata: SpatialData, hires: str, lowres: str) -> DataTree:
         #
         dt = {
-            SpatialDataCONST.SCALE0: sdata[hires].to_dataset(name="image", promote_attrs=True),
-            SpatialDataCONST.SCALE1: sdata[lowres].to_dataset(name="image", promote_attrs=True),
+            SpatialImageCONST.SCALE0: sdata[hires].to_dataset(
+                name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True
+            ),
+            SpatialImageCONST.SCALE1: sdata[lowres].to_dataset(
+                name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True
+            ),
         }
         del sdata[hires]
         del sdata[lowres]
         #
         return compute_coordinates(DataTree.from_dict(dt))
 
-    def _update_image_element_to_multiscale(self, sdata: SpatialData, spots_label: str):
+    def _update_image_element_to_multiscale(self, sdata: SpatialData, spots_label: str) -> None:
         transforms = get_transformation(sdata[spots_label], get_all=True)
         lowres, hires, image = self._get_image_labels(sdata)
         hires_transform = self._update_transforms(sdata, transforms, spots_label, hires, lowres)
@@ -146,7 +155,9 @@ class VisiumSample(PathUtils):
         set_transformation(sdata[image], Identity(), image)
         set_transformation(sdata[spots_label], hires_transform, image)
 
-    def _add_cell_annotations(self, sdata, table_name: str = SpatialDataCONST.TABLE_ID):
+    def _add_cell_annotations(
+        self, sdata: SpatialData, table_name: str = SpatialDataCONST.TABLE_ID
+    ) -> None:
         """Read the visium annotations file, add them to the object in obs."""
         if self.paths.cell_annotations is None:
             return
@@ -155,10 +166,10 @@ class VisiumSample(PathUtils):
         #
         instance_key = get_table_keys(sdata[table_name])[2]
         if instance_key not in annos.columns:
-            if "spot_id" in annos.columns:
-                annos.rename(columns={"spot_id": instance_key}, inplace=True)
-            elif "barcode" in annos.columns:
-                annos.rename(columns={"barcode": instance_key}, inplace=True)
+            if VisiumCONST.INSTANCE_KEY in annos.columns:
+                annos.rename(columns={VisiumCONST.INSTANCE_KEY: instance_key}, inplace=True)
+            elif VisiumCONST.BARCODE in annos.columns:
+                annos.rename(columns={VisiumCONST.BARCODE: instance_key}, inplace=True)
             else:
                 msg = (
                     f"Visium annotations file {self.paths.cell_annotations} "
@@ -169,7 +180,9 @@ class VisiumSample(PathUtils):
         #
         table = sdata[table_name]
         #
-        table.obs = table.obs.join(annos, how="left", on=instance_key, rsuffix="_anno")
+        table.obs = table.obs.join(
+            annos, how=DCONST.LEFT_JOIN, on=instance_key, rsuffix=VisiumCONST.ANNOTATION_SUFFIX
+        )
 
     def load_visium(self) -> SpatialData:
         """Load the default visium :class:`~spatialdata.SpatialData`.
@@ -241,10 +254,7 @@ def _read_tissue_positions_list(path: str):
 
 @_docstring.interpd
 def load_visium(
-    *args,
-    datatype: str = MODALITYCONST.RNA_DATATYPE,
-    sdata: SpatialData | None = None,
-    **kwargs,
+    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, sdata: SpatialData | None = None, **kwargs
 ) -> SpatialData:
     """Load a spatial data of type ``datatype``
 

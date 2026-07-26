@@ -12,11 +12,7 @@ from holoviews.operation.datashader import datashade, dynspread, rasterize
 from pandas import DataFrame, Series
 
 from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
-from sidus.shared._constants import (
-    MetricWidgets,
-    PlotOptions,
-    ScatterWidgets,
-)
+from sidus.shared._constants.plotconst import MetricWidgets, PlotOptions, ScatterWidgets
 from sidus.shared._docs import PlotDocs, _docstring
 from sidus.shared.utils._math import get_histogram, get_histogram_parameters
 from sidus.shared.utils._utils import (

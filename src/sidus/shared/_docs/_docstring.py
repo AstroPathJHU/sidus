@@ -273,9 +273,7 @@ class _KwdocSubstitution:
         #
         _docs = inspect.cleandoc(obj.__doc__)
         arg_substitutions = re.findall(self._ARG_RE, _docs)
-        obj.__doc__ = self.SUB_RE.sub(
-            lambda match: self.params[match.group("key")], _docs
-        )
+        obj.__doc__ = self.SUB_RE.sub(lambda match: self.params[match.group("key")], _docs)
         #
         if not arg_substitutions:
             return obj
@@ -434,9 +432,7 @@ def find_object_to_process(
         matches = [(name, objects[name])]
     else:
         matches = [
-            (qualname, obj)
-            for qualname, obj in objects.items()
-            if qualname.endswith("." + name)
+            (qualname, obj) for qualname, obj in objects.items() if qualname.endswith("." + name)
         ]
     #
     if len(matches) == 0:
@@ -446,16 +442,11 @@ def find_object_to_process(
         return matches[0][1]
     #
     if what != "method":
-        msg = (
-            f"Ambiguous {what} {name!r}; found: "
-            f"{', '.join(qualname for qualname, _ in matches)}"
-        )
+        msg = f"Ambiguous {what} {name!r}; found: {', '.join(qualname for qualname, _ in matches)}"
         raise ValueError(msg)
     #
     target = prepare_docstring("\n".join(lines or []))
-    scored = [
-        (_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches
-    ]
+    scored = [(_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches]
     #
     scored.sort(key=lambda item: item[0], reverse=True)
     best_score = scored[0][0]
@@ -477,9 +468,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
     # ``_docstring.interpd`` decorator.
     annotations = get_type_annotations(obj)
     annotations = {
-        k: v
-        for k, v in annotations.items()
-        if k not in arg_names and k != RETURN_ANNOTATION
+        k: v for k, v in annotations.items() if k not in arg_names and k != RETURN_ANNOTATION
     }
     if not annotations:
         return doc_lines
@@ -504,9 +493,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
         }
         for full_name, short_name in type_aliases.items():
             typestring = typestring.replace(full_name, short_name)
-        doc_lines[idx] = doc_lines[idx].replace(
-            f"{arg_name}:", f"{arg_name} ({typestring}):"
-        )
+        doc_lines[idx] = doc_lines[idx].replace(f"{arg_name}:", f"{arg_name} ({typestring}):")
     # remove kwargs section if it exists
     idx = next(
         (i for i, line in enumerate(doc_lines) if line.lstrip().startswith("**kwargs:")),
@@ -535,9 +522,7 @@ def sphinx_elements_to_skip(
 ):
     """Skip private and inherited elements from the docs autoapi."""
     #
-    if what in ("module", "package") and (
-        any(module in name for module in MODULES_TO_SKIP)
-    ):
+    if what in ("module", "package") and (any(module in name for module in MODULES_TO_SKIP)):
         docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
     if (
@@ -550,7 +535,7 @@ def sphinx_elements_to_skip(
 
 
 def preprocess_notebooks(app):
-    """Add raw_mimetype to raw cells in notebooks for myst_nb."""
+    """Add raw_mimetype to raw cells in notebooks for nbsphinx."""
     srcdir = Path(app.srcdir)
     notebooks = srcdir.rglob("*.ipynb")  # Recursively find notebooks
 

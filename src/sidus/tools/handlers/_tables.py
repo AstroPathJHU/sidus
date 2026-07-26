@@ -8,6 +8,7 @@ from typing import Any
 from anndata import AnnData
 from spatialdata import SpatialData
 
+from sidus.shared._constants.pkgconst import SIDUSCONST, AnndataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.shared.utils._utils import SIDUSRAND
@@ -123,36 +124,37 @@ class TablesHandler(DataHandlerBase):
         if dtype is None and len(self.sidus_key_groups[1]) == 1:
             dtype = next(iter(self.sidus_key_groups[1]))
         #
-        if dtype is not None:
+        if dtype is None:
+            merged_tables = lookup_element(
+                tables, sampleid=SIDUSCONST.MERGED_KEY_ID, expected=False
+            )
             #
-            dtype_tables = self.sidus_key_groups[1][dtype]
-            #
-            _elements = {e.element_id for e in self.elements if e.element_id in dtype_tables}
-            if _elements:
-                valid_tables = []
-                for element in _elements:
-                    valid_tables.extend(lookup_element(dtype_tables, element))
-                dtype_tables = valid_tables
-            #
-            if len(dtype_tables) == 0:
-                msg = (
-                    f"No tables found for datatype {dtype} and sampleid "
-                    f"{self.samples!r}. Available tables: {dtype_tables}. "
-                    "Tables resolved from dtype keys: "
-                    f"{self.sidus_key_groups[1][dtype]}. Elements: "
-                    f"{self.elements}"
-                )
-                raise ValueError(msg)
-            if len(dtype_tables) == 1:
-                self.table_name = dtype_tables[0]
-            return dtype_tables[0]
+            if len(merged_tables) == 0:
+                return None
+            # infered from merged table 0 warning
+            return merged_tables[0]
         #
-        merged_tables = lookup_element(tables, sampleid="merged")
+        dtype_tables = self.sidus_key_groups[1][dtype]
         #
-        if len(merged_tables) == 0:
-            return None
-        # infered from merged table 0 warning
-        return merged_tables[0]
+        _elements = {e.element_id for e in self.elements if e.element_id in dtype_tables}
+        if _elements:
+            valid_tables = []
+            for element in _elements:
+                valid_tables.extend(lookup_element(dtype_tables, element))
+            dtype_tables = valid_tables
+        #
+        if len(dtype_tables) == 0:
+            msg = (
+                f"No tables found for datatype {dtype} and sampleid "
+                f"{self.samples!r}. Available tables: {dtype_tables}. "
+                "Tables resolved from dtype keys: "
+                f"{self.sidus_key_groups[1][dtype]}. Elements: "
+                f"{self.elements}"
+            )
+            raise ValueError(msg)
+        if len(dtype_tables) == 1:
+            self.table_name = dtype_tables[0]
+        return dtype_tables[0]
 
     def search_tables(
         self, table_name: str | AnnData | None = None, sampleid: str | int | None = None
@@ -229,7 +231,7 @@ class TablesHandler(DataHandlerBase):
             samples |= set(self.sample_keys)
         #
         if on_project and self.has_project_table:
-            samples.add("merged")
+            samples.add(self.project_table_name)
         #
         return list(samples)
 
@@ -511,7 +513,7 @@ def _select_adata_elements_by_nunique(
     element: str,
     min_nunique: int | None = None,
     max_nunique: int | None = None,
-    unique_key: str = "data_nunique",
+    unique_key: str = AnndataCONST.DATA_N_UNIQUE,
 ) -> AnnData:
     """Select elements in obs or var by their nunique values.
 

@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from sidus.shared._constants import XeniumCONST
+from sidus.shared._constants import PathCONST, XeniumCONST
 
 
 def _create_xenium_tree(tmp_path: Path, sampleid: str) -> Path:
     """Create a fake Xenium sample tree."""
     sample_path = tmp_path / sampleid
-    spatial_rna = sample_path / XeniumCONST.SPATIAL_RNA_SPEC
+    spatial_rna = sample_path / PathCONST.SPATIAL_RNA
     spatial_rna.mkdir(parents=True)
 
     (spatial_rna / XeniumCONST.CELLS_BOUNDARIES_SPEC).touch()

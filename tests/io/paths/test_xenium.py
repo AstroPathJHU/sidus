@@ -4,6 +4,7 @@ from pathlib import Path
 
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.shared._constants import XeniumCONST
+from sidus.shared._constants.pathconst import PathCONST
 from tests._data import Data
 from tests.io._test_io_factories._xenium import _create_xenium_tree
 
@@ -19,7 +20,7 @@ class TestXeniumSpatialPaths:
 
         assert s.sampleid == Data.SAMPLEID
         assert s.sample == sample_path
-        assert s.spatial_rna == sample_path / XeniumCONST.SPATIAL_RNA_SPEC
+        assert s.spatial_rna == sample_path / PathCONST.SPATIAL_RNA
         assert s.cells_boundaries is None
         assert s.nucleus_boundaries is None
         assert s.transcripts is None
@@ -27,7 +28,7 @@ class TestXeniumSpatialPaths:
         assert s.nucleus_labels is False
         assert s.cells_table is False
         assert s.create_image_backing is True
-        assert s.xenium_sdata == (s.spatial_rna / XeniumCONST.SDATA_ZARR_SPEC)
+        assert s.xenium_sdata == (s.spatial_rna / XeniumCONST.SDATA_ZARR_STORE)
         assert s.spatial_io_kwargs["morphology_focus"] is True
         assert s.spatial_io_kwargs["aligned_images"] is True
 
@@ -43,7 +44,7 @@ class TestXeniumSpatialPaths:
             transcripts=True,
         )
 
-        spatial_rna = sample_path / XeniumCONST.SPATIAL_RNA_SPEC
+        spatial_rna = sample_path / PathCONST.SPATIAL_RNA
         assert s.cells_boundaries == (spatial_rna / XeniumCONST.CELLS_BOUNDARIES_SPEC)
         assert s.nucleus_boundaries == (spatial_rna / XeniumCONST.NUCLEUS_BOUNDARIES_SPEC)
         assert s.transcripts == spatial_rna / XeniumCONST.TRANSCRIPTS_SPEC

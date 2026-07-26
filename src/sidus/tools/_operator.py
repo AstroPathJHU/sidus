@@ -2,18 +2,12 @@
 
 from collections.abc import Callable, Mapping
 from numbers import Number
-from typing import Annotated, Any, ClassVar, Self
+from typing import Any, ClassVar, Self
 
 import awkward as ak
 import numpy as np
 import pandas as pd
-from pydantic import (
-    BaseModel,
-    BeforeValidator,
-    ConfigDict,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic_core import PydanticUseDefault
 
 from sidus.shared._types import BaseStrEnumWithAlias
@@ -68,6 +62,7 @@ LOGICAL_OPS = {
 
 
 def default_if_none(value: Any) -> Any:
+    """Use ``raise PydanticUseDefault`` to return ``None`` by default."""
     if value is None:
         raise PydanticUseDefault
     return value
@@ -96,9 +91,7 @@ class QueryOperator(BaseModel):
 
     value: Any = None
     operation: Operation = Operation.EQ
-    join: Annotated[LogicalOperation, BeforeValidator(default_if_none)] = (
-        LogicalOperation.AND
-    )
+    join: LogicalOperation = LogicalOperation.AND
     include: bool = True
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
@@ -113,8 +106,9 @@ class QueryOperator(BaseModel):
         if not isinstance(data, Mapping):
             return data
         #
-        operation = data.get("operation")
-        value = data.get("value")
+        out = dict(data)
+        operation = out.get("operation")
+        value = out.get("value")
         #
         if operation is None:
             operation = Operation.IN if _is_seq(value) else Operation.EQ
@@ -128,9 +122,17 @@ class QueryOperator(BaseModel):
         ):
             value = [value]
         #
-        data.update(value=value, operation=operation)
+        out.update(value=value, operation=operation)
         #
-        return data
+        return out
+
+    @field_validator("join", mode="before")
+    @classmethod
+    def _normalize_join(cls, join: Any) -> LogicalOperation:
+        """Normalize the logical join operator."""
+        if join is None:
+            return LogicalOperation.AND
+        return LogicalOperation(join)
 
     @field_validator("operation", mode="after")
     @classmethod
@@ -173,9 +175,7 @@ class QueryOperator(BaseModel):
 
     def is_noop(self) -> bool:
         """Return whether this query should not constrain the query."""
-        return self.value is None or (
-            isinstance(self.value, str) and self.value == self.ANY
-        )
+        return self.value is None or (isinstance(self.value, str) and self.value == self.ANY)
 
     def apply(self, values: pd.Series | np.ndarray | ak.Array) -> np.ndarray:
         """Apply the query to a set of values.

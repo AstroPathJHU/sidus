@@ -4,10 +4,16 @@ from collections.abc import Sequence
 from enum import IntEnum
 from typing import Any, Self
 
-from spatialdata.models import get_model
+from spatialdata.models import (
+    Image2DModel,
+    Labels2DModel,
+    PointsModel,
+    ShapesModel,
+    TableModel,
+    get_model,
+)
 
 from sidus.logging.exceptions import ElementTypeError
-from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import BaseStrEnum, ElementType
 from sidus.shared.utils._spatial import _validate_transform_attrs
 
@@ -24,6 +30,15 @@ class ConfigurationSource(IntEnum):
     SAMPLE_BASE = 1
     ELEMENT = 2
     GLOBAL_BASE = 3
+
+
+MODEL_TO_ELEMENT_TYPE = {
+    Image2DModel: "images",
+    Labels2DModel: "labels",
+    ShapesModel: "shapes",
+    PointsModel: "points",
+    TableModel: "tables",
+}
 
 
 class DataElementType(BaseStrEnum):
@@ -93,7 +108,7 @@ class DataElementType(BaseStrEnum):
             if isinstance(coordinate_system, bool):
                 coordinate_system = None
             _validate_transform_attrs(data, coordinate_system=coordinate_system)
-            return cls(SpatialDataCONST.MODEL_TO_ELEMENT_TYPE[get_model(data)])
+            return cls(MODEL_TO_ELEMENT_TYPE[get_model(data)])
         return None
 
     @staticmethod

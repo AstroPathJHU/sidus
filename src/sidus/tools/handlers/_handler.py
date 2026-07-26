@@ -22,10 +22,7 @@ class ElementHandler:
     """Resolved data access object."""
 
     def __init__(
-        self,
-        sdata: SpatialData,
-        elements: Sequence[ElementObjectType],
-        context: SpatialContext,
+        self, sdata: SpatialData, elements: Sequence[ElementObjectType], context: SpatialContext
     ):
         self.sdata: SpatialData = sdata
         """

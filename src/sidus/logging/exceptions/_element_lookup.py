@@ -1,26 +1,6 @@
 """Element lookup exceptions for logging."""
 
-from typing import Any
-
-from sidus.logging.sidus_logging import sidus_logger
-
-
-class SidusTypeError(TypeError):
-    """Base class for Sidus type errors with consistent error logging."""
-
-    SIDUS_TYPE_ERROR = "Invalid input type for '%s'. Expected %s. Got '%s' of type '%s'."
-
-    def __init__(
-        self,
-        argument_name: str,
-        expected_type: str,
-        input_value: Any,
-        possible_type: type | None = None,
-    ):
-        _type = possible_type if input_value is None else type(input_value).__name__
-        base = (argument_name, expected_type, input_value, _type)
-        sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
-        super().__init__(self.SIDUS_TYPE_ERROR % base)
+from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 
 
 class ElementTypeError(SidusTypeError):
@@ -30,9 +10,7 @@ class ElementTypeError(SidusTypeError):
     """
 
     ARGUMENT_NAME = "element_type"
-    DATA_ELEMENT_TYPE_ERROR = (
-        "a string, DataElementType, or list of strings or DataElementTypes"
-    )
+    DATA_ELEMENT_TYPE_ERROR = "a string, DataElementType, or list of strings or DataElementTypes"
 
     def __init__(self, element_type, expected=None, element=None):
         msg = expected or self.DATA_ELEMENT_TYPE_ERROR
@@ -52,14 +30,6 @@ class ElementInputTypeError(SidusTypeError):
     def __init__(self, element_type, element, sampleid, name):
         msg = self.INVALID_ELEMENT_INPUT_TYPE % (element_type, sampleid, name)
         super().__init__(self.ARGUMENT_NAME, msg, element)
-
-
-class SidusValueError(ValueError):
-    """Base class for Sidus value errors with consistent error logging."""
-
-    def __init__(self, msg: str, base: tuple):
-        sidus_logger.error(msg, *base)
-        super().__init__(msg % base)
 
 
 class DirectElementAssignmentError(SidusValueError):
@@ -84,9 +54,7 @@ class DirectElementAssignmentError(SidusValueError):
 
     def __init__(self, element_type, name, *, has_spatialdata: bool = True):
         message = (
-            self.DIRECT_ELEMENT_ASSIGNMENT
-            if has_spatialdata
-            else self.SPATIAL_DATA_NOT_PROVIDED
+            self.DIRECT_ELEMENT_ASSIGNMENT if has_spatialdata else self.SPATIAL_DATA_NOT_PROVIDED
         )
         #
         base = (element_type, name)
@@ -160,8 +128,7 @@ class ElementLookupError(SidusValueError):
     """
 
     ELEMENT_LOOKUP_MISSING = (
-        "No '%s' found for requested ids: '%s', sampleid: '%s', and "
-        "coordinate system: '%s'."
+        "No '%s' found for requested ids: '%s', sampleid: '%s', and coordinate system: '%s'."
     )
 
     def __init__(self, element_type, requested_ids, sampleid, coordinate_system):

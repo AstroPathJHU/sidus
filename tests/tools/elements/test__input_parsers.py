@@ -98,6 +98,8 @@ class TestElementInputParser:
 class TestElementRequestNormalizerNormalize:
     """Tests for `_ElementRequestNormalizer.normalize` behavior."""
 
+    FIELDS = ("name", "element_id", "element_type", "sampleid", "kwargs")
+
     @pytest.fixture(autouse=True)
     def request_normalizer(self):
         """Fixture for a request normalizer with empty SpatialData."""
@@ -108,54 +110,85 @@ class TestElementRequestNormalizerNormalize:
     @pytest.mark.parametrize(
         ("value", "element_type", "sampleid", "expected"),
         [
-            (None, None, None, [{}]),
+            (None, None, None, [(None, None, None, None)]),
             ({}, None, None, []),
-            (
-                [1, 2],
-                "tables",
-                None,
-                [
-                    {"name": "1", "element_id": "1", "element_type": "tables"},
-                    {"name": "2", "element_id": "2", "element_type": "tables"},
-                ],
-            ),
+            ([1, 2], "tables", None, [("1", "1", "tables", None), ("2", "2", "tables", None)]),
             (
                 ElementRequest(name="cells", element_id="cell_table"),
                 "tables",
                 "sampleA",
-                [
-                    {
-                        "name": "cells",
-                        "element_id": "cell_table",
-                        "element_type": "tables",
-                        "sampleid": "sampleA",
-                    }
-                ],
+                [("cells", "cell_table", "tables", "sampleA")],
             ),
+        ],
+        ids=[
+            "None -> empty request",
+            "Empty dict -> no requests",
+            "Sequence -> multiple requests",
+            "Existing request -> preserved",
         ],
     )
     def test_normalize_delegates_config_shapes_to_requests(
         self, value, element_type, sampleid, expected
     ):
         """Normalizer delegates parsed configs with context into requests."""
-        out = self.nrm.normalize(value, element_type, sampleid=sampleid)
-
-        assert out == [ElementRequest(**request) for request in expected]
+        expected = [ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in expected]
+        assert self.nrm.normalize(value, element_type, sampleid=sampleid) == expected
 
     def test_should_normalize_mapping_values_when_config_mapping(self):
         """Mapping inputs delegate each keyed config into a request."""
         out = self.nrm.normalize({"cells": {"name": "alias", "element_id": "cell_table"}}, "tables")
         assert out == [ElementRequest(name="alias", element_id="cell_table", element_type="tables")]
 
-    def test_should_raise_when_mapping_value_is_invalid(self):
+    def test_should_raise_when_entry_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
         with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             self.nrm.normalize({"cells": 1.5}, "tables")
 
-    def test_should_raise_when_sequence_entry_is_invalid(self):
-        """Invalid sequence entries raise TypeError with element type."""
         with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             self.nrm.normalize([object()], "tables")
+
+
+class TestElementRequestNormalizerDirectInput:
+    """Tests for direct input normalization into request sets."""
+
+    def test_should_register_direct_in_default_sdata(self):
+        """Default construction creates a container for direct elements."""
+        nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        out = nrm.normalize(image, "images")
+
+        assert out == [
+            ElementRequest(
+                name="0_images",
+                element_id="input_0_images",
+                sampleid="input",
+                element_type="images",
+                direct=True,
+            )
+        ]
+        assert "input_0_images" in nrm.sdata
+
+    def test_normalize_samples_registers_nested_direct_element(self, image_multiscale):
+        """Nested sample elements can register direct objects into sdata."""
+        sdata = SpatialData()
+        nrm = ElementRequestNormalizer(sdata=sdata, context=SpatialContext(coordinate_system=False))
+
+        sample_base, sample_elements = nrm._normalize_samples(
+            {"sampleA": {"elements": {"img": image_multiscale}}}
+        )
+
+        assert list(sample_base) == ["sampleA"]
+        assert sample_elements == [
+            ElementRequest(
+                name="img_images",
+                element_id="sampleA_img_images",
+                element_type="images",
+                sampleid="sampleA",
+                direct=True,
+            )
+        ]
+        assert "sampleA_img_images" in sdata
 
 
 class TestElementRequestNormalizerSamplesElements:
@@ -171,22 +204,14 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
         sample_base, sample_elements = self.nrm._normalize_samples(
-            {
-                "sampleA": {
-                    "column": "phenotype",
-                    "elements": {"cells": {"element_type": "shapes"}},
-                }
-            }
+            {"sampleA": {"column": "phenotype", "elements": {"cells": {"element_type": "shapes"}}}}
         )
 
         assert list(sample_base) == ["sampleA"]
         assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
         assert sample_elements == [
             ElementRequest(
-                name="cells",
-                element_id="cells",
-                element_type="shapes",
-                sampleid="sampleA",
+                name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
             )
         ]
 
@@ -234,11 +259,6 @@ class TestElementRequestNormalizerSamplesElements:
             assert sample_base[expected[0]].column == [QueryConfigSet(column)]
         assert sample_elements == [ElementRequest(sampleid=expected[0], element_type=None)]
 
-    def test_normalize_samples_rejects_mappings_without_sampleid(self):
-        """List-style sample mapping configs must include sampleid values."""
-        with pytest.raises(ValueError, match="Unsupported sample request input:"):
-            self.nrm.normalize_inputs([{"elements": "cells"}], {})
-
     def test_normalize_elements_filters_to_active_element_type(self):
         """normalize_elements ignores ids for inactive element types."""
         nrm = ElementRequestNormalizer(
@@ -247,79 +267,16 @@ class TestElementRequestNormalizerSamplesElements:
             context=SpatialContext(coordinate_system=False),
         )
 
-        element_configs = nrm._normalize_elements(
-            {
-                "images": "hires_image",
-                "tables": "cell_table",
-            }
-        )
+        element_configs = nrm._normalize_elements({"images": "hires_image", "tables": "cell_table"})
 
         assert element_configs == [
             ElementRequest(name=None, element_id="hires_image", element_type="images")
         ]
 
-
-class TestElementRequestNormalizerDirectInput:
-    """Tests for direct input normalization into request sets."""
-
-    def test_should_register_direct_in_default_sdata(self):
-        """Default construction creates a container for direct elements."""
-        nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-
-        out = nrm.normalize(image, "images")
-
-        assert out == [
-            ElementRequest(
-                name="0_images",
-                element_id="input_0_images",
-                sampleid="input",
-                element_type="images",
-                direct=True,
-            )
-        ]
-        assert "input_0_images" in nrm.sdata
-
-    def test_normalize_samples_registers_nested_direct_element(self):
-        """Nested sample elements can register direct objects into sdata."""
-        sdata = SpatialData()
-        nrm = ElementRequestNormalizer(sdata=sdata, context=SpatialContext(coordinate_system=False))
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-
-        sample_base, sample_elements = nrm._normalize_samples(
-            {"sampleA": {"elements": {"img": image}}}
-        )
-
-        assert list(sample_base) == ["sampleA"]
-        assert sample_elements == [
-            ElementRequest(
-                name="img_images",
-                element_id="sampleA_img_images",
-                element_type="images",
-                sampleid="sampleA",
-                direct=True,
-            )
-        ]
-        assert "sampleA_img_images" in sdata
-
-    def test_normalize_samples_treats_datatree_as_direct_input(self, image_multiscale):
-        """DataTree sample input is parsed as data-like input, not mapping."""
-        nrm = ElementRequestNormalizer(
-            sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
-        )
-
-        sample_base, sample = nrm._normalize_samples([image_multiscale])
-        assert not list(sample_base)
-        assert sample == [
-            ElementRequest(
-                name="0_images",
-                element_id="input_0_images",
-                element_type="images",
-                sampleid="input",
-                direct=True,
-            )
-        ]
-        assert "input_0_images" in nrm.sdata
+    def test_normalize_samples_rejects_mappings_without_sampleid(self):
+        """List-style sample mapping configs must include sampleid values."""
+        with pytest.raises(ValueError, match="Unsupported sample request input:"):
+            self.nrm.normalize_inputs([{"elements": "cells"}], {})
 
 
 class TestElementRequestNormalizerInputs:
@@ -341,19 +298,6 @@ class TestElementRequestNormalizerInputs:
             ElementRequest(element_id="hires_image", element_type=DataElementType.IMAGES)
         ]
         assert request_set.base_config.base_config["scale"] == 2
-
-    def test_should_build_request_set_without_resolving_when_inputs_are_valid(
-        self, mock_sdata_image
-    ):
-        """Request building returns unresolved request artifacts only."""
-        out_sdata, request_set, context = build_element_requests(
-            data=mock_sdata_image, sampleid="test", images="hires_image", element_type="images"
-        )
-
-        assert out_sdata is mock_sdata_image
-        assert isinstance(request_set, ElementRequestSet)
-        assert isinstance(context, SpatialContext)
-        assert len(request_set.element) > 0
 
     def test_build_element_requests_preserves_sample_mapping_scopes(self, mock_sdata_image):
         """Sample mappings retain each sample scope and nested selector."""

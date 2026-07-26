@@ -16,7 +16,6 @@ from sidus.shared.utils._utils import _get_index_name
 from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     BaseElement,
-    DataElementType,
     ElementObjectType,
     ElementRequest,
     PointsElement,
@@ -26,6 +25,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._request_set import ElementCandidate
+from sidus.tools.elements._types import DataElementType
 
 
 def _validate_table_name_consistency(

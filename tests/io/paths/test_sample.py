@@ -87,35 +87,32 @@ class TestSampleSpatialPaths:
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         spatial_rna_path = Path.joinpath(sample_path, "spatial_rna")
         # None input, should find default
-        new_path = s._validate_element_args(None, "spatial_rna")
+        new_path = s._validate_element_args("spatial_rna", value=None)
         assert spatial_rna_path == new_path
         # boolean True input, should find default
-        new_path = s._validate_element_args(True, "spatial_rna")  # noqa: FBT003
+        new_path = s._validate_element_args("spatial_rna", value=True)
         assert spatial_rna_path == new_path
         # boolean False input, should return None
-        new_path = s._validate_element_args(
-            False,  # noqa: FBT003
-            "spatial_rna",
-        )
+        new_path = s._validate_element_args("spatial_rna", value=False)
         assert new_path is None
         # string input, should return Path of string
-        new_path = s._validate_element_args("a/b/c", "spatial_rna")
+        new_path = s._validate_element_args("spatial_rna", value="a/b/c")
         assert Path("a/b/c") == new_path
         # Path input, should return Path input
-        new_path = s._validate_element_args(Path("a/b/c"), "spatial_rna")
+        new_path = s._validate_element_args("spatial_rna", value=Path("a/b/c"))
         assert Path("a/b/c") == new_path
         # None input, with 2 defaults, should find first default
-        new_path = s._validate_element_args(None, "spatial_rna", "other_path")
+        new_path = s._validate_element_args("spatial_rna", value=None)
         assert spatial_rna_path == new_path
         # None input, 2 defaults, first default does not exist, find second
-        new_path = s._validate_element_args(None, "other_path2", "spatial_rna")
+        new_path = s._validate_element_args("other_path2", "spatial_rna", value=None)
         assert spatial_rna_path == new_path
         # None input, 2 defaults, neither exists; should return None
-        new_path = s._validate_element_args(None, "other_path2", "other_path3")
+        new_path = s._validate_element_args("other_path2", "other_path3", value=None)
         assert new_path is None
         # invalid input type should raise InvalidInputPathError
         with pytest.raises(InvalidInputPathError):
-            s._validate_element_args(3.4, "spatial_rna")
+            s._validate_element_args("spatial_rna", value=3.4)
 
     def test_validate_element_args_stops_after_second_default_for_none(self, tmp_path):
         """Test None only checks first two defaults by design."""
@@ -124,7 +121,9 @@ class TestSampleSpatialPaths:
         (sample_path / "third_only").mkdir()
 
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        new_path = s._validate_element_args(None, "first_missing", "second_missing", "third_only")
+        new_path = s._validate_element_args(
+            "first_missing", "second_missing", "third_only", value=None
+        )
         assert new_path is None
 
     def test_validate_element_args_with_append_to_method(self, tmp_path):
@@ -137,8 +136,6 @@ class TestSampleSpatialPaths:
 
         s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
         new_path = s._validate_element_args(
-            True,  # noqa: FBT003
-            "thing.txt",
-            append_to_method=lambda p: alt_root / p,
+            "thing.txt", value=True, append_to_method=lambda p: alt_root / p
         )
         assert new_path == target

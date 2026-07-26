@@ -12,7 +12,7 @@ The library was designed around :class:`~spatialdata.SpatialData` and extends
 the provided :class:`~spatialdata.SpatialData` readers providing improved
 scalability for analysis of multiple samples. *sidus* does this in a few ways, 
 first by standardizing element names and adding some additional
-attribute descriptions to the :term:`sidus attributes` :attr:`~anndata.AnnData.uns`
+attribute descriptions to the :term:`sidus_attributes` :attr:`~anndata.AnnData.uns`
 field of the :attr:`~spatialdata.SpatialData.tables` elements. This allows us
 to automate basic QC methods across a set of samples and align/merge data
 across the samples. It also allows us to provide a clean interface for spatial

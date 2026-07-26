@@ -2,16 +2,21 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from typing import Annotated, Any, ClassVar, Self, TypeAlias
+from typing import Any, ClassVar, Self, TypeAlias
 
 from IPython.lib.pretty import pretty
-from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler
-from pydantic.functional_validators import BeforeValidator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    field_validator,
+    model_validator,
+)
 from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
-from sidus.shared._constants import SpatialDataCONST
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.shared.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.shared.utils._utils import _parse_dataclass_fields
@@ -25,10 +30,7 @@ class ElementRequest(BaseModel):
     See the public wrapper :func:`~.element_request` for details on usage.
     """
 
-    element_type: Annotated[
-        DataElementType | None,
-        BeforeValidator(lambda value: DataElementType.parse(value, as_list=False)),
-    ] = None
+    element_type: DataElementType | None = None
     element_id: str | None = None
     sampleid: str | None = None
     name: str | None = None
@@ -45,6 +47,12 @@ class ElementRequest(BaseModel):
     ) -> tuple[DataElementType | None, str | None, str | None, str | None]:
         """Return a hashable key for the request."""
         return (self.element_type, self.element_id, self.sampleid, self.name)
+
+    @field_validator("element_type", mode="before")
+    @classmethod
+    def _validate_element_type(cls, value: Any) -> Any:
+        """Validate the element type."""
+        return DataElementType.parse(value, as_list=False)
 
     @staticmethod
     def _to_return_dict(
@@ -599,7 +607,7 @@ class SpatialContext:
             return None
         if not isinstance(coordinate_systems, list):
             return coordinate_systems
-        for element_type in SpatialDataCONST.ELEMENT_TYPES:
+        for element_type in DataElementType.spatial():
             model_elements = [eid for eid in getattr(sdata, element_type) if eid in element_ids]
             for element_id in model_elements:
                 for cs in coordinate_systems:

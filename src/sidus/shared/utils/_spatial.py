@@ -7,18 +7,13 @@ import numpy as np
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
-from spatialdata.transformations import (
-    BaseTransformation,
-    Identity,
-    get_transformation,
-)
-from spatialdata.transformations._utils import (
-    _get_transformations,
-    _set_transformations,
-)
+from spatialdata.transformations import BaseTransformation, Identity, get_transformation
+from spatialdata.transformations._utils import _get_transformations, _set_transformations
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import CoordinateSystemError
+from sidus.shared._constants.dataconst import SpatialCONST
+from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._utils import _as_2d
 
@@ -29,7 +24,7 @@ def _validate_transform_attrs(
 ):
     """Validate that an element has transforms attr, allowing for a fallback.
 
-    If the ``element`` is an :class:`~AnnData` or ``None``, it returns
+    If the ``element`` is an :class:`~anndata.AnnData` or ``None``, it returns
     ``None``.
 
     If the ``coordinate_system`` is ``None``, it will check if the element
@@ -117,8 +112,8 @@ def _validate_coordinate_system(
     if len(coordinate_systems) == 1:
         return coordinate_systems[0]
     #
-    if "global" in coordinate_systems:
-        return "global"
+    if SpatialDataCONST.GLOBAL_CS in coordinate_systems:
+        return SpatialDataCONST.GLOBAL_CS
     #
     for cs, transform in transforms.items():
         if isinstance(transform, Identity):
@@ -176,10 +171,7 @@ def _validate_coordinate_system_consistency(
         return coordinate_system
     # find common coordinate systems across all elements
     common_coordinate_systems = set.intersection(
-        *[
-            set(coordinate_systems)
-            for coordinate_systems in element_coordinate_systems.values()
-        ]
+        *[set(coordinate_systems) for coordinate_systems in element_coordinate_systems.values()]
     )
     #
     if len(common_coordinate_systems) == 0:
@@ -188,8 +180,8 @@ def _validate_coordinate_system_consistency(
             f"following coordinate systems: {element_coordinate_systems}"
         )
         raise ValueError(msg)
-    if "global" in common_coordinate_systems:
-        return "global"
+    if SpatialDataCONST.GLOBAL_CS in common_coordinate_systems:
+        return SpatialDataCONST.GLOBAL_CS
     common_cs = list(common_coordinate_systems)
     #
     return common_cs[0] if len(common_cs) == 1 else common_cs
@@ -260,9 +252,9 @@ class BBox(NamedTuple):
         Returns:
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
         """
-        if {"x", "y"} <= set(bbox):
-            z = bbox.get("z", (None, None))
-            return cls(*bbox["y"], *bbox["x"], *z)
+        if {SpatialCONST.X, SpatialCONST.Y} <= set(bbox):
+            z = bbox.get(SpatialCONST.Z, (None, None))
+            return cls(*bbox[SpatialCONST.Y], *bbox[SpatialCONST.X], *z)
         return cls(
             ymin=bbox.get("ymin"),
             ymax=bbox.get("ymax"),
@@ -275,10 +267,7 @@ class BBox(NamedTuple):
     @classmethod
     def from_sequence(
         cls,
-        bbox: (
-            tuple[float, float, float, float]
-            | tuple[float, float, float, float, float, float]
-        ),
+        bbox: tuple[float, float, float, float] | tuple[float, float, float, float, float, float],
     ) -> Self:
         """Create a BBox from a sequence input.
 
@@ -349,9 +338,7 @@ class BBox(NamedTuple):
             coords.append([self.zmin, self.zmax])
         return np.array(coords)
 
-    def to_output_domain(
-        self, spacing: np.ndarray
-    ) -> tuple[tuple[int, int], tuple[float, float]]:
+    def to_output_domain(self, spacing: np.ndarray) -> tuple[tuple[int, int], tuple[float, float]]:
         """Return the bounding box in the output domain.
 
         format of ((output_shape), (output_origin), (spacing)).
@@ -367,7 +354,9 @@ class BBox(NamedTuple):
         return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
 
 
-def bbox_from_points_model(ddf: dd.DataFrame, axes=("z", "y", "x")) -> BBox:
+def bbox_from_points_model(
+    ddf: dd.DataFrame, axes=(SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X)
+) -> BBox:
     """Calculate the bounding box from a Dask DataFrame of points."""
     axes = [ax for ax in axes if ax in ddf.columns]
     #

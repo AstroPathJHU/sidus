@@ -36,12 +36,13 @@ classes_to_ignore = [
     "datashader.reductions.Reduction",
     "matplotlib.typing.ColorType",
     "numpy.typing.NDArray",
+    "Parameters",
 ]
 nitpick_ignore = [("py:class", name) for name in classes_to_ignore]
 #
 extensions = [
     "sphinx.ext.napoleon",
-    "nbsphinx",
+    "myst_nb",
     "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx.ext.autodoc",
@@ -50,6 +51,7 @@ extensions = [
     "sphinx.ext.extlinks",
     "_extens.force_interpd",
 ]
+source_suffix = {".rst": "restructuredtext", ".ipynb": "myst-nb", ".myst": "myst-nb"}
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
@@ -70,6 +72,7 @@ intersphinx_mapping = {
     "packaging": ("https://packaging.pypa.io/en/stable", None),
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
+    "pydantic": ("https://docs.pydantic.dev/latest", None),
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),
@@ -104,16 +107,14 @@ html_theme_options = {
     "footer_start": ["copyright"],
     "footer_end": ["version", "last-updated"],
     "icon_links": [
-        {
-            "name": "GitHub",
-            "url": github_url,
-            "icon": "fa-brands fa-github",
-            "type": "fontawesome",
-        },
+        {"name": "GitHub", "url": github_url, "icon": "fa-brands fa-github", "type": "fontawesome"},
     ],
 }
 #
 autosummary_generate = False  # sphinx.ext.autosummary
+#
+myst_enable_extensions = ["colon_fence", "deflist"]
+suppress_warnings = ["mystnb.unknown_mime_type", "mystnb.exec"]
 #
 # -- Options for autosectionlabel --------------------------------------------
 #

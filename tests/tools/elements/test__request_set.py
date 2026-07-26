@@ -335,16 +335,11 @@ class TestResolvedValidatorQueries:
 
     def test_reports_missing_effective_sources_in_candidate_index_order(self):
         """Diagnostics retain source levels and stable order for missing queries."""
+        request_1 = ElementRequest(
+            name="sample_shapes", element_type="shapes", sampleid="sample_a", column="sample_column"
+        )
         request_set = ElementRequestSet(
-            sample=[
-                ElementRequest(
-                    name="sample_shapes",
-                    element_type="shapes",
-                    sampleid="sample_a",
-                    column="sample_column",
-                ),
-                ElementRequest(sampleid="sample_b"),
-            ],
+            sample=[request_1, ElementRequest(sampleid="sample_b")],
             element=[
                 ElementRequest(element_type="shapes", element_id="cells", column="element_column")
             ],

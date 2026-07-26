@@ -7,7 +7,6 @@ from urllib.parse import urlparse
 import dask
 import pandas as pd
 import zarr
-from numpy import nan
 from packaging.version import Version, parse
 from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity, Scale, Sequence
@@ -38,29 +37,27 @@ def _is_absolute_path(path: str) -> bool:
     return _is_url(path) or Path(path).is_absolute()
 
 
-def _resolve_path(path: str, reference_path: str | Path | None = None) -> str:
+def _resolve_path(
+    path: str, reference_path: str | Path | None = None, *, as_string: bool = True
+) -> str:
     """Resolve a path with an optional reference path.
 
     Absolute filesystem paths and URLs are returned unchanged.
     Relative paths are interpreted relative to `reference_path`.
-
-    `reference_path` should usually be the zarr group/store path whose
-    metadata contained the transform.
     """
     path = str(path)
 
-    if _is_absolute_path(path):
-        return path
-
-    if reference_path is None:
-        return path
+    if _is_absolute_path(path) or reference_path is None:
+        return path if as_string else Path(path)
 
     reference_path = str(reference_path)
 
     if _is_url(reference_path):
-        return reference_path.rstrip("/") + "/" + path.lstrip("/")
+        qualified_path = reference_path.rstrip("/") + "/" + path.lstrip("/")
+        return qualified_path if as_string else Path(qualified_path)
 
-    return str(Path(reference_path) / path)
+    qualified_path = Path(reference_path) / path
+    return qualified_path if as_string else Path(qualified_path)
 
 
 @dataclass
@@ -77,8 +74,24 @@ class PathUtils:
     """
 
     @staticmethod
+    def _resolve_path(
+        input_path: Path | str, *, validate: bool = False, var_name: str | None = None
+    ) -> Path:
+        """Resolve a path to an absolute path."""
+        input_path = Path(input_path)
+        input_path = input_path.expanduser()
+        #
+        if validate and not input_path.exists():
+            msg = f"Path '{input_path}' does not exist."
+            if var_name:
+                msg = f"Path '{input_path}' for variable '{var_name}' does not exist."
+            raise FileNotFoundError(msg)
+        #
+        return input_path
+
+    @staticmethod
     def _path_join(value1: Path | str, value2: Path | str | list[Path | str]) -> Path:
-        """:meth:`~pathlib.PurePath.joinpath` wrapper for convience.
+        """:meth:`~pathlib.PurePath.joinpath` convience; second value can be a list.
 
         Args:
             value1: left side of path join
@@ -92,15 +105,6 @@ class PathUtils:
         return Path.joinpath(value1, value2)
 
     @staticmethod
-    def _path_name(path: Path | str) -> Path:
-        """Wrapper for getting the path name from an input path.
-
-        Args:
-            path: the path to extract a path name from
-        """
-        return Path(path).parent
-
-    @staticmethod
     def _parse_version(version_number) -> Version:
         """Parse a version number using version.parse to compare two versions.
 
@@ -109,16 +113,6 @@ class PathUtils:
                 be compared.
         """
         return parse(version_number)
-
-    @staticmethod
-    def _replace_nan(data: pd.DataFrame, mval: float = 0) -> pd.DataFrame:
-        """Replace nans with a value, default it 0.
-
-        Args:
-            data: the data to replace
-            mval: the value to replace nan with
-        """
-        return data.replace(nan, mval)
 
     def _compare_versions(self, version_1: str, version_2: str, *, is_greater: bool = True) -> bool:
         """Compare two version numbers using ``packaging.version.parse``.
@@ -134,8 +128,8 @@ class PathUtils:
                 opposite
         """
         if is_greater:
-            return self._parse_version(version_1) > self._parse_version(version_2)
-        return self._parse_version(version_1) < self._parse_version(version_2)
+            return parse(version_1) > parse(version_2)
+        return parse(version_1) < parse(version_2)
 
 
 def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataArray, list[str]]:

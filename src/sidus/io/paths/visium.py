@@ -80,7 +80,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
     ):
         super().__init__(*args, **kwargs)
         self.spatial_rna = self._validate_element_args(
-            spatial_rna, *VisiumCONST.SPATIAL_RNA_SPEC, use_dirname=True
+            *VisiumCONST.SPATIAL_RNA_SPEC, value=spatial_rna, use_dirname=True
         )
         """
         The full path to the spatial rna data folder (i.e. spaceranger output).
@@ -96,8 +96,8 @@ class VisiumSpatialPaths(SampleSpatialPaths):
             cell_annotations = False
         #
         self.cell_annotations = self._validate_element_args(
-            cell_annotations,
             VisiumCONST.CELL_ANNOTATIONS,
+            value=cell_annotations,
             append_to_method=self.__append_spatial_rna_path,
         )
         self.spatial_io_kwargs: dict[str, Any] = dict(spatial_io_kwargs)
@@ -197,7 +197,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         Args:
             value: the value to append the path with
         """
-        return self._path_join(self.spatial_rna, value)
+        return self.spatial_rna.joinpath(value)
 
     def __append_spaceranger_spatial_path(self, value: Path | str | None) -> Path:
         """Return a new path with ``value`` appended.
@@ -207,4 +207,4 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         Args:
             value: the value to append the path with
         """
-        return self._path_join(self.spaceranger_spatial, value)
+        return self.spaceranger_spatial.joinpath(value)

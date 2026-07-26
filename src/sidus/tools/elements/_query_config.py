@@ -11,8 +11,6 @@ from pydantic import (
     Field,
     PrivateAttr,
     RootModel,
-    SerializerFunctionWrapHandler,
-    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticUndefinedType
@@ -105,21 +103,15 @@ class QueryConfig(BaseModel):
         """Return the normalized value owned by this config's operator."""
         return self.operator.value
 
-    @model_serializer(mode="wrap")
-    def _serialize_flat(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Serialize the nested operator in the established flat wire shape."""
-        serialized = handler(self)
-        operator = serialized.pop("operator")
-        return {**serialized, **operator}
-
     def to_dict(self) -> dict[str, Any]:
         """Convert this config to its flat compatibility representation."""
         out = self.model_dump(mode="python", exclude_none=True)
         metadata = out.pop("kwargs", {})
-        return {**out, **metadata}
+        operation = dict(out.pop("operator", {}))
+        return {**out, **metadata, **operation}
 
 
-class QueryConfigSet(RootModel[list[QueryConfig]]):
+class QueryConfigSet(RootModel):
     """Collection of normalized field queries.
 
     Query sets accept the public query input shapes used by element resolvers

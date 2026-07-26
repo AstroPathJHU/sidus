@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sidus.io._utils import PathUtils
 from sidus.logging.exceptions import InvalidInputPathError
-from sidus.shared._constants import PCONST
+from sidus.shared._constants.pathconst import PathCONST
 from sidus.shared._docs import _docstring
 
 
@@ -59,25 +59,29 @@ class SampleSpatialPaths(PathUtils):
         **_,
     ):
         self.sampleid = str(sampleid)
-        self.sample = Path(sample_path)
-        if not self.sample.is_dir():
-            raise InvalidInputPathError(self.sample)
+        self.sample = self._resolve_path(sample_path, validate=True, var_name=PathCONST.SAMPLE_PATH)
         self._modality = modality
-        self.h5ad_file = self._validate_element_args(h5ad_file, PCONST.H5AD_FILE)
+        self.h5ad_file = self._validate_element_args(PathCONST.H5AD_FILE, value=h5ad_file)
 
     def _append_sample_path(self, *value: Path | str | Sequence[Path | str]) -> Path:
         """Returns a new path with ``value`` appended the :term:`sample_path`.
 
         Uses the value stored in the :attr:`~.SampleSpatialPaths.sample` to
-        generate new paths.
+        generate new paths. Also replaces <sampleid> with the value of
+        :attr:`~.SampleSpatialPaths.sampleid` in the returned path if present.
 
         Args:
             value: the value to append the path with
+
+        Returns:
+            A new path with ``value`` appended to the :term:`sample_path`.
         """
+        if isinstance(value, bool):
+            return self.sample
         if self._modality is not None:
             value = [self._modality, *value]
-        path_value = self._path_join(self.sample, value)
-        return Path(str(path_value).replace(PCONST.STATIC_SAMPLE_ID, self.sampleid))
+        path_value = self.sample.joinpath(*value)
+        return Path(str(path_value).replace(PathCONST.STATIC_SAMPLE_ID, self.sampleid))
 
     def _search_on_path(self, value, *, use_dirname: bool = False) -> Path | None:
         path_value = Path(value)
@@ -101,8 +105,8 @@ class SampleSpatialPaths(PathUtils):
 
     def _validate_element_args(
         self,
-        value: bool | Path | str | None,  # noqa: FBT001
         *defaults: str,
+        value: bool | Path | str | None = None,
         append_to_method: Callable | None = None,
         use_dirname: bool = False,
     ) -> Path | None:
@@ -128,7 +132,7 @@ class SampleSpatialPaths(PathUtils):
         elif value is None:
             search_all = False
         elif isinstance(value, Path | str):
-            return Path(value)
+            return self._resolve_path(value)
         else:
             raise InvalidInputPathError(value)
 
@@ -142,4 +146,14 @@ class SampleSpatialPaths(PathUtils):
             _valid = self._search_on_path(element_path, use_dirname=use_dirname)
             if _valid:
                 return _valid
+        #
+        if search_all:
+            defaults_str = ", ".join(defaults)
+            msg = (
+                f"Element set to 'True' for sampleid {self.sampleid}, but the default "
+                f"storage locations '{defaults_str}' were not found on the path '"
+                f"{element_path}'."
+            )
+            raise FileNotFoundError(msg)
+        #
         return None

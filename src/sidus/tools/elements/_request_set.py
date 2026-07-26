@@ -5,9 +5,7 @@ from collections.abc import Generator, Sequence
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, PrivateAttr
-from pydantic.fields import computed_field
-from pydantic.functional_validators import model_validator
+from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
 from sidus.shared.utils._utils import _merge_dicts
 from sidus.tools.elements._elements import ElementRequest

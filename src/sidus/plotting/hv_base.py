@@ -15,13 +15,10 @@ from pandas import DataFrame
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
-from sidus.shared._constants import PlotOptions, PlotWidgets
+from sidus.shared._constants.plotconst import PlotOptions, PlotWidgets
 from sidus.shared._docs import PlotDocs, _docstring
 from sidus.shared.utils._utils import _is_discrete
-from sidus.tools.handlers._tables import (
-    _select_adata_elements_by_nunique,
-    set_adata_nunique,
-)
+from sidus.tools.handlers._tables import _select_adata_elements_by_nunique, set_adata_nunique
 
 
 class HVRenderBase(param.Parameterized):
@@ -37,13 +34,7 @@ class HVRenderBase(param.Parameterized):
     _nrenders: int = param.Integer(default=0, doc="Number of renders.")
     __abstract = True
 
-    def __init__(
-        self,
-        *,
-        dynamic: bool = True,
-        debug: bool = False,
-        **params,
-    ):
+    def __init__(self, *, dynamic: bool = True, debug: bool = False, **params):
         #
         self._dynamic: bool = dynamic
         self._debug: bool = debug
@@ -262,10 +253,7 @@ class ParamPlotBase(ParamUtils):
         #
         super().__init__(**params)
         self._debug_pane = pn.pane.Str(
-            "",
-            height=50,
-            sizing_mode="stretch_width",
-            styles=PlotWidgets.DEBUG_STYLES,
+            "", height=50, sizing_mode="stretch_width", styles=PlotWidgets.DEBUG_STYLES
         )
         self._init_plot_options(plot_options)
         self._init_cmap = self.cmap = self.plot_options.pop("cmap", None)
@@ -307,10 +295,7 @@ class ParamPlotBase(ParamUtils):
         self._debug_pane.object = "\n".join(self.__log_lines)
 
     def _get_lims(self, x, y):
-        return (
-            (0.95 * np.min(x), 1.05 * np.max(x)),
-            (0.95 * np.min(y), 1.05 * np.max(y)),
-        )
+        return ((0.95 * np.min(x), 1.05 * np.max(x)), (0.95 * np.min(y), 1.05 * np.max(y)))
 
     def _check_uselog(self, x, y) -> tuple[float, float]:
         # should probably also be sure to pop from plot_options

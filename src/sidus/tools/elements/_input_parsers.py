@@ -165,13 +165,10 @@ class ElementRequestNormalizer:
     When ``sdata`` is omitted, an empty container is created.
 
     The normalization is performed here as follows:
-
         - Samples as scalars or lists of scalars are take to be sampleids.
         - Samples not passed as scalars must be passed as mappings or
-          lists of mappings.
-            - These mappings should have a `sampleid` and an `elements` key.
-            - The `elements` key should contain a mapping of element types to
-              element configs.
+          lists of mappings. The mappings should have a `sampleid` and an `elements` key;
+          And the `elements` key should contain a mapping of element types to element configs.
         - Element selectors are normalized to a mapping of element types to
           element configs and then flattened into a list of
           :class:`~.ElementRequest` objects.
@@ -217,17 +214,15 @@ class ElementRequestNormalizer:
             Normalized element requests. Direct elements are registered into
             ``sdata`` and returned as direct requests.
 
-
         Key resolution:
-
             - Mapping or a sequence of mapping inputs preserve their
-                primary input key or from a 'name' field.
+              primary input key or from a 'name' field.
             - Scalar inputs (int, str) are converted to sequences.
             - Sequence inputs (int, str) are represented as their
-                own request names based on their index.
+              own request names based on their index.
             - Direct-element input are registered into ``sdata`` and
-                returned as direct requests with a serialized name based
-                on their element type, sampleid and name fields if provided.
+              returned as direct requests with a serialized name based
+              on their element type, sampleid and name fields if provided.
         """
         use_keys = not _is_seq(value)
         configs = dict(enumerate(value)) if _is_seq(value) else value

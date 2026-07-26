@@ -61,8 +61,8 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     def __init__(
         self,
         *args,
-        image: str | Path | bool = True,
-        dbload: str | Path | bool = True,
+        image: str | Path | bool | None = None,
+        dbload: str | Path | bool | None = None,
         cells_table: str | Path | bool | None = None,
         cells_boundaries: str | Path | bool | None = None,
         nucleus_boundaries: str | Path | bool | None = None,
@@ -80,18 +80,18 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         if not self.sampleid.isdigit():
             raise InvalidAstroPathSampleIDError(self.sampleid)
         #
-        self.image = self._validate_element_args(image, *AstroPathCONST.IMAGE)
-        self.ihc_image = self._validate_element_args(ihc_image, AstroPathCONST.IHC_IMAGE)
-        self.he_image = self._validate_element_args(he_image, AstroPathCONST.HE_IMAGE)
-        self.dbload = self._validate_element_args(dbload, AstroPathCONST.DBLOAD)
+        self.image = self._validate_element_args(*AstroPathCONST.IMAGE, value=image)
+        self.ihc_image = self._validate_element_args(AstroPathCONST.IHC_IMAGE, value=ihc_image)
+        self.he_image = self._validate_element_args(AstroPathCONST.HE_IMAGE, value=he_image)
+        self.dbload = self._validate_element_args(AstroPathCONST.DBLOAD, value=dbload)
         self.cells_table = self._validate_element_args(
-            cells_table, *AstroPathCONST.CELLS_TABLE
+            *AstroPathCONST.CELLS_TABLE, value=cells_table
         )
         self.cells_boundaries = self._validate_element_args(
-            cells_boundaries, *AstroPathCONST.CELLS_BOUNDARIES
+            *AstroPathCONST.CELLS_BOUNDARIES, value=cells_boundaries
         )
         self.nucleus_boundaries = self._validate_element_args(
-            nucleus_boundaries, *AstroPathCONST.NUCLEUS_BOUNDARIES
+            *AstroPathCONST.NUCLEUS_BOUNDARIES, value=nucleus_boundaries
         )
         self.batchid = batchid
         mc_default = (
@@ -99,7 +99,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             if self.batchid
             else f"{AstroPathCONST.MERGE_CONFIG}*.csv"
         )
-        self.merge_config = self._validate_element_args(merge_config, mc_default)
+        self.merge_config = self._validate_element_args(mc_default, value=merge_config)
 
     @property
     def batchid(self) -> str:

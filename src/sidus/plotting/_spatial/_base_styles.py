@@ -17,7 +17,7 @@ from matplotlib.typing import ColorType
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared.utils._utils import _parse_dataclass_fields
 from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.tools.elements._query_config import QueryConfigSet

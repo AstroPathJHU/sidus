@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import Enum, StrEnum
 from typing import Any, Self
 
 import colorcet as cc
@@ -17,7 +16,15 @@ from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
-from sidus.shared._constants import DCONST, MIFDEFCONST
+from sidus.shared._constants import (
+    DCONST,
+    MIFDEFCONST,
+    ColorCONST,
+    ColorShapes,
+    SpatialCONST,
+    plotconst,
+)
+from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import ColorInputType
 from sidus.shared.utils.image_utils import ImageProperties
 
@@ -72,29 +79,6 @@ class NormalizedColorMap:
     values: tuple[str | int | float | None, ...] | None = None
     source: ColorInputType | None = None
     is_mapping: bool = False
-
-
-class PlotBackend(StrEnum):
-    """Supported color export targets."""
-
-    GEOPANDAS = "geopandas"
-    DATASHADER = "datashader"
-    BOKEH = "bokeh"
-    IMAGE = "image"
-
-
-DEFAULT_FALLBACK_CMAP = "cet_glasbey_dark"
-DEFAULT_CATEGORICAL: str = "tab10"
-DEFAULT_CONTINUOUS: str = "viridis"
-
-
-class ColorShapes(Enum):
-    """Color shapes for plotting."""
-
-    RGB = 3
-    MAX_DEFAULT_COLORS = 9
-    EMPTY = 0
-    GREY_SCALE_NDIMS = 2
 
 
 class ColorSelector:
@@ -155,7 +139,7 @@ class ColorSelector:
         self,
         n_colors: int | None = 3,
         cmap: list[ColorType | np.ndarray] | str | None = None,
-        fallback_cmap: str | None = DEFAULT_FALLBACK_CMAP,
+        fallback_cmap: str | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ) -> list[str]:
         """Select distinct hex colors from a colormap."""
         selected = cmap if cmap is not None else []
@@ -258,9 +242,9 @@ class ColorMapNormalizer:
             return rng.random((100, 3)).tolist()
         #
         if categorical:
-            return DEFAULT_CATEGORICAL
+            return ColorCONST.DEFAULT_CATEGORICAL
         #
-        return DEFAULT_CONTINUOUS
+        return ColorCONST.DEFAULT_CONTINUOUS
 
     def _dataframe_to_mapping(self, cmap: DataFrame) -> Mapping[str, ColorType | np.ndarray]:
         """Convert a DataFrame with 'color' and value columns into a mapping.
@@ -452,7 +436,7 @@ class DataFrameColorMapNormalizer:
         cmap: ColorInputType | None = None,
         column: str | None = None,
         data_df: DataFrame | None = None,
-        plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
+        plotting_backend: str | plotconst.PlotBackend = plotconst.PlotBackend.GEOPANDAS,
         *,
         categorical=True,
     ):
@@ -518,15 +502,15 @@ class DataFrameColorMapNormalizer:
             column_name=self._column,
         )
         #
-        if self._plotting_backend == PlotBackend.GEOPANDAS:
+        if self._plotting_backend == plotconst.PlotBackend.GEOPANDAS:
             return normalizer.to_geopandas()
-        if self._plotting_backend == PlotBackend.DATASHADER:
+        if self._plotting_backend == plotconst.PlotBackend.DATASHADER:
             return normalizer.to_datashader()
-        if self._plotting_backend == PlotBackend.BOKEH:
+        if self._plotting_backend == plotconst.PlotBackend.BOKEH:
             return normalizer.to_bokeh()
         msg = (
             f"Unsupported plotting_backend={self._plotting_backend!r}. "
-            f"Supported backends are: {[b.value for b in PlotBackend]}."
+            f"Supported backends are: {[b.value for b in plotconst.PlotBackend]}."
         )
         raise ValueError(msg)
 
@@ -535,7 +519,7 @@ def validate_dataframe_cmap(
     cmap: ColorInputType | None = None,
     column: str | None = None,
     data_df: DataFrame | None = None,
-    plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
+    plotting_backend: str | plotconst.PlotBackend = plotconst.PlotBackend.GEOPANDAS,
     *,
     categorical: bool = True,
 ) -> str | list | mcolors.Colormap | dict[str, Any]:
@@ -558,7 +542,7 @@ class ImageColorMapNormalizer:
         values: tuple[str | int | float | None, ...] | None,
         n_channels: int | None = None,
         layer_column: str = DCONST.LAYER,
-        fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
+        fallback_cmap: str | mcolors.Colormap | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ):
         self.values = values
         self.n_channels = len(values) if n_channels is None else n_channels
@@ -599,10 +583,7 @@ class ImageColorMapNormalizer:
     def validate_cmap(self) -> np.ndarray:
         """Validate and return the color matrix for image mixing."""
         return ColorMapNormalizer(
-            self.cmap,
-            values=self.values,
-            n_colors=self.n_channels,
-            column_name=self._layer_column,
+            self.cmap, values=self.values, n_colors=self.n_channels, column_name=self._layer_column
         ).to_image_matrix()
 
 
@@ -612,7 +593,7 @@ def validate_image_cmap(
     values: tuple[str | int | float | None, ...] | None = None,
     n_colors: int | None = None,
     layer_column: str = DCONST.LAYER,
-    fallback_cmap: str | mcolors.Colormap | None = DEFAULT_FALLBACK_CMAP,
+    fallback_cmap: str | mcolors.Colormap | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
 ) -> np.ndarray:
     """Validate and return an image color mixing matrix."""
     return ImageColorMapNormalizer(
@@ -810,8 +791,8 @@ class ColorTransform:
         self,
         image: DataArray | None = None,
         cmap: ColorInputType | None = None,
-        ctransform: str = "asinh",
-        gamma: float | Sequence = 1.0,
+        ctransform: str = ColorCONST.ASINH,
+        gamma: float | Sequence = ColorCONST.GAMMA,
         ctransform_kwargs=None,
     ):
         self.image = image
@@ -824,14 +805,14 @@ class ColorTransform:
         #
         ctransform_kwargs = dict(ctransform_kwargs or {})
         #
-        if ctransform == "asinh":
+        if ctransform == ColorCONST.ASINH:
             ctransform_kwargs = dict(ctransform_kwargs)
-            ctransform_kwargs.setdefault("scaling", 1.0)
+            ctransform_kwargs.setdefault(ColorCONST.SCALING, ColorCONST.SCALING_DEFAULT)
             # handle old args
-            contrast = ctransform_kwargs.pop("contrast", None)
-            ctransform_kwargs.pop("epsilon", None)
+            contrast = ctransform_kwargs.pop(ColorCONST.CONTRAST, None)
+            ctransform_kwargs.pop(ColorCONST.EPSILON, None)
             ctransform_kwargs.setdefault(
-                "linear_width", 255 if contrast is None else 1 / float(contrast)
+                ColorCONST.LINEAR_WIDTH, 255 if contrast is None else 1 / float(contrast)
             )
         #
         return ctransform_kwargs
@@ -845,12 +826,14 @@ class ColorTransform:
 
     def _apply_multi_channel_scaling(self):
         #
-        colvector = self.image.stack(spatial=["y", "x"]).transpose("spatial", "c")
+        colvector = self.image.stack(spatial=[SpatialCONST.Y, SpatialCONST.X]).transpose(
+            SpatialDataCONST.SPATIAL, SpatialCONST.C
+        )
         #
-        if self.ctransform == "asinh":
+        if self.ctransform == ColorCONST.ASINH:
             norm = MultiChannelAsinhNorm(channel_axis=-1, **self.ctransform_kwargs)
             return norm(colvector.data)
-        if self.ctransform == "linear":
+        if self.ctransform == ColorCONST.LINEAR:
             return colvector.compute()
         #
         msg = (
@@ -866,7 +849,7 @@ class ColorTransform:
         scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(np.float32)
         rgb_vec = da.dot(scaled_data, self.cmap)
         rgb_vec = da.clip(rgb_vec, 0, 1).astype(np.float32)
-        shape = [self.image.sizes[d] for d in self.image.dims if d != "c"]
+        shape = [self.image.sizes[d] for d in self.image.dims if d != SpatialCONST.C]
         return rgb_vec.reshape((*shape, 3))
 
     def get_display_image(self):
@@ -882,8 +865,8 @@ class ColorTransform:
                 f"be 2D. Got image with dims={self.image.dims}"
             )
             raise ValueError(msg)
-        if channels == ("r", "g", "b"):
-            return self.image.transpose("y", "x", "c")
+        if channels == ColorCONST.RGB:
+            return self.image.transpose(SpatialCONST.Y, SpatialCONST.X, SpatialCONST.C)
         #
         scaled_vector = self._apply_multi_channel_scaling()
         #

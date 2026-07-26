@@ -3,34 +3,42 @@
 from dataclasses import dataclass
 from typing import ClassVar
 
+from spatialdata.models import TableModel
 from spatialdata_io._constants._constants import VisiumKeys
+
+from sidus.shared._constants.pkgconst import SIDUSCONST
 
 
 @dataclass
-class PCONST:
+class PathCONST:
     """Constants for general paths used in the code."""
 
-    #######################
-    # project level paths #
-    #######################
+    SAMPLES_CSV_PATH: ClassVar[str] = "samples_csv_path"
+    """The key for the samples csv path in the project kwargs."""
+    PROJECT_PATH: ClassVar[str] = "project_path"
+    """The key for the project path in the project kwargs."""
     SAMPLES_SPEC: ClassVar[str] = "samples.csv"
-    ############################
-    # samples csv column names #
-    ############################
-    SAMPLES_ID: ClassVar[str] = "sampleid"
-    SAMPLES_RNA_ID: ClassVar[str] = "spatial_rna_id"
-    STATIC_SAMPLE_ID: ClassVar[str] = f"<{SAMPLES_ID}>"
-    #
+    """The name of the default samples csv file."""
+    SAMPLEID: ClassVar[str] = SIDUSCONST.SAMPLEID
+    """The sample identifier used in the package and what is expected in the samples.csv file."""
+    STATIC_SAMPLE_ID: ClassVar[str] = f"<{SAMPLEID}>"
+    """Used to represent a string replacement for the ``sampleid`` in paths to make paths dynamic"""
     H5AD_FILE: ClassVar[str] = "adata.h5ad"
+    """The name of the default h5ad file for a sample."""
+    SPATIAL_RNA: ClassVar[str] = "spatial_rna"
+    """The name of the default spatial_rna directory for a sample."""
+    SAMPLE_PATH: ClassVar[str] = "sample_path"
+    """The name of the default sample_path directory for a sample."""
+    IS_GOOD: ClassVar[str] = "isgood"
+    """The name of the default isgood column in the samples.csv file."""
 
 
 @dataclass
 class VisiumCONST:
     """Constants for visium spatial paths used in the code."""
 
-    # spatial rna paths
     SPATIAL_RNA_SPEC: ClassVar[list[str]] = [
-        f"spatial_rna/{VisiumKeys.FILTERED_COUNTS_FILE}",
+        f"{PathCONST.SPATIAL_RNA}/{VisiumKeys.FILTERED_COUNTS_FILE}",
         VisiumKeys.FILTERED_COUNTS_FILE,
     ]
     SPATIAL_SPEC: ClassVar[str] = "spatial"
@@ -62,41 +70,42 @@ class VisiumCONST:
     SPATIAL_EXTEN: ClassVar[str] = "-1"
     #
     CELL_ANNOTATIONS: ClassVar[str] = "*_Anns.csv"
+    ANNOTATION_SUFFIX: ClassVar[str] = "_anno"
+    #
+    LOWRES_CS: ClassVar[str] = "downscaled_lowres"
+    HIRES_CS: ClassVar[str] = "downscaled_hires"
+    #
+    HIRES_IMAGE: ClassVar[str] = "hires_image"
+    LOWRES_IMAGE: ClassVar[str] = "lowres_image"
     #
     INSTANCE_KEY: ClassVar[str] = "spot_id"
-    REGION_KEY = "region"
+    REGION_KEY = TableModel.REGION_KEY
+    #
+    BARCODE: ClassVar[str] = "barcode"
 
 
 @dataclass
 class XeniumCONST:
-    """Constants for visium spatial paths used in the code."""
+    """Constants for xenium spatial paths used in the code."""
 
-    # spatial rna paths
-    SPATIAL_RNA_SPEC: ClassVar[str] = "spatial_rna"
-    SPATIAL_SPEC: ClassVar[str] = "spatial"
-    #
     XENIUM_SPECS: ClassVar[str] = "experiment.xenium"
     #
-    CELLID: ClassVar[str] = "cell_id"
-    BOUNDARIES_X: ClassVar[str] = "vertex_x"
-    BOUNDARIES_Y: ClassVar[str] = "vertex_y"
     Z_LEVEL: ClassVar[str] = "z_level"
     NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
     #
-    CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
-    NUCLEUS_BOUNDARIES_SPEC: ClassVar[str] = "nucleus_boundaries.parquet"
-    CELLS_LABELS_SPEC: ClassVar[str] = "cells.zarr.zip"
-    NUCLEUS_LABELS_SPEC: ClassVar[str] = "nucleus.zarr.zip"
-    TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
-    #
-    CELLS_BOUNDARIES: ClassVar[str] = "cells_boundaries"
-    CELLS_LABELS: ClassVar[str] = "cells_labels"
     NUCLEUS_BOUNDARIES: ClassVar[str] = "nucleus_boundaries"
     NUCLEUS_LABELS: ClassVar[str] = "nucleus_labels"
+    CELLS_BOUNDARIES: ClassVar[str] = "cells_boundaries"
+    CELLS_LABELS: ClassVar[str] = "cells_labels"
     TRANSCRIPTS: ClassVar[str] = "transcripts"
     #
-    SPATIAL_EXTEN: ClassVar[str] = "-1"
-    SDATA_ZARR_SPEC: ClassVar[str] = "spatial_data.zarr"
+    NUCLEUS_BOUNDARIES_SPEC: ClassVar[str] = "nucleus_boundaries.parquet"
+    NUCLEUS_LABELS_SPEC: ClassVar[str] = "nucleus.zarr.zip"
+    CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
+    CELLS_LABELS_SPEC: ClassVar[str] = "cells.zarr.zip"
+    TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
+    #
+    SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
 
 @dataclass
@@ -139,6 +148,7 @@ class AstroPathCONST:
         "650": 64,
         "670": 128,
         "690": 256,
+        "780": 512,
     }
     # Merge Config Columns
     TARGET: ClassVar[str] = "target"

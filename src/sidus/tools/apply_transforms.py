@@ -22,17 +22,12 @@ from spatial_image import to_spatial_image
 from spatialdata.transformations import BaseTransformation, Identity, Scale, Sequence
 from xarray import DataArray, DataTree
 
-from sidus.shared._constants import DCONST
+from sidus.shared._constants import DCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
 from sidus.shared.utils._spatial import BBox, _validate_transforms
 from sidus.shared.utils._utils import _as_2d
-from sidus.shared.utils.image_utils import (
-    C_Y_X_NDIMS,
-    X_Y_NDIMS,
-    ImageProperties,
-    _get_image_mask_from_datatree,
-)
+from sidus.shared.utils.image_utils import ImageProperties, _get_image_mask_from_datatree
 from sidus.tools._image_grid import make_image_grid_2d
 
 
@@ -224,7 +219,7 @@ def _apply_transforms_to_image(
     #
     coords = (coords - _properties.origin[:, None]) / _properties.spacing[:, None]
     #
-    if image.ndim == C_Y_X_NDIMS:
+    if image.ndim == SpatialCONST.NDIMS_2D:
         #
         ndims = image.shape[0]
         out_image = np.empty((ndims, *output_shape), dtype=np.float64)
@@ -308,7 +303,10 @@ class ApplyTransformsToImages(ApplyTransforms):
             )
             raise TypeError(msg)
         #
-        if self._image.ndim < X_Y_NDIMS or self._image.ndim > C_Y_X_NDIMS:
+        if (
+            self._image.ndim < SpatialCONST.LABEL_NDIMS_2D
+            or self._image.ndim > SpatialCONST.NDIMS_2D
+        ):
             msg = (
                 "Unsupported image shape. Must be 2D or 3D with "
                 f"channel dimension. Got shape {self._image.shape}."
@@ -501,7 +499,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         output_shape = self._output_grid.tile(iy, ix).core_shape / self._properties.spacing
         output_shape = tuple(output_shape.astype(int))
         #
-        if self._image.ndim == C_Y_X_NDIMS:
+        if self._image.ndim == SpatialCONST.NDIMS_2D:
             output_shape = (self._image.shape[0], *output_shape)
         #
         if self._output_grid.tile(iy, ix).keep and self._input_grid.tile(iy, ix).keep:
@@ -532,7 +530,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         scale = dict(zip(["y", "x"], self._properties.spacing, strict=True))
         origin = dict(zip(["y", "x"], self.output_origin, strict=True))
         #
-        dims = ("y", "x") if out_image.ndim == X_Y_NDIMS else ("c", "y", "x")
+        dims = ("y", "x") if out_image.ndim == SpatialCONST.LABEL_NDIMS_2D else ("c", "y", "x")
         #
         image = to_spatial_image(out_image, dims=dims, scale=scale, translation=origin)
         image.attrs["transform"] = {"global": Scale(self._properties.spacing[:2], ("y", "x"))}

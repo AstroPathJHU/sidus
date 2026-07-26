@@ -14,7 +14,7 @@ from pandas import CategoricalDtype
 
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
-from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared.utils._math import estimate_2d_grid_size
 from sidus.shared.utils._spatial import bbox_from_points_model
 from sidus.shared.utils._utils import _get_std_title
@@ -99,9 +99,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         #
         return f"{column.field}: {values_str}"
 
-    def plot_title(
-        self, elements: list[ShapesElement], samples: list[str] | None = None
-    ) -> str:
+    def plot_title(self, elements: list[ShapesElement], samples: list[str] | None = None) -> str:
         """The title for a plot based on the elements being plotted.
 
         Uses the input values to create a descriptive title based on input
@@ -130,9 +128,7 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             if groups:
                 ganno_label += "; filtered on: "
-                filter_labels = [
-                    self._get_filter_label(group_set) for group_set in groups.root
-                ]
+                filter_labels = [self._get_filter_label(group_set) for group_set in groups.root]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
             plot_name.append(ganno_label)
@@ -287,9 +283,7 @@ class GeomStyle(ShapeStyle):
     inside the shapes_kwargs argument which is how geopandas receives
     legend kwargs.
     """
-    legend_cls: type[ContinuousGeomLegend] | type[DiscreteGeomLegend] = (
-        ContinuousGeomLegend
-    )
+    legend_cls: type[ContinuousGeomLegend] | type[DiscreteGeomLegend] = ContinuousGeomLegend
     """
     class for legend styling when using geopandas plotting.
     """
@@ -304,9 +298,7 @@ class GeomStyle(ShapeStyle):
         super().__post_init__(as_datashader, as_geopandas)
         legend_kwds = {**legend_kwargs, **self.legend_kwds}
         #
-        self.legend_kwds = (
-            asdict(self.legend_cls(**legend_kwargs)) if self.legend else legend_kwds
-        )
+        self.legend_kwds = asdict(self.legend_cls(**legend_kwargs)) if self.legend else legend_kwds
         #
         if self.edgealpha is None:
             self.edgealpha = self.alpha
@@ -429,9 +421,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
         # if > 5000 points plot the centroids
         is_point = _is_point(self.data)
         #
-        if not is_point and (
-            len(self.data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
-        ):
+        if not is_point and (len(self.data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD):
             return
         #
         if not is_point:
@@ -630,8 +620,7 @@ class DatashaderStyle(ShapeStyle):
         if isinstance(val, Mapping):
             return cls(**val)
         spread_error_msg = (
-            f"'{name}' must be an int, float, {cls.__name__} "
-            f"instance, or a dict, got {type(val)}."
+            f"'{name}' must be an int, float, {cls.__name__} instance, or a dict, got {type(val)}."
         )
         raise ValueError(spread_error_msg)
 
@@ -685,9 +674,7 @@ class DatashaderStyle(ShapeStyle):
         #
         if callable(self.agg):
             return (
-                self.agg(self.resolved_column)
-                if self.resolved_column is not None
-                else self.agg()
+                self.agg(self.resolved_column) if self.resolved_column is not None else self.agg()
             )
         #
         if self.agg == "count":
@@ -764,8 +751,7 @@ class DiscreteDatashaderStyle(DatashaderStyle):
             out = self.agg(self.resolved_column)
             if out is None:
                 agg_return_error_msg = (
-                    "Custom agg callable must return a datashader reduction, "
-                    "but it returned None."
+                    "Custom agg callable must return a datashader reduction, but it returned None."
                 )
                 raise ValueError(agg_return_error_msg)
             return out
@@ -773,7 +759,5 @@ class DiscreteDatashaderStyle(DatashaderStyle):
         if self.agg == "count":
             return ds.by(self.resolved_column, ds.count())
         #
-        agg_function_error_msg = (
-            f"Unsupported validated agg method {self.agg!r} for discrete data."
-        )
+        agg_function_error_msg = f"Unsupported validated agg method {self.agg!r} for discrete data."
         raise RuntimeError(agg_function_error_msg)

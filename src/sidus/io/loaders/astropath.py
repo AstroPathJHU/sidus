@@ -21,18 +21,7 @@ from sidus.shared.utils._utils import _column_to_category
 from sidus.shared.utils.sdata_utils import sidus_element_label
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
-FIELDS_COLS_TO_KEEP = [
-    "sampleid",
-    "hpfid",
-    "n",
-    "px",
-    "py",
-    "mx1",
-    "mx2",
-    "my1",
-    "my2",
-    "file",
-]
+FIELDS_COLS_TO_KEEP = ["sampleid", "hpfid", "n", "px", "py", "mx1", "mx2", "my1", "my2", "file"]
 CELLS_METADATA_COLS = ["sampleid", "hpfid", "cellid", "exprphenotype", "region"]
 
 
@@ -134,7 +123,7 @@ class MergeConfig(PathUtils):
         is_numeric = self.merge_config_data[AstroPathCONST.OPAL].str.isdecimal()
         return self.merge_config_data[is_numeric]
 
-    def _get_expression_columns(self) -> list[str]:
+    def _inform_expression_columns(self) -> list[str]:
         """Get the expression columns specified to use by the file."""
         filtered_merge_config_data = self._target_merge_config()
 
@@ -167,7 +156,7 @@ class MergeConfig(PathUtils):
         return {
             "expr_bitvalues": self._get_expression_bit_mapping(),
             "ptype_values": self._get_ptype_mappings(),
-            "expr_cols": self._get_expression_columns(),
+            "expr_cols": self._inform_expression_columns(),
             "db_expr_cols": self._database_expression_columns(),
             "batchid": self.merge_config_data["batchid"].iloc[0],
             "targets": self._target_merge_config()["target"].tolist(),
@@ -415,8 +404,7 @@ class AstroSample(PathUtils):
         )
         #
         sdata[points_label] = PointsModel.parse(
-            positions,
-            transformations=self._sample_coordinate_system,
+            positions, transformations=self._sample_coordinate_system
         )
         #
         return points_label
@@ -432,17 +420,22 @@ class AstroSample(PathUtils):
         )
         if cells_label in sdata:
             return
-        if self.merge_elements is not None and "parquet" in str(self.paths.cells_table):
+        if "parquet" in str(self.paths.cells_table):
             expr_df = pq_read_table(self.paths.cells_table).to_pandas()
+            expr_df.columns = map(str.lower, expr_df.columns)
             expr_df["cellid"] = expr_df["cellid"].astype(str).astype(object)
             pos_cols = ["px", "py"]
             metadata_cols = ["ptype", "tdist", "rdist"]
-            expr_keys = self.merge_elements["db_expr_cols"]
-        elif None not in (
-            self.paths.cells_table,
-            self.paths.fields,
-            self.merge_elements,
-        ):
+            #
+            if self.merge_elements is not None:
+                expr_keys = self.merge_elements["db_expr_cols"]
+            else:
+                expr_keys = [
+                    col
+                    for col in expr_df.columns
+                    if col.startswith("c") and col[-3:].isdigit() and col[1:-3].isalpha()
+                ]
+        elif None not in (self.paths.cells_table, self.paths.fields, self.merge_elements):
             expr_df = self._load_from_results_tables()
             pos_cols = ["cellxpos", "cellypos"]
             metadata_cols = ["entirecellarea", "phenotype", "file"]
@@ -473,8 +466,9 @@ class AstroSample(PathUtils):
         cells_label = sidus_element_label(
             self.paths.sampleid, self._datatype_key, sample_label=True
         )
-        sdata[cells_label].var["targets"] = self.merge_elements["targets"]
-        sdata[cells_label].obs["batchid"] = self.merge_elements["batchid"]
+        if self.merge_elements is not None:
+            sdata[cells_label].var["targets"] = self.merge_elements["targets"]
+            sdata[cells_label].obs["batchid"] = self.merge_elements["batchid"]
 
     def _load_annotations(self, sdata: SpatialData) -> None:
         shape_label = sidus_element_label(

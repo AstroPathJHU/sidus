@@ -92,8 +92,8 @@ General :term:`sample` Level Terms
         appended to the input :term:`project_path` to build the
         :term:`sample_path`.
 
-    sidus attributes
-        The :term:`sidus attributes` refer to a set of keys which are added to
+    sidus_attributes
+        The :term:`sidus_attributes` refer to a set of keys which are added to
         the :attr:`~anndata.AnnData.uns` field within the
         :attr:`~spatialdata.SpatialData.tables` of a
         :class:`~spatialdata.SpatialData`. These attributes are added when loading
@@ -105,19 +105,19 @@ General :term:`sample` Level Terms
         :term:`modality_key`, :term:`merged_key`, and :term:`sampleid_key`.
     
     datatype_key
-        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        The :term:`datatype_key` is used in the :term:`sidus_attributes` to
         to define what datatype is being analyzed (ex: 'rna' or 'ir') in the
         current :attr:`~spatialdata.SpatialData.tables` of a
         :class:`~spatialdata.SpatialData` instance
     
     modality_key
-        The :term:`modality_key` is used in the :term:`sidus attributes` to
+        The :term:`modality_key` is used in the :term:`sidus_attributes` to
         to define what modality is being analyzed (ex: 'visium' or 'mIF') in
         the current :attr:`~spatialdata.SpatialData.tables` of a
         :class:`~spatialdata.SpatialData` instance
 
     merged_key
-        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        The :term:`datatype_key` is used in the :term:`sidus_attributes` to
         to define a group of :attr:`~spatialdata.SpatialData.tables` in a
         :class:`~spatialdata.SpatialData` instance that will be analyzed
         together. This key will be used for the table name if the data is
@@ -125,7 +125,7 @@ General :term:`sample` Level Terms
         name of the table then we assume it is a merged table.
 
     sampleid_key
-        The :term:`datatype_key` is used in the :term:`sidus attributes` to
+        The :term:`datatype_key` is used in the :term:`sidus_attributes` to
         to define what samples are being analyzed in the current
         :attr:`~spatialdata.SpatialData.tables` of a
         :class:`~spatialdata.SpatialData` instance. Sometimes this will be

@@ -10,13 +10,8 @@ from typing import Any
 import numpy as np
 from dask import dataframe as dd
 from geopandas import GeoDataFrame
-from numpy.random import (
-    MT19937,
-    SeedSequence,
-)
-from numpy.random import (
-    RandomState as NumpyRand,
-)
+from numpy.random import MT19937, SeedSequence
+from numpy.random import RandomState as NumpyRand
 from packaging.version import Version
 from pandas import CategoricalDtype, DataFrame, Series, concat
 from pandas.api.types import is_string_dtype
@@ -116,8 +111,7 @@ def _get_std_title(s):
     words = s.replace("_", " ").split()
     #
     title = " ".join(
-        word if any(letter.isupper() for letter in word) else word.capitalize()
-        for word in words
+        word if any(letter.isupper() for letter in word) else word.capitalize() for word in words
     )
     return title.strip()
 
@@ -194,9 +188,7 @@ def _update_dict_with_defaults(
     Returns:
         A new dictionary with updated values.
     """
-    default_dict.update(
-        {k: input_dict[k] for k in input_dict.keys() & default_dict.keys()}
-    )
+    default_dict.update({k: input_dict[k] for k in input_dict.keys() & default_dict.keys()})
     return default_dict
 
 
@@ -424,9 +416,7 @@ class StratifiedSampler:
             target_dtype = self.df[group].dtype
             if isinstance(target_dtype, CategoricalDtype):
                 target_dtype = self.df[group].cat.categories.dtype
-            groupby_groups[i] = (
-                Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
-            )
+            groupby_groups[i] = Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
         #
         if len(groupby_groups) != len(self.groups):
             msg = "If groupby_groups is a list, it must match the number of groups."
@@ -525,18 +515,14 @@ class StratifiedSampler:
         if residual_n > 0 and eligible:
             total_remaining = sum(extra for _, extra in eligible)
             for group, extra in eligible:
-                leftover = np.setdiff1d(
-                    group_indices[group], result[group], assume_unique=True
-                )
+                leftover = np.setdiff1d(group_indices[group], result[group], assume_unique=True)
                 n_extra = min(
                     round(residual_n * extra / total_remaining),
                     len(leftover),
                     residual_n,
                 )
                 if self.rank_by == "None":
-                    sampled_extra = self._rng.choice(
-                        leftover, size=n_extra, replace=False
-                    )
+                    sampled_extra = self._rng.choice(leftover, size=n_extra, replace=False)
                 else:
                     sampled_extra = self._ranked_indices(leftover, n_extra)
                 result[group] = np.concatenate([result[group], sampled_extra])

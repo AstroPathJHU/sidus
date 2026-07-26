@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from sidus.io._utils import PathUtils
-from sidus.shared._constants import PCONST
+from sidus.shared._constants.pathconst import PathCONST
 
 
 @dataclass(init=False)
@@ -65,7 +65,10 @@ class ProjectSpatialPaths(PathUtils):
         # but not project.
         #
         if project_path is None and samples_csv_path is not None:
-            project_path = self._path_name(samples_csv_path)
+            samples_csv_path = self._resolve_path(
+                samples_csv_path, validate=True, var_name=PathCONST.SAMPLES_CSV_PATH
+            )
+            project_path = samples_csv_path.parent
         #
         self.project = project_path
         self.samples = samples_csv_path
@@ -82,10 +85,11 @@ class ProjectSpatialPaths(PathUtils):
 
     @project.setter
     def project(self, value: Path | str | None):
-        if value is None:
-            self.__project = value
-        else:
-            self.__project = Path(value)
+        self.__project = (
+            value
+            if value is None
+            else self._resolve_path(value, validate=True, var_name=PathCONST.PROJECT_PATH)
+        )
 
     @property
     def samples(self) -> Path:
@@ -96,9 +100,11 @@ class ProjectSpatialPaths(PathUtils):
     def samples(self, value: Path | str | None):
         #
         if value is not None:
-            self.__samples = Path(value)
+            self.__samples = self._resolve_path(
+                value, validate=True, var_name=PathCONST.SAMPLES_CSV_PATH
+            )
         elif self.project is not None:
-            self.__samples = self.append_project_path(PCONST.SAMPLES_SPEC)
+            self.__samples = self.append_project_path(PathCONST.SAMPLES_SPEC)
         else:
             self.__samples = None
 
@@ -108,4 +114,4 @@ class ProjectSpatialPaths(PathUtils):
         Args:
             value: the value to append the path with
         """
-        return self._path_join(self.project, value)
+        return self.project.joinpath(value)

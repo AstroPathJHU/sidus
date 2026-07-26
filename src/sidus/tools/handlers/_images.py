@@ -14,7 +14,8 @@ from spatialdata.transformations import Identity
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.shared._constants import SpatialDataCONST
+from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST
+from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._spatial import BBox
 from sidus.shared.utils.image_utils import ImageProperties, _validate_image_scale
@@ -40,11 +41,11 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
     #
     kwargs = dict(kwargs)
     kwargs.setdefault(
-        "transformations",
-        {SpatialDataCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
+        SpatialCONST.TRANSFORMATIONS,
+        {SpatialImageCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if not isinstance(image, DataArray):
-        kwargs.setdefault("dims", SpatialDataCONST.DEF_IMAGE_DIMS)
+        kwargs.setdefault(SpatialCONST.DIMS, SpatialCONST.IMAGE_DIMS_2D)
     #
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
@@ -104,7 +105,7 @@ class ImageHandler(DataHandlerBase):
         element = self.get_element(element_id)
         scale = self.get_scale(element_id, scale)
         scale = _validate_image_scale(element, scale)
-        return element if scale is None else element[scale]["image"]
+        return element if scale is None else element[scale][SpatialImageCONST.IMAGE_KEY]
 
     def _get_image_properties(self, element_id: str | None = None) -> ImageProperties:
         """Get the image properties for the image at the selected scale.
@@ -155,7 +156,7 @@ class ImageHandler(DataHandlerBase):
             self._set_spatial_extent()
             return
         #
-        image = self._image_at_scale(element_id, scale="scale0")
+        image = self._image_at_scale(element_id, scale=SpatialImageCONST.SCALE0)
         properties = ImageProperties.from_spatial_image(image)
         #
         bbox = self._infer_output_bbox(element_id, properties)
@@ -180,14 +181,16 @@ class ImageHandler(DataHandlerBase):
         if "c" not in element.dims:
             return element
         #
-        channels = self.get_attr("channels", channels, element_id=element_id)
-        use_af = self.get_attr("use_autofluorescence", element_id=element_id)
+        channels = self.get_attr(MIFCONST.CHANNELS, channels, element_id=element_id)
+        use_af = self.get_attr(MIFCONST.USE_AUTOFLUORESCENCE, element_id=element_id)
         #
         if channels is None:
             if use_af:
                 return element
-            channels = [c for c in element.coords["c"].values if "AF" not in str(c)]
-            if len(channels) == element.sizes["c"]:
+            channels = [
+                c for c in element.coords[SpatialCONST.C].values if MIFCONST.AF not in str(c)
+            ]
+            if len(channels) == element.sizes[SpatialCONST.C]:
                 return element
         #
         channels = [channels] if isinstance(channels, str | int) else channels
@@ -292,12 +295,14 @@ class ImageHandler(DataHandlerBase):
             #
             out_levels: dict[str, Any] = {}
             for sc in element.groups:
-                if sc == "/":
+                if sc == SpatialCONST.DATATREE_SEPARATOR:
                     continue
                 out_img = self._transform_image(
                     element_id, channels, sc, coordinate_system, bbox, **kwargs
                 )
-                out_levels[sc] = out_img.to_dataset(name="image")
+                out_levels[sc] = out_img.to_dataset(
+                    name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True
+                )
             #
             out_img = DataTree.from_dict(out_levels)
         else:

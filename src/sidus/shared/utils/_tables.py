@@ -28,10 +28,7 @@ from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
 
 
 def _set_sidus_attr(
-    attrs: dict,
-    key: str,
-    default: str | None = None,
-    input_value: str | None = None,
+    attrs: dict, key: str, default: str | None = None, input_value: str | None = None
 ):
     """Set a sidus attribute key in the attrs dictionary."""
     if input_value:
@@ -55,13 +52,13 @@ def update_sidus_attrs(
     sampleid_key: str | None = None,
     sampleid: str | int | list | None = None,
 ) -> SpatialData:
-    """Update or add the :term:`sidus attributes` in *tables* of `sdata`.
+    """Update or add the :term:`sidus_attributes` in *tables* of `sdata`.
 
     Add the key input variables (defined in the parameters section below)
-    to new named keys in the :term:`sidus attributes` of the
+    to new named keys in the :term:`sidus_attributes` of the
     :attr:`~anndata.AnnData.uns`.
 
-    :term:`sidus attributes` keys:
+    :term:`sidus_attributes` keys:
         - :term:`datatype_key`
         - :term:`modality_key`
         - :term:`merged_key` (defaults to "merged")
@@ -75,12 +72,12 @@ def update_sidus_attrs(
         sdata: A :class:`~spatialdata.SpatialData` to update.
         table_key: The table key to work on.
         datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the :term:`sidus attributes`.
+            to a "datatype_key" in the :term:`sidus_attributes`.
         modality_key: A value specifying the ``modality``. This will be added
-            to a "modality_key" in the :term:`sidus attributes`.
+            to a "modality_key" in the :term:`sidus_attributes`.
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
-            in the :term:`sidus attributes` (Defaults to "merged)".
+            in the :term:`sidus_attributes` (Defaults to "merged)".
         sampleid_key: A value specifying the column in the
             :attr:`~anndata.AnnData.obs` table indicating the :term:`sampleid`
             of the sample.
@@ -131,7 +128,7 @@ def update_sidus_attrs(
                 table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
     #
     if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns:
-        sample_lable = table_key if table_key is not None else "unknown"
+        sample_lable = table_key if table_key is not None else SIDUSCONST.UNKNOWN_KEY
         table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sample_lable
     #
     table.uns[SIDUSCONST.ATTRS_KEY] = attrs
@@ -158,8 +155,8 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
         update_sidus_attrs(
             table,
             None,
-            datatype_key="unknown",
-            modality_key="unknown",
+            datatype_key=SIDUSCONST.UNKNOWN_KEY,
+            modality_key=SIDUSCONST.UNKNOWN_KEY,
         )
     #
     datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
@@ -191,10 +188,7 @@ def _get_table_groups(
     elif isinstance(sdata, Mapping):
         tables = sdata
     else:
-        msg = (
-            f"Input must be a SpatialData instance or a mapping of tables, got "
-            f"{type(sdata)}"
-        )
+        msg = f"Input must be a SpatialData instance or a mapping of tables, got {type(sdata)}"
         raise TypeError(msg)
     #
     if elements is None:
@@ -243,9 +237,7 @@ def __get_spatial_keys_from_dataframe(
     samples = list(data[sample_id].unique())
     #
     if label is None:
-        label = sidus_element_label(
-            samples[0], MODALITYCONST.MIF_DATATYPE, sample_label=True
-        )
+        label = sidus_element_label(samples[0], MODALITYCONST.MIF_DATATYPE, sample_label=True)
     #
     if region_id not in data.columns:
         msg = "add region_id to data"
@@ -293,9 +285,9 @@ def add_table_from_dataframe(
             (Defaults to 'px', 'py').
         label: The label for the element which will be used for the
             element (Defaults to "sampleid_X_mIF").
-        datatype_key: for :term:`sidus attributes` (Defaults to "misc")
-        modality_key: for :term:`sidus attributes` (Defaults to "misc")
-        merged_key: for :term:`sidus attributes` (Defaults to "merged")
+        datatype_key: for :term:`sidus_attributes` (Defaults to "misc")
+        modality_key: for :term:`sidus_attributes` (Defaults to "misc")
+        merged_key: for :term:`sidus_attributes` (Defaults to "merged")
         uns: Optional payload stored under ``astropath_keys`` in table ``uns``.
     """
     #
@@ -414,9 +406,7 @@ def _get_table_value_keys(
         return column_keys
     #
     for i, col in enumerate(column):
-        column_key = _get_one_table_value_key(
-            table, col, var_column[i], required=required
-        )
+        column_key = _get_one_table_value_key(table, col, var_column[i], required=required)
         if column_key is not None:
             column_keys.append(column_key)
     #
@@ -450,9 +440,7 @@ def _merge_vars(
         index: the column to use as the index in the end
     """
     if len(df1) == 0:
-        df2 = df2.rename(
-            columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns}
-        )
+        df2 = df2.rename(columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns})
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
 

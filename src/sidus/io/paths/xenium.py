@@ -8,6 +8,7 @@ from typing import Any
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.shared._constants import XeniumCONST
+from sidus.shared._constants.pathconst import PathCONST
 from sidus.shared._docs import _docstring
 
 
@@ -102,18 +103,18 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         self.spatial_rna = spatial_rna
         #
         self.cells_boundaries = self._validate_element_args(
-            cells_boundaries,
             XeniumCONST.CELLS_BOUNDARIES_SPEC,
+            value=cells_boundaries,
             append_to_method=self.__append_spatial_rna_path,
         )
         self.nucleus_boundaries = self._validate_element_args(
-            nucleus_boundaries,
             XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
+            value=nucleus_boundaries,
             append_to_method=self.__append_spatial_rna_path,
         )
         self.transcripts = self._validate_element_args(
-            transcripts,
             XeniumCONST.TRANSCRIPTS_SPEC,
+            value=transcripts,
             append_to_method=self.__append_spatial_rna_path,
         )
         #
@@ -147,7 +148,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         if value is not None:
             self._spatial_rna = Path(value)
         else:
-            self._spatial_rna = self._append_sample_path(XeniumCONST.SPATIAL_RNA_SPEC)
+            self._spatial_rna = self._append_sample_path(PathCONST.SPATIAL_RNA)
 
     @property
     def xenium_sdata(self) -> Path:
@@ -155,7 +156,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
 
         This is the path to an exported xenium spatial data zarr store.
         """
-        return self._path_join(self.spatial_rna, XeniumCONST.SDATA_ZARR_SPEC)
+        return self._path_join(self.spatial_rna, XeniumCONST.SDATA_ZARR_STORE)
 
     def __append_spatial_rna_path(self, value: Path | str) -> Path:
         """Return a new path with ``value`` appended.

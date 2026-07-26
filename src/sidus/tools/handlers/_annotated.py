@@ -14,7 +14,8 @@ from spatialdata import SpatialData
 from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
-from sidus.shared._constants import SpatialDataCONST
+from sidus.shared._constants import SpatialCONST, SpatialDataCONST
+from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.shared.utils._spatial import BBox, bbox_from_points_model
 from sidus.tools.apply_transforms import transform_bbox
@@ -176,10 +177,7 @@ class PointsHandler(AnnotatedHandler):
     """Handle the points when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.POINTS
-    X = "x"
-    Y = "y"
-    Z = "z"
-    axes: ClassVar[list[str]] = [Z, Y, X]
+    axes: ClassVar[list[str]] = [SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X]
 
     def _set_default_bounds(self, element_id: str | None = None) -> None:
         #
@@ -268,8 +266,8 @@ def add_shape(
     """
     kwargs = dict(kwargs)
     kwargs.setdefault(
-        "transformations",
-        {SpatialDataCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
+        SpatialCONST.TRANSFORMATIONS,
+        {SpatialImageCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if append and label in sdata.shapes:
         anno = sdata.shapes[label].copy()

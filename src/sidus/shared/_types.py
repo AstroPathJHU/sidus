@@ -13,12 +13,11 @@ import anndata
 import dask.array
 import dask.dataframe
 import geopandas
-import matplotlib.colors as mcolors
+import matplotlib.colors
+import matplotlib.typing
 import numpy  # noqa: ICN001
-import numpy as np
+import pandas  # noqa: ICN001
 import xarray
-from matplotlib.typing import ColorType
-from pandas import DataFrame
 
 BBoxInputType: TypeAlias = (
     dict[str, float | tuple[float, float]]
@@ -28,11 +27,11 @@ BBoxInputType: TypeAlias = (
 
 type ColorInputType = (
     str
-    | Sequence[ColorType | np.ndarray]
-    | np.ndarray
-    | DataFrame
-    | Mapping[str | int | float, ColorType | np.ndarray]
-    | mcolors.Colormap
+    | Sequence[matplotlib.typing.ColorType | numpy.ndarray]
+    | numpy.ndarray
+    | pandas.DataFrame
+    | Mapping[str | int | float, matplotlib.typing.ColorType | numpy.ndarray]
+    | matplotlib.colors.Colormap
 )
 
 
@@ -44,17 +43,10 @@ ElementType: TypeAlias = (
     | dask.dataframe.DataFrame
 )
 
-ImageElementType: TypeAlias = (
-    str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
-)
+ImageElementType: TypeAlias = str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
 
 ImageInputTypes: TypeAlias = (
-    pathlib.Path
-    | str
-    | xarray.DataArray
-    | xarray.DataTree
-    | dask.array.Array
-    | numpy.ndarray
+    pathlib.Path | str | xarray.DataArray | xarray.DataTree | dask.array.Array | numpy.ndarray
 )
 
 SpatialElementType: TypeAlias = (

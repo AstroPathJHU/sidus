@@ -34,6 +34,7 @@ dependencies = [
     "sphinx-autoapi>=3.2",
     "torch",
     "pydantic>=2.12.5",
+    "myst-nb>=1.4.0",
 ]
 
 [project.optional-dependencies]

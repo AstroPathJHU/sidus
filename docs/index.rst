@@ -35,7 +35,7 @@ visualization tools, with most plotting functionalities built on the
 |holoviews| backend for a rich, dynamic user experience.
 
 Furthermore, *sidus* supports standardized analysis by unifying element naming
-conventions and adding the :term:`sidus attributes` within the :attr:`~anndata.AnnData.uns`
+conventions and adding the :term:`sidus_attributes` within the :attr:`~anndata.AnnData.uns`
 in the :attr:`~spatialdata.SpatialData.tables` of a :class:`~spatialdata.SpatialData`
 instance. Its robust and scalable data architecture, built around a flexible
 :ref:`data_organization_doc`, ensures efficient handling and analysis of diverse

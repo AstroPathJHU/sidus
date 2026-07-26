@@ -8,11 +8,7 @@ from bokeh.models.formatters import CustomJSTickFormatter
 
 from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
 from sidus.plotting.hv_utils import CategoryLabels, CategorySegments, Dendrogram
-from sidus.shared._constants import (
-    HeatmapWidgets,
-    PCAHeatmapWidgets,
-    PlotOptions,
-)
+from sidus.shared._constants.plotconst import HeatmapWidgets, PCAHeatmapWidgets, PlotOptions
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._utils import StratifiedSampler, _column_to_category
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
@@ -45,9 +41,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     invert_axes = param.Boolean(default=False)
 
     def __init__(self, *args, var_groups=None, **kwargs):
-        super().__init__(
-            *args, var_groups=self._init_grouping_input(var_groups), **kwargs
-        )
+        super().__init__(*args, var_groups=self._init_grouping_input(var_groups), **kwargs)
         self.__init_axes = {
             "xaxis": self.plot_options.pop("xaxis"),
             "yaxis": self.plot_options.pop("yaxis", "left"),
@@ -86,21 +80,15 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _rank_options(self, element):
         """Returns the rank obs or var options for the heatmap."""
-        options = (
-            getattr(self.adata, element).select_dtypes(include=np.number).columns.tolist()
-        )
+        options = getattr(self.adata, element).select_dtypes(include=np.number).columns.tolist()
         return ["None", *options]
 
     def _on_table_name_change(self):
         #
         super()._on_table_name_change()
         #
-        self._update_param(
-            "n_obs", (0, min(self.adata.n_obs, PlotOptions.HEATMAP_OBS_MAX))
-        )
-        self._update_param(
-            "n_var", (0, min(self.adata.n_vars, PlotOptions.HEATMAP_VAR_MAX))
-        )
+        self._update_param("n_obs", (0, min(self.adata.n_obs, PlotOptions.HEATMAP_OBS_MAX)))
+        self._update_param("n_var", (0, min(self.adata.n_vars, PlotOptions.HEATMAP_VAR_MAX)))
         self._update_param("rank_var_by", self._rank_options("var"))
         self._update_param("rank_obs_by", self._rank_options("obs"))
 
@@ -121,9 +109,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _select_var_indices_rank_var_by(self):
         #
-        sorted_var = self.adata.var.sort_values(
-            self.rank_var_by, ascending=False, inplace=False
-        )
+        sorted_var = self.adata.var.sort_values(self.rank_var_by, ascending=False, inplace=False)
         if self.var_column not in (None, "None"):
             return sorted_var[self.var_column].iloc[: self.n_var].tolist()
         return sorted_var.index[: self.n_var].tolist()
@@ -145,9 +131,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self._select_var_indices_top_n()
 
     def _select_obs_indices_rank_obs_by(self):
-        sorted_adata = self.adata.obs.sort_values(
-            self.rank_obs_by, ascending=False, inplace=False
-        )
+        sorted_adata = self.adata.obs.sort_values(self.rank_obs_by, ascending=False, inplace=False)
         return sorted_adata.index[: self.n_obs].tolist()
 
     def _select_obs_indices_random_n(self):
@@ -255,9 +239,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             "obs": self._select_obs_indices(),
         }
         #
-        return self._render_heatmap().opts(
-            yformatter=self.formatter, xformatter=self.formatter
-        )
+        return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)
 
     def render_layout(self):
         """Render a layout with multiple columns or groups."""
@@ -297,9 +279,7 @@ class CompositeHeatmap(HeatmapBase):
         doc="Padding between segments when in the vertical direction.",
     )
     segments_options = param.Dict(default={}, doc="Holoviews options for segments.")
-    category_label_options = param.Dict(
-        default={}, doc="Holoviews options for category labels."
-    )
+    category_label_options = param.Dict(default={}, doc="Holoviews options for category labels.")
 
     @property
     def groupby_opts(self):
@@ -400,9 +380,7 @@ class CompositeHeatmap(HeatmapBase):
         if (
             self.var_names[0] is not None
             and isinstance(self.var_names[0], list)
-            and (
-                self.var_groups == ["All"] or len(self.var_groups) != len(self.var_names)
-            )
+            and (self.var_groups == ["All"] or len(self.var_groups) != len(self.var_names))
         ):
             var_groups_error = (
                 "When var_names is provided as a list of lists, "
@@ -417,9 +395,7 @@ class CompositeHeatmap(HeatmapBase):
             and self.groupby == "None"
             and self.rank_key == "None"
         ):
-            var_groups_error = (
-                "var_groups provided without groupby, rank_key, or var_names."
-            )
+            var_groups_error = "var_groups provided without groupby, rank_key, or var_names."
             raise ValueError(var_groups_error)
 
     def _validate_groupby_input(self):
@@ -435,17 +411,11 @@ class CompositeHeatmap(HeatmapBase):
                 f" of the unique values in '{self.groupby}'"
             )
             raise ValueError(groupby_groups_error)
-        if (
-            self.var_names[0] is not None
-            or self.rank_var_by != "None"
-            or self.rank_key != "None"
-        ):
+        if self.var_names[0] is not None or self.rank_var_by != "None" or self.rank_key != "None":
             return
         if self.var_groups == ["All"]:
             self.var_groups = self.groupby_groups
-        elif self.var_names[0] is None and not set(self.var_groups).issubset(
-            group_options
-        ):
+        elif self.var_names[0] is None and not set(self.var_groups).issubset(group_options):
             var_groups_error = (
                 f"var_groups '{self.var_groups}' must be a subset of "
                 f" of the unique values in '{self.groupby}'"
@@ -463,9 +433,7 @@ class CompositeHeatmap(HeatmapBase):
             if self.var_names[0] is not None:
                 self.n_var = sum(len(v) for v in self.var_names)
             else:
-                self.n_var = int(
-                    len(self.var_groups) * np.floor(self.n_var / len(self.var_groups))
-                )
+                self.n_var = int(len(self.var_groups) * np.floor(self.n_var / len(self.var_groups)))
 
     def _on_groupby_groups_change(self):
         """Update the n_var parameter based number of groupby_groups."""
@@ -498,8 +466,7 @@ class CompositeHeatmap(HeatmapBase):
         n_vals = int(np.floor(self.n_var / len(self.var_groups)))
         #
         return {
-            cat: self.adata.uns[self.rank_key]["names"][:n_vals][cat]
-            for cat in self.var_groups
+            cat: self.adata.uns[self.rank_key]["names"][:n_vals][cat] for cat in self.var_groups
         }
 
     def _select_var_indices_groupby(self):
@@ -616,9 +583,7 @@ class CompositeHeatmap(HeatmapBase):
             labels.append(self._category_labels(adata_element="obs"))
         #
         if isinstance(self._indices["var"], dict):
-            if isinstance(cmap, str) or not set(self.var_groups).issubset(
-                set(cmap.keys())
-            ):
+            if isinstance(cmap, str) or not set(self.var_groups).issubset(set(cmap.keys())):
                 cmap = "Set1"
             #
             sopts = self.segments_options.copy()
@@ -672,9 +637,7 @@ class CompositeHeatmap(HeatmapBase):
         }
         #
         if self.groupby == "None" and self.var_groups == ["All"]:
-            return self._render_heatmap().opts(
-                yformatter=self.formatter, xformatter=self.formatter
-            )
+            return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)
         #
         if self.dendrogram_key is None:
             return self._render_heatmap_with_categories()

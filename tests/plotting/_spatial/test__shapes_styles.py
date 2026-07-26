@@ -17,7 +17,7 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
-from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared._constants import plotconst
 from sidus.tools.elements._elements import QueryConfigSet
 
 # pylint: disable=protected-access
@@ -206,7 +206,7 @@ def _unit_square(offset: float = 0.0) -> Polygon:
 
 def _large_cell_polygons() -> gpd.GeoDataFrame:
     """Create enough polygon cells to exceed the cell-as-points threshold."""
-    n_cells = SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD + 1
+    n_cells = plotconst.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD + 1
     return gpd.GeoDataFrame(
         {"geometry": [_unit_square(float(i)) for i in range(n_cells)]},
         geometry="geometry",

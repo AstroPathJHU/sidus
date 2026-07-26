@@ -1,19 +1,15 @@
 """Image processing utilities."""
 
+from typing import ClassVar
+
 import cv2
 import dask.array as da
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 from xarray import DataArray, DataTree
 
+from sidus.shared._constants.dataconst import DEFCONST, ColorShapes, SpatialCONST
 from sidus.shared.utils._utils import _as_2d
-
-X_Y_NDIMS = 2
-C_Y_X_NDIMS = 3
-C_Z_Y_X_NDIMS = 4
-RGB_N_CHANNELS = 3
-RGBA_N_CHANNELS = 4
-SMALL_IMAGE_SIZE = 4_000
 
 
 def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None) -> DataArray:
@@ -30,7 +26,7 @@ def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None)
     x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
     # if a tuple was passed, use it as the original shape and compute
     # spacing then recompute coordinates
-    if reference_shape is not None and len(reference_shape) == X_Y_NDIMS:
+    if reference_shape is not None and len(reference_shape) == SpatialCONST.LABEL_NDIMS_2D:
         spacing = (
             reference_shape[0] / img_shape[0],
             reference_shape[1] / img_shape[1],
@@ -38,7 +34,7 @@ def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None)
         y_coords *= spacing[0]
         x_coords *= spacing[1]
     #
-    return image.assign_coords({"y": y_coords, "x": x_coords})
+    return image.assign_coords({SpatialCONST.Y: y_coords, SpatialCONST.X: x_coords})
 
 
 def _validate_image_dims(
@@ -55,27 +51,27 @@ def _validate_image_dims(
             attempt to infer the channel dimension as the smallest
             dimension.
     """
-    if image.ndim < X_Y_NDIMS or image.ndim > C_Z_Y_X_NDIMS:
+    if image.ndim < SpatialCONST.LABEL_NDIMS_2D or image.ndim > SpatialCONST.NDIMS_3D:
         msg = (
             "Unsupported image shape. Must be 2D or 3D with channel "
             f"dimension or 4D with z dimension. Got shape {image.shape}."
         )
         raise ValueError(msg)
     #
-    if image.ndim == X_Y_NDIMS:
+    if image.ndim == SpatialCONST.LABEL_NDIMS_2D:
         return image
     #
     if isinstance(image, DataArray):
         #
-        if image.ndim == C_Y_X_NDIMS:
-            if image.dims == ("c", "y", "x"):
+        if image.ndim == SpatialCONST.NDIMS_2D:
+            if image.dims == SpatialCONST.IMAGE_DIMS_2D:
                 return image
-            return image.transpose("c", "y", "x")
+            return image.transpose(*SpatialCONST.IMAGE_DIMS_2D)
         #
-        if image.ndim == C_Z_Y_X_NDIMS:
-            if image.dims == ("c", "z", "y", "x"):
+        if image.ndim == SpatialCONST.NDIMS_3D:
+            if image.dims == SpatialCONST.IMAGE_DIMS_3D:
                 return image
-            return image.transpose("c", "z", "y", "x")
+            return image.transpose(*SpatialCONST.IMAGE_DIMS_3D)
     #
     if not isinstance(image, (np.ndarray, da.Array)):
         msg = (
@@ -84,7 +80,9 @@ def _validate_image_dims(
         )
         raise TypeError(msg)
     #
-    channel_axis = np.argmin(np.array(image.shape)) if input_dims is None else input_dims.index("c")
+    channel_axis = (
+        np.argmin(np.array(image.shape)) if input_dims is None else input_dims.index(SpatialCONST.C)
+    )
     #
     if channel_axis == 0:
         return image
@@ -119,12 +117,12 @@ def _validate_image_scale(
     #
     x_str = str(scale)
     #
-    if x_str not in groups and "scale" in x_str:
-        x_str = "/" + str(scale)
+    if x_str not in groups and SpatialCONST.SCALE in x_str:
+        x_str = SpatialCONST.DATATREE_SEPARATOR + str(scale)
     if x_str not in groups:
-        x_str = "/scale" + str(scale)
+        x_str = SpatialCONST.DATATREE_SEPARATOR + SpatialCONST.SCALE + str(scale)
     if x_str not in groups:
-        x_str = "scale" + str(scale)
+        x_str = SpatialCONST.SCALE + str(scale)
     #
     if x_str not in groups:
         msg = f"scale {scale} not found in scales. Possible scales: {groups}"
@@ -142,14 +140,16 @@ class ImageProperties:
         ndim: The number of dimensions (default is 2).
     """
 
+    AFFINE_SHAPES_ALLOW: ClassVar[tuple[tuple[int, int], ...]] = ((3, 3),)
+
     def __init__(
         self,
-        spacing=None,
-        origin=None,
-        direction=None,
-        ndim=2,
-        shape=None,
-        channels=None,
+        spacing: tuple[float, float] | None = None,
+        origin: list[float] | None = None,
+        direction: list[list[float]] | None = None,
+        ndim: int = 2,
+        shape: tuple[int, int] | None = None,
+        channels: int | None = None,
     ):
         self.ndim = ndim
         self.spacing = spacing
@@ -170,7 +170,13 @@ class ImageProperties:
         )
 
     @classmethod
-    def from_affine(cls, affine, zooms=None, ndim=2, origin=None):
+    def from_affine(
+        cls,
+        affine: np.ndarray,
+        zooms: list[float] | None = None,
+        ndim: int = 2,
+        origin: list[float] | None = None,
+    ):
         """Create ImageProperties from an affine matrix.
 
         Args:
@@ -200,7 +206,7 @@ class ImageProperties:
         return cls(spacing, origin, direction, ndim)
 
     @classmethod
-    def from_ras_affine(cls, affine, zooms=None, ndim=2):
+    def from_ras_affine(cls, affine: np.ndarray, zooms: list[float] | None = None, ndim: int = 2):
         """Create ImageProperties from a RAS affine matrix.
 
         First, convert an index, RAS affine to index, LPS
@@ -227,7 +233,7 @@ class ImageProperties:
         if image is None:
             return cls()
         #
-        dims = [d for d in image.dims if d != "c"]
+        dims = [d for d in image.dims if d != SpatialCONST.C]
         origin = [image[i].values[0] for i in dims]
         #
         spacing = [
@@ -242,10 +248,10 @@ class ImageProperties:
         #
         shape = tuple(image.sizes[d] for d in dims)
         #
-        if "c" in image.dims and "c" in image.coords:
-            channels = tuple(image.coords["c"].values.tolist())
-        elif "c" in image.dims:
-            channels = tuple(range(image.sizes["c"]))
+        if SpatialCONST.C in image.dims and SpatialCONST.C in image.coords:
+            channels = tuple(image.coords[SpatialCONST.C].values.tolist())
+        elif SpatialCONST.C in image.dims:
+            channels = tuple(range(image.sizes[SpatialCONST.C]))
         else:
             channels = None
         #
@@ -257,7 +263,7 @@ class ImageProperties:
         return self.__spacing
 
     @spacing.setter
-    def spacing(self, value):
+    def spacing(self, value: tuple | list | np.ndarray):
         self.__spacing = self.__parse_input_to_array(
             value, default=[1.0] * self.ndim, element_name="Spacing"
         )
@@ -268,7 +274,7 @@ class ImageProperties:
         return self.__origin
 
     @origin.setter
-    def origin(self, value):
+    def origin(self, value: tuple | list | np.ndarray):
         self.__origin = self.__parse_input_to_array(
             value, default=[0.0] * self.ndim, element_name="Origin"
         )
@@ -279,7 +285,7 @@ class ImageProperties:
         return self.__direction
 
     @direction.setter
-    def direction(self, value):
+    def direction(self, value: tuple | list | np.ndarray | None):
         if value is None:
             value = np.eye(self.ndim)
         #
@@ -319,15 +325,15 @@ class ImageProperties:
     @property
     def axes(self) -> list[str]:
         """Get the axes names for the image properties."""
-        axes = [{"name": "c", "type": "channel"}]
+        axes = [{"name": SpatialCONST.C, "type": "channel"}]
         #
-        if self.ndim == C_Z_Y_X_NDIMS - 1:
-            axes.append({"name": "z", "type": "space", "unit": "micrometer"})
+        if self.ndim == SpatialCONST.NDIMS_3D - 1:
+            axes.append({"name": SpatialCONST.Z, "type": "space", "unit": "micrometer"})
 
         axes.extend(
             [
-                {"name": "y", "type": "space", "unit": "micrometer"},
-                {"name": "x", "type": "space", "unit": "micrometer"},
+                {"name": SpatialCONST.Y, "type": "space", "unit": "micrometer"},
+                {"name": SpatialCONST.X, "type": "space", "unit": "micrometer"},
             ]
         )
         #
@@ -343,7 +349,7 @@ class ImageProperties:
         return self.__shape
 
     @shape.setter
-    def shape(self, value):
+    def shape(self, value: tuple[int, int] | tuple[int, int, int] | None):
         if value is None:
             self.__shape = None
             return
@@ -386,7 +392,13 @@ class ImageProperties:
             raise ValueError(msg)
         return np.array([[0, self.shape[i]] for i in range(self.ndim)])
 
-    def __parse_input_to_array(self, value, default, element_name, dtype=np.float64):
+    def __parse_input_to_array(
+        self,
+        value: tuple | list | np.ndarray | None,
+        default: list | np.ndarray,
+        element_name: str,
+        dtype=np.float64,
+    ):
         """Parse input value to a list of length ndim."""
         if value is None:
             return default
@@ -401,23 +413,28 @@ class ImageProperties:
         return np.asarray(value, dtype=dtype)[: self.ndim]
 
 
-def cache_display_limits(image: DataArray):
+def cache_display_limits(image: DataArray) -> DataArray:
     """Cache limits for channels as coordinates on the channel dimension."""
-    spatial_dims = [dim for dim in image.dims if dim != "c"]
+    spatial_dims = [dim for dim in image.dims if dim != SpatialCONST.C]
     vmin = image.min(dim=spatial_dims).compute()
     vmax = image.max(dim=spatial_dims).compute()
 
-    return image.assign_coords({"vmin": ("c", vmin.data), "vmax": ("c", vmax.data)})
+    return image.assign_coords(
+        {
+            "vmin": (SpatialCONST.C, vmin.data),
+            "vmax": (SpatialCONST.C, vmax.data),
+        }
+    )
 
 
-def _parse_image_shape(image):
+def _parse_image_shape(image: np.ndarray | da.Array) -> tuple[int, int]:
     """Parse image shape from input to allow either image array or (H,W)."""
-    if isinstance(image, (list, tuple)) and len(image) == X_Y_NDIMS:
+    if isinstance(image, (list, tuple)) and len(image) == SpatialCONST.LABEL_NDIMS_2D:
         return tuple(image)
     return image.shape[:2]
 
 
-def _get_scale_from_shape(scales, shapes, shape) -> str:
+def _get_scale_from_shape(scales: list[str], shapes: list[tuple[int, int]], shape: int) -> str:
     """Get the appropriate scale for a given shape."""
     #
     scale = scales[-1]
@@ -431,21 +448,21 @@ def _get_scale_from_shape(scales, shapes, shape) -> str:
     return scale
 
 
-def _parse_bounds(bounds):
+def _parse_bounds(bounds: tuple | list | np.ndarray) -> tuple[int, int, int, int]:
     """Sometimes bounds are given as (y0, x0, y1, x1).
 
     This function parses bounds to ensure they are in the format
     ((y0, x0), (y1, x1)). return as y0, y1, x0, x1
     """
     bounds = np.asarray(bounds)
-    if bounds.ndim == X_Y_NDIMS:
+    if bounds.ndim == SpatialCONST.LABEL_NDIMS_2D:
         (y0, x0), (y1, x1) = bounds
     else:
         y0, y1, x0, x1 = bounds
     return y0, y1, x0, x1
 
 
-def mask_bbox(mask: np.ndarray):
+def mask_bbox(mask: np.ndarray) -> tuple[int, int, int, int] | None:
     """Compute the bounding box of the non-zero region in a 2D boolean mask.
 
     Args:
@@ -467,7 +484,7 @@ def mask_bbox(mask: np.ndarray):
     return ymin, xmin, ymax, xmax
 
 
-def get_channel_axis(image):
+def get_channel_axis(image: np.ndarray) -> int:
     """Determine the channel axis of an image array.
 
     Args:
@@ -475,7 +492,7 @@ def get_channel_axis(image):
     """
     axis_sizes = image.shape
     # for rgb images, channel axis is usually the one with size 3 or 4
-    channel_candidates = [i for i, s in enumerate(axis_sizes) if s <= RGBA_N_CHANNELS]
+    channel_candidates = [i for i, s in enumerate(axis_sizes) if s <= ColorShapes.RGBA]
     # return the minimum axis if no candidates found
     if not channel_candidates:
         return np.argmin(axis_sizes)
@@ -486,19 +503,19 @@ def get_channel_axis(image):
     return 0
 
 
-def rgb_to_gray(image):
+def rgb_to_gray(image: np.ndarray) -> np.ndarray:
     """Convert an RGB or RGBA image to grayscale.
 
     Args:
         image: A numpy array representing the RGB or RGBA image.
     """
-    if image.ndim < C_Y_X_NDIMS:
+    if image.ndim < SpatialCONST.NDIMS_2D:
         return image
     channel_axis = get_channel_axis(image)
-    if image.shape[channel_axis] == RGB_N_CHANNELS:
+    if image.shape[channel_axis] == ColorShapes.RGB:
         # RGB to grayscale conversion
         weights = np.array([0.2989, 0.5870, 0.1140])
-    elif image.shape[channel_axis] == RGBA_N_CHANNELS:
+    elif image.shape[channel_axis] == ColorShapes.RGBA:
         # RGBA to grayscale conversion (ignore alpha channel)
         weights = np.array([0.2989, 0.5870, 0.1140, 0.0])
     else:
@@ -510,12 +527,12 @@ def rgb_to_gray(image):
 
 
 def _get_image_polarity(
-    img,
-    tol=50,
-    min_bkg_fraction=0.2,
-    max_pixels=1_000_000_000,
-    rng=None,
-    image_polarity=None,
+    img: np.ndarray,
+    tol: int = 50,
+    min_bkg_fraction: float = 0.2,
+    max_pixels: int = 1_000_000_000,
+    rng: np.random.Generator | int | None = None,
+    image_polarity: str | None = None,
 ):
     """Classify an image as bright (white background) or dark (black).
 
@@ -573,7 +590,7 @@ def _get_image_polarity(
     return "dark"
 
 
-def imsize_filter(im, size=500):
+def imsize_filter(im: np.ndarray, size: int = 500) -> np.ndarray:
     """Perform a size filter on an image.
 
     https://www.geeksforgeeks.org/python-opencv-connected-component-labeling-and-analysis/
@@ -599,7 +616,7 @@ def imsize_filter(im, size=500):
     return output
 
 
-def _ostu_threshold(image, image_polarity):
+def _ostu_threshold(image: np.ndarray, image_polarity: str) -> np.ndarray:
     """Compute Otsu's threshold for an image based on its polarity.
 
     Args:
@@ -615,14 +632,14 @@ def _ostu_threshold(image, image_polarity):
 
 
 def get_image_mask(
-    image_like,
-    threshold="otsu",
-    kernel_size=10,
-    size_filter=50,
-    image_polarity=None,
-    expansion=1,
+    image_like: np.ndarray,
+    threshold: float | str = "otsu",
+    kernel_size: int = 10,
+    size_filter: int = 50,
+    image_polarity: str | None = None,
+    expansion: int = 1,
     *,
-    ostu_fall_back=False,
+    ostu_fall_back: bool = False,
 ):
     """Create a binary mask from an image.
 
@@ -700,7 +717,9 @@ def get_image_mask(
     return cv2.dilate(filter_image, kernel, iterations=1)
 
 
-def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
+def _get_image_mask_from_datatree(
+    image: DataTree, mask: np.ndarray | None, scale: str | None = None, channel: int = 0, **kwargs
+) -> np.ndarray | None:
     """Get binary mask from xarray DataTree image structure."""
     if isinstance(mask, bool):
         if not mask:
@@ -715,24 +734,29 @@ def _get_image_mask_from_datatree(image, mask, scale=None, channel=0, **kwargs):
             scales = image.groups[1:]
             scale = scales[-1]
             for s in scales:
-                if max(image[s]["y"].shape + image[s]["x"].shape) < SMALL_IMAGE_SIZE:
+                if (
+                    max(image[s][SpatialCONST.Y].shape + image[s][SpatialCONST.X].shape)
+                    < DEFCONST.SMALL_IMAGE_SIZE
+                ):
                     scale = s
                     break
         #
         image_to_mask = image[scale].image
     #
-    if image_to_mask.ndim > X_Y_NDIMS:
+    if image_to_mask.ndim > SpatialCONST.LABEL_NDIMS_2D:
         if channel is None:
             channel = 0
         image_to_mask = image_to_mask.isel(c=channel)
     #
-    if mask is None and max(image_to_mask.shape) > SMALL_IMAGE_SIZE:
+    if mask is None and max(image_to_mask.shape) > DEFCONST.SMALL_IMAGE_SIZE:
         return None
     #
     return get_image_mask(image_to_mask.values, **kwargs)
 
 
-def _parse_rescale_factors(input_scale, output_scale):
+def _parse_rescale_factors(
+    input_scale: float | tuple[float, float], output_scale: float | tuple[float, float]
+) -> np.ndarray:
     """Parse input and output scales to compute scale factors.
 
     Args:
@@ -753,13 +777,13 @@ def _parse_rescale_factors(input_scale, output_scale):
 
 
 def rescale_image(
-    image,
-    output_shape=None,
-    input_scale=None,
-    output_scale=None,
-    interp=None,
+    image: np.ndarray,
+    output_shape: tuple[int, int] | None = None,
+    input_scale: float | tuple[float, float] | None = None,
+    output_scale: float | tuple[float, float] | None = None,
+    interp: str | None = None,
     *,
-    is_mask=True,
+    is_mask: bool = True,
 ):
     """Scale an image to a desired output scale.
 
@@ -817,7 +841,7 @@ class ImageWeights:
     BORDER_AS_XY = 2
     BORDER_AS_XXYY = 4
 
-    def __init__(self, image, border=None):
+    def __init__(self, image: np.ndarray, border: float | list | tuple | np.ndarray | None = None):
         self.shape = _parse_image_shape(image)
         self.border = self.__parse_border(border)
 

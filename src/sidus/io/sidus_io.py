@@ -10,11 +10,12 @@ from spatialdata import concatenate as sd_concat
 from sidus.io.loaders import load_astropath, load_visium, load_xenium
 from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
-from sidus.shared._constants import PCONST
+from sidus.shared._constants import PathCONST
 from sidus.shared._docs import _docstring
 from sidus.shared.utils._tables import _get_table_groups, concat_tables
 
 LOADERS_MAPPING = {"astropath": load_astropath, "visium": load_visium, "xenium": load_xenium}
+COMMON_ALLOWED_KWARGS = ["sampleid", "slideid", "batchid", "datatype", "merged_key", "sample_path"]
 LOADERS_ALLOWED_KWARGS = {
     "astropath": [
         "image",
@@ -25,8 +26,7 @@ LOADERS_ALLOWED_KWARGS = {
         "slideid",
         "batchid",
         "merge_config",
-        "datatype",
-        "merged_key",
+        *COMMON_ALLOWED_KWARGS,
     ],
     "visium": [
         "h5ad_file",
@@ -37,6 +37,7 @@ LOADERS_ALLOWED_KWARGS = {
         "spatial_io_kwargs",
         "datatype",
         "merged_key",
+        *COMMON_ALLOWED_KWARGS,
     ],
     "xenium": [
         "spatial_rna",
@@ -52,8 +53,7 @@ LOADERS_ALLOWED_KWARGS = {
         "image_models_kwargs",
         "labels_models_kwargs",
         "create_image_backing",
-        "datatype",
-        "merged_key",
+        *COMMON_ALLOWED_KWARGS,
     ],
 }
 
@@ -96,11 +96,9 @@ class BaseProject:
             }
         else:
             subset_args = {**input_args, **self.paths.project_kwargs}
-        return self.OPERATION_MAPPING[self.operation_key](
-            sampleid=sampleid,
-            sample_path=self.paths.append_project_path(sampleid),
-            **subset_args,
-        )
+        #
+        subset_args.setdefault(PathCONST.SAMPLE_PATH, self.paths.append_project_path(sampleid))
+        return self.OPERATION_MAPPING[self.operation_key](sampleid=sampleid, **subset_args)
 
     def _process_samples_from_list(self, sampleids, **input_args):
         """Process samples from a list of sampleids."""
@@ -113,11 +111,12 @@ class BaseProject:
         #
         samples_df = read_csv(self.paths.samples)
         samples_df.columns = map(str.lower, samples_df.columns)
-        samples_df["sampleid"] = samples_df["sampleid"].astype(str)
+        samples_df[PathCONST.SAMPLEID] = samples_df[PathCONST.SAMPLEID].astype(str)
+        #
         if self.sampleids:
             total_samples = len(self.sampleids)
-        elif "isgood" in samples_df.columns:
-            total_samples = samples_df["isgood"].sum()
+        elif PathCONST.IS_GOOD in samples_df.columns:
+            total_samples = samples_df[PathCONST.IS_GOOD].sum()
         else:
             total_samples = len(samples_df.index)
         #
@@ -127,8 +126,8 @@ class BaseProject:
         #
         for sample_row in samples_dict:
             #
-            sampleid = sample_row.pop(PCONST.SAMPLES_ID)
-            isgood = sample_row.pop("isgood", 1)
+            sampleid = sample_row.pop(PathCONST.SAMPLEID)
+            isgood = sample_row.pop(PathCONST.IS_GOOD, 1)
             #
             if (self.sampleids and sampleid not in self.sampleids) or isgood == 0:
                 continue

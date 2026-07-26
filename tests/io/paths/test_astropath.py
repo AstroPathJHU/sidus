@@ -43,6 +43,9 @@ class TestAstroPathMxFSpatialPaths:
     def test_slideid_updates_sample_path(self, tmp_path):
         """Test slideid swaps the sample folder name."""
         sample_path = _create_astropath_sample_tree(tmp_path, SAMPLEID)
+        slide_path = sample_path.with_name("pt99") / "image.zarr"
+        slide_path.parent.mkdir(parents=True)
+        slide_path.touch()
 
         s = AstroPathMxFSpatialPaths(SAMPLEID, sample_path, slideid="pt99")
 

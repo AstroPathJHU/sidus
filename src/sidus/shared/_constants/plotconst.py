@@ -1,10 +1,28 @@
 """plotting constants for defaults and things."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import ClassVar
 
 import numpy as np
 import panel as pn
+
+
+class PlotBackend(StrEnum):
+    """Supported color export targets."""
+
+    GEOPANDAS = "geopandas"
+    DATASHADER = "datashader"
+    BOKEH = "bokeh"
+    IMAGE = "image"
+
+
+@dataclass
+class SpatialPlotDefaults:
+    """options for showing shapes."""
+
+    FONTSIZE: int = 6
+    CELLS_AS_POINTS_THRESHOLD: int = 5000
 
 
 @dataclass
@@ -61,12 +79,7 @@ class PlotOptions:
     HEATMAP.update(COLORBAR.copy())
     #
     HEATMAP_DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = HEATMAP.copy()
-    HEATMAP_DENDROGRAM.update(
-        {
-            "xaxis": None,
-            "border": 0,
-        }
-    )
+    HEATMAP_DENDROGRAM.update({"xaxis": None, "border": 0})
     #
     DENDROGRAM: ClassVar[dict[str, bool | dict[str, int]]] = {
         "xlabel": "",
@@ -138,13 +151,8 @@ class PlotWidgets:
         "width": 125,
         "align": "center",
     }
-    CHECKBOX: ClassVar[dict[str, str | int]] = {
-        "type": pn.widgets.Checkbox,
-    }
-    FLOAT_INPUT: ClassVar[dict[str, str | int]] = {
-        "type": pn.widgets.FloatInput,
-        "width": 125,
-    }
+    CHECKBOX: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
+    FLOAT_INPUT: ClassVar[dict[str, str | int]] = {"type": pn.widgets.FloatInput, "width": 125}
     MULTI_CHOICE_PARAMS: ClassVar[dict[str, str | int]] = {
         "name": "Column",
         "option_limit": 5,
@@ -250,18 +258,10 @@ class HeatmapWidgets:
     }
     #
     BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
-        "n_obs": {
-            "type": pn.widgets.IntSlider,
-        },
-        "n_var": {
-            "type": pn.widgets.IntSlider,
-        },
-        "uselog": {
-            "type": pn.widgets.Checkbox,
-        },
-        "invert_axes": {
-            "type": pn.widgets.Checkbox,
-        },
+        "n_obs": {"type": pn.widgets.IntSlider},
+        "n_var": {"type": pn.widgets.IntSlider},
+        "uselog": {"type": pn.widgets.Checkbox},
+        "invert_axes": {"type": pn.widgets.Checkbox},
     }
 
 
@@ -276,23 +276,9 @@ class PCAHeatmapWidgets:
     #
     TOP_RIGHT: ClassVar[dict[str, str | int]] = {
         "layer": PlotWidgets.SELECTOR,
-        "uselog": {
-            "type": pn.widgets.Checkbox,
-        },
+        "uselog": {"type": pn.widgets.Checkbox},
     }
     #
-    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {
-        "n_obs": PlotWidgets.INT_INPUT,
-    }
+    BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {"n_obs": PlotWidgets.INT_INPUT}
     #
-    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {
-        "n_var": PlotWidgets.INT_INPUT,
-    }
-
-
-@dataclass
-class SpatialPlotDefaults:
-    """options for showing shapes."""
-
-    FONTSIZE = 6
-    CELLS_AS_POINTS_THRESHOLD = 5000
+    BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {"n_var": PlotWidgets.INT_INPUT}

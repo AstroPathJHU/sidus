@@ -89,7 +89,7 @@ def lookup_element(
            start with the sampleid.
 
     Args:
-        element: The :class:`SpatialData` element to perform the lookup on
+        element: The :class:`~spatialdata.SpatialData` element to perform the lookup on
             (EX: 'images', 'shapes', 'tables') or a list of keys.
         label: Either a full key or the suffix-like label to search for. Set
             ``exclusive_label`` to ``True`` to require the label in the
@@ -107,7 +107,6 @@ def lookup_element(
             preferred to have the "sampleid" prefix if provided). If ``False``
             the label does not need to be included in the element key, and
             the search will return all keys that match the sampleid prefix.
-
 
     Returns:
         If no matches are found, an empty list will be returned unless
@@ -143,8 +142,7 @@ def lookup_element(
     #
     if label is None and sampleid is None:
         msg = (
-            "Either element 'label' or 'sampleid' must be provided "
-            f"for lookup in '{element_name}'."
+            f"Either element 'label' or 'sampleid' must be provided for lookup in '{element_name}'."
         )
         raise ValueError(msg)
     #
@@ -171,36 +169,27 @@ def lookup_element(
         #
         preferred = _join_list(sampleid, label)
         if preferred in keys:
-            return _validate_lookup_elements(
-                preferred, *validation_args, expected=expected
-            )
+            return _validate_lookup_elements(preferred, *validation_args, expected=expected)
         #
         preferred = _join_list(SIDUSCONST.SAMPLE_LABEL, sampleid, label)
         if preferred in keys:
-            return _validate_lookup_elements(
-                preferred, *validation_args, expected=expected
-            )
+            return _validate_lookup_elements(preferred, *validation_args, expected=expected)
     #
     sample_pattern = ""
     if sampleid is not None:
         sample_pattern = _join_list(
-            f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-            f")?{sampleid}{DCONST.LABEL_SPACER}",
+            f"^(?:{SIDUSCONST.SAMPLE_LABEL}", f")?{sampleid}{DCONST.LABEL_SPACER}"
         )
     #
     search_str = sample_pattern
     #
     if label is not None:
-        search_str = _join_list(
-            sample_pattern, f"{label}$", sep=f".*{DCONST.LABEL_SPACER}"
-        )
+        search_str = _join_list(sample_pattern, f"{label}$", sep=f".*{DCONST.LABEL_SPACER}")
     #
     matched_elements = list(filter(re_compile(search_str).match, keys))
     #
     if matched_elements or (exclusive_label and label is not None):
-        return _validate_lookup_elements(
-            matched_elements, *validation_args, expected=expected
-        )
+        return _validate_lookup_elements(matched_elements, *validation_args, expected=expected)
     #
     if sampleid is not None:
         return _validate_lookup_elements(

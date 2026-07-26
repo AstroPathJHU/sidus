@@ -27,7 +27,7 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
-from sidus.shared._constants import SpatialPlotDefaults
+from sidus.shared._constants import plotconst
 from sidus.shared.utils._utils import _column_to_category, _is_discrete
 from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.apply_transforms import (
@@ -398,7 +398,8 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     ):
         """Resolve style for geopandas plotting."""
         if shape_type == "cells" and (
-            _is_point(ganno) or len(ganno.index) > SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
+            _is_point(ganno)
+            or len(ganno.index) > plotconst.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return CellsPointsGeomStyle
         if shape_type == "cells":

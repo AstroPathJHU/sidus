@@ -1,48 +1,44 @@
 """constants for different operations."""
 
-from sidus.shared._constants.defaultconst import MIFDEFCONST
-from sidus.shared._constants.pathconst import (
-    PCONST,
-    AstroPathCONST,
-    VisiumCONST,
-    XeniumCONST,
-)
-from sidus.shared._constants.pkgconst import (
+from sidus.shared._constants import plotconst
+from sidus.shared._constants.dataconst import (
     DCONST,
+    DEFCONST,
+    GENESETCONST,
+    MIFCONST,
+    MIFDEFCONST,
+    RNADCONST,
+    ColorCONST,
+    ColorShapes,
+    SpatialCONST,
+)
+from sidus.shared._constants.pathconst import AstroPathCONST, PathCONST, VisiumCONST, XeniumCONST
+from sidus.shared._constants.pkgconst import (
     MODALITYCONST,
     SIDUSCONST,
     AnndataCONST,
     SpatialDataCONST,
+    SpatialImageCONST,
 )
-from sidus.shared._constants.plotconst import (
-    HeatmapWidgets,
-    MetricWidgets,
-    PCAHeatmapWidgets,
-    PlotOptions,
-    PlotWidgets,
-    ScatterWidgets,
-    SpatialPlotDefaults,
-)
-from sidus.shared._constants.rnaconst import GENESETCONST, RNADCONST
 
 __all__ = (
     "DCONST",
+    "DEFCONST",
     "GENESETCONST",
+    "MIFCONST",
     "MIFDEFCONST",
     "MODALITYCONST",
-    "PCONST",
     "RNADCONST",
     "SIDUSCONST",
     "AnndataCONST",
     "AstroPathCONST",
-    "HeatmapWidgets",
-    "MetricWidgets",
-    "PCAHeatmapWidgets",
-    "PlotOptions",
-    "PlotWidgets",
-    "ScatterWidgets",
+    "ColorCONST",
+    "ColorShapes",
+    "PathCONST",
+    "SpatialCONST",
     "SpatialDataCONST",
-    "SpatialPlotDefaults",
+    "SpatialImageCONST",
     "VisiumCONST",
     "XeniumCONST",
+    "plotconst",
 )

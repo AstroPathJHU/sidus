@@ -49,7 +49,7 @@ class TestLoadAstroPath:
 
         assert spatialobj["sampleid_1_annotations"].shape == (2, 11)
         #
-        if cells_table and merge_config:
+        if cells_table:
             assert "sampleid_1_mIF" in spatialobj.tables
             assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
             #
@@ -69,12 +69,7 @@ class TestLoadAstroPath:
         sample_path = datafiles / sampleid_astropath
 
         spatialobj = io.load_astropath(
-            1,
-            sample_path,
-            slideid=sampleid_astropath,
-            image=True,
-            cells_table=True,
-            cells_boundaries=True,
+            1, sample_path, slideid=sampleid_astropath, cells_table=True, cells_boundaries=True
         )
 
         assert "sampleid_1_mIF" in spatialobj.tables
