@@ -75,6 +75,7 @@ dev = [
 
 [tool.black]
 line-length = 100
+target-version = ['py312']
 
 [tool.hatch.build.targets.wheel]
 packages = ['src/sidus']
