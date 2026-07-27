@@ -42,7 +42,7 @@ SIDUS_BASE_CLASSES = [
     "sidus.io._utils.PathUtils",
     "sidus.tools.apply_transforms.ApplyTransforms",
     "sidus.tools.handlers._tables.TablesAnalyzer",
-    "sidus.plotting.hv_base.HVSDataPlotBase",
+    "sidus.plotting._hvplots.hv_base.HVSDataPlotBase",
 ]
 TYPE_ALIASES = {
     "anndata._core.anndata.AnnData": "anndata.AnnData",

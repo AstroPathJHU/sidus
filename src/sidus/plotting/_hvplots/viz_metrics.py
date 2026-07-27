@@ -11,7 +11,7 @@ from holoviews import opts
 from holoviews.operation.datashader import datashade, dynspread, rasterize
 from pandas import DataFrame, Series
 
-from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
+from sidus.plotting._hvplots.hv_base import HVRenderBase, HVSDataPlotBase
 from sidus.shared._constants.plotconst import MetricWidgets, PlotOptions, ScatterWidgets
 from sidus.shared._docs import PlotDocs, _docstring
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique

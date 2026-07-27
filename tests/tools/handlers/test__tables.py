@@ -47,15 +47,12 @@ class TestTablesHandler:
         assert dview.table() is mock_sdata["test_rna"]
         assert dview.table(sampleid="test") is mock_sdata["test_rna"]
         assert dview.table(table_name="test_rna") is mock_sdata["test_rna"]
-        assert (
-            dview.table(table_name="test_rna", sampleid="test")
-            is mock_sdata["test_rna"]
-        )
+        assert dview.table(table_name="test_rna", sampleid="test") is mock_sdata["test_rna"]
 
     def test_table_invalid_sampleid_raises(self, mock_sdata):
         """Unknown sampleid should raise during lookup."""
         dview = TablesHandler.from_inputs(mock_sdata, sampleid="test")
-        with pytest.raises(ValueError, match=r"Could not find any matching*"):
+        with pytest.raises(ValueError, match="Could not find any matching"):
             dview.table(sampleid="not_a_sampleid")
 
     def test_search_tables_multiple_datatypes(self, mock_sdata):
@@ -65,16 +62,14 @@ class TestTablesHandler:
 
         dview = TablesHandler.from_inputs(mock_sdata, sampleid="test")
         assert dview.sampleid == "test"
-        assert dview.table_name is None
         assert dview.search_tables() == ["test_rna", "test_mIF"]
+        assert dview.table_name is None
 
     def test_dtype_selects_single_table(self, mock_sdata):
         """Dtype can be used to resolve an unambiguous table_name."""
         mock_sdata["test_mIF"] = mock_sdata["test_rna"].copy()
         mock_sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-        dview = TablesHandler.from_inputs(
-            mock_sdata, sampleid="test", dtype="rna"
-        )
+        dview = TablesHandler.from_inputs(mock_sdata, sampleid="test", dtype="rna")
         assert dview.table_name == "test_rna"
 
     def test_multiple_tables_table_method_raises(self, mock_sdata):
@@ -82,9 +77,7 @@ class TestTablesHandler:
         mock_sdata["test_mIF"] = mock_sdata["test_rna"].copy()
         mock_sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
         dview = TablesHandler.from_inputs(mock_sdata, sampleid="test")
-        with pytest.raises(
-            ValueError, match=r"Multiple tables found for table_name*"
-        ):
+        with pytest.raises(ValueError, match="Multiple tables found for table_name"):
             dview.table(sampleid="test")
 
     def test_search_tables_filters(self, mock_sdata):
@@ -104,9 +97,7 @@ class TestTablesHandler:
         #
         if use_merged:
             mock_sdata["merged_rna"] = mock_sdata[table_name].copy()
-        dview = TablesHandler.from_inputs(
-            mock_sdata, sampleid="test", column=column
-        )
+        dview = TablesHandler.from_inputs(mock_sdata, sampleid="test", column=column)
         #
         assert dview.dtype == "rna"
         assert dview.project_table_name == "merged_rna"

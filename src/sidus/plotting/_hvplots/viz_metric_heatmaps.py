@@ -6,8 +6,8 @@ import panel as pn
 import param
 from bokeh.models.formatters import CustomJSTickFormatter
 
-from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
-from sidus.plotting.hv_utils import CategoryLabels, CategorySegments, Dendrogram
+from sidus.plotting._hvplots.hv_base import HVRenderBase, HVSDataPlotBase
+from sidus.plotting._hvplots.hv_utils import CategoryLabels, CategorySegments, Dendrogram
 from sidus.shared._constants.plotconst import HeatmapWidgets, PCAHeatmapWidgets, PlotOptions
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique

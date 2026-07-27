@@ -13,7 +13,7 @@ import holoviews as hv
 import numpy as np
 import param
 
-from sidus.plotting.hv_base import ParamPlotBase
+from sidus.plotting._hvplots.hv_base import ParamPlotBase
 from sidus.shared._docs import PlotDocs
 
 
@@ -313,10 +313,7 @@ class Dendrogram(ObsVarElementBase):
     def _get_dendrogram_paths(self):
         # leaves branch in the horizontal direction
         if self.dendro_locs is None:
-            return [
-                self._stack_coords(x, y)
-                for x, y in zip(self.icoord, self.dcoord, strict=True)
-            ]
+            return [self._stack_coords(x, y) for x, y in zip(self.icoord, self.dcoord, strict=True)]
         #
         n_groups = len(self.groupby_order)
         _paths = []

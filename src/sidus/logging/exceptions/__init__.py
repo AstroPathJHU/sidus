@@ -1,6 +1,7 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import RNAAnalysisInputError
+from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
     DirectElementAssignmentError,
@@ -30,5 +31,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "RNAAnalysisInputError",
+    "SidusTypeError",
+    "SidusValueError",
     "TableRegionKeyMismatchError",
 ]

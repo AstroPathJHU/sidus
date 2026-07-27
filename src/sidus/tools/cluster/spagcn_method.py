@@ -244,7 +244,7 @@ class ClusterSpatialSpaGCN:
         #
         sample_context = self._get_sample_context(sample)
         #
-        x = sample_context.tables_filter(layer_name=use_rep).layer()
+        x = sample_context.tables.get_data(layer_name=use_rep)
         #
         adj, px = self._get_adjacency(sample_context)
         #

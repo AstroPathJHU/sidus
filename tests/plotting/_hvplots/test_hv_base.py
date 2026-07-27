@@ -3,7 +3,7 @@
 import pytest
 from spatialdata import SpatialData
 
-from sidus import plotting as pl
+from sidus.plotting._hvplots.hv_base import HVSDataPlotBase
 from tests._helpers_tests import preprocessed_sample
 
 
@@ -13,22 +13,20 @@ class TestHVSDataPlotBase:
     def test_basic_build(self, sampleid_pt15, datafiles):
         """Basic construction and defaults are set correctly."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.hv_base.HVSDataPlotBase(sample)
+        plot_base = HVSDataPlotBase(sample)
         #
         assert plot_base.table_name == f"{sampleid_pt15}_rna"
         assert plot_base.kind == "base"
         assert plot_base.column.value == [None]
         assert plot_base.plot_options == {"framewise": True}
         #
-        with pytest.raises(
-            ValueError, match=r"SpatialData object must contain*"
-        ):
-            pl.hv_base.HVSDataPlotBase(SpatialData())
+        with pytest.raises(ValueError, match="SpatialData object must contain"):
+            HVSDataPlotBase(SpatialData())
 
     def test_column(self, sampleid_pt15, datafiles):
         """Column attribute updates based on `colorby` and assignments."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.hv_base.HVSDataPlotBase(sample)
+        plot_base = HVSDataPlotBase(sample)
         #
         # check default column value
         assert plot_base.column.value == [None]
@@ -52,56 +50,41 @@ class TestHVSDataPlotBase:
     def test_column_inputs(self, sampleid_pt15, datafiles):
         """Column inputs accept str/list/dict and reject invalid types."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.hv_base.HVSDataPlotBase(
-            sample,
-            column="n_genes_by_counts",
-        )
+        plot_base = HVSDataPlotBase(sample, column="n_genes_by_counts")
         assert plot_base.column.value[0] == "n_genes_by_counts"
         # list
         multi_columns = ["n_genes_by_counts", "CD3E"]
-        plot_base = pl.hv_base.HVSDataPlotBase(
-            sample,
-            column=multi_columns,
-            colorby="columns",
-        )
+        plot_base = HVSDataPlotBase(sample, column=multi_columns, colorby="columns")
         assert plot_base.column.value == multi_columns
-        plot_base = pl.hv_base.HVSDataPlotBase(sample, column=multi_columns)
+        plot_base = HVSDataPlotBase(sample, column=multi_columns)
         assert plot_base.column.value[0] == multi_columns[0]
         assert plot_base.columns == multi_columns
         # dictionary
-        plot_base = pl.hv_base.HVSDataPlotBase(
-            sample,
-            kind="violin",
-            column={"thing": multi_columns},
-            colorby="columns",
+        plot_base = HVSDataPlotBase(
+            sample, kind="violin", column={"thing": multi_columns}, colorby="columns"
         )
         assert plot_base.column.value == multi_columns
         assert plot_base.column_id == "thing"
-        with pytest.raises(ValueError, match=r"When passing a dictionary to*"):
-            pl.hv_base.HVSDataPlotBase(sample, column={"thing": multi_columns})
+        with pytest.raises(ValueError, match="When passing a dictionary to"):
+            HVSDataPlotBase(sample, column={"thing": multi_columns})
         # numeric
-        with pytest.raises(
-            TypeError, match=r"Expected `column` to be a string,*"
-        ):
-            pl.hv_base.HVSDataPlotBase(sample, column=123)
+        with pytest.raises(TypeError, match="Expected `column` to be a string,"):
+            HVSDataPlotBase(sample, column=123)
 
     def test_grouping_inputs(self, sampleid_pt15, datafiles):
         """groupby_groups input is normalized to list form."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.hv_base.HVSDataPlotBase(sample)
+        plot_base = HVSDataPlotBase(sample)
         assert plot_base.groupby_groups == ["All"]
-        plot_base = pl.hv_base.HVSDataPlotBase(sample, groupby_groups="All")
+        plot_base = HVSDataPlotBase(sample, groupby_groups="All")
         assert plot_base.groupby_groups == ["All"]
-        plot_base = pl.hv_base.HVSDataPlotBase(
-            sample,
-            groupby_groups=["All", "CD3E", "CD8"],
-        )
+        plot_base = HVSDataPlotBase(sample, groupby_groups=["All", "CD3E", "CD8"])
         assert plot_base.groupby_groups == ["All", "CD3E", "CD8"]
 
     def test_update_column_options(self, sampleid_pt15, datafiles):
         """Column option helpers surface expected obs/var keys."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        plot_base = pl.hv_base.HVSDataPlotBase(sample)
+        plot_base = HVSDataPlotBase(sample)
         # pylint: disable=protected-access
         plot_base._on_table_name_change()
         #
@@ -149,10 +132,4 @@ class TestHVSDataPlotBase:
         )
         #
         # get grouping options
-        assert plot_base._get_grouping_options("spot_id")[:5] == [
-            "0",
-            "1",
-            "2",
-            "3",
-            "4",
-        ]
+        assert plot_base._get_grouping_options("spot_id")[:5] == ["0", "1", "2", "3", "4"]

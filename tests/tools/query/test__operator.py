@@ -81,10 +81,7 @@ class TestQueryOperator:
     def test_revalidates_unchecked_constructed_instance(self):
         """Model validation rejects invalid instances built without validation."""
         unchecked = QueryOperator.model_construct(
-            value=["CD8"],
-            operation=Operation.EQ,
-            join=LogicalOperation.AND,
-            include=True,
+            value=["CD8"], operation=Operation.EQ, join=LogicalOperation.AND, include=True
         )
 
         with pytest.raises(ValidationError, match="require a scalar value"):

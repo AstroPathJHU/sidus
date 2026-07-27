@@ -1,7 +1,7 @@
 """plotting."""
 
 from sidus.plotting._spatial._show_plots import ShowImage, ShowShapes
-from sidus.plotting.expose_plots import (
+from sidus.plotting.hv_plot import (
     ensure_backend,
     metrics_plot,
     pca_heatmap,

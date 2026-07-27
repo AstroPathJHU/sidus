@@ -12,8 +12,7 @@ from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._handler_base import UpdateScope
 from sidus.tools.handlers._images import ImageHandler
-from sidus.tools.handlers._tables import TablesHandler, tables_filter_from_handler
-from sidus.tools.query._filters import TablesFilter
+from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
 from sidus.utils.sdata_utils import lookup_element
 
@@ -203,10 +202,6 @@ class ElementHandler:
         )
         #
         return ElementHandler(sdata=self.sdata, elements=sample_elements, context=context)
-
-    def tables_filter(self, *args, **kwargs) -> TablesFilter:
-        """Get a :class:`~.TablesFilter` instance for the specified table."""
-        return tables_filter_from_handler(self.tables, *args, **kwargs)
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:

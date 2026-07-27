@@ -14,8 +14,8 @@ import panel as pn
 from anndata import AnnData
 from spatialdata import SpatialData
 
-from sidus.plotting.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
-from sidus.plotting.viz_metrics import MetricsPlot, ScatterPlot
+from sidus.plotting._hvplots.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
+from sidus.plotting._hvplots.viz_metrics import MetricsPlot, ScatterPlot
 from sidus.shared._docs import _docstring
 
 

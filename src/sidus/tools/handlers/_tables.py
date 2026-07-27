@@ -5,14 +5,17 @@ from copy import deepcopy
 from types import MappingProxyType
 from typing import Any
 
+import awkward as ak
+import numpy as np
 from anndata import AnnData
 from spatialdata import SpatialData
 
+from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnndataCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.query._filters import TablesFilter
+from sidus.tools.query._query import TablesFilter, TablesSelector
 from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils._utils import SIDUSRAND
@@ -178,12 +181,17 @@ class TablesHandler(DataHandlerBase):
         elements = self.element_ids()
         return lookup_element(elements, table_name, sampleid, expected=True)
 
-    def table(
+    def _resolve_table_name(
         self, table_name: str | list[str] | AnnData | None = None, sampleid: str | int | None = None
-    ) -> AnnData:
-        """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        if isinstance(table_name, AnnData):
-            return table_name
+    ) -> str:
+        """Resolve the table name from the input `table_name` or `sampleid`.
+
+        Args:
+            table_name: The table name to search for.
+            sampleid: The sampleid to search for.
+        """
+        if isinstance(table_name, AnnData):  # not implemented yet
+            return table_name.uns.get("table_name", None)
         if isinstance(table_name, list):
             tables = table_name
         elif table_name is None or isinstance(table_name, str):
@@ -194,7 +202,6 @@ class TablesHandler(DataHandlerBase):
                 f"instance, or a string. Got {type(table_name)}"
             )
             raise TypeError(msg)
-        #
         if len(tables) > 1:
             msg = (
                 f"Multiple tables found for table_name {table_name} and "
@@ -202,8 +209,92 @@ class TablesHandler(DataHandlerBase):
                 "specific table_name or sampleid to disambiguate."
             )
             raise ValueError(msg)
+        return tables[0]
+
+    def table(
+        self, table_name: str | list[str] | AnnData | None = None, sampleid: str | int | None = None
+    ) -> AnnData:
+        """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
+        if isinstance(table_name, AnnData):
+            return table_name
+        table_name = self._resolve_table_name(table_name, sampleid)
         #
-        return self.sdata[tables[0]]
+        return self.sdata[table_name]
+
+    def tables_filter(
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
+        groups: (
+            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+        ) = None,
+        **kwargs,
+    ) -> TablesFilter:
+        """Get a :class:`~.TablesFilter` instance for the specified table."""
+        table_name = self._resolve_table_name(table_name, sampleid)
+        table = self.table(table_name, sampleid)
+        if table_name is not None and not groups and not kwargs:
+            groups = self.get_attr("groups", element_id=table_name)
+        return TablesFilter(
+            table, table_name=table_name, sampleid=sampleid, groups=groups, **kwargs
+        )
+
+    def get_filter_masks(
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
+        groups: (
+            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+        ) = None,
+        **kwargs,
+    ) -> tuple[np.ndarray | None, ak.Array | None]:
+        """Get a filtered table (defaults to :attr:`~.TablesHandler.table_name`)."""
+        tables_filter = self.tables_filter(table_name, sampleid, groups=groups, **kwargs)
+        return tables_filter.get_filter_masks()
+
+    def tables_selector(
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
+        column: (
+            QueryConfig
+            | str
+            | Mapping[str, Any]
+            | Sequence[QueryConfig | str | Mapping[str, Any]]
+            | None
+        ) = None,
+        **kwargs,
+    ) -> TablesSelector:
+        """Get a :class:`~.TablesSelector` instance for the specified table."""
+        table_name = self._resolve_table_name(table_name, sampleid)
+        table = self.table(table_name, sampleid)
+        if table_name is not None and not column and not kwargs:
+            column = self.get_attr("column", element_id=table_name)
+        return TablesSelector(
+            table, table_name=table_name, sampleid=sampleid, column=column, **kwargs
+        )
+
+    def get_data(
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
+        column: (
+            QueryConfig
+            | str
+            | Mapping[str, Any]
+            | Sequence[QueryConfig | str | Mapping[str, Any]]
+            | None
+        ) = None,
+        element: str | None = None,
+        common_mask: np.ndarray | None = None,
+        awkward_mask: ak.Array | None = None,
+        **kwargs,
+    ) -> np.ndarray:
+        """Get the data from a table (defaults to :attr:`~.TablesHandler.table_name`)."""
+        tables_selector = self.tables_selector(table_name, sampleid, column=column, **kwargs)
+        return tables_selector.get_data(
+            element=element, common_mask=common_mask, awkward_mask=awkward_mask
+        )
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""
@@ -373,8 +464,52 @@ class TablesHandler(DataHandlerBase):
                     }
 
 
-def tables_filter_from_handler(
-    tables: TablesHandler, table: str | AnnData | None = None, sampleid: str | None = None, **kwargs
+def _validate_tables_query_input(
+    tables: TablesHandler | SpatialData | AnnData,
+    table: str | AnnData | None = None,
+    sampleid: str | None = None,
+) -> tuple[AnnData, str | None, str | None]:
+    """Validate the input tables and table_name and return the resolved values.
+
+    Args:
+        tables: A :class:`~.TablesHandler` instance to use for filtering
+            and data selection.
+        table: The table name or an :class:`~anndata.AnnData` instance
+            containing the table of interest.
+        sampleid: The :term:`sampleid` to filter the table by.
+
+    Returns:
+        A tuple containing the validated table, table_name, and sampleid.
+    """
+    if isinstance(tables, SpatialData | AnnData):
+        tables = TablesHandler(tables)
+    if not isinstance(tables, TablesHandler):
+        name = "tables"
+        expected = "TablesHandler, SpatialData or AnnData"
+        raise SidusTypeError(name, expected, tables)
+    #
+    sampleid = tables.sampleid if sampleid is None else sampleid
+    table_name = table if isinstance(table, str) else None
+    #
+    if table is None or (isinstance(table, str)):
+        table = tables.table(table_name, sampleid)
+    #
+    if not isinstance(table, AnnData):
+        name = "table"
+        expected = "an AnnData instance or a string for a table name to select"
+        raise SidusTypeError(name, expected, tables)
+    #
+    return table, table_name, sampleid
+
+
+def get_tables_filter(
+    tables: TablesHandler | SpatialData | AnnData,
+    table: str | AnnData | None = None,
+    sampleid: str | None = None,
+    groups: (
+        QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+    ) = None,
+    **kwargs,
 ) -> TablesFilter:
     """Build a local-scope handler by normalizing and resolving inputs.
 
@@ -384,33 +519,17 @@ def tables_filter_from_handler(
         table: The table name or an :class:`~anndata.AnnData` instance
             containing the table of interest.
         sampleid: The :term:`sampleid` to filter the table by.
-        **kwargs: Additional keyword arguments to pass to the constructor.
+        groups: The groups filter to use for the table.
+        **kwargs: Additional keyword arguments to pass to the TablesFilter constructor.
     """
-    if not isinstance(tables, TablesHandler):
-        msg = f"tables must be a TablesHandler instance, got {type(tables)}"
-        raise TypeError(msg)
-    #
-    sampleid = tables.sampleid if sampleid is None else sampleid
-    table_name = table if isinstance(table, str) else None
-    #
-    if table is None or (isinstance(table, str)):
-        table = tables.table(table_name, sampleid)
-    #
-    if not isinstance(table, AnnData):
-        msg = (
-            "The table must be an AnnData object or a string "
-            f"for the table name. Got {type(table)} and {table_name=}."
-        )
-        raise TypeError(msg)
-    #
-    return TablesFilter(table, sampleid, table_name, **kwargs)
+    table, table_name, sampleid = _validate_tables_query_input(tables, table, sampleid)
+    return TablesFilter(table, table_name, sampleid, groups=groups, **kwargs)
 
 
-@_docstring.interpd
-def tables_filter_from_inputs(
-    data: SpatialData | AnnData,
-    sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
-    tables: str | list | Mapping[str, Any] | AnnData | None = None,
+def get_tables_selector(
+    tables: TablesHandler | SpatialData | AnnData,
+    table: str | AnnData | None = None,
+    sampleid: str | None = None,
     column: (
         QueryConfig
         | str
@@ -418,32 +537,21 @@ def tables_filter_from_inputs(
         | Sequence[QueryConfig | str | Mapping[str, Any]]
         | None
     ) = None,
-    groups: (
-        QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
-    ) = None,
     **kwargs,
-) -> TablesFilter:
+) -> TablesSelector:
     """Build a local-scope handler by normalizing and resolving inputs.
 
     Args:
-        data: The :class:`~spatialdata.SpatialData` instance or an
-            :class:`~anndata.AnnData` instance containing the table of
-            interest.
-        %{sampleid}s
-        %{tables}s
-        %{column}s
-        %{groups}s
-        dtype: The datatype for the view. By default will be inferred from
-            the `table_name` :term:`datatype_key`.
-        layer_name: The layer name of :attr:`~anndata.AnnData.X` for the
-            table of interest to use.
-        **kwargs: Additional keyword arguments to pass to the constructor.
+        tables: A :class:`~.TablesHandler` instance to use for filtering
+            and data selection.
+        table: The table name or an :class:`~anndata.AnnData` instance
+            containing the table of interest.
+        sampleid: The :term:`sampleid` to filter the table by.
+        column: The column(s) to select from the table.
+        **kwargs: Additional keyword arguments to pass to the TablesSelector constructor.
     """
-    tables = TablesHandler.from_inputs(
-        data, sampleid=sampleid, tables=tables, column=column, groups=groups, **kwargs
-    )
-    #
-    return tables_filter_from_handler(tables, column=column, groups=groups)
+    table, table_name, sampleid = _validate_tables_query_input(tables, table, sampleid)
+    return TablesSelector(table, table_name, sampleid, column=column, **kwargs)
 
 
 @_docstring.interpd
@@ -469,10 +577,6 @@ class TablesAnalyzer:
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)
         self.tables = TablesHandler.from_inputs(*args, cls_kwargs={"dtype": dtype}, **kwargs)
-
-    def tables_filter(self, *args, **kwargs) -> TablesFilter:
-        """Get a :class:`~.TablesFilter` instance for the specified table."""
-        return tables_filter_from_handler(self.tables, *args, **kwargs)
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:

@@ -73,9 +73,7 @@ def _test_polygons(sampleid="test", count=3, n_extra_samples=1, offset=0.0) -> g
     polygons = []
     for i, sample in enumerate(sampleids):
         config = PolygonConfig(
-            sampleid=sample,
-            count=count,
-            seed=ConfigSettings.DEFAULT_RANDOM_SEED,
+            sampleid=sample, count=count, seed=ConfigSettings.DEFAULT_RANDOM_SEED
         )
         polygons.append(create_polygons(config, offset=float(i) + offset))
     #

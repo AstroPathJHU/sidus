@@ -22,7 +22,8 @@ from sidus.tools.elements._elements import PointsElement, ShapesElement
 from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
-from sidus.tools.handlers._tables import tables_filter_from_inputs
+from sidus.tools.handlers._tables import TablesHandler
+from sidus.tools.query._query_config import QueryConfigSet
 from sidus.utils._spatial import BBox, bbox_from_points_model
 
 
@@ -67,7 +68,7 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
-        columns = [q for q in element.column if q.table_name is not None]
+        columns = QueryConfigSet([q for q in element.column if q.table_name is not None])
         groups = [q for q in element.groups if q.table_name is not None]
         #
         table_name = _validate_table_name_consistency([*columns, *groups])
@@ -75,12 +76,12 @@ class AnnotatedHandler(DataHandlerBase):
         if table_name is None:
             return anno
         #
-        tables_filter = tables_filter_from_inputs(
+        tables_handler = TablesHandler.from_inputs(
             self.sdata, tables=table_name, column=columns, groups=groups
         )
-        common_mask, awkward_mask = tables_filter.handle_groups_filter()
+        common_mask, awkward_mask = tables_handler.get_filter_masks()
         #
-        table = tables_filter.table
+        table = tables_handler.table()
         _, _, instance_key = get_table_keys(table)
         #
         if anno.index.name != instance_key:
@@ -89,26 +90,27 @@ class AnnotatedHandler(DataHandlerBase):
         #
         anno = anno.loc[anno.index.notna()]
         #
-        if tables_filter.column.field in anno.columns:
-            anno = anno.drop(columns=tables_filter.column.field)
-        #
-        if tables_filter.column.field is None:
+        if not columns:
             common_mask = slice(None) if common_mask is None else common_mask
             common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
             return anno.loc[common_mask]
+        #
+        fields_in_anno = [f for f in columns.fields if f in anno.columns]
+        if fields_in_anno:
+            anno = anno.drop(columns=fields_in_anno)
         #
         anno_common = table.obs.loc[:, instance_key].isin(anno.index)
         #
         common_mask = anno_common if common_mask is None else anno_common & common_mask
         #
-        instances = tables_filter.get_data(common_mask=common_mask, awkward_mask=awkward_mask)
+        instances = tables_handler.get_data(common_mask=common_mask, awkward_mask=awkward_mask)
         #
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], tables_filter.column.field] = instances
+        anno.loc[table.obs.loc[common_mask, instance_key], columns.fields] = instances
         #
-        return anno.dropna(subset=[tables_filter.column.field])
+        return anno.dropna(subset=columns.fields)
 
     def get_annotated_table(
         self,

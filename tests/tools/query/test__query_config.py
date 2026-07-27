@@ -153,6 +153,17 @@ class TestQueryConfigSet:
         config_set.root.append(QueryConfig(field="response", value=True))
         assert config_set.fields == ["phenotype", "response"]
 
+    def test_can_extend_with_a_second_query_config_set(self):
+        """QueryConfigSets can be extended with another QueryConfigSet."""
+        first = QueryConfigSet({"phenotype": "CD8"})
+        second = QueryConfigSet({"response": True})
+
+        first.root.extend(second)
+        assert first.fields == ["phenotype", "response"]
+        # with an empty second set, the first set remains unchanged
+        first.root.extend(QueryConfigSet())
+        assert first.fields == ["phenotype", "response"]
+
     def test_accepts_standard_root_model_keyword_construction(self):
         """The RootModel keyword form validates an expanded root list."""
         query = QueryConfig(field="phenotype", value="CD8")

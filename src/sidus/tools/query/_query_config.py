@@ -130,27 +130,6 @@ class QueryConfigSet(RootModel):
 
     model_config = ConfigDict(revalidate_instances="always", validate_default=True)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _normalize_root(cls, data: Any) -> Any:
-        if isinstance(data, cls):
-            return data.root
-        return cls._expand_query_entries(data)
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _retain_source_token(cls, data: Any, handler: Any) -> Self:
-        """Retain provenance when Pydantic validates an existing query set."""
-        query_set: Self = handler(data)
-        if isinstance(data, cls):
-            query_set._source_token = data.source_token
-        return query_set
-
-    @property
-    def source_token(self) -> UUID:
-        """Return the private identity of the user-supplied query source."""
-        return self._source_token
-
     def __len__(self) -> int:
         """Return the number of query fields in this set."""
         return len(self.root)
@@ -166,6 +145,16 @@ class QueryConfigSet(RootModel):
 
     def __getitem__(self, item) -> QueryConfig:
         return self.root[item]
+
+    @property
+    def source_token(self) -> UUID:
+        """Return the private identity of the user-supplied query source."""
+        return self._source_token
+
+    @property
+    def fields(self) -> list[str]:
+        """Return normalized query field names."""
+        return [query.field for query in self]
 
     @staticmethod
     def _expand_one_query_entry(field: str, value: Any) -> QueryConfig | dict[str, Any]:
@@ -206,10 +195,21 @@ class QueryConfigSet(RootModel):
         )
         raise TypeError(msg)
 
-    @property
-    def fields(self) -> list[str]:
-        """Return normalized query field names."""
-        return [query.field for query in self]
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_root(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data.root
+        return cls._expand_query_entries(data)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _retain_source_token(cls, data: Any, handler: Any) -> Self:
+        """Retain provenance when Pydantic validates an existing query set."""
+        query_set: Self = handler(data)
+        if isinstance(data, cls):
+            query_set._source_token = data.source_token
+        return query_set
 
     def as_string(self) -> str:
         """Return a string representation of the query set."""
