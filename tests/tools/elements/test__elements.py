@@ -5,7 +5,6 @@ import pytest
 from spatialdata import SpatialData
 from xarray import DataArray
 
-from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementRequest,
@@ -22,6 +21,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._types import DataElementType
+from sidus.utils._spatial import BBox
 
 
 class TestElementRequestParser:

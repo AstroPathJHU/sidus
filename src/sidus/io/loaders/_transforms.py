@@ -16,7 +16,7 @@ from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
 from sidus.shared._types import TransformInputTypes
-from sidus.shared.utils.image_utils import ImageProperties
+from sidus.utils.image_utils import ImageProperties
 
 
 class TransformFromPathType(StrEnum):
@@ -205,9 +205,7 @@ class AffineFromPath(TransformFromPathBase):
         #
         return tuple(np.asarray(t, dtype=np.float64) for t in x)
 
-    def _from_mat(
-        self, transform_path: str | Path
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _from_mat(self, transform_path: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Extract the centered transformation matrix from a .mat file.
 
         Assumes a center based transform format described by ITK, also
@@ -221,10 +219,7 @@ class AffineFromPath(TransformFromPathBase):
             with shape ((2,2), (2,), (2,))
         """
         if not isinstance(transform_path, (str, Path)):
-            msg = (
-                "Expected string or Path for transform_path; "
-                f"got: {type(transform_path)!r}"
-            )
+            msg = f"Expected string or Path for transform_path; got: {type(transform_path)!r}"
             raise TypeError(msg)
 
         mat_mjr_version = matfile_version(transform_path)[0]
@@ -349,9 +344,7 @@ class TransformFromPath:
             return TransformFromPathType.AFFINE
         return TransformFromPathType.DISPLACEMENT
 
-    def get_transform(
-        self, transform_type: TransformFromPathType
-    ) -> TransformFromPathBase:
+    def get_transform(self, transform_type: TransformFromPathType) -> TransformFromPathBase:
         """Get the transform class for a given transform type.
 
         Args:

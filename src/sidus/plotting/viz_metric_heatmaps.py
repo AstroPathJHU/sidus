@@ -10,8 +10,8 @@ from sidus.plotting.hv_base import HVRenderBase, HVSDataPlotBase
 from sidus.plotting.hv_utils import CategoryLabels, CategorySegments, Dendrogram
 from sidus.shared._constants.plotconst import HeatmapWidgets, PCAHeatmapWidgets, PlotOptions
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import StratifiedSampler, _column_to_category
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
+from sidus.utils._utils import StratifiedSampler, _column_to_category
 
 
 @_docstring.interpd

@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 import pytest
 
 from sidus.plotting.spatial_plots import SpatialPlot
-from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._types import DataElementType
+from sidus.utils._spatial import BBox
 from tests._helpers_tests import _translated_cs
 
 
@@ -168,9 +168,7 @@ class TestSpatialPlotDeprecationHandling:
         assert "'ctransform' is deprecated use 'imshow_kwargs' instead." in caplog.text
         assert viz._images.style.ctransform is None
 
-    def test_map_legacy_ctransform_kwargs_alias_to_image_style(
-        self, mock_sdata_image, caplog
-    ):
+    def test_map_legacy_ctransform_kwargs_alias_to_image_style(self, mock_sdata_image, caplog):
         """Map deprecated ctransform kwargs onto image transform kwargs."""
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
@@ -178,10 +176,7 @@ class TestSpatialPlotDeprecationHandling:
                 images="test_hires_image",
                 ctransform_kwargs={"a": 1},
             )
-        assert (
-            "'ctransform_kwargs' is deprecated use 'imshow_kwargs' instead."
-            in caplog.text
-        )
+        assert "'ctransform_kwargs' is deprecated use 'imshow_kwargs' instead." in caplog.text
         assert "a" in viz._images.style.ctransform_kwargs
         assert viz._images.style.ctransform_kwargs["a"] == 1
 
@@ -220,9 +215,7 @@ class TestSpatialPlotErrorHandling:
 class TestSpatialPlotShowAndContext:
     """Show orchestration and coordinate-system behavior."""
 
-    def test_raise_when_accessing_coordinate_system_before_resolve(
-        self, mock_sdata_image
-    ):
+    def test_raise_when_accessing_coordinate_system_before_resolve(self, mock_sdata_image):
         """Coordinate system property should read from resolved handler."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         with pytest.raises(ValueError, match="Elements are not resolved"):
@@ -267,9 +260,7 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.axes_style.label_color == "red"
         assert viz.plot_context.axes_style.fontsize_style.fontsize == 12
 
-    def test_repeated_show_resets_axes_and_applies_figure_kwargs(
-        self, mock_sdata_image_param
-    ):
+    def test_repeated_show_resets_axes_and_applies_figure_kwargs(self, mock_sdata_image_param):
         """Repeated show calls should recreate axes for new figure settings."""
         viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image")
 
@@ -308,9 +299,7 @@ class TestSpatialPlotShowAndContext:
         images_clear.assert_called_once()
         assert viz._images.style.kwargs["alpha"] == 0.4
 
-    def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(
-        self, mock_sdata_image
-    ):
+    def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(self, mock_sdata_image):
         """Existing axes cannot be combined with figure creation kwargs."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         original_ax = viz.plot_context.ax

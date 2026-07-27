@@ -15,12 +15,12 @@ from pandas import CategoricalDtype
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
-from sidus.shared.utils._math import estimate_2d_grid_size
-from sidus.shared.utils._spatial import bbox_from_points_model
-from sidus.shared.utils._utils import _get_std_title
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
 from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.utils._math import estimate_2d_grid_size
+from sidus.utils._spatial import bbox_from_points_model
+from sidus.utils._utils import _get_std_title
 
 
 @dataclass(repr=False)

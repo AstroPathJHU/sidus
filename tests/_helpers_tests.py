@@ -18,7 +18,7 @@ from xarray import DataArray
 from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
-from sidus.shared.utils._tables import update_sidus_attrs
+from sidus.utils._tables import update_sidus_attrs
 from tests._data import ConfigSettings
 from tests._factories import PolygonConfig, create_polygons
 

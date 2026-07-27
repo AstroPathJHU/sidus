@@ -28,7 +28,6 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.shared._constants import plotconst
-from sidus.shared.utils._utils import _column_to_category, _is_discrete
 from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
@@ -38,6 +37,7 @@ from sidus.tools.elements._elements import ElementRequest, PointsElement, Shapes
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.utils._utils import _column_to_category, _is_discrete
 
 
 class ShapesGeomRender:

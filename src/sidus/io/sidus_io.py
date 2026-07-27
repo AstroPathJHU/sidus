@@ -12,7 +12,7 @@ from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import PathCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import _get_table_groups, concat_tables
+from sidus.utils._tables import _get_table_groups, concat_tables
 
 LOADERS_MAPPING = {"astropath": load_astropath, "visium": load_visium, "xenium": load_xenium}
 COMMON_ALLOWED_KWARGS = ["sampleid", "slideid", "batchid", "datatype", "merged_key", "sample_path"]

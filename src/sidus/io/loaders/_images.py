@@ -23,7 +23,7 @@ from sidus.io.loaders._transforms import _transform_from_xarray, validate_transf
 from sidus.logging.exceptions import _image_io_errors
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._types import ImageInputTypes
-from sidus.shared.utils.image_utils import (
+from sidus.utils.image_utils import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,

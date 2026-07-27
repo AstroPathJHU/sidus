@@ -8,7 +8,7 @@ import scanpy as sc
 from sklearn.preprocessing import StandardScaler
 
 from sidus.logging import sidus_logger
-from sidus.shared.utils._math import relative_error
+from sidus.utils._math import relative_error
 
 
 def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
@@ -42,15 +42,11 @@ def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
     if mapping_source == "phenotype" or (
         "ptype" not in adata.obs.columns and "phenotype" in adata.obs.columns
     ):
-        adata.obs["ptype"] = adata.obs["phenotype"].map(
-            adata.uns["astropath_keys"]["ptype_values"]
-        )
+        adata.obs["ptype"] = adata.obs["phenotype"].map(adata.uns["astropath_keys"]["ptype_values"])
     elif mapping_source == "ptype" or (
         "ptype" in adata.obs.columns and "phenotype" not in adata.obs.columns
     ):
-        inverted_keys = {
-            v: k for k, v in adata.uns["astropath_keys"]["ptype_values"].items()
-        }
+        inverted_keys = {v: k for k, v in adata.uns["astropath_keys"]["ptype_values"].items()}
         adata.obs["phenotype"] = adata.obs["ptype"].map(inverted_keys)
     else:
         if "ptype" in adata.obs.columns and "phenotype" in adata.obs.columns:
@@ -206,9 +202,7 @@ class NoiseShiftBase:
         is_valid_negative = is_negative & is_valid
         _neg_sample_idx = self._sample_idx[is_valid_negative]
         #
-        n_j = np.bincount(_neg_sample_idx, minlength=len(self._unique_samples)).astype(
-            np.float64
-        )
+        n_j = np.bincount(_neg_sample_idx, minlength=len(self._unique_samples)).astype(np.float64)
         #
         return _x, n_j, _neg_sample_idx, is_valid_negative, is_negative
 
@@ -250,20 +244,13 @@ class DenoiseCorrection(NoiseShiftBase):
         """Get data for a specific sample."""
         mu_w = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         sigma_w2 = np.var(_x_neg - mu_w[_neg_sample_idx])
-        sigma_j2 = (
-            np.bincount(_neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2)
-            / n_j
-        )
+        sigma_j2 = np.bincount(_neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2) / n_j
 
         return mu_w, sigma_j2, sigma_w2
 
-    def _compute_sample_shift(
-        self, _x_neg, _neg_sample_idx, n_j, mu_w, sigma_j2, sigma_w2
-    ):
+    def _compute_sample_shift(self, _x_neg, _neg_sample_idx, n_j, mu_w, sigma_j2, sigma_w2):
         """Compute shift for a specific sample."""
-        sx2 = np.bincount(
-            _neg_sample_idx, weights=_x_neg * _x_neg, minlength=self._n_groups
-        )
+        sx2 = np.bincount(_neg_sample_idx, weights=_x_neg * _x_neg, minlength=self._n_groups)
         total_n_j = n_j.sum()
         #
         for _ in range(self._max_iter):
@@ -337,10 +324,7 @@ class SampleAlignment(NoiseShiftBase):
     def _update_sample(self, data, n_j, _neg_sample_idx):
         #
         mu_j = np.bincount(_neg_sample_idx, weights=data) / n_j
-        sigma_j2 = (
-            np.bincount(_neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2)
-            / n_j
-        )
+        sigma_j2 = np.bincount(_neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2) / n_j
         #
         return mu_j, sigma_j2
 
@@ -376,9 +360,7 @@ class SampleAlignment(NoiseShiftBase):
             vsum = np.bincount(_neg_sample_idx, weights=var_post)
             #
             mu2_g = s1_total / total_n_j
-            sigma2_g2 = (
-                s2.sum() - (s1_total * s1_total) / total_n_j + vsum.sum()
-            ) / total_n_j
+            sigma2_g2 = (s2.sum() - (s1_total * s1_total) / total_n_j + vsum.sum()) / total_n_j
             #
             mu2_j = s1 / n_j
             sigma2_j2 = (sx2 - 2.0 * sxm + s2 + vsum) / n_j
@@ -455,8 +437,7 @@ class MarkersStandardization(NoiseShiftBase):
             sidus_logger.info("Applying standard scaling.")
             return self.standard_scalar()
         msg = (
-            f"Unknown scaling method: {method}. "
-            "Supported methods are 'noise_shift' and 'standard'."
+            f"Unknown scaling method: {method}. Supported methods are 'noise_shift' and 'standard'."
         )
         raise ValueError(msg)
 
@@ -471,14 +452,13 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
         #
         sidus_logger.info("Processing target: %s - index: %d", target, target_index)
         #
-        _x, n_j, _neg_sample_idx, is_valid_negative, is_negative = (
-            self._update_target_vectors(target, target_index)
+        _x, n_j, _neg_sample_idx, is_valid_negative, is_negative = self._update_target_vectors(
+            target, target_index
         )
         #
         if np.sum(is_valid_negative) < self.MIN_NEGATIVE_CELLS:
             sidus_logger.warning(
-                "Not enough negative cells found for target %s. "
-                "Skipping noise correction.",
+                "Not enough negative cells found for target %s. Skipping noise correction.",
                 target,
             )
             return _x, None, None
@@ -502,9 +482,7 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
         #
         return _x, denoise_factors, align_factors
 
-    def _get_shift_factor_dict(
-        self, denoise_factors_all, align_factors_all, scale_factors
-    ):
+    def _get_shift_factor_dict(self, denoise_factors_all, align_factors_all, scale_factors):
         return {
             "denoise": self._options["denoise"],
             "align_samples": self._options["align_samples"],
@@ -530,9 +508,7 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
         scale_factors = None
         #
         if self._options["denoise"] or self._options["align_samples"]:
-            for target, target_index in zip(
-                self._targets, self._target_idxs, strict=True
-            ):
+            for target, target_index in zip(self._targets, self._target_idxs, strict=True):
                 _x, denoise_factors, align_factors = self._compute_target_shift(
                     target, target_index
                 )
@@ -636,9 +612,7 @@ def normalize_and_scale_mif(
 ):
     """Preprocess the mIF data by applying log transformation and scaling."""
     if map_phenotypes:
-        map_phenotypes_to_columns(
-            sdata=sdata, table_name=table_name, mapping_source=mapping_source
-        )
+        map_phenotypes_to_columns(sdata=sdata, table_name=table_name, mapping_source=mapping_source)
     #
     adata = sdata[table_name]
     #

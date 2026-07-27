@@ -31,8 +31,8 @@ from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import update_sidus_attrs
-from sidus.shared.utils.sdata_utils import sidus_element_label
+from sidus.utils._tables import update_sidus_attrs
+from sidus.utils.sdata_utils import sidus_element_label
 
 
 @_docstring.interpd

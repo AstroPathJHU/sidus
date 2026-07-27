@@ -11,8 +11,8 @@ from numpy.typing import NDArray
 from sidus.logging.exceptions import RNAAnalysisInputError
 from sidus.shared._constants import DCONST, GENESETCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import _get_std_label
 from sidus.tools.handlers._tables import TablesAnalyzer
+from sidus.utils._utils import _get_std_label
 
 
 @_docstring.interpd

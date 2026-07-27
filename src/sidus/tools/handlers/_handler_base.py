@@ -9,12 +9,12 @@ from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
 from sidus.shared._types import BaseStrEnum, BBoxInputType, ElementType
-from sidus.shared.utils._spatial import BBox
-from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import BaseElement, ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType
+from sidus.utils._spatial import BBox
+from sidus.utils.sdata_utils import lookup_element
 
 
 class UpdateScope(BaseStrEnum):

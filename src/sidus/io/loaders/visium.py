@@ -22,8 +22,8 @@ from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST,
 from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import update_sidus_attrs
-from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
+from sidus.utils._tables import update_sidus_attrs
+from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
 @_docstring.interpd

@@ -11,9 +11,6 @@ from spatialdata.models import get_table_keys
 from sidus.logging.exceptions import AnnotationTableLookupError
 from sidus.logging.exceptions._element_lookup import InvalidTableNameConsistencyError
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import get_sidus_keys
-from sidus.shared.utils._utils import _get_index_name
-from sidus.shared.utils.sdata_utils import lookup_element
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementObjectType,
@@ -26,6 +23,9 @@ from sidus.tools.elements._elements import (
 from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
+from sidus.utils._tables import get_sidus_keys
+from sidus.utils._utils import _get_index_name
+from sidus.utils.sdata_utils import lookup_element
 
 
 def _validate_table_name_consistency(

@@ -15,7 +15,7 @@ from sidus.logging.exceptions import CoordinateSystemError
 from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
-from sidus.shared.utils._utils import _as_2d
+from sidus.utils._utils import _as_2d
 
 
 def _validate_transform_attrs(

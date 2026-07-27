@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import pytest
 from pydantic import BaseModel
 
-from sidus.shared.utils._utils import _parse_dataclass_fields
+from sidus.utils._utils import _parse_dataclass_fields
 
 
 @dataclass

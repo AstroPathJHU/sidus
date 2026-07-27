@@ -7,10 +7,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
-from sidus.shared.utils._utils import _merge_dicts
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.utils._utils import _merge_dicts
 
 
 class ElementCandidate(BaseModel):

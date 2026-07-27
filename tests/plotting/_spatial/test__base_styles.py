@@ -10,9 +10,9 @@ from sidus.plotting._spatial._base_styles import (
     SpatialStyleBase,
 )
 from sidus.plotting._spatial._shapes_styles import GeomStyle
-from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.tools.elements._query_config import QueryConfigSet
+from sidus.utils._spatial import BBox
 
 # pylint: disable=protected-access
 
@@ -121,7 +121,5 @@ class TestPlotContext:
             coordinate_system="global",
             bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
         )
-        plot_context = PlotContext(
-            context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50}
-        )
+        plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
         assert plot_context.viewport_size == (100, 200)

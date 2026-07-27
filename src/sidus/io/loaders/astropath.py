@@ -16,9 +16,9 @@ from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.logging import sidus_logger
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, AstroPathCONST, SpatialDataCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._tables import add_table_from_dataframe
-from sidus.shared.utils._utils import _column_to_category
-from sidus.shared.utils.sdata_utils import sidus_element_label
+from sidus.utils._tables import add_table_from_dataframe
+from sidus.utils._utils import _column_to_category
+from sidus.utils.sdata_utils import sidus_element_label
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
 FIELDS_COLS_TO_KEEP = ["sampleid", "hpfid", "n", "px", "py", "mx1", "mx2", "my1", "my2", "file"]

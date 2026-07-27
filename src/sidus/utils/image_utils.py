@@ -9,7 +9,7 @@ from scipy.ndimage import distance_transform_edt
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants.dataconst import DEFCONST, ColorShapes, SpatialCONST
-from sidus.shared.utils._utils import _as_2d
+from sidus.utils._utils import _as_2d
 
 
 def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None) -> DataArray:

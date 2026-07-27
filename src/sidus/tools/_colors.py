@@ -26,7 +26,7 @@ from sidus.shared._constants import (
 )
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import ColorInputType
-from sidus.shared.utils.image_utils import ImageProperties
+from sidus.utils.image_utils import ImageProperties
 
 
 @dataclass(frozen=True)

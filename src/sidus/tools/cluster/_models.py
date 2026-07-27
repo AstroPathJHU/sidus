@@ -13,7 +13,7 @@ from torch import nn, no_grad, optim
 from torch import sparse as torch_sparse
 
 from sidus.externals.cluster_expression import apply_leiden
-from sidus.shared.utils._math import cluster_means
+from sidus.utils._math import cluster_means
 
 
 def _set_rand_seeds(seed: int = 100):
@@ -97,9 +97,7 @@ class GCDEC1L(nn.Module):
         self.gc = GraphConvolution1L(n_features, n_hidden)
         self.skip = nn.Linear(n_features, n_hidden, bias=False) if use_residual else None
         self.row_l2 = row_l2
-        self.mu = nn.Parameter(
-            torch.empty(1, n_hidden), requires_grad=update_mu
-        )  # cluster centers
+        self.mu = nn.Parameter(torch.empty(1, n_hidden), requires_grad=update_mu)  # cluster centers
         self.alpha = float(alpha)
         self.reset_parameters()
 
@@ -196,9 +194,7 @@ class DECTrainer:
     @staticmethod
     def kld(p, q):
         """Kullback-Leibler divergence D_KL(P||Q)."""
-        return torch.mean(
-            torch.sum(p * (torch.log(p + 1e-12) - torch.log(q + 1e-12)), dim=1)
-        )
+        return torch.mean(torch.sum(p * (torch.log(p + 1e-12) - torch.log(q + 1e-12)), dim=1))
 
     def _update_p(self, q, epoch):
         """Update target distribution p using EMA."""
@@ -223,9 +219,7 @@ class DECTrainer:
                 raise ValueError(msg)
             y_pred = np.array(self.cfg.init_labels)
         elif self.cfg.init_mode == "kmeans":
-            y_pred = KMeans(self.cfg.n_clusters, n_init=20, random_state=0).fit_predict(
-                z_np
-            )
+            y_pred = KMeans(self.cfg.n_clusters, n_init=20, random_state=0).fit_predict(z_np)
         elif self.cfg.init_mode == "leiden":
             adata = anndata.AnnData(z_np)
             apply_leiden(
@@ -314,9 +308,7 @@ class DECTrainer:
             # sch.step() noqa: ERA001
             # EMA centers
             with no_grad():
-                self.mu_ema.mul_(self.cfg.ema_mu).add_(
-                    self.model.mu * (1 - self.cfg.ema_mu)
-                )
+                self.mu_ema.mul_(self.cfg.ema_mu).add_(self.model.mu * (1 - self.cfg.ema_mu))
                 self.model.mu.copy_(self.mu_ema)
             # early stop by assignment stability
             if self._early_stop(q, epoch):

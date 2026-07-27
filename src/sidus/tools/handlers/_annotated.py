@@ -17,13 +17,13 @@ from spatialdata.transformations import Identity
 from sidus.shared._constants import SpatialCONST, SpatialDataCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
-from sidus.shared.utils._spatial import BBox, bbox_from_points_model
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import PointsElement, ShapesElement
 from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 from sidus.tools.handlers._tables import tables_filter_from_inputs
+from sidus.utils._spatial import BBox, bbox_from_points_model
 
 
 class AnnotatedHandler(DataHandlerBase):

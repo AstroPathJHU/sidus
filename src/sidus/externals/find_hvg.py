@@ -15,8 +15,8 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import RUtils
 from sidus.tools.handlers._tables import TablesAnalyzer
+from sidus.utils._utils import RUtils
 
 
 @_docstring.interpd

@@ -9,8 +9,8 @@ import scanpy as sc
 from pandas import read_csv as pd_read_csv
 
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._utils import SIDUSRAND
 from sidus.tools.handlers._tables import TablesAnalyzer
+from sidus.utils._utils import SIDUSRAND
 
 
 @_docstring.interpd

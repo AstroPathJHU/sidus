@@ -23,8 +23,8 @@ from sidus.shared._constants import (
     AstroPathCONST,
     SpatialDataCONST,
 )
-from sidus.shared.utils._utils import _as_list, _column_to_category
-from sidus.shared.utils.sdata_utils import lookup_element, sidus_element_label
+from sidus.utils._utils import _as_list, _column_to_category
+from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
 def _set_sidus_attr(

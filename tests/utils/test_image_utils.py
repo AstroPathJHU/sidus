@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from xarray import DataArray
 
-from sidus.shared.utils import image_utils as iu
+from sidus.utils import image_utils as iu
 from tests._factories import ImageConfig, create_image
 
 

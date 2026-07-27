@@ -7,7 +7,7 @@ from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
-from sidus.shared.utils._tables import concat_tables, get_sidus_keys, update_sidus_attrs
+from sidus.utils._tables import concat_tables, get_sidus_keys, update_sidus_attrs
 
 
 class TestUpdateSidusAttrs:
@@ -70,14 +70,10 @@ class TestGetSidusKeys:
 
     def test_get_sidus_keys_raises_for_non_anndata(self):
         """Passing a non-AnnData object should raise TypeError."""
-        with pytest.raises(
-            TypeError, match="input must be a AnnData instance to get keys"
-        ):
+        with pytest.raises(TypeError, match="input must be a AnnData instance to get keys"):
             get_sidus_keys("not_anndata")
 
-        with pytest.raises(
-            TypeError, match="input must be a AnnData instance to get keys"
-        ):
+        with pytest.raises(TypeError, match="input must be a AnnData instance to get keys"):
             get_sidus_keys({"dict": "object"})
 
     def test_get_sidus_keys_initializes_missing_attrs(self):

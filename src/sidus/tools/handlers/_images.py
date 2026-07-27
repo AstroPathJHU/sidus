@@ -17,11 +17,11 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
-from sidus.shared.utils._spatial import BBox
-from sidus.shared.utils.image_utils import ImageProperties, _validate_image_scale
 from sidus.tools.apply_transforms import ApplyTransformsToImages, apply_transforms_to_points
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
+from sidus.utils._spatial import BBox
+from sidus.utils.image_utils import ImageProperties, _validate_image_scale
 
 
 def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs):

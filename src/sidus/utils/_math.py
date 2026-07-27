@@ -91,9 +91,7 @@ def get_histogram(
     return new_edges, counts / counts.sum(), counts
 
 
-def get_transformed_aabb(
-    affine: np.ndarray, bbox: np.ndarray
-) -> tuple[int, int, int, int]:
+def get_transformed_aabb(affine: np.ndarray, bbox: np.ndarray) -> tuple[int, int, int, int]:
     """Calculate the transformed axis-aligned bounding box (AABB).
 
     Args:

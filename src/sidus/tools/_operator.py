@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic_core import PydanticUseDefault
 
 from sidus.shared._types import BaseStrEnumWithAlias
-from sidus.shared.utils._utils import _is_seq
+from sidus.utils._utils import _is_seq
 
 
 class Operation(BaseStrEnumWithAlias):

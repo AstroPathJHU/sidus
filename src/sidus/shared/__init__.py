@@ -8,7 +8,6 @@ from sidus.shared._types import (
     SpatialElementType,
     TablesElementType,
 )
-from sidus.shared.utils._tables import update_sidus_attrs
 
 __all__ = [
     "ElementType",
@@ -17,5 +16,4 @@ __all__ = [
     "ShapesElementType",
     "SpatialElementType",
     "TablesElementType",
-    "update_sidus_attrs",
 ]

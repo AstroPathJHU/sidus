@@ -10,14 +10,14 @@ import pandas as pd
 from anndata import AnnData
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
-from sidus.shared.utils._tables import (
+from sidus.tools._operator import Operation
+from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
+from sidus.utils._tables import (
     _awkward_mask_like,
     _get_table_value_keys,
     _validate_awkward_field,
     get_sidus_keys,
 )
-from sidus.tools._operator import Operation
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
 
 
 class AwkwardFilter:

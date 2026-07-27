@@ -17,8 +17,8 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants.plotconst import PlotOptions, PlotWidgets
 from sidus.shared._docs import PlotDocs, _docstring
-from sidus.shared.utils._utils import _is_discrete
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique, set_adata_nunique
+from sidus.utils._utils import _is_discrete
 
 
 class HVRenderBase(param.Parameterized):

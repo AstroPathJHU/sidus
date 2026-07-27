@@ -3,7 +3,7 @@
 from re import compile as re_compile
 
 from sidus.shared._constants import DCONST, SIDUSCONST
-from sidus.shared.utils._utils import _as_list, _join_list
+from sidus.utils._utils import _as_list, _join_list
 
 
 def sidus_element_label(

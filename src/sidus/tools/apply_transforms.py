@@ -25,10 +25,10 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import DCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
-from sidus.shared.utils._spatial import BBox, _validate_transforms
-from sidus.shared.utils._utils import _as_2d
-from sidus.shared.utils.image_utils import ImageProperties, _get_image_mask_from_datatree
 from sidus.tools._image_grid import make_image_grid_2d
+from sidus.utils._spatial import BBox, _validate_transforms
+from sidus.utils._utils import _as_2d
+from sidus.utils.image_utils import ImageProperties, _get_image_mask_from_datatree
 
 
 @dataclass

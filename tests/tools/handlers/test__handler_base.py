@@ -2,10 +2,10 @@
 
 import pytest
 
-from sidus.shared.utils._spatial import BBox
 from sidus.tools.elements._elements import ImagesElement, SpatialContext, TablesElement
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesHandler
+from sidus.utils._spatial import BBox
 
 
 class TestDataHandlerBase:
@@ -97,9 +97,7 @@ class TestDataHandlerBase:
         assert handler.dtype == "rna"
 
         with pytest.raises(ValueError, match="Could not find any matching "):
-            TablesHandler.from_inputs(
-                mock_sdata, sampleid="missing", images="hires_image"
-            )
+            TablesHandler.from_inputs(mock_sdata, sampleid="missing", images="hires_image")
 
     def test_resolve_and_set_attrs_by_scope(self, mock_sdata_image):
         """Attribute precedence and scoped updates should be respected."""
@@ -117,9 +115,7 @@ class TestDataHandlerBase:
 
         # explicit input always wins
         assert (
-            handler.get_coordinate_system(
-                coordinate_system="pixel", element_id="test_hires_image"
-            )
+            handler.get_coordinate_system(coordinate_system="pixel", element_id="test_hires_image")
             == "pixel"
         )
 

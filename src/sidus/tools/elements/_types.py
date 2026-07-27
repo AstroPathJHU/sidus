@@ -15,7 +15,7 @@ from spatialdata.models import (
 
 from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._types import BaseStrEnum, ElementType
-from sidus.shared.utils._spatial import _validate_transform_attrs
+from sidus.utils._spatial import _validate_transform_attrs
 
 
 class ConfigurationSource(IntEnum):

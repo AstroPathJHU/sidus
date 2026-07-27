@@ -15,11 +15,11 @@ from skimage import measure
 from spatialdata.models import get_table_keys
 
 from sidus.shared._docs import _docstring
-from sidus.shared.utils._math import choose_bandwidth
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.spatial import label_matrix_from_geometries
+from sidus.utils._math import choose_bandwidth
 
 
 @dataclass
@@ -251,9 +251,7 @@ class ClusterSpatialSpaGCN:
         _set_rand_seeds()
         tuned_res = _tune_resolution(x, adj, n_clusters)
         #
-        clf = SpaGCNModel(
-            n_features=x.shape[1], n_hidden=x.shape[1], resolution=tuned_res
-        )
+        clf = SpaGCNModel(n_features=x.shape[1], n_hidden=x.shape[1], resolution=tuned_res)
         _, _, y_pred = clf.fit_predict(
             torch.tensor(x.copy(), dtype=torch.float32),
             torch.tensor(adj.copy(), dtype=torch.float32),

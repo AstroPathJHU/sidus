@@ -6,8 +6,8 @@ import cv2
 import dask.array as da
 import numpy as np
 
-from sidus.shared.utils._utils import _as_2d
-from sidus.shared.utils.image_utils import _parse_bounds, compute_coverage
+from sidus.utils._utils import _as_2d
+from sidus.utils.image_utils import _parse_bounds, compute_coverage
 
 
 @dataclass(init=False)
