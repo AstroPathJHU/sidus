@@ -20,9 +20,9 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
 )
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element

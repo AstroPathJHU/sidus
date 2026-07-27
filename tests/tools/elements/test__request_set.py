@@ -6,9 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.tools.elements._elements import ElementRequest
-from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet, ResolvedValidator
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.query._query_config import QueryConfigNormalizer
 
 
 class TestElementRequestSet:

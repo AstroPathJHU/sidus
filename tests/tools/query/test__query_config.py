@@ -7,12 +7,8 @@ import pytest
 from anndata import AnnData
 from pydantic import BaseModel, RootModel, ValidationError
 
-from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
-from sidus.tools.elements._query_config import (
-    QueryConfig,
-    QueryConfigNormalizer,
-    QueryConfigSet,
-)
+from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
+from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 
 
 class TestQueryConfig:

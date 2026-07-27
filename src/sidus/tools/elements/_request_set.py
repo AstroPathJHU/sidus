@@ -8,8 +8,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
 from sidus.tools.elements._elements import ElementRequest
-from sidus.tools.elements._query_config import QueryConfigNormalizer, QueryConfigSet
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.query._query_config import QueryConfigNormalizer, QueryConfigSet
 from sidus.utils._utils import _merge_dicts
 
 

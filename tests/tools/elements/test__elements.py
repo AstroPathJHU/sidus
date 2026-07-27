@@ -19,8 +19,8 @@ from sidus.tools.elements._elements import (
     shapes,
     tables,
 )
-from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._query_config import QueryConfigNormalizer
 from sidus.utils._spatial import BBox
 
 

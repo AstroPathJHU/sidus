@@ -12,8 +12,8 @@ from sidus.tools.elements._input_parsers import (
     _ElementInputParser,
     build_element_requests,
 )
-from sidus.tools.elements._query_config import QueryConfigSet
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._query_config import QueryConfigSet
 
 # pylint: disable=protected-access
 

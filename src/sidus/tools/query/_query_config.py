@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic_core import PydanticUndefinedType
 
 from sidus.shared._types import ElementType
-from sidus.tools._operator import QueryOperator
+from sidus.tools.query._operator import QueryOperator
 from sidus.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.utils._utils import _is_seq, _parse_dataclass_fields
 

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from sidus.tools._operator import LogicalOperation, Operation, QueryOperator
+from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
 
 
 class TestQueryOperations:
@@ -123,9 +123,7 @@ class TestQueryOperator:
 
     def test_apply_returns_expected_mask_when_operation_is_between(self):
         """BETWEEN applies inclusive lower and upper bounds."""
-        out = QueryOperator(value=[2, 4], operation="between").apply(
-            np.array([1, 2, 3, 4, 5])
-        )
+        out = QueryOperator(value=[2, 4], operation="between").apply(np.array([1, 2, 3, 4, 5]))
         np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
 
     @pytest.mark.parametrize(

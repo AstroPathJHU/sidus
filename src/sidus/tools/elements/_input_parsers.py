@@ -13,9 +13,9 @@ from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
-from sidus.tools.elements._query_config import QueryConfigNormalizer
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._query_config import QueryConfigNormalizer
 from sidus.utils._utils import _is_mapping, _is_seq
 
 type ElementInputTypes = (

@@ -9,7 +9,6 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
 )
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigNormalizer
 from sidus.tools.elements._request_parsers import (
     _AnnotationParser,
     _ElementParser,
@@ -19,6 +18,7 @@ from sidus.tools.elements._request_parsers import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer
 
 # pylint: disable=protected-access
 

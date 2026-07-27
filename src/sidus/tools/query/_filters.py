@@ -10,8 +10,8 @@ import pandas as pd
 from anndata import AnnData
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
-from sidus.tools._operator import Operation
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
+from sidus.tools.query._operator import Operation
+from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
 from sidus.utils._tables import (
     _awkward_mask_like,
     _get_table_value_keys,

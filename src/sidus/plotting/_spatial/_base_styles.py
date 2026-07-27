@@ -19,7 +19,7 @@ from xarray import DataArray, DataTree
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import BaseElement, SpatialContext
-from sidus.tools.elements._query_config import QueryConfigSet
+from sidus.tools.query._query_config import QueryConfigSet
 from sidus.utils._utils import _parse_dataclass_fields
 
 

@@ -10,10 +10,10 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnndataCONST
 from sidus.shared._docs import _docstring
-from sidus.tools._datafilters import TablesFilter
-from sidus.tools.elements._query_config import QueryConfig, QueryConfigSet
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.query._filters import TablesFilter
+from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils._utils import SIDUSRAND
 from sidus.utils.sdata_utils import lookup_element
