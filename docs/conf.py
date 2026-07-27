@@ -72,7 +72,7 @@ intersphinx_mapping = {
     "packaging": ("https://packaging.pypa.io/en/stable", None),
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
-    "pydantic": ("https://docs.pydantic.dev/latest", None),
+    "pydantic": ("https://pydantic.dev/docs/validation/latest/objects.inv", None),
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),

@@ -133,10 +133,7 @@ def _get_fully_qualified_name(
             return None
         key = f"{obj.__module__}.{obj.__qualname__}"
     else:
-        if (
-            not (inspect.isfunction(obj) or inspect.ismethod(obj))
-            # or inspect.getattr_static(obj, "__self__", None) is not None
-        ):
+        if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
             return None
         key = f"{cls.__module__}.{cls.__qualname__}.{obj.__name__}"
     # skip if it's a non-writable type, has no docstring, is a docstring itself,
@@ -153,37 +150,31 @@ def _get_fully_qualified_name(
 
 def get_package_index(pkg) -> dict[str, dict[str, Any]]:
     """Get all modules, classes, methods, and functions in a package."""
-    pkg_classes = OrderedDict()
-    pkg_methods = OrderedDict()
-    pkg_functions = OrderedDict()
+    pkg_index = {"class": OrderedDict(), "function": OrderedDict(), "method": OrderedDict()}
     #
     for module_info in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
         #
         mod = import_module(module_info.name)
         #
-        for name, _obj in inspect.getmembers(mod, inspect.isclass):
-            key = _get_fully_qualified_name(_obj, name, pkg)
-            if key is None:
-                continue
-            pkg_classes[key] = _obj
-
-        #
-        for name, _obj in inspect.getmembers(mod, inspect.isfunction):
-            key = _get_fully_qualified_name(_obj, name, pkg)
-            if key is None:
-                continue
-            pkg_functions[key] = _obj
+        for pkg_type, inspect_func in zip(
+            ["class", "function"], [inspect.isclass, inspect.isfunction], strict=True
+        ):
+            for name, _obj in inspect.getmembers(mod, inspect_func):
+                key = _get_fully_qualified_name(_obj, name, pkg)
+                if key is None:
+                    continue
+                pkg_index[pkg_type][key] = _obj
     #
-    for cls in pkg_classes.values():
+    for cls in pkg_index["class"].values():
         if cls is None:
             continue
         for name, _obj in inspect.getmembers(cls):
             key = _get_fully_qualified_name(_obj, name, pkg, cls)
             if key is None:
                 continue
-            pkg_methods[key] = _obj
+            pkg_index["method"][key] = _obj
     #
-    return {"class": pkg_classes, "function": pkg_functions, "method": pkg_methods}
+    return pkg_index
 
 
 def _docstring_match_score(obj, target):
@@ -203,28 +194,26 @@ def find_object_to_process(
     lines: list[str],
 ):
     """Find a package object by fully qualified or short name."""
-    if not any(re.findall(sdocs._KwdocSubstitution.SUB_RE, line) for line in lines):
-        return False
-    #
-    if what not in pkg_index:
+    if what not in pkg_index or not any(
+        re.findall(sdocs._KwdocSubstitution.SUB_RE, line) for line in lines
+    ):
         return False
     #
     objects = pkg_index.get(what, {})
-    if name in objects:
-        matches = [(name, objects[name])]
-    else:
-        matches = [
-            (qualname, obj) for qualname, obj in objects.items() if qualname.endswith("." + name)
-        ]
+    matches = (
+        [(qualname, obj) for qualname, obj in objects.items() if qualname.endswith("." + name)]
+        if name not in objects
+        else [(name, objects[name])]
+    )
     #
     if len(matches) == 0:
         return False
-    #
     if len(matches) == 1:
         return matches[0][1]
     #
     if what != "method":
-        msg = f"Ambiguous {what} {name!r}; found: {', '.join(qualname for qualname, _ in matches)}"
+        matches = ", ".join(qualname for qualname, _ in matches)
+        msg = f"Ambiguous {what} {name!r}; found: {matches!r}"
         raise ValueError(msg)
     #
     target = prepare_docstring("\n".join(lines or []))
