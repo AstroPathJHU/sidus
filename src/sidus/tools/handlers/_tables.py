@@ -326,7 +326,6 @@ class TablesHandler(DataHandlerBase):
         #
         return list(samples)
 
-    # pylint: disable=keyword-arg-before-vararg
     @_docstring.interpd
     def apply_method_to_tables(
         self,
@@ -353,7 +352,7 @@ class TablesHandler(DataHandlerBase):
             #
             try:
                 func(c_table_name, *args, **kwargs)
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 msg = f"Error applying {func} to table {c_table_name}: {e}"
                 raise RuntimeError(msg) from e
 
@@ -391,7 +390,7 @@ class TablesHandler(DataHandlerBase):
             func = getattr(instance, method.__name__)
             try:
                 func(*args, **kwargs)
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 msg = (
                     f"Error applying {cls.__name__}.{method.__name__} to table {c_table_name}: {e}"
                 )
@@ -453,7 +452,6 @@ class TablesHandler(DataHandlerBase):
                     and table.uns[key1][key2]["random_state"] == SIDUSRAND
                 ):
                     state = table.uns[key1][key2]["random_state"].get_state()
-                    # pylint: disable=no-member
                     table.uns[key1][key2]["random_state"] = {
                         "type": "numpy.random.RandomState",
                         "algorithm": state[0],

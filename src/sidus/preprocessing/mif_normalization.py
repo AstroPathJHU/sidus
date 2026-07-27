@@ -293,7 +293,6 @@ class DenoiseCorrection(NoiseShiftBase):
         #
         return _x
 
-    # pylint:disable = inconsistent-return-statements
     def denoise_samples(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
         """Compute noise correction for the data and apply it if specified."""
         mu_w, sigma_j2, sigma_w2 = self._get_sample_data(_x_neg, n_j, _neg_sample_idx)
@@ -310,7 +309,7 @@ class DenoiseCorrection(NoiseShiftBase):
             "noise_variance": np.var(_x[is_negative]),
         }
         #
-        return _x, denoise_factors
+        return _x, denoise_factors  # pylint:disable = inconsistent-return-statements
 
 
 class SampleAlignment(NoiseShiftBase):

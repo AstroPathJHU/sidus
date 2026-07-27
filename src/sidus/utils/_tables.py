@@ -248,8 +248,6 @@ def __get_spatial_keys_from_dataframe(
     return data, regions, label, samples
 
 
-# pylint: disable=too-many-positional-arguments
-# pylint: disable=too-many-branches
 def add_table_from_dataframe(
     sdata: SpatialData,
     cells: pd.DataFrame,

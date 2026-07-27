@@ -168,7 +168,9 @@ class ElementRequest(BaseModel):
 
     @model_validator(mode="wrap")
     @classmethod
-    def validate(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+    def validate(  # pylint: disable=arguments-differ
+        cls, data: Any, handler: ModelWrapValidatorHandler[Self]
+    ) -> Self:
         """Normalize one request and register direct data after validation."""
         if isinstance(data, dict):
             parsed = ElementRequest._parse(**data)

@@ -272,7 +272,7 @@ class TestAnnotatedParser:
 
     def _annotated_parser_assertions(self, data, request, expected_column, expected_table):
         """Run assertions on the parsed annotation output."""
-        __tracebackhide__ = True
+        __tracebackhide__ = True  # pylint: disable=unused-variable
         #
         candidate = ElementCandidate(request=request, sample=request)
         element = _parse_candidate_request(data, candidate, element_type="shapes")[0]

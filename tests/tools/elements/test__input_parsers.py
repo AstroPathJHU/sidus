@@ -103,7 +103,7 @@ class TestElementRequestNormalizerNormalize:
     @pytest.fixture(autouse=True)
     def request_normalizer(self):
         """Fixture for a request normalizer with empty SpatialData."""
-        self.nrm = ElementRequestNormalizer(
+        self.nrm = ElementRequestNormalizer(  # pylint: disable=attribute-defined-outside-init
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 
@@ -197,7 +197,7 @@ class TestElementRequestNormalizerSamplesElements:
     @pytest.fixture(autouse=True)
     def request_normalizer(self):
         """Fixture for a request normalizer with empty SpatialData."""
-        self.nrm = ElementRequestNormalizer(
+        self.nrm = ElementRequestNormalizer(  # pylint: disable=attribute-defined-outside-init
             sdata=SpatialData(), context=SpatialContext(coordinate_system=False)
         )
 

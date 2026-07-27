@@ -17,7 +17,7 @@ class TestSampleSpatialPaths:
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
         """Setup a temporary sample path for testing."""
-        self.tmp_path = tmp_path
+        # pylint: disable=attribute-defined-outside-init
         self.sample_path = tmp_path / Data.SAMPLEID
         self.sample_path.mkdir(parents=True)
         (self.sample_path / "spatial_rna").mkdir()

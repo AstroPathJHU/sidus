@@ -334,7 +334,7 @@ class TablesSelector:
         return _x
 
     def _get_obs_data(self, common_mask: np.ndarray | None = None, **_) -> pd.Series:
-        """See method :meth:`~.TablesFilter.get_data`."""
+        """See method :meth:`~.TablesSelector.get_data`."""
         if common_mask is None and self.column.field is None:
             return self.table.obs
         #
@@ -344,7 +344,7 @@ class TablesSelector:
         return self.table.obs.loc[common_mask, column]
 
     def _get_var_data(self, common_mask: np.ndarray | None = None, **_) -> pd.DataFrame | pd.Series:
-        """See method :meth:`~.TablesFilter.get_data`."""
+        """See method :meth:`~.TablesSelector.get_data`."""
         idx = None
         #
         if self.column.field is not None:
@@ -360,13 +360,13 @@ class TablesSelector:
         return self.layer(common_mask=common_mask, idx=idx)
 
     def _get_obsm_data(self, common_mask: np.ndarray | None = None, **_) -> np.ndarray | csr_matrix:
-        """See method :meth:`~.TablesFilter.get_data`."""
+        """See method :meth:`~.TablesSelector.get_data`."""
         return self.layer(common_mask, idx=self.column.value)
 
     def _get_obsm_awkward_data(
         self, common_mask: np.ndarray | None = None, awkward_mask: ak.Array | None = None, **_
     ) -> np.ndarray | None:
-        """See method :meth:`~.TablesFilter.get_data`."""
+        """See method :meth:`~.TablesSelector.get_data`."""
         return AwkwardFilter(self.table, queries=self.column).get_queries_data(
             common_mask, awkward_mask
         )

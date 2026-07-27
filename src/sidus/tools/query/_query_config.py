@@ -20,8 +20,6 @@ from sidus.tools.query._operator import QueryOperator
 from sidus.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.utils._utils import _is_seq, _parse_dataclass_fields
 
-# pylint: disable=no-value-for-parameter
-
 
 class QueryConfig(BaseModel):
     """Represent one immutable, normalized table query specification."""
@@ -208,7 +206,7 @@ class QueryConfigSet(RootModel):
         """Retain provenance when Pydantic validates an existing query set."""
         query_set: Self = handler(data)
         if isinstance(data, cls):
-            query_set._source_token = data.source_token
+            query_set._source_token = data.source_token  # pylint: disable=protected-access
         return query_set
 
     def as_string(self) -> str:
@@ -230,7 +228,7 @@ class QueryConfigSet(RootModel):
                 queries.append(query)
         #
         updated = QueryConfigSet(queries)
-        updated._source_token = self.source_token
+        updated._source_token = self.source_token  # pylint: disable=protected-access
         #
         return updated
 

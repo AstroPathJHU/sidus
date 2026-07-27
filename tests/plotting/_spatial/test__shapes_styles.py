@@ -20,8 +20,6 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.shared._constants import plotconst
 from sidus.tools.elements._elements import QueryConfigSet
 
-# pylint: disable=protected-access
-
 
 class TestSpatialObjectStyle:
     """Coverage for plot title generation and deprecated shape options."""

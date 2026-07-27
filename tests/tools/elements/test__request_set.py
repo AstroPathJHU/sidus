@@ -227,7 +227,9 @@ class TestElementRequestSetCandidates:
     ):
         """Candidate merging preserves identity, cardinality, and configuration."""
         request_set = self._request_set(sample, element)
-        request_set._requests_for_sample("sampleA", element_type)
+        request_set._requests_for_sample(  # pylint: disable=protected-access
+            "sampleA", element_type
+        )
         assert self._candidate_results(request_set) == self._to_requests(expected)
 
     @pytest.mark.parametrize(

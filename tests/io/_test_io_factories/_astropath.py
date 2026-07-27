@@ -92,14 +92,11 @@ def materialize_astropath_to_disk(
 
     if cells:
         # Save cells and boundaries as parquet
-        cells_df = astropath_data["cells"]
-        pq.write_table(cells_df, sample_root / "cells.parquet")
-
-        boundaries_df = astropath_data["boundaries"]
-        pq.write_table(boundaries_df, sample_root / "cells_boundaries.parquet")
-
-        nucleus_boundaries_df = astropath_data["nucleus_boundaries"]
-        pq.write_table(nucleus_boundaries_df, sample_root / "nuclei_boundaries.parquet")
+        pq.write_table(astropath_data["cells"], sample_root / "cells.parquet")
+        pq.write_table(astropath_data["boundaries"], sample_root / "cells_boundaries.parquet")
+        pq.write_table(
+            astropath_data["nucleus_boundaries"], sample_root / "nuclei_boundaries.parquet"
+        )
 
     if inform_data:
         # Save one InForm CSV per field.
@@ -108,8 +105,10 @@ def materialize_astropath_to_disk(
         inform_data = astropath_data["inform_data"].to_pandas()
         for (fx, fy), field_data in inform_data.groupby(["fx", "fy"], sort=False):
             slideid = field_data["SlideID"].iloc[0]
-            field_filename = f"{slideid}_[{int(fx)},{int(fy)}]_cleaned_phenotype_table.csv"
-            field_data.to_csv(inform_root / field_filename, index=False)
+            field_data.to_csv(
+                inform_root / f"{slideid}_[{int(fx)},{int(fy)}]_cleaned_phenotype_table.csv",
+                index=False,
+            )
 
     if batchid:
         # Create im3/Scan3 structure with batchid

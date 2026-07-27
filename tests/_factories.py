@@ -376,7 +376,7 @@ class PointsConfig:
 
 
 def create_points(config: PointsConfig) -> dd.DataFrame:
-
+    """Create synthetic point geometries with associated metadata."""
     rng = np.random.default_rng(seed=config.seed)
     arr = rng.normal(size=(config.count, 2))
     # randomly assign some values from v to the points

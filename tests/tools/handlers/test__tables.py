@@ -4,8 +4,6 @@ import pytest
 
 from sidus.tools.handlers._tables import TablesHandler
 
-# pylint: disable=protected-access
-
 
 class TestTablesHandler:
     """Tests for `TablesHandler`."""

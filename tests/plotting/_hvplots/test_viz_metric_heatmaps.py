@@ -14,7 +14,7 @@ BOTH_VARNAMES = [B_CELL_VARNAMES, T_CELL_VARNAMES]
 
 def check_indices_list(indices, n_vals, expected_length, expected_subset=None, expected_start=None):
     """Check that the indices list has the expected properties."""
-    __tracebackhide__ = True
+    __tracebackhide__ = True  # pylint: disable=unused-variable
     assert isinstance(indices, list)
     assert len(indices) == expected_length
     assert n_vals == expected_length
@@ -26,7 +26,7 @@ def check_indices_list(indices, n_vals, expected_length, expected_subset=None, e
 
 def check_indices_dict(indices, n_vals, expected_length, expected_categories):
     """Check that the indices dictionary has the expected properties."""
-    __tracebackhide__ = True
+    __tracebackhide__ = True  # pylint: disable=unused-variable
     assert isinstance(indices, dict)
     assert len(indices) == len(expected_categories)
     assert set(indices.keys()) == set(expected_categories)

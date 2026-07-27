@@ -21,8 +21,8 @@ class PlotBackend(StrEnum):
 class SpatialPlotDefaults:
     """options for showing shapes."""
 
-    FONTSIZE: int = 6
-    CELLS_AS_POINTS_THRESHOLD: int = 5000
+    FONTSIZE: ClassVar[int] = 6
+    CELLS_AS_POINTS_THRESHOLD: ClassVar[int] = 5000
 
 
 @dataclass

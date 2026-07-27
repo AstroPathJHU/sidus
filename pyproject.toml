@@ -54,6 +54,7 @@ test = [
     "pytest-mock",
     "pre-commit",
     "ruff",
+    "pylint-pydantic>=0.4.1",
 ]
 docs = [
     "ipykernel",
@@ -112,6 +113,10 @@ extension-pkg-allow-list = ["cv2", "torch"]
 extension-pkg-whitelist = ["cv2", "torch"]
 source-roots = 'src/.'
 unsafe-load-any-extension = true
+load-plugins = ["pylint_pydantic", "pylint_pytest"]
+
+[tool.pylint.messages_control]
+enable = ["useless-suppression"]
 
 [tool.pylint.design]
 # exclude-too-few-public-methods = '*'
@@ -159,6 +164,7 @@ ignore = [
     "TC003",
     "TRY003",
     "UP040",
+    "CPY001",
 ]
 select = ["ALL"]
 unfixable = ["B", "C4", "UP", "BLE", "T20", "RET"]

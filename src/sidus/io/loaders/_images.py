@@ -289,17 +289,12 @@ class NDPIImageReader(ImageReaderBase):
                 #
                 if len(level.pages) != 1:
                     with sidus_warning():
-                        warnings.warn(
-                            "The ndpi image has a level with more than one page. This reader has "
-                            "only been tested with ndpi images that have one page per level. "
-                            "The reader will only attempt to read the first page.",
-                            UserWarning,
-                            stacklevel=2,
+                        msg = (
+                            f"NDPI level {i} has {len(level.pages)} pages, "
+                            "only the first page will be used."
                         )
-                        #
-                        store = tifffile.imread(
-                            str(self._image_path), aszarr=True, series=0, level=i
-                        )
+                        warnings.warn(msg, UserWarning, stacklevel=2)
+                store = tifffile.imread(str(self._image_path), aszarr=True, series=0, level=i)
                 scale_data = da.moveaxis(da.from_zarr(store), 2, 0)
                 #
                 data.append(to_spatial_image(scale_data, dims=dims))

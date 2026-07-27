@@ -12,7 +12,7 @@ class TestPathUtils:
     def test_resolve_relative_path_rejects_uri_input(self, input_path):
         """Reject URIs that cannot be resolved by native filesystem access."""
         with pytest.raises(NotImplementedError, match="URL paths are not implemented"):
-            PathUtils()._resolve_relative_path(input_path)
+            PathUtils()._resolve_relative_path(input_path)  # pylint: disable=protected-access
 
     def test_search_default_paths_returns_preferred_match_before_fallback(self, tmp_path):
         """Return a preferred candidate without considering an available fallback."""
@@ -23,7 +23,7 @@ class TestPathUtils:
         preferred_path.touch()
         fallback_path.touch()
 
-        result = PathUtils()._search_default_paths(
+        result = PathUtils()._search_default_paths(  # pylint: disable=protected-access
             defaults=(preferred_path,), fallbacks=(fallback_path,)
         )
 
@@ -36,7 +36,7 @@ class TestPathUtils:
         (reference_path / "first.parquet").touch()
         (reference_path / "second.parquet").touch()
 
-        result = PathUtils()._search_default_paths(
+        result = PathUtils()._search_default_paths(  # pylint: disable=protected-access
             defaults=(reference_path / "*.parquet",), fallbacks=(), use_dirname=True
         )
 

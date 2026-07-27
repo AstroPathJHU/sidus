@@ -149,7 +149,7 @@ class ElementRequestSet(BaseModel):
     _samples_sampleids: set[str]
     _sample_defaults: dict[str | None, ElementRequest]
     _candidates: dict[str | None, list[ElementCandidate]]
-    _attached_query_index: dict[
+    _candidate_query_index: dict[
         tuple[ConfigurationSource, str, UUID],
         tuple[tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet],
     ]

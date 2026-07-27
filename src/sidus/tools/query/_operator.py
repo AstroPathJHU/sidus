@@ -1,6 +1,6 @@
 """Module for operators that can be used to perform operations on data."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from numbers import Number
 from typing import Any, ClassVar, Self
 
@@ -89,7 +89,7 @@ class QueryOperator(BaseModel):
         "Table '{operator!r}' queries are not implemented yet."
     )
 
-    value: Any = None
+    value: str | float | Sequence[str | float] = None
     operation: Operation = Operation.EQ
     join: LogicalOperation = LogicalOperation.AND
     include: bool = True
@@ -159,11 +159,11 @@ class QueryOperator(BaseModel):
                 f"numeric value. Got {type(self.value)!r}."
             )
             raise TypeError(msg)
-        #
+
         if self.operation == Operation.BETWEEN and (
             not _is_seq(self.value)
             or len(self.value) != self.N_BETWEEN
-            or not all(isinstance(v, Number) for v in self.value)
+            or not all(isinstance(v, Number) for v in self.value)  # pylint: disable=not-an-iterable
         ):
             msg = (
                 "Table 'between' queries require a sequence of two "
@@ -203,7 +203,7 @@ class QueryOperator(BaseModel):
             return values != self.value
         #
         if self.operation == Operation.BETWEEN:
-            lower, upper = self.value
+            lower, upper = self.value  # pylint: disable=unpacking-non-sequence
             return (values >= lower) & (values <= upper)
         #
         msg = self.OPERATOR_NOT_IMPLEMENTED_ERROR.format(operator=self.operation)
