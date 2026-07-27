@@ -21,47 +21,46 @@ dependencies = [
     "igraph",
     "imantics",
     "ipython>=8.6.0",
-    "nbformat",
     "nibabel",
     "orjson",
     "pyarrow<21.0.0",
+    "pydantic>=2.12.5",
     "scanpy",
     "scikit-misc",
     "shapely>=2.0",
     "spatialdata>0.2.5",
     "spatialdata_io>0.1.7",
-    "sphinx",
-    "sphinx-autoapi>=3.2",
     "torch",
-    "pydantic>=2.12.5",
-    "myst-nb>=1.4.0",
 ]
 
 [project.optional-dependencies]
 r = ["anndata2ri"]
 
-jupyter = ["ipykernel", "ipython>=8.6.0", "jupyter", "jupyter_bokeh"]
+jupyter = ["ipykernel", "jupyter", "jupyter_bokeh"]
 
 [dependency-groups]
 test = [
     "anndata2ri",
     "black",
     "flake8",
+    "pre-commit",
     "pylint",
     "pytest",
     "pylint-pytest",
     "pytest-datafiles",
     "pytest-mock",
-    "pre-commit",
-    "ruff",
     "pylint-pydantic>=0.4.1",
+    "ruff",
 ]
 docs = [
     "ipykernel",
+    "myst-nb>=1.4.0",
     "nbsphinx",
     "pandoc",
     "py2puml",
     "pydata-sphinx-theme",
+    "sphinx",
+    "sphinx-autoapi>=3.2",
     "sphinx-autodoc-typehints",
     "sphinx-design",
 ]

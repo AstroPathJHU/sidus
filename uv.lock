@@ -4328,8 +4328,6 @@ dependencies = [
     { name = "igraph" },
     { name = "imantics" },
     { name = "ipython" },
-    { name = "myst-nb" },
-    { name = "nbformat" },
     { name = "nibabel" },
     { name = "opencv-python" },
     { name = "orjson" },
@@ -4340,15 +4338,12 @@ dependencies = [
     { name = "shapely" },
     { name = "spatialdata" },
     { name = "spatialdata-io" },
-    { name = "sphinx" },
-    { name = "sphinx-autoapi" },
     { name = "torch" },
 ]
 
 [package.optional-dependencies]
 jupyter = [
     { name = "ipykernel" },
-    { name = "ipython" },
     { name = "jupyter" },
     { name = "jupyter-bokeh" },
 ]
@@ -4364,6 +4359,7 @@ dev = [
     { name = "ipykernel" },
     { name = "jupyter" },
     { name = "jupyter-bokeh" },
+    { name = "myst-nb" },
     { name = "nbsphinx" },
     { name = "pandoc" },
     { name = "pre-commit" },
@@ -4377,15 +4373,20 @@ dev = [
     { name = "pytest-mock" },
     { name = "ruff" },
     { name = "selenium" },
+    { name = "sphinx" },
+    { name = "sphinx-autoapi" },
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-design" },
 ]
 docs = [
     { name = "ipykernel" },
+    { name = "myst-nb" },
     { name = "nbsphinx" },
     { name = "pandoc" },
     { name = "py2puml" },
     { name = "pydata-sphinx-theme" },
+    { name = "sphinx" },
+    { name = "sphinx-autoapi" },
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-design" },
 ]
@@ -4414,11 +4415,8 @@ requires-dist = [
     { name = "imantics" },
     { name = "ipykernel", marker = "extra == 'jupyter'" },
     { name = "ipython", specifier = ">=8.6.0" },
-    { name = "ipython", marker = "extra == 'jupyter'", specifier = ">=8.6.0" },
     { name = "jupyter", marker = "extra == 'jupyter'" },
     { name = "jupyter-bokeh", marker = "extra == 'jupyter'" },
-    { name = "myst-nb", specifier = ">=1.4.0" },
-    { name = "nbformat" },
     { name = "nibabel" },
     { name = "opencv-python" },
     { name = "orjson" },
@@ -4429,8 +4427,6 @@ requires-dist = [
     { name = "shapely", specifier = ">=2.0" },
     { name = "spatialdata", specifier = ">0.2.5" },
     { name = "spatialdata-io", specifier = ">0.1.7" },
-    { name = "sphinx" },
-    { name = "sphinx-autoapi", specifier = ">=3.2" },
     { name = "torch" },
 ]
 provides-extras = ["jupyter", "r"]
@@ -4443,6 +4439,7 @@ dev = [
     { name = "ipykernel" },
     { name = "jupyter" },
     { name = "jupyter-bokeh" },
+    { name = "myst-nb", specifier = ">=1.4.0" },
     { name = "nbsphinx" },
     { name = "pandoc" },
     { name = "pre-commit" },
@@ -4456,15 +4453,20 @@ dev = [
     { name = "pytest-mock" },
     { name = "ruff" },
     { name = "selenium" },
+    { name = "sphinx" },
+    { name = "sphinx-autoapi", specifier = ">=3.2" },
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-design" },
 ]
 docs = [
     { name = "ipykernel" },
+    { name = "myst-nb", specifier = ">=1.4.0" },
     { name = "nbsphinx" },
     { name = "pandoc" },
     { name = "py2puml" },
     { name = "pydata-sphinx-theme" },
+    { name = "sphinx" },
+    { name = "sphinx-autoapi", specifier = ">=3.2" },
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-design" },
 ]
