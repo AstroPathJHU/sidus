@@ -247,7 +247,8 @@ class QueryConfigSet(RootModel):
 
     def update_queries(self, key: str, value: Any, on_queries: Self | None = None) -> Self:
         """Update a query in the set, returning a new query set with the updated value."""
-        if key not in list(QueryConfig.model_fields):
+        known_keys = set(QueryConfig.model_fields) | set(QueryOperator.model_fields)
+        if key not in known_keys:
             msg = f"QueryConfig has no attribute {key!r}."
             raise AttributeError(msg)
         #
