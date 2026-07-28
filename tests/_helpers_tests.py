@@ -64,7 +64,9 @@ def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: f
     return image
 
 
-def _test_polygons(sampleid="test", count=3, n_extra_samples=1, offset=0.0) -> gpd.GeoDataFrame:
+def _test_polygons(
+    sampleid="test", count=3, n_extra_samples=1, offset=0.0
+) -> gpd.GeoDataFrame:
     """Create a GeoDataFrame with synthetic polygon geometries for testing.
 
     This is a backward-compatible wrapper around the factory function.
@@ -92,7 +94,7 @@ def _mock_sdata(
     obs_cols: str | Mapping[str, list] = "total_counts",
     *,
     with_attrs=True,
-    n_cells=50,
+    n_cells=4,
     n_extra_samples=1,
     include_awkward=False,
 ):

@@ -499,16 +499,28 @@ class AnnDataConfig:
         if self.x is None:
             self.x = np.arange(self.n_cells * 3).reshape(self.n_cells, len(self.var_ids))
         if self.layers is None:
-            self.layers = {"raw": np.arange(100, 112).reshape(self.n_cells, len(self.var_ids))}
+            self.layers = {
+                "raw": np.arange(100, 100 + self.n_cells * len(self.var_ids)).reshape(
+                    self.n_cells, len(self.var_ids)
+                )
+            }
         if self.obsm is None:
-            self.obsm = {"embedding": np.arange(8).reshape(self.n_cells, 2)}
+            self.obsm = {"embedding": np.arange(2 * self.n_cells).reshape(self.n_cells, 2)}
         if self.varm is None:
-            self.varm = {"loadings": np.arange(6).reshape(len(self.var_ids), 2)}
+            self.varm = {
+                "loadings": np.arange(2 * len(self.var_ids)).reshape(len(self.var_ids), 2)
+            }
         if self.obsp is None:
-            self.obsp = {"connectivities": np.arange(16).reshape(self.n_cells, self.n_cells)}
+            self.obsp = {
+                "connectivities": np.arange(self.n_cells**2).reshape(
+                    self.n_cells, self.n_cells
+                )
+            }
         if self.varp is None:
             self.varp = {
-                "connectivities": np.arange(9).reshape(len(self.var_ids), len(self.var_ids))
+                "connectivities": np.arange(len(self.var_ids) ** 2).reshape(
+                    len(self.var_ids), len(self.var_ids)
+                )
             }
 
 
