@@ -153,24 +153,6 @@ class AwkwardFilter:
         return np.concatenate(data, axis=0)
 
 
-def _validate_x(_x: np.ndarray | csr_matrix | ak.Array) -> None:
-    """AnnData acc should return a sparse numpy array, but not tested.
-
-    Will be removed once validated.
-    """
-    if (  # pylint: disable=too-many-boolean-expressions
-        (isinstance(_x, np.ndarray) and _x.base is not None)
-        or isspmatrix_coo(_x)
-        or issparse(_x)
-        or (_x.ndim >= 1 and _x.shape[-1] == 1)
-    ):
-        msg = (
-            "Not normalized by anndata internals "
-            f"correctly. Got {type(_x)} with shape {_x.shape}."
-        )
-        raise ValueError(msg)
-
-
 class _AnnDataSelector:
     """Resolves one query against an AnnData instance, does not evaluate the query.
 
@@ -227,13 +209,28 @@ class _AnnDataSelector:
     def _get_representation(self, query: QueryConfig) -> np.ndarray:
         """Get the representation of the table for the given query."""
         acc = self.get_representation_acc_ref(query)
-        return self._adata[acc[query.layer_name]]
+        return self._adata[A.X] if acc == A.X else self._adata[acc[query.layer_name]]
 
     def get_layers(self, query: QueryConfig, idx: np.ndarray | None = None) -> np.ndarray:
         """Get the layers of the table for the given query."""
         _x = self._get_representation(query)
-        _validate_x(_x)
-        return _x if idx is None else _x[idx] if self.axis == "obs" else _x[:, idx]
+        if idx is not None:
+            _x = _x[idx] if self.axis == "obs" else _x[:, idx]
+        #
+        if isinstance(_x, np.ndarray) and _x.base is not None:
+            _x = _x.copy()
+        #
+        if isspmatrix_coo(_x):
+            _x = csr_matrix(_x)  # COO not subscriptable
+        #
+        if issparse(_x):
+            _x.eliminate_zeros()
+            _x = _x.todense()
+        #
+        if _x.ndim >= 1 and _x.shape[-1] == 1:
+            return np.ravel(_x)
+        #
+        return _x
 
     def _get_data_view(
         self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc
@@ -358,7 +355,7 @@ class TablesSelector:
             #
             if table_key is None:
                 table_key = self._selector.get_representation_acc_ref(query)
-            if table_key not in (None, A.layers) and table_key.dim != self.axis:
+            if table_key not in (None, A.X, A.layers) and table_key.dim != self.axis:
                 d = self._selector.get_layers(query, idx=query.operator.apply(d))
             data.append(d)
         #
