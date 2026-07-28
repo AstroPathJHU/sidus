@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping, Sequence
 from numbers import Number
 from typing import Any, ClassVar, Self
 
-import awkward as ak
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -209,13 +208,13 @@ class QueryOperator(BaseModel):
             return ~values.isin(self.value)
         return getattr(values, self.operation.value)(values, self.value)
 
-    def _eval_numpy_op(self, values: np.ndarray | ak.Array) -> np.ndarray:
+    def _eval_numpy_op(self, values: np.ndarray) -> np.ndarray:
         """Apply the operator filter."""
         if self.is_noop():
             return np.ones(values.shape, dtype=bool)
         return _NUMPY_OPS[self.operation](values, self.value)
 
-    def apply(self, values: pd.Series | np.ndarray | ak.Array) -> pd.Series | np.ndarray:
+    def apply(self, values: pd.Series | np.ndarray) -> pd.Series | np.ndarray:
         """Apply the query to a set of values.
 
         Args:
@@ -223,18 +222,12 @@ class QueryOperator(BaseModel):
 
         Returns:
             A boolean array indicating which values match the query.
-
-        Raises:
-            ValueError: If the ragged array is not regular and cannot be
-                converted to a NumPy array.
         """
         op_eval = self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
         return op_eval(values) if self.include else ~op_eval(values)
 
     def apply_join(
-        self,
-        values: pd.Series | np.ndarray | ak.Array,
-        other: pd.Series | np.ndarray | ak.Array,
+        self, values: pd.Series | np.ndarray, other: pd.Series | np.ndarray
     ) -> np.ndarray:
         """Join two boolean query masks with this query's logical operator.
 
