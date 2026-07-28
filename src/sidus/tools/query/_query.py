@@ -214,7 +214,9 @@ class _AnnDataSelector:
         self, query: QueryConfig
     ) -> LayerMapAcc | MultiMapAcc | GraphMapAcc:
         """Get the representation of the table for the given query."""
-        if query.layer_name in (None, "X", *self.table.layers):
+        if query.layer_name in (None, "X"):
+            return A.X
+        if query.layer_name in self.table.layers:
             return A.layers
         if query.layer_name in self.table.obsm:
             return A.obsm

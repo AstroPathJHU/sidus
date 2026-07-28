@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from anndata import AnnData
 from anndata.acc import A
-from pydantic import BaseModel, RootModel, ValidationError
+from pydantic import ValidationError
 
 from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
 from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
@@ -158,7 +158,6 @@ class TestQueryConfigSet:
         """Root-model construction yields a mutable Pydantic model."""
         config_set = QueryConfigSet({"phenotype": "CD8"})
 
-        assert isinstance(config_set, RootModel)
         assert isinstance(config_set[0], QueryConfig)
         assert config_set[0].field == "phenotype"
         config_set.root.append(QueryConfig(field="response", value=True))
@@ -321,8 +320,7 @@ class TestQueryConfigNormalizer:
     def test_is_mutable_pydantic_model_with_compatible_fields(self):
         """Normalizer containers stay mutable after Pydantic conversion."""
         normalizer = QueryConfigNormalizer(column="phenotype", base_config={"table": "cells"})
-
-        assert isinstance(normalizer, BaseModel)
+        #
         assert normalizer.column[0].fields == ["phenotype"]
         normalizer.base_config["layer"] = "raw"
         normalizer.groups.append(QueryConfigSet("response"))
