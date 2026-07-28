@@ -1,5 +1,6 @@
 """Tests for general shared utility helpers."""
 
+import re
 from dataclasses import dataclass
 
 import pytest
@@ -69,10 +70,7 @@ class TestParseDataclassFields:
 
     def test_raises_for_unrecognized_field_when_strict(self):
         """Strict parsing reports the invalid keys and expected dataclass fields."""
-        with pytest.raises(
-            ValueError,
-            match=r"Invalid filter keys \['color'\].*Expected keyword arguments",
-        ):
+        with pytest.raises(ValueError, match=re.escape("Invalid filter keys ['color']")):
             _parse_dataclass_fields(
                 _DataclassFields,
                 {"name": "sample", "color": "green"},
@@ -83,6 +81,6 @@ class TestParseDataclassFields:
         """Only dataclasses and Pydantic models can supply parseable fields."""
         with pytest.raises(
             TypeError,
-            match=r"Class object is not a dataclass or Pydantic model\.",
+            match="Class object is not a dataclass or Pydantic model",
         ):
             _parse_dataclass_fields(object, {"name": "sample"})

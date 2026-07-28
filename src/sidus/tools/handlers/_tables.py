@@ -8,6 +8,7 @@ from typing import Any
 import awkward as ak
 import numpy as np
 from anndata import AnnData
+from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import SidusTypeError
@@ -231,15 +232,14 @@ class TablesHandler(DataHandlerBase):
         **kwargs,
     ) -> TablesFilter:
         """Get a :class:`~.TablesFilter` instance for the specified table."""
-        table_name = self._resolve_table_name(table_name, sampleid)
         table = self.table(table_name, sampleid)
-        if table_name is not None and not groups and not kwargs:
-            groups = self.get_attr("groups", element_id=table_name)
-        return TablesFilter(
-            table, table_name=table_name, sampleid=sampleid, groups=groups, **kwargs
-        )
+        if not groups and not kwargs:
+            groups = self.get_attr(
+                "groups", element_id=self._resolve_table_name(table_name, sampleid)
+            )
+        return TablesFilter(table, sampleid=sampleid, groups=groups, **kwargs)
 
-    def get_filter_masks(
+    def get_group_masks(
         self,
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
@@ -249,8 +249,7 @@ class TablesHandler(DataHandlerBase):
         **kwargs,
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Get a filtered table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        tables_filter = self.tables_filter(table_name, sampleid, groups=groups, **kwargs)
-        return tables_filter.get_filter_masks()
+        return self.tables_filter(table_name, sampleid, groups=groups, **kwargs).get_group_masks()
 
     def tables_selector(
         self,
@@ -263,37 +262,30 @@ class TablesHandler(DataHandlerBase):
             | Sequence[QueryConfig | str | Mapping[str, Any]]
             | None
         ) = None,
+        mask: np.ndarray | None = None,
+        awkward_mask: ak.Array | None = None,
         **kwargs,
     ) -> TablesSelector:
         """Get a :class:`~.TablesSelector` instance for the specified table."""
-        table_name = self._resolve_table_name(table_name, sampleid)
         table = self.table(table_name, sampleid)
-        if table_name is not None and not column and not kwargs:
-            column = self.get_attr("column", element_id=table_name)
+        if not column and not kwargs:
+            column = self.get_attr(
+                "column", element_id=self._resolve_table_name(table_name, sampleid)
+            )
         return TablesSelector(
-            table, table_name=table_name, sampleid=sampleid, column=column, **kwargs
+            table=table, column=column, mask=mask, awkward_mask=awkward_mask, **kwargs
         )
 
     def get_data(
         self,
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
-        column: (
-            QueryConfig
-            | str
-            | Mapping[str, Any]
-            | Sequence[QueryConfig | str | Mapping[str, Any]]
-            | None
-        ) = None,
-        element: str | None = None,
-        common_mask: np.ndarray | None = None,
-        awkward_mask: ak.Array | None = None,
+        table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None,
         **kwargs,
     ) -> np.ndarray:
         """Get the data from a table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        tables_selector = self.tables_selector(table_name, sampleid, column=column, **kwargs)
-        return tables_selector.get_data(
-            element=element, common_mask=common_mask, awkward_mask=awkward_mask
+        return self.tables_selector(table_name, sampleid, **kwargs).select_from_queries(
+            table_key=table_key
         )
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
@@ -498,58 +490,6 @@ def _validate_tables_query_input(
         raise SidusTypeError(name, expected, tables)
     #
     return table, table_name, sampleid
-
-
-def get_tables_filter(
-    tables: TablesHandler | SpatialData | AnnData,
-    table: str | AnnData | None = None,
-    sampleid: str | None = None,
-    groups: (
-        QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
-    ) = None,
-    **kwargs,
-) -> TablesFilter:
-    """Build a local-scope handler by normalizing and resolving inputs.
-
-    Args:
-        tables: A :class:`~.TablesHandler` instance to use for filtering
-            and data selection.
-        table: The table name or an :class:`~anndata.AnnData` instance
-            containing the table of interest.
-        sampleid: The :term:`sampleid` to filter the table by.
-        groups: The groups filter to use for the table.
-        **kwargs: Additional keyword arguments to pass to the TablesFilter constructor.
-    """
-    table, table_name, sampleid = _validate_tables_query_input(tables, table, sampleid)
-    return TablesFilter(table, table_name, sampleid, groups=groups, **kwargs)
-
-
-def get_tables_selector(
-    tables: TablesHandler | SpatialData | AnnData,
-    table: str | AnnData | None = None,
-    sampleid: str | None = None,
-    column: (
-        QueryConfig
-        | str
-        | Mapping[str, Any]
-        | Sequence[QueryConfig | str | Mapping[str, Any]]
-        | None
-    ) = None,
-    **kwargs,
-) -> TablesSelector:
-    """Build a local-scope handler by normalizing and resolving inputs.
-
-    Args:
-        tables: A :class:`~.TablesHandler` instance to use for filtering
-            and data selection.
-        table: The table name or an :class:`~anndata.AnnData` instance
-            containing the table of interest.
-        sampleid: The :term:`sampleid` to filter the table by.
-        column: The column(s) to select from the table.
-        **kwargs: Additional keyword arguments to pass to the TablesSelector constructor.
-    """
-    table, table_name, sampleid = _validate_tables_query_input(tables, table, sampleid)
-    return TablesSelector(table, table_name, sampleid, column=column, **kwargs)
 
 
 @_docstring.interpd

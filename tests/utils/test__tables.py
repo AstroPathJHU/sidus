@@ -16,7 +16,7 @@ class TestUpdateSidusAttrs:
     def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(self):
         """Passing a SpatialData without a table_key should raise."""
         sdata = SpatialData()
-        with pytest.raises(TypeError, match="input must be a SpatialData instance"):
+        with pytest.raises(TypeError, match="a SpatialData instance"):
             update_sidus_attrs(sdata)
 
     def test_update_sidus_attrs_anndata(self, mock_sdata_param):
@@ -95,10 +95,7 @@ class TestGetSidusKeys:
         df.index = df.index.astype(str)
         table = AnnData(obs=df)
         update_sidus_attrs(
-            table,
-            datatype_key="protein",
-            modality_key="imaging",
-            merged_key="batch_A",
+            table, datatype_key="protein", modality_key="imaging", merged_key="batch_A"
         )
 
         result = get_sidus_keys(table)

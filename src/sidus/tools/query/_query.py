@@ -2,22 +2,18 @@
 
 from collections.abc import Mapping, Sequence
 from numbers import Number
-from typing import Any
+from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData
+from anndata.acc import A, GraphMapAcc, LayerMapAcc, MetaAcc, MultiMapAcc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
-from sidus.tools.query._operator import Operation
+from sidus.tools.query._operator import LOGICAL_OPS, LogicalOperation, Operation
 from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
-from sidus.utils._tables import (
-    _awkward_mask_like,
-    _get_table_value_keys,
-    _validate_awkward_field,
-    get_sidus_keys,
-)
+from sidus.utils._tables import _awkward_mask_like, _validate_awkward_field, get_sidus_keys
 
 
 class AwkwardFilter:
@@ -113,7 +109,7 @@ class AwkwardFilter:
         #
         return ak.prod(obsm_mask, axis=0) == 1
 
-    def _get_query_data(
+    def _select_query_data(
         self,
         query: QueryConfig,
         common_mask: np.ndarray | None,
@@ -134,7 +130,7 @@ class AwkwardFilter:
         # pylint: disable=unsubscriptable-object
         return ak.to_numpy(array)[common_mask]
 
-    def get_queries_data(
+    def select(
         self, common_mask: np.ndarray | None, awkward_mask: ak.Array | None = None
     ) -> np.ndarray | None:
         """Select the data from the Awkward array based on the queries and masks.
@@ -151,7 +147,209 @@ class AwkwardFilter:
         for query in self.queries:
             if query.operator.is_noop():
                 continue
-            data.append(self._get_query_data(query, common_mask, awkward_mask))
+            data.append(self._select_query_data(query, common_mask, awkward_mask))
+        if not data:
+            return None
+        return np.concatenate(data, axis=0)
+
+
+def _validate_x(_x: np.ndarray | csr_matrix | ak.Array) -> None:
+    """AnnData acc should return a sparse numpy array, but not tested.
+
+    Will be removed once validated.
+    """
+    if (
+        (isinstance(_x, np.ndarray) and _x.base is not None)
+        or isspmatrix_coo(_x)
+        or issparse(_x)
+        or (_x.ndim >= 1 and _x.shape[-1] == 1)
+    ):
+        msg = (
+            f"Not normalized by anndata internals correctly. Got {type(_x)} with shape {_x.shape}."
+        )
+        raise ValueError(msg)
+
+
+class _AnnDataSelector:
+    """Resolves one query against an AnnData instance, does not evaluate the query.
+
+    The filters in the queries are not applied, this selects the data
+    from the table only.
+
+    Args:
+        table: The AnnData object to analyze.
+        axis: The axis to filter on, either "obs" or "var".
+        awkward_query_masks: A tuple of (common_mask, awkward_mask) to filter the table
+            and awkward array, respectively.
+        common_query_masks: A boolean mask to filter the table.
+    """
+
+    def __init__(
+        self,
+        table: AnnData,
+        axis: Literal["obs", "var"] = "obs",
+        awkward_query_masks: tuple[np.ndarray | None, ak.Array | None] = (None, None),
+        common_query_masks: np.ndarray | None = None,
+    ):
+        self.table = table
+        self.axis = axis
+        self.awkward_query_masks = awkward_query_masks
+        self.common_query_masks = common_query_masks
+
+    @property
+    def _adata(self) -> AnnData:
+        """Get the table with optional filtering."""
+        return (
+            self.table
+            if self.common_query_masks is None
+            else (
+                self.table[self.common_query_masks]
+                if self.axis == "obs"
+                else self.table[:, self.common_query_masks]
+            )
+        )
+
+    def get_representation_acc_ref(
+        self, query: QueryConfig
+    ) -> LayerMapAcc | MultiMapAcc | GraphMapAcc:
+        """Get the representation of the table for the given query."""
+        if query.layer_name in (None, "X", *self.table.layers):
+            return A.layers
+        if query.layer_name in self.table.obsm:
+            return A.obsm
+        if query.layer_name in self.table.varm:
+            return A.varm
+        raise NotImplementedError
+
+    def _get_representation(self, query: QueryConfig) -> np.ndarray:
+        """Get the representation of the table for the given query."""
+        acc = self.get_representation_acc_ref(query)
+        return self._adata[acc[query.layer_name]]
+
+    def get_layers(self, query: QueryConfig, idx: np.ndarray | None = None) -> np.ndarray:
+        """Get the layers of the table for the given query."""
+        _x = self._get_representation(query)
+        _validate_x(_x)
+        return _x if idx is None else _x[idx] if self.axis == "obs" else _x[:, idx]
+
+    def _get_data_view(
+        self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc
+    ) -> pd.Series | pd.DataFrame | np.ndarray | csr_matrix | ak.Array:
+        """Returns the data from the specified element.
+
+        Args:
+            query: The query to evaluate on the data.
+            table_key: The table_key to get the data from. Can be "var",
+                "var_columns", "obs", or "obsm". If None, will try to infer
+                the table_key from the column name.
+        """
+        match table_key:
+            case A.var if query.field is not None:
+                return self._adata[A.var[query.field]]
+            case A.var if query.var_column is not None:
+                return self._adata[A.var[query.var_column]]
+            case A.varm:
+                return self._adata[A.varm[query.field]]
+            case A.obs:
+                return self._adata[A.obs[query.field]]
+            case A.obsm if ":" in query.field:
+                return AwkwardFilter(self.table, queries=query).select(*self.awkward_query_masks)
+            case A.obsm:
+                return self._adata[A.obsm[query.field]]
+            case None:
+                return self._get_representation(query)
+        raise NotImplementedError
+
+    def get_table_key_from_query(
+        self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
+    ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
+        """Get the table key from the query."""
+        if table_key is None and query.field is not None:
+            return query.get_query_keys(self.table, strict=True)
+        return table_key
+
+    def select(
+        self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
+    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+        """Returns the data from the specified element.
+
+        Args:
+            query: The query to evaluate on the data.
+            table_key: The table_key to get the data from. Can be "var",
+                "var_columns", "obs", or "obsm". If None, will try to infer
+                the table_key from the column name.
+        """
+        table_key = self.get_table_key_from_query(query, table_key)
+        return self._get_data_view(query, table_key)
+
+
+class TablesSelector:
+    """Resolves a set of queries for selecting data from and an AnnData instance.
+
+    Args:
+        table: The AnnData object to analyze.
+        column: The column filter to use for the table.
+        mask: A boolean mask to filter the table.
+        awkward_mask: A boolean mask to filter the awkward array.
+        axis: The axis to filter on, either "obs" or "var".
+        **kwargs: Additional keyword arguments.
+    """
+
+    def __init__(
+        self,
+        table: AnnData,
+        column: (
+            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+        ) = None,
+        mask: np.ndarray | None = None,
+        awkward_mask: ak.Array | None = None,
+        axis: Literal["obs", "var"] = "obs",
+        **kwargs,
+    ):
+        self.table = table
+        self.axis = axis
+        self.columns = QueryConfigSet.from_inputs(column, **kwargs)
+        self._a_mask, self._c_mask = self._resolve_masks(mask, awkward_mask)
+        self._selector = _AnnDataSelector(
+            self.table,
+            axis=self.axis,
+            awkward_query_masks=self._a_mask,
+            common_query_masks=self._c_mask,
+        )
+
+    def _resolve_masks(
+        self, mask: np.ndarray | None, awkward_mask: ak.Array | None
+    ) -> tuple[tuple[np.ndarray | None, ak.Array | None], np.ndarray | None]:
+        """Set the masks for the table and awkward array."""
+        if awkward_mask is None:
+            return (mask, None), mask
+        #
+        table_keys = [(q.field, q.get_query_keys(self.table, strict=False)) for q in self.columns]
+        if all(":" in field and k == A.obsm for field, k in table_keys):
+            return (mask, awkward_mask), None
+        tmp_awkward = np.asarray(ak.any(awkward_mask, axis=1))
+        composite_mask = tmp_awkward if mask is None else tmp_awkward & mask
+        return (mask, awkward_mask), composite_mask
+
+    def select_from_queries(
+        self, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
+    ) -> pd.Series | pd.DataFrame | np.ndarray | csr_matrix | ak.Array | None:
+        """Returns the data from the specified element."""
+        if not self.columns:
+            return None
+        #
+        data = []
+        for query in self.columns:
+            #
+            table_key = self._selector.get_table_key_from_query(query, table_key)
+            d = self._selector.select(query, table_key)
+            #
+            if table_key is None:
+                table_key = self._selector.get_representation_acc_ref(query)
+            if table_key not in (None, A.layers) and table_key.dim != self.axis:
+                d = self._selector.get_layers(query, idx=query.operator.apply(d))
+            data.append(d)
+        #
         if not data:
             return None
         return np.concatenate(data, axis=0)
@@ -162,10 +360,9 @@ class TablesFilter:
 
     Args:
         table: The AnnData object to analyze.
-        table_name: The name of the table used from a SpatialData
-            object, if applicable.
         sampleid: The sample id to use for the table.
         groups: The groups filter to use for the table.
+        axis: The axis to filter on, either "obs" or "var".
         **kwargs: An additional query for the table allowing for a single query
             to be passed as keyword arguments. This is combined with the ``groups``
             argument to form a single groups filter.
@@ -174,21 +371,20 @@ class TablesFilter:
     def __init__(
         self,
         table: AnnData,
-        table_name: str | None = None,
         sampleid: str | None = None,
         groups: (
             QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
         ) = None,
+        axis: Literal["obs", "var"] = "obs",
         **kwargs,
     ):
         self.table = table
         self.sampleid = sampleid
-        self.table_name = table_name
-        self.groups = QueryConfigSet(groups)
-        if kwargs:
-            self.groups.root.append(QueryConfig(**kwargs))
+        self.groups = QueryConfigSet.from_inputs(groups, **kwargs)
+        self.axis = axis
+        self._selector = _AnnDataSelector(self.table, axis=axis)
 
-    def _add_sample_mask(self, common_mask: np.ndarray) -> np.ndarray:
+    def _resolve_sample_mask(self, common_mask: np.ndarray) -> np.ndarray:
         """Get the sample mask for the table."""
         if self.sampleid is None:
             return common_mask
@@ -201,13 +397,6 @@ class TablesFilter:
         )
         return sample_mask & common_mask
 
-    def _eval_op(self, query: QueryConfig) -> ak.Array:
-        """Apply the operator filter."""
-        if query.operator.operation == Operation.NOT_IN:
-            return ~self.table.obs[query.field].isin(query.value)
-        #
-        return getattr(self.table.obs[query.field], query.operator.operation)(query.value)
-
     def _filter_on_groups(self, common_mask: np.ndarray) -> np.ndarray:
         """Handle the groups filter input."""
         table_groups = [v for v in self.groups if ":" not in v.field]
@@ -215,14 +404,28 @@ class TablesFilter:
         if not table_groups:
             return common_mask
         #
+        set_masks = [common_mask.copy()]
+        join_types = [
+            q.operator.join
+            for q in table_groups
+            if q.operator.join in (LogicalOperation.OR, LogicalOperation.XOR)
+            and not q.operator.is_noop()
+        ]
+        #
         for query in table_groups:
             if query.operator.is_noop():
                 continue
-            #
+            if query.operator.join in (LogicalOperation.OR, LogicalOperation.XOR):
+                set_masks.append(common_mask.copy())
             query.operator.apply_join(
-                self._eval_op(query).to_numpy(dtype=bool, na_value=False),
-                common_mask,
+                query.operator.apply(self._selector.select(query)), set_masks[-1]
             )
+        #
+        common_mask = set_masks[0]
+        #
+        if len(set_masks) > 1:
+            for join_type, mask in zip(join_types, set_masks[1:], strict=True):
+                LOGICAL_OPS[join_type](common_mask, mask, out=common_mask)
         #
         return pd.Series(common_mask, index=self.table.obs.index)
 
@@ -231,11 +434,11 @@ class TablesFilter:
         obsm_groups = [v for v in self.groups if ":" in v.field]
         return AwkwardFilter(self.table, queries=obsm_groups).get_queries_mask()
 
-    def get_filter_masks(
+    def get_group_masks(
         self, common_mask: np.ndarray | None = None
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Return table and obsm masks from the provided groups filter."""
-        common_mask = self._add_sample_mask(common_mask)
+        common_mask = self._resolve_sample_mask(common_mask)
         #
         if not self.groups:
             return common_mask, None
@@ -248,178 +451,3 @@ class TablesFilter:
         awkward_mask = self._filter_on_awk_obsm_groups()
         #
         return common_mask, awkward_mask
-
-
-class TablesSelector:
-    """General utilities for selecting table elements and data.
-
-    Args:
-        table: The AnnData object to analyze.
-        table_name: The name of the table used from a SpatialData
-            object, if applicable.
-        sampleid: The sample id to use for the table.
-        column: The column filter to use for the table.
-        **kwargs: An additional query for the table allowing for a single query
-            to be passed as keyword arguments. This is combined with the ``column``
-            argument to form a single column filter.
-    """
-
-    def __init__(
-        self,
-        table: AnnData,
-        table_name: str | None = None,
-        sampleid: str | None = None,
-        column: (
-            QueryConfig
-            | str
-            | Mapping[str, Any]
-            | Sequence[QueryConfig | str | Mapping[str, Any]]
-            | None
-        ) = None,
-        **kwargs,
-    ):
-        self.table = table
-        self.sampleid = sampleid
-        self.table_name = table_name
-        if column is None or isinstance(column, str):
-            column = QueryConfig(field=column, **kwargs)
-        columns = QueryConfigSet(column)
-        if len(columns) > 1:
-            msg = f"Only one column filter is allowed. Got {len(columns)} filters: {columns}"
-            raise NotImplementedError(msg)
-        self.column = columns[0]
-
-    def _get_table_rep(self, common_mask: np.ndarray | None = None) -> np.ndarray | csr_matrix:
-        table = self.table if common_mask is None else self.table[common_mask]
-        #
-        if self.column.layer_name in (None, "X"):
-            return table.X
-        if self.column.layer_name in table.layers:
-            return table.layers[self.column.layer_name]
-        if self.column.layer_name in table.obsm:
-            return table.obsm[self.column.layer_name]
-        msg = (
-            f"'{self.column.layer_name}' not found in .obsm or .layers of adata. "
-            f"Available obsm keys: {list(table.obsm.keys())}. "
-            f"Available layers keys: {list(table.layers.keys())}."
-        )
-        raise ValueError(msg)
-
-    def layer(
-        self, common_mask: np.ndarray | None = None, idx: np.ndarray | None = None, **_
-    ) -> np.ndarray | csr_matrix:
-        """Get the layer of the table with optional filtering and subsetting."""
-        #
-        _x = self._get_table_rep(common_mask)
-        #
-        if idx is not None:
-            if _x.shape[1] <= idx.max():
-                msg = f"Index {idx.max()} is out of bounds for layer with shape {_x.shape}"
-                raise IndexError(msg)
-            _x = _x[:, idx]
-        #
-        if isinstance(_x, np.ndarray) and _x.base is not None:
-            _x = _x.copy()
-        #
-        if isspmatrix_coo(_x):
-            _x = csr_matrix(_x)  # COO not subscriptable
-        #
-        if issparse(_x):
-            _x.eliminate_zeros()
-            _x = _x.todense()
-        #
-        if _x.ndim >= 1 and _x.shape[-1] == 1:
-            return np.ravel(_x)
-        #
-        return _x
-
-    def _get_obs_data(self, common_mask: np.ndarray | None = None, **_) -> pd.Series:
-        """See method :meth:`~.TablesSelector.get_data`."""
-        if common_mask is None and self.column.field is None:
-            return self.table.obs
-        #
-        common_mask = slice(None) if common_mask is None else common_mask
-        column = slice(None) if self.column.field is None else self.column.field
-        #
-        return self.table.obs.loc[common_mask, column]
-
-    def _get_var_data(self, common_mask: np.ndarray | None = None, **_) -> pd.DataFrame | pd.Series:
-        """See method :meth:`~.TablesSelector.get_data`."""
-        idx = None
-        #
-        if self.column.field is not None:
-            column_names = (
-                [self.column.field] if isinstance(self.column.field, str) else self.column.field
-            )
-            if self.column.var_column not in (None, "None"):
-                temp = self.table.var.set_index(self.column.var_column)
-                idx = temp.index.get_indexer(column_names)
-            else:
-                idx = self.table.var.index.get_indexer(column_names)
-        #
-        return self.layer(common_mask=common_mask, idx=idx)
-
-    def _get_obsm_data(self, common_mask: np.ndarray | None = None, **_) -> np.ndarray | csr_matrix:
-        """See method :meth:`~.TablesSelector.get_data`."""
-        return self.layer(common_mask, idx=self.column.value)
-
-    def _get_obsm_awkward_data(
-        self, common_mask: np.ndarray | None = None, awkward_mask: ak.Array | None = None, **_
-    ) -> np.ndarray | None:
-        """See method :meth:`~.TablesSelector.get_data`."""
-        return AwkwardFilter(self.table, queries=self.column).get_queries_data(
-            common_mask, awkward_mask
-        )
-
-    def _handle_awkward_and_common_mask(
-        self, element: str | None, common_mask: np.ndarray | None, awkward_mask: ak.Array | None
-    ) -> tuple[np.ndarray | None, ak.Array | None]:
-        """Combine the awkward and common masks."""
-        if awkward_mask is not None and element != "obsm_awkward":
-            awkward_mask = np.asarray(ak.any(awkward_mask, axis=1))
-            common_mask = awkward_mask if common_mask is None else awkward_mask & common_mask
-        return common_mask, awkward_mask
-
-    def get_data(
-        self,
-        element: str | None = None,
-        common_mask: np.ndarray | None = None,
-        awkward_mask: ak.Array | None = None,
-        **kwargs,
-    ) -> pd.Series | pd.DataFrame | np.ndarray | csr_matrix | ak.Array | None:
-        """Returns the data from the specified element.
-
-        Args:
-            element: The element to get the data from. Can be "var",
-                "var_columns", "obs", or "obsm". If None, will try to infer
-                the element from the column name.
-            common_mask: A boolean mask to apply to the obs of the table to
-                filter the data. This is applied before any obsm group filters.
-            awkward_mask: An Awkward array mask to apply to the obsm of the table to
-                filter the data. This is applied before any obsm group filters.
-            **kwargs: Additional keyword arguments to pass to the underlying
-                methods for getting data from the specified element.
-        """
-        if element is None and self.column.field is not None:
-            column_keys = _get_table_value_keys(
-                self.table, self.column.field, self.column.var_column
-            )
-            elements = list(set(column_keys))
-            if len(elements) > 1:
-                msg = (
-                    f"Column {self.column.field} was found in multiple "
-                    f"elements: {elements}. Please specify the element to "
-                    "get the data from."
-                )
-                raise ValueError(msg)
-            element = elements[0]
-        #
-        common_mask, awkward_mask = self._handle_awkward_and_common_mask(
-            element, common_mask, awkward_mask
-        )
-        if self.column.field is None:
-            return self.layer(common_mask, idx=self.column.value)
-        #
-        return getattr(self, f"_get_{element}_data")(
-            common_mask, awkward_mask=awkward_mask, **kwargs
-        )

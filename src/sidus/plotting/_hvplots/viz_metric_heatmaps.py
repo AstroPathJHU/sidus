@@ -59,14 +59,8 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def widgets(self):
         """The widgets to display for the heatmap."""
         return pn.Column(
-            self._build_widgets_row(
-                HeatmapWidgets.TOP_LEFT,
-                HeatmapWidgets.TOP_RIGHT,
-            ),
-            self._build_widgets_row(
-                HeatmapWidgets.BOTTOM_LEFT,
-                HeatmapWidgets.BOTTOM_RIGHT,
-            ),
+            self._build_widgets_row(HeatmapWidgets.TOP_LEFT, HeatmapWidgets.TOP_RIGHT),
+            self._build_widgets_row(HeatmapWidgets.BOTTOM_LEFT, HeatmapWidgets.BOTTOM_RIGHT),
         )
 
     @property
@@ -84,9 +78,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return ["None", *options]
 
     def _on_table_name_change(self):
-        #
         super()._on_table_name_change()
-        #
         self._update_param("n_obs", (0, min(self.adata.n_obs, PlotOptions.HEATMAP_OBS_MAX)))
         self._update_param("n_var", (0, min(self.adata.n_vars, PlotOptions.HEATMAP_VAR_MAX)))
         self._update_param("rank_var_by", self._rank_options("var"))
@@ -99,16 +91,12 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         self._update_param("var_names", ["None", *self._update_var_column_options()])
 
     def _select_var_indices_var_name(self):
-        #
         # if a list of var names are passed for each group in groupby
-        #
         if isinstance(self.var_names[0], list):
             return dict(zip(self.var_groups, self.var_names, strict=True))
-
         return self.var_names
 
     def _select_var_indices_rank_var_by(self):
-        #
         sorted_var = self.adata.var.sort_values(self.rank_var_by, ascending=False, inplace=False)
         if self.var_column not in (None, "None"):
             return sorted_var[self.var_column].iloc[: self.n_var].tolist()
@@ -117,10 +105,8 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def _select_var_indices_top_n(self):
         # top genes in layer
         idxs = np.argsort(np.ravel(self._layer().mean(axis=0)))[-self.n_var :]
-        #
         if self.var_column not in (None, "None"):
             return self.adata.var[self.var_column].iloc[idxs].tolist()
-        #
         return self.adata.var.index[idxs].tolist()
 
     def _select_var_indices(self):
@@ -136,9 +122,8 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _select_obs_indices_random_n(self):
         """Select random observations from the dataset."""
-        return np.random.choice(  # noqa: NPY002
-            self.adata.obs_names, self.n_obs, replace=False
-        ).tolist()
+        rng = np.random.default_rng(seed=0)
+        return rng.choice(self.adata.obs_names, self.n_obs, replace=False).tolist()
 
     def _select_obs_indices(self):
         if self.rank_obs_by != "None":
@@ -147,9 +132,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _groupby_order(self, adata_element="var"):
         """Returns the groupby order for the heatmap."""
-        if adata_element == "var":
-            return self.var_groups
-        return self.groupby_groups  # [str(g) for g in self.groupby_groups]
+        return self.var_groups if adata_element == "var" else self.groupby_groups
 
     def _prepare_indices(self, indices, adata_element="var"):
         #
@@ -166,15 +149,10 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         if isinstance(indices[0], str):
             if adata_element == "var":
                 return indices, None, categories
-            return (
-                indices,
-                self.adata.obs.index.get_indexer(indices),
-                categories,
-            )
+            return (indices, self.adata.obs.index.get_indexer(indices), categories)
         #
         if adata_element == "var":
             return self.adata.var_names[indices].tolist(), None, categories
-        #
         return self.adata.obs_names[indices].tolist(), indices, categories
 
     def _invert_options(self, obs_names, var_names, _hmap_data):
@@ -234,10 +212,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def render_graph(self):
         """Collect the data and render the heatmap when any settings change."""
         #
-        self._indices = {
-            "var": self._select_var_indices(),
-            "obs": self._select_obs_indices(),
-        }
+        self._indices = {"var": self._select_var_indices(), "obs": self._select_obs_indices()}
         #
         return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)
 
@@ -501,21 +476,18 @@ class CompositeHeatmap(HeatmapBase):
 
     def _select_obs_indices(self):
         """Select observation indices based on the provided parameters."""
-        if self.groupby != "None":
-            if self.rank_obs_by != "None":
-                obs_cols = [self.rank_obs_by, self.groupby]
-            else:
-                obs_cols = [self.groupby]
-            return StratifiedSampler(
-                df=self.adata.obs.loc[:, obs_cols],
-                groups=self.groupby,
-                n_rows=self.n_obs,
-                rank_by=self.rank_obs_by,
-                groupby_groups=self.groupby_groups,
-            ).select_indices()
-        if self.rank_obs_by != "None" and self.groupby == "None":
-            return self._select_obs_indices_rank_obs_by()
-        return self._select_obs_indices_random_n()
+        if self.groupby == "None":
+            return super()._select_obs_indices()
+        obs_cols = [self.groupby]
+        if self.rank_obs_by != "None":
+            obs_cols = [self.rank_obs_by, *obs_cols]
+        return StratifiedSampler(
+            df=self.adata.obs.loc[:, obs_cols],
+            groups=self.groupby,
+            n_rows=self.n_obs,
+            rank_by=self.rank_obs_by,
+            groupby_groups=self.groupby_groups,
+        ).select_indices()
 
     def _groupby_label(self, adata_element="var"):
         """Returns the groupby label for the heatmap."""
@@ -631,10 +603,7 @@ class CompositeHeatmap(HeatmapBase):
 
     def render_graph(self):
         """Collect the data and render the heatmap when any settings change."""
-        self._indices = {
-            "var": self._select_var_indices(),
-            "obs": self._select_obs_indices(),
-        }
+        self._indices = {"var": self._select_var_indices(), "obs": self._select_obs_indices()}
         #
         if self.groupby == "None" and self.var_groups == ["All"]:
             return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)

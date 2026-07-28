@@ -5,6 +5,7 @@ from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
 
 from anndata import AnnData
+from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -108,6 +109,28 @@ class QueryConfig(BaseModel):
         operation = dict(out.pop("operator", {}))
         return {**out, **metadata, **operation}
 
+    def get_query_keys(
+        self, element_id: str, table: AnnData, *, strict: bool = False
+    ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
+        """Resolve the AnnData location containing this query's field.
+
+        Args:
+            element_id: Table element key being evaluated.
+            table: Table to search for ``field``.
+            strict: Whether missing fields should raise instead of returning
+                ``None``.
+
+        Returns:
+            The resolved table value location, such as ``"obs"`` or
+            ``"var"``, or ``None`` when this query does not apply to the
+            table.
+        """
+        if (self.table_name is not None and self.table_name != element_id) or (
+            self.dtype is not None and self.dtype != get_sidus_keys(table)[0]
+        ):
+            return None
+        return _get_one_table_value_key(table, self.field, self.var_column, required=strict)
+
 
 class QueryConfigSet(RootModel):
     """Collection of normalized field queries.
@@ -209,6 +232,29 @@ class QueryConfigSet(RootModel):
             query_set._source_token = data.source_token  # pylint: disable=protected-access
         return query_set
 
+    @classmethod
+    def from_inputs(cls, queries, **kwargs) -> Self:
+        """Create a query set from user-supplied query inputs.
+
+        Args:
+            queries: User-supplied query input, which may be None, a string,
+                a mapping of field names to query values or query configuration
+                mappings, or a sequence of those query entries.
+            **kwargs: Arguments to be added to the query set as a single query entry. If
+                ``queries`` is None or a string, the kwargs will be added to the
+                single query entry created from the string or None value.
+
+        Returns:
+            A new :class:`~.QueryConfigSet` instance containing the normalized
+            query entries.
+        """
+        if (queries is None or isinstance(queries, str)) and kwargs:
+            return cls(QueryConfig(field=queries, **kwargs))
+        expanded = cls._expand_query_entries(queries)
+        if kwargs:
+            expanded.append(QueryConfig(**kwargs))
+        return cls(root=expanded)
+
     def as_string(self) -> str:
         """Return a string representation of the query set."""
         return ", ".join([str(q.to_dict()) for q in self if q.field])
@@ -245,16 +291,10 @@ class QueryConfigSet(RootModel):
             is not an AnnData object for compatibility with other
             annotated elements.
         """
-        if element_id is not None and table is not None and not isinstance(table, AnnData):
+        if element_id is not None and table is None and not isinstance(table, AnnData):
             return True
-        #
-        dtype = get_sidus_keys(table)[0]
-        #
-        return all(
-            _get_one_table_value_key(table, query.field, query.var_column, required=False)
-            for query in self
-            if (query.table_name is None or query.table_name == element_id)
-            and (query.dtype is None or query.dtype == dtype)
+        return not any(
+            query.get_query_keys(element_id, table, strict=False) is None for query in self
         )
 
 

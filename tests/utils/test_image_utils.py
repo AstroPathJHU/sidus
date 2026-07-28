@@ -9,24 +9,24 @@ from sidus.utils import image_utils as iu
 from tests._factories import ImageConfig, create_image
 
 
-@pytest.mark.parametrize(
-    ("ndim", "dims"),
-    [
-        (3, ("c", "y", "x")),
-        (4, ("c", "z", "y", "x")),
-    ],
-)
-def test_imageproperties(ndim, dims):
-    """Test ImageProperties."""
-    image = create_image(ImageConfig(ndim=ndim, dims=dims))
-    #
-    assert image.ndim == ndim
-    #
-    props = iu.ImageProperties.from_spatial_image(image)
-    #
-    assert props.ndim == ndim - 1
-    assert np.allclose(props.origin, np.array([0.5] * (ndim - 1)))
-    assert np.allclose(props.spacing, np.array([1.0] * (ndim - 1)))
+class TestImageProperties:
+    """Tests for `ImageProperties`."""
+
+    @pytest.mark.parametrize(
+        ("ndim", "dims"),
+        [(3, ("c", "y", "x")), (4, ("c", "z", "y", "x"))],
+    )
+    def test_imageproperties(self, ndim, dims):
+        """Test ImageProperties."""
+        image = create_image(ImageConfig(ndim=ndim, dims=dims))
+        #
+        assert image.ndim == ndim
+        #
+        props = iu.ImageProperties.from_spatial_image(image)
+        #
+        assert props.ndim == ndim - 1
+        assert np.allclose(props.origin, np.array([0.5] * (ndim - 1)))
+        assert np.allclose(props.spacing, np.array([1.0] * (ndim - 1)))
 
 
 # pylint: disable=protected-access
@@ -63,25 +63,15 @@ class TestImageHelpers:
     ):
         """Array inputs are reordered so channel is the first dimension."""
         out = iu._validate_image_dims(image, input_dims=dims)
-
         assert out.shape == expected_shape
 
     def test_validate_image_dims_should_transpose_dataarray_by_named_dims(self):
         """DataArray inputs are transposed using dimension names."""
-        image = DataArray(
-            np.zeros((4, 5, 2)),
-            dims=("y", "x", "c"),
-        )
+        image = DataArray(np.zeros((4, 5, 2)), dims=("y", "x", "c"))
 
         out = iu._validate_image_dims(image)
-
         assert out.dims == ("c", "y", "x")
         assert out.shape == (2, 4, 5)
-
-    def test_validate_image_dims_should_reject_unsupported_shape(self):
-        """Image arrays must be between two and four dimensions."""
-        with pytest.raises(ValueError, match="Unsupported image shape"):
-            iu._validate_image_dims(np.zeros((1, 2, 3, 4, 5)))
 
     @pytest.mark.parametrize(
         ("scale", "expected"),
@@ -90,8 +80,12 @@ class TestImageHelpers:
     def test_validate_image_scale_should_resolve_supported_names(self, scale, expected):
         """Scale lookup accepts numeric, slash-prefixed, and plain labels."""
         out = iu._validate_image_scale(["/scale0", "scale1"], scale=scale)
-
         assert out == expected
+
+    def test_validate_image_dims_should_reject_unsupported_shape(self):
+        """Image arrays must be between two and four dimensions."""
+        with pytest.raises(ValueError, match="Unsupported image shape"):
+            iu._validate_image_dims(np.zeros((1, 2, 3, 4, 5)))
 
     def test_validate_image_scale_should_raise_for_missing_scale(self):
         """Missing scale values raise with possible scale names."""
@@ -150,22 +144,13 @@ class TestGetImageMask:
     def test_get_image_mask_all_above_threshold(self):
         """Test get_image_mask when all pixels are above threshold."""
         img = np.full((6, 6), 1.0, dtype=np.float32)
-        mask = iu.get_image_mask(
-            img,
-            threshold=0.5,
-            image_polarity="dark",
-            size_filter=None,
-        )
+        mask = iu.get_image_mask(img, threshold=0.5, image_polarity="dark", size_filter=None)
         assert np.all(mask == 1)
 
         img = np.zeros((10, 10), dtype=np.float32)
         img[4:6, 4:6] = 1.0
         mask = iu.get_image_mask(
-            img,
-            threshold=0.5,
-            kernel_size=3,
-            image_polarity="dark",
-            size_filter=None,
+            img, threshold=0.5, kernel_size=3, image_polarity="dark", size_filter=None
         )
         assert mask.shape == img.shape
         assert mask[4:6, 4:6].max() == 1
@@ -225,29 +210,13 @@ class TestWeights:
         wt = iu.raised_cosine_weights(s)
         assert wt.shape == s
         assert wt.max() <= 1.0
-
-    def test_cosine_weights_non_uniform(self):
-        """Test with non-uniform shape."""
-        s = (16, 1024)
+        s = (16, 1024)  # non-uniform shape
         wt = iu.raised_cosine_weights(s)
         assert wt.shape == s
-
-    def test_cosine_weights_non_uniform_with_border(self):
-        """Test with non-uniform shape and border."""
-        s = (16, 1024)
+        # test with non-uniform border
         wt = iu.raised_cosine_weights(s, (8, 128))
         assert wt.shape == s
-
-    def test_cosine_weights_non_uniform_with_scalar_border(self):
-        """Test with non-uniform shape and scalar border."""
-        s = (16, 1024)
-        with pytest.raises(ValueError, match=r"Border must be None.*"):
-            _ = iu.raised_cosine_weights(s, 10)
-
-    def test_cosine_weights_non_uniform_with_float_border(self):
-        """Test with non-uniform shape and float border."""
-        s = (16, 1024)
-        # test with float border
+        # with scalar border
         wt = iu.raised_cosine_weights(s, 0.1)
         assert wt.shape == s
 
@@ -258,30 +227,23 @@ class TestWeights:
         wt = iu.distance_weights(s)
         assert wt.shape == s
         assert wt.max() <= 1.0
-
-    def test_distance_weights_non_uniform(self):
-        """Test with non-uniform shape."""
-        s = (16, 1024)
+        s = (16, 1024)  # non-uniform shape
         wt = iu.distance_weights(s)
         assert wt.shape == s
-
-    def test_distance_weights_non_uniform_with_border(self):
-        """Test with non-uniform shape and border."""
-        s = (16, 1024)
+        # test with non-uniform border
         wt = iu.distance_weights(s, (8, 128))
         assert wt.shape == s
-
-    def test_distance_weights_non_uniform_with_scalar_border(self):
-        """Test with non-uniform shape and scalar border."""
-        s = (16, 1024)
-        with pytest.raises(ValueError, match=r"Border must be None.*"):
-            _ = iu.distance_weights(s, 10)
-
-    def test_distance_weights_non_uniform_with_float_border(self):
-        """Test with non-uniform shape and float border."""
-        s = (16, 1024)
+        # with scalar border
         wt = iu.distance_weights(s, 0.1)
         assert wt.shape == s
+
+    def test_cosine_weights_non_uniform_with_scalar_border(self):
+        """Test with non-uniform shape and scalar border."""
+        s = (16, 1024)
+        with pytest.raises(ValueError, match="Border must be None"):
+            _ = iu.raised_cosine_weights(s, 10)
+        with pytest.raises(ValueError, match="Border must be None"):
+            _ = iu.distance_weights(s, 10)
 
 
 class TestCoverage:
@@ -319,22 +281,10 @@ class TestCoverage:
         starts = np.array([[0, 0], [2, 2]])
         stops = np.array([[3, 3], [6, 6]])
         expected_sums = [mask[0:3, 0:3].sum(), mask[2:6, 2:6].sum()]
-        actual_sums = iu.rect_sum(
-            s,
-            starts[:, 0],
-            starts[:, 1],
-            stops[:, 0],
-            stops[:, 1],
-        )
+        actual_sums = iu.rect_sum(s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1])
         assert np.all(actual_sums == expected_sums)
 
-        coverage = iu.compute_coverage(
-            s,
-            starts[:, 0],
-            starts[:, 1],
-            stops[:, 0],
-            stops[:, 1],
-        )
+        coverage = iu.compute_coverage(s, starts[:, 0], starts[:, 1], stops[:, 0], stops[:, 1])
         expected_areas = [(3 * 3), (4 * 4)]
         assert np.allclose(coverage, [1.0, 1.0])
         assert np.all(expected_sums == expected_areas)

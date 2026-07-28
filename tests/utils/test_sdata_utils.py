@@ -53,6 +53,7 @@ class TestLookupElement:
         """Test lookup_element method raises expected errors."""
         with pytest.raises(ValueError, match="Either element 'label' or 'sampleid'"):
             lookup_element(mock_sdata.shapes)
+
         with pytest.raises(ValueError, match="Could not find any matching elements for 'label'"):
             lookup_element(mock_sdata.shapes, "things", "test", expected=1)
 

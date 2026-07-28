@@ -592,7 +592,6 @@ class HVSDataPlotBase(ParamPlotBase):
         # potential adata_element usage
         if groups[0] == "var_columns":
             return self.adata[:, self.adata.var.loc[:, groups[1]].isin(groups[2])]
-        #
         return self.adata[self.adata.obs.loc[:, groups[1]].isin(groups[2])]
 
     def _get_adata(self, adata: AnnData | None = None):

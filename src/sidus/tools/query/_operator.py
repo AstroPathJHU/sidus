@@ -10,6 +10,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic_core import PydanticUseDefault
 
+from sidus.logging.exceptions._base_exceptions import OperationInputError
 from sidus.shared._types import BaseStrEnumWithAlias
 from sidus.utils._utils import _is_seq
 
@@ -34,11 +35,41 @@ class Operation(BaseStrEnumWithAlias):
     BITWISE_OR = "bitwise_or", "|"
 
 
-_OPS: dict[Operation, Callable[[Any, Any], Any]] = {
-    Operation.LT: np.less,
-    Operation.LE: np.less_equal,
+_PANDAS_OPS: list[Operation] = [
+    Operation.EQ,
+    Operation.NE,
+    Operation.GT,
+    Operation.LT,
+    Operation.GE,
+    Operation.LE,
+    Operation.IN,
+    Operation.NOT_IN,
+    Operation.BETWEEN,
+]
+
+_OPS: list[Operation] = [
+    Operation.GT,
+    Operation.LT,
+    Operation.GE,
+    Operation.LE,
+    Operation.BITWISE_AND,
+    Operation.BITWISE_OR,
+]
+
+_NUMPY_OPS: dict[Operation, Callable[[Any, Any], Any]] = {
+    Operation.EQ: np.equal,
+    Operation.NE: np.not_equal,
     Operation.GT: np.greater,
+    Operation.LT: np.less,
     Operation.GE: np.greater_equal,
+    Operation.LE: np.less_equal,
+    Operation.IN: np.isin,
+    Operation.NOT_IN: lambda x, y: ~np.isin(x, y),
+    Operation.BETWEEN: lambda x, y: np.logical_and(
+        np.greater_equal(x, y[0]), np.less_equal(x, y[1])
+    ),
+    Operation.BITWISE_AND: np.bitwise_and,
+    Operation.BITWISE_OR: np.bitwise_or,
 }
 
 
@@ -89,7 +120,7 @@ class QueryOperator(BaseModel):
         "Table '{operator!r}' queries are not implemented yet."
     )
 
-    value: str | float | Sequence[str | float] = None
+    value: Any = None
     operation: Operation = Operation.EQ
     join: LogicalOperation = LogicalOperation.AND
     include: bool = True
@@ -101,19 +132,18 @@ class QueryOperator(BaseModel):
         """Validate and normalize the query operator.
 
         Raises:
-            ValueError: If the operator is not supported.
+            ValidationError: If the operator is not supported.
         """
         if not isinstance(data, Mapping):
             return data
         #
         out = dict(data)
-        operation = out.get("operation")
+        op = out.get("operation")
         value = out.get("value")
         #
-        if operation is None:
-            operation = Operation.IN if _is_seq(value) else Operation.EQ
-        #
-        operation = Operation(operation)
+        operation = (
+            Operation(op) if op is not None else Operation.IN if _is_seq(value) else Operation.EQ
+        )
         #
         if (
             operation in (Operation.IN, Operation.NOT_IN)
@@ -121,6 +151,8 @@ class QueryOperator(BaseModel):
             and not _is_seq(value)
         ):
             value = [value]
+        elif operation in (Operation.EQ, Operation.NE) and _is_seq(value) and len(value) == 1:
+            value = value[0]
         #
         out.update(value=value, operation=operation)
         #
@@ -130,9 +162,7 @@ class QueryOperator(BaseModel):
     @classmethod
     def _normalize_join(cls, join: Any) -> LogicalOperation:
         """Normalize the logical join operator."""
-        if join is None:
-            return LogicalOperation.AND
-        return LogicalOperation(join)
+        return LogicalOperation.AND if join is None else LogicalOperation(join)
 
     @field_validator("operation", mode="after")
     @classmethod
@@ -143,33 +173,27 @@ class QueryOperator(BaseModel):
             raise NotImplementedError(msg)
         return operation
 
+    @staticmethod
+    def _is_between_valid(value: Sequence[Number]) -> bool:
+        """Return whether the value is valid for a BETWEEN operation."""
+        return (
+            _is_seq(value)
+            and len(value) == QueryOperator.N_BETWEEN
+            and all(isinstance(v, Number) for v in value)
+        )
+
     @model_validator(mode="after")
     def _validate_value(self) -> Self:
         """Validate the query value based on the operator."""
         if self.is_noop():
             return self
         #
-        if self.operation == Operation.EQ and _is_seq(self.value):
-            msg = f"Table 'eq' queries require a scalar value. Got {self.value!r}."
-            raise ValueError(msg)
-        #
-        if self.operation in _OPS and not isinstance(self.value, Number):
-            msg = (
-                f"Table '{self.operation.lower()}' queries require a "
-                f"numeric value. Got {type(self.value)!r}."
-            )
-            raise TypeError(msg)
-
-        if self.operation == Operation.BETWEEN and (
-            not _is_seq(self.value)
-            or len(self.value) != self.N_BETWEEN
-            or not all(isinstance(v, Number) for v in self.value)  # pylint: disable=not-an-iterable
+        if (
+            (self.operation == Operation.EQ and _is_seq(self.value))
+            or (self.operation in _OPS and not isinstance(self.value, Number))
+            or (self.operation == Operation.BETWEEN and not self._is_between_valid(self.value))
         ):
-            msg = (
-                "Table 'between' queries require a sequence of two "
-                f"numeric values. Got {self.value!r}."
-            )
-            raise ValueError(msg)
+            raise OperationInputError(self.operation, self.value)
         #
         return self
 
@@ -177,7 +201,21 @@ class QueryOperator(BaseModel):
         """Return whether this query should not constrain the query."""
         return self.value is None or (isinstance(self.value, str) and self.value == self.ANY)
 
-    def apply(self, values: pd.Series | np.ndarray | ak.Array) -> np.ndarray:
+    def _eval_pandas_op(self, values: pd.Series) -> pd.Series:
+        """Apply the operator filter."""
+        if self.is_noop():
+            return pd.Series(data=True, index=values.index)
+        if self.operation == Operation.NOT_IN:
+            return ~values.isin(self.value)
+        return getattr(values, self.operation.value)(values, self.value)
+
+    def _eval_numpy_op(self, values: np.ndarray | ak.Array) -> np.ndarray:
+        """Apply the operator filter."""
+        if self.is_noop():
+            return np.ones(values.shape, dtype=bool)
+        return _NUMPY_OPS[self.operation](values, self.value)
+
+    def apply(self, values: pd.Series | np.ndarray | ak.Array) -> pd.Series | np.ndarray:
         """Apply the query to a set of values.
 
         Args:
@@ -185,29 +223,13 @@ class QueryOperator(BaseModel):
 
         Returns:
             A boolean array indicating which values match the query.
+
+        Raises:
+            ValueError: If the ragged array is not regular and cannot be
+                converted to a NumPy array.
         """
-        if self.is_noop() or self.operation in (Operation.IN, Operation.NOT_IN):
-            msg = (
-                "QueryOperator.apply() does not support 'in', 'not_in', or "
-                "no-op queries. Use the table filter methods instead."
-            )
-            raise NotImplementedError(msg)
-        #
-        if self.operation in _OPS:
-            return _OPS[self.operation](values, self.value)
-        #
-        if self.operation == Operation.EQ:
-            return values == self.value
-        #
-        if self.operation == Operation.NE:
-            return values != self.value
-        #
-        if self.operation == Operation.BETWEEN:
-            lower, upper = self.value  # pylint: disable=unpacking-non-sequence
-            return (values >= lower) & (values <= upper)
-        #
-        msg = self.OPERATOR_NOT_IMPLEMENTED_ERROR.format(operator=self.operation)
-        raise NotImplementedError(msg)
+        op_eval = self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
+        return op_eval(values) if self.include else ~op_eval(values)
 
     def apply_join(
         self,

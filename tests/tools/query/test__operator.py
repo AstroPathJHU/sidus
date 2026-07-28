@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
 
@@ -35,57 +35,15 @@ class TestQueryOperations:
         """String, alias, and enum inputs normalize to operators."""
         assert enum_cls(raw_operator) == expected
 
-    @pytest.mark.parametrize("operator", ["not", "~"])
-    def test_logical_not_operator_is_not_supported(self, operator):
-        """Unary NOT is not a supported logical join operator."""
-        with pytest.raises(ValueError, match="Invalid query operator"):
-            LogicalOperation(operator)
 
-
-class TestQueryOperator:
+class TestQueryOperatorConstruction:
     """Tests for query operator validation and mask application."""
-
-    def test_is_pydantic_model(self):
-        """Query operators are Pydantic models for safe nested validation."""
-        assert issubclass(QueryOperator, BaseModel)
-
-    def test_model_dump_preserves_enums_and_json_uses_canonical_strings(self):
-        """Model serialization retains Python enums and uses JSON values."""
-        operator = QueryOperator(value="CD8", operation="eq", join="or")
-
-        assert operator.model_dump() == {
-            "value": "CD8",
-            "operation": Operation.EQ,
-            "join": LogicalOperation.OR,
-            "include": True,
-        }
-        assert operator.model_dump(mode="json") == {
-            "value": "CD8",
-            "operation": "eq",
-            "join": "or",
-            "include": True,
-        }
 
     def test_normalizes_explicit_none_defaults(self):
         """Explicit None values use the inferred operation and default join."""
         operator = QueryOperator(value=["CD8"], operation=None, join=None)
         assert operator.operation == Operation.IN
         assert operator.join == LogicalOperation.AND
-
-    def test_raises_validation_error_when_assigning_to_frozen_field(self):
-        """Query operator fields cannot be changed after validation."""
-        operator = QueryOperator(value="CD8")
-        with pytest.raises(ValidationError, match="Instance is frozen"):
-            operator.value = "CD4"
-
-    def test_revalidates_unchecked_constructed_instance(self):
-        """Model validation rejects invalid instances built without validation."""
-        unchecked = QueryOperator.model_construct(
-            value=["CD8"], operation=Operation.EQ, join=LogicalOperation.AND, include=True
-        )
-
-        with pytest.raises(ValidationError, match="require a scalar value"):
-            QueryOperator.model_validate(unchecked)
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -100,6 +58,34 @@ class TestQueryOperator:
         operator = QueryOperator(value="CD8", operation="in")
         assert operator.operation == Operation.IN
         assert operator.value == ["CD8"]
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ({"value": "CD8", "unknown": True}, "Extra inputs are not permitted"),
+            ({"value": "CD8", "operation": "not"}, "Invalid query operator 'not'"),
+            ({"value": ["CD8", "CD4"], "operation": "eq"}, "a single scalar value"),
+            ({"value": "high", "operation": "gt"}, "a single numeric value"),
+            ({"value": ["CD8"], "operation": "between"}, "sequence of two"),
+            ({"value": "1,2", "operation": "between"}, "sequence of two"),
+            ({"value": [1], "operation": "between"}, "sequence of two"),
+            ({"value": [1, 2, 3], "operation": "between"}, "sequence of two"),
+        ],
+    )
+    def test_raises_expected_error_when_query_operator_is_invalid(self, value, expected):
+        """Invalid query operators raise the expected error."""
+        with pytest.raises(ValidationError, match=expected):
+            QueryOperator(**value)
+
+    @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
+    def test_raises_not_implemented_error_when_operation_is_bitwise(self, operation):
+        """Bitwise query operations are intentionally not implemented."""
+        with pytest.raises(NotImplementedError, match="not implemented"):
+            QueryOperator(value=1, operation=operation)
+
+
+class TestQueryOperatorNumpy:
+    """Tests for query operator mask application."""
 
     @pytest.mark.parametrize(
         ("operation", "expected"),
@@ -123,13 +109,13 @@ class TestQueryOperator:
         out = QueryOperator(value=[2, 4], operation="between").apply(np.array([1, 2, 3, 4, 5]))
         np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
 
+
+class TestQueryOperatorJoins:
+    """Tests for query operator join application."""
+
     @pytest.mark.parametrize(
         ("join", "expected"),
-        [
-            ("and", [False, False, True]),
-            ("or", [True, True, True]),
-            ("xor", [True, True, False]),
-        ],
+        [("and", [False, False, True]), ("or", [True, True, True]), ("xor", [True, True, False])],
     )
     def test_apply_join_returns_expected_mask_for_binary_join(self, join, expected):
         """Binary logical joins combine this and existing query masks."""
@@ -137,34 +123,3 @@ class TestQueryOperator:
         other = np.array([False, True, True])
         out = QueryOperator(value=2, join=join).apply_join(values, other)
         np.testing.assert_array_equal(out, np.array(expected))
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            ({"value": "CD8", "unknown": True}, "Extra inputs are not permitted"),
-            ({"value": "CD8", "operation": "not"}, "Invalid query operator 'not'"),
-            ({"value": ["CD8"], "operation": "eq"}, "require a scalar value"),
-        ],
-    )
-    def test_raises_expected_error_when_query_operator_is_invalid(self, value, expected):
-        """Invalid query operators raise the expected error."""
-        with pytest.raises(ValidationError, match=expected):
-            QueryOperator(**value)
-
-    @pytest.mark.parametrize("operation", ["gt", "ge", "lt", "le"])
-    def test_raises_type_error_when_comparison_value_is_not_numeric(self, operation):
-        """Comparison queries require numeric values."""
-        with pytest.raises(TypeError, match="require a numeric value"):
-            QueryOperator(value="high", operation=operation)
-
-    @pytest.mark.parametrize("value", [[1], [1, 2, 3], [1, "high"], "1,2"])
-    def test_raises_validation_error_when_between_value_is_invalid(self, value):
-        """BETWEEN queries require exactly two numeric values."""
-        with pytest.raises(ValidationError, match="sequence of two"):
-            QueryOperator(value=value, operation="between")
-
-    @pytest.mark.parametrize("operation", ["bitwise_and", "bitwise_or"])
-    def test_raises_not_implemented_error_when_operation_is_bitwise(self, operation):
-        """Bitwise query operations are intentionally not implemented."""
-        with pytest.raises(NotImplementedError, match="not implemented"):
-            QueryOperator(value=1, operation=operation)

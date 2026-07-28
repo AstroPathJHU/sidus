@@ -79,7 +79,7 @@ class AnnotatedHandler(DataHandlerBase):
         tables_handler = TablesHandler.from_inputs(
             self.sdata, tables=table_name, column=columns, groups=groups
         )
-        common_mask, awkward_mask = tables_handler.get_filter_masks()
+        common_mask, awkward_mask = tables_handler.get_group_masks()
         #
         table = tables_handler.table()
         _, _, instance_key = get_table_keys(table)

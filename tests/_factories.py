@@ -8,12 +8,15 @@ reproducibility.
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from random import random
 
+import awkward as ak
 import dask.array as da
 import dask.dataframe as dd
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from anndata import AnnData
 from multiscale_spatial_image import to_multiscale
 from shapely.geometry import Polygon
 from spatial_image import to_spatial_image
@@ -22,7 +25,9 @@ from spatialdata.transformations import Affine, BaseTransformation, Identity, Se
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
+from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.shared._spatialdata_patch import Bijection, Displacements
+from sidus.utils._tables import update_sidus_attrs
 from tests._data import AstroPathTestData, ConfigSettings, TransformsTestData
 
 
@@ -388,4 +393,212 @@ def create_points(config: PointsConfig) -> dd.DataFrame:
     )
     return PointsModel.parse(
         arr, annotation=annotation, feature_key=config.feature_key, instance_key=config.instance_key
+    )
+
+
+class AwkArrayConfig:
+    """Configuration for generating synthetic Awkward Arrays.
+
+    Attributes:
+        seed: Random seed for reproducible data generation. Defaults to 42.
+        n_cells: Number of cells to generate. Defaults to 100.
+        avg_records_per_cell: Average number of records per cell. Defaults to 10.
+        axis: defaults to 'obs' and is put in the 'obsm' field.
+    """
+
+    seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
+    n_cells: int = 100
+    avg_records_per_cell: int = 10
+    axis: str = "obs"
+
+
+def create_awkward_array(config: AwkArrayConfig) -> ak.Array:
+    """Create a synthetic Awkward Array with variable-length records per cell.
+
+    Args:
+        config: Configuration specifying seed, number of cells, and average
+            records per cell.
+
+    Returns:
+        Awkward Array with variable-length records per cell.
+    """
+    rng = np.random.default_rng(seed=config.seed)
+    n_cells = int(config.n_cells / 3)
+    # Generate random lengths for each cell based on a Poisson distribution
+    lengths = rng.poisson(lam=config.avg_records_per_cell, size=n_cells)
+    # Generate random data for each record
+    data = []
+    for length in lengths:
+        data.append(
+            ak.Array([{"a": rng.integers(0, 10), "b": rng.integers(0, 10)} for _ in range(length)])
+        )
+        data.append(ak.Array([{"a": rng.integers(0, 10)} for _ in range(length)]))
+        data.append(ak.Array([]))
+    rng = random.Random(config.seed * 5)  # Use the same seed for shuffling
+    rng.shuffle(data)
+    return ak.Array(data)
+
+
+@dataclass
+class AnnDataConfig:
+    """Configuration for generating synthetic AnnData objects.
+
+    Attributes:
+        seed: Random seed for reproducible data generation. Defaults to 42.
+        n_cells: Number of cells to generate. Defaults to 100.
+        obs_cols: Column names and values for the obs DataFrame. If a string is
+            provided, generates a single column with values as multiples of 5.
+            If a dictionary is provided, uses the keys as column names and the
+            values as lists of values. Defaults to "obs_col".
+        sampleid: Sample ID to assign to all cells. Defaults to "test".
+    """
+
+    dtype = "rna"
+    seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
+    n_cells: int = 100
+    obs_cols: str | tuple | list | dict[str, list] = "total_counts"
+    sampleid: str = "test"
+    regions: str = f"{sampleid}_shapes"
+    instance_key: str = "cell_id"
+    instance_ids: list[str] | None = None
+    instance_prefix: str = f"{sampleid}_cell_"
+    #
+    var_cols: str | tuple | list | dict[str, list] = "var_col"
+    var_ids: tuple[str] | None = (
+        "var_1",
+        "var_2",
+        "var_3",
+        "var_4",
+        "var_5",
+        "var_6",
+        "var_7",
+        "var_8",
+        "var_9",
+        "var_10",
+    )
+    with_attrs = True
+
+    #
+    include_awkward: bool = False
+    awkward_config: AwkArrayConfig = field(
+        default_factory=lambda: AwkArrayConfig(
+            seed=ConfigSettings.DEFAULT_RANDOM_SEED,
+            n_cells=100,
+            avg_records_per_cell=10,
+            axis="obs",
+        )
+    )
+
+
+def create_anndata(config: AnnDataConfig) -> AnnData:
+    """Create a synthetic AnnData object.
+
+    Args:
+        config: Configuration specifying the parameters for the synthetic data.
+
+    Returns:
+        Synthetic AnnData object.
+    """
+    table = AnnData(np.zeros((config.n_cells, len(config.var_ids) if config.var_ids else 10)))
+    #
+    var_cols = [config.var_cols] if isinstance(config.var_cols, str) else config.var_cols
+    var_vals = (
+        {col: [i * 5 for i in range(1, len(config.var_ids) + 1)] for col in var_cols}
+        if isinstance(var_cols, list | tuple)
+        else var_cols
+    )
+    for col, vals in var_vals.items():
+        if all(isinstance(v, str) for v in vals):
+            table.var[col] = pd.Categorical(vals)
+        else:
+            table.var[col] = vals
+    #
+    obs_cols = [config.obs_cols] if isinstance(config.obs_cols, str) else config.obs_cols
+    #
+    obs_vals = (
+        {col: [i * 5 for i in range(1, config.n_cells + 1)] for col in obs_cols}
+        if isinstance(obs_cols, list | tuple)
+        else obs_cols
+    )
+    #
+    for col, vals in obs_vals.items():
+        if all(isinstance(v, str) for v in vals):
+            table.obs[col] = pd.Categorical(vals)
+        else:
+            table.obs[col] = vals
+
+    #
+    if config.instance_ids is not None:
+        table.obs[config.instance_key] = pd.Categorical(config.instance_ids)
+    else:
+        table.obs[config.instance_key] = pd.Categorical(
+            [f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)]
+        )
+    #
+    if config.include_awkward:
+        awk_array = create_awkward_array(config.awkward_config)
+        table.obsm["awk"] = awk_array
+    #
+    table.obs["regions"] = pd.Categorical([config.regions] * config.n_cells)
+    table.uns["spatialdata_attrs"] = {
+        "instance_key": config.instance_key,
+        "region_key": "regions",
+        "region": [config.regions],
+    }
+    #
+    if not config.with_attrs:
+        return table
+    #
+    return update_sidus_attrs(
+        table,
+        table_key=f"{config.sampleid}_{config.dtype}",
+        datatype_key=config.dtype,
+        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+        merged_key=MODALITYCONST.RNA_MERGED_KEY,
+        sampleid=config.sampleid,
+    )
+
+
+def copy_and_update_anndata(
+    original: AnnData, config: AnnDataConfig, *, drop_instance_key: bool = True
+) -> AnnData:
+    """Create a copy of an existing AnnData object with specified changes.
+
+    Args:
+        original: The original AnnData object to copy.
+        config: Configuration specifying the parameters for the new synthetic data.
+        drop_instance_key: Whether to drop the instance key from the new table.
+
+    Returns:
+        A new AnnData object with the specified changes.
+    """
+    new_table = original.copy()
+    #
+    if drop_instance_key:
+        old_instance_key = new_table.uns["spatialdata_attrs"]["instance_key"]
+        new_table.obs = new_table.obs.drop(columns=[old_instance_key])
+    cell_ids = (
+        config.instance_ids
+        if config.instance_ids is not None
+        else [f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)]
+    )
+    new_table.obs[config.instance_key] = pd.Categorical(cell_ids)
+    #
+    new_table.obs["regions"] = pd.Categorical([config.regions] * config.n_cells)
+    new_table.uns["spatialdata_attrs"] = {
+        "instance_key": config.instance_key,
+        "region_key": "regions",
+        "region": [config.regions],
+    }
+    #
+    if not config.with_attrs:
+        return new_table
+    #
+    return update_sidus_attrs(
+        new_table,
+        table_key=f"{config.sampleid}_{config.dtype}",
+        datatype_key=config.dtype,
+        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+        merged_key=MODALITYCONST.RNA_MERGED_KEY,
+        sampleid=config.sampleid,
     )

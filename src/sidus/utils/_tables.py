@@ -9,12 +9,14 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 from anndata import concat as anndata_concat
+from anndata.acc import A, AdRef, GraphMapAcc, MetaAcc, MultiAcc, MultiMapAcc
 from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
 from spatialdata.models import TableModel, get_table_keys
 
 from sidus.logging import LOGDEFS
+from sidus.logging.exceptions._base_exceptions import SidusTypeError
 from sidus.shared._constants import (
     DCONST,
     MODALITYCONST,
@@ -33,14 +35,32 @@ def _set_sidus_attr(
     """Set a sidus attribute key in the attrs dictionary."""
     if input_value:
         attrs[key] = input_value
-    elif not attrs.get(key):
-        if default is not None:
-            attrs[key] = default
-        else:
-            msg = f"{key} must be supplied on initial attribute definition"
-            raise ValueError(msg)
-    #
+    if default is not None:
+        attrs.setdefault(key, default)
+    if not attrs.get(key):
+        msg = f"{key} must be supplied on initial attribute definition"
+        raise ValueError(msg)
     return attrs
+
+
+def _get_sample_table_key(
+    table: AnnData, sampleid: str | int | list | None, table_key: str | None, attrs: dict
+) -> str | None:
+    if isinstance(sampleid, list) and len(sampleid) == 1:
+        sampleid = sampleid[0]
+    if not isinstance(sampleid, (str, int)):
+        return None
+    #
+    unlabeled = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY])
+    labeled = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY], sample_label=True)
+    #
+    if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns or set(
+        table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]].astype(str).unique()
+    ) != set(str(sampleid)):
+        table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
+    if table_key is not None and table_key not in (labeled, unlabeled):
+        return unlabeled
+    return None
 
 
 def update_sidus_attrs(
@@ -89,14 +109,14 @@ def update_sidus_attrs(
 
         :ref:`loading_data` for an example of implementation.
     """
-    table = sdata[table_key] if table_key is not None else sdata
-    #
+    table = sdata[table_key] if table_key is not None and isinstance(sdata, SpatialData) else sdata
     if not isinstance(table, AnnData):
-        msg = (
-            "input must be a SpatialData instance with a `table_key` or an"
-            "AnnData instance to update sidus attrs"
-        )
-        raise TypeError(msg)
+        table = "sdata'" if table_key is None else "table_key'"
+        msg = f"{table} in 'update_sidus_attrs'"
+        expected = "a SpatialData instance with a `table_key` or an AnnData instance"
+        raise SidusTypeError(msg, expected, table_key or sdata)
+    #
+    table = sdata[table_key] if table_key is not None else sdata
     attrs = table.uns.get(SIDUSCONST.ATTRS_KEY, {})
     #
     for key, default, input_value in zip(
@@ -105,27 +125,7 @@ def update_sidus_attrs(
         strict=True,
     ):
         attrs = _set_sidus_attr(attrs, key, default, input_value)
-    #
-    new_key = None
-    if sampleid is not None:
-        if isinstance(sampleid, list) and len(sampleid) == 1:
-            sampleid = sampleid[0]
-        if isinstance(sampleid, (str, int)):
-            unlabeled_key = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY])
-            labeled_key = sidus_element_label(
-                sampleid, attrs[SIDUSCONST.DATATYPE_KEY], sample_label=True
-            )
-            #
-            if table_key is not None and table_key not in [
-                unlabeled_key,
-                labeled_key,
-            ]:
-                new_key = unlabeled_key
-            #
-            if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns or set(
-                table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]].astype(str).unique()
-            ) != set(str(sampleid)):
-                table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
+    unused_key = _get_sample_table_key(table, sampleid, table_key, attrs)
     #
     if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns:
         sample_lable = table_key if table_key is not None else SIDUSCONST.UNKNOWN_KEY
@@ -134,8 +134,8 @@ def update_sidus_attrs(
     table.uns[SIDUSCONST.ATTRS_KEY] = attrs
     _column_to_category(table.obs, attrs[SIDUSCONST.SAMPLEID_KEY])
     #
-    if new_key is not None:
-        sdata[unlabeled_key] = sdata[table_key]
+    if unused_key is not None:
+        sdata[unused_key] = sdata[table_key]
         del sdata[table_key]
     #
     return sdata if table_key is not None else table
@@ -153,10 +153,7 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     #
     if SIDUSCONST.ATTRS_KEY not in table.uns:
         update_sidus_attrs(
-            table,
-            None,
-            datatype_key=SIDUSCONST.UNKNOWN_KEY,
-            modality_key=SIDUSCONST.UNKNOWN_KEY,
+            table, datatype_key=SIDUSCONST.UNKNOWN_KEY, modality_key=SIDUSCONST.UNKNOWN_KEY
         )
     #
     datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
@@ -313,16 +310,13 @@ def add_table_from_dataframe(
     cells.index = cells.index.astype(str)
     adata.obs = cells.loc[:, metadata_ids]
     sdata[label] = TableModel.parse(
-        adata,
-        instance_key=instance_id,
-        region=regions,
-        region_key=region_id,
+        adata, instance_key=instance_id, region=regions, region_key=region_id
     )
     if uns is not None:
         sdata[label].uns["astropath_keys"] = uns
     #
     update_sidus_attrs(
-        sdata,
+        sdata=sdata,
         table_key=label,
         datatype_key=datatype_key,
         modality_key=modality_key,
@@ -331,46 +325,36 @@ def add_table_from_dataframe(
     )
 
 
-# pylint: disable = too-many-return-statements
-def _get_one_table_value_key(  # noqa: PLR0911
+def _get_one_table_value_key(
     table: AnnData,
     column: str | None,
     var_column: str | None = None,
     *,
     required: bool = True,
-) -> str:
+) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
     """Determine where a requested value is stored in an AnnData table."""
-    if column is None:
-        if var_column is not None and var_column in table.var.columns:
-            return "var"
+    if column is None and var_column is None:
         return None
-    if column in table.obs.columns:
-        return "obs"
-    if var_column is not None and var_column in table.var.columns:
-        if column in table.var[var_column].unique():
-            return "var"
-        if required:
-            msg = f"Column '{column}' not found in obs or var[{var_column}]."
-            raise ValueError(msg)
-    if column in table.var.index:
-        return "var"
-    if column in table.var.columns:
-        return "var_columns"
-    if column in table.obsm:
-        return "obsm"
-    if ":" in column:
-        prefix = column.split(":", 1)[0]
-        if prefix in table.obsm:
-            return "obsm_awkward"
-    if required:
-        msg = (
-            f"Column '{column}' & var column '{var_column}' not found in any "
-            "valid location in tables. Please check that the names are "
-            "correct and that the column is in the obs, var, var columns, "
-            "obsm, or obsm with a ':' separator for awkward arrays."
-        )
-        raise ValueError(msg)
-    return None
+    for a in (A.var, A.obs):
+        if column in table[a[None]]:
+            return a
+    to_verify = column if column is not None else var_column
+    for a in A.ATTRS:
+        if (getattr(A, a)[to_verify]) in table:
+            return getattr(A, a)
+    pfx = column.split(":", 1)
+    for a in (A.obsm, A.varm):
+        if (a[pfx[0]]) in table:
+            return a
+    if not required:
+        return None
+    msg = (
+        f"Column '{column}' & var column '{var_column}' not found in any "
+        "valid location in tables. Please check that the names are "
+        "correct and that the column is in the obs, var, var columns, "
+        "obsm, or obsm with a ':' separator for awkward arrays."
+    )
+    raise ValueError(msg)
 
 
 def _get_table_value_keys(
@@ -379,7 +363,7 @@ def _get_table_value_keys(
     var_column: str | list[str] | None = None,
     *,
     required: bool = True,
-) -> list[str]:
+) -> list[AdRef | MultiAcc | None]:
     """Determine where requested values are stored in an AnnData table.
 
     Returns a list with one entry per requested column. Possible values
@@ -390,7 +374,6 @@ def _get_table_value_keys(
     #
     if len(var_column) == 1:
         var_column = len(column) * var_column
-    #
     if len(column) != len(var_column):
         msg = (
             f"column and var_column must have the same length, got "
@@ -398,26 +381,10 @@ def _get_table_value_keys(
         )
         raise ValueError(msg)
     #
-    column_keys = []
-    #
-    if all(col is None for col in column) and all(vc is None for vc in var_column):
-        return column_keys
-    #
-    for i, col in enumerate(column):
-        column_key = _get_one_table_value_key(table, col, var_column[i], required=required)
-        if column_key is not None:
-            column_keys.append(column_key)
-    #
-    if len(column_keys) != len(column):
-        if not required:
-            return []
-        msg = (
-            f"Could not find all columns in any valid location in tables. "
-            f"Checked for columns: {column} with var_columns: {var_column}."
-        )
-        raise ValueError(msg)
-    #
-    return column_keys
+    return [
+        _get_one_table_value_key(table, col, var_col, required=required)
+        for col, var_col in zip(column, var_column, strict=True)
+    ]
 
 
 def _merge_vars(
@@ -496,11 +463,7 @@ def concat_tables(  # noqa: RET503
         adatas.append(sdata[sid])
         #
         if vars_to_keep is not None:
-            vars_to_keep = _merge_vars(
-                vars_to_keep,
-                sdata[sid].var.reset_index(),
-                suffix=sid,
-            )
+            vars_to_keep = _merge_vars(vars_to_keep, sdata[sid].var.reset_index(), suffix=sid)
     #
     concat_kwargs.setdefault("uns_merge", AnndataCONST.UNS_MERGE_TYPE)
     concat_kwargs.setdefault("merge", AnndataCONST.MERGE_TYPE)
@@ -512,7 +475,7 @@ def concat_tables(  # noqa: RET503
         adata = anndata_concat(adatas, **concat_kwargs)
     #
     if vars_to_keep is not None:
-        adata.var = vars_to_keep  # .set_index("thing")
+        adata.var = vars_to_keep
     #
     # update spatial data attributes in uns
     #
