@@ -58,6 +58,7 @@ __pycache__/
 /docs/_build
 /docs/_generated
 /_test_notebooks
+/.worktrees
 
 # Packages #
 ############
