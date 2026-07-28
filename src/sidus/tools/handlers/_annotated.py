@@ -103,7 +103,7 @@ class AnnotatedHandler(DataHandlerBase):
         #
         common_mask = anno_common if common_mask is None else anno_common & common_mask
         #
-        instances = tables_handler.get_data(common_mask=common_mask, awkward_mask=awkward_mask)
+        instances = tables_handler.get_data(mask=common_mask, awkward_mask=awkward_mask)
         #
         if isinstance(instances, pd.Series):
             instances = instances.to_numpy()

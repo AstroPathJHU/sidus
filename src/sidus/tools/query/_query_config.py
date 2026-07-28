@@ -110,7 +110,7 @@ class QueryConfig(BaseModel):
         return {**out, **metadata, **operation}
 
     def get_query_keys(
-        self, element_id: str, table: AnnData, *, strict: bool = False
+        self, table: AnnData, element_id: str | None = None, *, strict: bool = False
     ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
         """Resolve the AnnData location containing this query's field.
 
@@ -125,11 +125,12 @@ class QueryConfig(BaseModel):
             ``"var"``, or ``None`` when this query does not apply to the
             table.
         """
-        if (self.table_name is not None and self.table_name != element_id) or (
-            self.dtype is not None and self.dtype != get_sidus_keys(table)[0]
+        dtype = get_sidus_keys(table)[0]
+        if (None in (element_id, self.table_name) or self.table_name == element_id) and (
+            None in (self.dtype, dtype) or self.dtype == dtype
         ):
-            return None
-        return _get_one_table_value_key(table, self.field, self.var_column, required=strict)
+            return _get_one_table_value_key(table, self.field, self.var_column, required=strict)
+        return None
 
 
 class QueryConfigSet(RootModel):
@@ -294,7 +295,8 @@ class QueryConfigSet(RootModel):
         if element_id is not None and table is None and not isinstance(table, AnnData):
             return True
         return not any(
-            query.get_query_keys(element_id, table, strict=False) is None for query in self
+            query.get_query_keys(table=table, element_id=element_id, strict=False) is None
+            for query in self
         )
 
 

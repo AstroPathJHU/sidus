@@ -265,7 +265,7 @@ class _AnnDataSelector:
     ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
         """Get the table key from the query."""
         if table_key is None and query.field is not None:
-            return query.get_query_keys(self.table, strict=True)
+            return query.get_query_keys(table=self.table, strict=True)
         return table_key
 
     def select(
@@ -308,14 +308,14 @@ class TablesSelector:
     ):
         self.table = table
         self.axis = axis
-        self.columns = QueryConfigSet.from_inputs(column, **kwargs)
-        self._a_mask, self._c_mask = self._resolve_masks(mask, awkward_mask)
+        self._awkward_mask, self._current_mask = self._resolve_masks(mask, awkward_mask)
         self._selector = _AnnDataSelector(
-            self.table,
+            table=self.table,
             axis=self.axis,
-            awkward_query_masks=self._a_mask,
-            common_query_masks=self._c_mask,
+            awkward_query_masks=self._awkward_mask,
+            common_query_masks=self._current_mask,
         )
+        self.columns = QueryConfigSet.from_inputs(column, **kwargs)
 
     def _resolve_masks(
         self, mask: np.ndarray | None, awkward_mask: ak.Array | None
@@ -324,7 +324,7 @@ class TablesSelector:
         if awkward_mask is None:
             return (mask, None), mask
         #
-        table_keys = [(q.field, q.get_query_keys(self.table, strict=False)) for q in self.columns]
+        table_keys = [(q.field, q.get_query_keys(table=self.table)) for q in self.columns]
         if all(":" in field and k == A.obsm for field, k in table_keys):
             return (mask, awkward_mask), None
         tmp_awkward = np.asarray(ak.any(awkward_mask, axis=1))
@@ -375,14 +375,21 @@ class TablesFilter:
         groups: (
             QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
         ) = None,
+        mask: np.ndarray | None = None,
+        awkward_mask: ak.Array | None = None,
         axis: Literal["obs", "var"] = "obs",
         **kwargs,
     ):
         self.table = table
         self.sampleid = sampleid
-        self.groups = QueryConfigSet.from_inputs(groups, **kwargs)
         self.axis = axis
-        self._selector = _AnnDataSelector(self.table, axis=axis)
+        self._selector = _AnnDataSelector(
+            table=self.table,
+            axis=self.axis,
+            awkward_query_masks=awkward_mask,
+            common_query_masks=mask,
+        )
+        self.groups = QueryConfigSet.from_inputs(groups, **kwargs)
 
     def _resolve_sample_mask(self, common_mask: np.ndarray) -> np.ndarray:
         """Get the sample mask for the table."""

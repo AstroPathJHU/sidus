@@ -396,6 +396,7 @@ def create_points(config: PointsConfig) -> dd.DataFrame:
     )
 
 
+@dataclass
 class AwkArrayConfig:
     """Configuration for generating synthetic Awkward Arrays.
 
@@ -453,7 +454,6 @@ class AnnDataConfig:
         sampleid: Sample ID to assign to all cells. Defaults to "test".
     """
 
-    dtype = "rna"
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
     n_cells: int = 100
     obs_cols: str | tuple | list | dict[str, list] = "total_counts"
@@ -476,9 +476,8 @@ class AnnDataConfig:
         "var_9",
         "var_10",
     )
-    with_attrs = True
-
-    #
+    with_attrs: bool = True
+    dtype: str = "rna"
     include_awkward: bool = False
     awkward_config: AwkArrayConfig = field(
         default_factory=lambda: AwkArrayConfig(
@@ -551,7 +550,6 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
     #
     return update_sidus_attrs(
         table,
-        table_key=f"{config.sampleid}_{config.dtype}",
         datatype_key=config.dtype,
         modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
         merged_key=MODALITYCONST.RNA_MERGED_KEY,
@@ -577,12 +575,12 @@ def copy_and_update_anndata(
     if drop_instance_key:
         old_instance_key = new_table.uns["spatialdata_attrs"]["instance_key"]
         new_table.obs = new_table.obs.drop(columns=[old_instance_key])
-    cell_ids = (
+    instance_ids = (
         config.instance_ids
         if config.instance_ids is not None
         else [f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)]
     )
-    new_table.obs[config.instance_key] = pd.Categorical(cell_ids)
+    new_table.obs[config.instance_key] = pd.Categorical(instance_ids)
     #
     new_table.obs["regions"] = pd.Categorical([config.regions] * config.n_cells)
     new_table.uns["spatialdata_attrs"] = {
@@ -596,7 +594,6 @@ def copy_and_update_anndata(
     #
     return update_sidus_attrs(
         new_table,
-        table_key=f"{config.sampleid}_{config.dtype}",
         datatype_key=config.dtype,
         modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
         merged_key=MODALITYCONST.RNA_MERGED_KEY,

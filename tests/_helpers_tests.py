@@ -123,7 +123,7 @@ def _mock_sdata(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
     )
     #
-    cell_ids = polygon_config.query("sampleid == @sampleid").index
+    instance_ids = polygon_config.query("sampleid == @sampleid").index
     #
     table = create_anndata(
         AnnDataConfig(
@@ -131,9 +131,10 @@ def _mock_sdata(
             dtype=dtype,
             obs_cols=obs_cols,
             n_cells=n_cells,
-            cell_ids=cell_ids.array,
+            instance_ids=instance_ids.array,
             with_attrs=with_attrs,
             include_awkward=include_awkward,
+            regions=f"{sampleid}_shapes",
         )
     )
     #
@@ -147,9 +148,9 @@ def _mock_sdata(
                 "another_column": np.arange(n_cells, dtype=float),
             },
             n_cells=n_cells,
-            cell_ids=cell_ids.array,
+            instance_ids=instance_ids.array,
             with_attrs=with_attrs,
-            regions=["dummy_shapes"],
+            regions="dummy_shapes",
             include_awkward=include_awkward,
         )
     )
@@ -200,7 +201,7 @@ def _mock_sdata_misaligned(
             with_attrs=True,
             instance_prefix=f"{sampleid_2}_spots_",
             instance_key="spots_id",
-            regions=[f"{sampleid_2}_shapes"],
+            regions=f"{sampleid_2}_shapes",
         ),
     )
     #
