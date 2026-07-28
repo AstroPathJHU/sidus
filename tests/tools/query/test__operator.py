@@ -1,6 +1,7 @@
 """tests for sidus.tools._operator.py."""
 
 import numpy as np
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
@@ -65,6 +66,7 @@ class TestQueryOperatorConstruction:
             ({"value": "CD8", "unknown": True}, "Extra inputs are not permitted"),
             ({"value": "CD8", "operation": "not"}, "Invalid query operator 'not'"),
             ({"value": ["CD8", "CD4"], "operation": "eq"}, "a single scalar value"),
+            ({"value": ["CD8", "CD4"], "operation": "ne"}, "a single scalar value"),
             ({"value": "high", "operation": "gt"}, "a single numeric value"),
             ({"value": ["CD8"], "operation": "between"}, "sequence of two"),
             ({"value": "1,2", "operation": "between"}, "sequence of two"),
@@ -84,30 +86,102 @@ class TestQueryOperatorConstruction:
             QueryOperator(value=1, operation=operation)
 
 
-class TestQueryOperatorNumpy:
+class TestQueryOperatorApply:
     """Tests for query operator mask application."""
 
     @pytest.mark.parametrize(
-        ("operation", "expected"),
+        "container",
         [
-            ("eq", [False, True, False]),
-            ("ne", [True, False, True]),
-            ("gt", [False, False, True]),
-            ("ge", [False, True, True]),
-            ("lt", [True, False, False]),
-            ("le", [True, True, False]),
+            pytest.param(np.asarray, id="numpy"),
+            pytest.param(pd.Series, id="pandas"),
         ],
     )
-    def test_apply_returns_expected_mask_for_scalar_operation(self, operation, expected):
-        """Supported scalar operations return value-level boolean masks."""
-        out = QueryOperator(value=2, operation=operation).apply(np.array([1, 2, 3]))
+    @pytest.mark.parametrize(
+        ("operation", "value", "expected"),
+        [
+            ("eq", 2, [False, True, False]),
+            ("ne", 2, [True, False, True]),
+            ("gt", 2, [False, False, True]),
+            ("ge", 2, [False, True, True]),
+            ("lt", 2, [True, False, False]),
+            ("le", 2, [True, True, False]),
+            ("in", [1, 3], [True, False, True]),
+            ("not_in", [1, 3], [False, True, False]),
+            ("between", [1, 2], [True, True, False]),
+        ],
+    )
+    def test_apply_returns_equivalent_mask_for_supported_containers(
+        self,
+        container,
+        operation,
+        value,
+        expected,
+    ):
+        """Supported operations have equivalent NumPy and pandas semantics."""
+        values = container([1, 2, 3])
 
-        np.testing.assert_array_equal(out, np.array(expected))
+        out = QueryOperator(value=value, operation=operation).apply(values)
 
-    def test_apply_returns_expected_mask_when_operation_is_between(self):
-        """BETWEEN applies inclusive lower and upper bounds."""
-        out = QueryOperator(value=[2, 4], operation="between").apply(np.array([1, 2, 3, 4, 5]))
-        np.testing.assert_array_equal(out, np.array([False, True, True, True, False]))
+        np.testing.assert_array_equal(np.asarray(out), expected)
+
+    @pytest.mark.parametrize(
+        ("operation", "value"),
+        [
+            ("eq", 2),
+            ("ne", 2),
+            ("gt", 2),
+            ("ge", 2),
+            ("lt", 2),
+            ("le", 2),
+            ("in", [1, 3]),
+            ("not_in", [1, 3]),
+            ("between", [1, 2]),
+        ],
+    )
+    def test_apply_returns_exact_complement_when_include_is_false(
+        self,
+        operation,
+        value,
+    ):
+        """Exclusion inverts the complete pandas matching mask."""
+        values = pd.Series([1, 2, 3], index=["a", "b", "c"])
+        included = QueryOperator(value=value, operation=operation).apply(values)
+        excluded = QueryOperator(
+            value=value,
+            operation=operation,
+            include=False,
+        ).apply(values)
+
+        pd.testing.assert_series_equal(excluded, ~included)
+
+    @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
+    def test_apply_noop_preserves_series_index(self, value):
+        """No-op pandas queries return an aligned all-true mask."""
+        values = pd.Series([1, 2, 3], index=["a", "b", "c"])
+
+        out = QueryOperator(value=value).apply(values)
+
+        expected = pd.Series(data=True, index=values.index)
+        pd.testing.assert_series_equal(out, expected)
+
+    @pytest.mark.parametrize(
+        "container",
+        [
+            pytest.param(np.asarray, id="numpy"),
+            pytest.param(pd.Series, id="pandas"),
+        ],
+    )
+    def test_apply_does_not_mutate_values_or_query_value(self, container):
+        """Applying a collection query leaves caller-owned inputs unchanged."""
+        values = container([1, 2, 3])
+        values_before = values.copy()
+        query_value = [1, 3]
+        query_value_before = query_value.copy()
+
+        QueryOperator(value=query_value, operation="in").apply(values)
+
+        np.testing.assert_array_equal(np.asarray(values), np.asarray(values_before))
+        assert query_value == query_value_before
 
 
 class TestQueryOperatorJoins:
@@ -115,7 +189,11 @@ class TestQueryOperatorJoins:
 
     @pytest.mark.parametrize(
         ("join", "expected"),
-        [("and", [False, False, True]), ("or", [True, True, True]), ("xor", [True, True, False])],
+        [
+            ("and", [False, False, True]),
+            ("or", [True, True, True]),
+            ("xor", [True, True, False]),
+        ],
     )
     def test_apply_join_returns_expected_mask_for_binary_join(self, join, expected):
         """Binary logical joins combine this and existing query masks."""

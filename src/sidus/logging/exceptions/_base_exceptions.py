@@ -75,6 +75,7 @@ class OperationInputError(SidusValidationError):
     EXPECTED: ClassVar[dict[str, str]] = {
         "all": "a single numeric value",
         "eq": "a single scalar value",
+        "ne": "a single scalar value",
         "between": "a sequence of two numeric values",
     }
 

@@ -191,18 +191,18 @@ class TestQueryConfigSet:
         out = QueryConfigSet(
             {
                 "phenotype": {
-                    "value": ["CD8", "Treg"],
+                    "value": "CD8",
                     "var_column": "phenotype",
                     "operation": "ne",
                 }
             }
         )
-        assert out[0].value == ["CD8", "Treg"]
+        assert out[0].value == "CD8"
         assert out[0].var_column == "phenotype"
         assert out[0].operator.operation == Operation.NE
         # serlialization returns the same mapping
         operator = {
-            "value": ["CD8", "Treg"],
+            "value": "CD8",
             "operation": "ne",
             "join": "and",
             "include": True,

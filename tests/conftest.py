@@ -14,6 +14,7 @@ import geopandas as gpd
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+from anndata import AnnData
 from shapely.geometry import Point
 from spatialdata import SpatialData
 from spatialdata.transformations.transformations import DataArray, Identity
@@ -21,8 +22,10 @@ from xarray import DataTree
 
 from tests._data import ConfigSettings
 from tests._factories import (
+    AnnDataConfig,
     ImageConfig,
     PolygonConfig,
+    create_anndata,
     create_axes,
     create_image,
     create_points,
@@ -77,7 +80,8 @@ def datafiles(tmp_path_factory):
     shutil.copytree(DATA_DIR, dst, dirs_exist_ok=True)
     #
     samples = pd.DataFrame(
-        [["pt15", "GSM5420749"], ["pt19", "GSM5420750"]], columns=["sampleid", "spatial_rna_id"]
+        [["pt15", "GSM5420749"], ["pt19", "GSM5420750"]],
+        columns=["sampleid", "spatial_rna_id"],
     )
 
     samples_path = dst / "samples.csv"
@@ -216,7 +220,9 @@ def image_multiscale() -> DataTree:
 def mock_image() -> DataArray:
     """Create a mock single image (3 channel)."""
     return create_image(
-        ImageConfig(shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"])
+        ImageConfig(
+            shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"]
+        )
     )
 
 
@@ -285,3 +291,20 @@ def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
         SpatialData object with image, table, and shapes.
     """
     return _mock_sdata(image=image_param)
+
+
+@pytest.fixture
+def mock_adata() -> AnnData:
+    """Create a labeled AnnData table for query behavior tests."""
+    return create_anndata(
+        AnnDataConfig(
+            obs_cols={
+                "group": ["A", "B", "A", "C"],
+                "score": [1, 2, 3, 4],
+            },
+            var_cols={
+                "feature_type": ["rna", "protein", "rna"],
+                "gene_id": ["ENSG1", "AB1", "ENSG2"],
+            },
+        )
+    )

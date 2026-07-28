@@ -8,7 +8,7 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData
-from anndata.acc import A, GraphMapAcc, LayerMapAcc, MetaAcc, MultiMapAcc
+from anndata.acc import A, GraphMapAcc, LayerAcc, LayerMapAcc, MetaAcc, MultiMapAcc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
 from sidus.tools.query._operator import LOGICAL_OPS, LogicalOperation, Operation
@@ -194,7 +194,7 @@ class _AnnDataSelector:
 
     def get_representation_acc_ref(
         self, query: QueryConfig
-    ) -> LayerMapAcc | MultiMapAcc | GraphMapAcc:
+    ) -> LayerAcc | LayerMapAcc | MultiMapAcc:
         """Get the representation of the table for the given query."""
         if query.layer_name in (None, "X"):
             return A.X

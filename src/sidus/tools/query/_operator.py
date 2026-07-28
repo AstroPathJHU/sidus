@@ -197,7 +197,7 @@ class QueryOperator(BaseModel):
             return self
         #
         if (
-            (self.operation == Operation.EQ and _is_seq(self.value))
+            (self.operation in (Operation.EQ, Operation.NE) and _is_seq(self.value))
             or (self.operation in _OPS and not isinstance(self.value, Number))
             or (self._is_between_invalid(self.operation, self.value))
         ):
@@ -210,12 +210,18 @@ class QueryOperator(BaseModel):
         return self.value is None or (isinstance(self.value, str) and self.value == self.ANY)
 
     def _eval_pandas_op(self, values: pd.Series) -> pd.Series:
-        """Apply the operator filter."""
+        """Apply the operator filter to a labeled Series."""
         if self.is_noop():
             return pd.Series(data=True, index=values.index)
+        if self.operation == Operation.IN:
+            return values.isin(self.value)
         if self.operation == Operation.NOT_IN:
             return ~values.isin(self.value)
-        return getattr(values, self.operation.value)(values, self.value)
+        if self.operation == Operation.BETWEEN:
+            # Model validation guarantees a two-item numeric sequence.
+            lower, upper = self.value  # pylint: disable=unpacking-non-sequence
+            return values.between(lower, upper, inclusive="both")
+        return getattr(values, self.operation.value)(self.value)
 
     def _eval_numpy_op(self, values: np.ndarray) -> np.ndarray:
         """Apply the operator filter."""
