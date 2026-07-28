@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from anndata import AnnData
+from anndata.acc import A
 from pydantic import BaseModel, RootModel, ValidationError
 
 from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
@@ -36,7 +37,10 @@ class TestQueryConfig:
             config.operator
             == config.operator
             == QueryOperator(
-                value=value, operation=expected_operation, join=LogicalOperation.OR, include=False
+                value=value,
+                operation=expected_operation,
+                join=LogicalOperation.OR,
+                include=False,
             )
         )
 
@@ -93,6 +97,15 @@ class TestQueryConfig:
             "x": 1,
         }
         assert QueryConfig(**config.to_dict()) == config
+
+    def test_get_query_keys_accepts_table_and_returns_value(self):
+        """`get_query_keys` returns the value for the query field in the table."""
+        table = AnnData(np.zeros((2, 1)))
+        table.obs["phenotype"] = ["A", "B"]
+        config = QueryConfig(field="phenotype")
+
+        assert config.get_query_keys(table, "test") == A.obs
+        assert config.get_query_keys(table) == A.obs
 
     @pytest.mark.parametrize(
         ("flat_input", "error_msg"),
@@ -177,13 +190,24 @@ class TestQueryConfigSet:
         assert out[0].field == "phenotype"
         #
         out = QueryConfigSet(
-            {"phenotype": {"value": ["CD8", "Treg"], "var_column": "phenotype", "operation": "ne"}}
+            {
+                "phenotype": {
+                    "value": ["CD8", "Treg"],
+                    "var_column": "phenotype",
+                    "operation": "ne",
+                }
+            }
         )
         assert out[0].value == ["CD8", "Treg"]
         assert out[0].var_column == "phenotype"
         assert out[0].operator.operation == Operation.NE
         # serlialization returns the same mapping
-        operator = {"value": ["CD8", "Treg"], "operation": "ne", "join": "and", "include": True}
+        operator = {
+            "value": ["CD8", "Treg"],
+            "operation": "ne",
+            "join": "and",
+            "include": True,
+        }
         assert out.model_dump(mode="json") == [
             {
                 "field": "phenotype",
@@ -223,7 +247,9 @@ class TestQueryConfigSet:
             {
                 **serialized_query,
                 "operator": (
-                    dict(serialized_query["operator"]) if "operator" in serialized_query else None
+                    dict(serialized_query["operator"])
+                    if "operator" in serialized_query
+                    else None
                 ),
             }
         ]
@@ -235,13 +261,19 @@ class TestQueryConfigSet:
         assert out[0].operator.operation == Operation.NE
         assert serialized == expected
 
-    def test_is_table_valid_returns_false_when_any_query_is_missing(self):
+    def test_is_table_valid_returns_false_under_conditions(self):
         """Table validity requires every query to resolve."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
         config_set = QueryConfigSet(["phenotype", "missing"])
-
+        # missing field in table returns False
         assert not config_set.is_table_valid("test", table)
+        # none table returns True for compatibility with other
+        # annotated elements
+        assert config_set.is_table_valid("shape", None)
+        # table is not an AnnData object returns True for
+        # compatibility with other annotated elements
+        assert config_set.is_table_valid("shape", object())
 
     def test_update_queries_updates_known_fields_respects_on_queries(self):
         """Query-set updates preserve query count and update known fields."""
@@ -270,10 +302,7 @@ class TestQueryConfigSet:
         with pytest.raises(ValidationError, match="received both named and alias 'field'"):
             QueryConfigSet.model_validate({"phenotype": {"field": "other"}})
 
-    def test_update_queries_rejects_unknown_key(self):
-        """Query updates preserve the actionable unknown-key error."""
         config_set = QueryConfigSet("phenotype")
-
         with pytest.raises(AttributeError, match="QueryConfig has no attribute 'unknown'"):
             config_set.update_queries("unknown", "value")
 
@@ -326,7 +355,10 @@ class TestQueryConfigNormalizer:
         assert serialized["column"][0][0]["field"] == "phenotype"
         assert [item["field"] for item in serialized["groups"][0]] == ["response", "other"]
         assert serialized["column"][0][0]["operator"]["value"] == ["CD8", "Treg"]
-        assert [item["operator"]["value"] for item in serialized["groups"][0]] == [[1, 2, 3], None]
+        assert [item["operator"]["value"] for item in serialized["groups"][0]] == [
+            [1, 2, 3],
+            None,
+        ]
         # Test that model_validate returns itself
         out = QueryConfigNormalizer.model_validate(normalizer)
         assert out == normalizer

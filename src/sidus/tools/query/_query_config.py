@@ -18,20 +18,13 @@ from sidus.utils._utils import _is_seq, _parse_dataclass_fields
 class QueryConfig(BaseModel):
     """Represent one immutable, normalized table query specification."""
 
-    FLAT_OPERATOR_KEYS: ClassVar[tuple[str, ...]] = (
-        "value",
-        "operation",
-        "join",
-        "include",
-    )
     VALUE_KEY_ERROR: ClassVar[str] = (
-        "Query config for {field!r} received both named and alias "
-        "{field!r} with different values value: {value!r} and alias: "
-        "{alias!r}."
+        "Query config for '%s' received both named and alias "
+        "'%s' with different values value: '%s' and alias: '%s'."
     )
     MIXED_OPERATOR_ERROR: ClassVar[str] = (
-        "Query config for {field!r} cannot combine nested 'operator' with "
-        "flat operator keys {keys!r}. Use one representation."
+        "Query config for '%s' cannot combine nested 'operator' with "
+        "flat operator keys '%s'. Use one representation."
     )
 
     field: str | None = None
@@ -54,7 +47,7 @@ class QueryConfig(BaseModel):
             return value, kwargs
         if value in (None, kwargs.get(field)):
             return kwargs.pop(field), kwargs
-        msg = QueryConfig.VALUE_KEY_ERROR.format(field=field, value=value, alias=kwargs[field])
+        msg = QueryConfig.VALUE_KEY_ERROR % (field, "value", value, kwargs[field])
         raise ValueError(msg)
 
     @model_validator(mode="before")
@@ -65,7 +58,7 @@ class QueryConfig(BaseModel):
             return data
         #
         d = dict(data)
-        flat = {key: d.pop(key) for key in cls.FLAT_OPERATOR_KEYS if key in d}
+        flat = {key: d.pop(key) for key in QueryOperator.model_fields if key in d}
         parsed = _parse_dataclass_fields(cls, d)
         #
         field = parsed.get("field")
@@ -77,7 +70,7 @@ class QueryConfig(BaseModel):
             flat.update(value=value)
         #
         if "operator" in parsed and flat:
-            msg = cls.MIXED_OPERATOR_ERROR.format(field=field, keys=sorted(flat))
+            msg = cls.MIXED_OPERATOR_ERROR % (field, sorted(flat))
             raise ValueError(msg)
         #
         if "operator" not in parsed:
@@ -118,9 +111,8 @@ class QueryConfig(BaseModel):
             ``"var"``, or ``None`` when this query does not apply to the
             table.
         """
-        dtype = get_sidus_keys(table)[0]
         if (None in (element_id, self.table_name) or self.table_name == element_id) and (
-            None in (self.dtype, dtype) or self.dtype == dtype
+            self.dtype is None or self.dtype == get_sidus_keys(table)[0]
         ):
             return _get_one_table_value_key(
                 table, self.field, self.var_column, required=strict
@@ -181,9 +173,7 @@ class QueryConfigSet(RootModel):
         if isinstance(value, Mapping):
             mapping = dict(value)
             if "field" in mapping and mapping["field"] != field:
-                msg = QueryConfig.VALUE_KEY_ERROR.format(
-                    field="field", value=field, alias=mapping["field"]
-                )
+                msg = QueryConfig.VALUE_KEY_ERROR % (field, "field", field, mapping["field"])
                 raise ValueError(msg)
             mapping.pop("field", None)
             return {"field": field, **mapping}
@@ -257,7 +247,7 @@ class QueryConfigSet(RootModel):
 
     def update_queries(self, key: str, value: Any, on_queries: Self | None = None) -> Self:
         """Update a query in the set, returning a new query set with the updated value."""
-        known_keys = set(QueryConfig.model_fields) | set(QueryConfig.FLAT_OPERATOR_KEYS)
+        known_keys = set(QueryConfig.model_fields) | set(QueryOperator.model_fields)
         if key not in known_keys:
             msg = f"QueryConfig has no attribute {key!r}."
             raise AttributeError(msg)
@@ -282,15 +272,14 @@ class QueryConfigSet(RootModel):
             table: Table to check for query keys.
 
         Returns:
-            True if ALL queries can be resolved against the table,
-            False otherwise. Also True if the table is given but
-            is not an AnnData object for compatibility with other
-            annotated elements.
+            True if ALL queries can be resolved against the table, False otherwise.
+            Also True if the table is given but is not an AnnData object for compatibility
+            with other annotated elements.
         """
-        if element_id is not None and table is None and not isinstance(table, AnnData):
+        if table is None or not isinstance(table, AnnData):
             return True
-        return not any(
-            query.get_query_keys(table=table, element_id=element_id, strict=False) is None
+        return all(
+            query.get_query_keys(table=table, element_id=element_id) is not None
             for query in self
         )
 
