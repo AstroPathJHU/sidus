@@ -7,6 +7,7 @@ from typing import Any
 
 import awkward as ak
 import numpy as np
+import pandas as pd
 from anndata import AnnData
 from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
 from spatialdata import SpatialData
@@ -282,7 +283,7 @@ class TablesHandler(DataHandlerBase):
         sampleid: str | int | None = None,
         table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None,
         **kwargs,
-    ) -> np.ndarray:
+    ) -> pd.Series | np.ndarray | ak.Array | None:
         """Get the data from a table (defaults to :attr:`~.TablesHandler.table_name`)."""
         return self.tables_selector(table_name, sampleid, **kwargs).select_from_queries(
             table_key=table_key

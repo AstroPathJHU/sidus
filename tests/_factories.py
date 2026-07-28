@@ -6,9 +6,9 @@ sample sizes, etc.). All random generation uses a fixed seed for
 reproducibility.
 """
 
+import random
 from dataclasses import dataclass, field
 from pathlib import Path
-from random import random
 
 import awkward as ak
 import dask.array as da

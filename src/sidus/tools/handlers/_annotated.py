@@ -14,8 +14,7 @@ from spatialdata import SpatialData
 from spatialdata.models import ShapesModel, get_table_keys
 from spatialdata.transformations import Identity
 
-from sidus.shared._constants import SpatialCONST, SpatialDataCONST
-from sidus.shared._constants.pkgconst import SpatialImageCONST
+from sidus.shared._constants import SpatialCONST, SpatialDataCONST, SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import PointsElement, ShapesElement

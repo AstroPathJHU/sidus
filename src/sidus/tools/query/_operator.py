@@ -174,12 +174,12 @@ class QueryOperator(BaseModel):
         return operation
 
     @staticmethod
-    def _is_between_valid(value: Sequence[Number]) -> bool:
+    def _is_between_invalid(operation: Operation, value: Sequence[Number]) -> bool:
         """Return whether the value is valid for a BETWEEN operation."""
-        return (
-            _is_seq(value)
-            and len(value) == QueryOperator.N_BETWEEN
-            and all(isinstance(v, Number) for v in value)
+        return operation == Operation.BETWEEN and (
+            not _is_seq(value)
+            or len(value) != QueryOperator.N_BETWEEN
+            or not all(isinstance(v, Number) for v in value)
         )
 
     @model_validator(mode="after")
@@ -191,7 +191,7 @@ class QueryOperator(BaseModel):
         if (
             (self.operation == Operation.EQ and _is_seq(self.value))
             or (self.operation in _OPS and not isinstance(self.value, Number))
-            or (self.operation == Operation.BETWEEN and not self._is_between_valid(self.value))
+            or (self._is_between_invalid(self.operation, self.value))
         ):
             raise OperationInputError(self.operation, self.value)
         #

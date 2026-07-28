@@ -158,7 +158,7 @@ def _validate_x(_x: np.ndarray | csr_matrix | ak.Array) -> None:
 
     Will be removed once validated.
     """
-    if (
+    if (  # pylint: disable=too-many-boolean-expressions
         (isinstance(_x, np.ndarray) and _x.base is not None)
         or isspmatrix_coo(_x)
         or issparse(_x)
@@ -270,7 +270,7 @@ class _AnnDataSelector:
 
     def select(
         self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+    ) -> pd.Series | np.ndarray | ak.Array:
         """Returns the data from the specified element.
 
         Args:
@@ -333,7 +333,7 @@ class TablesSelector:
 
     def select_from_queries(
         self, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | csr_matrix | ak.Array | None:
+    ) -> pd.Series | np.ndarray | None:
         """Returns the data from the specified element."""
         if not self.columns:
             return None
@@ -350,9 +350,7 @@ class TablesSelector:
                 d = self._selector.get_layers(query, idx=query.operator.apply(d))
             data.append(d)
         #
-        if not data:
-            return None
-        return np.concatenate(data, axis=0)
+        return None if not data else data[0] if len(data) == 1 else np.concatenate(data, axis=0)
 
 
 class TablesFilter:

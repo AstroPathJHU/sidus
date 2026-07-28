@@ -340,11 +340,11 @@ def _get_one_table_value_key(
             return a
     to_verify = column if column is not None else var_column
     for a in A.ATTRS:
-        if (getattr(A, a)[to_verify]) in table:
+        if getattr(A, a)[to_verify] in table:
             return getattr(A, a)
     pfx = column.split(":", 1)
     for a in (A.obsm, A.varm):
-        if (a[pfx[0]]) in table:
+        if a[pfx[0]] in table:
             return a
     if not required:
         return None
