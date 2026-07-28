@@ -315,7 +315,7 @@ class DenoiseCorrection(NoiseShiftBase):
             "noise_variance": np.var(_x[is_negative]),
         }
         #
-        return _x, denoise_factors  # pylint:disable = inconsistent-return-statements
+        return _x, denoise_factors
 
 
 class SampleAlignment(NoiseShiftBase):

@@ -58,7 +58,7 @@ class QueryConfig(BaseModel):
             return data
         #
         d = dict(data)
-        flat = {key: d.pop(key) for key in QueryOperator.model_fields if key in d}
+        flat = {key: d.pop(key) for key in list(QueryOperator.model_fields) if key in d}
         parsed = _parse_dataclass_fields(cls, d)
         #
         field = parsed.get("field")
@@ -247,17 +247,18 @@ class QueryConfigSet(RootModel):
 
     def update_queries(self, key: str, value: Any, on_queries: Self | None = None) -> Self:
         """Update a query in the set, returning a new query set with the updated value."""
-        known_keys = set(QueryConfig.model_fields) | set(QueryOperator.model_fields)
-        if key not in known_keys:
+        if key not in list(QueryConfig.model_fields):
             msg = f"QueryConfig has no attribute {key!r}."
             raise AttributeError(msg)
         #
-        queries = []
-        for query in self:
-            if on_queries is None or query in on_queries:
-                queries.append(QueryConfig(**{**query.to_dict(), key: value}))
-            else:
-                queries.append(query)
+        queries = [
+            (
+                QueryConfig(**{**query.to_dict(), key: value})
+                if on_queries is None or query in on_queries
+                else query
+            )
+            for query in self
+        ]
         #
         updated = QueryConfigSet(queries)
         updated._source_token = self.source_token  # pylint: disable=protected-access

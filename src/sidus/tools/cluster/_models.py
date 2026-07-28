@@ -59,7 +59,7 @@ class GraphConvolution1L(nn.Module):
         z = (
             torch_sparse.mm(a_hat, support)  # pylint: disable=not-callable
             if a_hat.is_sparse
-            else a_hat.mm(support)  # pylint: disable=not-callable
+            else a_hat.mm(support)
         )
         if self.bias is not None:
             z = z + self.bias
