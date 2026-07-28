@@ -19,7 +19,7 @@ class TestShapesHandler:
         #
         bounds = shape_handler.get_bounds()
         bbox = [int(a) for a in tuple(bounds) if a is not None]
-        assert bbox == [0, 3, 0, 4]
+        assert bbox == [0, 12, 0, 7]
         #
         if column is not None:
             assert column in shape.columns
@@ -30,13 +30,11 @@ class TestShapesHandler:
             # also add the column input from table to the shape
             # only instance keys in the updated joined table
             # should be added as rows in the shape
-            assert shape.shape == (3, c + 2)
+            assert shape.shape == (50, c + 2)
         else:
             assert shape.shape == (r, c + 1)
 
-    def test_should_return_shape_outputs_when_multiple_shapes_are_selected(
-        self, mock_sdata
-    ):
+    def test_should_return_shape_outputs_when_multiple_shapes_are_selected(self, mock_sdata):
         """`get_shapes` returns output for each selected shape."""
         mock_sdata["other_shapes"] = mock_sdata["test_shapes"].copy()
 
@@ -72,9 +70,7 @@ class TestShapesHandler:
             assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
             #
-            extent_dict = get_extent(
-                shapes[element_id], shape_handler.get_coordinate_system()
-            )
+            extent_dict = get_extent(shapes[element_id], shape_handler.get_coordinate_system())
             #
             xs = extent_dict["x"]
             ys = extent_dict["y"]
@@ -118,7 +114,7 @@ class TestShapesHandler:
         bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
         assert bbox_out == bbox
         #
-        assert shape.shape == (6, 6)
+        assert shape.shape == (16, 6)
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox

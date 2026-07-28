@@ -92,7 +92,7 @@ def _mock_sdata(
     obs_cols: str | Mapping[str, list] = "total_counts",
     *,
     with_attrs=True,
-    n_cells=3,
+    n_cells=50,
     n_extra_samples=1,
     include_awkward=False,
 ):
@@ -175,7 +175,7 @@ def _mock_sdata_misaligned(
     dtype="rna",
     obs_cols: str | Mapping[str, list] = "total_counts",
     *,
-    n_cells=3,
+    n_cells=50,
     n_extra_samples=1,
 ):
     """Adds a second table and shape to mock_sdata with misaligned shapes.

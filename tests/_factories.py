@@ -6,7 +6,6 @@ sample sizes, etc.). All random generation uses a fixed seed for
 reproducibility.
 """
 
-import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -409,7 +408,7 @@ class AwkArrayConfig:
 
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
     n_cells: int = 100
-    avg_records_per_cell: int = 10
+    avg_records_per_cell: int = 1
     axis: str = "obs"
 
 
@@ -424,19 +423,21 @@ def create_awkward_array(config: AwkArrayConfig) -> ak.Array:
         Awkward Array with variable-length records per cell.
     """
     rng = np.random.default_rng(seed=config.seed)
-    n_cells = int(config.n_cells / 3)
     # Generate random lengths for each cell based on a Poisson distribution
-    lengths = rng.poisson(lam=config.avg_records_per_cell, size=n_cells)
+    lengths = rng.poisson(lam=config.avg_records_per_cell, size=config.n_cells)
+    # random levels of variables in each record
+    variables = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
     # Generate random data for each record
     data = []
     for length in lengths:
-        data.append(
-            ak.Array([{"a": rng.integers(0, 10), "b": rng.integers(0, 10)} for _ in range(length)])
-        )
-        data.append(ak.Array([{"a": rng.integers(0, 10)} for _ in range(length)]))
-        data.append(ak.Array([]))
-    rng = random.Random(config.seed * 5)  # Use the same seed for shuffling
-    rng.shuffle(data)
+        cell = []
+        for _ in range(length):
+            current_vars = rng.choice(
+                variables, size=rng.integers(0, len(variables)), replace=False
+            )
+            record = {v: rng.integers(0, 10) for v in current_vars}
+            cell.append(record)
+        data.append(ak.Array([cell]))
     return ak.Array(data)
 
 
@@ -479,14 +480,7 @@ class AnnDataConfig:
     with_attrs: bool = True
     dtype: str = "rna"
     include_awkward: bool = False
-    awkward_config: AwkArrayConfig = field(
-        default_factory=lambda: AwkArrayConfig(
-            seed=ConfigSettings.DEFAULT_RANDOM_SEED,
-            n_cells=100,
-            avg_records_per_cell=10,
-            axis="obs",
-        )
-    )
+    awkward_config: AwkArrayConfig | None = None
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData:
@@ -535,6 +529,8 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         )
     #
     if config.include_awkward:
+        if config.awkward_config is None:
+            config.awkward_config = AwkArrayConfig(seed=config.seed, n_cells=config.n_cells)
         awk_array = create_awkward_array(config.awkward_config)
         table.obsm["awk"] = awk_array
     #
