@@ -190,7 +190,9 @@ class XeniumSample(PathUtils):
 
     def _parse_xenium_analyzer_specs(self) -> None:
         """Parse the xenium analyzer specs file and version."""
-        with Path.open(self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8") as f:
+        with Path.open(
+            self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8"
+        ) as f:
             self.specs = loads(f.read())
         self.xenium_version = _parse_version_of_xenium_analyzer(self.specs, hide_warning=False)
 
@@ -235,7 +237,9 @@ class XeniumSample(PathUtils):
         zgroup = zarr.open(store, mode="r")
         # this is in version greater than 2.0.0
         x = zgroup["cell_summary"]
-        adata.obs[XeniumCONST.Z_LEVEL] = x[:, x.attrs["column_names"].index(XeniumCONST.Z_LEVEL)]
+        adata.obs[XeniumCONST.Z_LEVEL] = x[
+            :, x.attrs["column_names"].index(XeniumCONST.Z_LEVEL)
+        ]
         adata.obs[XeniumCONST.NUCLEUS_COUNT] = x[
             :, x.attrs["column_names"].index(XeniumCONST.NUCLEUS_COUNT)
         ]
@@ -387,7 +391,9 @@ class XeniumSample(PathUtils):
         self._load_cells_table(sdata)
         #
         self._load_polygons(sdata, self.paths.cells_boundaries, XeniumCONST.CELLS_BOUNDARIES)
-        self._load_polygons(sdata, self.paths.nucleus_boundaries, XeniumCONST.NUCLEUS_BOUNDARIES)
+        self._load_polygons(
+            sdata, self.paths.nucleus_boundaries, XeniumCONST.NUCLEUS_BOUNDARIES
+        )
         self._load_transcripts(sdata)
 
         # sidus keys

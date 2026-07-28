@@ -6,6 +6,7 @@ sample sizes, etc.). All random generation uses a fixed seed for
 reproducibility.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -310,8 +311,18 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
         fwd = np.array([[1.0, 0.0, 5.0], [0.0, 1.0, -5.0], [0.0, 0.0, 1.0]])
         inv = np.linalg.inv(fwd)
         #
-        forward = Sequence([image_fwd, Affine(fwd, input_axes=("y", "x"), output_axes=("y", "x"))])
-        inverse = Sequence([Affine(inv, input_axes=("y", "x"), output_axes=("y", "x")), image_inv])
+        forward = Sequence(
+            [
+                image_fwd,
+                Affine(fwd, input_axes=("y", "x"), output_axes=("y", "x")),
+            ]
+        )
+        inverse = Sequence(
+            [
+                Affine(inv, input_axes=("y", "x"), output_axes=("y", "x")),
+                image_inv,
+            ]
+        )
         #
         return {config.name: Bijection(forward=forward, inverse=inverse)}
     #
@@ -388,10 +399,17 @@ def create_points(config: PointsConfig) -> dd.DataFrame:
     genes = rng.choice(config.phenotypes, size=arr.shape[0])
     annos = np.tile(np.array(list(map(str, range(config.annos)))), 2)[: config.count]
     annotation = pd.DataFrame(
-        {config.feature_key: genes, config.second: annos, config.instance_key: points_assignment0},
+        {
+            config.feature_key: genes,
+            config.second: annos,
+            config.instance_key: points_assignment0,
+        },
     )
     return PointsModel.parse(
-        arr, annotation=annotation, feature_key=config.feature_key, instance_key=config.instance_key
+        arr,
+        annotation=annotation,
+        feature_key=config.feature_key,
+        instance_key=config.instance_key,
     )
 
 
@@ -456,7 +474,7 @@ class AnnDataConfig:
     """
 
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
-    n_cells: int = 100
+    n_cells: int = 4
     obs_cols: str | tuple | list | dict[str, list] = "total_counts"
     sampleid: str = "test"
     regions: str = f"{sampleid}_shapes"
@@ -465,22 +483,33 @@ class AnnDataConfig:
     instance_prefix: str = f"{sampleid}_cell_"
     #
     var_cols: str | tuple | list | dict[str, list] = "var_col"
-    var_ids: tuple[str] | None = (
-        "var_1",
-        "var_2",
-        "var_3",
-        "var_4",
-        "var_5",
-        "var_6",
-        "var_7",
-        "var_8",
-        "var_9",
-        "var_10",
-    )
+    var_ids: tuple[str] | None = ("PDL1", "PD1", "control")
+    x: np.ndarray | None = None
+    layers: Mapping[str, np.ndarray] | None = None
+    obsm: Mapping[str, np.ndarray | ak.Array] | None = None
+    varm: Mapping[str, np.ndarray | ak.Array] | None = None
+    obsp: Mapping[str, np.ndarray | ak.Array] | None = None
+    varp: Mapping[str, np.ndarray | ak.Array] | None = None
     with_attrs: bool = True
     dtype: str = "rna"
     include_awkward: bool = False
     awkward_config: AwkArrayConfig | None = None
+
+    def __post_init__(self):
+        if self.x is None:
+            self.x = np.arange(self.n_cells * 3).reshape(self.n_cells, len(self.var_ids))
+        if self.layers is None:
+            self.layers = {"raw": np.arange(100, 112).reshape(self.n_cells, len(self.var_ids))}
+        if self.obsm is None:
+            self.obsm = {"embedding": np.arange(8).reshape(self.n_cells, 2)}
+        if self.varm is None:
+            self.varm = {"loadings": np.arange(6).reshape(len(self.var_ids), 2)}
+        if self.obsp is None:
+            self.obsp = {"connectivities": np.arange(16).reshape(self.n_cells, self.n_cells)}
+        if self.varp is None:
+            self.varp = {
+                "connectivities": np.arange(9).reshape(len(self.var_ids), len(self.var_ids))
+            }
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData:
@@ -493,6 +522,20 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         Synthetic AnnData object.
     """
     table = AnnData(np.zeros((config.n_cells, len(config.var_ids) if config.var_ids else 10)))
+    mapping_data = (
+        (config.layers, table.layers),
+        (config.obsm, table.obsm),
+        (config.varm, table.varm),
+        (config.obsp, table.obsp),
+        (config.varp, table.varp),
+    )
+    for mapping, data in mapping_data:
+        if mapping is not None:
+            for name, arr in mapping.items():
+                data[name] = arr
+    #
+    if config.x is not None:
+        table.X = config.x
     #
     var_cols = [config.var_cols] if isinstance(config.var_cols, str) else config.var_cols
     var_vals = (
@@ -501,32 +544,26 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         else var_cols
     )
     for col, vals in var_vals.items():
-        if all(isinstance(v, str) for v in vals):
-            table.var[col] = pd.Categorical(vals)
-        else:
-            table.var[col] = vals
+        table.var[col] = (
+            pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
+        )
     #
     obs_cols = [config.obs_cols] if isinstance(config.obs_cols, str) else config.obs_cols
-    #
     obs_vals = (
         {col: [i * 5 for i in range(1, config.n_cells + 1)] for col in obs_cols}
         if isinstance(obs_cols, list | tuple)
         else obs_cols
     )
-    #
     for col, vals in obs_vals.items():
-        if all(isinstance(v, str) for v in vals):
-            table.obs[col] = pd.Categorical(vals)
-        else:
-            table.obs[col] = vals
-
-    #
-    if config.instance_ids is not None:
-        table.obs[config.instance_key] = pd.Categorical(config.instance_ids)
-    else:
-        table.obs[config.instance_key] = pd.Categorical(
-            [f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)]
+        table.obs[col] = (
+            pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
         )
+    #
+    table.obs[config.instance_key] = (
+        pd.Categorical([f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)])
+        if config.instance_ids is None
+        else pd.Categorical(config.instance_ids)
+    )
     #
     if config.include_awkward:
         if config.awkward_config is None:
@@ -541,15 +578,16 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         "region": [config.regions],
     }
     #
-    if not config.with_attrs:
-        return table
-    #
-    return update_sidus_attrs(
-        table,
-        datatype_key=config.dtype,
-        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-        merged_key=MODALITYCONST.RNA_MERGED_KEY,
-        sampleid=config.sampleid,
+    return (
+        table
+        if not config.with_attrs
+        else update_sidus_attrs(
+            table,
+            datatype_key=config.dtype,
+            modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
+            merged_key=MODALITYCONST.RNA_MERGED_KEY,
+            sampleid=config.sampleid,
+        )
     )
 
 

@@ -15,7 +15,11 @@ class ImageReadInputError(SidusTypeError):
 
     def __init__(self, path, *, is_reader=False):
         input_type = "image reader" if is_reader else "image"
-        msg = "a reader for " + self.INVALID_IMAGE_INPUT if is_reader else self.INVALID_IMAGE_INPUT
+        msg = (
+            "a reader for " + self.INVALID_IMAGE_INPUT
+            if is_reader
+            else self.INVALID_IMAGE_INPUT
+        )
         super().__init__(input_type, msg, path)
 
 
@@ -73,7 +77,9 @@ class OMEZarrTransformError(SidusValueError):
 class DisplacementFieldReadError(SidusValueError):
     """Raised when a displacement field is invalid."""
 
-    INVALID_DISPLACEMENT_ENTRIES = "Invalid displacement field. Expected %s. Found '%s' in '%s'. "
+    INVALID_DISPLACEMENT_ENTRIES = (
+        "Invalid displacement field. Expected %s. Found '%s' in '%s'. "
+    )
 
     def __init__(self, mode, entries, path):
         super().__init__(self.INVALID_DISPLACEMENT_ENTRIES, (mode, entries, path))

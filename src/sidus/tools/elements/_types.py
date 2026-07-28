@@ -90,7 +90,9 @@ class DataElementType(BaseStrEnum):
         raise ElementTypeError(element_type)
 
     @classmethod
-    def from_data(cls, data: Any, *, coordinate_system: str | bool | None = None) -> Self | None:
+    def from_data(
+        cls, data: Any, *, coordinate_system: str | bool | None = None
+    ) -> Self | None:
         """Return the element type for a direct spatial element object.
 
         The element is first validated for a coordinate system. In brief

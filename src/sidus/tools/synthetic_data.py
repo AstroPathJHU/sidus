@@ -104,9 +104,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         # equalize region pcts to be relative to the tissue mask
         total_pct = sum(self.region_pcts)
         if total_pct > self.MAX_PCT:
-            self.region_pcts = [
-                self.MAX_PCT * pct / total_pct for pct in self.region_pcts
-            ]
+            self.region_pcts = [self.MAX_PCT * pct / total_pct for pct in self.region_pcts]
         #
         self._tissue_mask = None
         self._region_mask = None
@@ -115,9 +113,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     def tissue_mask(self) -> np.ndarray:
         """Generate a synthetic tissue mask."""
         if self._tissue_mask is None:
-            tissue_mask = self._generate_mask(
-                sigma=self.tissue_sigma, pct=self.tissue_pct
-            )
+            tissue_mask = self._generate_mask(sigma=self.tissue_sigma, pct=self.tissue_pct)
             # add edge buffer
             self._tissue_mask = np.zeros(self.shape, dtype=bool)
             self._tissue_mask[

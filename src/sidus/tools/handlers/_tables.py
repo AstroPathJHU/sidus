@@ -50,7 +50,9 @@ class TablesHandler(DataHandlerBase):
         """
         self.layer_name = None
         #
-        self.sidus_key_groups = _get_table_groups(self.sdata.tables, elements=self.element_ids())
+        self.sidus_key_groups = _get_table_groups(
+            self.sdata.tables, elements=self.element_ids()
+        )
         #
         key_table_name = self._find_table_for_keys_inference(dtype)
         if key_table_name is not None:
@@ -60,7 +62,8 @@ class TablesHandler(DataHandlerBase):
         #
         if dtype is not None and dtype != keys[0]:
             msg = (
-                f"datatype key of detected table ({keys[0]}) does not match dtype input ({dtype})."
+                f"datatype key of detected table ({keys[0]}) does"
+                f" not match dtype input ({dtype})."
             )
             raise ValueError(msg)
         self.dtype: str = keys[0]
@@ -184,7 +187,9 @@ class TablesHandler(DataHandlerBase):
         return lookup_element(elements, table_name, sampleid, expected=True)
 
     def _resolve_table_name(
-        self, table_name: str | list[str] | AnnData | None = None, sampleid: str | int | None = None
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
     ) -> str:
         """Resolve the table name from the input `table_name` or `sampleid`.
 
@@ -214,7 +219,9 @@ class TablesHandler(DataHandlerBase):
         return tables[0]
 
     def table(
-        self, table_name: str | list[str] | AnnData | None = None, sampleid: str | int | None = None
+        self,
+        table_name: str | list[str] | AnnData | None = None,
+        sampleid: str | int | None = None,
     ) -> AnnData:
         """Get one table (defaults to :attr:`~.TablesHandler.table_name`)."""
         if isinstance(table_name, AnnData):
@@ -228,7 +235,10 @@ class TablesHandler(DataHandlerBase):
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
         groups: (
-            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
         ) = None,
         **kwargs,
     ) -> TablesFilter:
@@ -245,12 +255,17 @@ class TablesHandler(DataHandlerBase):
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
         groups: (
-            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
         ) = None,
         **kwargs,
     ) -> tuple[np.ndarray | None, ak.Array | None]:
         """Get a filtered table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        return self.tables_filter(table_name, sampleid, groups=groups, **kwargs).get_group_masks()
+        return self.tables_filter(
+            table_name, sampleid, groups=groups, **kwargs
+        ).get_group_masks()
 
     def tables_selector(
         self,
@@ -385,7 +400,8 @@ class TablesHandler(DataHandlerBase):
                 func(*args, **kwargs)
             except Exception as e:
                 msg = (
-                    f"Error applying {cls.__name__}.{method.__name__} to table {c_table_name}: {e}"
+                    f"Error applying {cls.__name__}.{method.__name__} "
+                    f"to table {c_table_name}: {e}"
                 )
                 raise RuntimeError(msg) from e
 

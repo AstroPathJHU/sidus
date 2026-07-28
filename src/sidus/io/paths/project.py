@@ -83,7 +83,9 @@ class ProjectSpatialPaths(PathUtils):
     @project.setter
     def project(self, value: Path | str | None):
         self.__project = (
-            value if value is None else self._resolve_relative_path(input_path=value, validate=True)
+            value
+            if value is None
+            else self._resolve_relative_path(input_path=value, validate=True)
         )
 
     @property

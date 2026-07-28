@@ -111,7 +111,8 @@ def _get_std_title(s):
     words = s.replace("_", " ").split()
     #
     title = " ".join(
-        word if any(letter.isupper() for letter in word) else word.capitalize() for word in words
+        word if any(letter.isupper() for letter in word) else word.capitalize()
+        for word in words
     )
     return title.strip()
 
@@ -515,7 +516,9 @@ class StratifiedSampler:
         if residual_n > 0 and eligible:
             total_remaining = sum(extra for _, extra in eligible)
             for group, extra in eligible:
-                leftover = np.setdiff1d(group_indices[group], result[group], assume_unique=True)
+                leftover = np.setdiff1d(
+                    group_indices[group], result[group], assume_unique=True
+                )
                 n_extra = min(
                     round(residual_n * extra / total_remaining),
                     len(leftover),

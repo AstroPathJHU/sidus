@@ -146,7 +146,8 @@ class SpatialPlot:
         """Return resolved coordinate system for the active plotting context."""
         if self.ehandler is None:
             resolution_error_msg = (
-                "Elements are not resolved. Resolve elements first to access coordinate system."
+                "Elements are not resolved. Resolve elements "
+                "first to access coordinate system."
             )
             raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
@@ -246,7 +247,9 @@ class SpatialPlot:
             p.breakable()
             p.text("with Elements:")
         #
-        selected_types = set(self.ehandler.element_types).intersection(self._element_types_to_plot)
+        selected_types = set(self.ehandler.element_types).intersection(
+            self._element_types_to_plot
+        )
         #
         for element_type in DataElementType.spatial():
             if element_type not in selected_types:
@@ -391,7 +394,9 @@ class SpatialPlot:
         self.resolve()
         self.plot_context.create_axes()
         #
-        selected_types = set(self.ehandler.element_types).intersection(self._element_types_to_plot)
+        selected_types = set(self.ehandler.element_types).intersection(
+            self._element_types_to_plot
+        )
         for element_type in DataElementType.spatial():
             if element_type not in selected_types:
                 continue

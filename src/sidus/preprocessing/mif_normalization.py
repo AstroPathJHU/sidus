@@ -42,7 +42,9 @@ def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
     if mapping_source == "phenotype" or (
         "ptype" not in adata.obs.columns and "phenotype" in adata.obs.columns
     ):
-        adata.obs["ptype"] = adata.obs["phenotype"].map(adata.uns["astropath_keys"]["ptype_values"])
+        adata.obs["ptype"] = adata.obs["phenotype"].map(
+            adata.uns["astropath_keys"]["ptype_values"]
+        )
     elif mapping_source == "ptype" or (
         "ptype" in adata.obs.columns and "phenotype" not in adata.obs.columns
     ):
@@ -202,7 +204,9 @@ class NoiseShiftBase:
         is_valid_negative = is_negative & is_valid
         _neg_sample_idx = self._sample_idx[is_valid_negative]
         #
-        n_j = np.bincount(_neg_sample_idx, minlength=len(self._unique_samples)).astype(np.float64)
+        n_j = np.bincount(_neg_sample_idx, minlength=len(self._unique_samples)).astype(
+            np.float64
+        )
         #
         return _x, n_j, _neg_sample_idx, is_valid_negative, is_negative
 
@@ -244,7 +248,9 @@ class DenoiseCorrection(NoiseShiftBase):
         """Get data for a specific sample."""
         mu_w = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         sigma_w2 = np.var(_x_neg - mu_w[_neg_sample_idx])
-        sigma_j2 = np.bincount(_neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2) / n_j
+        sigma_j2 = (
+            np.bincount(_neg_sample_idx, weights=(_x_neg - mu_w[_neg_sample_idx]) ** 2) / n_j
+        )
 
         return mu_w, sigma_j2, sigma_w2
 
@@ -323,7 +329,9 @@ class SampleAlignment(NoiseShiftBase):
     def _update_sample(self, data, n_j, _neg_sample_idx):
         #
         mu_j = np.bincount(_neg_sample_idx, weights=data) / n_j
-        sigma_j2 = np.bincount(_neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2) / n_j
+        sigma_j2 = (
+            np.bincount(_neg_sample_idx, weights=(data - mu_j[_neg_sample_idx]) ** 2) / n_j
+        )
         #
         return mu_j, sigma_j2
 
@@ -436,7 +444,8 @@ class MarkersStandardization(NoiseShiftBase):
             sidus_logger.info("Applying standard scaling.")
             return self.standard_scalar()
         msg = (
-            f"Unknown scaling method: {method}. Supported methods are 'noise_shift' and 'standard'."
+            f"Unknown scaling method: {method}. Supported "
+            "methods are 'noise_shift' and 'standard'."
         )
         raise ValueError(msg)
 
@@ -611,7 +620,9 @@ def normalize_and_scale_mif(
 ):
     """Preprocess the mIF data by applying log transformation and scaling."""
     if map_phenotypes:
-        map_phenotypes_to_columns(sdata=sdata, table_name=table_name, mapping_source=mapping_source)
+        map_phenotypes_to_columns(
+            sdata=sdata, table_name=table_name, mapping_source=mapping_source
+        )
     #
     adata = sdata[table_name]
     #

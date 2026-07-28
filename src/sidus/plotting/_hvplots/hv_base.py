@@ -189,7 +189,8 @@ class ParamUtils(param.Parameterized):
     def _init_iterable_params(self, **kwargs):
         """Initialize multiple iterable parameters."""
         return [
-            self._init_iterable_param(param_name, value) for param_name, value in kwargs.items()
+            self._init_iterable_param(param_name, value)
+            for param_name, value in kwargs.items()
         ]
 
     def _init_grouping_input(self, grouping, default="All"):
@@ -479,7 +480,9 @@ class HVSDataPlotBase(ParamPlotBase):
 
         Can use these columns as alternative var_names for the plots
         """
-        return ["None"] + [col for col in self.adata.var.columns if self.adata.var[col].is_unique]
+        return ["None"] + [
+            col for col in self.adata.var.columns if self.adata.var[col].is_unique
+        ]
 
     def _validate_sdata_input(self, sdata: SpatialData | AnnData) -> SpatialData:
         """Initialize the SpatialData inputs for the plot."""
@@ -488,7 +491,8 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         if not isinstance(sdata, SpatialData):
             input_error_msg = (
-                f"Expected input of type SpatialData or AnnData, but got {type(sdata).__name__}."
+                "Expected input of type SpatialData or"
+                f" AnnData, but got {type(sdata).__name__}."
             )
             raise TypeError(input_error_msg)
         #
@@ -505,7 +509,8 @@ class HVSDataPlotBase(ParamPlotBase):
             self.column_id, column = next(iter(column.items()))
         if not isinstance(column, list):
             column_msg = (
-                f"Expected `column` to be a string, list, or dict, but got {type(column).__name__}."
+                "Expected `column` to be a string, list, "
+                f"or dict, but got {type(column).__name__}."
             )
             raise TypeError(column_msg)
         if len(column) > 1 and colorby != "columns":
@@ -608,7 +613,11 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         adata = self._get_adata(adata)
         #
-        _x = adata.layers[self.layer] if self.layer is not None and self.layer != "X" else adata.X
+        _x = (
+            adata.layers[self.layer]
+            if self.layer is not None and self.layer != "X"
+            else adata.X
+        )
         #
         if isspmatrix_coo(_x):
             _x = csr_matrix(_x)  # COO not subscriptable
@@ -688,7 +697,9 @@ class HVSDataPlotBase(ParamPlotBase):
         else:
             col_data = None
         #
-        if col_data is None or (option_type != "categorical" and not _is_discrete(col_data, 20)):
+        if col_data is None or (
+            option_type != "categorical" and not _is_discrete(col_data, 20)
+        ):
             return []
         return list(map(str, col_data.unique().tolist()))
 

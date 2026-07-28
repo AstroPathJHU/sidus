@@ -14,14 +14,30 @@ from sidus.io._utils import PathUtils
 from sidus.io.loaders._utils import _read_as_spatialdata_image
 from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.logging import sidus_logger
-from sidus.shared._constants import MODALITYCONST, SIDUSCONST, AstroPathCONST, SpatialDataCONST
+from sidus.shared._constants import (
+    MODALITYCONST,
+    SIDUSCONST,
+    AstroPathCONST,
+    SpatialDataCONST,
+)
 from sidus.shared._docs import _docstring
 from sidus.utils._tables import add_table_from_dataframe
 from sidus.utils._utils import _column_to_category
 from sidus.utils.sdata_utils import sidus_element_label
 
 GEOM_COLS_TO_KEEP = ["sampleid", "hpfid", "cellid", "field", "poly"]
-FIELDS_COLS_TO_KEEP = ["sampleid", "hpfid", "n", "px", "py", "mx1", "mx2", "my1", "my2", "file"]
+FIELDS_COLS_TO_KEEP = [
+    "sampleid",
+    "hpfid",
+    "n",
+    "px",
+    "py",
+    "mx1",
+    "mx2",
+    "my1",
+    "my2",
+    "file",
+]
 CELLS_METADATA_COLS = ["sampleid", "hpfid", "cellid", "exprphenotype", "region"]
 
 
@@ -133,7 +149,9 @@ class MergeConfig(PathUtils):
             return cleaned.lower()
 
         return filtered_merge_config_data.apply(
-            lambda row: merge_and_clean(row[AstroPathCONST.COMPARTMENT], row[AstroPathCONST.OPAL]),
+            lambda row: merge_and_clean(
+                row[AstroPathCONST.COMPARTMENT], row[AstroPathCONST.OPAL]
+            ),
             axis=1,
         ).tolist()
 
@@ -147,7 +165,9 @@ class MergeConfig(PathUtils):
             return cleaned.lower()
 
         return filtered_merge_config_data.apply(
-            lambda row: merge_and_clean(row[AstroPathCONST.COMPARTMENT], row[AstroPathCONST.OPAL]),
+            lambda row: merge_and_clean(
+                row[AstroPathCONST.COMPARTMENT], row[AstroPathCONST.OPAL]
+            ),
             axis=1,
         ).tolist()
 
@@ -263,7 +283,9 @@ class AstroSample(PathUtils):
 
     def _load_astropath_image(self, sdata: SpatialData):
         """Load the astropath image if the path is not `None`."""
-        image_label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
+        image_label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
+        )
         #
         if self.paths.image is None or image_label in sdata:
             return
@@ -347,9 +369,9 @@ class AstroSample(PathUtils):
         geoms_ddf["field"] = geoms_ddf["field"].astype(int)
         geoms_ddf = geoms_ddf.merge(fields, on="field", how="left")
         #
-        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf["n"].astype(int).astype(
-            str
-        ).str.zfill(5)
+        geoms_ddf["cellid"] = geoms_ddf["hpfid"].astype(str) + geoms_ddf["n"].astype(
+            int
+        ).astype(str).str.zfill(5)
         geoms_ddf = geoms_ddf.map_partitions(
             filter_primary_area_geoms,
             meta=dict.fromkeys(GEOM_COLS_TO_KEEP, "object"),
@@ -374,11 +396,15 @@ class AstroSample(PathUtils):
         #
         expr_ddf = expr_ddf.merge(fields, on="file", how="left")
         expr_ddf = expr_ddf.rename(columns={col: col.lower() for col in expr_ddf.columns})
-        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf["px"].astype(float)
-        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf["py"].astype(float)
-        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf["cellid"].astype(int).astype(
-            str
-        ).str.zfill(5)
+        expr_ddf["cellxpos"] = expr_ddf["cellxpos"].astype(float) + expr_ddf["px"].astype(
+            float
+        )
+        expr_ddf["cellypos"] = expr_ddf["cellypos"].astype(float) + expr_ddf["py"].astype(
+            float
+        )
+        expr_ddf["cellid"] = expr_ddf["hpfid"].astype(str) + expr_ddf["cellid"].astype(
+            int
+        ).astype(str).str.zfill(5)
         # pylint: disable = protected-access
         expr_ddf = expr_ddf.map_partitions(
             filter_primary_area,
@@ -486,7 +512,9 @@ class AstroSample(PathUtils):
         _column_to_category(annos_df, "sampleid")
         if "name" in annos_df.columns and "lname" not in annos_df.columns:
             annos_df = annos_df.rename({"name": "lname"}, axis=1)
-        annos_df = GeoDataFrame(annos_df.drop(columns="poly"), geometry=from_wkt(annos_df["poly"]))
+        annos_df = GeoDataFrame(
+            annos_df.drop(columns="poly"), geometry=from_wkt(annos_df["poly"])
+        )
         #
         sdata[shape_label] = ShapesModel.parse(
             annos_df, transformations=self._sample_coordinate_system

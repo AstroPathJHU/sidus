@@ -58,7 +58,9 @@ def _get_bbox_edges(min_samples: int, max_samples: int, props: ImageProperties):
     edge_min = bbox[:, 0]
     edge_max = bbox[:, 1]
     #
-    n_samples = np.clip(int(np.sqrt(props.shape[0] * props.shape[1])), min_samples, max_samples)
+    n_samples = np.clip(
+        int(np.sqrt(props.shape[0] * props.shape[1])), min_samples, max_samples
+    )
     #
     y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
     x_edges = np.linspace(edge_min[1], edge_max[1], n_samples)

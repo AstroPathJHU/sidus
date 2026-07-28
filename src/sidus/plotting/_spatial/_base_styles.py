@@ -275,7 +275,11 @@ class FontSizeStyle:
             setter(element_text, fontsize=fontsize, color=color)
 
     def _handle_tick_fontsize(
-        self, ax: Axes, tick_id: str, color: ColorType | None = None, max_tick: int | None = None
+        self,
+        ax: Axes,
+        tick_id: str,
+        color: ColorType | None = None,
+        max_tick: int | None = None,
     ):
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
@@ -288,7 +292,9 @@ class FontSizeStyle:
         if max_tick is not None:
             tick_max = max_tick
         # bound to tick limits
-        ticks = [tick for tick in getattr(ax, f"get_{element}")() if tick_min <= tick <= tick_max]
+        ticks = [
+            tick for tick in getattr(ax, f"get_{element}")() if tick_min <= tick <= tick_max
+        ]
         getattr(ax, f"set_{element}")(ticks)
 
         fontsize_key = self._used_for.get(element)

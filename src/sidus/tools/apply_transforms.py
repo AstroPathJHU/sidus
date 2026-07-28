@@ -225,7 +225,9 @@ def _apply_transforms_to_image(
         out_image = np.empty((ndims, *output_shape), dtype=np.float64)
         #
         for d in range(ndims):
-            out_image[d] = map_coordinates(image[d], coords, **image_interp).reshape(output_shape)
+            out_image[d] = map_coordinates(image[d], coords, **image_interp).reshape(
+                output_shape
+            )
         #
     else:
         #
@@ -323,7 +325,9 @@ class ApplyTransformsToImages(ApplyTransforms):
         edge_min = self._properties.origin - self._properties.spacing / 2.0
         edge_max = self._properties.origin + self._properties.spacing * (image_shape - 0.5)
         #
-        n_samples = np.clip(int(np.sqrt(image_shape[0] * image_shape[1])), min_samples, max_samples)
+        n_samples = np.clip(
+            int(np.sqrt(image_shape[0] * image_shape[1])), min_samples, max_samples
+        )
         #
         y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
         x_edges = np.linspace(edge_min[1], edge_max[1], n_samples)
@@ -410,9 +414,9 @@ class ApplyTransformsToImages(ApplyTransforms):
         output_chunks = np.ceil(np.asarray(output_chunks) * self._properties.spacing).astype(
             np.int64
         )
-        output_domain = np.ceil(np.asarray(self.output_shape) * self._properties.spacing).astype(
-            np.int64
-        )
+        output_domain = np.ceil(
+            np.asarray(self.output_shape) * self._properties.spacing
+        ).astype(np.int64)
         #
         self._output_grid = make_image_grid_2d(
             shape=output_domain,
@@ -445,7 +449,9 @@ class ApplyTransformsToImages(ApplyTransforms):
         y_corners = y_corners + output_edge_origin[0]
         x_corners = x_corners + output_edge_origin[1]
         #
-        new_corners = self.apply_transforms_to_points(y_corners, x_corners, inverse=self.inverse)
+        new_corners = self.apply_transforms_to_points(
+            y_corners, x_corners, inverse=self.inverse
+        )
         #
         new_corners = (
             np.reshape(new_corners[0], (-1, 4)),
@@ -537,7 +543,9 @@ class ApplyTransformsToImages(ApplyTransforms):
         return image
 
 
-def transform_bbox(bbox: BBox, transforms: BaseTransformation, *, inverse: bool = False) -> BBox:
+def transform_bbox(
+    bbox: BBox, transforms: BaseTransformation, *, inverse: bool = False
+) -> BBox:
     """Apply a transform to a bounding box."""
     if isinstance(transforms, Identity):
         return bbox

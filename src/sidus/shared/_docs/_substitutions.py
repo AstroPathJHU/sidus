@@ -205,9 +205,7 @@ class PlotDocs:
         "The basis for the plot, either 'obs', 'var', or 'var_columns'. Only "
         "one ``basis`` can be provided at a time."
     )
-    COLORBY = (
-        "A column from ``obs`` to use to color the plot by. The default is ``None``."
-    )
+    COLORBY = "A column from ``obs`` to use to color the plot by. The default is ``None``."
     COLUMN = (
         "A column or list of column names to plot. If multiple columns are "
         "provided multiple plots will be rendered."

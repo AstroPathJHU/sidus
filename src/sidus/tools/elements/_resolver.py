@@ -11,7 +11,11 @@ from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import ElementObjectType, ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._request_parsers import _AnnotationParser, _parse_candidate_request
-from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet, ResolvedValidator
+from sidus.tools.elements._request_set import (
+    ElementCandidate,
+    ElementRequestSet,
+    ResolvedValidator,
+)
 from sidus.tools.elements._types import DataElementType
 
 
@@ -180,7 +184,9 @@ class ElementResolver:
         #
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
         #
-        resolved_context = SpatialContext.from_resolved_elements(self.sdata, elements, self.context)
+        resolved_context = SpatialContext.from_resolved_elements(
+            self.sdata, elements, self.context
+        )
         #
         return elements, resolved_context
 

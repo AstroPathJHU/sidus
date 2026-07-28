@@ -142,7 +142,8 @@ def lookup_element(
     #
     if label is None and sampleid is None:
         msg = (
-            f"Either element 'label' or 'sampleid' must be provided for lookup in '{element_name}'."
+            "Either element 'label' or 'sampleid' must "
+            f"be provided for lookup in '{element_name}'."
         )
         raise ValueError(msg)
     #

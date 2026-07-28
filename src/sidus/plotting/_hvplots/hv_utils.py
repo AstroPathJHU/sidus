@@ -313,7 +313,9 @@ class Dendrogram(ObsVarElementBase):
     def _get_dendrogram_paths(self):
         # leaves branch in the horizontal direction
         if self.dendro_locs is None:
-            return [self._stack_coords(x, y) for x, y in zip(self.icoord, self.dcoord, strict=True)]
+            return [
+                self._stack_coords(x, y) for x, y in zip(self.icoord, self.dcoord, strict=True)
+            ]
         #
         n_groups = len(self.groupby_order)
         _paths = []

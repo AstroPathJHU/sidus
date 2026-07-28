@@ -205,7 +205,9 @@ class AffineFromPath(TransformFromPathBase):
         #
         return tuple(np.asarray(t, dtype=np.float64) for t in x)
 
-    def _from_mat(self, transform_path: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _from_mat(
+        self, transform_path: str | Path
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Extract the centered transformation matrix from a .mat file.
 
         Assumes a center based transform format described by ITK, also

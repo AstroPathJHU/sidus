@@ -80,14 +80,18 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         if not self.sampleid.isdigit():
             raise InvalidAstroPathSampleIDError(self.sampleid)
         #
-        self.image = self._validate_element_args(defaults=AstroPathCONST.IMAGE, input_path=image)
+        self.image = self._validate_element_args(
+            defaults=AstroPathCONST.IMAGE, input_path=image
+        )
         self.ihc_image = self._validate_element_args(
             defaults=AstroPathCONST.IHC_IMAGE, input_path=ihc_image
         )
         self.he_image = self._validate_element_args(
             defaults=AstroPathCONST.HE_IMAGE, input_path=he_image
         )
-        self.dbload = self._validate_element_args(defaults=AstroPathCONST.DBLOAD, input_path=dbload)
+        self.dbload = self._validate_element_args(
+            defaults=AstroPathCONST.DBLOAD, input_path=dbload
+        )
         self.cells_table = self._validate_element_args(
             defaults=AstroPathCONST.CELLS_TABLE_DATABASE,
             fallbacks=AstroPathCONST.CELLS_TABLE_INFORM,

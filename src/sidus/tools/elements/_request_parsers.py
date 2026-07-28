@@ -22,7 +22,11 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
+from sidus.tools.query._query_config import (
+    QueryConfig,
+    QueryConfigNormalizer,
+    QueryConfigSet,
+)
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
@@ -284,7 +288,8 @@ def _parse_candidate_request(
     parser = _ElementParser(sdata, context=context)
     #
     elements = [
-        parser.parse_resolved_requests(candidate_id, candidate) for candidate_id in candidate_ids
+        parser.parse_resolved_requests(candidate_id, candidate)
+        for candidate_id in candidate_ids
     ]
     return [e for e in elements if e is not None]
 
@@ -381,7 +386,9 @@ class _AnnotationParser:
         """
         table_id = _validate_table_name_consistency(query)
         request = ElementRequest(
-            element_type=DataElementType.TABLES, element_id=table_id, sampleid=element.sampleid
+            element_type=DataElementType.TABLES,
+            element_id=table_id,
+            sampleid=element.sampleid,
         )
         table_candidate = ElementCandidate(request=request, sample=request)
         tables = [
@@ -399,7 +406,9 @@ class _AnnotationParser:
         # resolve the highest precedence match (min), or return False if no matches
         table_names = matches[min(matches)] if matches else []
         if len(table_names) > 1:
-            raise AnnotationTableLookupError(element, ", ".join(table_names), query.as_string())
+            raise AnnotationTableLookupError(
+                element, ", ".join(table_names), query.as_string()
+            )
         return table_names[0] if table_names else False
 
     def _resolve_direct_element_matches(
@@ -445,7 +454,9 @@ class _AnnotationParser:
         #
         for query_set in query_sets:
             #
-            not_in_element, in_element = self._resolve_direct_element_matches(element, query_set)
+            not_in_element, in_element = self._resolve_direct_element_matches(
+                element, query_set
+            )
             if len(in_element) == len(query_set):
                 setattr(element, name, query_set)
                 candidate.mark_query_attached(idx, name, query_set)

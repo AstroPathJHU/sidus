@@ -223,7 +223,10 @@ class ImageRendererFactory:
     """
 
     def __init__(
-        self, images: ImageHandler | ElementRequest, plot_context: PlotContext, style: ImageStyle
+        self,
+        images: ImageHandler | ElementRequest,
+        plot_context: PlotContext,
+        style: ImageStyle,
     ):
         self.images = images
         self.plot_context = plot_context
@@ -266,5 +269,8 @@ class ImageRendererFactory:
             bbox=self.plot_context.context.bbox,
         )
         return ImageRenderer(
-            style=self.style, element_id=element_id, plot_context=self.plot_context, scale=scale
+            style=self.style,
+            element_id=element_id,
+            plot_context=self.plot_context,
+            scale=scale,
         )

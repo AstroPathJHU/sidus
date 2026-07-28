@@ -69,7 +69,9 @@ class FindHVGScanpy(TablesAnalyzer):
             find_hvg: Keyword argument mapping for
                 :func:`scanpy.pp.highly_variable_genes`.
         """
-        table_names = self.tables.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
+        table_names = self.tables.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             adata = self.tables.table(c_table_name)
@@ -369,7 +371,9 @@ class FindHVGSCTransform(TablesAnalyzer):
             **kwargs: Keyword arguments passed to `SCTransform`. For the arg
                 names, use '_' instead of '.'.
         """
-        table_names = self.tables.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
+        table_names = self.tables.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             self._sctransform(c_table_name, **kwargs)

@@ -8,7 +8,10 @@ from typing import Any
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
-from sidus.plotting._spatial._shapes_render import PointsRendererFactory, ShapesRendererFactory
+from sidus.plotting._spatial._shapes_render import (
+    PointsRendererFactory,
+    ShapesRendererFactory,
+)
 from sidus.plotting._spatial._shapes_styles import PointsStyle, ShapeStyle
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
@@ -58,7 +61,9 @@ class SpatialLayer:
                 coordinate_system=ehandler.coordinate_system,
             )
         #
-        return self.RENDERER_FACTORY(element_handler, plot_context=plot_context, style=self.style)
+        return self.RENDERER_FACTORY(
+            element_handler, plot_context=plot_context, style=self.style
+        )
 
     def clear_renderers(self) -> None:
         """Clear cached renderers, e.g. when style or data changes."""

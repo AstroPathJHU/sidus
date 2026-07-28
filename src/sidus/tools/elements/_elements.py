@@ -104,7 +104,9 @@ class ElementRequest(BaseModel):
         ``<sampleid>_<key>_<detected_element_type>``. Missing sample IDs use
         ``"input"`` and missing mapping keys use ``"0"``.
         """
-        element_type = DataElementType.from_data(element_id, coordinate_system=coordinate_system)
+        element_type = DataElementType.from_data(
+            element_id, coordinate_system=coordinate_system
+        )
         #
         sampleid = sampleid or "input"
         name = name or "0"
@@ -193,7 +195,9 @@ class ElementRequest(BaseModel):
 
 def element_request(
     element_type: DataElementType | str,
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -267,7 +271,9 @@ def element_request(
 
 
 def images(
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -277,7 +283,9 @@ def images(
 
 
 def shapes(
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -287,7 +295,9 @@ def shapes(
 
 
 def points(
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -297,7 +307,9 @@ def points(
 
 
 def labels(
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -307,7 +319,9 @@ def labels(
 
 
 def tables(
-    element_id: ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None = None,
+    element_id: (
+        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
+    ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
     **kwargs,
@@ -430,7 +444,9 @@ class BaseElement:
             query_dict = {q.field: q.to_dict() for q in query_field}
             self._repr_section(p, f"{field_name.title()}", query_dict)
 
-    def _iter_fields(self, field_names: Sequence[str] | None = None) -> Iterator[tuple[str, Any]]:
+    def _iter_fields(
+        self, field_names: Sequence[str] | None = None
+    ) -> Iterator[tuple[str, Any]]:
         """Iterate over configured fields on this element.
 
         Args:
@@ -576,7 +592,9 @@ class SpatialContext:
         Returns:
             A resolved resolution context.
         """
-        element_ids = [e.element_id for e in elements if e.element_type != DataElementType.TABLES]
+        element_ids = [
+            e.element_id for e in elements if e.element_type != DataElementType.TABLES
+        ]
         #
         context_coordinate_system = context.coordinate_system if context else coordinate_system
         #
@@ -610,7 +628,9 @@ class SpatialContext:
         if not isinstance(coordinate_systems, list):
             return coordinate_systems
         for element_type in DataElementType.spatial():
-            model_elements = [eid for eid in getattr(sdata, element_type) if eid in element_ids]
+            model_elements = [
+                eid for eid in getattr(sdata, element_type) if eid in element_ids
+            ]
             for element_id in model_elements:
                 for cs in coordinate_systems:
                     transform = get_transformation(sdata[element_id], cs)

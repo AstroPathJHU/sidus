@@ -12,7 +12,12 @@ from sidus.shared._constants.dataconst import (
     ColorShapes,
     SpatialCONST,
 )
-from sidus.shared._constants.pathconst import AstroPathCONST, PathCONST, VisiumCONST, XeniumCONST
+from sidus.shared._constants.pathconst import (
+    AstroPathCONST,
+    PathCONST,
+    VisiumCONST,
+    XeniumCONST,
+)
 from sidus.shared._constants.pkgconst import (
     MODALITYCONST,
     SIDUSCONST,

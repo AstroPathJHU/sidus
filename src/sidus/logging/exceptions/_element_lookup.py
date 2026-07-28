@@ -10,7 +10,9 @@ class ElementTypeError(SidusTypeError):
     """
 
     ARGUMENT_NAME = "element_type"
-    DATA_ELEMENT_TYPE_ERROR = "a string, DataElementType, or list of strings or DataElementTypes"
+    DATA_ELEMENT_TYPE_ERROR = (
+        "a string, DataElementType, or list of strings or DataElementTypes"
+    )
 
     def __init__(self, element_type, expected=None, element=None):
         msg = expected or self.DATA_ELEMENT_TYPE_ERROR
@@ -54,7 +56,9 @@ class DirectElementAssignmentError(SidusValueError):
 
     def __init__(self, element_type, name, *, has_spatialdata: bool = True):
         message = (
-            self.DIRECT_ELEMENT_ASSIGNMENT if has_spatialdata else self.SPATIAL_DATA_NOT_PROVIDED
+            self.DIRECT_ELEMENT_ASSIGNMENT
+            if has_spatialdata
+            else self.SPATIAL_DATA_NOT_PROVIDED
         )
         #
         base = (element_type, name)

@@ -143,15 +143,21 @@ class ElementRequestSet(BaseModel):
     sample: list[ElementRequest] = Field(default_factory=list, frozen=True)
     element: list[ElementRequest] = Field(default_factory=list)
     #
-    sample_base: dict[str | None, QueryConfigNormalizer] = Field(default_factory=dict, frozen=True)
-    base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer, frozen=True)
+    sample_base: dict[str | None, QueryConfigNormalizer] = Field(
+        default_factory=dict, frozen=True
+    )
+    base_config: QueryConfigNormalizer = Field(
+        default_factory=QueryConfigNormalizer, frozen=True
+    )
     #
     _samples_sampleids: set[str]
     _sample_defaults: dict[str | None, ElementRequest]
     _candidates: dict[str | None, list[ElementCandidate]]
     _candidate_query_index: dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet],
+        tuple[
+            tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet
+        ],
     ]
 
     @model_validator(mode="after")
@@ -216,7 +222,9 @@ class ElementRequestSet(BaseModel):
         self,
     ) -> dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet],
+        tuple[
+            tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet
+        ],
     ]:
         """Return the current dictionary of query configs for all candidates."""
         return self._candidate_query_index
@@ -397,7 +405,8 @@ class ElementRequestSet(BaseModel):
             self._with_missing_type_defaults(sampleid, element_type)
 
     def requests_across_samples(
-        self, element_type: DataElementType | str | Sequence[DataElementType | str] | None = None
+        self,
+        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
     ) -> None:
         """Get merged request candidates for all samples.
 

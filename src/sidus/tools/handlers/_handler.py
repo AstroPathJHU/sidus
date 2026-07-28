@@ -21,7 +21,10 @@ class ElementHandler:
     """Resolved data access object."""
 
     def __init__(
-        self, sdata: SpatialData, elements: Sequence[ElementObjectType], context: SpatialContext
+        self,
+        sdata: SpatialData,
+        elements: Sequence[ElementObjectType],
+        context: SpatialContext,
     ):
         self.sdata: SpatialData = sdata
         """
@@ -170,7 +173,10 @@ class ElementHandler:
         #
         handler = self.handler_for_element_type(element_type)
         return handler.lookup_element(
-            label=label, sampleid=sampleid, expected=expected, exclusive_label=exclusive_label
+            label=label,
+            sampleid=sampleid,
+            expected=expected,
+            exclusive_label=exclusive_label,
         )
 
     def get_sample_context(

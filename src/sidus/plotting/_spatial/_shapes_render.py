@@ -303,9 +303,9 @@ class AnnotatedRendererFactory:
         if self.style.categorical is not None:
             return self.style.categorical
         #
-        return (hasattr(self.style, "scheme") and self.style.scheme == "quantiles") or _is_discrete(
-            ganno[self.style.resolved_column]
-        )
+        return (
+            hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
+        ) or _is_discrete(ganno[self.style.resolved_column])
 
     def _resolve_cmap(self, ganno: GeoDataFrame, backend: str, *, discrete=True) -> None:
         """Sets up defaults for the colors of all elements.
@@ -344,7 +344,10 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     """
 
     def __init__(
-        self, shapes: ShapesHandler | ElementRequest, plot_context: PlotContext, style: ShapeStyle
+        self,
+        shapes: ShapesHandler | ElementRequest,
+        plot_context: PlotContext,
+        style: ShapeStyle,
     ):
         super().__init__(shapes, plot_context, style)
 
@@ -394,7 +397,11 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: str
     ) -> (
-        GeomStyle | CellsPolygonGeomStyle | PointsGeomStyle | CellsPointsGeomStyle | SpotsGeomStyle
+        GeomStyle
+        | CellsPolygonGeomStyle
+        | PointsGeomStyle
+        | CellsPointsGeomStyle
+        | SpotsGeomStyle
     ):
         """Resolve style for geopandas plotting."""
         if shape_type == "cells" and (
@@ -466,7 +473,10 @@ class PointsRendererFactory(AnnotatedRendererFactory):
     """Factory for resolving style kwargs for point shapes plotting."""
 
     def __init__(
-        self, points: PointsHandler | ElementRequest, plot_context: PlotContext, style: ShapeStyle
+        self,
+        points: PointsHandler | ElementRequest,
+        plot_context: PlotContext,
+        style: ShapeStyle,
     ):
         super().__init__(points, plot_context, style)
 
@@ -485,7 +495,9 @@ class PointsRendererFactory(AnnotatedRendererFactory):
             points_element = self.handler.get_element(element_id, as_object=False)
         self.style = PointsStyle.from_element(panno, points_element, self._init_style)
 
-    def resolve_renderer(self, element_id: str, panno: dd.DataFrame) -> DatashaderRender | None:
+    def resolve_renderer(
+        self, element_id: str, panno: dd.DataFrame
+    ) -> DatashaderRender | None:
         """Resolve style and merged kwargs for point geometries."""
         #
         self._update_points_style(element_id, panno)

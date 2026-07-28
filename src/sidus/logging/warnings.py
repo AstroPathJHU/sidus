@@ -23,9 +23,7 @@ def sidus_warning(_logger=sidus_logger):
         file=None,  # noqa: ARG001
         line=None,
     ):
-        formatted_warning = warnings.formatwarning(
-            message, category, filename, lineno, line
-        )
+        formatted_warning = warnings.formatwarning(message, category, filename, lineno, line)
         _logger.warning(formatted_warning)
 
     with warnings.catch_warnings():

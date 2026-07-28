@@ -76,7 +76,9 @@ class ImageReaderBase:
         """Read the image and return as a DataArray."""
 
     def _to_data_tree(
-        self, xarrays: list[DataArray] | Mapping[str, DataArray], transforms: Mapping[str, Any]
+        self,
+        xarrays: list[DataArray] | Mapping[str, DataArray],
+        transforms: Mapping[str, Any],
     ):
         """Convert a list of xarrays to a datatree, and add transformations."""
         if isinstance(xarrays, Mapping):
@@ -91,9 +93,9 @@ class ImageReaderBase:
         #
         for i, arr in enumerate(xarrays):
             scale_name = f"scale{i}"
-            data_sets[scale_name] = _compute_coordinates(arr, reference_shape=ref_shape).to_dataset(
-                name="image"
-            )
+            data_sets[scale_name] = _compute_coordinates(
+                arr, reference_shape=ref_shape
+            ).to_dataset(name="image")
         #
         data_tree = DataTree.from_dict(data_sets)
         #
@@ -218,7 +220,9 @@ class NIFTIImageReader(ImageReaderBase):
         super().__init__(image_path)
 
     def _to_spatial_image(self, image: SpatialImage) -> DataArray:
-        properties = ImageProperties.from_ras_affine(image.affine, zooms=image.header.get_zooms())
+        properties = ImageProperties.from_ras_affine(
+            image.affine, zooms=image.header.get_zooms()
+        )
         #
         image = _validate_image_dims(image, input_dims=("y", "x", "c"))
         #
@@ -432,7 +436,9 @@ class OMEZarrImageReader(ImageReaderBase):
         system if the specified coordinate system is not found.
         """
         name = name or DEFAULT_COORDINATE_SYSTEM
-        coordinate_system = self.coordinate_systems.get(name, {}) if isinstance(name, str) else name
+        coordinate_system = (
+            self.coordinate_systems.get(name, {}) if isinstance(name, str) else name
+        )
         #
         axes = coordinate_system.get("axes", [])
         #
@@ -508,7 +514,9 @@ class OMEZarrImageReader(ImageReaderBase):
         #
         axes = self._get_coordinate_system_axes()
         dims = [axis["name"] for axis in axes]
-        units = {axis["name"]: axis.get("unit", None) for axis in axes if axis["type"] == "space"}
+        units = {
+            axis["name"]: axis.get("unit", None) for axis in axes if axis["type"] == "space"
+        }
         #
         kw = {"dims": dims, "c_coords": labels, "axis_units": units}
         #
@@ -610,7 +618,9 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         if len(scale) != ndim or len(translation) != ndim:
             error_type = "scale and translation to match spatial axes"
             found = f"{scale=}', '{translation=}', and '{ndim=}"
-            raise _image_io_errors.DisplacementFieldReadError(error_type, found, self._image_path)
+            raise _image_io_errors.DisplacementFieldReadError(
+                error_type, found, self._image_path
+            )
         #
         translation = [t + 0.5 for t in translation]
         spatial_axes_names = [axis["name"] for axis in spatial_axes]
@@ -627,12 +637,16 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         coordinate_system = self._get_coordinate_system()
         #
         dims = [axis["name"] for axis in coordinate_system["axes"]]
-        spatial_axes = [axis for axis in coordinate_system["axes"] if axis.get("type") == "space"]
+        spatial_axes = [
+            axis for axis in coordinate_system["axes"] if axis.get("type") == "space"
+        ]
         #
         if data.ndim != len(dims):
             error_type = "displacement field spatial dims to match coordinate system"
             found = f"{data.ndim=}' and '{dims=}"
-            raise _image_io_errors.DisplacementFieldReadError(error_type, found, self._image_path)
+            raise _image_io_errors.DisplacementFieldReadError(
+                error_type, found, self._image_path
+            )
         #
         data = _validate_image_dims(data, input_dims=dims)
         #

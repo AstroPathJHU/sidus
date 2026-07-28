@@ -99,7 +99,9 @@ class PathUtils:
         #
         return input_path
 
-    def _search_on_path(self, path_value: Path | str, *, use_dirname: bool = False) -> Path | None:
+    def _search_on_path(
+        self, path_value: Path | str, *, use_dirname: bool = False
+    ) -> Path | None:
         """Return normalized filesystem matches for a path or glob pattern."""
         path_value = Path(path_value)
         #
@@ -149,7 +151,9 @@ class PathUtils:
         return None
 
 
-def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataArray, list[str]]:
+def _get_data_from_ome_image(
+    image_path: Path | str, level: int
+) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single OME image scale."""
     darr = dask.array.from_zarr(image_path, component=str(level))
     xdata = DataArray(darr, dims=("c", "y", "x"), name="image")
@@ -160,7 +164,9 @@ def _get_data_from_ome_image(image_path: Path | str, level: int) -> tuple[DataAr
     return xdata, c_coords
 
 
-def _get_data_from_image(image_path: Path | str, scale_name: str) -> tuple[DataArray, list[str]]:
+def _get_data_from_image(
+    image_path: Path | str, scale_name: str
+) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single image scale."""
     xdata = open_zarr(image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1})
     #

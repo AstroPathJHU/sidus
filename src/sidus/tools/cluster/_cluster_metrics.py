@@ -136,9 +136,9 @@ class ClusterEval(TablesAnalyzer):
     def _kmeans_clustering(self, c_table_name: str, param: int) -> np.ndarray:
         adata = self.tables.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
-        labels = kmeans.fit_predict(self.tables.get_data(adata, layer_name=self._use_rep)).astype(
-            str
-        )
+        labels = kmeans.fit_predict(
+            self.tables.get_data(adata, layer_name=self._use_rep)
+        ).astype(str)
         adata.obs[self.cluster_key(param)] = labels
         return labels
 
@@ -175,14 +175,18 @@ class ClusterEval(TablesAnalyzer):
         )
 
     @_docstring.interpd
-    def evaluate_clustering(self, *, on_project: bool = True, on_samples: bool = True) -> DataFrame:
+    def evaluate_clustering(
+        self, *, on_project: bool = True, on_samples: bool = True
+    ) -> DataFrame:
         """Evaluate clustering quality across resolutions or k.
 
         Args:
             %{on_project}s
             %{on_samples}s
         """
-        table_names = self.tables.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
+        table_names = self.tables.get_tables_to_iter(
+            on_project=on_project, on_samples=on_samples
+        )
         #
         for c_table_name in table_names:
             sidus_logger.debug("Evaluating clustering for table: %s", c_table_name)

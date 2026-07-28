@@ -6,7 +6,9 @@ from sidus.logging.sidus_logging import sidus_logger
 class InvalidInputPathError(TypeError):
     """Raised when an invalid input path is passed."""
 
-    INVALID_INPUT_PATH = "Invalid input path: %s of type %s. Input must be a boolean, Path or str."
+    INVALID_INPUT_PATH = (
+        "Invalid input path: %s of type %s. Input must be a boolean, Path or str."
+    )
 
     def __init__(self, path):
         sidus_logger.error(self.INVALID_INPUT_PATH, path, type(path))

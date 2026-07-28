@@ -123,7 +123,11 @@ class QueryOperator(BaseModel):
     operation: Operation = Operation.EQ
     join: LogicalOperation = LogicalOperation.AND
     include: bool = True
-    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        revalidate_instances="always",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -137,12 +141,17 @@ class QueryOperator(BaseModel):
             return data
         #
         out = dict(data)
-        op = out.get("operation")
+        operation = out.get("operation")
         value = out.get("value")
         #
-        operation = (
-            Operation(op) if op is not None else Operation.IN if _is_seq(value) else Operation.EQ
-        )
+        if operation is not None:
+            operation = Operation(operation)
+        elif _is_seq(value):
+            operation = Operation.IN
+        else:
+            operation = Operation.EQ
+        #
+        is_eqal = operation in (Operation.EQ, Operation.NE)
         #
         if (
             operation in (Operation.IN, Operation.NOT_IN)
@@ -150,7 +159,7 @@ class QueryOperator(BaseModel):
             and not _is_seq(value)
         ):
             value = [value]
-        elif operation in (Operation.EQ, Operation.NE) and _is_seq(value) and len(value) == 1:
+        elif is_eqal and _is_seq(value) and len(value) == 1:
             value = value[0]
         #
         out.update(value=value, operation=operation)
@@ -223,7 +232,9 @@ class QueryOperator(BaseModel):
         Returns:
             A boolean array indicating which values match the query.
         """
-        op_eval = self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
+        op_eval = (
+            self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
+        )
         return op_eval(values) if self.include else ~op_eval(values)
 
     def apply_join(

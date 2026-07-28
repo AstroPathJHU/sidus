@@ -171,7 +171,10 @@ def _validate_coordinate_system_consistency(
         return coordinate_system
     # find common coordinate systems across all elements
     common_coordinate_systems = set.intersection(
-        *[set(coordinate_systems) for coordinate_systems in element_coordinate_systems.values()]
+        *[
+            set(coordinate_systems)
+            for coordinate_systems in element_coordinate_systems.values()
+        ]
     )
     #
     if len(common_coordinate_systems) == 0:
@@ -267,7 +270,9 @@ class BBox(NamedTuple):
     @classmethod
     def from_sequence(
         cls,
-        bbox: tuple[float, float, float, float] | tuple[float, float, float, float, float, float],
+        bbox: (
+            tuple[float, float, float, float] | tuple[float, float, float, float, float, float]
+        ),
     ) -> Self:
         """Create a BBox from a sequence input.
 
@@ -338,7 +343,9 @@ class BBox(NamedTuple):
             coords.append([self.zmin, self.zmax])
         return np.array(coords)
 
-    def to_output_domain(self, spacing: np.ndarray) -> tuple[tuple[int, int], tuple[float, float]]:
+    def to_output_domain(
+        self, spacing: np.ndarray
+    ) -> tuple[tuple[int, int], tuple[float, float]]:
         """Return the bounding box in the output domain.
 
         format of ((output_shape), (output_origin), (spacing)).

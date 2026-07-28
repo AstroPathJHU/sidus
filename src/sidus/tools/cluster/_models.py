@@ -101,7 +101,9 @@ class GCDEC1L(nn.Module):
         self.gc = GraphConvolution1L(n_features, n_hidden)
         self.skip = nn.Linear(n_features, n_hidden, bias=False) if use_residual else None
         self.row_l2 = row_l2
-        self.mu = nn.Parameter(torch.empty(1, n_hidden), requires_grad=update_mu)  # cluster centers
+        self.mu = nn.Parameter(
+            torch.empty(1, n_hidden), requires_grad=update_mu
+        )  # cluster centers
         self.alpha = float(alpha)
         self.reset_parameters()
 

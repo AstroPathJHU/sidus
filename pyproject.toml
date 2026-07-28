@@ -73,10 +73,6 @@ dev = [
     "selenium",
 ]
 
-[tool.black]
-line-length = 100
-target-version = ['py312']
-
 [tool.hatch.build.targets.wheel]
 packages = ['src/sidus']
 
@@ -129,7 +125,7 @@ min-public-methods = 0        # 2
 max-positional-arguments = 15
 
 [tool.pylint.format]
-max-line-length = 105
+max-line-length = 100
 
 [tool.pylint.similarities]
 min-similarity-lines = 10 # 4
@@ -137,8 +133,12 @@ min-similarity-lines = 10 # 4
 [tool.pylint.typecheck]
 generated-members = ['cv2.*', 'torch.*']
 
+[tool.black]
+line-length = 95
+target-version = ['py312']
+
 [tool.ruff]
-line-length = 100
+line-length = 95
 include = ["src/**/*.py", "test/**/*.py"]
 
 [tool.ruff.format]
@@ -151,10 +151,8 @@ ignore = [
     "COM812",
     "D107",   # missing docstring in __init__
     "D105",   # missing docstring in magic method
-    "D301",   # use r formatting for docstrings with backslashes
-    # "EM101", # raw-string in exception
-    # "EM102", # f-string in exception
-    "E501",    # line too long, black compatibility
+    "D301",   # use r formatting for docstrings with backslashesß
+    "E501",   # line too long, black compatibility
     "PD",
     "PLR2044",
     "S311",
@@ -178,7 +176,7 @@ max-returns = 8          # 6
 max-positional-args = 15
 
 [tool.ruff.lint.pycodestyle]
-max-line-length = 100
+max-line-length = 95
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

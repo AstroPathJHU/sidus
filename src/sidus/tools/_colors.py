@@ -583,7 +583,10 @@ class ImageColorMapNormalizer:
     def validate_cmap(self) -> np.ndarray:
         """Validate and return the color matrix for image mixing."""
         return ColorMapNormalizer(
-            self.cmap, values=self.values, n_colors=self.n_channels, column_name=self._layer_column
+            self.cmap,
+            values=self.values,
+            n_colors=self.n_channels,
+            column_name=self._layer_column,
         ).to_image_matrix()
 
 
@@ -846,7 +849,9 @@ class ColorTransform:
         """Apply the color transformation to the image data."""
         scaled_data = self._data_from_scaled_vector(scaled_vector)
         gamma = _reshape_param_to_ndim(self.gamma, scaled_vector.ndim, -1)
-        scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(np.float32)
+        scaled_data = da.where(scaled_data != 0, da.power(scaled_data, gamma), 0).astype(
+            np.float32
+        )
         rgb_vec = da.dot(scaled_data, self.cmap)
         rgb_vec = da.clip(rgb_vec, 0, 1).astype(np.float32)
         shape = [self.image.sizes[d] for d in self.image.dims if d != SpatialCONST.C]

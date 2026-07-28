@@ -81,7 +81,9 @@ def _validate_image_dims(
         raise TypeError(msg)
     #
     channel_axis = (
-        np.argmin(np.array(image.shape)) if input_dims is None else input_dims.index(SpatialCONST.C)
+        np.argmin(np.array(image.shape))
+        if input_dims is None
+        else input_dims.index(SpatialCONST.C)
     )
     #
     if channel_axis == 0:
@@ -109,7 +111,8 @@ def _validate_image_scale(
     #
     if scale is None:
         msg = (
-            f"Scale must be provided for multiscale images. image has scales: {list(image.groups)}"
+            "Scale must be provided for multiscale images. "
+            f"image has scales: {list(image.groups)}"
         )
         raise ValueError(msg)
     #
@@ -206,7 +209,9 @@ class ImageProperties:
         return cls(spacing, origin, direction, ndim)
 
     @classmethod
-    def from_ras_affine(cls, affine: np.ndarray, zooms: list[float] | None = None, ndim: int = 2):
+    def from_ras_affine(
+        cls, affine: np.ndarray, zooms: list[float] | None = None, ndim: int = 2
+    ):
         """Create ImageProperties from a RAS affine matrix.
 
         First, convert an index, RAS affine to index, LPS
@@ -718,7 +723,11 @@ def get_image_mask(
 
 
 def _get_image_mask_from_datatree(
-    image: DataTree, mask: np.ndarray | None, scale: str | None = None, channel: int = 0, **kwargs
+    image: DataTree,
+    mask: np.ndarray | None,
+    scale: str | None = None,
+    channel: int = 0,
+    **kwargs,
 ) -> np.ndarray | None:
     """Get binary mask from xarray DataTree image structure."""
     if isinstance(mask, bool):
@@ -841,7 +850,9 @@ class ImageWeights:
     BORDER_AS_XY = 2
     BORDER_AS_XXYY = 4
 
-    def __init__(self, image: np.ndarray, border: float | list | tuple | np.ndarray | None = None):
+    def __init__(
+        self, image: np.ndarray, border: float | list | tuple | np.ndarray | None = None
+    ):
         self.shape = _parse_image_shape(image)
         self.border = self.__parse_border(border)
 
@@ -878,7 +889,9 @@ class ImageWeights:
             return self.raised_cosine_weights()
         if method == "distance":
             return self.distance_weights()
-        msg = f"Unknown method '{method}'. Supported methods are 'raised-cosine' and 'distance'."
+        msg = (
+            f"Unknown method '{method}'. Supported methods are 'raised-cosine' and 'distance'."
+        )
         raise ValueError(msg)
 
     def _rc_asym_1d(self, n, left_w, right_w):

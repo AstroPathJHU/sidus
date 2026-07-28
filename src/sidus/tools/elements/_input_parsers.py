@@ -73,7 +73,9 @@ class _ElementInputParser:
             )
             raise TypeError(msg)
         #
-        element_type = DataElementType.from_data(data, coordinate_system=context.coordinate_system)
+        element_type = DataElementType.from_data(
+            data, coordinate_system=context.coordinate_system
+        )
         #
         elements = element_ids[element_type]
         if elements is None:
@@ -310,7 +312,9 @@ class ElementRequestNormalizer:
         #
         return sample_configs, sample_elements
 
-    def _normalize_elements(self, value: Mapping[DataElementType, Any]) -> list[ElementRequest]:
+    def _normalize_elements(
+        self, value: Mapping[DataElementType, Any]
+    ) -> list[ElementRequest]:
         """Normalize explicit element configs.
 
         Element configs are keyed by :class:`~.DataElementType` after

@@ -9,7 +9,12 @@ from pandas import read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 from spatialdata.models import get_table_keys
-from spatialdata.transformations import Identity, Sequence, get_transformation, set_transformation
+from spatialdata.transformations import (
+    Identity,
+    Sequence,
+    get_transformation,
+    set_transformation,
+)
 from spatialdata.transformations._utils import compute_coordinates
 from spatialdata_io import visium as visum_rna_io
 from xarray import DataTree
@@ -89,12 +94,16 @@ class VisiumSample(PathUtils):
 
     def _get_image_labels(self, sdata: SpatialData) -> tuple[str, str, str]:
         #
-        lowres_label = lookup_element(sdata.images, VisiumCONST.LOWRES_IMAGE, self.paths.sampleid)
+        lowres_label = lookup_element(
+            sdata.images, VisiumCONST.LOWRES_IMAGE, self.paths.sampleid
+        )
         if len(lowres_label) == 0:
             raise MissingLowResImageError(self.paths.sampleid)
         lowres_label = lowres_label[0]
         #
-        hires_label = lookup_element(sdata.images, VisiumCONST.HIRES_IMAGE, self.paths.sampleid)
+        hires_label = lookup_element(
+            sdata.images, VisiumCONST.HIRES_IMAGE, self.paths.sampleid
+        )
         if len(hires_label) == 0:
             raise MissingHighResImageError(self.paths.sampleid)
         hires_label = hires_label[0]
@@ -132,7 +141,9 @@ class VisiumSample(PathUtils):
         set_transformation(sdata[spots_label], transformation=tforms_spots, set_all=True)
         return transforms[tform_hi_id[0]]
 
-    def _create_multiscale_datatree(self, sdata: SpatialData, hires: str, lowres: str) -> DataTree:
+    def _create_multiscale_datatree(
+        self, sdata: SpatialData, hires: str, lowres: str
+    ) -> DataTree:
         #
         dt = {
             SpatialImageCONST.SCALE0: sdata[hires].to_dataset(
@@ -147,10 +158,14 @@ class VisiumSample(PathUtils):
         #
         return compute_coordinates(DataTree.from_dict(dt))
 
-    def _update_image_element_to_multiscale(self, sdata: SpatialData, spots_label: str) -> None:
+    def _update_image_element_to_multiscale(
+        self, sdata: SpatialData, spots_label: str
+    ) -> None:
         transforms = get_transformation(sdata[spots_label], get_all=True)
         lowres, hires, image = self._get_image_labels(sdata)
-        hires_transform = self._update_transforms(sdata, transforms, spots_label, hires, lowres)
+        hires_transform = self._update_transforms(
+            sdata, transforms, spots_label, hires, lowres
+        )
         sdata[image] = self._create_multiscale_datatree(sdata, hires, lowres)
         set_transformation(sdata[image], Identity(), image)
         set_transformation(sdata[spots_label], hires_transform, image)
@@ -181,7 +196,10 @@ class VisiumSample(PathUtils):
         table = sdata[table_name]
         #
         table.obs = table.obs.join(
-            annos, how=DCONST.LEFT_JOIN, on=instance_key, rsuffix=VisiumCONST.ANNOTATION_SUFFIX
+            annos,
+            how=DCONST.LEFT_JOIN,
+            on=instance_key,
+            rsuffix=VisiumCONST.ANNOTATION_SUFFIX,
         )
 
     def load_visium(self) -> SpatialData:
@@ -260,7 +278,10 @@ def _read_tissue_positions_list(path: str):
 
 @_docstring.interpd
 def load_visium(
-    *args, datatype: str = MODALITYCONST.RNA_DATATYPE, sdata: SpatialData | None = None, **kwargs
+    *args,
+    datatype: str = MODALITYCONST.RNA_DATATYPE,
+    sdata: SpatialData | None = None,
+    **kwargs,
 ) -> SpatialData:
     """Load a spatial data of type ``datatype``
 

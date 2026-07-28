@@ -109,7 +109,9 @@ def update_sidus_attrs(
 
         :ref:`loading_data` for an example of implementation.
     """
-    table = sdata[table_key] if table_key is not None and isinstance(sdata, SpatialData) else sdata
+    table = (
+        sdata[table_key] if table_key is not None and isinstance(sdata, SpatialData) else sdata
+    )
     if not isinstance(table, AnnData):
         table = "sdata'" if table_key is None else "table_key'"
         msg = f"{table} in 'update_sidus_attrs'"
@@ -405,7 +407,9 @@ def _merge_vars(
         index: the column to use as the index in the end
     """
     if len(df1) == 0:
-        df2 = df2.rename(columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns})
+        df2 = df2.rename(
+            columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns}
+        )
     return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
 
 

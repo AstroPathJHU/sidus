@@ -6,14 +6,7 @@ from uuid import UUID, uuid4
 
 from anndata import AnnData
 from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    PrivateAttr,
-    RootModel,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, model_validator
 from pydantic_core import PydanticUndefinedType
 
 from sidus.shared._types import ElementType
@@ -129,7 +122,9 @@ class QueryConfig(BaseModel):
         if (None in (element_id, self.table_name) or self.table_name == element_id) and (
             None in (self.dtype, dtype) or self.dtype == dtype
         ):
-            return _get_one_table_value_key(table, self.field, self.var_column, required=strict)
+            return _get_one_table_value_key(
+                table, self.field, self.var_column, required=strict
+            )
         return None
 
 

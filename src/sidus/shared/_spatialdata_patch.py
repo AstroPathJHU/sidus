@@ -33,8 +33,7 @@ def _read_displacement_field(path: str | Path) -> DataArray:
     #
     if x.shape[0] != DISPLACEMENT_NDIMS:
         msg = (
-            "Displacement field first axis must be "
-            f"{DISPLACEMENT_NDIMS} (x,y); got {x.shape}"
+            f"Displacement field first axis must be {DISPLACEMENT_NDIMS} (x,y); got {x.shape}"
         )
         raise ValueError(msg)
     #
@@ -99,9 +98,7 @@ class NgffDisplacements(NgffBaseTransformation):
             raise ValueError(msg)
         return input_axes, output_axes
 
-    def transform_points(
-        self, points: NDArray[np.floating[Any]]
-    ) -> NDArray[np.floating[Any]]:
+    def transform_points(self, points: NDArray[np.floating[Any]]) -> NDArray[np.floating[Any]]:
         """Apply the displacement field transformation to the given points.
 
         Args:
@@ -176,9 +173,7 @@ class NgffBijection(NgffBaseTransformation):
             raise ValueError(msg)
         return input_axes, output_axes
 
-    def transform_points(
-        self, points: NDArray[np.floating[Any]]
-    ) -> NDArray[np.floating[Any]]:
+    def transform_points(self, points: NDArray[np.floating[Any]]) -> NDArray[np.floating[Any]]:
         return self.forward.transform_points(points)
 
     def to_affine(self) -> NgffAffine:
@@ -422,14 +417,14 @@ class Bijection(BaseTransformation):
         raise NotImplementedError
 
 
-spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS[
-    "displacements"
-] = NgffDisplacements
+spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS["displacements"] = (
+    NgffDisplacements
+)
 spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[NgffDisplacements] = (
     Displacements
 )
 #
-spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS[
-    "bijection"
-] = NgffBijection
+spatialdata.transformations.ngff.ngff_transformations.NGFF_TRANSFORMATIONS["bijection"] = (
+    NgffBijection
+)
 spatialdata.transformations.transformations.TRANSFORMATIONS_MAP[NgffBijection] = Bijection

@@ -165,7 +165,8 @@ def _validate_x(_x: np.ndarray | csr_matrix | ak.Array) -> None:
         or (_x.ndim >= 1 and _x.shape[-1] == 1)
     ):
         msg = (
-            f"Not normalized by anndata internals correctly. Got {type(_x)} with shape {_x.shape}."
+            "Not normalized by anndata internals "
+            f"correctly. Got {type(_x)} with shape {_x.shape}."
         )
         raise ValueError(msg)
 
@@ -253,7 +254,9 @@ class _AnnDataSelector:
             case A.obs:
                 return self._adata[A.obs[query.field]]
             case A.obsm if ":" in query.field:
-                return AwkwardFilter(self.table, queries=query).select(*self.awkward_query_masks)
+                return AwkwardFilter(self.table, queries=query).select(
+                    *self.awkward_query_masks
+                )
             case A.obsm:
                 return self._adata[A.obsm[query.field]]
             case None:
@@ -261,7 +264,9 @@ class _AnnDataSelector:
         raise NotImplementedError
 
     def get_table_key_from_query(
-        self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
+        self,
+        query: QueryConfig,
+        table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None,
     ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
         """Get the table key from the query."""
         if table_key is None and query.field is not None:
@@ -269,7 +274,9 @@ class _AnnDataSelector:
         return table_key
 
     def select(
-        self, query: QueryConfig, table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None
+        self,
+        query: QueryConfig,
+        table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None,
     ) -> pd.Series | np.ndarray | ak.Array:
         """Returns the data from the specified element.
 
@@ -299,7 +306,10 @@ class TablesSelector:
         self,
         table: AnnData,
         column: (
-            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
         ) = None,
         mask: np.ndarray | None = None,
         awkward_mask: ak.Array | None = None,
@@ -350,7 +360,9 @@ class TablesSelector:
                 d = self._selector.get_layers(query, idx=query.operator.apply(d))
             data.append(d)
         #
-        return None if not data else data[0] if len(data) == 1 else np.concatenate(data, axis=0)
+        return (
+            None if not data else data[0] if len(data) == 1 else np.concatenate(data, axis=0)
+        )
 
 
 class TablesFilter:
@@ -371,7 +383,10 @@ class TablesFilter:
         table: AnnData,
         sampleid: str | None = None,
         groups: (
-            QueryConfigSet | Mapping[str, Any] | Sequence[QueryConfigSet | Mapping[str, Any]] | None
+            QueryConfigSet
+            | Mapping[str, Any]
+            | Sequence[QueryConfigSet | Mapping[str, Any]]
+            | None
         ) = None,
         mask: np.ndarray | None = None,
         awkward_mask: ak.Array | None = None,
@@ -397,9 +412,9 @@ class TablesFilter:
         if common_mask is None:
             common_mask = np.ones(self.table.n_obs, dtype=bool)
         #
-        sample_mask = (self.table.obs[get_sidus_keys(self.table)[2]] == self.sampleid).to_numpy(
-            dtype=bool, na_value=False
-        )
+        sample_mask = (
+            self.table.obs[get_sidus_keys(self.table)[2]] == self.sampleid
+        ).to_numpy(dtype=bool, na_value=False)
         return sample_mask & common_mask
 
     def _filter_on_groups(self, common_mask: np.ndarray) -> np.ndarray:

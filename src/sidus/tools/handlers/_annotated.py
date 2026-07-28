@@ -169,7 +169,9 @@ class ShapesHandler(AnnotatedHandler):
         """Get the shapes for the given element filters."""
         out = {}
         elements = self.get_elements(as_objects=False)
-        for element in sorted(elements, key=lambda item: len(self.sdata[item.element_id].index)):
+        for element in sorted(
+            elements, key=lambda item: len(self.sdata[item.element_id].index)
+        ):
             out[element.element_id] = self.get_shape(element.element_id)
         return out
 
@@ -217,7 +219,9 @@ class PointsHandler(AnnotatedHandler):
             if min_key not in bbox or max_key not in bbox:
                 continue
 
-            ax_mask = (element_object[ax] >= bbox[min_key]) & (element_object[ax] <= bbox[max_key])
+            ax_mask = (element_object[ax] >= bbox[min_key]) & (
+                element_object[ax] <= bbox[max_key]
+            )
 
             mask = ax_mask if mask is None else mask & ax_mask
 
@@ -234,7 +238,9 @@ class PointsHandler(AnnotatedHandler):
         """Get the points for the given element filters."""
         out = {}
         elements = self.get_elements(as_objects=False)
-        for element in sorted(elements, key=lambda item: len(self.sdata[item.element_id].index)):
+        for element in sorted(
+            elements, key=lambda item: len(self.sdata[item.element_id].index)
+        ):
             panno = self.get_points_table(element.element_id)
             out[element.element_id] = panno
         return out

@@ -234,7 +234,14 @@ class GENESETCONST:
     ]  # Note IGHD and IGHM are negative markers
     B_CELLS_ID: ClassVar[str] = "B cells"
     #
-    PLASMA_CELLS: ClassVar[list[str]] = ["MZB1", "HSP90B1", "FNDC3B", "PRDM1", "IGKC", "JCHAIN"]
+    PLASMA_CELLS: ClassVar[list[str]] = [
+        "MZB1",
+        "HSP90B1",
+        "FNDC3B",
+        "PRDM1",
+        "IGKC",
+        "JCHAIN",
+    ]
     PLASMA_CELLS_ID: ClassVar[str] = "Plasma Cells"
     # Note PAX5 is a negative marker
     PLASMABLAST_CELLS: ClassVar[list[str]] = ["XBP1", "PRDM1", "PAX5"]

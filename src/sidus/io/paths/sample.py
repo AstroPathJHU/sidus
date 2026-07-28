@@ -124,7 +124,11 @@ class SampleSpatialPaths(PathUtils):
         )
         #
         out = self._search_default_paths(
-            defaults, fallbacks, append_to_method, input_path=input_path, use_dirname=use_dirname
+            defaults,
+            fallbacks,
+            append_to_method,
+            input_path=input_path,
+            use_dirname=use_dirname,
         )
         #
         if out is None and input_path is True:

@@ -156,10 +156,14 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         :attr:`~.VisiumSpatialPaths.spaceranger_spatial`. Logic for building
         the path is from :func:`spatialdata_io.visium`.
         """
-        if self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_1).is_file():
+        if self.__append_spaceranger_spatial_path(
+            VisiumCONST.TISSUE_POSITIONS_SPEC_1
+        ).is_file():
             return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_1)
         #
-        if self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_2).is_file():
+        if self.__append_spaceranger_spatial_path(
+            VisiumCONST.TISSUE_POSITIONS_SPEC_2
+        ).is_file():
             return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_2)
         #
         sidus_logger.warning(WARN.SPOTS_FILE_WARNING)

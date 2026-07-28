@@ -74,7 +74,9 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
 
     def _rank_options(self, element):
         """Returns the rank obs or var options for the heatmap."""
-        options = getattr(self.adata, element).select_dtypes(include=np.number).columns.tolist()
+        options = (
+            getattr(self.adata, element).select_dtypes(include=np.number).columns.tolist()
+        )
         return ["None", *options]
 
     def _on_table_name_change(self):
@@ -97,7 +99,9 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self.var_names
 
     def _select_var_indices_rank_var_by(self):
-        sorted_var = self.adata.var.sort_values(self.rank_var_by, ascending=False, inplace=False)
+        sorted_var = self.adata.var.sort_values(
+            self.rank_var_by, ascending=False, inplace=False
+        )
         if self.var_column not in (None, "None"):
             return sorted_var[self.var_column].iloc[: self.n_var].tolist()
         return sorted_var.index[: self.n_var].tolist()
@@ -117,7 +121,9 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self._select_var_indices_top_n()
 
     def _select_obs_indices_rank_obs_by(self):
-        sorted_adata = self.adata.obs.sort_values(self.rank_obs_by, ascending=False, inplace=False)
+        sorted_adata = self.adata.obs.sort_values(
+            self.rank_obs_by, ascending=False, inplace=False
+        )
         return sorted_adata.index[: self.n_obs].tolist()
 
     def _select_obs_indices_random_n(self):
@@ -212,9 +218,14 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def render_graph(self):
         """Collect the data and render the heatmap when any settings change."""
         #
-        self._indices = {"var": self._select_var_indices(), "obs": self._select_obs_indices()}
+        self._indices = {
+            "var": self._select_var_indices(),
+            "obs": self._select_obs_indices(),
+        }
         #
-        return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)
+        return self._render_heatmap().opts(
+            yformatter=self.formatter, xformatter=self.formatter
+        )
 
     def render_layout(self):
         """Render a layout with multiple columns or groups."""
@@ -254,7 +265,9 @@ class CompositeHeatmap(HeatmapBase):
         doc="Padding between segments when in the vertical direction.",
     )
     segments_options = param.Dict(default={}, doc="Holoviews options for segments.")
-    category_label_options = param.Dict(default={}, doc="Holoviews options for category labels.")
+    category_label_options = param.Dict(
+        default={}, doc="Holoviews options for category labels."
+    )
 
     @property
     def groupby_opts(self):
@@ -386,7 +399,11 @@ class CompositeHeatmap(HeatmapBase):
                 f" of the unique values in '{self.groupby}'"
             )
             raise ValueError(groupby_groups_error)
-        if self.var_names[0] is not None or self.rank_var_by != "None" or self.rank_key != "None":
+        if (
+            self.var_names[0] is not None
+            or self.rank_var_by != "None"
+            or self.rank_key != "None"
+        ):
             return
         if self.var_groups == ["All"]:
             self.var_groups = self.groupby_groups
@@ -408,7 +425,9 @@ class CompositeHeatmap(HeatmapBase):
             if self.var_names[0] is not None:
                 self.n_var = sum(len(v) for v in self.var_names)
             else:
-                self.n_var = int(len(self.var_groups) * np.floor(self.n_var / len(self.var_groups)))
+                self.n_var = int(
+                    len(self.var_groups) * np.floor(self.n_var / len(self.var_groups))
+                )
 
     def _on_groupby_groups_change(self):
         """Update the n_var parameter based number of groupby_groups."""
@@ -441,7 +460,8 @@ class CompositeHeatmap(HeatmapBase):
         n_vals = int(np.floor(self.n_var / len(self.var_groups)))
         #
         return {
-            cat: self.adata.uns[self.rank_key]["names"][:n_vals][cat] for cat in self.var_groups
+            cat: self.adata.uns[self.rank_key]["names"][:n_vals][cat]
+            for cat in self.var_groups
         }
 
     def _select_var_indices_groupby(self):
@@ -603,10 +623,15 @@ class CompositeHeatmap(HeatmapBase):
 
     def render_graph(self):
         """Collect the data and render the heatmap when any settings change."""
-        self._indices = {"var": self._select_var_indices(), "obs": self._select_obs_indices()}
+        self._indices = {
+            "var": self._select_var_indices(),
+            "obs": self._select_obs_indices(),
+        }
         #
         if self.groupby == "None" and self.var_groups == ["All"]:
-            return self._render_heatmap().opts(yformatter=self.formatter, xformatter=self.formatter)
+            return self._render_heatmap().opts(
+                yformatter=self.formatter, xformatter=self.formatter
+            )
         #
         if self.dendrogram_key is None:
             return self._render_heatmap_with_categories()

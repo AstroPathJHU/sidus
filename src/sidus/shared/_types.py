@@ -43,7 +43,9 @@ ElementType: TypeAlias = (
     | dask.dataframe.DataFrame
 )
 
-ImageElementType: TypeAlias = str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
+ImageElementType: TypeAlias = (
+    str | xarray.DataArray | xarray.DataTree | Mapping[str, Any] | list
+)
 
 ImageInputTypes: TypeAlias = (
     pathlib.Path | str | xarray.DataArray | xarray.DataTree | dask.array.Array | numpy.ndarray
