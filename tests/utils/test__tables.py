@@ -3,11 +3,18 @@
 import pandas as pd
 import pytest
 from anndata import AnnData
+from anndata.acc import A
 from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
-from sidus.utils._tables import concat_tables, get_sidus_keys, update_sidus_attrs
+from sidus.utils._tables import (
+    _get_one_table_value_key,
+    _get_table_value_keys,
+    concat_tables,
+    get_sidus_keys,
+    update_sidus_attrs,
+)
 
 
 class TestUpdateSidusAttrs:
@@ -115,3 +122,104 @@ class TestConcatTables:
         update_sidus_attrs(mock_sdata, table_key="pt14_rna", sampleid=["pt14"])
         concat_tables(mock_sdata, datatype="rna")
         assert len(mock_sdata.tables) == 4
+
+
+class TestGetOneTableValueKey:
+    """Tests for `_get_one_table_value_key`."""
+
+    @pytest.mark.parametrize(
+        ("column", "expected"),
+        [
+            ("group", A.obs),
+            ("feature_type", A.var),
+            ("normalized", A.layers),
+            ("embedding", A.obsm),
+            ("loadings", A.varm),
+            ("obsp_matrix", A.obsp),
+            ("varp_matrix", A.varp),
+            ("var1", A.var),
+        ],
+    )
+    def test_returns_accessor_when_source_is_unambiguous(self, mock_adata, column, expected):
+        """An unambiguous source should resolve to its accessor."""
+        result = _get_one_table_value_key(mock_adata, column)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [  # column, var_column, layer, table_key
+            pytest.param(("shared", None, None, "var"), A.var, id="table key"),
+            pytest.param(("ENSG1", "gene_id", "normalized", None), A.var, id="feature layer"),
+            pytest.param(("missing", None, None, None), None, id="missing optional"),
+            pytest.param(("shared", None, None, None), None, id="shared ambiguous"),
+            pytest.param((None, None, "normalized", None), A.layers, id="from layer only"),
+            pytest.param((None, None, None, None), A.layers, id="from none only"),
+            pytest.param((None, None, "embedding", None), A.obsm, id="layer to obsm"),
+            pytest.param((None, None, None, A.layers), A.layers, id="layer from Acc"),
+        ],
+    )
+    def test_get_one_table_value_key_resolves_configured_value_source(
+        self, mock_adata, config, expected
+    ):
+        """Configured table sources resolve through the table's real accessors."""
+        assert _get_one_table_value_key(mock_adata, *config, required=False) == expected
+
+    def test_duplicate_obs_names_returns_one_accessor(self, mock_adata):
+        """A unique alternate feature identifier should resolve to the primary matrix."""
+        names = mock_adata.obs_names
+        mock_adata.obs_names = [names[1], *names[1:]]
+        result = _get_one_table_value_key(mock_adata, names[1])
+        assert result == A.obs
+        #
+        result = _get_one_table_value_key(mock_adata, names[1], table_key=A.obs)
+        assert result == A.obs
+
+    @pytest.mark.parametrize(
+        ("field", "error"),
+        [
+            ("missing", "could not be resolved to a valid location"),
+            ("shared", "was resolved to multiple locations"),
+        ],
+    )
+    def test_get_one_table_value_key_raises_when_strict_source_is_unresolved(
+        self, mock_adata, field, error
+    ):
+        """Strict query execution reports missing and ambiguous sources."""
+        with pytest.raises(KeyError, match=error):
+            _get_one_table_value_key(mock_adata, column=field)
+
+    def test_raises_errors_for_invalid_table_key(self, mock_adata):
+        """Passing a non-string or non-accessor table_key should raise."""
+        with pytest.raises(TypeError, match="'table_key'"):
+            _get_one_table_value_key(mock_adata, column="group", table_key=123)
+        #
+        with pytest.raises(ValueError, match=r"'A.obs'"):
+            _get_one_table_value_key(mock_adata, table_key=A.obs)
+
+
+class TestGetTableValueKeys:
+    """Tests for `_get_table_value_keys`."""
+
+    @pytest.mark.parametrize(
+        ("columns", "expected"),
+        [
+            (["normalized", "group", "feature_type"], [A.layers, A.obs, A.var]),
+            (["group", "feature_type"], [A.obs, A.var]),
+            (["group", "score"], [A.obs, A.obs]),
+            (["embedding", "loadings"], [A.obsm, A.varm]),
+            (["obsp_matrix", "varp_matrix"], [A.obsp, A.varp]),
+        ],
+        ids=[
+            "returns in request order",
+            "scalar None var_column broadcast to every requested column",
+            "scalar explicit source broadcast to every requested obs field",
+            "scalar explicit source broadcast to every requested var field",
+            "scalar var_column broadcast across alternate feature ids",
+        ],
+    )
+    def test_preserves_input_order_for_collection_results(self, mock_adata, columns, expected):
+        """Collection resolution should return sources in request order."""
+        result = _get_table_value_keys(mock_adata, columns)
+
+        assert result == expected

@@ -302,10 +302,12 @@ def mock_adata() -> AnnData:
             obs_cols={
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],
+                "shared": ["X", "Y", "Z", "W"],
             },
             var_cols={
                 "feature_type": ["rna", "protein", "rna"],
                 "gene_id": ["ENSG1", "AB1", "ENSG2"],
+                "shared": ["M", "N", "O"],
             },
         )
     )

@@ -5,7 +5,7 @@ from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
 
 from anndata import AnnData
-from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
+from anndata.acc import GraphMapAcc, LayerAcc, LayerMapAcc, MetaAcc, MultiMapAcc
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, model_validator
 from pydantic_core import PydanticUndefinedType
 
@@ -33,6 +33,7 @@ class QueryConfig(BaseModel):
     layer_name: str | None = None
     var_column: str | None = None
     table_name: str | None = None
+    table_key: str | None = None
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
     #
@@ -97,7 +98,7 @@ class QueryConfig(BaseModel):
 
     def get_query_keys(
         self, table: AnnData, element_id: str | None = None, *, strict: bool = False
-    ) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
+    ) -> MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None:
         """Resolve the AnnData location containing this query's field.
 
         Args:
@@ -115,7 +116,12 @@ class QueryConfig(BaseModel):
             self.dtype is None or self.dtype == get_sidus_keys(table)[0]
         ):
             return _get_one_table_value_key(
-                table, self.field, self.var_column, required=strict
+                table,
+                self.field,
+                self.var_column,
+                self.layer_name,
+                self.table_key,
+                required=strict,
             )
         return None
 

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
+from sidus.tools.query._operator import Aggregator, LogicalOperation, Operation, QueryOperator
 
 
 class TestQueryOperations:
@@ -21,15 +21,17 @@ class TestQueryOperations:
             (LogicalOperation, "and", LogicalOperation.AND),
             (LogicalOperation, "&", LogicalOperation.AND),
             (LogicalOperation, "xor", LogicalOperation.XOR),
+            (Aggregator, "all", Aggregator.ALL),
         ],
         ids=[
-            "check the value of an enum",
-            "check a string value as the first alias",
-            "check a string value in upper case (case insensitive)",
-            "check an enum value",
-            "check the value of a logical enum",
-            "check a string value as the first alias",
-            "check a string value for the or not operator",
+            "operation - check the value of an enum",
+            "operation - check a string value as the first alias",
+            "operation - check a string value in upper case (case insensitive)",
+            "operation - check an enum value",
+            "logical - check the value of an enum",
+            "logical - check a string value as the first alias",
+            "logical - check a string value for the or not operator",
+            "aggregator - check the value of an aggregator enum",
         ],
     )
     def test_operator_normalizes_when_valid_input(self, enum_cls, raw_operator, expected):
@@ -42,9 +44,10 @@ class TestQueryOperatorConstruction:
 
     def test_normalizes_explicit_none_defaults(self):
         """Explicit None values use the inferred operation and default join."""
-        operator = QueryOperator(value=["CD8"], operation=None, join=None)
+        operator = QueryOperator(value=["CD8"], operation=None, join=None, aggregator=None)
         assert operator.operation == Operation.IN
         assert operator.join == LogicalOperation.AND
+        assert operator.aggregator is None
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -65,6 +68,10 @@ class TestQueryOperatorConstruction:
         [
             ({"value": "CD8", "unknown": True}, "Extra inputs are not permitted"),
             ({"value": "CD8", "operation": "not"}, "Invalid query operator 'not'"),
+            (
+                {"value": "CD8", "aggregator": "invalid"},
+                "Input should be 'all', 'any' or 'mean'",
+            ),
             ({"value": ["CD8", "CD4"], "operation": "eq"}, "a single scalar value"),
             ({"value": ["CD8", "CD4"], "operation": "ne"}, "a single scalar value"),
             ({"value": "high", "operation": "gt"}, "a single numeric value"),
@@ -200,4 +207,21 @@ class TestQueryOperatorJoins:
         values = np.array([True, False, True])
         other = np.array([False, True, True])
         out = QueryOperator(value=2, join=join).apply_join(values, other)
+        np.testing.assert_array_equal(out, np.array(expected))
+
+
+class TestQueryOperatorAggregator:
+    """Tests for query operator join application."""
+
+    @pytest.mark.parametrize(
+        ("aggregator", "expected"),
+        [
+            (Aggregator.ALL, False),
+            (Aggregator.ANY, True),
+            (Aggregator.MEAN, 0.5),
+        ],
+    )
+    def test_aggregator_numpy_returns_expected_reduction(self, aggregator, expected):
+        """Aggregators reduce boolean query matches with their NumPy semantics."""
+        out = QueryOperator(value=2, aggregator=aggregator).agg([True, False])
         np.testing.assert_array_equal(out, np.array(expected))

@@ -7,9 +7,7 @@ from typing import Any
 
 import awkward as ak
 import numpy as np
-import pandas as pd
 from anndata import AnnData
-from anndata.acc import GraphMapAcc, MetaAcc, MultiMapAcc
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import SidusTypeError
@@ -230,7 +228,7 @@ class TablesHandler(DataHandlerBase):
         #
         return self.sdata[table_name]
 
-    def tables_filter(
+    def get_group_masks(
         self,
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
@@ -248,26 +246,11 @@ class TablesHandler(DataHandlerBase):
             groups = self.get_attr(
                 "groups", element_id=self._resolve_table_name(table_name, sampleid)
             )
-        return TablesFilter(table, sampleid=sampleid, groups=groups, **kwargs)
-
-    def get_group_masks(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | int | None = None,
-        groups: (
-            QueryConfigSet
-            | Mapping[str, Any]
-            | Sequence[QueryConfigSet | Mapping[str, Any]]
-            | None
-        ) = None,
-        **kwargs,
-    ) -> tuple[np.ndarray | None, ak.Array | None]:
-        """Get a filtered table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        return self.tables_filter(
-            table_name, sampleid, groups=groups, **kwargs
+        return TablesFilter(
+            table, sampleid=sampleid, groups=groups, **kwargs
         ).get_group_masks()
 
-    def tables_selector(
+    def get_data(
         self,
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
@@ -282,7 +265,7 @@ class TablesHandler(DataHandlerBase):
         awkward_mask: ak.Array | None = None,
         **kwargs,
     ) -> TablesSelector:
-        """Get a :class:`~.TablesSelector` instance for the specified table."""
+        """Use a :class:`~.TablesSelector` instance to select data from the specified table."""
         table = self.table(table_name, sampleid)
         if not column and not kwargs:
             column = self.get_attr(
@@ -290,19 +273,7 @@ class TablesHandler(DataHandlerBase):
             )
         return TablesSelector(
             table=table, column=column, mask=mask, awkward_mask=awkward_mask, **kwargs
-        )
-
-    def get_data(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | int | None = None,
-        table_key: MetaAcc | MultiMapAcc | GraphMapAcc | None = None,
-        **kwargs,
-    ) -> pd.Series | np.ndarray | ak.Array | None:
-        """Get the data from a table (defaults to :attr:`~.TablesHandler.table_name`)."""
-        return self.tables_selector(table_name, sampleid, **kwargs).select_from_queries(
-            table_key=table_key
-        )
+        ).select_from_queries()
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""

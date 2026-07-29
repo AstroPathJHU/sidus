@@ -9,7 +9,18 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 from anndata import concat as anndata_concat
-from anndata.acc import A, AdRef, GraphMapAcc, MetaAcc, MultiAcc, MultiMapAcc
+from anndata.acc import (
+    A,
+    AdRef,
+    GraphMapAcc,
+    LayerAcc,
+    LayerMapAcc,
+    MapAcc,
+    MetaAcc,
+    MultiAcc,
+    MultiMapAcc,
+    RefAcc,
+)
 from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
@@ -327,42 +338,98 @@ def add_table_from_dataframe(
     )
 
 
+def _validate_table_key_lookup_value(
+    column: str | None = None,
+    var_column: str | None = None,
+    layer_name: str | None = None,
+    table_attr: MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None = None,
+) -> str | None:
+    """Verify that a requested value is stored in an AnnData table."""
+    to_verify = column
+    #
+    if var_column is not None and table_attr in (None, A.var):
+        return var_column
+    #
+    if to_verify is None and table_attr not in (A.var, A.obs):
+        if table_attr in (None, A.layers):
+            return None if layer_name == "X" else layer_name
+        if layer_name is not None:
+            return layer_name
+    #
+    if to_verify is not None:
+        return to_verify
+    #
+    missing_key_msg = (
+        f"Malformed lookup for: {column=!r}, {var_column=!r}, {layer_name=!r}, "
+        f"{table_attr=!r} Setting all 'None' is only valid as a reference to A.X, "
+        f"which should be specified as 'layer' not '{table_attr!r}'."
+    )
+    raise ValueError(missing_key_msg)
+
+
 def _get_one_table_value_key(
     table: AnnData,
-    column: str | None,
+    column: str | None = None,
     var_column: str | None = None,
+    layer_name: str | None = None,
+    table_key: str | None = None,
     *,
     required: bool = True,
-) -> MetaAcc | MultiMapAcc | GraphMapAcc | None:
+) -> MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None:
     """Determine where a requested value is stored in an AnnData table."""
-    if column is None and var_column is None:
-        return None
-    for a in (A.var, A.obs):
-        if column in table[a[None]]:
-            return a
-    to_verify = column if column is not None else var_column
-    for a in A.ATTRS:
-        if getattr(A, a)[to_verify] in table:
-            return getattr(A, a)
-    pfx = column.split(":", 1)
-    for a in (A.obsm, A.varm):
-        if a[pfx[0]] in table:
-            return a
+    table_attr = (
+        table_key
+        if table_key is None or not isinstance(table_key, str)
+        else getattr(A, table_key)
+    )
+    # leave undocumented and str only typing for now.
+    if table_attr is not None and not isinstance(table_attr, (MapAcc, RefAcc)):
+        expected = "None, string, RefAcc, or MapAcc"
+        name = "table_key"
+        raise SidusTypeError(name, expected, table_key)
+    #
+    to_verify = _validate_table_key_lookup_value(column, var_column, layer_name, table_attr)
+    if to_verify is None and table_attr in (None, A.layers):
+        return A.layers
+    if table_attr is not None:
+        if table_attr in (A.obs, A.var) and to_verify in table[table_attr[None]]:
+            return table_attr
+        return table_attr if table_attr[to_verify] in table else None
+    #
+    out = [a for a in (A.var, A.obs) if to_verify in table[a[None]]]
+    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[to_verify] in table])
+    pfx = to_verify.split(":", 1)
+    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[pfx[0]] in table])
+    #
+    if len(set(out)) == 1:
+        return out[0]
     if not required:
         return None
-    msg = (
-        f"Column '{column}' & var column '{var_column}' not found in any "
-        "valid location in tables. Please check that the names are "
-        "correct and that the column is in the obs, var, var columns, "
-        "obsm, or obsm with a ':' separator for awkward arrays."
+    #
+    err = (
+        "could not be resolved to a valid location"
+        if len(out) == 0
+        else f"was resolved to multiple locations: {out!r} "
     )
-    raise ValueError(msg)
+    #
+    msg = (
+        f"Arguments: {column=!r}, {var_column=!r}, {layer_name=!r}, {table_key=!r} "
+        f"{err} in the input AnnData table. "
+        "Please check that the names are correct or specify a 'table_key' to resolve "
+        "ambiguous references. Valid inputs for column are "
+        f"keys in {A.ATTRS}. For awkward arrays, use the format 'column:subcolumn'. "
+        "If the column is in a layer, specify the layer name as the column or layer_name. "
+        "To specify a var column, use var_column."
+    )
+    raise KeyError(msg)
 
 
 def _get_table_value_keys(
     table: AnnData,
-    column: str | list[str] | None = None,
-    var_column: str | list[str] | None = None,
+    column: str | list[str | None] | None = None,
+    var_column: str | list[str | None] | None = None,
+    layer_name: str | list[str | None] | None = None,
+    table_key: str | list[str | None] | None = None,
     *,
     required: bool = True,
 ) -> list[AdRef | MultiAcc | None]:
@@ -373,19 +440,25 @@ def _get_table_value_keys(
     """
     column = _as_list(column, allow_none=True)
     var_column = _as_list(var_column, allow_none=True)
+    layer_name = _as_list(layer_name, allow_none=True)
+    table_key = _as_list(table_key, allow_none=True)
     #
-    if len(var_column) == 1:
-        var_column = len(column) * var_column
-    if len(column) != len(var_column):
+    keys = [column, var_column, layer_name, table_key]
+    #
+    mx_len = max(list(map(len, keys)))
+    inputs = keys if mx_len == 1 else [x * mx_len if len(x) == 1 else x for x in keys]
+    #
+    if any(len(x) != mx_len for x in inputs):
         msg = (
-            f"column and var_column must have the same length, got "
-            f"{len(column)} and {len(var_column)} respectively."
+            "Input values for 'column', 'var_column', 'layer_name', and 'table_key' must "
+            "be 'None', scalar, singletons, or have the same length. "
+            f"Got the following lengths: {list(map(len, keys))!r} from inputs: {keys!r}."
         )
         raise ValueError(msg)
     #
     return [
-        _get_one_table_value_key(table, col, var_col, required=required)
-        for col, var_col in zip(column, var_column, strict=True)
+        _get_one_table_value_key(table, col, var_col, layer, _key, required=required)
+        for col, var_col, layer, _key in zip(*inputs, strict=True)
     ]
 
 

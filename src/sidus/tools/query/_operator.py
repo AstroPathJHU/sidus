@@ -7,10 +7,9 @@ from typing import Any, ClassVar, Self
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
-from pydantic_core import PydanticUseDefault
 
 from sidus.logging.exceptions._base_exceptions import OperationInputError
-from sidus.shared._types import BaseStrEnumWithAlias
+from sidus.shared._types import BaseStrEnum, BaseStrEnumWithAlias
 from sidus.utils._utils import _is_seq
 
 
@@ -84,6 +83,28 @@ class LogicalOperation(BaseStrEnumWithAlias):
         return self._logical_numpy_ops[self]
 
 
+class Aggregator(BaseStrEnum):
+    """Supported reductions for boolean query matches."""
+
+    ALL = "all"
+    ANY = "any"
+    MEAN = "mean"
+
+    @property
+    def _numpy_ops(self) -> dict[Self, Callable[..., Any]]:
+        """Return the NumPy reduction corresponding to this aggregator."""
+        return {
+            Aggregator.ALL: np.all,
+            Aggregator.ANY: np.any,
+            Aggregator.MEAN: np.mean,
+        }
+
+    @property
+    def numpy(self) -> Callable[[Any], Any]:
+        """Return the NumPy reduction corresponding to this aggregator."""
+        return self._numpy_ops[self]
+
+
 _OPS: list[Operation] = [
     Operation.GT,
     Operation.LT,
@@ -94,11 +115,10 @@ _OPS: list[Operation] = [
 ]
 
 
-def default_if_none(value: Any) -> Any:
-    """Use ``raise PydanticUseDefault`` to return ``None`` by default."""
-    if value is None:
-        raise PydanticUseDefault
-    return value
+AGG_ERROR = (
+    "Aggregator is not specified. Cannot apply aggregation without an aggregator "
+    "defined. Input dimensions are %s."
+)
 
 
 class QueryOperator(BaseModel):
@@ -112,6 +132,7 @@ class QueryOperator(BaseModel):
             :class:`~.Operation` during initialization.
         join: Optional logical join. String inputs are normalized to
             :class:`~.LogicalOperation` during initialization.
+        aggregator: Optional reduction applied to combined query matches.
         include: Whether matching values should be included by downstream
             filters.
     """
@@ -125,6 +146,7 @@ class QueryOperator(BaseModel):
     value: Any = None
     operation: Operation = Operation.EQ
     join: LogicalOperation = LogicalOperation.AND
+    aggregator: Aggregator | None = None
     include: bool = True
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
@@ -208,7 +230,7 @@ class QueryOperator(BaseModel):
         """Return whether this query should not constrain the query."""
         return self.value is None or (isinstance(self.value, str) and self.value == self.ANY)
 
-    def _eval_pandas_op(self, values: pd.Series) -> pd.Series:
+    def _eval_pandas_op(self, values: pd.Series, **_) -> pd.Series:
         """Apply the operator filter to a labeled Series."""
         if self.is_noop():
             return pd.Series(data=True, index=values.index)
@@ -222,17 +244,19 @@ class QueryOperator(BaseModel):
             return values.between(lower, upper, inclusive="both")
         return getattr(values, self.operation.value)(self.value)
 
-    def _eval_numpy_op(self, values: np.ndarray) -> np.ndarray:
+    def _eval_numpy_op(self, values: np.ndarray, **kwargs) -> np.ndarray:
         """Apply the operator filter."""
         if self.is_noop():
             return np.ones(values.shape, dtype=bool)
-        return self.operation.numpy(values, self.value)
+        return self.operation.numpy(values, self.value, **kwargs)
 
-    def apply(self, values: pd.Series | np.ndarray) -> pd.Series | np.ndarray:
+    def apply(self, values: pd.Series | np.ndarray, **kwargs) -> pd.Series | np.ndarray:
         """Apply the query to a set of values.
 
         Args:
             values: Values to filter with this query.
+            **kwargs: Additional keyword arguments for the underlying operator.
+                Only used for NumPy-backed values.
 
         Returns:
             A boolean array indicating which values match the query.
@@ -240,10 +264,10 @@ class QueryOperator(BaseModel):
         op_eval = (
             self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
         )
-        return op_eval(values) if self.include else ~op_eval(values)
+        return op_eval(values, **kwargs) if self.include else ~op_eval(values, **kwargs)
 
     def apply_join(
-        self, values: pd.Series | np.ndarray, other: pd.Series | np.ndarray
+        self, values: pd.Series | np.ndarray, other: pd.Series | np.ndarray, **kwargs
     ) -> np.ndarray:
         """Join two boolean query masks with this query's logical operator.
 
@@ -252,8 +276,23 @@ class QueryOperator(BaseModel):
             other: Existing boolean mask to join against. NumPy-backed masks
                 may be used as the output buffer by the underlying logical
                 operation.
+            **kwargs: Additional keyword arguments for the logical operation.
 
         Returns:
             A boolean array indicating which entries match the joined masks.
         """
-        return self.join.numpy(values, other, out=other)
+        return self.join.numpy(values, other, out=other, **kwargs)
+
+    def agg(self, values: pd.Series | np.ndarray, **kwargs) -> Any:
+        """Aggregate a query of values.
+
+        Args:
+            values: Values produced by this query.
+            **kwargs: Additional keyword arguments for the aggregation.
+
+        Returns:
+            The aggregated result of the values.
+        """
+        if self.aggregator is None:
+            raise ValueError(AGG_ERROR % (values.shape))
+        return self.aggregator.numpy(values, **kwargs)

@@ -6,7 +6,7 @@ from anndata import AnnData
 from anndata.acc import A
 from pydantic import ValidationError
 
-from sidus.tools.query._operator import LogicalOperation, Operation, QueryOperator
+from sidus.tools.query._operator import Aggregator, LogicalOperation, Operation, QueryOperator
 from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
 
 
@@ -48,9 +48,13 @@ class TestQueryConfig:
         ("operator", "expected"),
         [
             pytest.param(
-                QueryOperator(value="CD8"),
-                {"value": "CD8", "operation": Operation.EQ},
-                id="nested operator with scalar value",
+                QueryOperator(value="CD8", aggregator=Aggregator.MEAN),
+                {
+                    "value": "CD8",
+                    "operation": Operation.EQ,
+                    "aggregator": Aggregator.MEAN,
+                },
+                id="nested operator with scalar value and aggregator",
             ),
             pytest.param(
                 {"value": "CD8", "operation": "in"},
@@ -66,6 +70,7 @@ class TestQueryConfig:
 
         assert config.value == expected["value"]
         assert config.operator.operation == expected["operation"]
+        assert config.operator.aggregator == expected.get("aggregator")
         assert operator == before
 
     def test_model_dump_and_to_dict(self):
@@ -79,6 +84,7 @@ class TestQueryConfig:
             operation="ne",
             join="or",
             include=False,
+            aggregator="mean",
             layer_name="raw",
             kwargs={"x": 1},
         )
@@ -86,6 +92,7 @@ class TestQueryConfig:
         assert config.model_dump()["operator"]["operation"] == Operation.NE
         assert config.model_dump(mode="json")["operator"]["operation"] == "ne"
         assert config.model_dump(mode="json")["operator"]["join"] == "or"
+        assert config.model_dump(mode="json")["operator"]["aggregator"] == "mean"
         assert config.model_dump(mode="json")["layer_name"] == "raw"
         assert config.model_dump(mode="json")["kwargs"] == {"x": 1}
         assert config.to_dict() == {
@@ -93,6 +100,7 @@ class TestQueryConfig:
             "operation": Operation.NE,
             "join": LogicalOperation.OR,
             "include": False,
+            "aggregator": Aggregator.MEAN,
             "layer_name": "raw",
             "x": 1,
         }
@@ -205,6 +213,7 @@ class TestQueryConfigSet:
             "value": "CD8",
             "operation": "ne",
             "join": "and",
+            "aggregator": None,
             "include": True,
         }
         assert out.model_dump(mode="json") == [
@@ -213,6 +222,7 @@ class TestQueryConfigSet:
                 "layer_name": None,
                 "var_column": "phenotype",
                 "table_name": None,
+                "table_key": None,
                 "dtype": None,
                 "instance_key": None,
                 "kwargs": {},
@@ -280,10 +290,12 @@ class TestQueryConfigSet:
         on_queries = QueryConfigSet({"phenotype": "CD8"})
 
         out = config_set.update_queries("table_name", "cell_table")
+        out = out.update_queries("table_key", "obs")
         assert out.source_token == config_set.source_token
 
         assert len(out) == len(config_set)
         assert [query.table_name for query in out] == ["cell_table", "cell_table"]
+        assert [query.table_key for query in out] == ["obs", "obs"]
         assert [query.table_name for query in config_set] == [None, None]
 
         out = config_set.update_queries("operation", "ne", on_queries=on_queries)
@@ -291,6 +303,10 @@ class TestQueryConfigSet:
         assert out[0].operator.operation == Operation.EQ
         assert out[1].operator.operation == Operation.NE
         assert config_set[1].operator.operation == Operation.EQ
+
+        out = config_set.update_queries("aggregator", "any", on_queries=on_queries)
+        assert out[0].operator.aggregator is None
+        assert out[1].operator.aggregator == Aggregator.ANY
 
     def test_constructor_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
