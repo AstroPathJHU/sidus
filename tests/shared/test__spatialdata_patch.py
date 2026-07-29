@@ -34,7 +34,9 @@ def _test_ngff_transformation(transformation):
 
     # test to_json roundtrip
     assert json.dumps(transformation.to_dict()) == json.dumps(
-        NgffBaseTransformation.from_dict(json.loads(json.dumps(transformation.to_dict()))).to_dict()
+        NgffBaseTransformation.from_dict(
+            json.loads(json.dumps(transformation.to_dict()))
+        ).to_dict()
     )
 
     # test repr

@@ -127,7 +127,9 @@ def create_displacement_zarr(zarr_path):
 
     root = zarr.open_group(str(zarr_path), mode="w")
     #
-    z = root.create_array(name="displacements", shape=field.shape, dtype=np.float32, overwrite=True)
+    z = root.create_array(
+        name="displacements", shape=field.shape, dtype=np.float32, overwrite=True
+    )
     #
     da.store(field, z, lock=True, compute=True)
 
@@ -179,7 +181,9 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
 
     # Add bijection transform to OME metadata
     if "multiscales" in ome_metadata and len(ome_metadata["multiscales"]) > 0:
-        ome_metadata["multiscales"][0]["coordinateTransformations"] = [TransformsTestData.BIJECTION]
+        ome_metadata["multiscales"][0]["coordinateTransformations"] = [
+            TransformsTestData.BIJECTION
+        ]
     #
     test_store = tmp_path / "test_ome_bijection.zarr"
     root = zarr.open_group(test_store, mode="w")

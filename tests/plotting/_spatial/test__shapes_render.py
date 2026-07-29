@@ -33,7 +33,9 @@ def _factory(mock_sdata, plot_context, style=None):
 def _datashader_factory(mock_sdata, plot_context, ganno, style=None, categorical=None):
     """Build a ShapesRenderer with mocked shape handlers."""
     mock_sdata["shape_id"] = ganno
-    shapes_handler = ShapesHandler.from_inputs(mock_sdata, shapes={"shape_id": {"name": "shape"}})
+    shapes_handler = ShapesHandler.from_inputs(
+        mock_sdata, shapes={"shape_id": {"name": "shape"}}
+    )
     #
     style = style or ShapeStyle()
     style.backend = "datashader"
@@ -167,13 +169,17 @@ class TestShapesRendererFactory:
         _, out_type = factory._get_shape_key(gdf)
         assert out_type == expected
 
-    def test_should_resolve_default_annotation_column_when_unset(self, mock_sdata, plot_context):
+    def test_should_resolve_default_annotation_column_when_unset(
+        self, mock_sdata, plot_context
+    ):
         """Annotation shapes should default plotting column to lname."""
         factory = _factory(mock_sdata, plot_context, style=ShapeStyle(column=None))
         factory._resolve_column_for_shapes("annos")
         assert factory.style.resolved_column == "lname"
 
-    def test_should_choose_datashader_backend_when_over_threshold(self, mock_sdata, plot_context):
+    def test_should_choose_datashader_backend_when_over_threshold(
+        self, mock_sdata, plot_context
+    ):
         """Auto backend should resolve to datashader for large shape tables."""
         style = ShapeStyle(backend="auto", datashader_threshold=1, column="value")
         factory = _factory(mock_sdata, plot_context, style=style)
@@ -188,7 +194,9 @@ class TestShapesRendererFactory:
         renderer = factory.resolve_renderer("test_shapes", gdf)
         assert isinstance(renderer, DatashaderRender)
 
-    def test_should_return_none_when_selected_column_is_all_nan(self, mock_sdata, plot_context):
+    def test_should_return_none_when_selected_column_is_all_nan(
+        self, mock_sdata, plot_context
+    ):
         """Factory should skip rendering when color column is all NA."""
         style = ShapeStyle(column="value", backend="geopandas")
         factory = _factory(mock_sdata, plot_context, style=style)

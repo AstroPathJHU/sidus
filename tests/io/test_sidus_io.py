@@ -35,7 +35,9 @@ class TestLoadVisiumProject:
         ("project_path", "samples_csv_path", "sampleids", "merge_tables", "expected_n_tables"),
         [
             pytest.param(True, None, None, False, 2, id="project_path"),
-            pytest.param(True, None, Data.SAMPLEID, False, 1, id="project_path_with_sampleids"),
+            pytest.param(
+                True, None, Data.SAMPLEID, False, 1, id="project_path_with_sampleids"
+            ),
             pytest.param(
                 True, "", Data.SAMPLEID, False, 1, id="project_path_sampleids_csv_empty_string"
             ),
@@ -47,7 +49,13 @@ class TestLoadVisiumProject:
         ],
     )
     def test_load_visium_init_project_path(
-        self, tmp_path, project_path, samples_csv_path, sampleids, merge_tables, expected_n_tables
+        self,
+        tmp_path,
+        project_path,
+        samples_csv_path,
+        sampleids,
+        merge_tables,
+        expected_n_tables,
     ):
         """`load_project` initializes correctly for common visium workflows."""
         if project_path:

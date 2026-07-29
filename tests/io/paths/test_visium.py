@@ -7,7 +7,10 @@ import pytest
 from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.shared._constants import VisiumCONST
 from tests._data import Data
-from tests.io._test_io_factories._visium import _create_visium_base_tree, _create_visium_sample_tree
+from tests.io._test_io_factories._visium import (
+    _create_visium_base_tree,
+    _create_visium_sample_tree,
+)
 
 
 class TestVisiumSpatialPathsInit:
@@ -149,7 +152,9 @@ class TestVisiumSpatialPathsDerivedPaths:
         """Test cell_annotations gets disabled when spatial_rna is False."""
         sample_path = _create_visium_sample_tree(tmp_path, Data.SAMPLEID)
 
-        s = VisiumSpatialPaths(Data.SAMPLEID, sample_path, spatial_rna=False, cell_annotations=True)
+        s = VisiumSpatialPaths(
+            Data.SAMPLEID, sample_path, spatial_rna=False, cell_annotations=True
+        )
 
         assert s.spatial_rna is None
         assert s.cell_annotations is None

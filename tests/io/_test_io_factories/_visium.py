@@ -131,7 +131,9 @@ def make_visium_sample(
         "tissue_hires_scalef": 1.0,
         "tissue_lowres_scalef": 0.5,
     }
-    (spatial_path / "scalefactors_json.json").write_text(json.dumps(scalefactors), encoding="utf-8")
+    (spatial_path / "scalefactors_json.json").write_text(
+        json.dumps(scalefactors), encoding="utf-8"
+    )
     _write_png(spatial_path / "tissue_hires_image.png", (255, 0, 0))
     _write_png(spatial_path / "tissue_lowres_image.png", (0, 0, 255))
 

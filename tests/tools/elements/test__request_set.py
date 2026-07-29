@@ -6,7 +6,11 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.tools.elements._elements import ElementRequest
-from sidus.tools.elements._request_set import ElementCandidate, ElementRequestSet, ResolvedValidator
+from sidus.tools.elements._request_set import (
+    ElementCandidate,
+    ElementRequestSet,
+    ResolvedValidator,
+)
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._query_config import QueryConfigNormalizer
 
@@ -99,9 +103,9 @@ class TestElementRequestSet:
             element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
         )
 
-        assert [query.fields for query in candidate.get_query_config_with_source("column")[0]] == [
-            ["sample"]
-        ]
+        assert [
+            query.fields for query in candidate.get_query_config_with_source("column")[0]
+        ] == [["sample"]]
 
 
 class TestElementRequestSetCandidates:
@@ -117,7 +121,9 @@ class TestElementRequestSetCandidates:
     ) -> list[tuple[str | None, ElementRequest, dict]]:
         """Return the expected candidate tuples for a request set."""
         if not candidates:
-            return [ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in requests]
+            return [
+                ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in requests
+            ]
         return [
             (r[3], ElementRequest(**dict(zip(self.FIELDS[:4], r[:4], strict=True))), r[4])
             for r in requests
@@ -338,12 +344,17 @@ class TestResolvedValidatorQueries:
     def test_reports_missing_effective_sources_in_candidate_index_order(self):
         """Diagnostics retain source levels and stable order for missing queries."""
         request_1 = ElementRequest(
-            name="sample_shapes", element_type="shapes", sampleid="sample_a", column="sample_column"
+            name="sample_shapes",
+            element_type="shapes",
+            sampleid="sample_a",
+            column="sample_column",
         )
         request_set = ElementRequestSet(
             sample=[request_1, ElementRequest(sampleid="sample_b")],
             element=[
-                ElementRequest(element_type="shapes", element_id="cells", column="element_column")
+                ElementRequest(
+                    element_type="shapes", element_id="cells", column="element_column"
+                )
             ],
             sample_base={"sample_b": {"groups": "sample_base_groups"}},
             base_config={"groups": "global_groups"},
@@ -369,8 +380,12 @@ class TestResolvedValidatorQueries:
         """A second candidate expansion discards queries for the prior type filter."""
         request_set = ElementRequestSet(
             element=[
-                ElementRequest(element_type="shapes", element_id="cells", column="shape_column"),
-                ElementRequest(element_type="points", element_id="spots", groups="point_groups"),
+                ElementRequest(
+                    element_type="shapes", element_id="cells", column="shape_column"
+                ),
+                ElementRequest(
+                    element_type="points", element_id="spots", groups="point_groups"
+                ),
             ]
         )
 

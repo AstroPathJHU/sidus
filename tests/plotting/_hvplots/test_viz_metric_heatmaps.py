@@ -12,7 +12,9 @@ T_CELL_VARNAMES = ["CD3E", "CD3D", "CD3G", "CD4", "CD8A"]
 BOTH_VARNAMES = [B_CELL_VARNAMES, T_CELL_VARNAMES]
 
 
-def check_indices_list(indices, n_vals, expected_length, expected_subset=None, expected_start=None):
+def check_indices_list(
+    indices, n_vals, expected_length, expected_subset=None, expected_start=None
+):
     """Check that the indices list has the expected properties."""
     __tracebackhide__ = True  # pylint: disable=unused-variable
     assert isinstance(indices, list)
@@ -91,7 +93,9 @@ class TestVizMetricHeatmaps:
         check_indices_list(var_indices, hpl.n_var, 5, expected_start=B_CELL_VARNAMES)
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
 
     def test_heatmap_class_init_groupby_var_names_group(self, sampleid_pt15, datafiles):
         """var_names + groupby works with default groups."""
@@ -104,7 +108,9 @@ class TestVizMetricHeatmaps:
         check_indices_list(var_indices, hpl.n_var, 5, expected_start=B_CELL_VARNAMES)
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
 
     def test_heatmap_class_init_groupby_var_names_groups(self, sampleid_pt15, datafiles):
         """var_names groups are supported with var_groups labels."""
@@ -119,7 +125,9 @@ class TestVizMetricHeatmaps:
         check_indices_dict(var_indices, hpl.n_var, 10, ["B cells", "T cells"])
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
 
     def test_heatmap_class_init_groupby_groups_var_groups(self, sampleid_pt15, datafiles):
         """groupby_groups and var_groups can be combined."""
@@ -148,7 +156,9 @@ class TestVizMetricHeatmaps:
         check_indices_dict(var_indices, hpl.n_var, 5, ["B cells"])
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
 
     def test_heatmap_class_init_var_names_errors(self, sampleid_pt15, datafiles):
         """Invalid var_names/var_groups combinations raise expected errors."""
@@ -219,7 +229,9 @@ class TestVizMetricHeatmapsRanked:
         )
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
 
     def test_heatmap_class_init_rank_var_by_errors(self, sampleid_pt15, datafiles):
         """Test heatmap init errors with rank_var_by parameter."""
@@ -241,9 +253,13 @@ class TestVizMetricHeatmapsRanked:
         check_indices_dict(var_indices, hpl.n_var, len(cats) * np.floor(50 / len(cats)), cats)
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )
         #
-        hpl = CompositeHeatmap(sample, rank_key="rank_genes_groups", var_groups=["0", "1", "2"])
+        hpl = CompositeHeatmap(
+            sample, rank_key="rank_genes_groups", var_groups=["0", "1", "2"]
+        )
         var_indices = hpl._select_var_indices()
         check_indices_dict(var_indices, hpl.n_var, 48, ["0", "1", "2"])
         #
@@ -284,11 +300,17 @@ class TestVizMetricHeatmapsRanked:
                 sample, dendrogram_key="dendrogram_leiden", groupby_groups=B_CELL_VARNAMES
             )
         with pytest.raises(ValueError, match="dendrogram_key"):
-            CompositeHeatmap(sample, dendrogram_key="dendrogram_leiden", var_groups=B_CELL_VARNAMES)
+            CompositeHeatmap(
+                sample, dendrogram_key="dendrogram_leiden", var_groups=B_CELL_VARNAMES
+            )
         with pytest.raises(ValueError, match="dendrogram_key"):
-            CompositeHeatmap(sample, dendrogram_key="dendrogram_leiden", var_names=B_CELL_VARNAMES)
+            CompositeHeatmap(
+                sample, dendrogram_key="dendrogram_leiden", var_names=B_CELL_VARNAMES
+            )
         with pytest.raises(ValueError, match="dendrogram_key"):
-            CompositeHeatmap(sample, dendrogram_key="dendrogram_leiden", rank_var_by="total_counts")
+            CompositeHeatmap(
+                sample, dendrogram_key="dendrogram_leiden", rank_var_by="total_counts"
+            )
 
     def test_heatmap_class_init_rank_obs_by(self, sampleid_pt15, datafiles):
         """Test heatmap class initialization with rank_obs_by parameter."""
@@ -316,4 +338,6 @@ class TestVizMetricHeatmapsRanked:
         hpl = CompositeHeatmap(sample, groupby="cat_1", rank_obs_by="total_counts")
         #
         obs_indices = hpl._select_obs_indices()
-        check_indices_dict(obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique())
+        check_indices_dict(
+            obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
+        )

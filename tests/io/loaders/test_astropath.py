@@ -19,7 +19,9 @@ class TestLoadAstroPath:
         if test_path == "sampleid" or slideid is None:
             sample_path = create_astropath_sample(tmp_path, sampleid, dbload=True)
         else:
-            sample_path = create_astropath_sample(tmp_path, sampleid, slideid=slideid, dbload=True)
+            sample_path = create_astropath_sample(
+                tmp_path, sampleid, slideid=slideid, dbload=True
+            )
 
         spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
 

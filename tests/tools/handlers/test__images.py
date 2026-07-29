@@ -26,9 +26,7 @@ class TestImageHandler:
         out = image_handler.get_image()
         assert out is mock_sdata_image_param["test_hires_image"]
 
-    def test_get_image_should_use_explicit_bounding_box(
-        self, mock_sdata_image_param
-    ):
+    def test_get_image_should_use_explicit_bounding_box(self, mock_sdata_image_param):
         """Explicit bounding boxes crop channel-first image arrays."""
         image_handler = ImageHandler.from_inputs(
             mock_sdata_image_param,
@@ -59,9 +57,7 @@ class TestImageHandler:
         assert out.dims == ("c", "y", "x")
         assert out.shape == (n_channels, 19, 19)
 
-    def test_get_image_should_use_explicit_channels(
-        self, mock_sdata_image_param
-    ):
+    def test_get_image_should_use_explicit_channels(self, mock_sdata_image_param):
         """Explicit bounding boxes crop channel-first image arrays."""
         n_channels = mock_sdata_image_param["test_hires_image"].shape[0]
         if n_channels < 3:
@@ -99,9 +95,7 @@ class TestImageHandler:
         assert out.shape == (2, 20, 20)
         assert list(out.c.values) == ["Channel_0", "Channel_2"]
 
-    def test_get_image_should_raise_for_mixed_channel_types(
-        self, mock_sdata_image_param
-    ):
+    def test_get_image_should_raise_for_mixed_channel_types(self, mock_sdata_image_param):
         """Mixed integer/string channel selectors are rejected."""
         image_handler = ImageHandler.from_inputs(
             mock_sdata_image_param,
@@ -114,9 +108,7 @@ class TestImageHandler:
         with pytest.raises(TypeError, match="Channels must be integer"):
             image_handler.get_image()
 
-    def test_get_image_should_raise_for_non_sequence_channels(
-        self, mock_sdata_image_param
-    ):
+    def test_get_image_should_raise_for_non_sequence_channels(self, mock_sdata_image_param):
         """Channel selectors must be int/string or list/tuple of those."""
         n_channels = mock_sdata_image_param["test_hires_image"].shape[0]
         if n_channels < 3:
@@ -178,9 +170,7 @@ class TestApplyTransformsToImageMigration:
 class TestApplyTransformsToImagesMigration:
     """Migrated tests for `ApplyTransformsToImages`."""
 
-    def test_should_infer_output_domain_from_forward_translation(
-        self, mock_image
-    ):
+    def test_should_infer_output_domain_from_forward_translation(self, mock_image):
         """Output origin should be inferred from forward translation."""
         m = np.array(
             [[1.0, 0.0, 3.0], [0.0, 1.0, 2.0], [0.0, 0.0, 1.0]],

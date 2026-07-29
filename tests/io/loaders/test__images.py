@@ -134,7 +134,9 @@ class TestReadImageErrors:
         """Should raise combined OME-Zarr metadata-count error."""
         test_store = create_ome_zarr(tmp_path, use_multiscales=False)
 
-        with pytest.raises(_image_io_errors.OMEZarrReadError, match="Zarr store could not be read"):
+        with pytest.raises(
+            _image_io_errors.OMEZarrReadError, match="Zarr store could not be read"
+        ):
             read_image(test_store)
 
     def test_raise_multiple_displacement_when_multiple_coordinate_systems(self, tmp_path):
@@ -145,7 +147,9 @@ class TestReadImageErrors:
         ome["coordinateSystems"] = [ome["coordinateSystems"][0], ome["coordinateSystems"][0]]
         store["displacements"].attrs["ome"] = ome
 
-        with pytest.raises(_image_io_errors.DisplacementFieldReadError, match="coordinateSystems"):
+        with pytest.raises(
+            _image_io_errors.DisplacementFieldReadError, match="coordinateSystems"
+        ):
             read_image(zarr_path)
 
     def test_raise_missing_transform_when_transform_missing_output(self, tmp_path):
@@ -159,5 +163,7 @@ class TestReadImageErrors:
         ]
         root.attrs["ome"] = ome
 
-        with pytest.raises(_image_io_errors.OMEZarrTransformError, match="'Input' and 'output'"):
+        with pytest.raises(
+            _image_io_errors.OMEZarrTransformError, match="'Input' and 'output'"
+        ):
             read_image(test_store)

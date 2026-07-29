@@ -12,9 +12,7 @@ from sidus.tools.handlers._handler import get_element_handler
 class TestImageLayer:
     """Coverage for image layer show behavior and renderer delegation."""
 
-    def test_should_raise_when_image_handler_elements_missing(
-        self, mock_sdata, plot_context
-    ):
+    def test_should_raise_when_image_handler_elements_missing(self, mock_sdata, plot_context):
         """ImageLayer.show should raise useful error when images are absent."""
         image_layer = ImageLayer()
         # create an element handler with no images (shapes only)
@@ -44,9 +42,7 @@ class TestImageLayer:
         ehandler.images.element_ids.return_value = image_names
 
         image_layer.show(ehandler, plot_context)
-        factory.resolve_renderer.assert_has_calls(
-            [mocker.call(name) for name in image_names]
-        )
+        factory.resolve_renderer.assert_has_calls([mocker.call(name) for name in image_names])
         assert render_instance.render.call_count == len(image_names)
 
 
@@ -70,9 +66,7 @@ class TestShapesLayer:
         mocker.patch.object(shape_layer, "get_renderer", return_value=factory)
 
         empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry")
-        non_empty = gpd.GeoDataFrame(
-            {"geometry": [Point(0.0, 0.0)]}, geometry="geometry"
-        )
+        non_empty = gpd.GeoDataFrame({"geometry": [Point(0.0, 0.0)]}, geometry="geometry")
 
         render_instance = mocker.Mock()
         factory.resolve_renderer.return_value = render_instance

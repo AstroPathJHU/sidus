@@ -104,7 +104,9 @@ class TestSampleSpatialPaths:
         )
         assert spatial_rna_path == new_path
         # None input ignores the fallback paths
-        new_path = s._validate_element_args(defaults=("other_path2",), fallbacks=("spatial_rna",))
+        new_path = s._validate_element_args(
+            defaults=("other_path2",), fallbacks=("spatial_rna",)
+        )
         assert new_path is None
         # True input searches fallback paths after preferred paths
         new_path = s._validate_element_args(

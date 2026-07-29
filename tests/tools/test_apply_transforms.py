@@ -94,7 +94,9 @@ class TestApplyTransformsToImages:
         assert np.allclose(first._output_grid.tile(0, 0).core_origin, (0, 0))
         assert np.allclose(shifted._output_grid.tile(0, 0).core_origin, (0, 0))
         first_tile_origin = first.output_origin + first._output_grid.tile(0, 0).core_origin
-        shifted_tile_origin = shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
+        shifted_tile_origin = (
+            shifted.output_origin + shifted._output_grid.tile(0, 0).core_origin
+        )
 
         assert np.allclose(first_tile_origin, (0.5, 0.5))
         assert np.allclose(shifted_tile_origin, (5.5, 5.5))

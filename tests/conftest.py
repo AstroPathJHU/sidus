@@ -298,6 +298,7 @@ def mock_adata() -> AnnData:
     """Create a labeled AnnData table for query behavior tests."""
     return create_anndata(
         AnnDataConfig(
+            n_cells=4,
             obs_cols={
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],

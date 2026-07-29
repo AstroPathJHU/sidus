@@ -140,7 +140,11 @@ class TestElementRequestDirectInput:
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         out = ElementRequest(
-            element_type=element_type, element_id=image, name=key, sampleid=sampleid, sdata=sdata
+            element_type=element_type,
+            element_id=image,
+            name=key,
+            sampleid=sampleid,
+            sdata=sdata,
         )
         assert out.element_id == expected
         assert expected in sdata
@@ -151,15 +155,23 @@ class TestElementRequestDirectInput:
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         with pytest.raises(TypeError, match="`column` must be"):
             ElementRequest(
-                element_type="images", element_id=image, name="invalid", sdata=sdata, column=1.5
+                element_type="images",
+                element_id=image,
+                name="invalid",
+                sdata=sdata,
+                column=1.5,
             )
 
         assert "input_invalid_images" not in sdata
 
-        _ = ElementRequest(element_type="images", element_id=image, sampleid="sampleA", sdata=sdata)
+        _ = ElementRequest(
+            element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
+        )
 
         with pytest.raises(ValueError, match="The key already exists in the SpatialData"):
-            ElementRequest(element_type="images", element_id=image, sampleid="sampleA", sdata=sdata)
+            ElementRequest(
+                element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
+            )
 
 
 class TestLayerHelpers:
@@ -242,7 +254,9 @@ class TestSpatialContext:
 
         Bounds prefer bbox and also cleared when coordinate system changes.
         """
-        context = SpatialContext(coordinate_system="test", bbox=[0, 0, 10, 10], bounds=[1, 1, 9, 9])
+        context = SpatialContext(
+            coordinate_system="test", bbox=[0, 0, 10, 10], bounds=[1, 1, 9, 9]
+        )
         assert context.coordinate_system == "test"
         assert context.bbox == BBox.from_input([0, 0, 10, 10])
         assert context.bounds == BBox.from_input([0, 0, 10, 10])

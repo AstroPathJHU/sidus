@@ -27,7 +27,9 @@ class TestLookupElement:
         if sampleid == "tests":
             sampleid = "test"
         exclusive = label != "nonexistent"
-        elements = lookup_element(mock_sdata.shapes, label, sampleid, exclusive_label=exclusive)
+        elements = lookup_element(
+            mock_sdata.shapes, label, sampleid, exclusive_label=exclusive
+        )
         assert elements == expected
 
     @pytest.mark.parametrize(
@@ -46,7 +48,9 @@ class TestLookupElement:
 
     def test_exclusive_label(self, mock_sdata):
         """When exclusive_label is True, lookup returns only exact matches."""
-        elements = lookup_element(mock_sdata.shapes, "nonexistent", "test", exclusive_label=True)
+        elements = lookup_element(
+            mock_sdata.shapes, "nonexistent", "test", exclusive_label=True
+        )
         assert not elements
 
     def test_errors(self, mock_sdata):
@@ -54,7 +58,9 @@ class TestLookupElement:
         with pytest.raises(ValueError, match="Either element 'label' or 'sampleid'"):
             lookup_element(mock_sdata.shapes)
 
-        with pytest.raises(ValueError, match="Could not find any matching elements for 'label'"):
+        with pytest.raises(
+            ValueError, match="Could not find any matching elements for 'label'"
+        ):
             lookup_element(mock_sdata.shapes, "things", "test", expected=1)
 
         with pytest.raises(ValueError, match="Expected '2' elements, but found '1' elements:"):
@@ -63,5 +69,7 @@ class TestLookupElement:
         with pytest.raises(TypeError, match="Lookup element 'label' must be a string"):
             lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
-        with pytest.raises(TypeError, match="Lookup element 'sampleid' must be a string or int"):
+        with pytest.raises(
+            TypeError, match="Lookup element 'sampleid' must be a string or int"
+        ):
             lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)

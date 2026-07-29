@@ -475,53 +475,62 @@ class AnnDataConfig:
 
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
     n_cells: int = 4
-    obs_cols: str | tuple | list | dict[str, list] = "total_counts"
+    n_vars: int = 3
+
     sampleid: str = "test"
     regions: str = f"{sampleid}_shapes"
     instance_key: str = "cell_id"
     instance_ids: list[str] | None = None
     instance_prefix: str = f"{sampleid}_cell_"
     #
-    var_cols: str | tuple | list | dict[str, list] = "var_col"
-    var_ids: tuple[str] | None = ("PDL1", "PD1", "control")
     x: np.ndarray | None = None
     layers: Mapping[str, np.ndarray] | None = None
+    #
+    obs_cols: str | tuple | list | dict[str, list] = "total_counts"
+    obs_names: list[str] | None = None
+    var_cols: str | tuple | list | dict[str, list] = "var_col"
+    var_names: list[str] | None = None
+    #
     obsm: Mapping[str, np.ndarray | ak.Array] | None = None
     varm: Mapping[str, np.ndarray | ak.Array] | None = None
     obsp: Mapping[str, np.ndarray | ak.Array] | None = None
     varp: Mapping[str, np.ndarray | ak.Array] | None = None
+    uns: Mapping[str, np.ndarray | ak.Array] | None = None
+    #
     with_attrs: bool = True
     dtype: str = "rna"
     include_awkward: bool = False
     awkward_config: AwkArrayConfig | None = None
+    #
 
     def __post_init__(self):
+        #
+        if self.obs_names is None:
+            self.obs_names = [f"obs{i + 1}" for i in range(self.n_cells)]
+        if self.var_names is None:
+            self.var_names = [f"var{i + 1}" for i in range(self.n_vars)]
         if self.x is None:
-            self.x = np.arange(self.n_cells * 3).reshape(self.n_cells, len(self.var_ids))
+            self.x = np.arange(self.n_cells * self.n_vars).reshape(self.n_cells, self.n_vars)
         if self.layers is None:
             self.layers = {
-                "raw": np.arange(100, 100 + self.n_cells * len(self.var_ids)).reshape(
-                    self.n_cells, len(self.var_ids)
+                "normalized": np.arange(100, 100 + self.n_cells * self.n_vars).reshape(
+                    self.n_cells, self.n_vars
                 )
             }
         if self.obsm is None:
             self.obsm = {"embedding": np.arange(2 * self.n_cells).reshape(self.n_cells, 2)}
         if self.varm is None:
-            self.varm = {
-                "loadings": np.arange(2 * len(self.var_ids)).reshape(len(self.var_ids), 2)
-            }
+            self.varm = {"loadings": np.arange(2 * self.n_vars).reshape(self.n_vars, 2)}
         if self.obsp is None:
             self.obsp = {
-                "connectivities": np.arange(self.n_cells**2).reshape(
-                    self.n_cells, self.n_cells
-                )
+                "obsp_matrix": np.arange(self.n_cells**2).reshape(self.n_cells, self.n_cells)
             }
         if self.varp is None:
             self.varp = {
-                "connectivities": np.arange(len(self.var_ids) ** 2).reshape(
-                    len(self.var_ids), len(self.var_ids)
-                )
+                "varp_matrix": np.arange(self.n_vars**2).reshape(self.n_vars, self.n_vars)
             }
+        if self.uns is None:
+            self.uns = {"uns_data": np.arange(10).reshape(2, 5)}
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData:
@@ -533,25 +542,21 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
     Returns:
         Synthetic AnnData object.
     """
-    table = AnnData(np.zeros((config.n_cells, len(config.var_ids) if config.var_ids else 10)))
-    mapping_data = (
-        (config.layers, table.layers),
-        (config.obsm, table.obsm),
-        (config.varm, table.varm),
-        (config.obsp, table.obsp),
-        (config.varp, table.varp),
+    table = AnnData(
+        X=config.x,
+        obs=pd.DataFrame(index=config.obs_names),
+        var=pd.DataFrame(index=config.var_names),
+        layers=config.layers,
+        obsm=config.obsm,
+        varm=config.varm,
+        obsp=config.obsp,
+        varp=config.varp,
+        uns=config.uns,
     )
-    for mapping, data in mapping_data:
-        if mapping is not None:
-            for name, arr in mapping.items():
-                data[name] = arr
-    #
-    if config.x is not None:
-        table.X = config.x
     #
     var_cols = [config.var_cols] if isinstance(config.var_cols, str) else config.var_cols
     var_vals = (
-        {col: [i * 5 for i in range(1, len(config.var_ids) + 1)] for col in var_cols}
+        {col: [i * 5 for i in range(1, config.n_vars + 1)] for col in var_cols}
         if isinstance(var_cols, list | tuple)
         else var_cols
     )

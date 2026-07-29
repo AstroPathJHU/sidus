@@ -80,9 +80,7 @@ class TestImageRenderer:
     def test_return_none_scale_for_non_datatree_data(self, mocker, plot_context):
         """Renderer scale lookup should return None for non-DataTree style."""
         handler = mocker.Mock()
-        renderer = ImageRendererFactory(
-            handler, plot_context, ImageStyle(data="plain-image")
-        )
+        renderer = ImageRendererFactory(handler, plot_context, ImageStyle(data="plain-image"))
         assert renderer.get_scale() is None
 
     def test_render_image_and_apply_limits(self, mocker, plot_context):

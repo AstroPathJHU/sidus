@@ -92,7 +92,9 @@ class TestElementInputParser:
         """Unsupported direct element objects raise TypeError."""
         element_ids = dict.fromkeys(DataElementType, None)
         with pytest.raises(TypeError, match="Expected data to be a SpatialData"):
-            _ElementInputParser._parse_direct_element_input(object(), SpatialContext(), element_ids)
+            _ElementInputParser._parse_direct_element_input(
+                object(), SpatialContext(), element_ids
+            )
 
 
 class TestElementRequestNormalizerNormalize:
@@ -131,13 +133,19 @@ class TestElementRequestNormalizerNormalize:
         self, value, element_type, sampleid, expected
     ):
         """Normalizer delegates parsed configs with context into requests."""
-        expected = [ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in expected]
+        expected = [
+            ElementRequest(**dict(zip(self.FIELDS, r, strict=False))) for r in expected
+        ]
         assert self.nrm.normalize(value, element_type, sampleid=sampleid) == expected
 
     def test_should_normalize_mapping_values_when_config_mapping(self):
         """Mapping inputs delegate each keyed config into a request."""
-        out = self.nrm.normalize({"cells": {"name": "alias", "element_id": "cell_table"}}, "tables")
-        assert out == [ElementRequest(name="alias", element_id="cell_table", element_type="tables")]
+        out = self.nrm.normalize(
+            {"cells": {"name": "alias", "element_id": "cell_table"}}, "tables"
+        )
+        assert out == [
+            ElementRequest(name="alias", element_id="cell_table", element_type="tables")
+        ]
 
     def test_should_raise_when_entry_is_invalid(self):
         """Invalid mapping values raise TypeError with key context."""
@@ -172,7 +180,9 @@ class TestElementRequestNormalizerDirectInput:
     def test_normalize_samples_registers_nested_direct_element(self, image_multiscale):
         """Nested sample elements can register direct objects into sdata."""
         sdata = SpatialData()
-        nrm = ElementRequestNormalizer(sdata=sdata, context=SpatialContext(coordinate_system=False))
+        nrm = ElementRequestNormalizer(
+            sdata=sdata, context=SpatialContext(coordinate_system=False)
+        )
 
         sample_base, sample_elements = nrm._normalize_samples(
             {"sampleA": {"elements": {"img": image_multiscale}}}
@@ -204,7 +214,12 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
         sample_base, sample_elements = self.nrm._normalize_samples(
-            {"sampleA": {"column": "phenotype", "elements": {"cells": {"element_type": "shapes"}}}}
+            {
+                "sampleA": {
+                    "column": "phenotype",
+                    "elements": {"cells": {"element_type": "shapes"}},
+                }
+            }
         )
 
         assert list(sample_base) == ["sampleA"]
@@ -267,7 +282,9 @@ class TestElementRequestNormalizerSamplesElements:
             context=SpatialContext(coordinate_system=False),
         )
 
-        element_configs = nrm._normalize_elements({"images": "hires_image", "tables": "cell_table"})
+        element_configs = nrm._normalize_elements(
+            {"images": "hires_image", "tables": "cell_table"}
+        )
 
         assert element_configs == [
             ElementRequest(name=None, element_id="hires_image", element_type="images")
@@ -314,13 +331,18 @@ class TestElementRequestNormalizerInputs:
             ElementRequest(sampleid="test2", element_type="images"),
         ]
 
-    def test_build_element_requests_preserves_nested_sample_element_config(self, mock_sdata_image):
+    def test_build_element_requests_preserves_nested_sample_element_config(
+        self, mock_sdata_image
+    ):
         """Nested sample element configs become scoped element requests."""
         _, request_set, _ = build_element_requests(
             data=mock_sdata_image,
             element_type="shapes",
             sampleid={
-                "test": {"column": "total_counts", "elements": {"cells": {"element_id": "shapes"}}}
+                "test": {
+                    "column": "total_counts",
+                    "elements": {"cells": {"element_id": "shapes"}},
+                }
             },
         )
 
@@ -342,6 +364,9 @@ class TestElementRequestNormalizerInputs:
 
         assert request_set.element == [
             ElementRequest(
-                name="main", element_id="hires_image", element_type="images", kwargs={"alpha": 0.5}
+                name="main",
+                element_id="hires_image",
+                element_type="images",
+                kwargs={"alpha": 0.5},
             )
         ]

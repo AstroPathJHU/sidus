@@ -186,14 +186,18 @@ def get_cells_table(
             "px": pa.array(px, type=pa.float64()),
             "py": pa.array(py, type=pa.float64()),
             "ptype": pa.array(
-                config.rand.integers(*config.ptype_range, size=config.cell_count, dtype=np.int64),
+                config.rand.integers(
+                    *config.ptype_range, size=config.cell_count, dtype=np.int64
+                ),
                 type=pa.int64(),
             ),
             "exprPhenotype": pa.array(
                 config.rand.choice(config.exprphenotype_values, size=config.cell_count),
                 type=pa.int64(),
             ),
-            "tdist": pa.array(config.rand.uniform(3, 8, size=config.cell_count), type=pa.float64()),
+            "tdist": pa.array(
+                config.rand.uniform(3, 8, size=config.cell_count), type=pa.float64()
+            ),
             "region": pa.array(regions, type=pa.string()),
             **{
                 marker: pa.array(
@@ -248,7 +252,9 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int, cx: int, cy: in
     #
     sample_ids = np.ones(config.cell_count, dtype=np.int64)
     cell_ids = np.arange(1, config.cell_count + 1, dtype=np.int64)
-    cell_ids = config.sampleid + str(field_id).zfill(4) + np.char.zfill(cell_ids.astype(str), 5)
+    cell_ids = (
+        config.sampleid + str(field_id).zfill(4) + np.char.zfill(cell_ids.astype(str), 5)
+    )
     #
     cells = get_cells_table(config, sample_ids, cell_ids, field_ids, px, py)
     boundaries = _create_cell_geoms(cell_ids, field_ids, px, py, radius=50)
@@ -278,13 +284,18 @@ def get_layers_names(config: AstroPathConfig) -> tuple[np.ndarray, np.ndarray]:
         dtype=np.int64,
     )
     names = np.array(
-        [config.unique_regions[i % len(config.unique_regions)] for i in range(config.region_count)],
+        [
+            config.unique_regions[i % len(config.unique_regions)]
+            for i in range(config.region_count)
+        ],
         dtype=np.bytes_,
     )
     return layers, names
 
 
-def get_regions(config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.array) -> pa.Table:
+def get_regions(
+    config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.array
+) -> pa.Table:
     """Create synthetic regions table for AstroPath data."""
     region_ids = np.arange(1, config.region_count + 1, dtype=np.int64)
     #
@@ -292,7 +303,9 @@ def get_regions(config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.ar
         pa.table(
             {
                 "regionid": pa.array(
-                    np.arange(config.field_start + 1, config.field_start + 1 + config.region_count),
+                    np.arange(
+                        config.field_start + 1, config.field_start + 1 + config.region_count
+                    ),
                     type=pa.int64(),
                 ),
                 "sampleid": pa.array([0] * config.region_count, type=pa.int64()),
@@ -324,7 +337,9 @@ def get_annotations(
     )
 
 
-def get_fields(config: AstroPathConfig, new_data: dict[str, list[int] | list[float]]) -> pa.Table:
+def get_fields(
+    config: AstroPathConfig, new_data: dict[str, list[int] | list[float]]
+) -> pa.Table:
     """Create synthetic fields table for AstroPath data."""
     n, cx, cy = (
         np.array(new_data["n"]).astype(np.int64),
@@ -333,7 +348,8 @@ def get_fields(config: AstroPathConfig, new_data: dict[str, list[int] | list[flo
     )
     #
     file = np.array(
-        [f"{config.sampleid}_[{x},{y}].im3" for x, y in zip(cx, cy, strict=True)], dtype=np.bytes_
+        [f"{config.sampleid}_[{x},{y}].im3" for x, y in zip(cx, cy, strict=True)],
+        dtype=np.bytes_,
     )
     #
     return pa.table(

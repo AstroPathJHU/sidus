@@ -67,7 +67,9 @@ class TestElementSelector:
             "None global element type -> populated image keys",
         ],
     )
-    def test_valid_element_keys_behavior(self, mock_sdata_image, global_element_type, element_type):
+    def test_valid_element_keys_behavior(
+        self, mock_sdata_image, global_element_type, element_type
+    ):
         """valid_element_keys returns keys for populated element mappings."""
         selector = _ElementSelector(mock_sdata_image, element_type=global_element_type)
         assert selector._valid_element_keys(element_type) == [
@@ -163,10 +165,14 @@ class TestElementParser:
         )
 
     @staticmethod
-    def _parse_element_candidate(sdata: SpatialData, element_id: str, candidate: ElementCandidate):
+    def _parse_element_candidate(
+        sdata: SpatialData, element_id: str, candidate: ElementCandidate
+    ):
         """Parse a table candidate into a resolved element or None."""
         context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
-        return _ElementParser(sdata, context=context).parse_resolved_requests(element_id, candidate)
+        return _ElementParser(sdata, context=context).parse_resolved_requests(
+            element_id, candidate
+        )
 
     @pytest.mark.parametrize(
         ("base_config", "expected"),
@@ -340,7 +346,11 @@ class TestAnnotatedParser:
         [
             (["phenotype", "total_counts"], [None, "test_rna"], ["phenotype", "total_counts"]),
             (["phenotype", "missing"], [None, None], []),
-            (["total_counts", "another_column"], ["dummy"] * 2, ["total_counts", "another_column"]),
+            (
+                ["total_counts", "another_column"],
+                ["dummy"] * 2,
+                ["total_counts", "another_column"],
+            ),
             (["phenotype", "region"], [None, None], ["phenotype", "region"]),
         ],
         ids=[
@@ -350,10 +360,14 @@ class TestAnnotatedParser:
             "both in element --> keep both with no table",
         ],
     )
-    def test_multiple_columns_inputs(self, mock_sdata, queries, expected_table, expected_column):
+    def test_multiple_columns_inputs(
+        self, mock_sdata, queries, expected_table, expected_column
+    ):
         """Columns in the shape should be used without table indirection."""
         request = ElementRequest(
-            element_type="shapes", element_id="test_shapes", column={query: {} for query in queries}
+            element_type="shapes",
+            element_id="test_shapes",
+            column={query: {} for query in queries},
         )
         self._annotated_parser_assertions(mock_sdata, request, expected_column, expected_table)
 

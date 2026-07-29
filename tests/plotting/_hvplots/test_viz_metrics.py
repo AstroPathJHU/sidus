@@ -233,7 +233,12 @@ class TestMetricsPlot:
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         sample_name = f"{sampleid_pt15}_rna"
         plot = pl.metrics_plot(
-            sample, sample_name, column=["CD3E", "IGHE"], basis="var", kind="bar", colorby="columns"
+            sample,
+            sample_name,
+            column=["CD3E", "IGHE"],
+            basis="var",
+            kind="bar",
+            colorby="columns",
         )
         assert plot is not None
 
@@ -241,7 +246,9 @@ class TestMetricsPlot:
         """Violin metrics plot renders via bokeh."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         counts = ["log1p_total_counts", "n_genes_by_counts"]
-        violin = pl.metrics_plot(sample, "pt15_rna", counts, kind="violin", width=300, height=200)
+        violin = pl.metrics_plot(
+            sample, "pt15_rna", counts, kind="violin", width=300, height=200
+        )
         plot = hv.renderer("bokeh").get_plot(violin)
         assert plot is not None
 
@@ -305,7 +312,9 @@ class TestScatterPlot:
     def test_scatter_class_init_colorby_var_column(self, sampleid_pt15, datafiles):
         """var_column + var basis colorby works for gene ids."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
-        spl = ScatterPlot(sample, colorby="ENSG00000243485", var_column="gene_ids", basis="var")
+        spl = ScatterPlot(
+            sample, colorby="ENSG00000243485", var_column="gene_ids", basis="var"
+        )
         #
         assert spl.colorby == "ENSG00000243485"
         df = spl._get_data_df()

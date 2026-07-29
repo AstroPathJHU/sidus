@@ -53,7 +53,10 @@ class TestElementResolver:
         mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
         keys_to_request = ["test_shapes", "other_shapes"]
         resolver = ElementResolver.from_inputs(
-            data=mock_sdata_image, shapes=keys_to_request, element_type="shapes", column="phenotype"
+            data=mock_sdata_image,
+            shapes=keys_to_request,
+            element_type="shapes",
+            column="phenotype",
         )
 
         elements, _ = resolver.resolve()
@@ -65,15 +68,22 @@ class TestElementResolver:
         )
         assert all(e.column.fields == ["phenotype"] for e in elements)
 
-    def test_shapes_raise_when_requested_coordinate_system_excludes_one(self, mock_sdata_image):
+    def test_shapes_raise_when_requested_coordinate_system_excludes_one(
+        self, mock_sdata_image
+    ):
         """Resolution raises when a requested shape lacks the coordinate system."""
         mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
         set_transformation(
-            mock_sdata_image["other_shapes"], transformation=Identity(), to_coordinate_system="test"
+            mock_sdata_image["other_shapes"],
+            transformation=Identity(),
+            to_coordinate_system="test",
         )
         shapes = ["test_shapes", "other_shapes"]
         resolver = ElementResolver.from_inputs(
-            data=mock_sdata_image, shapes=shapes, element_type="shapes", coordinate_system="test"
+            data=mock_sdata_image,
+            shapes=shapes,
+            element_type="shapes",
+            coordinate_system="test",
         )
         with pytest.raises(ValueError, match="Could not find any matching elements for"):
             resolver.resolve()
@@ -111,7 +121,10 @@ class TestElementResolver:
             (e.element_type, e.element_id)
             for e in first
             if e.element_type in (DataElementType.IMAGES, DataElementType.SHAPES)
-        } == {(DataElementType.IMAGES, "test_hires_image"), (DataElementType.SHAPES, "test_shapes")}
+        } == {
+            (DataElementType.IMAGES, "test_hires_image"),
+            (DataElementType.SHAPES, "test_shapes"),
+        }
 
         second, _ = resolver.resolve()
 

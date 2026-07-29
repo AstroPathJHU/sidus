@@ -165,7 +165,9 @@ class TestColorMapNormalizer:
     @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
     def test_normalize_supported_color_map_input_types(self, cmap, expected_rgbs):
         """Supported cmap inputs should normalize to NormalizedColorMaps."""
-        out = ColorMapNormalizer(cmap, values=VALUES, n_colors=2, column_name="group").normalize()
+        out = ColorMapNormalizer(
+            cmap, values=VALUES, n_colors=2, column_name="group"
+        ).normalize()
         assert out.values == VALUES
         np.testing.assert_allclose([color.rgb for color in out.colors], expected_rgbs)
 
@@ -353,7 +355,9 @@ class TestImageColorMapNormalizer:
         """Default image cmaps should use exact known mixing matrices."""
         values = values_factory(n_channels)
 
-        out = ImageColorMapNormalizer(None, values=values, n_channels=n_channels).validate_cmap()
+        out = ImageColorMapNormalizer(
+            None, values=values, n_channels=n_channels
+        ).validate_cmap()
 
         expected = np.asarray(
             [mcolors.to_rgb(color) for color in MIFDEFCONST.MIXING_MATRIX[n_channels].values()]

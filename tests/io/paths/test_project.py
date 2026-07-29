@@ -25,7 +25,9 @@ class TestProjectSpatialPaths:
         [
             pytest.param(("", None), ("", "samples.csv"), id="project-only"),
             pytest.param((None, "samples.csv"), ("", "samples.csv"), id="samples-only"),
-            pytest.param(("subdir", "samples.csv"), ("subdir", "samples.csv"), id="samples-path"),
+            pytest.param(
+                ("subdir", "samples.csv"), ("subdir", "samples.csv"), id="samples-path"
+            ),
             pytest.param((None, None), (None, None), id="both-none"),
         ],
     )

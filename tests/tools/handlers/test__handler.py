@@ -55,7 +55,9 @@ class TestElementHandler:
         assert isinstance(handler.elements, list)
         assert [e.element_id for e in handler.elements] == [e.element_id for e in elements]
 
-    def test_from_inputs_should_remain_explicit_convenience_resolution_path(self, mock_sdata_image):
+    def test_from_inputs_should_remain_explicit_convenience_resolution_path(
+        self, mock_sdata_image
+    ):
         """from_inputs should resolve and construct equivalent local scope."""
         from_inputs_handler = ElementHandler.from_inputs(
             data=mock_sdata_image,
@@ -145,7 +147,9 @@ class TestElementHandler:
         with pytest.raises(ValueError, match=r"No elements found for provided inputs.*"):
             handler.set_global_bounds()
 
-    def test_coordinate_system_change_should_reset_and_recompute_extent(self, mock_sdata_image):
+    def test_coordinate_system_change_should_reset_and_recompute_extent(
+        self, mock_sdata_image
+    ):
         """Coordinate-system changes should clear and allow extent recompute."""
         handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
 

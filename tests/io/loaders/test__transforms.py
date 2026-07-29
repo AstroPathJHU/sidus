@@ -202,7 +202,10 @@ class TestBijectionValidation:
             "type": "bijection",
             "forward": {
                 "type": "sequence",
-                "transformations": [{"type": "scale", "scale": [2.0, 2.0]}, {"type": "identity"}],
+                "transformations": [
+                    {"type": "scale", "scale": [2.0, 2.0]},
+                    {"type": "identity"},
+                ],
             },
             "inverse": {"type": "affine", "affine": [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0]]},
         }
@@ -272,7 +275,9 @@ class TestAffineTransformFromPath:
             "input": "intrinsic",
             "output": "global",
         }
-        result = validate_transform_dict(axes=axes2d, transform=transform, reference_path=tmp_path)
+        result = validate_transform_dict(
+            axes=axes2d, transform=transform, reference_path=tmp_path
+        )
         assert result["type"] == "affine"
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"

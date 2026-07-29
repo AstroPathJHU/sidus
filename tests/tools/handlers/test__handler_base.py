@@ -115,7 +115,9 @@ class TestDataHandlerBase:
 
         # explicit input always wins
         assert (
-            handler.get_coordinate_system(coordinate_system="pixel", element_id="test_hires_image")
+            handler.get_coordinate_system(
+                coordinate_system="pixel", element_id="test_hires_image"
+            )
             == "pixel"
         )
 
