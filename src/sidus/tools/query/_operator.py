@@ -33,43 +33,29 @@ class Operation(BaseStrEnumWithAlias):
     BITWISE_AND = "bitwise_and", "&"
     BITWISE_OR = "bitwise_or", "|"
 
+    @property
+    def _numpy_ops(self) -> Callable[[Any, Any], Any]:
+        """Return the NumPy operator corresponding to this operation."""
+        return {
+            Operation.EQ: np.equal,
+            Operation.NE: np.not_equal,
+            Operation.GT: np.greater,
+            Operation.LT: np.less,
+            Operation.GE: np.greater_equal,
+            Operation.LE: np.less_equal,
+            Operation.IN: np.isin,
+            Operation.NOT_IN: lambda x, y: ~np.isin(x, y),
+            Operation.BETWEEN: lambda x, y: np.logical_and(
+                np.greater_equal(x, y[0]), np.less_equal(x, y[1])
+            ),
+            Operation.BITWISE_AND: np.bitwise_and,
+            Operation.BITWISE_OR: np.bitwise_or,
+        }
 
-_PANDAS_OPS: list[Operation] = [
-    Operation.EQ,
-    Operation.NE,
-    Operation.GT,
-    Operation.LT,
-    Operation.GE,
-    Operation.LE,
-    Operation.IN,
-    Operation.NOT_IN,
-    Operation.BETWEEN,
-]
-
-_OPS: list[Operation] = [
-    Operation.GT,
-    Operation.LT,
-    Operation.GE,
-    Operation.LE,
-    Operation.BITWISE_AND,
-    Operation.BITWISE_OR,
-]
-
-_NUMPY_OPS: dict[Operation, Callable[[Any, Any], Any]] = {
-    Operation.EQ: np.equal,
-    Operation.NE: np.not_equal,
-    Operation.GT: np.greater,
-    Operation.LT: np.less,
-    Operation.GE: np.greater_equal,
-    Operation.LE: np.less_equal,
-    Operation.IN: np.isin,
-    Operation.NOT_IN: lambda x, y: ~np.isin(x, y),
-    Operation.BETWEEN: lambda x, y: np.logical_and(
-        np.greater_equal(x, y[0]), np.less_equal(x, y[1])
-    ),
-    Operation.BITWISE_AND: np.bitwise_and,
-    Operation.BITWISE_OR: np.bitwise_or,
-}
+    @property
+    def numpy(self) -> Callable[[Any, Any], Any]:
+        """Return the NumPy operator corresponding to this operation."""
+        return self._numpy_ops[self]
 
 
 class LogicalOperation(BaseStrEnumWithAlias):
@@ -83,12 +69,29 @@ class LogicalOperation(BaseStrEnumWithAlias):
     OR = "or", "|"
     XOR = "xor", "^"
 
+    @property
+    def _logical_numpy_ops(self) -> dict[Self, Callable[[Any, Any], Any]]:
+        """Return the NumPy operator corresponding to this logical operation."""
+        return {
+            LogicalOperation.AND: np.logical_and,
+            LogicalOperation.OR: np.logical_or,
+            LogicalOperation.XOR: np.logical_xor,
+        }
 
-LOGICAL_OPS = {
-    LogicalOperation.AND: np.logical_and,
-    LogicalOperation.OR: np.logical_or,
-    LogicalOperation.XOR: np.logical_xor,
-}
+    @property
+    def numpy(self) -> Callable[[Any, Any], Any]:
+        """Return the NumPy operator corresponding to this logical operation."""
+        return self._logical_numpy_ops[self]
+
+
+_OPS: list[Operation] = [
+    Operation.GT,
+    Operation.LT,
+    Operation.GE,
+    Operation.LE,
+    Operation.BITWISE_AND,
+    Operation.BITWISE_OR,
+]
 
 
 def default_if_none(value: Any) -> Any:
@@ -123,11 +126,7 @@ class QueryOperator(BaseModel):
     operation: Operation = Operation.EQ
     join: LogicalOperation = LogicalOperation.AND
     include: bool = True
-    model_config = ConfigDict(
-        extra="forbid",
-        frozen=True,
-        revalidate_instances="always",
-    )
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @model_validator(mode="before")
     @classmethod
@@ -227,7 +226,7 @@ class QueryOperator(BaseModel):
         """Apply the operator filter."""
         if self.is_noop():
             return np.ones(values.shape, dtype=bool)
-        return _NUMPY_OPS[self.operation](values, self.value)
+        return self.operation.numpy(values, self.value)
 
     def apply(self, values: pd.Series | np.ndarray) -> pd.Series | np.ndarray:
         """Apply the query to a set of values.
@@ -257,4 +256,4 @@ class QueryOperator(BaseModel):
         Returns:
             A boolean array indicating which entries match the joined masks.
         """
-        return LOGICAL_OPS[self.join](values, other, out=other)
+        return self.join.numpy(values, other, out=other)

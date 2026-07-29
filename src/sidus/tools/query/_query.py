@@ -11,7 +11,7 @@ from anndata import AnnData
 from anndata.acc import A, GraphMapAcc, LayerAcc, LayerMapAcc, MetaAcc, MultiMapAcc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
-from sidus.tools.query._operator import LOGICAL_OPS, LogicalOperation, Operation
+from sidus.tools.query._operator import LogicalOperation, Operation
 from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
 from sidus.utils._tables import _awkward_mask_like, _validate_awkward_field, get_sidus_keys
 
@@ -444,7 +444,7 @@ class TablesFilter:
         #
         if len(set_masks) > 1:
             for join_type, mask in zip(join_types, set_masks[1:], strict=True):
-                LOGICAL_OPS[join_type](common_mask, mask, out=common_mask)
+                join_type.numpy(common_mask, mask, out=common_mask)
         #
         return pd.Series(common_mask, index=self.table.obs.index)
 
