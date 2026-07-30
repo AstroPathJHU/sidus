@@ -177,7 +177,7 @@ class _AnnDataSelector:
     ) -> np.ndarray:
         """Get the layers of the table for the given query."""
         if layer is None:
-            layer = None if query.layer_name == "X" else query.layer_name
+            layer = A.layers[None] if query.layer_name == "X" else A.layers[query.layer_name]
         if idx is None:
             return table[layer]
         return table[layer][idx] if axis == "var" else table[layer][:, idx]
@@ -238,7 +238,7 @@ class _AnnDataSelector:
                 the table_key from the column name.
         """
         table_key, verified = cls._validate_lookup_keys(table, query, table_key)
-        if table_key == A.obsm and query.field is not None and ":" in query.field:
+        if query.is_awkfield(table_key):
             return AwkwardFilter(table=table, queries=[query]).select(None)
         return table[table_key[verified]]
 
@@ -262,7 +262,7 @@ class _AnnDataSelector:
         """
         table_key, verified = cls._validate_lookup_keys(table, query, table_key)
         #
-        if table_key == A.obsm and ":" in query.field:
+        if query.is_awkfield(table_key):
             return AwkwardFilter(table=table, queries=[query]).select(None)
         #
         if table_key in (A.layers, A.varm, A.obsm) or table_key.dim == axis:
@@ -328,7 +328,11 @@ class TablesFilter:
 
     def _filter_on_groups(self, common_mask: np.ndarray) -> np.ndarray:
         """Handle the groups filter input."""
-        table_groups = [v for v in self.groups if ":" not in v.field]
+        table_groups = (
+            (k, query)
+            for query, k in zip(self.groups, self.source_axes, strict=True)
+            if not query.is_awkfield(k)
+        )
         #
         if not table_groups:
             return common_mask
@@ -336,12 +340,12 @@ class TablesFilter:
         set_masks = [common_mask.copy()]
         join_types = [
             q.operator.join
-            for q in table_groups
+            for _, q in table_groups
             if q.operator.join in (LogicalOperation.OR, LogicalOperation.XOR)
             and not q.operator.is_noop()
         ]
         #
-        for table_key, query in zip(self.source_axes, table_groups, strict=True):
+        for table_key, query in table_groups:
             if query.operator.is_noop():
                 continue
             if query.operator.join in (LogicalOperation.OR, LogicalOperation.XOR):
@@ -361,7 +365,11 @@ class TablesFilter:
 
     def _filter_on_awk_obsm_groups(self) -> ak.Array | None:
         """Handle the obsm groups filter input."""
-        obsm_groups = [v for v in self.groups if ":" in v.field]
+        obsm_groups = [
+            query
+            for query, k in zip(self.groups, self.source_axes, strict=True)
+            if query.is_awkfield(k)
+        ]
         return AwkwardFilter(self.table, queries=obsm_groups).get_queries_mask()
 
     def get_group_masks(
@@ -424,9 +432,10 @@ class TablesSelector:
         """Set the masks for the table and awkward array."""
         if awkward_mask is None:
             return (mask, None), mask
-        #
-        table_keys = [(q.field, q.get_query_keys(table=self.table)) for q in self.columns]
-        if all(":" in field and k == A.obsm for field, k in table_keys):
+        if all(
+            query.is_awkfield(k)
+            for query, k in zip(self.columns, self.source_axes, strict=True)
+        ):
             return (mask, awkward_mask), None
         tmp_awkward = np.asarray(ak.any(awkward_mask, axis=1))
         composite_mask = tmp_awkward if mask is None else tmp_awkward & mask

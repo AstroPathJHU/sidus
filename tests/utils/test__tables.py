@@ -166,12 +166,12 @@ class TestGetOneTableValueKey:
         assert _get_one_table_value_key(mock_adata, *config, required=False) == expected
 
     def test_duplicate_obs_names_returns_one_accessor(self, mock_adata):
-        """A unique alternate feature identifier should resolve to the primary matrix."""
+        """A duplicate obs names should resolve to one accessor."""
         names = mock_adata.obs_names
         mock_adata.obs_names = [names[1], *names[1:]]
         result = _get_one_table_value_key(mock_adata, names[1])
         assert result == A.obs
-        #
+        # alternative path to validation
         result = _get_one_table_value_key(mock_adata, names[1], table_key=A.obs)
         assert result == A.obs
 
@@ -223,3 +223,18 @@ class TestGetTableValueKeys:
         result = _get_table_value_keys(mock_adata, columns)
 
         assert result == expected
+
+    def test_preserves_optional_missing_locations_in_request_order(self, mock_adata):
+        """Optional collection resolution retains missing entries positionally."""
+        result = _get_table_value_keys(mock_adata, ["group", "missing"], required=False)
+
+        assert result == [A.obs, None]
+
+    def test_raises_when_collection_inputs_have_incompatible_lengths(self, mock_adata):
+        """Non-singleton source configuration lengths must match request count."""
+        with pytest.raises(ValueError, match="same length"):
+            _get_table_value_keys(
+                mock_adata,
+                column=["group", "feature_type"],
+                table_key=["obs", "var", "layers"],
+            )

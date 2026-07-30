@@ -5,7 +5,7 @@ from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
 
 from anndata import AnnData
-from anndata.acc import GraphMapAcc, LayerAcc, LayerMapAcc, MetaAcc, MultiMapAcc
+from anndata.acc import A, GraphMapAcc, LayerAcc, LayerMapAcc, MetaAcc, MultiMapAcc
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, model_validator
 from pydantic_core import PydanticUndefinedType
 
@@ -95,6 +95,14 @@ class QueryConfig(BaseModel):
         metadata = out.pop("kwargs", {})
         operation = dict(out.pop("operator", {}))
         return {**out, **metadata, **operation}
+
+    def is_awkfield(
+        self,
+        table_key: MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None = None,
+    ) -> bool:
+        """If the query has a ':' indicating it could be used for awkward access."""
+        is_table_key_obsm = (table_key or self.table_key) in (None, A.obsm, "obsm")
+        return self.field is not None and ":" in self.field and is_table_key_obsm
 
     def get_query_keys(
         self, table: AnnData, element_id: str | None = None, *, strict: bool = False
