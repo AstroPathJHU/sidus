@@ -101,8 +101,10 @@ class QueryConfig(BaseModel):
         table_key: MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None = None,
     ) -> bool:
         """If the query has a ':' indicating it could be used for awkward access."""
+        if self.field is None:
+            return False
         is_table_key_obsm = (table_key or self.table_key) in (None, A.obsm, "obsm")
-        return isinstance(self.field, str) and ":" in self.field and is_table_key_obsm
+        return ":" in self.field and is_table_key_obsm
 
     def get_query_keys(
         self, table: AnnData, element_id: str | None = None, *, strict: bool = False
