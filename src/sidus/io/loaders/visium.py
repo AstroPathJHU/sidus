@@ -27,7 +27,7 @@ from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST,
 from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._docs import _docstring
-from sidus.utils._tables import update_sidus_attrs
+from sidus.utils._tables import rename_table_with_sampleid
 from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
@@ -81,7 +81,7 @@ class VisiumSample(PathUtils):
         A dataclass to hold applicable paths for loading the data.
         """
         self._use_multiscale = use_multiscale
-        self._datatype_key = datatype or MODALITYCONST.RNA_DATATYPE
+        self._datatype = datatype or MODALITYCONST.RNA_DATATYPE
         self._merged_key = merged_key
 
     def _update_spot_index_to_string(self, sdata: SpatialData):
@@ -196,10 +196,7 @@ class VisiumSample(PathUtils):
         table = sdata[table_name]
         #
         table.obs = table.obs.join(
-            annos,
-            how=DCONST.LEFT_JOIN,
-            on=instance_key,
-            rsuffix=VisiumCONST.ANNOTATION_SUFFIX,
+            annos, how=DCONST.LEFT_JOIN, on=instance_key, rsuffix=VisiumCONST.ANNOTATION_SUFFIX
         )
 
     def load_visium(self) -> SpatialData:
@@ -218,7 +215,7 @@ class VisiumSample(PathUtils):
         to the ``spatialdata_attrs``.
 
         New ``spatialdata_attrs`` keys:
-            - ``datatype_key`` (defaults to "rna")
+            - ``datatype`` (defaults to "rna")
             - ``merged_key`` (defaults to "merged")
         """
         if self.paths.spatial_rna is None:
@@ -253,14 +250,15 @@ class VisiumSample(PathUtils):
         #
         self._add_cell_annotations(sdata)
         # sidus keys
-        return update_sidus_attrs(
+        rename_table_with_sampleid(
             sdata,
-            table_key=SpatialDataCONST.TABLE_ID,
-            datatype_key=self._datatype_key,
-            modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-            merged_key=self._merged_key,
+            table_name=SpatialDataCONST.TABLE_ID,
             sampleid=self.paths.sampleid,
+            datatype=self._datatype,
+            modality=MODALITYCONST.VISIUM_MODALITY_ID,
+            merged_key=self._merged_key,
         )
+        return sdata
 
 
 def _read_tissue_positions_list(path: str):

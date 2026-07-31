@@ -218,8 +218,8 @@ class AstroSample(PathUtils):
 
     Args:
         %{AstroPathMxFSpatialPaths:args}s
-        datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the ``spatialdata_attrs``
+        datatype: A value specifying the ``datatype``. This will be added
+            to a "datatype" in the ``spatialdata_attrs``
             (Defaults to "rna") and prepended to :term:`sampleid`
             to rename the default 'table' loaded for the sample
             (e.g. ":term:`sampleid`\\_``table_key``\\").
@@ -244,7 +244,7 @@ class AstroSample(PathUtils):
         A dataclass to hold applicable paths for loading the data.
         """
         self.merge_elements = self._get_merge_elements()
-        self._datatype_key = datatype or MODALITYCONST.MIF_DATATYPE
+        self._datatype = datatype or MODALITYCONST.MIF_DATATYPE
         self._merged_key = merged_key
         self.__fields = None
 
@@ -442,7 +442,7 @@ class AstroSample(PathUtils):
         there, otherwise will generate new. The hpfid will not be the same!!
         """
         cells_label = sidus_element_label(
-            self.paths.sampleid, self._datatype_key, sample_label=True
+            self.paths.sampleid, self._datatype, sample_label=True
         )
         if cells_label in sdata:
             return
@@ -483,14 +483,14 @@ class AstroSample(PathUtils):
             expression_ids=expr_keys,
             metadata_ids=CELLS_METADATA_COLS + metadata_cols,
             coordinate_ids=pos_cols,
-            datatype_key=self._datatype_key,
-            modality_key=MODALITYCONST.VECTRA_MODALITY_ID,
+            datatype=self._datatype,
+            modality=MODALITYCONST.VECTRA_MODALITY_ID,
             merged_key=self._merged_key,
             uns=self.merge_elements,
         )
         #
         cells_label = sidus_element_label(
-            self.paths.sampleid, self._datatype_key, sample_label=True
+            self.paths.sampleid, self._datatype, sample_label=True
         )
         if self.merge_elements is not None:
             sdata[cells_label].var["targets"] = self.merge_elements["targets"]

@@ -20,7 +20,7 @@ from sidus.tools.elements._elements import (
     tables,
 )
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryConfigNormalizer
+from sidus.tools.query._query_config import QueryNormalizer
 from sidus.utils._spatial import BBox
 
 
@@ -78,7 +78,7 @@ class TestElementRequestParser:
             },
             name="fallback",
         )
-        config = QueryConfigNormalizer(column="phenotype", groups="response")
+        config = QueryNormalizer(column="phenotype", groups="response")
         assert out == ElementRequest(
             name="alias",
             element_id="cells",
@@ -108,7 +108,7 @@ class TestElementRequestParser:
             alpha=0.5,
             kwargs={"column": "phenotype", "table": "cells"},
         )
-        assert isinstance(request.kwargs, QueryConfigNormalizer)
+        assert isinstance(request.kwargs, QueryNormalizer)
         assert request.kwargs.column[0].root[0].field == "phenotype"
         assert request.kwargs.base_config == {"table": "cells", "alpha": 0.5}
 

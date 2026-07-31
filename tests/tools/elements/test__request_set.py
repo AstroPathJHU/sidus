@@ -12,7 +12,7 @@ from sidus.tools.elements._request_set import (
     ResolvedValidator,
 )
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import QueryConfigNormalizer
+from sidus.tools.query._query_config import QueryNormalizer
 
 
 class TestElementRequestSet:
@@ -26,7 +26,7 @@ class TestElementRequestSet:
             sample_base={"sampleA": {"foo": "one"}},
             base_config={"scale": 1},
         )
-        assert isinstance(first.sample_base["sampleA"], QueryConfigNormalizer)
+        assert isinstance(first.sample_base["sampleA"], QueryNormalizer)
         assert first.sample_base["sampleA"].base_config == {"foo": "one"}
         assert len(first.sample) == 1
         assert len(first.element) == 1
@@ -69,8 +69,8 @@ class TestElementRequestSet:
             request=request,
             sample=sample,
             element=element,
-            sample_base=QueryConfigNormalizer(**sample_base),
-            base_config=QueryConfigNormalizer(**base_config),
+            sample_base=QueryNormalizer(**sample_base),
+            base_config=QueryNormalizer(**base_config),
         )
 
         assert candidate.merged_config == {
@@ -83,7 +83,7 @@ class TestElementRequestSet:
 
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
-        query = QueryConfigNormalizer(column="phenotype").column[0]
+        query = QueryNormalizer(column="phenotype").column[0]
         request = ElementRequest(element_type="shapes", kwargs={"column": query})
         other_request = ElementRequest(element_type="points", kwargs={"column": query})
         #
@@ -401,10 +401,10 @@ class TestResolvedValidatorQueries:
 
     def test_tracks_reused_source_separately_for_column_and_groups(self):
         """A reused query source requires attachment for each effective field."""
-        shared_query = QueryConfigNormalizer(column="phenotype").column[0]
+        shared_query = QueryNormalizer(column="phenotype").column[0]
         request_set = ElementRequestSet(
             element=[ElementRequest(element_type="shapes", element_id="cells")],
-            base_config=QueryConfigNormalizer(column=[shared_query], groups=[shared_query]),
+            base_config=QueryNormalizer(column=[shared_query], groups=[shared_query]),
         )
         request_set.requests_across_samples("shapes")
         candidate = next(candidate for _, candidate in request_set.iter_candidates())

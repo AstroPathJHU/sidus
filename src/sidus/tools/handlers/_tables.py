@@ -16,7 +16,7 @@ from sidus.shared._docs import _docstring
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.query._query import TablesFilter, TablesSelector
-from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
+from sidus.tools.query._query_config import Query, QuerySet
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils._utils import SIDUSRAND
 from sidus.utils.sdata_utils import lookup_element
@@ -181,8 +181,7 @@ class TablesHandler(DataHandlerBase):
             if sampleid is None and table_name is None:
                 table_name = self.table_keys[0]
         #
-        elements = self.element_ids()
-        return lookup_element(elements, table_name, sampleid, expected=True)
+        return lookup_element(self.element_ids(), table_name, sampleid, expected=True)
 
     def _resolve_table_name(
         self,
@@ -225,7 +224,6 @@ class TablesHandler(DataHandlerBase):
         if isinstance(table_name, AnnData):
             return table_name
         table_name = self._resolve_table_name(table_name, sampleid)
-        #
         return self.sdata[table_name]
 
     def get_group_masks(
@@ -233,10 +231,7 @@ class TablesHandler(DataHandlerBase):
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
         groups: (
-            QueryConfigSet
-            | Mapping[str, Any]
-            | Sequence[QueryConfigSet | Mapping[str, Any]]
-            | None
+            QuerySet | Mapping[str, Any] | Sequence[QuerySet | Mapping[str, Any]] | None
         ) = None,
         **kwargs,
     ) -> TablesFilter:
@@ -255,11 +250,7 @@ class TablesHandler(DataHandlerBase):
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
         column: (
-            QueryConfig
-            | str
-            | Mapping[str, Any]
-            | Sequence[QueryConfig | str | Mapping[str, Any]]
-            | None
+            Query | str | Mapping[str, Any] | Sequence[Query | str | Mapping[str, Any]] | None
         ) = None,
         mask: np.ndarray | None = None,
         awkward_mask: ak.Array | None = None,

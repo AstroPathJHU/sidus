@@ -13,7 +13,7 @@ from sidus.tools.elements._input_parsers import (
     build_element_requests,
 )
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryConfigSet
+from sidus.tools.query._query_config import QuerySet
 
 # pylint: disable=protected-access
 
@@ -223,7 +223,7 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         assert list(sample_base) == ["sampleA"]
-        assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
+        assert sample_base["sampleA"].column == [QuerySet("phenotype")]
         assert sample_elements == [
             ElementRequest(
                 name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
@@ -242,7 +242,7 @@ class TestElementRequestNormalizerSamplesElements:
 
         sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
 
-        assert sample_base["sampleA"].column == [QueryConfigSet("phenotype")]
+        assert sample_base["sampleA"].column == [QuerySet("phenotype")]
         assert sample_elements == [
             ElementRequest(
                 name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
@@ -271,7 +271,7 @@ class TestElementRequestNormalizerSamplesElements:
         if column is None:
             assert not sample_base[expected[0]].column
         else:
-            assert sample_base[expected[0]].column == [QueryConfigSet(column)]
+            assert sample_base[expected[0]].column == [QuerySet(column)]
         assert sample_elements == [ElementRequest(sampleid=expected[0], element_type=None)]
 
     def test_normalize_elements_filters_to_active_element_type(self):
@@ -283,7 +283,10 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         element_configs = nrm._normalize_elements(
-            {"images": "hires_image", "tables": "cell_table"}
+            {
+                "images": "hires_image",
+                "tables": "cell_table",
+            }
         )
 
         assert element_configs == [
@@ -346,7 +349,7 @@ class TestElementRequestNormalizerInputs:
             },
         )
 
-        assert request_set.sample_base["test"].column == [QueryConfigSet("total_counts")]
+        assert request_set.sample_base["test"].column == [QuerySet("total_counts")]
         assert request_set.sample == [
             ElementRequest(
                 name="cells", element_id="shapes", element_type="shapes", sampleid="test"

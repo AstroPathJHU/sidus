@@ -153,11 +153,7 @@ class TestQueryOperatorApply:
         """Exclusion inverts the complete pandas matching mask."""
         values = pd.Series([1, 2, 3], index=["a", "b", "c"])
         included = QueryOperator(value=value, operation=operation).apply(values)
-        excluded = QueryOperator(
-            value=value,
-            operation=operation,
-            include=False,
-        ).apply(values)
+        excluded = QueryOperator(value=value, operation=operation, include=False).apply(values)
 
         pd.testing.assert_series_equal(excluded, ~included)
 

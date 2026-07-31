@@ -22,18 +22,14 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import (
-    QueryConfig,
-    QueryConfigNormalizer,
-    QueryConfigSet,
-)
+from sidus.tools.query._query_config import Query, QueryNormalizer, QuerySet
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
 
 def _validate_table_name_consistency(
-    queries: QueryConfigSet | list[QueryConfig],
+    queries: QuerySet | list[Query],
 ) -> str | None:
     """Validate that all requested targets point to a single table name.
 
@@ -225,12 +221,12 @@ class _ElementParser:
         if dtype is not None and dtype_key != dtype:
             return None
         #
-        for name in QueryConfigNormalizer.FILTER_FIELDS:
+        for name in QueryNormalizer.FILTER_FIELDS:
             if idx_queries := candidate.get_query_config_with_source(name):
                 queries, idx = idx_queries
                 for query in queries:
                     if query and query.is_table_valid(element_id, self.sdata[element_id]):
-                        merged[name] = QueryConfigSet(query)
+                        merged[name] = QuerySet(query)
                         candidate.mark_query_attached(idx, name, query)
                         break
                     #
@@ -371,7 +367,7 @@ class _AnnotationParser:
         return None
 
     def _get_annotation_target_from_tables(
-        self, element: ShapesElement | PointsElement, query: QueryConfigSet
+        self, element: ShapesElement | PointsElement, query: QuerySet
     ) -> str | bool:
         """Resolve table and target element for table-derived filter keys.
 
@@ -412,8 +408,8 @@ class _AnnotationParser:
         return table_names[0] if table_names else False
 
     def _resolve_direct_element_matches(
-        self, element: ShapesElement | PointsElement, query_set: QueryConfigSet
-    ) -> tuple[QueryConfigSet, QueryConfigSet]:
+        self, element: ShapesElement | PointsElement, query_set: QuerySet
+    ) -> tuple[QuerySet, QuerySet]:
         """Check the query fields against the element's columns and index names.
 
         Returns:
@@ -433,7 +429,7 @@ class _AnnotationParser:
             else:
                 not_in_element.append(query)
 
-        return QueryConfigSet(not_in_element), QueryConfigSet(in_element)
+        return QuerySet(not_in_element), QuerySet(in_element)
 
     def _parse_queries(
         self,

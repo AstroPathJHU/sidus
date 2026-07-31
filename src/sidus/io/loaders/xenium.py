@@ -31,7 +31,7 @@ from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
-from sidus.utils._tables import update_sidus_attrs
+from sidus.utils._tables import rename_table_with_sampleid
 from sidus.utils.sdata_utils import sidus_element_label
 
 
@@ -62,7 +62,7 @@ class XeniumSample(PathUtils):
     def __init__(
         self,
         *args,
-        datatype_key: str = MODALITYCONST.RNA_DATATYPE,
+        datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
         **kwargs,
     ):
@@ -70,7 +70,7 @@ class XeniumSample(PathUtils):
         """
         A dataclass to hold applicable paths for loading the data.
         """
-        self._datatype_key = datatype_key
+        self._datatype = datatype
         self._merged_key = merged_key
         self.specs = None
         self.xenium_version = None
@@ -292,13 +292,13 @@ class XeniumSample(PathUtils):
         #
         sdata[SpatialDataCONST.TABLE_ID] = table
         #
-        update_sidus_attrs(
+        rename_table_with_sampleid(
             sdata,
-            table_key=SpatialDataCONST.TABLE_ID,
-            datatype_key=self._datatype_key,
-            modality_key=MODALITYCONST.XENIUM_MODALITY_ID,
-            merged_key=self._merged_key,
+            table_name=SpatialDataCONST.TABLE_ID,
             sampleid=self.paths.sampleid,
+            datatype=self._datatype,
+            modality=MODALITYCONST.XENIUM_MODALITY_ID,
+            merged_key=self._merged_key,
         )
 
     def _load_polygons(self, sdata, file, label):
@@ -378,7 +378,7 @@ class XeniumSample(PathUtils):
         to the ``spatialdata_attrs``.
 
         New ``spatialdata_attrs`` keys:
-            - ``datatype_key`` (defaults to "rna")
+            - ``datatype`` (defaults to "rna")
             - ``merged_key`` (defaults to "merged")
         """
         #

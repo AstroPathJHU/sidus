@@ -13,6 +13,7 @@ from sidus.utils._tables import (
     _get_table_value_keys,
     concat_tables,
     get_sidus_keys,
+    rename_table_with_sampleid,
     update_sidus_attrs,
 )
 
@@ -20,8 +21,8 @@ from sidus.utils._tables import (
 class TestUpdateSidusAttrs:
     """Tests for `update_sidus_attrs`."""
 
-    def test_update_sidus_attrs_raises_for_spatialdata_without_table_key(self):
-        """Passing a SpatialData without a table_key should raise."""
+    def test_update_sidus_attrs_raises_for_spatialdata_without_table_name(self):
+        """Passing a SpatialData without a table_name should raise."""
         sdata = SpatialData()
         with pytest.raises(TypeError, match="a SpatialData instance"):
             update_sidus_attrs(sdata)
@@ -29,37 +30,34 @@ class TestUpdateSidusAttrs:
     def test_update_sidus_attrs_anndata(self, mock_sdata_param):
         """Calling with an AnnData should set sidus attrs and add sampleid."""
         sdata, params = mock_sdata_param
-        with_attrs = params["with_attrs"]
         sampleid = params["sampleid"]
         #
         table = sdata[f"{sampleid}_rna"]
-        updated = update_sidus_attrs(table, datatype_key="rna", modality_key="visium")
+        update_sidus_attrs(table, sampleid=sampleid, datatype="rna", modality="visium")
 
         # returns the same AnnData and sets attrs
-        assert updated is table
         assert SIDUSCONST.ATTRS_KEY in table.uns
         attrs = table.uns[SIDUSCONST.ATTRS_KEY]
         assert attrs[SIDUSCONST.DATATYPE_KEY] == "rna"
         assert attrs[SIDUSCONST.MODALITY_KEY] == "visium"
-
+        rename_table_with_sampleid(sdata, table_name=f"{sampleid}_rna", sampleid=sampleid)
         # sampleid column should be present in obs
-        # (may be filled with None/table_key)
+        # (may be filled with None/table_name)
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col == SIDUSCONST.SAMPLE_LABEL
         assert sample_col in table.obs.columns
         assert isinstance(table.obs[sample_col].dtype, CategoricalDtype)
-        sample_vals = {sampleid} if with_attrs else {"unknown"}
-        assert set(table.obs[sample_col].astype(str).unique()) == sample_vals
+        assert list(table.obs[sample_col].cat.categories) == [sampleid]
 
     def test_update_sidus_attrs_new_key(self, mock_sdata):
-        """If table_key differs from sampleid label, the table is renamed."""
+        """If table_name differs from sampleid label, the table is renamed."""
         # create a table under a generic key so rename logic is exercised
         mock_sdata["rna"] = mock_sdata["test_rna"].copy()
         assert "rna" in mock_sdata
 
         # call update to rename "rna" -> "pt16_rna"
-        mock_sdata = update_sidus_attrs(
-            mock_sdata, table_key="rna", datatype_key="rna", sampleid=["pt1"]
+        rename_table_with_sampleid(
+            mock_sdata, table_name="rna", datatype="rna", sampleid=["pt1"], force=True
         )
         assert "rna" not in mock_sdata
         assert "pt1_rna" in mock_sdata
@@ -75,14 +73,6 @@ class TestUpdateSidusAttrs:
 class TestGetSidusKeys:
     """Tests for `get_sidus_keys`."""
 
-    def test_get_sidus_keys_raises_for_non_anndata(self):
-        """Passing a non-AnnData object should raise TypeError."""
-        with pytest.raises(TypeError, match="input must be a AnnData instance to get keys"):
-            get_sidus_keys("not_anndata")
-
-        with pytest.raises(TypeError, match="input must be a AnnData instance to get keys"):
-            get_sidus_keys({"dict": "object"})
-
     def test_get_sidus_keys_initializes_missing_attrs(self):
         """When attrs are missing, get_sidus_keys should initialize them."""
         df = pd.DataFrame({"cell_id": range(10)})
@@ -91,10 +81,10 @@ class TestGetSidusKeys:
 
         datatype_key, merged_key, sampleid_key, modality_key = get_sidus_keys(table)
         assert SIDUSCONST.ATTRS_KEY in table.uns
-        assert datatype_key == "unknown"
-        assert modality_key == "unknown"
+        assert datatype_key is None
+        assert modality_key is None
         assert merged_key == SIDUSCONST.MERGED_KEY_ID
-        assert sampleid_key == SIDUSCONST.SAMPLE_LABEL
+        assert sampleid_key is None
 
     def test_get_sidus_keys_return_order(self):
         """Verify get_sidus_keys returns tuple in correct order."""
@@ -102,13 +92,17 @@ class TestGetSidusKeys:
         df.index = df.index.astype(str)
         table = AnnData(obs=df)
         update_sidus_attrs(
-            table, datatype_key="protein", modality_key="imaging", merged_key="batch_A"
+            table,
+            sampleid=["pt1"],
+            datatype="protein",
+            modality="imaging",
+            merged_key="batch_A",
         )
 
         result = get_sidus_keys(table)
         assert result[0] == "protein"  # datatype_key
         assert result[1] == "batch_A"  # merged_key
-        assert isinstance(result[2], str)  # sampleid_key
+        assert result[2] == "sampleid"  # sampleid_key
         assert result[3] == "imaging"  # modality_key
 
 
@@ -119,7 +113,7 @@ class TestConcatTables:
         """Test concat_tables method works."""
         mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
         mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(mock_sdata, table_key="pt14_rna", sampleid=["pt14"])
+        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
         concat_tables(mock_sdata, datatype="rna")
         assert len(mock_sdata.tables) == 4
 

@@ -7,11 +7,11 @@ from anndata.acc import A
 from pydantic import ValidationError
 
 from sidus.tools.query._operator import Aggregator, LogicalOperation, Operation, QueryOperator
-from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer, QueryConfigSet
+from sidus.tools.query._query_config import Query, QueryNormalizer, QuerySet
 
 
-class TestQueryConfig:
-    """Tests for `QueryConfig` normalization helpers."""
+class TestQuery:
+    """Tests for `Query` normalization helpers."""
 
     @pytest.mark.parametrize(
         ("value", "expected_operation"),
@@ -30,7 +30,7 @@ class TestQueryConfig:
     )
     def test_direct_constructor_infers_value_operator(self, value, expected_operation):
         """Values select their default operators, including the no-op default."""
-        config = QueryConfig(field="phenotype", join="or", include=False, **value)
+        config = Query(field="phenotype", join="or", include=False, **value)
         value = value.get("phenotype") if isinstance(value, dict) else value
         assert config.value == value
         assert (
@@ -66,7 +66,7 @@ class TestQueryConfig:
     def test_accepts_nested_operator(self, operator, expected):
         """Nested operator models and mappings are accepted."""
         before = operator if isinstance(operator, QueryOperator) else dict(operator)
-        config = QueryConfig(field="phenotype", operator=operator)
+        config = Query(field="phenotype", operator=operator)
 
         assert config.value == expected["value"]
         assert config.operator.operation == expected["operation"]
@@ -78,7 +78,7 @@ class TestQueryConfig:
 
         Should also drop None fields and keep kwargs.
         """
-        config = QueryConfig(
+        config = Query(
             field="phenotype",
             value=None,
             operation="ne",
@@ -104,13 +104,13 @@ class TestQueryConfig:
             "layer_name": "raw",
             "x": 1,
         }
-        assert QueryConfig(**config.to_dict()) == config
+        assert Query(**config.to_dict()) == config
 
     def test_get_query_keys_accepts_table_and_returns_value(self):
         """`get_query_keys` returns the value for the query field in the table."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
-        config = QueryConfig(field="phenotype")
+        config = Query(field="phenotype")
 
         assert config.get_query_keys(table, "test") == A.obs
         assert config.get_query_keys(table) == A.obs
@@ -130,73 +130,73 @@ class TestQueryConfig:
     ):
         """Nested and flat operator representations cannot be combined."""
         with pytest.raises(ValidationError, match=error_msg):
-            QueryConfig(field="phenotype", operator={"value": "CD8"}, **flat_input)
+            Query(field="phenotype", operator={"value": "CD8"}, **flat_input)
 
 
-class TestQueryConfigSet:
-    """Tests for `QueryConfigSet` normalization helpers."""
+class TestQuerySet:
+    """Tests for `QuerySet` normalization helpers."""
 
     def test_constructor_normalizes_no_args_to_empty_queries(self):
         """None normalizes to an empty query set."""
-        out = QueryConfigSet()
+        out = QuerySet()
         assert not out
 
     def test_query_token_is_distinct_and_remains_distinct_in_lifecycle(self):
         """Equal independent user inputs remain separate validation sources."""
-        config_set = QueryConfigSet("phenotype")
+        config_set = QuerySet("phenotype")
         #
         assert len(config_set) == 1
-        assert isinstance(config_set[0], QueryConfig)
+        assert isinstance(config_set[0], Query)
         assert config_set[0].field == "phenotype"
         assert config_set[0].value is None
         #
-        second = QueryConfigSet("phenotype")
+        second = QuerySet("phenotype")
         assert config_set == second
         assert config_set.source_token != second.source_token
         #
-        copied = QueryConfigNormalizer(column=[config_set]).column[0]
+        copied = QueryNormalizer(column=[config_set]).column[0]
         assert copied.source_token == config_set.source_token
         assert copied is not config_set
         #
-        out = QueryConfigSet(config_set)
-        assert isinstance(out, QueryConfigSet)
+        out = QuerySet(config_set)
+        assert isinstance(out, QuerySet)
         assert out == config_set
 
     def test_is_mutable_pydantic_root_model(self):
         """Root-model construction yields a mutable Pydantic model."""
-        config_set = QueryConfigSet({"phenotype": "CD8"})
+        config_set = QuerySet({"phenotype": "CD8"})
 
-        assert isinstance(config_set[0], QueryConfig)
+        assert isinstance(config_set[0], Query)
         assert config_set[0].field == "phenotype"
-        config_set.root.append(QueryConfig(field="response", value=True))
+        config_set.root.append(Query(field="response", value=True))
         assert config_set.fields == ["phenotype", "response"]
 
     def test_can_extend_with_a_second_query_config_set(self):
-        """QueryConfigSets can be extended with another QueryConfigSet."""
-        first = QueryConfigSet({"phenotype": "CD8"})
-        second = QueryConfigSet({"response": True})
+        """QuerySets can be extended with another QuerySet."""
+        first = QuerySet({"phenotype": "CD8"})
+        second = QuerySet({"response": True})
 
         first.root.extend(second)
         assert first.fields == ["phenotype", "response"]
         # with an empty second set, the first set remains unchanged
-        first.root.extend(QueryConfigSet())
+        first.root.extend(QuerySet())
         assert first.fields == ["phenotype", "response"]
 
     def test_accepts_standard_root_model_keyword_construction(self):
         """The RootModel keyword form validates an expanded root list."""
-        query = QueryConfig(field="phenotype", value="CD8")
-        assert QueryConfigSet(root=[query]).root == [query]
+        query = Query(field="phenotype", value="CD8")
+        assert QuerySet(root=[query]).root == [query]
         # pass through returns unchanged query
-        out = QueryConfigSet(query)
+        out = QuerySet(query)
         assert out[0] == query
 
     def test_constructor_normalizes_mapping_values_and_submappings_to_queries(self):
-        """A mapping maps each key to a QueryConfig from its value."""
-        out = QueryConfigSet({"phenotype": ["CD8", "Treg"]})
+        """A mapping maps each key to a Query from its value."""
+        out = QuerySet({"phenotype": ["CD8", "Treg"]})
         assert out[0].value == ["CD8", "Treg"]
         assert out[0].field == "phenotype"
         #
-        out = QueryConfigSet(
+        out = QuerySet(
             {
                 "phenotype": {
                     "value": "CD8",
@@ -232,7 +232,7 @@ class TestQueryConfigSet:
 
     def test_constructor_flattens_sequence_entries_in_order(self):
         """Sequence entries are flattened and repeated fields are preserved."""
-        out = QueryConfigSet(
+        out = QuerySet(
             ["phenotype", {"phenotype": "CD8"}, {"response": True}, {"phenotype": None}],
         )
 
@@ -265,7 +265,7 @@ class TestQueryConfigSet:
         if "operator" not in serialized_query:
             expected[0].pop("operator")
 
-        out = QueryConfigSet(serialized)
+        out = QuerySet(serialized)
 
         assert out[0].operator.operation == Operation.NE
         assert serialized == expected
@@ -274,7 +274,7 @@ class TestQueryConfigSet:
         """Table validity requires every query to resolve."""
         table = AnnData(np.zeros((2, 1)))
         table.obs["phenotype"] = ["A", "B"]
-        config_set = QueryConfigSet(["phenotype", "missing"])
+        config_set = QuerySet(["phenotype", "missing"])
         # missing field in table returns False
         assert not config_set.is_table_valid("test", table)
         # none table returns True for compatibility with other
@@ -286,8 +286,8 @@ class TestQueryConfigSet:
 
     def test_update_queries_updates_known_fields_respects_on_queries(self):
         """Query-set updates preserve query count and update known fields."""
-        config_set = QueryConfigSet([{"response": True}, {"phenotype": "CD8"}])
-        on_queries = QueryConfigSet({"phenotype": "CD8"})
+        config_set = QuerySet([{"response": True}, {"phenotype": "CD8"}])
+        on_queries = QuerySet({"phenotype": "CD8"})
 
         out = config_set.update_queries("table_name", "cell_table")
         out = out.update_queries("table_key", "obs")
@@ -311,23 +311,23 @@ class TestQueryConfigSet:
     def test_constructor_raises_type_error_when_invalid_type(self):
         """Invalid target configs raise TypeError with a helpful message."""
         with pytest.raises(TypeError, match="entries must be None, a string"):
-            QueryConfigSet(123)
+            QuerySet(123)
 
         # A nested field cannot silently replace its field-to-value key.
         with pytest.raises(ValidationError, match="received both named and alias 'field'"):
-            QueryConfigSet.model_validate({"phenotype": {"field": "other"}})
+            QuerySet.model_validate({"phenotype": {"field": "other"}})
 
-        config_set = QueryConfigSet("phenotype")
-        with pytest.raises(AttributeError, match="QueryConfig has no attribute 'unknown'"):
+        config_set = QuerySet("phenotype")
+        with pytest.raises(AttributeError, match="Query has no attribute 'unknown'"):
             config_set.update_queries("unknown", "value")
 
 
-class TestQueryConfigNormalizer:
-    """Tests for `QueryConfigNormalizer` field normalization."""
+class TestQueryNormalizer:
+    """Tests for `QueryNormalizer` field normalization."""
 
     def test_constructor_with_no_input_returns_empty_normalizer(self):
         """No input returns an empty normalizer."""
-        out = QueryConfigNormalizer()
+        out = QueryNormalizer()
 
         assert not out.column
         assert not out.groups
@@ -335,21 +335,21 @@ class TestQueryConfigNormalizer:
 
     def test_is_mutable_pydantic_model_with_compatible_fields(self):
         """Normalizer containers stay mutable after Pydantic conversion."""
-        normalizer = QueryConfigNormalizer(column="phenotype", base_config={"table": "cells"})
+        normalizer = QueryNormalizer(column="phenotype", base_config={"table": "cells"})
         #
         assert normalizer.column[0].fields == ["phenotype"]
         normalizer.base_config["layer"] = "raw"
-        normalizer.groups.append(QueryConfigSet("response"))
+        normalizer.groups.append(QuerySet("response"))
         assert normalizer.base_config["layer"] == "raw"
         assert normalizer.groups[0].fields == ["response"]
         #
-        normalizer = QueryConfigNormalizer(column="phenotype", table="cells")
+        normalizer = QueryNormalizer(column="phenotype", table="cells")
         assert normalizer.column[0].root[0].field == "phenotype"
         assert normalizer.base_config == {"table": "cells"}
 
     def test_model_validate_partitions_mapping_and_serializes(self):
         """Model validation partitions unknown mapping keys into base config."""
-        normalizer = QueryConfigNormalizer.model_validate(
+        normalizer = QueryNormalizer.model_validate(
             {
                 "column": {"phenotype": ["CD8", "Treg"]},
                 "groups": {"response": [1, 2, 3], "other": None},
@@ -374,14 +374,14 @@ class TestQueryConfigNormalizer:
             None,
         ]
         # Test that model_validate returns itself
-        out = QueryConfigNormalizer.model_validate(normalizer)
+        out = QueryNormalizer.model_validate(normalizer)
         assert out == normalizer
 
     def test_constructor_rejects_invalid_outer_type(self):
         """Invalid outer target configs raise TypeError."""
         with pytest.raises(TypeError, match="must be None"):
-            QueryConfigNormalizer(column=123)
+            QueryNormalizer(column=123)
 
         # Normalize requires mappings or existing normalizers.
         with pytest.raises(ValidationError, match="Input should be a valid dictionary"):
-            QueryConfigNormalizer.model_validate(123)
+            QueryNormalizer.model_validate(123)

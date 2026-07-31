@@ -18,7 +18,7 @@ from sidus.tools.elements._request_parsers import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import QueryConfig, QueryConfigNormalizer
+from sidus.tools.query._query_config import Query, QueryNormalizer
 
 # pylint: disable=protected-access
 
@@ -43,7 +43,7 @@ class TestValidateTableNameConsistency:
     )
     def test_validate_table_name_consistency_returns_single_table(self, configs, expected):
         """A shared table_name is returned from all target configs."""
-        configs = [QueryConfig(field=config[0], table_name=config[1]) for config in configs]
+        configs = [Query(field=config[0], table_name=config[1]) for config in configs]
         #
         if expected is ValueError:
             with pytest.raises(ValueError, match="multiple table names"):
@@ -160,8 +160,8 @@ class TestElementParser:
             request=request,
             sample=sample,
             element=element,
-            sample_base=QueryConfigNormalizer(**(sample_base or {})),
-            base_config=QueryConfigNormalizer(**(base_config or {})),
+            sample_base=QueryNormalizer(**(sample_base or {})),
+            base_config=QueryNormalizer(**(base_config or {})),
         )
 
     @staticmethod

@@ -8,7 +8,7 @@ from anndata import AnnData
 from anndata.acc import A
 
 from sidus.tools.query._query import TablesFilter, TablesSelector, _AnnDataSelector
-from sidus.tools.query._query_config import QueryConfig
+from sidus.tools.query._query_config import Query
 
 
 class TestAnnDataSelector:
@@ -37,7 +37,7 @@ class TestAnnDataSelector:
     ):
         """Default and explicit X inputs resolve to the primary matrix accessor."""
         keywords = dict(zip(self.VAR_NAMES, config, strict=True))
-        out = _AnnDataSelector.select_view(mock_adata, QueryConfig(**keywords))
+        out = _AnnDataSelector.select_view(mock_adata, Query(**keywords))
         if expected is None:
             assert out is None
         else:
@@ -60,7 +60,7 @@ class TestAnnDataSelector:
     ):
         """Default and explicit X inputs resolve to the primary matrix accessor."""
         keywords = dict(zip(self.VAR_NAMES, config, strict=True))
-        out = _AnnDataSelector.select_view(mock_adata, QueryConfig(**keywords))
+        out = _AnnDataSelector.select_view(mock_adata, Query(**keywords))
         if expected is None:
             assert out is None
         else:
@@ -103,7 +103,7 @@ class TestTablesSelector:
         expected: list[int],
     ):
         """A var source locates one expression feature at the public selector boundary."""
-        column = QueryConfig(field=field, var_column=var_column, layer_name=layer_name)
+        column = Query(field=field, var_column=var_column, layer_name=layer_name)
         out = TablesSelector(mock_adata, column=column).select_from_queries()
 
         assert out.ndim == 1
@@ -121,7 +121,7 @@ class TestTablesSelector:
     ):
         """Axis-aligned metadata remains a labeled public selection result."""
         out = TablesSelector(
-            mock_adata, column=QueryConfig(field=field), axis=axis
+            mock_adata, column=Query(field=field), axis=axis
         ).select_from_queries()
 
         assert np.asarray(out).tolist() == expected
@@ -169,9 +169,7 @@ class TestTablesFilter:
     def test_combines_initial_mask_when_metadata_predicate_is_local(self, mock_adata: AnnData):
         """A supplied mask is intersected with an observation-local predicate."""
         initial_mask = np.array([True, True, False, True])
-
         mask, _ = TablesFilter(mock_adata, groups={"group": "A"}).get_group_masks(initial_mask)
-
         np.testing.assert_array_equal(mask.to_numpy(), [True, False, False, False])
 
     @pytest.mark.xfail(strict=True, reason=OR_START_FROM_POSITIVE)
@@ -228,7 +226,7 @@ class TestTablesFilter:
                 [True, False, True],
             ],
         )
-        groups = QueryConfig(
+        groups = Query(
             layer_name=layer_name, aggregator=aggregator, operation=operation, value=value
         )
 
@@ -239,7 +237,7 @@ class TestTablesFilter:
     @pytest.mark.xfail(strict=True, reason=TWO_DIMENSIONAL)
     def test_raises_when_representation_predicate_has_no_aggregator(self, mock_adata: AnnData):
         """Full representations cannot silently produce a two-dimensional group mask."""
-        groups = QueryConfig(layer_name="X", operation="gt", value=5)
+        groups = Query(layer_name="X", operation="gt", value=5)
 
         with pytest.raises(ValueError, match="aggregator"):
             TablesFilter(mock_adata, groups=groups).get_group_masks()

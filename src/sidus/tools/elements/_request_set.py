@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_valida
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import QueryConfigNormalizer, QueryConfigSet
+from sidus.tools.query._query_config import QueryNormalizer, QuerySet
 from sidus.utils._utils import _merge_dicts
 
 
@@ -35,8 +35,8 @@ class ElementCandidate(BaseModel):
     request: ElementRequest
     sample: ElementRequest = Field(default_factory=ElementRequest)
     element: ElementRequest = Field(default_factory=ElementRequest)
-    sample_base: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
-    base_config: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
+    sample_base: QueryNormalizer = Field(default_factory=QueryNormalizer)
+    base_config: QueryNormalizer = Field(default_factory=QueryNormalizer)
 
     _attached_query_index: set[tuple[ConfigurationSource, str, UUID]] = PrivateAttr(
         default_factory=set
@@ -44,7 +44,7 @@ class ElementCandidate(BaseModel):
 
     @computed_field
     @property
-    def candidate_configs(self) -> list[QueryConfigNormalizer]:
+    def candidate_configs(self) -> list[QueryNormalizer]:
         """List of query configs from highest to lowest precedence."""
         return [self.sample.kwargs, self.sample_base, self.element.kwargs, self.base_config]
 
@@ -64,10 +64,10 @@ class ElementCandidate(BaseModel):
     @property
     def candidate_query_index(
         self,
-    ) -> dict[tuple[ConfigurationSource, str, UUID], QueryConfigSet]:
+    ) -> dict[tuple[ConfigurationSource, str, UUID], QuerySet]:
         """Return a dictionary of query configs for the candidate."""
         out = {}
-        for name in QueryConfigNormalizer.FILTER_FIELDS:
+        for name in QueryNormalizer.FILTER_FIELDS:
             if idx_queries := self.get_query_config_with_source(name):
                 queries, idx = idx_queries
                 for query in queries:
@@ -81,7 +81,7 @@ class ElementCandidate(BaseModel):
 
     def get_query_config_with_source(
         self, name: str
-    ) -> tuple[list[QueryConfigSet], ConfigurationSource] | None:
+    ) -> tuple[list[QuerySet], ConfigurationSource] | None:
         """Return the effective enum, query config pair for column or groups."""
         effective_queries = [
             (getattr(q, name), idx)
@@ -91,7 +91,7 @@ class ElementCandidate(BaseModel):
         return effective_queries[0] if effective_queries else None
 
     def mark_query_attached(
-        self, idx: ConfigurationSource, name: str, query: QueryConfigSet
+        self, idx: ConfigurationSource, name: str, query: QuerySet
     ) -> None:
         """Record that this candidate stored a query on a final element."""
         self._attached_query_index.add((idx, name, query.source_token))
@@ -131,33 +131,27 @@ class ElementRequestSet(BaseModel):
             to bind the request to a specific sample. Element requests can
             merge with named sample requests by name or element ID.
         sample_base: Per-sample base configuration keyed by sample ID.
-            Values are normalized to :class:`~.QueryConfigNormalizer` during
+            Values are normalized to :class:`~.QueryNormalizer` during
             initialization. These values store shared config for a sample and
             do not create requests for samples by themselves. Each
             ``sample_base`` key must also be present in ``sample`` or
             ``element`` requests.
         base_config: Global default configuration, normalized to
-            :class:`~.QueryConfigNormalizer` during initialization.
+            :class:`~.QueryNormalizer` during initialization.
     """
 
     sample: list[ElementRequest] = Field(default_factory=list, frozen=True)
     element: list[ElementRequest] = Field(default_factory=list)
     #
-    sample_base: dict[str | None, QueryConfigNormalizer] = Field(
-        default_factory=dict, frozen=True
-    )
-    base_config: QueryConfigNormalizer = Field(
-        default_factory=QueryConfigNormalizer, frozen=True
-    )
+    sample_base: dict[str | None, QueryNormalizer] = Field(default_factory=dict, frozen=True)
+    base_config: QueryNormalizer = Field(default_factory=QueryNormalizer, frozen=True)
     #
     _samples_sampleids: set[str]
     _sample_defaults: dict[str | None, ElementRequest]
     _candidates: dict[str | None, list[ElementCandidate]]
     _candidate_query_index: dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[
-            tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet
-        ],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QuerySet],
     ]
 
     @model_validator(mode="after")
@@ -222,9 +216,7 @@ class ElementRequestSet(BaseModel):
         self,
     ) -> dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[
-            tuple[DataElementType | None, str | None, str | None, str | None], QueryConfigSet
-        ],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QuerySet],
     ]:
         """Return the current dictionary of query configs for all candidates."""
         return self._candidate_query_index
@@ -285,7 +277,7 @@ class ElementRequestSet(BaseModel):
         self, merged: ElementRequest, sample: ElementRequest, element: ElementRequest
     ) -> None:
         """Add a candidate for a merged element/sample request."""
-        sample_base = self.sample_base.get(merged.sampleid, QueryConfigNormalizer())
+        sample_base = self.sample_base.get(merged.sampleid, QueryNormalizer())
         candidate = ElementCandidate(
             request=merged,
             sample=sample,

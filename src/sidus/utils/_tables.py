@@ -40,49 +40,100 @@ from sidus.utils._utils import _as_list, _column_to_category
 from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
-def _set_sidus_attr(
-    attrs: dict, key: str, default: str | None = None, input_value: str | None = None
-):
-    """Set a sidus attribute key in the attrs dictionary."""
-    if input_value:
-        attrs[key] = input_value
-    if default is not None:
-        attrs.setdefault(key, default)
-    if not attrs.get(key):
-        msg = f"{key} must be supplied on initial attribute definition"
-        raise ValueError(msg)
-    return attrs
+def _table_from_sdata(sdata: SpatialData | AnnData, table_name: str | None = None) -> AnnData:
+    """Get a table when input can be either an AnnData or a SpatialData instance.
+
+    Args:
+        sdata: A :class:`~spatialdata.SpatialData` instance.
+        table_name: The key of the table to retrieve. If None, will return the first table.
+
+    Returns:
+        An :class:`~anndata.AnnData` table from the :class:`~spatialdata.SpatialData` instance.
+    """
+    table = (
+        sdata[table_name]
+        if table_name is not None and isinstance(sdata, SpatialData)
+        else sdata
+    )
+    if not isinstance(table, AnnData):
+        table = "sdata'" if table_name is None else "table_name'"
+        msg = f"{table} in 'update_sidus_attrs'"
+        expected = f"a SpatialData instance with a key '{table_name}' or an AnnData instance"
+        raise SidusTypeError(msg, expected, table_name or sdata)
+    #
+    return table
 
 
-def _get_sample_table_key(
-    table: AnnData, sampleid: str | int | list | None, table_key: str | None, attrs: dict
-) -> str | None:
-    if isinstance(sampleid, list) and len(sampleid) == 1:
-        sampleid = sampleid[0]
-    if not isinstance(sampleid, (str, int)):
-        return None
+def _normalize_sampleid_input(sampleid: list | int | str | None) -> str | None:
+    """Normalize the sampleid input to a string or None."""
+    if isinstance(sampleid, list):
+        if len(sampleid) == 1:
+            sampleid = sampleid[0]
+        else:
+            return None
+    if sampleid is None:
+        return sampleid
+    if not isinstance(sampleid, (int, str)):
+        msg = f"sampleid must be a str or int, got {type(sampleid)}"
+        raise TypeError(msg)
+    return str(sampleid) if isinstance(sampleid, (int, str)) else sampleid
+
+
+def _add_sampleid_to_table(
+    table: AnnData,
+    sampleid: str | int | list | None = None,
+    sampleid_key: str | None = None,
+    *,
+    force: bool = False,
+) -> None:
+    """Add a sampleid to a table and update the table key if needed.
+
+    Args:
+        table: An :class:`~anndata.AnnData` table to add the sampleid to.
+        sampleid: The sampleid to add to the table.
+        sampleid_key: The key in the table's obs to use for the sampleid.
+        force: If True, overwrite the existing sampleid if it already exists.
+    """
+    sampleid = _normalize_sampleid_input(sampleid)
     #
-    unlabeled = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY])
-    labeled = sidus_element_label(sampleid, attrs[SIDUSCONST.DATATYPE_KEY], sample_label=True)
+    if sampleid_key is None or sampleid is None:
+        return
     #
-    if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns or set(
-        table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]].astype(str).unique()
-    ) != set(str(sampleid)):
-        table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sampleid
-    if table_key is not None and table_key not in (labeled, unlabeled):
-        return unlabeled
-    return None
+    if sampleid_key not in table.obs.columns:
+        table.obs[sampleid_key] = pd.Categorical.from_codes(
+            codes=np.zeros(len(table.obs.index), dtype=np.int8),
+            categories=[sampleid],
+        )
+        return
+    #
+    _column_to_category(table.obs, sampleid_key)
+    #
+    if sampleid not in list(table.obs[sampleid_key].cat.categories):
+        if not force:
+            msg = (
+                f"The column '{sampleid_key}' already exists in the table "
+                f"but does not contain the supplied sampleid {sampleid!r}. "
+                "Either use 'force' or update the table manually to make sure the "
+                "proper rows are assigned to the provided sampleid."
+            )
+            raise ValueError(msg)
+        table.obs[sampleid_key] = pd.Categorical.from_codes(
+            codes=np.zeros(len(table.obs.index), dtype=np.int8),
+            categories=[sampleid],
+        )
 
 
 def update_sidus_attrs(
     sdata: SpatialData | AnnData,
-    table_key: str | None = None,
-    datatype_key: str | None = None,
-    modality_key: str | None = None,
+    table_name: str | None = None,
+    *,
+    sampleid: str | int | list | None = None,
+    datatype: str | None = None,
+    modality: str | None = None,
     merged_key: str | None = None,
     sampleid_key: str | None = None,
-    sampleid: str | int | list | None = None,
-) -> SpatialData:
+    force: bool = False,
+) -> None:
     """Update or add the :term:`sidus_attributes` in *tables* of `sdata`.
 
     Add the key input variables (defined in the parameters section below)
@@ -90,84 +141,87 @@ def update_sidus_attrs(
     :attr:`~anndata.AnnData.uns`.
 
     :term:`sidus_attributes` keys:
-        - :term:`datatype_key`
-        - :term:`modality_key`
+        - :term:`datatype`
+        - :term:`modality`
         - :term:`merged_key` (defaults to "merged")
         - :term:`sampleid_key`
 
 
     If a `sampleid` is added, rename the :attr:`~spatialdata.SpatialData.tables`
-    `table_key` to ":term:`sampleid` _ `datatype_key`" if not already set.
+    `table_name` to ":term:`sampleid` _ `datatype`" if not already set.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` to update.
-        table_key: The table key to work on.
-        datatype_key: A value specifying the ``datatype``. This will be added
-            to a "datatype_key" in the :term:`sidus_attributes`.
-        modality_key: A value specifying the ``modality``. This will be added
-            to a "modality_key" in the :term:`sidus_attributes`.
+        table_name: The table key to work on.
+        sampleid: If added will be appended with " _  ``datatypey``" and
+            prepended with "sampleid _ ". The table will be renamed to this
+            if not already set to this or the name without "sampleid _ ".
+        datatype: A value specifying the ``datatype``. This will be added
+            to a "datatype" in the :term:`sidus_attributes`.
+        modality: A value specifying the ``modality``. This will be added
+            to a "modality" in the :term:`sidus_attributes`.
         merged_key: A value specifying a group of samples to concatenate and
             analyze together downstream. This will be added to a "merged_key"
             in the :term:`sidus_attributes` (Defaults to "merged)".
         sampleid_key: A value specifying the column in the
             :attr:`~anndata.AnnData.obs` table indicating the :term:`sampleid`
             of the sample.
-        sampleid: If added will be appended with " _  ``datatype_key``" and
-            prepended with "sampleid _ ". The table will be renamed to this
-            if not already set to this or the name without "sampleid _ ".
+        force: If True, overwrite the existing sampleid if it already exists.
 
     .. seealso::
 
         :ref:`loading_data` for an example of implementation.
     """
-    table = (
-        sdata[table_key] if table_key is not None and isinstance(sdata, SpatialData) else sdata
-    )
-    if not isinstance(table, AnnData):
-        table = "sdata'" if table_key is None else "table_key'"
-        msg = f"{table} in 'update_sidus_attrs'"
-        expected = "a SpatialData instance with a `table_key` or an AnnData instance"
-        raise SidusTypeError(msg, expected, table_key or sdata)
+    table = _table_from_sdata(sdata, table_name)
     #
-    table = sdata[table_key] if table_key is not None else sdata
-    attrs = table.uns.get(SIDUSCONST.ATTRS_KEY, {})
+    attrs = dict(table.uns.get(SIDUSCONST.ATTRS_KEY, {}))
+    original_attrs = dict(attrs)
     #
-    for key, default, input_value in zip(
-        *SIDUSCONST.SIDUS_DEFAULT_ATTRS_LIST,
-        (datatype_key, modality_key, merged_key, sampleid_key),
-        strict=True,
-    ):
-        attrs = _set_sidus_attr(attrs, key, default, input_value)
-    unused_key = _get_sample_table_key(table, sampleid, table_key, attrs)
+    if not attrs:
+        if sampleid_key is None and sampleid is not None:
+            sampleid_key = SIDUSCONST.SAMPLEID
+        attrs = {
+            SIDUSCONST.DATATYPE_KEY: datatype,
+            SIDUSCONST.MODALITY_KEY: modality,
+            SIDUSCONST.MERGED_KEY: merged_key or SIDUSCONST.MERGED_KEY_ID,
+            SIDUSCONST.SAMPLEID_KEY: sampleid_key,
+        }
     #
-    if attrs[SIDUSCONST.SAMPLEID_KEY] not in table.obs.columns:
-        sample_lable = table_key if table_key is not None else SIDUSCONST.UNKNOWN_KEY
-        table.obs[attrs[SIDUSCONST.SAMPLEID_KEY]] = sample_lable
+    if sampleid_key is None and sampleid is not None:
+        sampleid_key = attrs.get(SIDUSCONST.SAMPLEID_KEY)
+        if sampleid_key is None:
+            sampleid_key = SIDUSCONST.SAMPLEID
     #
-    table.uns[SIDUSCONST.ATTRS_KEY] = attrs
-    _column_to_category(table.obs, attrs[SIDUSCONST.SAMPLEID_KEY])
+    _add_sampleid_to_table(table, sampleid=sampleid, sampleid_key=sampleid_key, force=force)
     #
-    if unused_key is not None:
-        sdata[unused_key] = sdata[table_key]
-        del sdata[table_key]
+    new_values = (datatype, modality, merged_key, sampleid_key)
+    if all(input_value is None for input_value in new_values):
+        if attrs != original_attrs:
+            table.uns[SIDUSCONST.ATTRS_KEY] = attrs
+        return
     #
-    return sdata if table_key is not None else table
+    for key, input_value in zip(SIDUSCONST.SIDUS_KEYS, new_values, strict=True):
+        if input_value is None:
+            continue
+        attrs[key] = input_value
+    #
+    if attrs != original_attrs:
+        table.uns[SIDUSCONST.ATTRS_KEY] = attrs
 
 
-def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
+def get_sidus_keys(
+    table: SpatialData | AnnData, table_name: str | None = None
+) -> tuple[str | None, str | None, str, str | None]:
     """Returns the sidus keys for a table.
 
-    Returns a tuple as :term:`datatype_key`, :term:`merged_key`,
-    :term:`sampleid_key`, :term:`modality_key`.
+    Returns:
+        A tuple of the evaluated sidus keys found on the table as :term:`datatype_key`,
+        :term:`merged_key`, :term:`sampleid_key`, and :term:`modality_key`.
     """
-    if not isinstance(table, AnnData):
-        msg = "input must be a AnnData instance to get keys"
-        raise TypeError(msg)
+    table = _table_from_sdata(table, table_name)
     #
     if SIDUSCONST.ATTRS_KEY not in table.uns:
-        update_sidus_attrs(
-            table, datatype_key=SIDUSCONST.UNKNOWN_KEY, modality_key=SIDUSCONST.UNKNOWN_KEY
-        )
+        update_sidus_attrs(table)
     #
     datatype_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.DATATYPE_KEY]
     modality_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.MODALITY_KEY]
@@ -175,6 +229,79 @@ def get_sidus_keys(table: AnnData) -> tuple[str, str, str]:
     sampleid_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
     #
     return datatype_key, merged_key, sampleid_key, modality_key
+
+
+def get_sampleid(
+    table: SpatialData | AnnData, table_name: str | None = None
+) -> list[str] | None:
+    """Get the sampleid from a table.
+
+    Returns:
+        The sampleid found in the table's :term:`sidus_attributes` or None if not found.
+    """
+    table = _table_from_sdata(table, table_name)
+    #
+    if SIDUSCONST.ATTRS_KEY not in table.uns:
+        update_sidus_attrs(table)
+    #
+    sampleid_key = table.uns[SIDUSCONST.ATTRS_KEY][SIDUSCONST.SAMPLEID_KEY]
+    if sampleid_key not in table.obs.columns:
+        return None
+    #
+    _column_to_category(table.obs, sampleid_key)
+    return list(table.obs[sampleid_key].cat.categories)
+
+
+def rename_table_with_sampleid(
+    sdata: SpatialData,
+    table_name: str | None = None,
+    sampleid: str | int | list | None = None,
+    datatype: str | None = None,
+    modality: str | None = None,
+    merged_key: str | None = None,
+    sampleid_key: str | None = None,
+    *,
+    force: bool = False,
+) -> None:
+    """Rename a table in the SpatialData instance to include the sampleid."""
+    if table_name is None or table_name not in sdata:
+        msg = f"Table '{table_name}' not found in SpatialData instance."
+        raise ValueError(msg)
+    #
+    dtype = datatype or get_sidus_keys(sdata, table_name)[0]
+    sampleid = sampleid or get_sampleid(sdata, table_name)
+    sampleid = _normalize_sampleid_input(sampleid)
+    #
+    if dtype is None or sampleid is None:
+        msg = (
+            f"Cannot rename table {table_name} without both sampleid and datatype "
+            "keys, either provide a sampleid and datatype, or set the sampleid and "
+            "datatype in the table's sidus attributes using 'update_sidus_attrs'"
+        )
+        raise ValueError(msg)
+    #
+    update_sidus_attrs(
+        sdata,
+        table_name=table_name,
+        sampleid=sampleid,
+        datatype=datatype,
+        modality=modality,
+        merged_key=merged_key,
+        sampleid_key=sampleid_key,
+        force=force,
+    )
+    #
+    keys = get_sidus_keys(sdata[table_name])
+    dtype, merged_key, sampleid_key, modality = keys
+    #
+    unlabeled = sidus_element_label(sampleid, dtype)
+    labeled = sidus_element_label(sampleid, dtype, sample_label=True)
+    #
+    if table_name in (labeled, unlabeled):
+        return
+    #
+    sdata[unlabeled] = sdata[table_name]
+    del sdata[table_name]
 
 
 def _get_table_groups(
@@ -204,14 +331,14 @@ def _get_table_groups(
     if elements is None:
         elements = list(tables.keys())
     #
-    for table_key, table in tables.items():
-        if table_key not in elements:
+    for table_name, table in tables.items():
+        if table_name not in elements:
             continue
         keys = get_sidus_keys(table)
-        table_groups[keys[1]].append(table_key)
-        if table_key in table_groups:
+        table_groups[keys[1]].append(table_name)
+        if table_name in table_groups:
             continue
-        table_datatypes[keys[0]].append(table_key)
+        table_datatypes[keys[0]].append(table_name)
         sampleids = list(table.obs[keys[2]].cat.categories)
         datatype_samples[keys[0]] += sampleids
     #
@@ -268,8 +395,8 @@ def add_table_from_dataframe(
     instance_id: str = AstroPathCONST.CELLID,
     coordinate_ids: list[str] | None = None,
     label: str | None = None,
-    datatype_key: str = "misc",
-    modality_key: str | None = "misc",
+    datatype: str = "misc",
+    modality: str | None = "misc",
     merged_key: str | None = None,
     uns: str | None = None,
 ):
@@ -293,8 +420,8 @@ def add_table_from_dataframe(
             (Defaults to 'px', 'py').
         label: The label for the element which will be used for the
             element (Defaults to "sampleid_X_mIF").
-        datatype_key: for :term:`sidus_attributes` (Defaults to "misc")
-        modality_key: for :term:`sidus_attributes` (Defaults to "misc")
+        datatype: for :term:`sidus_attributes` (Defaults to "misc")
+        modality: for :term:`sidus_attributes` (Defaults to "misc")
         merged_key: for :term:`sidus_attributes` (Defaults to "merged")
         uns: Optional payload stored under ``astropath_keys`` in table ``uns``.
     """
@@ -330,11 +457,11 @@ def add_table_from_dataframe(
     #
     update_sidus_attrs(
         sdata=sdata,
-        table_key=label,
-        datatype_key=datatype_key,
-        modality_key=modality_key,
-        merged_key=merged_key,
+        table_name=label,
         sampleid=sampleids,
+        datatype=datatype,
+        modality=modality,
+        merged_key=merged_key,
     )
 
 
@@ -506,7 +633,7 @@ def concat_tables(  # noqa: RET503
     Args:
         sdata: The :class:`~spatialdata.SpatialData` to perform the merge
             on.
-        datatype: The ``datatype_key`` group to merge. See
+        datatype: The ``datatype`` group to merge. See
             ``update_sidus_attrs`` for details on the key.
         sampleids: A list of sampleids to merge. If None, will merge all
             tables with the specified ``datatype``.
@@ -628,3 +755,28 @@ def _validate_awkward_field(array: ak.Array, field: str) -> None:
         return
     msg = f"Invalid Awkward field {field!r}. Expected one of {ak.fields(array)!r}."
     raise ValueError(msg)
+
+
+def _get_awkward_field_from_iter(
+    field: str, table: AnnData | None = None, array: ak.Array | None = None
+) -> ak.Array:
+    """Get the awkward field from the table using the obsm_group."""
+    if (table is None and array is None) or (table is not None and array is not None):
+        msg = "Must provide either a table or an array, but not both."
+        raise ValueError(msg)
+    #
+    field = field.split(":") if isinstance(field, str) else list(field)
+    #
+    array = table.obsm if array is None else array
+    _validate_awkward_field(array, field[0])
+    #
+    obsm_field = table.obsm[field[0]]
+    #
+    if len(field) == 1:
+        return obsm_field
+    #
+    for group in field[1:]:
+        _validate_awkward_field(obsm_field, group)
+        obsm_field = obsm_field[group]
+    #
+    return obsm_field

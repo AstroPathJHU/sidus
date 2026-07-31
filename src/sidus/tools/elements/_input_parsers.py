@@ -15,7 +15,7 @@ from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryConfigNormalizer
+from sidus.tools.query._query_config import QueryNormalizer
 from sidus.utils._utils import _is_mapping, _is_seq
 
 type ElementInputTypes = (
@@ -246,7 +246,7 @@ class ElementRequestNormalizer:
 
     def _normalize_samples(
         self, value: ElementInputTypes | None
-    ) -> tuple[dict[str, QueryConfigNormalizer], list[ElementRequest]]:
+    ) -> tuple[dict[str, QueryNormalizer], list[ElementRequest]]:
         """Normalize sample configs into base configs and element requests.
 
         Args:
@@ -287,7 +287,7 @@ class ElementRequestNormalizer:
             other = [v for v in value if not isinstance(v, str | int) and not _is_mapping(v)]
             sample_elements = self.normalize(other)
             s = {r.sampleid for r in sample_elements if r.sampleid is not None}
-            sample_configs = {sid: QueryConfigNormalizer() for sid in s}
+            sample_configs = {sid: QueryNormalizer() for sid in s}
             #
             # scalars are used as sample keys for the sample configs
             #
@@ -307,7 +307,7 @@ class ElementRequestNormalizer:
             pconf = {} if config is None else config
             conf = dict(pconf) if _is_mapping(pconf) else pconf
             e = conf.pop("elements", None) if _is_mapping(pconf) else conf
-            sample_configs[sample] = QueryConfigNormalizer.model_validate(conf)
+            sample_configs[sample] = QueryNormalizer.model_validate(conf)
             sample_elements.extend(self.normalize(e, sampleid=sample))
         #
         return sample_configs, sample_elements
@@ -353,7 +353,7 @@ class ElementRequestNormalizer:
             raise ValueError(self.UNSUPPORTED_SAMPLE_REQUEST % base)
         #
         e = [] if element_ids is None else self._normalize_elements(element_ids)
-        base = QueryConfigNormalizer.model_validate(kwargs)
+        base = QueryNormalizer.model_validate(kwargs)
         #
         return ElementRequestSet(
             sample=sample, element=e, sample_base=sample_base, base_config=base

@@ -44,7 +44,7 @@ class SIDUSCONST:
     """
     Label used to identify a sample's data.
     """
-    SAMPLE_LABEL: ClassVar[str] = "sampleid"
+    SAMPLE_LABEL: ClassVar[str] = SAMPLEID
     """
     Alias for the label used to identify a sample's data.
     """

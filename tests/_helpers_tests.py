@@ -17,7 +17,7 @@ from xarray import DataArray
 from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
-from sidus.utils._tables import update_sidus_attrs
+from sidus.utils._tables import rename_table_with_sampleid
 from tests._data import ConfigSettings
 from tests._factories import (
     AnnDataConfig,
@@ -225,17 +225,16 @@ def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
         simplefilter("ignore")
         sdata = visum_rna_io(path=sample_path / "spatial_rna", dataset_id=sampleid)
     #
-    if not with_attrs:
-        return sdata
-    #
-    return update_sidus_attrs(
-        sdata,
-        table_key=SpatialDataCONST.TABLE_ID,
-        datatype_key=MODALITYCONST.RNA_DATATYPE,
-        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-        merged_key=MODALITYCONST.RNA_MERGED_KEY,
-        sampleid=sampleid,
-    )
+    if with_attrs:
+        rename_table_with_sampleid(
+            sdata,
+            table_name=SpatialDataCONST.TABLE_ID,
+            datatype=MODALITYCONST.RNA_DATATYPE,
+            modality=MODALITYCONST.VISIUM_MODALITY_ID,
+            merged_key=MODALITYCONST.RNA_MERGED_KEY,
+            sampleid=sampleid,
+        )
+    return sdata
 
 
 def load_astropath_plotting_sdata(sampleid, datafiles):

@@ -430,6 +430,12 @@ class AwkArrayConfig:
     axis: str = "obs"
 
 
+def _normalize_ak_array(_var, variables):
+    ak_data = dict.fromkeys(variables)
+    ak_data.update(_var)
+    return ak_data
+
+
 def create_awkward_array(config: AwkArrayConfig) -> ak.Array:
     """Create a synthetic Awkward Array with variable-length records per cell.
 
@@ -443,20 +449,41 @@ def create_awkward_array(config: AwkArrayConfig) -> ak.Array:
     rng = np.random.default_rng(seed=config.seed)
     # Generate random lengths for each cell based on a Poisson distribution
     lengths = rng.poisson(lam=config.avg_records_per_cell, size=config.n_cells)
+
     # random levels of variables in each record
-    variables = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+    variables = ["a", "b", "c"]
+    string_variables = ["x", "y", "z"]
+    string_options = ["g", "h", "i", "j"]
+
     # Generate random data for each record
     data = []
-    for length in lengths:
+    for length in lengths[:-1]:
         cell = []
         for _ in range(length):
-            current_vars = rng.choice(
-                variables, size=rng.integers(0, len(variables)), replace=False
-            )
-            record = {v: rng.integers(0, 10) for v in current_vars}
-            cell.append(record)
-        data.append(ak.Array([cell]))
-    return ak.Array(data)
+            record = {
+                v: rng.integers(0, 10)
+                for v in rng.choice(
+                    variables, size=rng.integers(0, len(variables)), replace=False
+                )
+            }
+            record2 = {
+                v: rng.choice(string_options, replace=False)
+                for v in rng.choice(
+                    string_variables,
+                    size=rng.integers(0, len(string_variables)),
+                    replace=False,
+                )
+            }
+            cell.append({**record, **record2})
+        data.append(cell)
+    data.append([])  # always include an empty cell for testing
+    #
+    return ak.Array(
+        [
+            [_normalize_ak_array(_var, [*variables, *string_variables]) for _var in cell_var]
+            for cell_var in data
+        ]
+    )
 
 
 @dataclass
@@ -594,18 +621,15 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         "region_key": "regions",
         "region": [config.regions],
     }
-    #
-    return (
-        table
-        if not config.with_attrs
-        else update_sidus_attrs(
+    if config.with_attrs:
+        update_sidus_attrs(
             table,
-            datatype_key=config.dtype,
-            modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-            merged_key=MODALITYCONST.RNA_MERGED_KEY,
             sampleid=config.sampleid,
+            datatype=config.dtype,
+            modality=MODALITYCONST.VISIUM_MODALITY_ID,
+            merged_key=MODALITYCONST.RNA_MERGED_KEY,
         )
-    )
+    return table
 
 
 def copy_and_update_anndata(
@@ -640,13 +664,13 @@ def copy_and_update_anndata(
         "region": [config.regions],
     }
     #
-    if not config.with_attrs:
-        return new_table
-    #
-    return update_sidus_attrs(
-        new_table,
-        datatype_key=config.dtype,
-        modality_key=MODALITYCONST.VISIUM_MODALITY_ID,
-        merged_key=MODALITYCONST.RNA_MERGED_KEY,
-        sampleid=config.sampleid,
-    )
+    if config.with_attrs:
+        update_sidus_attrs(
+            new_table,
+            sampleid=config.sampleid,
+            datatype=config.dtype,
+            modality=MODALITYCONST.VISIUM_MODALITY_ID,
+            merged_key=MODALITYCONST.RNA_MERGED_KEY,
+            force=True,
+        )
+    return new_table

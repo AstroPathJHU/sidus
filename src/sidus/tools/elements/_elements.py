@@ -19,7 +19,7 @@ from spatialdata.transformations import Identity, get_transformation
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryConfigNormalizer, QueryConfigSet
+from sidus.tools.query._query_config import QueryNormalizer, QuerySet
 from sidus.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.utils._utils import _parse_dataclass_fields
 
@@ -35,7 +35,7 @@ class ElementRequest(BaseModel):
     sampleid: str | None = None
     name: str | None = None
     direct: bool = False
-    kwargs: QueryConfigNormalizer = Field(default_factory=QueryConfigNormalizer)
+    kwargs: QueryNormalizer = Field(default_factory=QueryNormalizer)
     model_config = ConfigDict(
         extra="allow", revalidate_instances="always", coerce_numbers_to_str=True
     )
@@ -68,7 +68,7 @@ class ElementRequest(BaseModel):
         kwargs = dict(kwargs or {})
         old_keys = kwargs.pop("kwargs", {})
         #
-        if isinstance(old_keys, QueryConfigNormalizer):
+        if isinstance(old_keys, QueryNormalizer):
             old_keys = {
                 "column": old_keys.column,
                 "groups": old_keys.groups,
@@ -207,7 +207,7 @@ def element_request(
     Requests carry unresolved user selectors before they are matched against a
     :class:`~spatialdata.SpatialData` container. ``element_type`` inputs are
     normalized to :class:`~.DataElementType` during initialization, and extra
-    keyword arguments are normalized into a :class:`~.QueryConfigNormalizer`.
+    keyword arguments are normalized into a :class:`~.QueryNormalizer`.
 
     This convenience helper creates the requests for spatial elements and
     tables.
@@ -439,7 +439,7 @@ class BaseElement:
         self._repr_section(p, "Keyword Arguments", self.kwargs)
         self._repr_section(p, "Spatial Context", dict(self._iter_fields(self._context)))
         for field_name, query_field in self._iter_fields(self._query):
-            if query_field is None or not isinstance(query_field, QueryConfigSet):
+            if query_field is None or not isinstance(query_field, QuerySet):
                 continue
             query_dict = {q.field: q.to_dict() for q in query_field}
             self._repr_section(p, f"{field_name.title()}", query_dict)
@@ -487,13 +487,13 @@ class RasterElement(SpatialElement):
 class AnnotatedElement(BaseElement):
     """Specification for elements with optional annotation filters."""
 
-    column: QueryConfigSet = field(default_factory=QueryConfigSet)
-    groups: QueryConfigSet = field(default_factory=QueryConfigSet)
+    column: QuerySet = field(default_factory=QuerySet)
+    groups: QuerySet = field(default_factory=QuerySet)
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.column = QueryConfigSet(self.column)
-        self.groups = QueryConfigSet(self.groups)
+        self.column = QuerySet(self.column)
+        self.groups = QuerySet(self.groups)
 
 
 @dataclass(repr=False)

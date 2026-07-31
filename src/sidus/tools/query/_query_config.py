@@ -15,7 +15,7 @@ from sidus.utils._tables import _get_one_table_value_key, get_sidus_keys
 from sidus.utils._utils import _is_seq, _parse_dataclass_fields
 
 
-class QueryConfig(BaseModel):
+class Query(BaseModel):
     """Represent one immutable, normalized table query specification."""
 
     VALUE_KEY_ERROR: ClassVar[str] = (
@@ -36,7 +36,6 @@ class QueryConfig(BaseModel):
     table_key: str | None = None
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
-    #
     kwargs: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
@@ -48,7 +47,7 @@ class QueryConfig(BaseModel):
             return value, kwargs
         if value in (None, kwargs.get(field)):
             return kwargs.pop(field), kwargs
-        msg = QueryConfig.VALUE_KEY_ERROR % (field, "value", value, kwargs[field])
+        msg = Query.VALUE_KEY_ERROR % (field, "value", value, kwargs[field])
         raise ValueError(msg)
 
     @model_validator(mode="before")
@@ -108,7 +107,7 @@ class QueryConfig(BaseModel):
     def get_query_keys(
         self, table: AnnData, element_id: str | None = None, *, strict: bool = False
     ) -> MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None:
-        """Resolve the AnnData location containing this query's field.
+        """Resolve the AnnData source location containing this query's field.
 
         Args:
             element_id: Table element key being evaluated.
@@ -120,9 +119,21 @@ class QueryConfig(BaseModel):
             The resolved table value location, such as ``"obs"`` or
             ``"var"``, or ``None`` when this query does not apply to the
             table.
+
+        Examples:
+            >>> query = Query(field="phenotype")
+            >>> query.get_query_keys(table=adata, element_id="cell_table")
+            'obs'
+            >>> query = Query(field="gene_name", table_key="var")
+            >>> query.get_query_keys(table=adata, element_id="gene_table")
+            'var'
+            >>> query = Query(field="gene_id", var_column="gene_alias")
+            >>> query.get_query_keys(table=adata, element_id="gene_table")
+            'var'
         """
         if (None in (element_id, self.table_name) or self.table_name == element_id) and (
-            self.dtype is None or self.dtype == get_sidus_keys(table)[0]
+            None in (self.dtype, get_sidus_keys(table)[0])
+            or self.dtype == get_sidus_keys(table)[0]
         ):
             return _get_one_table_value_key(
                 table,
@@ -135,18 +146,18 @@ class QueryConfig(BaseModel):
         return None
 
 
-class QueryConfigSet(RootModel):
+class QuerySet(RootModel):
     """Collection of normalized field queries.
 
     Query sets accept the public query input shapes used by element resolvers
     and downstream data filters: ``None``, one field name, one
-    :class:`~.QueryConfig`, a mapping of field names to query values or query
+    :class:`~.Query`, a mapping of field names to query values or query
     configuration mappings, or a sequence of those query entries. Sequence
     inputs are flattened in order; repeated fields are preserved as separate
     query configs.
     """
 
-    root: list[QueryConfig] = Field(default_factory=list)
+    root: list[Query] = Field(default_factory=list)
 
     _source_token: UUID = PrivateAttr(default_factory=uuid4)
 
@@ -160,14 +171,14 @@ class QueryConfigSet(RootModel):
 
     def __eq__(self, other: object) -> bool:
         """Compare query contents without exposing private source provenance."""
-        if not isinstance(other, QueryConfigSet):
+        if not isinstance(other, QuerySet):
             return NotImplemented
         return self.root == other.root
 
     def __iter__(self):
         return iter(self.root)
 
-    def __getitem__(self, item) -> QueryConfig:
+    def __getitem__(self, item) -> Query:
         return self.root[item]
 
     @property
@@ -181,29 +192,29 @@ class QueryConfigSet(RootModel):
         return [query.field for query in self]
 
     @staticmethod
-    def _expand_one_query_entry(field: str, value: Any) -> QueryConfig | dict[str, Any]:
+    def _expand_one_query_entry(field: str, value: Any) -> Query | dict[str, Any]:
         """Expand one field-to-value entry into a normalized query input."""
-        if isinstance(value, QueryConfig):
+        if isinstance(value, Query):
             return value
         if isinstance(value, Mapping):
             mapping = dict(value)
             if "field" in mapping and mapping["field"] != field:
-                msg = QueryConfig.VALUE_KEY_ERROR % (field, "field", field, mapping["field"])
+                msg = Query.VALUE_KEY_ERROR % (field, "field", field, mapping["field"])
                 raise ValueError(msg)
             mapping.pop("field", None)
             return {"field": field, **mapping}
-        return QueryConfig(field=field, value=value)
+        return Query(field=field, value=value)
 
     @classmethod
-    def _expand_query_entries(cls, value: Any) -> list[QueryConfig | dict[str, Any]]:
+    def _expand_query_entries(cls, value: Any) -> list[Query | dict[str, Any]]:
         if value is None or isinstance(value, PydanticUndefinedType):
             return []
-        if isinstance(value, QueryConfigSet):
+        if isinstance(value, QuerySet):
             return list(value.root)
-        if isinstance(value, QueryConfig):
+        if isinstance(value, Query):
             return [value]
         if isinstance(value, str):
-            return [QueryConfig(field=value)]
+            return [Query(field=value)]
         if isinstance(value, Mapping):
             mapping = dict(value)
             if "field" in mapping:
@@ -246,14 +257,14 @@ class QueryConfigSet(RootModel):
                 single query entry created from the string or None value.
 
         Returns:
-            A new :class:`~.QueryConfigSet` instance containing the normalized
+            A new :class:`~.QuerySet` instance containing the normalized
             query entries.
         """
         if (queries is None or isinstance(queries, str)) and kwargs:
-            return cls(QueryConfig(field=queries, **kwargs))
+            return cls(Query(field=queries, **kwargs))
         expanded = cls._expand_query_entries(queries)
         if kwargs:
-            expanded.append(QueryConfig(**kwargs))
+            expanded.append(Query(**kwargs))
         return cls(root=expanded)
 
     def as_string(self) -> str:
@@ -262,21 +273,21 @@ class QueryConfigSet(RootModel):
 
     def update_queries(self, key: str, value: Any, on_queries: Self | None = None) -> Self:
         """Update a query in the set, returning a new query set with the updated value."""
-        known_keys = set(QueryConfig.model_fields) | set(QueryOperator.model_fields)
+        known_keys = set(Query.model_fields) | set(QueryOperator.model_fields)
         if key not in known_keys:
-            msg = f"QueryConfig has no attribute {key!r}."
+            msg = f"Query has no attribute {key!r}."
             raise AttributeError(msg)
         #
         queries = [
             (
-                QueryConfig(**{**query.to_dict(), key: value})
+                Query(**{**query.to_dict(), key: value})
                 if on_queries is None or query in on_queries
                 else query
             )
             for query in self
         ]
         #
-        updated = QueryConfigSet(queries)
+        updated = QuerySet(queries)
         updated._source_token = self.source_token  # pylint: disable=protected-access
         #
         return updated
@@ -301,42 +312,42 @@ class QueryConfigSet(RootModel):
         )
 
 
-class QueryConfigNormalizer(BaseModel):
+class QueryNormalizer(BaseModel):
     """Normalize column/group-style query configurations.
 
     Before annotation parsing, ``column`` and ``groups`` contain query sets::
 
-        [QueryConfigSet(QueryConfig(...)), QueryConfigSet(QueryConfig(...))]
+        [QuerySet(Query(...)), QuerySet(Query(...))]
 
     The remaining input keys are stored in ``base_config``.
 
     Examples:
-        >>> QueryConfigNormalizer(groups="phenotype").groups
-        [QueryConfigSet(QueryConfig(field="phenotype"))]
+        >>> QueryNormalizer(groups="phenotype").groups
+        [QuerySet(Query(field="phenotype"))]
 
-        >>> QueryConfigNormalizer(groups={"phenotype": ["CD8", "Treg"]}).groups
-        [QueryConfigSet(QueryConfig(field="phenotype"), value=["CD8", "Treg"])]
+        >>> QueryNormalizer(groups={"phenotype": ["CD8", "Treg"]}).groups
+        [QuerySet(Query(field="phenotype"), value=["CD8", "Treg"])]
 
-        >>> QueryConfigNormalizer(
+        >>> QueryNormalizer(
         ...     groups=[
         ...         "phenotype",
         ...         {"response": None},
         ...         {"immune": True, "phenotype": "CD8"},
         ...     ],
         ... ).groups
-        [QueryConfigSet(...), QueryConfigSet(...), QueryConfigSet(...)]
+        [QuerySet(...), QuerySet(...), QuerySet(...)]
 
-        >>> n = QueryConfigNormalizer(column="phenotype", table="cell_table")
+        >>> n = QueryNormalizer(column="phenotype", table="cell_table")
         >>> n.column
-        [QueryConfigSet([QueryConfig(field="phenotype")])]
+        [QuerySet([Query(field="phenotype")])]
         >>> n.base_config
         {"table": "cell_table"}
     """
 
     FILTER_FIELDS: ClassVar[tuple[str, str]] = ("column", "groups")
 
-    column: list[QueryConfigSet] = Field(default_factory=list)
-    groups: list[QueryConfigSet] = Field(default_factory=list)
+    column: list[QuerySet] = Field(default_factory=list)
+    groups: list[QuerySet] = Field(default_factory=list)
     base_config: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="forbid", revalidate_instances="always")
@@ -378,16 +389,16 @@ class QueryConfigNormalizer(BaseModel):
         value: (
             str
             | Mapping[str, Any]
-            | QueryConfig
-            | QueryConfigSet
-            | Sequence[str | Mapping[str, Any] | QueryConfig | QueryConfigSet | None]
+            | Query
+            | QuerySet
+            | Sequence[str | Mapping[str, Any] | Query | QuerySet | None]
             | None
         ) = None,
-    ) -> list[QueryConfigSet]:
+    ) -> list[QuerySet]:
         """Normalize column/group-like input to a list of query configs."""
         if value is None:
             return []
-        if isinstance(value, str | Mapping | QueryConfig | QueryConfigSet):
+        if isinstance(value, str | Mapping | Query | QuerySet):
             value = [value]
         if not _is_seq(value):
             msg = (
@@ -395,4 +406,4 @@ class QueryConfigNormalizer(BaseModel):
                 f"of strings or mappings; got {type(value).__name__!r}."
             )
             raise TypeError(msg)
-        return [QueryConfigSet.model_validate(item) for item in value]
+        return [QuerySet.model_validate(item) for item in value]

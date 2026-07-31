@@ -4,12 +4,14 @@ from collections.abc import Callable, Mapping, Sequence
 from numbers import Number
 from typing import Any, ClassVar, Self
 
+import awkward as ak
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from sidus.logging.exceptions._base_exceptions import OperationInputError
 from sidus.shared._types import BaseStrEnum, BaseStrEnumWithAlias
+from sidus.utils._tables import _awkward_mask_like, _get_awkward_field_from_iter
 from sidus.utils._utils import _is_seq
 
 
@@ -55,6 +57,60 @@ class Operation(BaseStrEnumWithAlias):
     def numpy(self) -> Callable[[Any, Any], Any]:
         """Return the NumPy operator corresponding to this operation."""
         return self._numpy_ops[self]
+
+    def _eval_numpy(
+        self, values: np.ndarray | ak.Array, where: Any, **kwargs
+    ) -> np.ndarray | ak.Array:
+        """Apply the operator filter."""
+        return self.numpy(values, where, **kwargs)
+
+    def _eval_pandas(self, values: pd.Series, where: Any, **_) -> pd.Series:
+        """Apply the operator filter to a labeled Series."""
+        if self.value == Operation.IN:
+            return values.isin(where)
+        if self.value == Operation.NOT_IN:
+            return ~values.isin(where)
+        if self.value == Operation.BETWEEN:
+            # Model validation guarantees a two-item numeric sequence.
+            lower, upper = where  # pylint: disable=unpacking-non-sequence
+            return values.between(lower, upper, inclusive="both")
+        return getattr(values, self.value)(where)
+
+    def _awk_is_in(self, values: ak.Array, where: list[str | Number]) -> ak.Array:
+        """Apply the ``in`` filter."""
+        if isinstance(where[0], str):
+            return ak.str.is_in(values, where)
+        # if the array is regular in size (this may need to be on the full array)
+        if isinstance(where[0], Number) and len(np.unique_values(ak.num(values))) == 1:
+            return ak.from_regular(np.isin(values, where))
+        #
+        mask = ak.zeros_like(values, dtype=bool)
+        for val in where:
+            mask = mask | (values == val)
+        #
+        return mask
+
+    def _eval_awkward(self, array: ak.Array, where: Any, field: str, **kwargs) -> ak.Array:
+        """Apply the operator filter for an Awkward Array."""
+        obsm_field = _get_awkward_field_from_iter(field, array=array)
+        if self.value == Operation.IN:
+            awk = self._awk_is_in(obsm_field, where)
+        elif self.value == Operation.NOT_IN:
+            awk = ~self._awk_is_in(obsm_field, where)
+        else:
+            awk = self._eval_numpy(obsm_field, where, **kwargs)
+        return ak.fill_none(awk, value=False)
+
+    def eval(self, values: ak.Array | pd.Series | np.ndarray, where: Any, **kwargs) -> Any:
+        """Apply the operator filter to the given values."""
+        match type(values):
+            case pd.Series:
+                op_eval = self._eval_pandas
+            case ak.Array:
+                op_eval = self._eval_awkward
+            case _:
+                op_eval = self._eval_numpy
+        return op_eval(values, where, **kwargs)
 
 
 class LogicalOperation(BaseStrEnumWithAlias):
@@ -115,10 +171,13 @@ _OPS: list[Operation] = [
 ]
 
 
-AGG_ERROR = (
-    "Aggregator is not specified. Cannot apply aggregation without an aggregator "
-    "defined. Input dimensions are %s."
-)
+class PredicateEval(BaseModel):
+    """Evaluate a query predicate on a set of values."""
+
+    where: Any = None
+    operation: Operation = Operation.EQ
+    include: bool = True
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 
 class QueryOperator(BaseModel):
@@ -141,6 +200,10 @@ class QueryOperator(BaseModel):
     ANY: ClassVar[str] = "*"
     OPERATOR_NOT_IMPLEMENTED_ERROR: ClassVar[str] = (
         "Table '{operator!r}' queries are not implemented yet."
+    )
+    AGG_ERROR = (
+        "Aggregator is not specified. Cannot apply aggregation without an aggregator "
+        "defined. Input dimensions are %s."
     )
 
     value: Any = None
@@ -172,15 +235,13 @@ class QueryOperator(BaseModel):
         else:
             operation = Operation.EQ
         #
-        is_eqal = operation in (Operation.EQ, Operation.NE)
-        #
         if (
             operation in (Operation.IN, Operation.NOT_IN)
             and not (isinstance(value, str) and value == cls.ANY)
             and not _is_seq(value)
         ):
             value = [value]
-        elif is_eqal and _is_seq(value) and len(value) == 1:
+        elif operation in (Operation.EQ, Operation.NE) and _is_seq(value) and len(value) == 1:
             value = value[0]
         #
         out.update(value=value, operation=operation)
@@ -230,25 +291,20 @@ class QueryOperator(BaseModel):
         """Return whether this query should not constrain the query."""
         return self.value is None or (isinstance(self.value, str) and self.value == self.ANY)
 
-    def _eval_pandas_op(self, values: pd.Series, **_) -> pd.Series:
-        """Apply the operator filter to a labeled Series."""
-        if self.is_noop():
-            return pd.Series(data=True, index=values.index)
-        if self.operation == Operation.IN:
-            return values.isin(self.value)
-        if self.operation == Operation.NOT_IN:
-            return ~values.isin(self.value)
-        if self.operation == Operation.BETWEEN:
-            # Model validation guarantees a two-item numeric sequence.
-            lower, upper = self.value  # pylint: disable=unpacking-non-sequence
-            return values.between(lower, upper, inclusive="both")
-        return getattr(values, self.operation.value)(self.value)
+    def is_or(self) -> bool:
+        """Return whether this query should be joined with an OR/XOR operation."""
+        return self.join in (LogicalOperation.OR, LogicalOperation.XOR)
 
-    def _eval_numpy_op(self, values: np.ndarray, **kwargs) -> np.ndarray:
-        """Apply the operator filter."""
-        if self.is_noop():
-            return np.ones(values.shape, dtype=bool)
-        return self.operation.numpy(values, self.value, **kwargs)
+    def _resolve_noop(
+        self, values: pd.Series | np.ndarray, array: ak.Array | None = None, **_
+    ) -> pd.Series | np.ndarray:
+        """Return a boolean array of all True values for the given input."""
+        if isinstance(values, ak.Array):
+            obsm_field = _get_awkward_field_from_iter(values, array=array)
+            return _awkward_mask_like(obsm_field)
+        if isinstance(values, pd.Series):
+            return pd.Series(data=True, index=values.index)
+        return np.ones(values.shape, dtype=bool)
 
     def apply(self, values: pd.Series | np.ndarray, **kwargs) -> pd.Series | np.ndarray:
         """Apply the query to a set of values.
@@ -261,10 +317,11 @@ class QueryOperator(BaseModel):
         Returns:
             A boolean array indicating which values match the query.
         """
-        op_eval = (
-            self._eval_pandas_op if isinstance(values, pd.Series) else self._eval_numpy_op
-        )
-        return op_eval(values, **kwargs) if self.include else ~op_eval(values, **kwargs)
+        if self.is_noop():
+            selected = self._resolve_noop(values, **kwargs)
+        else:
+            selected = self.operation.eval(values, self.value, **kwargs)
+        return selected if self.include else ~selected
 
     def apply_join(
         self, values: pd.Series | np.ndarray, other: pd.Series | np.ndarray, **kwargs
@@ -294,5 +351,17 @@ class QueryOperator(BaseModel):
             The aggregated result of the values.
         """
         if self.aggregator is None:
-            raise ValueError(AGG_ERROR % (values.shape))
+            raise ValueError(self.AGG_ERROR % (values.shape))
         return self.aggregator.numpy(values, **kwargs)
+
+    def eval(self, values: pd.Series | np.ndarray, **kwargs) -> Any:
+        """Evaluate the query on a set of values.
+
+        Args:
+            values: Values to filter with this query.
+            **kwargs: Additional keyword arguments for the underlying operator.
+
+        Returns:
+            The result of applying the query to the values.
+        """
+        return self.agg(self.apply(values, **kwargs), **kwargs)
