@@ -162,7 +162,7 @@ class TestBackendNeutrality:
                 for sub in ast.walk(node)
             )
         }
-        assert delegating == {"is_awkfield", "get_query_keys"}
+        assert delegating == {"get_query_keys"}
 
 
 class NullCompiler(BaseCompiler):

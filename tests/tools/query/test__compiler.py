@@ -10,17 +10,7 @@ import numpy as np
 import pytest
 
 from sidus.tools.query._compiler import CompileError
-from sidus.tools.query._expr import (
-    Agg,
-    Select,
-    agg,
-    and_,
-    col,
-    not_,
-    or_,
-    select,
-    where,
-)
+from sidus.tools.query._expr import Agg, Select, agg, and_, col, not_, or_, select, where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends._anndata import AnnDataCompiler
 
@@ -316,7 +306,12 @@ class TestRaggedSemantics:
         correspondence between them to combine over.
         """
         mock_adata_awkward.obsm["other"] = ak.Array(
-            [[{"a": 1}], [{"a": 5}, {"a": 2}], [{"a": 5}, {"a": 1}, {"a": 3}], []]
+            [
+                [{"a": 1}],
+                [{"a": 5}, {"a": 2}],
+                [{"a": 5}, {"a": 1}, {"a": 3}],
+                [],
+            ]
         )
         plan = and_(
             where(field="awk:a", value=5, operator="eq"),

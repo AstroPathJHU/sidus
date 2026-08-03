@@ -240,15 +240,6 @@ class Column(ValueExpression):
     # function-body import is what keeps ``anndata`` out of this module's import
     # graph, and ``test__boundaries.py`` asserts these two remain the *only*
     # delegations of this kind, so the exemption cannot quietly spread.
-    def is_awkfield(self, table_key: Any = None) -> bool:
-        """Whether this column addresses a ragged (awkward) obsm field."""
-        # pylint: disable=import-outside-toplevel  # see note above
-        from sidus.tools.query.backends._anndata import (  # noqa: PLC0415
-            is_awkfield,
-        )
-
-        return is_awkfield(self, table_key)
-
     def get_query_keys(
         self, table: Any, element_id: str | None = None, *, strict: bool = False
     ) -> Any:

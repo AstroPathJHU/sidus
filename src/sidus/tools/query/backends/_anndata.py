@@ -27,14 +27,7 @@ from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
 from sidus.tools.query._compiler import BaseCompiler, CompiledExpr, CompileError
-from sidus.tools.query._expr import (
-    Agg,
-    Alias,
-    Column,
-    Join,
-    Select,
-    Where,
-)
+from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._tables import (
     _get_one_table_value_key,
@@ -54,16 +47,6 @@ def is_awkfield(column: Column, table_key: TableKey = None) -> bool:
     """
     is_table_key_obsm = (table_key or column.table_key) in (None, ad.A.obsm, "obsm")
     return column.field is not None and ":" in column.field and is_table_key_obsm
-
-
-def awkward_source(column: Column) -> str | None:
-    """Return the obsm key a ragged column reads from, or ``None``.
-
-    Two ragged columns share an element-wise layout only when this matches.
-    """
-    if column.field is None or ":" not in column.field:
-        return None
-    return column.field.split(":")[0]
 
 
 def get_query_keys(
@@ -188,8 +171,8 @@ class _AnnDataSelector:
         table_key, verified = cls.validate_lookup_keys(table, column, table_key)
         #
         if is_awkfield(column, table_key):
-            source = awkward_source(column)
-            return awkward_field(table[table_key[source]], column.field.split(":")[1:])
+            keys = column.field.split(":")
+            return awkward_field(table[table_key[keys[0]]], keys[1:])
         #
         if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or table_key.dim == axis:
             return to_dense(table[table_key[verified]])
@@ -340,7 +323,7 @@ class AnnDataCompiler(BaseCompiler):
             fn=lambda data: _AnnDataSelector.select_data(data, expr, self.axis, table_key),
             axis=getattr(table_key, "dim", None),
             jagged=ragged,
-            source=awkward_source(expr) if ragged else None,
+            source=expr.field.split(":")[0] if ragged else None,
             kind="values",
         )
 

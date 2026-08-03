@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from sidus.shared._types import ElementType
 from sidus.tools.query._expr import CONFIG_KEYS, Column, Expr, Select
+from sidus.tools.query.backends._anndata import get_query_keys
 
 #: Keys that describe the query itself rather than the surrounding config.
 #: Derived from what the map accepts rather than hardcoded, so adding a field
@@ -200,7 +201,7 @@ class Query(BaseModel):
         if table is None or not isinstance(table, AnnData):
             return True
         return all(
-            column.get_query_keys(table=table, element_id=element_id) is not None
+            get_query_keys(column, table=table, element_id=element_id) is not None
             for column in self.iter_query()
         )
 
