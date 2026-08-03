@@ -16,7 +16,7 @@ a plan has to be serializable to be handed to a database.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from numbers import Number
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Self, TypeVar
 
@@ -66,6 +66,28 @@ class Expr(BaseModel):
     def alias(self, name: str) -> Alias:
         """Return this expression bound to an output ``name``."""
         return Alias(expression=self, name=name)
+
+    def walk(self) -> Iterator[Expr]:
+        """Yield this expression and every sub-expression, depth-first.
+
+        Generic over the field declarations rather than per-node, so a new node
+        type is traversable without also being added here.
+        """
+        yield self
+        for name in type(self).model_fields:
+            value = getattr(self, name, None)
+            children = value if isinstance(value, tuple) else (value,)
+            for child in children:
+                if isinstance(child, Expr):
+                    yield from child.walk()
+
+    def iter_columns(self) -> Iterator[Column]:
+        """Yield every column this expression references, depth-first.
+
+        Not named ``columns`` because :class:`Select` declares a field by that
+        name for its projection list.
+        """
+        return (node for node in self.walk() if isinstance(node, Column))
 
 
 class Alias(Expr):
@@ -202,15 +224,19 @@ class ColumnClause(Expr):  # pylint: disable=abstract-method
 
     COLUMN: ClassVar[str] = "column"
 
-    column: Column | None = None
+    # Widened from ``Column`` so a reduced value can be compared to a literal:
+    # ``mean(X) > 5`` is a comparison whose left side is an aggregation, and
+    # reducing after comparing would answer a different question.
+    column: Projection | None = None
     model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
 
 
 class Where(ColumnClause, PredicateExpression):
     """A comparison between a column and a literal value.
 
-    Only column-vs-literal comparisons are expressible. Column-to-column
-    comparisons would be an additive change: a ``BinaryOp`` node can join
+    The left side is a value-producing expression -- a column, an aggregation
+    of one, or an alias. The right side is always a literal. Column-to-column
+    comparisons remain an additive change: a ``BinaryOp`` node can join
     :data:`Predicate` later without altering this class.
     """
 

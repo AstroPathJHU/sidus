@@ -406,26 +406,35 @@ class AnnDataCompiler(BaseCompiler):
         )
 
     def compile_agg(self, expr: Agg) -> CompiledExpr:
-        """Reduce an expression.
+        """Reduce an expression by one dimension.
 
-        Over a ragged operand this collapses the ragged dimension only,
-        yielding a flat result still aligned to the operand's axis -- the
-        explicit ragged-to-flat boundary. Over a flat operand it reduces to a
-        scalar.
+        Three cases, distinguished by what the operand is aligned to:
+
+        - **ragged** -- collapse the ragged dimension, leaving a flat result on
+          the same axis. This is the explicit ragged-to-flat boundary.
+        - **unaligned** (``axis=None``, a layer or other 2-D representation) --
+          collapse the *other* axis, leaving one value per entity on this
+          compiler's join axis.
+        - **flat** -- already one value per entity, so reduce to a scalar.
         """
         child = expr.column.compile(self)
         ragged, flat = self._reducers(expr.operator)
+        reduces_to_mask = expr.operator in (AggregateOperator.ANY, AggregateOperator.ALL)
+        kind = "mask" if reduces_to_mask else "values"
         #
         if child.jagged:
-            reduces_to_mask = expr.operator in (
-                AggregateOperator.ANY,
-                AggregateOperator.ALL,
-            )
             return child.replace(
                 fn=lambda data: ragged(child(data), axis=1),
                 jagged=False,
                 source=None,
-                kind="mask" if reduces_to_mask else "values",
+                kind=kind,
+            )
+        if child.axis is None and child.kind == "values":
+            # A representation spans both axes; reduce away the one we are not
+            # selecting along so the result lines up with the join axis.
+            over = 1 if self.axis == "obs" else 0
+            return child.replace(
+                fn=lambda data: flat(child(data), axis=over), axis=self.axis, kind=kind
             )
         return child.replace(fn=lambda data: flat(child(data)), axis=None, kind="scalar")
 

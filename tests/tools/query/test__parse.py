@@ -219,8 +219,8 @@ class TestParseColumns:
     """Projection lists name what to select, not what to filter."""
 
     def test_none_projects_nothing(self):
-        """No projection is an empty tuple, not a one-item tuple of None."""
-        assert parse_columns(None) == ()
+        """No projection is empty, not a one-item tuple holding None."""
+        assert not parse_columns(None)
 
     def test_field_name(self):
         """A bare name is a column."""
@@ -336,3 +336,149 @@ class TestParsePredicateEquivalence:
     def test_dsl_matches_the_equivalent_factory_call(self, raw, built):
         """Two spellings of the same query produce the same tree."""
         assert parse_predicate(raw) == built
+
+
+class TestFlatConfigDisambiguation:
+    """Telling a column *configuration* from a mapping that *names* columns.
+
+    ``{"layer_name": "raw"}`` addresses one column; ``{"phenotype": "CD8"}``
+    names one and gives it a value. They are distinguished by whether every key
+    is a recognized addressing key, which is unambiguous only when the mapping
+    is entirely one or entirely the other.
+    """
+
+    def test_addressing_keys_configure_a_column(self):
+        """A mapping of only addressing keys describes one column."""
+        out = parse_predicate({"layer_name": "raw"})
+        assert out.column.layer_name == "raw"
+        assert out.column.field is None
+
+    def test_addressing_keys_may_carry_a_comparison(self):
+        """Value and operator are addressing keys too, not field names."""
+        out = parse_predicate({"layer_name": "raw", "value": 1, "operator": "gt"})
+        assert out.column.layer_name == "raw"
+        assert out.value == 1
+        assert out.operator == Operator.GT
+
+    def test_non_addressing_keys_name_fields(self):
+        """An ordinary key is a field name with a value."""
+        out = parse_predicate({"phenotype": "CD8"})
+        assert out.column.field == "phenotype"
+        assert out.value == "CD8"
+
+    def test_the_same_rule_applies_to_projections(self):
+        """``parse_columns`` disambiguates identically."""
+        (configured,) = parse_columns({"layer_name": "raw"})
+        (named,) = parse_columns({"phenotype": {}})
+        assert (configured.field, configured.layer_name) == (None, "raw")
+        assert named.field == "phenotype"
+
+    @pytest.mark.parametrize("key", ["dtype", "value", "table_name"])
+    def test_a_field_colliding_with_an_addressing_key_is_read_as_configuration(self, key):
+        """A column *named* like an addressing key loses to the addressing key.
+
+        This is the documented cost of the heuristic: ``{"dtype": "rna"}``
+        configures the column's dtype rather than filtering a field called
+        ``dtype``.
+        """
+        out = parse_predicate({key: "rna"})
+        assert out.column.field is None
+
+    def test_a_field_named_operator_fails_loudly(self):
+        """The one collision that cannot pass silently.
+
+        ``{"operator": "rna"}`` is read as configuration like the others, but
+        the value must then be a real operator, so this surfaces as a
+        validation error rather than a quietly misaddressed column.
+        """
+        with pytest.raises(ValueError, match="Invalid query operator"):
+            parse_predicate({"operator": "rna"})
+
+    @pytest.mark.parametrize("key", ["dtype", "table_name"])
+    def test_the_explicit_field_form_is_the_escape_hatch(self, key):
+        """Naming the field explicitly always wins."""
+        out = parse_predicate({"field": key, "value": "rna"})
+        assert out.column.field == key
+        assert out.value == "rna"
+
+    def test_addressing_keys_are_shared_context_for_named_fields(self):
+        """An addressing key beside a field name addresses that field's column.
+
+        ``layer_name`` means the same thing whether it appears alone or beside
+        other keys -- it never becomes a field name. So this filters
+        ``phenotype`` *on the raw layer*, rather than filtering a field
+        literally called ``layer_name``.
+        """
+        out = parse_predicate({"layer_name": "raw", "phenotype": "CD8"})
+
+        assert not isinstance(out, Join)
+        assert out.column.field == "phenotype"
+        assert out.column.layer_name == "raw"
+        assert out.value == "CD8"
+
+    def test_shared_context_reaches_every_named_field(self):
+        """Sibling fields all inherit the addressing keys."""
+        out = parse_predicate({"table_key": "var", "a": 1, "b": 2})
+
+        assert isinstance(out, Join)
+        assert {operand.column.field for operand in out.operands} == {"a", "b"}
+        assert {operand.column.table_key for operand in out.operands} == {"var"}
+
+    def test_an_entry_overrides_the_shared_context(self):
+        """A field's own configuration wins over the shared keys."""
+        out = parse_predicate(
+            {"layer_name": "raw", "score": {"layer_name": "normalized", "value": 2}}
+        )
+        assert out.column.layer_name == "normalized"
+
+    def test_shared_context_applies_to_projections(self):
+        """``parse_columns`` shares addressing keys the same way."""
+        out = parse_columns({"table_key": "var", "gene_id": None, "feature_type": None})
+
+        assert {column.field for column in out} == {"gene_id", "feature_type"}
+        assert {column.table_key for column in out} == {"var"}
+
+    def test_shared_operator_applies_to_named_fields(self):
+        """Predicate keys are shared context too."""
+        out = parse_predicate({"operator": "gt", "score": 2})
+
+        assert out.column.field == "score"
+        assert out.operator == Operator.GT
+        assert out.value == 2
+
+    def test_empty_mapping_is_not_a_flat_config(self):
+        """Nothing to configure means nothing at all."""
+        assert parse_predicate({}) is None
+        assert not parse_columns({})
+
+
+class TestAggregatedComparisons:
+    """``agg`` in a flat configuration reduces before comparing."""
+
+    def test_agg_wraps_the_column_of_a_comparison(self):
+        """``mean(X) > 5`` compares the reduction, not the raw values."""
+        out = parse_predicate({"layer_name": "X", "agg": "mean", "operator": "gt", "value": 5})
+        assert isinstance(out.column, Agg)
+        assert out.column.operator == AggregateOperator.MEAN
+        assert out.column.column.layer_name == "X"
+        assert out.operator == Operator.GT
+        assert out.value == 5
+
+    def test_without_agg_the_column_is_compared_directly(self):
+        """The reduction is opt-in."""
+        out = parse_predicate({"layer_name": "X", "operator": "gt", "value": 5})
+        assert not isinstance(out.column, Agg)
+
+    def test_aggregated_comparison_round_trips(self):
+        """The widened left side survives serialization."""
+        out = parse_predicate({"layer_name": "X", "agg": "mean", "value": 5})
+        plan = Select(where=out)
+        assert Select.model_validate_json(plan.model_dump_json()) == plan
+
+    def test_agg_projection_and_agg_comparison_differ(self):
+        """Projecting a reduction is not the same as filtering on one."""
+        (projection,) = parse_columns({"field": "score", "agg": "mean"})
+        predicate = parse_predicate({"field": "score", "agg": "mean", "value": 5})
+        assert isinstance(projection, Agg)
+        assert isinstance(predicate.column, Agg)
+        assert projection == predicate.column

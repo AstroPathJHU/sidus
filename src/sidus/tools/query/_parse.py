@@ -40,6 +40,12 @@ TYPE_ERROR = (
 )
 AGG_KEY = "agg"
 
+#: Keys that address a column rather than name one.
+COLUMN_FIELDS = frozenset(Column.model_fields) - {"kind"}
+
+#: Keys that configure a comparison rather than name a column.
+PREDICATE_KEYS = frozenset({"value", "operator", AGG_KEY})
+
 #: Mapping keys that introduce a logical grouping rather than a field name.
 LOGICAL_KEYS: dict[str, LogicalOperator] = {
     LogicalOperator.AND.value: LogicalOperator.AND,
@@ -63,36 +69,79 @@ def _join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predica
     return Join(operator=operator, operands=operands)
 
 
+def _split_addressing(
+    mapping: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Separate the keys that address a column from the keys that name one.
+
+    An addressing key is *always* addressing. ``layer_name`` never means "a
+    field called layer_name", whether it appears alone or beside other keys, so
+    a column whose name collides with one -- a field literally called
+    ``dtype`` -- must use the explicit ``{"field": "dtype"}`` form.
+
+    When both kinds appear together the addressing keys are shared context for
+    the named fields: ``{"layer_name": "raw", "phenotype": "CD8"}`` filters
+    ``phenotype`` on the ``raw`` layer.
+    """
+    addressing = {
+        key: value
+        for key, value in mapping.items()
+        if key in COLUMN_FIELDS or key in PREDICATE_KEYS
+    }
+    named = {key: value for key, value in mapping.items() if key not in addressing}
+    return addressing, named
+
+
 def _column_from_mapping(mapping: Mapping[str, Any]) -> Column:
     """Build a column from a mapping of its fields, ignoring predicate keys."""
     fields = set(Column.model_fields) - {"kind"}
     return col(**{key: value for key, value in mapping.items() if key in fields})
 
 
+def _projection_from_mapping(mapping: Mapping[str, Any]) -> Expr:
+    """Build one projection item from a configuration mapping."""
+    column = _column_from_mapping(mapping)
+    aggregator = mapping.get(AGG_KEY)
+    if aggregator is None:
+        return column
+    if isinstance(aggregator, Agg):
+        return aggregator
+    return Agg(column=column, operator=AggregateOperator(aggregator))
+
+
 def _where_from_mapping(mapping: Mapping[str, Any]) -> Where:
-    """Build a comparison from a flat ``{field, value, operator, ...}`` mapping."""
+    """Build a comparison from a flat ``{field, value, operator, ...}`` mapping.
+
+    An ``agg`` key reduces the column before the comparison, so
+    ``{"layer_name": "X", "agg": "mean", "operator": "gt", "value": 5}`` means
+    "mean of X exceeds 5" rather than "X exceeds 5, then reduce".
+    """
     return Where(
-        column=_column_from_mapping(mapping),
+        column=_projection_from_mapping(mapping),
         value=mapping.get(Where.VALUE),
         operator=mapping.get(PredicateExpression.OPERATOR),
     )
 
 
-def _entry_predicate(field: str, value: Any) -> Predicate:
+def _entry_predicate(
+    field: str, value: Any, context: Mapping[str, Any] | None = None
+) -> Predicate:
     """Expand one ``field -> value`` entry into a predicate.
 
     The value may itself be a built predicate, a configuration mapping, or a
-    plain value to compare against.
+    plain value to compare against. ``context`` carries addressing keys shared
+    with sibling entries; anything the entry states itself wins over it.
     """
     if isinstance(value, PredicateExpression):
         return value
+    shared = dict(context or {})
     if isinstance(value, Mapping):
-        merged = dict(value)
+        merged = {**shared, **value}
         named = merged.pop(Column.FIELD, None)
         if named is not None and named != field:
             raise ValueError(KEY_ERROR % (field, Column.FIELD, field, named))
-        return _where_from_mapping({Column.FIELD: field, **merged})
-    return Where(column=col(field=field), value=value)
+        return _where_from_mapping({**merged, Column.FIELD: field})
+    return _where_from_mapping({**shared, Column.FIELD: field, Where.VALUE: value})
 
 
 def _logical_predicate(operator: LogicalOperator, content: Any) -> Predicate | None:
@@ -102,6 +151,51 @@ def _logical_predicate(operator: LogicalOperator, content: Any) -> Predicate | N
         return None if operand is None else Join(operator=operator, operands=(operand,))
     items = content if _is_seq(content) else [content]
     return _join(operator, tuple(parse_predicate(item) for item in items))
+
+
+def _predicate_from_mapping(obj: Mapping[str, Any]) -> Predicate | None:
+    """Build a predicate from a mapping, in precedence order.
+
+    A lone logical key groups; an explicit ``field`` key addresses one column;
+    otherwise addressing keys become shared context for the named fields.
+    """
+    if not obj:
+        return None
+    if len(obj) == 1:
+        key, content = next(iter(obj.items()))
+        if isinstance(key, str) and key.lower() in LOGICAL_KEYS:
+            return _logical_predicate(LOGICAL_KEYS[key.lower()], content)
+    if Column.FIELD in obj:
+        return _where_from_mapping(obj)
+    #
+    addressing, named = _split_addressing(obj)
+    if not named:
+        return _where_from_mapping(addressing)
+    return _join(
+        LogicalOperator.AND,
+        tuple(_entry_predicate(field, value, addressing) for field, value in named.items()),
+    )
+
+
+def _one_projection(field: str, config: Any, context: Mapping[str, Any]) -> Expr:
+    """Build one projection for a named field within a shared context."""
+    if isinstance(config, Column | Agg | Alias):
+        return config
+    settings = dict(config) if isinstance(config, Mapping) else {}
+    return _projection_from_mapping({**context, **settings, Column.FIELD: field})
+
+
+def _columns_from_mapping(obj: Mapping[str, Any]) -> tuple[Expr, ...]:
+    """Build a projection list from a mapping, in the same precedence order."""
+    if not obj:
+        return ()
+    if Column.FIELD in obj:
+        return (_projection_from_mapping(obj),)
+    #
+    addressing, named = _split_addressing(obj)
+    if not named:
+        return (_projection_from_mapping(addressing),)
+    return tuple(_one_projection(field, config, addressing) for field, config in named.items())
 
 
 def parse_predicate(obj: Any) -> Predicate | None:
@@ -144,30 +238,7 @@ def parse_predicate(obj: Any) -> Predicate | None:
     if not isinstance(obj, Mapping):
         raise TypeError(TYPE_ERROR % type(obj).__name__)
     #
-    if not obj:
-        return None
-    if len(obj) == 1:
-        key, content = next(iter(obj.items()))
-        if isinstance(key, str) and key.lower() in LOGICAL_KEYS:
-            return _logical_predicate(LOGICAL_KEYS[key.lower()], content)
-    if Column.FIELD in obj:
-        return _where_from_mapping(obj)
-    #
-    return _join(
-        LogicalOperator.AND,
-        tuple(_entry_predicate(field, value) for field, value in obj.items()),
-    )
-
-
-def _projection_from_mapping(mapping: Mapping[str, Any]) -> Expr:
-    """Build one projection item from a configuration mapping."""
-    column = _column_from_mapping(mapping)
-    aggregator = mapping.get(AGG_KEY)
-    if aggregator is None:
-        return column
-    if isinstance(aggregator, Agg):
-        return aggregator
-    return Agg(column=column, operator=AggregateOperator(aggregator))
+    return _predicate_from_mapping(obj)
 
 
 def parse_columns(obj: Any) -> tuple[Expr, ...]:
@@ -206,17 +277,4 @@ def parse_columns(obj: Any) -> tuple[Expr, ...]:
     if not isinstance(obj, Mapping):
         raise TypeError(TYPE_ERROR % type(obj).__name__)
     #
-    if not obj:
-        return ()
-    if Column.FIELD in obj:
-        return (_projection_from_mapping(obj),)
-    #
-    projections = []
-    for field, config in obj.items():
-        if isinstance(config, Column | Agg | Alias):
-            projections.append(config)
-        elif isinstance(config, Mapping):
-            projections.append(_projection_from_mapping({Column.FIELD: field, **config}))
-        else:
-            projections.append(col(field=field))
-    return tuple(projections)
+    return _columns_from_mapping(obj)
