@@ -271,12 +271,15 @@ class TablesHandler(DataHandlerBase):
         #
         table_names = set()
         #
-        if on_samples:
+        if on_samples and len(self.element_ids()) == len(self.sdata.tables):
             table_names |= set(self.table_keys)
+        elif on_samples and (table_names := self.element_ids()):
+            table_names = {sample for sample in table_names if sample is not None}
+        #
         if on_project and self.has_project_table:
             # and self.project_table_name not in table_names
             table_names.add(self.project_table_name)
-
+        #
         return list(table_names)
 
     def get_samples_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
@@ -285,8 +288,10 @@ class TablesHandler(DataHandlerBase):
             return [self.sampleid]
         #
         samples = set()
+        if on_samples and (samples := self.samples):
+            samples = {sample for sample in samples if sample is not None}
         #
-        if on_samples:
+        if on_samples and not samples:
             samples |= set(self.sample_keys)
         #
         if on_project and self.has_project_table:

@@ -119,7 +119,12 @@ class DataHandlerBase:
 
     @property
     def samples(self) -> list[str | None]:
-        """Return selected sample identifiers."""
+        """Return selected sample identifiers.
+
+        Returns:
+            A list of unique sample identifiers for the elements in this handler.
+            Does not filter out ``None`` values to stay aligned with the elements.
+        """
         return list(dict.fromkeys(e.sampleid for e in self.elements))
 
     @property
@@ -129,6 +134,10 @@ class DataHandlerBase:
         If there is only one sample key for the dtype group, that is returned.
         Otherwise None is returned and the sampleid should be specified for
         methods that require it.
+
+        Returns:
+            The sampleid for the current instance, or ``None`` if there are multiple
+            sample keys.
         """
         sample = [s for s in self.samples if s is not None]
         return sample[0] if len(sample) == 1 else None
@@ -230,6 +239,7 @@ class DataHandlerBase:
 
         Returns:
             A list of element ids matching the specified filters.
+            Note that the element ids cannot be ``None``.
         """
         queried = self.query_elements(element_id, sampleid)
         if not by_sample:
