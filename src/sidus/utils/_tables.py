@@ -332,15 +332,21 @@ def _get_table_groups(
         elements = list(tables.keys())
     #
     for table_name, table in tables.items():
+        #
         if table_name not in elements:
             continue
+        #
         keys = get_sidus_keys(table)
+        #
         table_groups[keys[1]].append(table_name)
         if table_name in table_groups:
             continue
+        #
         table_datatypes[keys[0]].append(table_name)
-        sampleids = list(table.obs[keys[2]].cat.categories)
-        datatype_samples[keys[0]] += sampleids
+        #
+        if keys[2] is not None and keys[2] in table.obs.columns:
+            sampleids = list(table.obs[keys[2]].cat.categories)
+            datatype_samples[keys[0]] += sampleids
     #
     return table_groups, table_datatypes, datatype_samples
 

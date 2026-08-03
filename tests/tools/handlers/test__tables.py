@@ -11,7 +11,7 @@ class TestTablesHandler:
     @pytest.mark.parametrize(
         ("mock_sdata", "dtype", "project_table_name"),
         [
-            (False, "unknown", "merged"),
+            (False, None, "merged"),
             (True, "rna", "merged_rna"),
         ],
         indirect=["mock_sdata"],
