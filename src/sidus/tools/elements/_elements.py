@@ -19,7 +19,7 @@ from spatialdata.transformations import Identity, get_transformation
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryNormalizer, QuerySet
+from sidus.tools.query._query_config import Query, QueryNormalizer
 from sidus.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.utils._utils import _parse_dataclass_fields
 
@@ -69,11 +69,7 @@ class ElementRequest(BaseModel):
         old_keys = kwargs.pop("kwargs", {})
         #
         if isinstance(old_keys, QueryNormalizer):
-            old_keys = {
-                "column": old_keys.column,
-                "groups": old_keys.groups,
-                **old_keys.base_config,
-            }
+            old_keys = {"query": old_keys.query, **old_keys.base_config}
         #
         return _parse_dataclass_fields(
             ElementRequest,
@@ -354,7 +350,7 @@ class BaseElement:
     #
     _identity: ClassVar[list[str]] = ["element_id", "sampleid", "name"]
     _context: ClassVar[list[str]] = ["coordinate_system", "bbox", "bounds"]
-    _query: ClassVar[list[str]] = ["column", "groups"]
+    _query: ClassVar[list[str]] = ["query"]
     #
     element_id: str
     sampleid: str | None = None
@@ -438,11 +434,8 @@ class BaseElement:
         self._repr_section(p, "Properties", dict(self._iter_fields()))
         self._repr_section(p, "Keyword Arguments", self.kwargs)
         self._repr_section(p, "Spatial Context", dict(self._iter_fields(self._context)))
-        for field_name, query_field in self._iter_fields(self._query):
-            if query_field is None or not isinstance(query_field, QuerySet):
-                continue
-            query_dict = {q.field: q.to_dict() for q in query_field}
-            self._repr_section(p, f"{field_name.title()}", query_dict)
+        if self.query is not None and isinstance(self.query, Query):
+            self._repr_section(p, "Query", self.query.model_dump(exclude_none=True))
 
     def _iter_fields(
         self, field_names: Sequence[str] | None = None
@@ -487,13 +480,11 @@ class RasterElement(SpatialElement):
 class AnnotatedElement(BaseElement):
     """Specification for elements with optional annotation filters."""
 
-    column: QuerySet = field(default_factory=QuerySet)
-    groups: QuerySet = field(default_factory=QuerySet)
+    query: Query = field(default_factory=Query)
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.column = QuerySet(self.column)
-        self.groups = QuerySet(self.groups)
+        self.query = Query(self.query)
 
 
 @dataclass(repr=False)

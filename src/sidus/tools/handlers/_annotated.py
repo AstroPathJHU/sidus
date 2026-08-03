@@ -22,7 +22,6 @@ from sidus.tools.elements._request_parsers import _validate_table_name_consisten
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
 from sidus.tools.handlers._tables import TablesHandler
-from sidus.tools.query._query_config import QuerySet
 from sidus.utils._spatial import BBox, bbox_from_points_model
 
 
@@ -67,8 +66,8 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
-        columns = QuerySet([q for q in element.column if q.table_name is not None])
-        groups = [q for q in element.groups if q.table_name is not None]
+        columns = element.query
+        groups = element.query
         #
         table_name = _validate_table_name_consistency([*columns, *groups])
         #

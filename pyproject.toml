@@ -31,6 +31,7 @@ dependencies = [
     "spatialdata>0.2.5",
     "spatialdata_io>0.1.7",
     "torch",
+    "polars>=1.43.1",
 ]
 
 [project.optional-dependencies]
@@ -96,6 +97,7 @@ filterwarnings = [
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
     'ignore:In a future version, the keys of `groups`', # pandas
+    'ignore:Support for Awkward Arrays is currently experimental', # anndata, obsm ragged fields
 ]
 log_cli = true
 log_cli_level = "INFO"

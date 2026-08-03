@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_valida
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import QueryNormalizer, QuerySet
+from sidus.tools.query._query_config import Query, QueryNormalizer
 from sidus.utils._utils import _merge_dicts
 
 
@@ -62,16 +62,13 @@ class ElementCandidate(BaseModel):
         return _merge_dicts(*[c.base_config for c in self.candidate_configs[::-1]])
 
     @property
-    def candidate_query_index(
-        self,
-    ) -> dict[tuple[ConfigurationSource, str, UUID], QuerySet]:
+    def candidate_query_index(self) -> dict[tuple[ConfigurationSource, str, UUID], Query]:
         """Return a dictionary of query configs for the candidate."""
         out = {}
-        for name in QueryNormalizer.FILTER_FIELDS:
-            if idx_queries := self.get_query_config_with_source(name):
-                queries, idx = idx_queries
-                for query in queries:
-                    out[(idx, name, query.source_token)] = query
+        if idx_queries := self.get_query_config_with_source():
+            queries, idx = idx_queries
+            for query in queries:
+                out[(idx, query.source_token)] = query
         return out
 
     @property
@@ -79,20 +76,16 @@ class ElementCandidate(BaseModel):
         """Return the set of query tokens attached to a final element."""
         return self._attached_query_index
 
-    def get_query_config_with_source(
-        self, name: str
-    ) -> tuple[list[QuerySet], ConfigurationSource] | None:
+    def get_query_config_with_source(self) -> tuple[list[Query], ConfigurationSource] | None:
         """Return the effective enum, query config pair for column or groups."""
         effective_queries = [
-            (getattr(q, name), idx)
+            (q, idx)
             for (idx, q) in zip(ConfigurationSource, self.candidate_configs, strict=True)
-            if getattr(q, name)
+            if q.query
         ]
         return effective_queries[0] if effective_queries else None
 
-    def mark_query_attached(
-        self, idx: ConfigurationSource, name: str, query: QuerySet
-    ) -> None:
+    def mark_query_attached(self, idx: ConfigurationSource, name: str, query: Query) -> None:
         """Record that this candidate stored a query on a final element."""
         self._attached_query_index.add((idx, name, query.source_token))
 
@@ -151,7 +144,7 @@ class ElementRequestSet(BaseModel):
     _candidates: dict[str | None, list[ElementCandidate]]
     _candidate_query_index: dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QuerySet],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], Query],
     ]
 
     @model_validator(mode="after")
@@ -216,7 +209,7 @@ class ElementRequestSet(BaseModel):
         self,
     ) -> dict[
         tuple[ConfigurationSource, str, UUID],
-        tuple[tuple[DataElementType | None, str | None, str | None, str | None], QuerySet],
+        tuple[tuple[DataElementType | None, str | None, str | None, str | None], Query],
     ]:
         """Return the current dictionary of query configs for all candidates."""
         return self._candidate_query_index

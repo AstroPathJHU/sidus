@@ -10,12 +10,9 @@ from anndata import AnnData
 from anndata.acc import A, GraphMapAcc, LayerAcc, MetaAcc, MultiMapAcc
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
-from sidus.tools.query._query_config import Query, QuerySet
-from sidus.utils._tables import (
-    _validate_table_key_lookup_value,
-    get_sampleid,
-    get_sidus_keys,
-)
+from sidus.tools.query._query_config import Query
+from sidus.tools.query._query_config import query as get_query
+from sidus.utils._tables import _validate_table_key_lookup_value, get_sampleid, get_sidus_keys
 from sidus.utils._utils import _as_list
 
 
@@ -38,7 +35,7 @@ class AwkwardFilter:
             msg = "Must provide either a table or an array, but not both."
             raise ValueError(msg)
 
-    def get_queries_mask(self, queries: QuerySet) -> ak.Array | None:
+    def get_queries_mask(self, queries: Query) -> ak.Array | None:
         """Combine all non-no-op filters with logical AND.
 
         Returns:
@@ -240,9 +237,7 @@ class TablesFilter:
         self,
         table: AnnData,
         sampleid: str | None = None,
-        groups: (
-            QuerySet | Mapping[str, Any] | Sequence[QuerySet | Mapping[str, Any]] | None
-        ) = None,
+        groups: Query | Mapping[str, Any] | Sequence[Query | Mapping[str, Any]] | None = None,
         axis: Literal["obs", "var"] = "obs",
         **kwargs,
     ):
@@ -250,9 +245,10 @@ class TablesFilter:
         self.sampleid = sampleid
         self.axis = axis
         self._selector = _AnnDataSelector
-        self.groups = QuerySet.from_inputs(groups, **kwargs)
+        self.groups: Query = get_query(where=groups, **kwargs)
         self.source_axes = [
-            query.get_query_keys(table=table, strict=True) for query in self.groups
+            query.column.get_query_keys(table=table, strict=True)
+            for query in self.groups.where
         ]
 
     @property
@@ -268,12 +264,12 @@ class TablesFilter:
         """Get the sample query if not present in queries and the table has the sampleid."""
         if (
             self.sampleid is None
-            or any(q.field == self.sampleid for q in self.groups)
+            or any(q.field == self.sampleid for q in self.groups.column)
             or self.sampleid not in get_sampleid(self.table)
         ):
             return
         sample_query = Query(field=get_sidus_keys(self.table)[2], value=self.sampleid)
-        self.groups.root.append(sample_query)
+        self.groups = self.groups.model_copy(sample_query)
 
     def _get_query_plan(self) -> dict[str, list[list[Query]]]:
         """Separate queries into a plan for execution.
@@ -287,8 +283,8 @@ class TablesFilter:
         outer_queries = {"obs": [], "var": [], "awk": []}
         inner_queries = {"obs": [], "var": [], "awk": []}
         #
-        for k, query in zip(self.source_axes, self.groups, strict=True):
-            if query.operator.is_noop():
+        for k, query in zip(self.source_axes, self.groups.where, strict=True):
+            if query.is_noop():
                 continue
             if k == A.layers:
                 msg = (
@@ -297,9 +293,8 @@ class TablesFilter:
                 )
                 raise ValueError(msg)
             inner_queries[k.dim].append(query)
-            if query.operator.is_or():
-                outer_queries[k.dim].append(inner_queries[k.dim])
-                inner_queries[k.dim] = []
+            outer_queries[k.dim].append(inner_queries[k.dim])
+            inner_queries[k.dim] = []
         # shape is 'var': [[query1, query2], [query3]], 'obs': [[query4, query5]]
         for axis in ("obs", "var", "awk"):
             if inner_queries[axis]:
@@ -329,18 +324,18 @@ class TablesFilter:
         axis_mask = None
         for or_group in axis_plan:
             initial_group_query = or_group[0]
-            group_mask = initial_group_query.operator.eval(
+            group_mask = initial_group_query.where.operator(
                 self._selector.select_view(self.table, initial_group_query)
             )
             for query in or_group[1:]:
-                group_mask = query.operator.join(
-                    query.operator.eval(self._selector.select_view(self.table, query)),
+                group_mask = query.where.operator.join(
+                    query.agg(self._selector.select_view(self.table, query)),
                     group_mask,
                 )
             if axis_mask is None:
                 axis_mask = group_mask
             else:
-                axis_mask = initial_group_query.operator.join(group_mask, axis_mask)
+                axis_mask = initial_group_query.where.operator.join(group_mask, axis_mask)
         #
         return axis_mask
 
@@ -374,9 +369,7 @@ class TablesSelector:
     def __init__(
         self,
         table: AnnData,
-        column: (
-            QuerySet | Mapping[str, Any] | Sequence[QuerySet | Mapping[str, Any]] | None
-        ) = None,
+        column: Query | Mapping[str, Any] | Sequence[Query | Mapping[str, Any]] | None = None,
         mask: np.ndarray | None = None,
         awkward_mask: ak.Array | None = None,
         axis: Literal["obs", "var"] = "obs",
@@ -386,9 +379,10 @@ class TablesSelector:
         self.axis = axis
         self._awkward_mask, self._current_mask = self._resolve_masks(mask, awkward_mask)
         self._selector = _AnnDataSelector
-        self.columns = QuerySet.from_inputs(column, **kwargs)
+        self.columns = get_query(where=column, **kwargs)
         self.source_axes = [
-            query.get_query_keys(table=table, strict=True) for query in self.columns
+            query.column.get_query_keys(table=table, strict=True)
+            for query in self.columns.where
         ]
 
     def _resolve_masks(
@@ -397,11 +391,6 @@ class TablesSelector:
         """Set the masks for the table and awkward array."""
         if awkward_mask is None:
             return (mask, None), mask
-        if all(
-            query.is_awkfield(k)
-            for query, k in zip(self.columns, self.source_axes, strict=True)
-        ):
-            return (mask, awkward_mask), None
         tmp_awkward = np.asarray(ak.any(awkward_mask, axis=1))
         composite_mask = tmp_awkward if mask is None else tmp_awkward & mask
         return (mask, awkward_mask), composite_mask

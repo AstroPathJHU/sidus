@@ -11,7 +11,7 @@ from sidus.plotting._spatial._base_styles import (
 )
 from sidus.plotting._spatial._shapes_styles import GeomStyle
 from sidus.tools.elements._elements import BaseElement, SpatialContext
-from sidus.tools.query._query_config import QueryConfigSet
+from sidus.tools.query._query_config import Query
 from sidus.utils._spatial import BBox
 
 # pylint: disable=protected-access
@@ -50,10 +50,10 @@ class TestSpatialStyleBase:
     def test_keep_first_column_mapping_when_new_value_is_empty(self):
         """Special-case merge should keep prior column mapping."""
         merged = SpatialStyleBase._merge_dicts(
-            {"column": QueryConfigSet({"my_col": 1})},
-            {"column": QueryConfigSet()},
+            {"column": Query({"column": 1})},
+            {"column": Query()},
         )
-        assert merged["column"] == QueryConfigSet({"my_col": 1})
+        assert merged["column"] == Query({"column": 1})
         #
         merged = SpatialStyleBase._merge_dicts(
             {"column": [{"my_col": 1}]},

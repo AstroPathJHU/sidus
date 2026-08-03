@@ -22,15 +22,14 @@
             {
                 "scope": "string.quoted.docstring.multi.python",
                 "settings": {
-                    "foreground": "#5C9148" // Change this to your preferred colour for docstrings and block comments
+                    "foreground": "#5C9148" // docstrings and block comments
                 }
             }
         ],
-        "comments": "#5C9148" // Change this to your preferred colour for single-line comments
+        //"comments": "#5C9148" // single-line comments
     },
-    // "terminal.integrated.shellIntegration.enabled": false,
-    "python.testing.pytestArgs": [
-        "tests"
-    ],
-    "python.testing.pytestEnabled": true,
+    "editor.fontSize": 13,
+    "editor.fontFamily": "Monospace",
+    "editor.semanticHighlighting.enabled": true
 }
+   

@@ -16,7 +16,7 @@ from sidus.shared._docs import _docstring
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.query._query import TablesFilter, TablesSelector
-from sidus.tools.query._query_config import Query, QuerySet
+from sidus.tools.query._query_config import Query
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils._utils import SIDUSRAND
 from sidus.utils.sdata_utils import lookup_element
@@ -230,9 +230,7 @@ class TablesHandler(DataHandlerBase):
         self,
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | int | None = None,
-        groups: (
-            QuerySet | Mapping[str, Any] | Sequence[QuerySet | Mapping[str, Any]] | None
-        ) = None,
+        groups: Query | Mapping[str, Any] | Sequence[Query | Mapping[str, Any]] | None = None,
         **kwargs,
     ) -> TablesFilter:
         """Get a :class:`~.TablesFilter` instance for the specified table."""

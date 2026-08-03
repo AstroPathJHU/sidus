@@ -16,7 +16,7 @@ from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query._query_config import QueryConfig, QueryConfigSet
+from sidus.tools.query._query_config import Query
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import bbox_from_points_model
@@ -60,15 +60,15 @@ class SpatialObjectStyle(SpatialStyleBase):
             the same name as ``column`` input for the categories.
 
     """
-    column: QueryConfigSet = field(default_factory=QueryConfigSet)
+    column: Query = field(default_factory=Query)
     """
     Optional column name to use for coloring shape elements.
     """
-    groups: QueryConfigSet = field(default_factory=QueryConfigSet)
+    groups: Query = field(default_factory=Query)
     """
     Optional set of group filters to apply to the shape data.
 
-    Keys are column names and values are QueryConfig instances defining
+    Keys are column names and values are Query instances defining
     the filter values.
     """
     color: ColorType | None = None
@@ -81,11 +81,11 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
 
     def __post_init__(self):
-        self.column = QueryConfigSet(self.column)
-        self.groups = QueryConfigSet(self.groups)
+        self.column = Query(where=self.column)
+        self.groups = Query(where=self.groups)
         self.resolve_column()
 
-    def _get_filter_label(self, column: QueryConfig) -> str:
+    def _get_filter_label(self, column: Query) -> str:
         #
         sub_values = column.value
         #

@@ -294,6 +294,29 @@ def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
 
 
 @pytest.fixture
+def mock_adata_awkward() -> AnnData:
+    """A labeled AnnData table carrying a ragged ``obsm['awk']`` array.
+
+    Row lengths are ``[1, 2, 3, 0]``. Row 2 is the one that matters for ragged
+    semantics: it holds ``a=5`` and ``c=9`` on *different* elements, so an
+    element-wise ``a == 5 & c == 9`` is empty while reducing each side first
+    would wrongly report a match. The trailing empty row exercises reductions
+    over no elements.
+    """
+    return create_anndata(
+        AnnDataConfig(
+            n_cells=4,
+            include_awkward=True,
+            obs_cols={
+                "group": ["A", "B", "A", "C"],
+                "score": [1, 2, 3, 4],
+            },
+            var_cols={"gene_id": ["ENSG1", "AB1", "ENSG2"]},
+        )
+    )
+
+
+@pytest.fixture
 def mock_adata() -> AnnData:
     """Create a labeled AnnData table for query behavior tests."""
     return create_anndata(

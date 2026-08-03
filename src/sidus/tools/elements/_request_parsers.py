@@ -22,14 +22,14 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import Query, QueryNormalizer, QuerySet
+from sidus.tools.query._query_config import Query
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
 
 def _validate_table_name_consistency(
-    queries: QuerySet | list[Query],
+    queries: Query,
 ) -> str | None:
     """Validate that all requested targets point to a single table name.
 
@@ -43,10 +43,12 @@ def _validate_table_name_consistency(
     Raises:
         ValueError: If requested targets reference multiple table names.
     """
-    table_names = sorted({t.table_name for t in queries if t.table_name is not None})
+    table_names = sorted(
+        {t.table_name for t in queries.iter_query() if t.table_name is not None}
+    )
     #
     if len(table_names) > 1:
-        raise InvalidTableNameConsistencyError(table_names, [q.field for q in queries])
+        raise InvalidTableNameConsistencyError(table_names, queries.fields)
     #
     return next(iter(table_names), None)
 
@@ -221,14 +223,13 @@ class _ElementParser:
         if dtype is not None and dtype_key != dtype:
             return None
         #
-        for name in QueryNormalizer.FILTER_FIELDS:
-            if idx_queries := candidate.get_query_config_with_source(name):
-                queries, idx = idx_queries
-                for query in queries:
-                    if query and query.is_table_valid(element_id, self.sdata[element_id]):
-                        merged[name] = QuerySet(query)
-                        candidate.mark_query_attached(idx, name, query)
-                        break
+        if idx_queries := candidate.get_query_config_with_source():
+            queries, idx = idx_queries
+            for query in queries.iter_queries():
+                if query and query.is_table_valid(element_id, self.sdata[element_id]):
+                    merged["queries"] = Query(query)
+                    candidate.mark_query_attached(idx, query)
+                    break
                     #
         #
         return BaseElement.from_inputs(
@@ -367,7 +368,7 @@ class _AnnotationParser:
         return None
 
     def _get_annotation_target_from_tables(
-        self, element: ShapesElement | PointsElement, query: QuerySet
+        self, element: ShapesElement | PointsElement, query: Query
     ) -> str | bool:
         """Resolve table and target element for table-derived filter keys.
 
@@ -408,8 +409,8 @@ class _AnnotationParser:
         return table_names[0] if table_names else False
 
     def _resolve_direct_element_matches(
-        self, element: ShapesElement | PointsElement, query_set: QuerySet
-    ) -> tuple[QuerySet, QuerySet]:
+        self, element: ShapesElement | PointsElement, query_set: Query
+    ) -> tuple[Query, Query]:
         """Check the query fields against the element's columns and index names.
 
         Returns:
@@ -420,7 +421,7 @@ class _AnnotationParser:
         not_in_element = []
         #
         for query in query_set:
-            if query.field is None or query.field in [
+            if query.fields is None or query.fields in [
                 *_get_index_name(self.sdata[element.element_id]),
                 *self.sdata[element.element_id].columns,
             ]:
@@ -429,19 +430,16 @@ class _AnnotationParser:
             else:
                 not_in_element.append(query)
 
-        return QuerySet(not_in_element), QuerySet(in_element)
+        return Query(not_in_element), Query(in_element)
 
     def _parse_queries(
-        self,
-        element: ShapesElement | PointsElement,
-        candidate: ElementCandidate,
-        name: str,
+        self, element: ShapesElement | PointsElement, candidate: ElementCandidate
     ) -> ShapesElement | PointsElement:
         """Normalize ``column`` / ``groups`` and dispatch filter assignments.
 
         Finds a matching query config that is compatible with the element's columns or groups.
         """
-        idx_queries = candidate.get_query_config_with_source(name)
+        idx_queries = candidate.get_query_config_with_source()
         #
         if not idx_queries:
             return element
@@ -454,16 +452,16 @@ class _AnnotationParser:
                 element, query_set
             )
             if len(in_element) == len(query_set):
-                setattr(element, name, query_set)
-                candidate.mark_query_attached(idx, name, query_set)
+                element.query = query_set
+                candidate.mark_query_attached(idx, "query", query_set)
                 return element
             #
             table_name = self._get_annotation_target_from_tables(element, not_in_element)
             #
             if table_name:
-                new_query = query_set.update_queries("table_name", table_name, not_in_element)
-                setattr(element, name, new_query)
-                candidate.mark_query_attached(idx, name, query_set)
+                new_query = query_set.column.make_copy(table_name=table_name)
+                element.query = new_query
+                candidate.mark_query_attached(idx, "query", new_query)
                 return element
         #
         return element
@@ -481,7 +479,7 @@ class _AnnotationParser:
         Args:
             element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
                 to match against the query configs.
-            candidate: The candidate with queries to match against the
+            candidate: The candidate with query to match against the
                 element. Precedence order is
                 applied in the request set already at this point, so the
                 first matching query from the groups and column set are
@@ -492,9 +490,8 @@ class _AnnotationParser:
         ):
             return element
         #
-        element = self._parse_queries(element, candidate, "column")
-        element = self._parse_queries(element, candidate, "groups")
+        element = self._parse_query(element, candidate)
         #
-        _ = _validate_table_name_consistency([*element.column, *element.groups])
+        _ = _validate_table_name_consistency(element.query)
         #
         return element

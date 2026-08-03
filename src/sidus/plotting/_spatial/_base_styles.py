@@ -19,7 +19,7 @@ from xarray import DataArray, DataTree
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import BaseElement, SpatialContext
-from sidus.tools.query._query_config import QueryConfigSet
+from sidus.tools.query._query_config import Query
 from sidus.utils._utils import _parse_dataclass_fields
 
 
@@ -159,7 +159,7 @@ class SpatialStyleBase:
                 continue
             for key, value in config.items():
                 if key in ("groups", "column"):
-                    if (isinstance(value, QueryConfigSet) and value.root) or (
+                    if (isinstance(value, Query) and value.fields) or (
                         isinstance(value, list) and value
                     ):
                         out[key] = value
