@@ -8,6 +8,7 @@ they are asserted rather than documented.
 """
 
 import inspect
+from typing import Any
 
 import pytest
 
@@ -15,8 +16,12 @@ from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseCompiler, CompiledExpr, Compiler
 from sidus.tools.query._expr import (
     Agg,
+    Alias,
+    Column,
     Expr,
+    Join,
     Select,
+    Where,
     and_,
     col,
     not_,
@@ -27,6 +32,24 @@ from sidus.tools.query._expr import (
 from sidus.tools.query._types import AggregateOperator
 
 
+def _expr_node_types() -> list[type[Expr]]:
+    """Return every concrete IR node class -- an ``Expr`` with a ``kind`` field.
+
+    Derived by reflection rather than listed, so a node added to ``_expr``
+    without a matching compiler method is caught here instead of going unseen.
+
+    Returns:
+        The node classes, in declaration order.
+    """
+    return [
+        cls
+        for cls in vars(_expr).values()
+        if inspect.isclass(cls)
+        and issubclass(cls, Expr)
+        and "kind" in getattr(cls, "model_fields", {})
+    ]
+
+
 class NullCompiler(BaseCompiler):
     """A backend that returns each node's ``kind`` and records the traversal.
 
@@ -34,38 +57,39 @@ class NullCompiler(BaseCompiler):
     real backend is written by copying this and replacing the return values.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.visited: list[str] = []
 
     def _visit(self, expr: Expr) -> str:
+        """Record ``expr``'s kind and return it."""
         self.visited.append(expr.kind)
         return expr.kind
 
-    def compile_column(self, expr):
+    def compile_column(self, expr: Column) -> str:
         """Record the column and return its kind."""
         return self._visit(expr)
 
-    def compile_alias(self, expr):
+    def compile_alias(self, expr: Alias) -> str | list[Any]:
         """Record the alias and descend into the aliased expression."""
         self._visit(expr)
         return expr.expression.compile(self)
 
-    def compile_where(self, expr):
+    def compile_where(self, expr: Where) -> str | list[Any]:
         """Record the comparison and descend into its column."""
         self._visit(expr)
         return expr.column.compile(self) if expr.column else "where"
 
-    def compile_join(self, expr):
+    def compile_join(self, expr: Join) -> list[Any]:
         """Record the join and descend into each operand."""
         self._visit(expr)
         return [operand.compile(self) for operand in expr.operands]
 
-    def compile_agg(self, expr):
+    def compile_agg(self, expr: Agg) -> str | list[Any]:
         """Record the reduction and descend into its operand."""
         self._visit(expr)
         return expr.column.compile(self) if expr.column else "agg"
 
-    def compile_select(self, expr):
+    def compile_select(self, expr: Select) -> list[Any]:
         """Record the select and descend into projection and filter."""
         self._visit(expr)
         out = [column.compile(self) for column in expr.columns]
@@ -79,13 +103,7 @@ class TestCompilerContract:
 
     def test_every_node_type_has_a_compiler_method(self):
         """A node added without a matching compiler method fails here."""
-        nodes = {
-            cls.model_fields["kind"].default
-            for cls in vars(_expr).values()
-            if inspect.isclass(cls)
-            and issubclass(cls, Expr)
-            and "kind" in getattr(cls, "model_fields", {})
-        }
+        nodes = {cls.model_fields["kind"].default for cls in _expr_node_types()}
         methods = {
             name.removeprefix("compile_")
             for name in vars(Compiler)
@@ -95,16 +113,15 @@ class TestCompilerContract:
 
     def test_every_node_overrides_the_base_compile(self):
         """No node may inherit ``Expr.compile``, which only raises."""
-        for cls in vars(_expr).values():
-            if (
-                inspect.isclass(cls)
-                and issubclass(cls, Expr)
-                and "kind" in getattr(cls, "model_fields", {})
-            ):
-                assert cls.compile is not Expr.compile, f"{cls.__name__} has no compile()"
+        for cls in _expr_node_types():
+            assert cls.compile is not Expr.compile, f"{cls.__name__} has no compile()"
 
     def test_null_compiler_traverses_a_nested_tree(self):
-        """A backend-agnostic visitor reaches every node without a data store."""
+        """A backend-agnostic visitor reaches every node without a data store.
+
+        The plan covers all six node types, including the grouping columns,
+        which are reached through ``walk`` rather than by ``compile_select``.
+        """
         plan = Select(
             columns=(
                 col("score").alias("s"),
@@ -169,7 +186,7 @@ class TestCompiledExpr:
     """The in-memory artifact carries the metadata callers need."""
 
     def test_defaults_describe_a_flat_mask(self):
-        """A plain compiled predicate is a flat, unsourced mask."""
+        """A plain compiled predicate is a flat, unsourced, callable mask."""
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
         assert (compiled.ragged, compiled.source, compiled.kind) == (False, None, "mask")
         assert compiled(1) == 1

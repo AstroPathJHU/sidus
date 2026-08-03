@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Literal, NoReturn, Protocol, TypeVar
 
 from sidus.shared._constants.dataconst import QueryCONST, SpatialCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
@@ -53,40 +53,64 @@ class BaseCompiler:
     """A compiler that rejects every node with a clear message.
 
     Subclasses override only what they support, so a partial backend fails
-    with "SQLCompiler does not support 'agg'" rather than an ``AttributeError``
-    from somewhere inside the traversal. Deliberately not an ABC: every method
-    has a working default, and the point is that a subclass may implement as
-    few of them as it likes.
+    with "SQLCompiler does not support 'agg' expressions." rather than an
+    ``AttributeError`` from somewhere inside the traversal. Deliberately not an
+    ABC: every method has a working default, and the point is that a subclass
+    may implement as few of them as it likes.
     """
 
     UNSUPPORTED: str = "%s does not support %r expressions."
 
-    def _unsupported(self, expr: Expr) -> Any:
+    def _unsupported(self, expr: Expr) -> NoReturn:
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
 
     def compile_column(self, expr: Column) -> Any:
-        """Compile a column reference."""
+        """Compile a column reference.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
     def compile_alias(self, expr: Alias) -> Any:
-        """Compile a named expression."""
+        """Compile a named expression.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
     def compile_where(self, expr: Where) -> Any:
-        """Compile a column-vs-literal comparison."""
+        """Compile a column-vs-literal comparison.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
     def compile_join(self, expr: Join) -> Any:
-        """Compile a boolean combination of predicates."""
+        """Compile a boolean combination of predicates.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
     def compile_agg(self, expr: Agg) -> Any:
-        """Compile a reduction."""
+        """Compile a reduction.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
     def compile_select(self, expr: Select) -> Any:
-        """Compile a projection with optional filter and grouping."""
+        """Compile a projection with optional filter and grouping.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
         return self._unsupported(expr)
 
 
@@ -107,8 +131,13 @@ class CompiledExpr:
         source: The container that produced a ragged layout, when ``ragged``.
             Two different ragged sources have incompatible layouts and cannot
             be combined element-wise.
-        kind: The shape of the result -- a boolean mask, a column of values,
-            or a reduced scalar.
+        kind: How the result may be used downstream. ``"mask"`` is the default
+            element-wise shape: one entry per position along ``axis``, usable
+            as a filter. Column reads carry it too, because a raw read is
+            element-wise even though its entries are not boolean.
+            ``"values"`` marks a non-boolean reduction (``mean``), which is
+            therefore *not* usable as a filter, and ``"scalar"`` a reduction
+            all the way down to a single value.
     """
 
     fn: Callable[[Any], Any]
@@ -122,7 +151,20 @@ class CompiledExpr:
         return self.fn(data)
 
     def replace(self, fn: Callable[[Any], Any], **changes: Any) -> CompiledExpr:
-        """Return a copy carrying a new executable and optional metadata."""
+        """Return a copy carrying a new executable and optional metadata.
+
+        Args:
+            fn: The executable for the copy. Unlike the other fields this is
+                required, because a copy that runs the same function is the
+                original.
+            **changes: Any of ``axis``, ``ragged``, ``source`` or ``kind`` to
+                override; the rest carry over. Keys are passed straight to the
+                constructor, so a misspelled one raises ``TypeError`` rather
+                than being ignored.
+
+        Returns:
+            A new artifact; the original is unchanged.
+        """
         fields = {
             QueryCONST.AXIS: self.axis,
             QueryCONST.RAGGED: self.ragged,

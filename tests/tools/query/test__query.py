@@ -22,8 +22,13 @@ class TestTablesSelector:
         [None, "X", "normalized"],
         ids=["default", "explicit-X", "named-layer"],
     )
-    def test_projects_primary_matrix(self, mock_adata: AnnData, layer_name: str | None):
-        """Default and explicit X projections return the complete matrix."""
+    def test_projects_a_whole_matrix(self, mock_adata: AnnData, layer_name: str | None):
+        """Naming only a layer projects that matrix whole.
+
+        The three cases take two paths: ``None`` and ``"X"`` fall back to
+        ``table.X`` with nothing projected, while a named layer compiles a
+        column and reads the layer through it.
+        """
         out = TablesSelector(mock_adata, layer_name=layer_name).select_from_queries()
         expected = mock_adata.X if layer_name in (None, "X") else mock_adata.layers[layer_name]
         np.testing.assert_array_equal(np.asarray(out), np.asarray(expected))
@@ -41,7 +46,7 @@ class TestTablesSelector:
         ],
     )
     def test_selects_one_feature_when_var_source_identifies_it(
-        self, mock_adata, field, var_column, layer_name, expected
+        self, mock_adata: AnnData, field, var_column, layer_name, expected
     ):
         """A var source locates one expression feature across observations."""
         column = Query(field=field, var_column=var_column, layer_name=layer_name)
@@ -60,7 +65,7 @@ class TestTablesSelector:
     def test_returns_metadata_for_the_requested_axis(
         self, mock_adata: AnnData, field, axis, expected
     ):
-        """Axis-aligned metadata is returned as a labeled selection."""
+        """Metadata is read from whichever axis the selection runs along."""
         out = TablesSelector(
             mock_adata, column=Query(field=field), axis=axis
         ).select_from_queries()
@@ -77,7 +82,11 @@ class TestTablesSelector:
         assert np.asarray(out).tolist() == ["A", "A"]
 
     def test_multiple_columns_concatenate(self, mock_adata: AnnData):
-        """Several projections are returned as one array."""
+        """Several projections stack into one array along axis 0.
+
+        They are concatenated, not placed side by side, so the result is one
+        flat run of ``score`` twice rather than a two-column table.
+        """
         out = TablesSelector(
             mock_adata, column=Query(column=["score", "score"])
         ).select_from_queries()
@@ -146,13 +155,31 @@ class TestTablesFilter:
 
         np.testing.assert_array_equal(mask.to_numpy(), [False, False, True, False])
 
+    @pytest.mark.parametrize(
+        ("groups", "axis"),
+        [
+            pytest.param({"feature_type": "rna"}, "obs", id="var-source-on-obs-axis"),
+            pytest.param({"group": "A"}, "var", id="obs-source-on-var-axis"),
+        ],
+    )
+    def test_raises_when_predicate_crosses_the_join_axis(
+        self, mock_adata: AnnData, groups, axis
+    ):
+        """A predicate on the other axis is rejected before broadcasting."""
+        with pytest.raises(NotImplementedError, match="Cross-axis"):
+            TablesFilter(mock_adata, groups=groups, axis=axis).get_group_masks()
+
 
 class TestTablesFilterReduction:
     """Representations spanning both axes must be reduced to the join axis."""
 
     @pytest.fixture
     def table_with_detected(self, mock_adata: AnnData) -> AnnData:
-        """The fixture table plus a boolean layer."""
+        """The fixture table with a boolean ``detected`` layer added.
+
+        Mutates ``mock_adata`` in place and hands back the same object, which
+        is safe only because that fixture is function-scoped.
+        """
         mock_adata.layers["detected"] = np.array(
             [
                 [True, True, False],
@@ -172,7 +199,13 @@ class TestTablesFilterReduction:
         ],
     )
     def test_reduces_representation_before_comparing(
-        self, table_with_detected, layer_name, aggregator, operator, value, expected
+        self,
+        table_with_detected: AnnData,
+        layer_name,
+        aggregator,
+        operator,
+        value,
+        expected,
     ):
         """An aggregator collapses the non-join axis before the comparison.
 
@@ -190,24 +223,12 @@ class TestTablesFilterReduction:
 
         np.testing.assert_array_equal(mask.to_numpy(), expected)
 
-    def test_raises_when_representation_predicate_has_no_aggregator(self, mock_adata):
+    def test_raises_when_representation_predicate_has_no_aggregator(self, mock_adata: AnnData):
         """A full representation cannot silently produce a 2-D mask."""
         groups = {"field": None, "layer_name": "X", "operator": "gt", "value": 5}
 
         with pytest.raises(ValueError, match="aggregator"):
             TablesFilter(mock_adata, groups=groups).get_group_masks()
-
-    @pytest.mark.parametrize(
-        ("groups", "axis"),
-        [
-            pytest.param({"feature_type": "rna"}, "obs", id="var-source-on-obs-axis"),
-            pytest.param({"group": "A"}, "var", id="obs-source-on-var-axis"),
-        ],
-    )
-    def test_raises_when_predicate_crosses_the_join_axis(self, mock_adata, groups, axis):
-        """A predicate on the other axis is rejected before broadcasting."""
-        with pytest.raises(NotImplementedError, match="Cross-axis"):
-            TablesFilter(mock_adata, groups=groups, axis=axis).get_group_masks()
 
 
 class TestTablesFilterRagged:
@@ -247,7 +268,12 @@ class TestTablesFilterSample:
     """Sample constraints are added only when they apply."""
 
     def test_adds_a_sample_constraint(self, mock_adata: AnnData):
-        """A sampleid restricts to that sample when the table carries one."""
+        """A sampleid the table carries becomes a constraint on the sample key.
+
+        Every row of this single-sample table satisfies it, so the mask is
+        all-True -- what is asserted is that a mask exists at all, where an
+        unconstrained query would have returned ``None``.
+        """
         mask, _ = TablesFilter(mock_adata, sampleid="test").get_group_masks()
 
         assert mask is not None

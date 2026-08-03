@@ -100,7 +100,7 @@ class TestQueryConstruction:
 
 
 class TestQueryIntrospection:
-    """The surface element resolution depends on."""
+    """The surface that element resolution depends on."""
 
     def test_len_counts_referenced_columns(self):
         """Length is how many columns the query touches."""
@@ -127,7 +127,11 @@ class TestQueryIntrospection:
         assert out.fields == ("a",)
 
     def test_as_string_summarizes_referenced_columns(self):
-        """The summary is for error messages, so it names the fields."""
+        """The summary names the fields and leaves IR internals out.
+
+        It goes into error messages, so ``kind`` and the other discriminators
+        must not leak into something a user reads.
+        """
         text = Query(column="phenotype").as_string()
         assert "phenotype" in text
         assert "kind" not in text

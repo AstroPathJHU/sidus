@@ -49,6 +49,15 @@ def is_awkfield(
 
     A ``':'`` in the field name denotes ragged access, but only for obsm --
     the same character is unremarkable elsewhere.
+
+    Args:
+        column: The column to test.
+        table_key: The already-resolved location, when the caller has one.
+            Takes precedence over the column's own ``table_key``, which is
+            often unset until resolution.
+
+    Returns:
+        Whether reading this column yields a ragged result.
     """
     is_table_key_obsm = (table_key or column.table_key) in (None, ad.A.obsm, AnnDataCONST.OBSM)
     return (
@@ -80,10 +89,13 @@ def get_query_keys(
         ``None`` when this column does not apply to the table.
 
     Examples:
-        >>> get_query_keys(Column(field="phenotype"), adata, "cell_table")
-        'obs'
-        >>> get_query_keys(Column(field="gene_name", table_key="var"), adata)
-        'var'
+        Given ``adata`` holding ``phenotype`` in ``obs`` and ``gene_name`` in
+        ``var``, the resolved location is an accessor, not a plain string::
+
+            >>> get_query_keys(Column(field="phenotype"), adata, "cell_table")
+            A.obs
+            >>> get_query_keys(Column(field="gene_name", table_key="var"), adata)
+            A.var
     """
     if (None in (element_id, column.table_name) or column.table_name == element_id) and (
         None in (column.dtype, get_sidus_keys(table)[0])
@@ -95,7 +107,19 @@ def get_query_keys(
 
 
 def to_dense(_x: np.ndarray | csr_matrix) -> np.ndarray:
-    """Return a dense, owned array, ravelling a trailing singleton dimension."""
+    """Return a dense, owned array, ravelling a trailing singleton dimension.
+
+    Args:
+        _x: A dense array or any scipy sparse matrix. COO is converted to CSR
+            first, being unsubscriptable. Note that a sparse input is
+            **mutated**: ``eliminate_zeros()`` is called on the caller's
+            object, which drops explicitly-stored zeros in place.
+
+    Returns:
+        A dense array that owns its data, so downstream writes cannot reach
+        back into the table. A trailing singleton dimension is ravelled away,
+        turning the ``(n, 1)`` a single-feature read produces into ``(n,)``.
+    """
     if isinstance(_x, np.ndarray) and _x.base is not None:
         _x = _x.copy()
     #
@@ -120,12 +144,30 @@ class _AnnDataSelector:
     def get_layer(
         cls,
         table: AnnData,
-        axis: str = AnnDataCONST.OBS,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         layer: ad.LayerAcc | None = None,
         column: Column | None = None,
         idx: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Read a layer, optionally restricted to ``idx`` along the other axis."""
+        """Read a layer, optionally restricted to ``idx`` along the other axis.
+
+        Args:
+            table: The table to read from.
+            axis: The axis being selected along, which decides which side
+                ``idx`` indexes.
+            layer: The layer accessor to read. Required unless ``column`` is
+                given, in which case it is derived from ``column.layer_name``.
+            column: The column naming the layer. Required when ``layer`` is
+                omitted -- passing neither is a programming error.
+            idx: Positions along the *other* axis to restrict to.
+
+        Returns:
+            The layer values, restricted when ``idx`` was given.
+
+        Raises:
+            AttributeError: If both ``layer`` and ``column`` are omitted, since
+                there is then nothing naming a layer to read.
+        """
         if layer is None:
             layer = (
                 ad.A.layers[None]
@@ -148,7 +190,24 @@ class _AnnDataSelector:
         ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None,
         str | None,
     ]:
-        """Resolve and check the storage location a column addresses."""
+        """Resolve and check the storage location a column addresses.
+
+        Args:
+            table: The table to resolve against.
+            column: The column being read.
+            table_key: An already-resolved location. When omitted it is
+                resolved from the table, strictly -- an unresolvable column
+                raises rather than reading as "not applicable".
+
+        Returns:
+            A ``(table_key, verified)`` pair: the resolved location and the
+            checked lookup value the caller reads with.
+
+        Raises:
+            NotImplementedError: If the column resolves to ``obsp`` or
+                ``varp``. Those are pairwise matrices over one axis, which no
+                column read has a shape for.
+        """
         verified = _validate_table_key_lookup_value(
             column.field, column.var_column, column.layer_name, table_key
         )
@@ -164,12 +223,24 @@ class _AnnDataSelector:
         cls,
         table: AnnData,
         column: Column,
-        axis: str = AnnDataCONST.OBS,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         table_key: (
             ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None
         ) = None,
     ) -> pd.Series | np.ndarray | ak.Array:
-        """Return the data ``column`` addresses in ``table``."""
+        """Return the data ``column`` addresses in ``table``.
+
+        Args:
+            table: The table to read from.
+            column: The column to read.
+            axis: The axis being selected along. A column on that axis is read
+                directly; one on the other axis indexes into a layer instead.
+            table_key: An already-resolved location, resolved here when omitted.
+
+        Returns:
+            The values: a labeled ``Series`` for metadata, a dense array for a
+            matrix read, or an ``ak.Array`` for a ragged obsm field.
+        """
         table_key, verified = cls.validate_lookup_keys(table, column, table_key)
         #
         if is_awkfield(column, table_key):
@@ -227,7 +298,13 @@ class _Evaluator:
 
     @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply the ``in`` filter to a ragged array."""
+        """Apply the ``in`` filter to a ragged array.
+
+        ``value`` must be non-empty: the strategy is chosen from its first
+        element. Reaching here with an empty list raises ``IndexError``, which
+        the ``isin``-with-a-scalar normalization in
+        :meth:`~sidus.tools.query._expr.Where._resolve_operator` prevents.
+        """
         if isinstance(value[0], str):
             return ak.str.is_in(values, value)  # pylint: disable=no-member
         # A regular array can go through NumPy directly.
@@ -278,14 +355,16 @@ class AnnDataCompiler(BaseCompiler):
     Args:
         schema: A representative table used to resolve columns.
         axis: The axis being selected along.
-        strict: Whether an unresolvable column raises during compilation.
 
     Examples:
-        >>> compiled = select(field="group", value=["A"]).compile(
-        ...     AnnDataCompiler(adata)
-        ... )
-        >>> compiled(adata)
-        array(['A', 'A'], dtype=object)
+        Given ``adata`` whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``,
+        compiling a projection filtered to group ``A`` and running it against
+        that table keeps the matching rows::
+
+            >>> from sidus.tools.query._expr import select
+            >>> compiled = select(field="group", value=["A"]).compile(AnnDataCompiler(adata))
+            >>> compiled(adata)
+            array(['A', 'A'], dtype=object)
     """
 
     MIXED_AXIS: ClassVar[str] = (
@@ -310,12 +389,9 @@ class AnnDataCompiler(BaseCompiler):
         self,
         schema: AnnData,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        *,
-        strict: bool = True,
     ):
         self.schema = schema
         self.axis = axis
-        self.strict = strict
 
     def compile_column(self, expr: Column) -> CompiledExpr:
         """Read the data a column addresses, resolving it against the schema."""
@@ -326,6 +402,11 @@ class AnnDataCompiler(BaseCompiler):
             axis=getattr(table_key, AnnDataCONST.DIM, None),
             ragged=ragged,
             source=expr.field.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)[0] if ragged else None,
+            # Element-wise, not boolean: a raw read is one entry per position,
+            # which is the shape ``"mask"`` names. ``compile_agg`` keys its
+            # unaligned-representation branch off this, so a layer read must
+            # not be tagged ``"values"`` -- that spelling is reserved for a
+            # reduction whose result cannot be filtered on.
             kind=SpatialCONST.MASK,
         )
 
@@ -353,6 +434,18 @@ class AnnDataCompiler(BaseCompiler):
         the flat values across each ragged row rather than reducing the ragged
         one, which would answer "some element matched each" instead of "the
         same element matched both".
+
+        Args:
+            operands: The compiled operands of the join.
+
+        Returns:
+            The ``axis``/``ragged``/``source``/``kind`` fields for the combined
+            artifact, ready to splat into :class:`CompiledExpr`.
+
+        Raises:
+            CompileError: If the operands resolve on different axes, or are
+                ragged with different sources, since neither pair can be
+                combined element-wise.
         """
         axes = {operand.axis for operand in operands if operand.axis is not None}
         if len(axes) > 1:
@@ -370,7 +463,13 @@ class AnnDataCompiler(BaseCompiler):
         }
 
     def compile_join(self, expr: Join) -> CompiledExpr:
-        """Combine predicates, broadcasting flat operands into ragged ones."""
+        """Combine predicates, broadcasting flat operands into ragged ones.
+
+        Raises:
+            CompileError: If the operands cannot be combined (see
+                :meth:`_combined_shape`), or the logical operator has no
+                implementation here.
+        """
         operands = tuple(operand.compile(self) for operand in expr.operands)
         shape = self._combined_shape(operands)
         #
@@ -401,6 +500,12 @@ class AnnDataCompiler(BaseCompiler):
           collapse the *other* axis, leaving one value per entity on this
           compiler's join axis.
         - **flat** -- already one value per entity, so reduce to a scalar.
+
+        ``ANY``/``ALL`` keep the result usable as a filter; ``MEAN`` marks it
+        ``"values"``, which :meth:`compile_select` then refuses as a mask.
+
+        Raises:
+            CompileError: If the aggregation operator has no reducer.
         """
         child = expr.column.compile(self)
         ragged, flat = self._reducers(expr.operator)
@@ -423,8 +528,21 @@ class AnnDataCompiler(BaseCompiler):
             )
         return child.replace(fn=lambda data: flat(child(data)), axis=None, kind="scalar")
 
-    def _reducers(self, op: AggregateOperator) -> tuple[Callable, Callable]:
-        """Return the ragged and flat reducers for an aggregation operator."""
+    def _reducers(
+        self, op: AggregateOperator
+    ) -> tuple[Callable[..., ak.Array], Callable[..., np.ndarray]]:
+        """Return the ragged and flat reducers for an aggregation operator.
+
+        Args:
+            op: The aggregation to look up.
+
+        Returns:
+            A ``(ragged, flat)`` pair -- the awkward reducer and the NumPy one.
+            Which is used depends on the operand, so both are resolved up front.
+
+        Raises:
+            CompileError: If ``op`` has no reducer here.
+        """
         reducers = {
             AggregateOperator.ANY: (ak.any, np.any),
             AggregateOperator.ALL: (ak.all, np.all),
@@ -434,8 +552,31 @@ class AnnDataCompiler(BaseCompiler):
             raise CompileError(self.UNSUPPORTED_AGG % op)
         return reducers[op]
 
+    @staticmethod
+    def _project(columns: tuple[CompiledExpr, ...]) -> CompiledExpr:
+        """Return one artifact producing the whole projection.
+
+        A lone column is its own projection and is returned as-is. Several are
+        wrapped in one artifact whose ``fn`` yields a tuple *at execution time*
+        -- this always returns a single :class:`CompiledExpr`, never a tuple of
+        them.
+        """
+        if len(columns) == 1:
+            return columns[0]
+        return CompiledExpr(
+            fn=lambda data: tuple(column(data) for column in columns),
+            axis=next((c.axis for c in columns if c.axis), None),
+            kind=SpatialCONST.MASK,
+        )
+
     def compile_select(self, expr: Select) -> CompiledExpr:
-        """Project columns, applying the filter when one is present."""
+        """Project columns, applying the filter when one is present.
+
+        Raises:
+            CompileError: If the filter does not produce a mask -- a ``mean``
+                reduction, say -- or if a ragged filter is applied to a flat
+                column, whose rows it has no per-element shape for.
+        """
         columns = tuple(column.compile(self) for column in expr.columns)
         if expr.where is None:
             return self._project(columns)
@@ -453,14 +594,3 @@ class AnnDataCompiler(BaseCompiler):
             return mask
         projected = self._project(columns)
         return projected.replace(fn=lambda data: projected(data)[mask(data)])
-
-    @staticmethod
-    def _project(columns: tuple[CompiledExpr, ...]) -> CompiledExpr:
-        """Return the single projected column, or a tuple of them."""
-        if len(columns) == 1:
-            return columns[0]
-        return CompiledExpr(
-            fn=lambda data: tuple(column(data) for column in columns),
-            axis=next((c.axis for c in columns if c.axis), None),
-            kind=SpatialCONST.MASK,
-        )

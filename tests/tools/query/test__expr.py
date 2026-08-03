@@ -4,11 +4,11 @@ Node construction and validation only -- no evaluation. Structural guarantees
 about the IR as a whole (backend neutrality, compiler completeness,
 serialization) live in ``test__boundaries.py``.
 
-The ``TestParse*`` classes onward cover ``Select.parse_where`` and
-``Select.parse_columns``, which build the IR from the loose grammar users
-write. Every input shape is exercised there, including the degenerate ones --
-empty mappings, single-element sequences, sibling keys -- that would otherwise
-trip the arity checks on ``Join``.
+Every class from ``TestParseWhereScalars`` down covers the parsers --
+``Select.parse_where`` and ``Select.parse_columns`` -- which build the IR from
+the loose grammar users write. Every input shape is exercised there, including
+the degenerate ones (empty mappings, single-element sequences, sibling keys)
+that would otherwise trip the arity checks on ``Join``.
 """
 
 import numpy as np
@@ -34,7 +34,7 @@ from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operato
 
 
 class TestWhereConstruction:
-    """Tests for comparison construction and value canonicalization."""
+    """Comparisons canonicalize their operator and value on construction."""
 
     @pytest.mark.parametrize(
         ("value", "operator", "expected_operator", "expected_value"),
@@ -66,8 +66,13 @@ class TestWhereConstruction:
         ("value", "expected"),
         [(None, True), ("*", True), ("CD8", False), ([[np.array([1, 2])]], False)],
     )
-    def test_is_noop_returns_expected_value_for_query_value(self, value, expected):
-        """None and wildcard values are unconstrained queries."""
+    def test_is_noop_identifies_unconstrained_values(self, value, expected):
+        """``None`` and the wildcard are no-ops; any other value constrains.
+
+        The nested-array case is the reason the wildcard test is a string
+        comparison: an array operand compares element-wise, and the result of
+        that has no truth value.
+        """
         assert Where(value=value).is_noop() is expected
 
     @pytest.mark.parametrize(
@@ -102,8 +107,13 @@ class TestWhereConstruction:
             ({"value": [1, 2, 3], "operator": "between"}, "sequence of two"),
         ],
     )
-    def test_raises_expected_error_when_query_operator_is_invalid(self, value, expected):
-        """Invalid query operators raise the expected error."""
+    def test_rejects_an_invalid_operator_or_value_shape(self, value, expected):
+        """Construction rejects unknown keys, unknown operators, and bad arity.
+
+        Most of these are value shapes rather than operators: ``eq``/``ne``
+        want a scalar, the numerical operators want a number, and ``between``
+        wants exactly two numbers.
+        """
         with pytest.raises(ValidationError, match=expected):
             Where(**value)
 
@@ -114,11 +124,16 @@ class TestWhereConstruction:
 
 
 class TestJoinConstruction:
-    """Tests for boolean combination of predicates."""
+    """Predicates combine into joins, whose arity the operator decides."""
 
     @pytest.mark.parametrize("join", ["and", "or", "xor", "not"])
     def test_builds_join_expressions(self, join):
-        """Binary logical joins combine this and existing query masks."""
+        """A join keeps the operator it was given and its operands in order.
+
+        Construction only -- nothing is evaluated here, so no mask exists. The
+        unary ``not`` is built with one operand and the rest with two, which is
+        what their arity checks require.
+        """
         operands = [Where(value=2), Where(value=2)] if join != "not" else [Where(value=2)]
         out = Join(operator=join, operands=operands)
         assert out.operator == LogicalOperator(join)
@@ -165,7 +180,7 @@ class TestJoinConstruction:
 
 
 class TestAggConstruction:
-    """Tests for reduction expressions."""
+    """Reductions carry an operator and the expression they reduce."""
 
     @pytest.mark.parametrize(
         ("aggregator", "column", "expected_column"),
@@ -175,14 +190,20 @@ class TestAggConstruction:
             (AggregateOperator.MEAN, {"field": "c"}, "c"),
         ],
     )
-    def test_aggregator_builds_properly(self, aggregator, column, expected_column):
-        """Aggregators build properly and handle column inputs correctly."""
+    def test_aggregator_normalizes_its_operator_and_column(
+        self, aggregator, column, expected_column
+    ):
+        """The operator normalizes and the column keeps whatever field it named.
+
+        A ``None`` field is legal: it reduces whatever the other coordinates
+        address, such as a whole layer.
+        """
         out = agg(**column, operator=aggregator)
         assert out.operator == AggregateOperator(aggregator)
         assert out.column.field == expected_column
 
     def test_agg_is_usable_as_a_predicate(self):
-        """``ANY``/``ALL`` reductions compose with other predicates."""
+        """An ``ANY`` reduction composes with other predicates."""
         reduction = agg("group", AggregateOperator.ANY)
         combined = reduction & where(field="score", value=1)
         assert isinstance(combined, Join)
@@ -200,7 +221,7 @@ class TestAggConstruction:
 
 
 class TestAliasConstruction:
-    """Tests for named expressions."""
+    """An alias binds any expression to an output name."""
 
     @pytest.mark.parametrize(
         "expression",
@@ -218,7 +239,7 @@ class TestAliasConstruction:
 
 
 class TestSelectConstruction:
-    """Tests for the relational root node."""
+    """The plan node holds a projection, a filter, and a grouping."""
 
     def test_empty_select_is_falsy_in_content(self):
         """A default Select projects nothing and filters nothing."""
@@ -258,7 +279,7 @@ class TestSelectConstruction:
 
 
 class TestColumnConstruction:
-    """Tests for column references."""
+    """A column names a field plus the coordinates that locate it."""
 
     def test_col_factory_populates_every_field(self):
         """The factory is a faithful shorthand for the model."""
@@ -524,7 +545,11 @@ class TestParseColumns:
         assert out == (col("gene", table_key="var"),)
 
     def test_mapping_value_configures_rather_than_filters(self):
-        """This is the difference from ``parse_where``."""
+        """A mapping value configures the column instead of comparing against it.
+
+        The same input in ``parse_where`` would become a comparison; this is
+        the one place the two positions read an identical shape differently.
+        """
         out = Select.parse_columns({"gene": {"table_key": "var"}})
         assert out == (col("gene", table_key="var"),)
 
@@ -780,13 +805,18 @@ class TestEntryCoercion:
         ],
     )
     def test_an_alias_is_not_a_predicate(self, raw):
-        """An alias names a value; it has no truth value to filter on."""
-        with pytest.raises(TypeError, match="must be a string, mapping"):
+        """An alias names a value; it has no truth value to filter on.
+
+        The message names the position rather than the accepted input shapes:
+        the caller passed a built node, so "pass a string or mapping" would
+        point them the wrong way.
+        """
+        with pytest.raises(TypeError, match="alias expression cannot be used as a filter"):
             Select.parse_where(raw)
 
     def test_a_predicate_is_not_a_projection(self):
         """A comparison produces a mask, so it cannot be selected."""
-        with pytest.raises(TypeError, match="must be a string, mapping"):
+        with pytest.raises(TypeError, match="where expression cannot be used as a projection"):
             Select.parse_columns({"score": where(field="a", value=1)})
 
     def test_a_bare_column_is_accepted_in_both_positions(self):

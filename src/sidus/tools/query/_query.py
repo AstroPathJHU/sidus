@@ -11,7 +11,7 @@ the artifact rather than reconstructed.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal
+from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
@@ -24,6 +24,10 @@ from sidus.tools.query._query_config import Query
 from sidus.tools.query.backends._anndata import AnnDataCompiler
 from sidus.utils._tables import get_sampleid, get_sidus_keys
 
+#: Anything the two entry points accept as a query. Mirrors what
+#: :class:`~sidus.tools.query._query_config.Query` itself takes: an existing
+#: query, a bare field name, a mapping of clause keys or ``field -> value``
+#: pairs, a sequence of any of those, or ``None`` for no constraint.
 QueryInput = Query | str | Mapping[str, Any] | Sequence[Any] | None
 
 CROSS_AXIS = (
@@ -45,7 +49,21 @@ class _CompiledQuery:
         self.compiler = AnnDataCompiler(table, axis=axis)
 
     def _check_alignment(self, compiled: CompiledExpr, name: str) -> None:
-        """Reject a predicate that cannot produce a mask on the join axis."""
+        """Reject a predicate that cannot produce a mask on the join axis.
+
+        The sole source of both errors :meth:`TablesFilter.get_group_masks`
+        documents.
+
+        Args:
+            compiled: The compiled predicate to check.
+            name: How to name the predicate in the error message.
+
+        Raises:
+            ValueError: If the predicate aligns to no axis, meaning it spans
+                both and would produce a two-dimensional mask.
+            NotImplementedError: If it aligns to the axis this query does not
+                join on.
+        """
         if compiled.axis is None:
             raise ValueError(NO_AGGREGATOR % (name, self.axis))
         if compiled.axis != self.axis:
@@ -59,16 +77,20 @@ class TablesFilter(_CompiledQuery):
         table: The table to filter.
         sampleid: When the table carries a sample key and the query does not
             already constrain it, restrict to this sample.
-        groups: The group query, in any shape :class:`~.Query` accepts.
+        groups: The group query, in any shape :data:`QueryInput` allows.
         axis: The axis the resulting mask aligns to.
-        **kwargs: Additional query keywords, merged into ``groups``.
+        **kwargs: Further clause keys -- ``where``, ``column``, ``groupby`` --
+            set alongside ``groups`` on the same query, not merged into it.
 
     Examples:
-        >>> mask, ragged = TablesFilter(
-        ...     table, groups={"group": "A"}
-        ... ).get_group_masks()
-        >>> mask.to_numpy()
-        array([ True, False,  True, False])
+        Filtering a table whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``
+        gives a mask labeled by ``obs_names``::
+
+            >>> mask, ragged = TablesFilter(table, groups={"group": "A"}).get_group_masks()
+            >>> mask.to_numpy()
+            array([ True, False,  True, False])
+            >>> ragged is None
+            True
     """
 
     def __init__(
@@ -84,7 +106,16 @@ class TablesFilter(_CompiledQuery):
         self.query = self._resolve_sample(Query(groups=groups, **kwargs))
 
     def _resolve_sample(self, query: Query) -> Query:
-        """Add a sample constraint when one is wanted and not already present."""
+        """Return ``query`` constrained to ``sampleid``, when that is wanted.
+
+        Returns the query untouched unless a ``sampleid`` was given, the table
+        carries it, and the query does not already constrain the sample key.
+
+        When it does apply, the result is rebuilt from the incoming ``where``
+        plus the new sample filter -- any projection or grouping is dropped.
+        That is invisible to :class:`TablesFilter`, which reads only ``where``,
+        but makes this unsafe to reuse for a query whose other clauses matter.
+        """
         sample_key = get_sidus_keys(self.table)[2]
         constrained = any(column.field == sample_key for column in query.iter_query())
         if (
@@ -98,7 +129,7 @@ class TablesFilter(_CompiledQuery):
             return Query(groups=sample_filter)
         return Query(where=query.map.where, groups=sample_filter)
 
-    def _as_indexed_series(self, values: Any) -> pd.Series:
+    def _as_indexed_series(self, values: np.ndarray | pd.Series) -> pd.Series:
         """Return ``values`` as a mask labeled by the axis it aligns to."""
         indices = (
             self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
@@ -148,14 +179,14 @@ class TablesSelector(_CompiledQuery):
 
     Args:
         table: The table to select from.
-        column: The column query, in any shape :class:`~.Query` accepts.
+        column: The column query, in any shape :data:`QueryInput` allows.
         mask: A mask aligned to ``axis`` restricting the selection.
         awkward_mask: A ragged mask restricting ragged selections.
         axis: The axis being selected along.
-        **kwargs: Additional query keywords, merged into ``column``.
+        **kwargs: Further clause keys -- ``where``, ``groups``, ``groupby`` --
+            and column coordinates such as ``layer_name``, set alongside
+            ``column`` on the same query, not merged into it.
     """
-
-    EMPTY: ClassVar[str] = "Selecting from an empty query requires a layer or column."
 
     def __init__(
         self,
@@ -178,11 +209,16 @@ class TablesSelector(_CompiledQuery):
         selector = np.asarray(self.mask)
         return table[selector] if self.axis == AnnDataCONST.OBS else table[:, selector]
 
-    def select_from_queries(self) -> pd.Series | np.ndarray | ak.Array | None:
+    def select_from_queries(self) -> pd.Series | np.ndarray | ak.Array:
         """Return the selected data.
 
-        With nothing projected this falls back to the primary matrix, which is
-        what a caller asking only for a layer expects.
+        Returns:
+            The projected values. One projection returns whatever it read -- a
+            labeled ``Series`` for metadata, an array for a matrix column, an
+            ``ak.Array`` for a ragged field. Several are concatenated along
+            axis 0, so they stack rather than sitting side by side. With
+            nothing projected this falls back to the primary matrix, which is
+            what a caller asking only for a layer expects.
         """
         table = self._restrict(self.table)
         columns = self.query.map.columns

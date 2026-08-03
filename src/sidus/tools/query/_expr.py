@@ -79,7 +79,12 @@ class Expr(BaseModel):
         return frozenset(cls.model_fields) - {QueryCONST.KIND}
 
     def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this expression using the given compiler."""
+        """Compile this expression using the given compiler.
+
+        Raises:
+            NotImplementedError: Always. Every concrete node overrides this to
+                dispatch to the compiler method for its type.
+        """
         raise NotImplementedError
 
     def alias(self, name: str) -> Alias:
@@ -91,6 +96,9 @@ class Expr(BaseModel):
 
         Generic over the field declarations rather than per-node, so a new node
         type is traversable without also being added here.
+
+        Yields:
+            This expression first, then each descendant.
         """
         yield self
         for name in type(self).model_fields:
@@ -105,6 +113,10 @@ class Expr(BaseModel):
 
         Not named ``columns`` because :class:`Select` declares a field by that
         name for its projection list.
+
+        Yields:
+            Each :class:`Column` in the tree, in depth-first order. A column
+            referenced twice is yielded twice.
         """
         return (node for node in self.walk() if isinstance(node, Column))
 
@@ -209,6 +221,10 @@ class Column(ValueExpression):
         comparison. Keeping the check here rather than in each caller is what
         stops one position from validating a contradictory ``field`` while the
         other silently discards it.
+
+        Raises:
+            ValueError: If the entry's config carries a ``field`` key that
+                disagrees with the entry's own field name.
         """
         if not isinstance(data, Entry):
             return data
@@ -229,25 +245,6 @@ class Column(ValueExpression):
         """Compile this column expression using the given compiler."""
         return compiler.compile_column(self)
 
-    # Tracked debt -- remove with the downstream migration.
-    #
-    # The real implementations live in ``backends._anndata``. These thin methods
-    # exist only so ``_request_set``, ``_elements`` and ``Query.is_table_valid``
-    # keep working while they still call them as methods on a column. The
-    # function-body import is what keeps ``anndata`` out of this module's import
-    # graph, and ``test__boundaries.py`` asserts these two remain the *only*
-    # delegations of this kind, so the exemption cannot quietly spread.
-    def get_query_keys(
-        self, table: Any, element_id: str | None = None, *, strict: bool = False
-    ) -> Any:
-        """Resolve the AnnData source location containing this column's field."""
-        # pylint: disable=import-outside-toplevel  # see note above
-        from sidus.tools.query.backends._anndata import (  # noqa: PLC0415
-            get_query_keys,
-        )
-
-        return get_query_keys(self, table, element_id, strict=strict)
-
 
 class PredicateExpression(Expr):  # pylint: disable=abstract-method
     """An expression that evaluates to a boolean mask.
@@ -258,15 +255,27 @@ class PredicateExpression(Expr):  # pylint: disable=abstract-method
     INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
 
     def __and__(self, other: PredicateExpression) -> Join:
+        """Return an AND of this predicate and ``other``."""
         return Join(operator=LogicalOperator.AND, operands=(self, other))
 
     def __or__(self, other: PredicateExpression) -> Join:
+        """Return an OR of this predicate and ``other``."""
         return Join(operator=LogicalOperator.OR, operands=(self, other))
 
     def __invert__(self) -> Join:
+        """Return the negation of this predicate."""
         return Join(operator=LogicalOperator.NOT, operands=(self,))
 
     def __bool__(self) -> bool:
+        """Reject truth-testing, which would silently discard the predicate.
+
+        A predicate describes a comparison to run later, so ``and``/``or``/
+        ``not`` cannot evaluate it -- Python would coerce it to a plain
+        ``True`` and drop the operand.
+
+        Raises:
+            TypeError: Always, directing the caller to ``&``, ``|`` and ``~``.
+        """
         raise TypeError(self.INVALID_BOOL)
 
 
@@ -292,8 +301,13 @@ class Join(PredicateExpression):
         return LogicalOperator.AND if operator is None else LogicalOperator(operator)
 
     @model_validator(mode="after")
-    def validate_operands(self) -> Self:
-        """Reject arities the logical operator cannot express."""
+    def _validate_operands(self) -> Self:
+        """Reject arities the logical operator cannot express.
+
+        Raises:
+            ValueError: If ``not`` was given other than one operand, or ``and``
+                or ``or`` fewer than two.
+        """
         if self.operator == LogicalOperator.NOT and len(self.operands) != 1:
             raise ValueError(self.NOT_ERROR)
 
@@ -312,8 +326,6 @@ class ColumnClause(Expr):  # pylint: disable=abstract-method
 
     An intermediate base -- concrete clauses below supply ``compile``.
     """
-
-    COLUMN: ClassVar[str] = QueryCONST.COLUMN
 
     # Widened from ``Column`` so a reduced value can be compared to a literal:
     # ``mean(X) > 5`` is a comparison whose left side is an aggregation, and
@@ -358,8 +370,19 @@ class Where(ColumnClause, PredicateExpression):
         """
         return value is None or (isinstance(value, str) and value == QueryCONST.ANY)
 
-    def is_noop(self, value: Any | None = None) -> bool:
-        """Return whether this predicate leaves the query unconstrained."""
+    def is_noop(self, value: Any = None) -> bool:
+        """Return whether this predicate leaves the query unconstrained.
+
+        Args:
+            value: A value to test instead of this predicate's own. ``None`` is
+                the sentinel meaning "use ``self.value``", so this cannot be
+                used to ask whether a literal ``None`` is a no-op -- call
+                :meth:`is_noop_value` directly for that. It makes no practical
+                difference, since ``None`` is a no-op either way.
+
+        Returns:
+            ``True`` if the effective value is ``None`` or the wildcard.
+        """
         return self.is_noop_value(self.value if value is None else value)
 
     @classmethod
@@ -410,7 +433,13 @@ class Where(ColumnClause, PredicateExpression):
 
     @model_validator(mode="after")
     def _validate_value(self) -> Self:
-        """Validate the value against the operator's arity and type."""
+        """Validate the value against the operator's arity and type.
+
+        Raises:
+            OperationInputError: If the value does not fit the operator -- a
+                sequence for ``eq``/``ne``, a non-number for a numerical
+                operator, or anything but a two-number sequence for ``between``.
+        """
         if self.is_noop():
             return self
         #
@@ -467,15 +496,24 @@ class Select(Expr):
     def parse(cls, obj: Any) -> Select:
         """Build a whole plan from loose input.
 
-        Reads the clause keys in :data:`CLAUSE_KEYS`, then treats whatever is
-        left as describing one column inline -- ``{"field": "gene",
-        "table_key": "var"}``. ``groups`` is a second filter, AND-ed into
-        ``where``, because element requests and plotting entry points supply
-        the two separately.
+        Reads the clause keys in
+        :data:`~sidus.shared._constants.dataconst.QueryCONST.CLAUSE_KEYS`, then
+        treats whatever is left as describing one column inline --
+        ``{"field": "gene", "table_key": "var"}``. ``groups`` is a second
+        filter, AND-ed into ``where``, because element requests and plotting
+        entry points supply the two separately.
+
+        Args:
+            obj: An already-built :class:`Select`, a mapping of clause keys, or
+                any shape :meth:`parse_where` accepts.
+
+        Returns:
+            The plan. An already-built :class:`Select` is returned unchanged.
 
         Examples:
-            >>> Select.parse({"column": "phenotype", "groups": {"a": 1}}).columns
-            (Column(field='phenotype', ...),)
+            >>> plan = Select.parse({"column": "phenotype", "groups": {"a": 1}})
+            >>> plan.columns[0].field
+            'phenotype'
             >>> Select.parse("phenotype").where.is_noop()
             True
         """
@@ -543,12 +581,15 @@ class Select(Expr):
         addressing a column rather than constraining one -- ``{"gene": {...}}``
         configures ``gene`` instead of filtering it.
 
+        Args:
+            obj: Any shape :meth:`parse_where` accepts.
+
         Returns:
             The projections, empty when the input names nothing.
 
         Examples:
-            >>> Select.parse_columns("phenotype")
-            (Column(field='phenotype', ...),)
+            >>> Select.parse_columns("phenotype")[0].field
+            'phenotype'
             >>> Select.parse_columns(None)
             ()
         """
@@ -587,6 +628,12 @@ TYPE_ERROR = (
     "Query entries must be a string, mapping, or list/tuple of strings or mappings; got %s."
 )
 
+#: Raised when the input *is* a built node, but not one this position accepts --
+#: a bare ``Alias`` where a predicate belongs, say. Distinct from
+#: :data:`TYPE_ERROR` because telling that caller to pass a string or mapping
+#: would send them the wrong way.
+NODE_POSITION_ERROR = "A %s expression cannot be used as a %s."
+
 
 class _Clause:
     """What a filter and a projection share when reading loose input.
@@ -609,12 +656,62 @@ class _Clause:
     #: check holds whichever clause produced it.
     NOT_A_GROUP: ClassVar[Any] = object()
 
+    #: How this position names itself in :data:`NODE_POSITION_ERROR`.
+    POSITION: ClassVar[str] = "query entry"
+
     @classmethod
     def accept(cls, node: Expr) -> Any:
-        """Place an already-built node, rejecting one this position cannot use."""
+        """Place an already-built node, rejecting one this position cannot use.
+
+        Args:
+            node: A node the caller built rather than described loosely.
+
+        Returns:
+            The node, shaped for this position.
+
+        Raises:
+            TypeError: If ``node`` is not legal in this position.
+        """
         if not isinstance(node, cls.ACCEPTS):
-            raise TypeError(TYPE_ERROR % type(node).__name__)
+            raise TypeError(NODE_POSITION_ERROR % (node.kind, cls.POSITION))
         return node
+
+    @classmethod
+    def build(cls, field: str | None = None, config: Any = None, context: Any = None) -> Any:
+        """Build one node from a field name and its configuration.
+
+        Raises:
+            NotImplementedError: Always; :class:`_Filter` and
+                :class:`_Projection` supply the positional behaviour.
+        """
+        raise NotImplementedError
+
+    @classmethod
+    def entry(cls, field: str, value: Any, context: Mapping[str, Any]) -> Any:
+        """Expand one ``field -> value`` entry into this position's node.
+
+        Raises:
+            NotImplementedError: Always; see :meth:`build`.
+        """
+        raise NotImplementedError
+
+    @classmethod
+    def combine(cls, operator: LogicalOperator, operands: tuple[Any, ...]) -> Any:
+        """Merge sibling or alternative results into one.
+
+        Raises:
+            NotImplementedError: Always; see :meth:`build`.
+        """
+        raise NotImplementedError
+
+    @classmethod
+    def from_select(cls, plan: Select) -> Any:
+        """Take this position's clause out of an already-built plan.
+
+        Raises:
+            NotImplementedError: Always; see :meth:`build`.
+        """
+        raise NotImplementedError
 
 
 class _Filter(_Clause):
@@ -622,9 +719,15 @@ class _Filter(_Clause):
 
     EMPTY: ClassVar[Any] = None
     ACCEPTS: ClassVar[type[Expr]] = PredicateExpression
+    POSITION: ClassVar[str] = "filter"
 
     @classmethod
-    def build(cls, field=None, config=None, context=None) -> Where:
+    def build(
+        cls,
+        field: str | None = None,
+        config: Mapping[str, Any] | None = None,
+        context: Mapping[str, Any] | None = None,
+    ) -> Where:
         """Build one comparison."""
         return where(Entry(field, config or {}, context or {}))
 
@@ -638,13 +741,18 @@ class _Filter(_Clause):
 
     @classmethod
     def entry(cls, field: str, value: Any, context: Mapping[str, Any]) -> Predicate:
-        """Expand one entry, whose value may configure, compare, or already be built."""
+        """Expand one entry, whose value may configure, compare, or already be built.
+
+        Raises:
+            TypeError: If ``value`` is a built expression that is not a
+                predicate, such as a bare ``Alias``.
+        """
         # Checked before the rejection below because an ``Agg`` is a predicate
         # in its own right, while a bare ``Column`` or ``Alias`` is not.
         if isinstance(value, PredicateExpression):
             return value
         if isinstance(value, Expr):
-            raise TypeError(TYPE_ERROR % type(value).__name__)
+            raise TypeError(NODE_POSITION_ERROR % (value.kind, cls.POSITION))
         #
         config = value if isinstance(value, Mapping) else {QueryCONST.VALUE: value}
         return cls.build(field, config, context)
@@ -665,9 +773,15 @@ class _Projection(_Clause):
 
     EMPTY: ClassVar[Any] = ()
     ACCEPTS: ClassVar[type[Expr]] = ValueExpression
+    POSITION: ClassVar[str] = "projection"
 
     @classmethod
-    def build(cls, field=None, config=None, context=None) -> tuple[Projection, ...]:
+    def build(
+        cls,
+        field: str | None = None,
+        config: Mapping[str, Any] | None = None,
+        context: Mapping[str, Any] | None = None,
+    ) -> tuple[Projection, ...]:
         """Build one projected column or reduction."""
         return (ValueExpression.from_entry(Entry(field, config or {}, context or {})),)
 
@@ -680,7 +794,13 @@ class _Projection(_Clause):
     def entry(
         cls, field: str, value: Any, context: Mapping[str, Any]
     ) -> tuple[Projection, ...]:
-        """Expand one entry, whose value configures the column rather than filtering it."""
+        """Expand one entry, whose value configures the column rather than filtering it.
+
+        Raises:
+            TypeError: If ``value`` is neither a built expression, a mapping,
+                nor ``None`` -- a projection has nothing to compare against, so
+                a literal here is meaningless.
+        """
         if isinstance(value, Expr):
             return cls.accept(value)
         if value is not None and not isinstance(value, Mapping):
@@ -707,6 +827,8 @@ class _Grouping(_Projection):
     Separate only so a plan handed to ``groupby=`` contributes its grouping
     rather than its projection.
     """
+
+    POSITION: ClassVar[str] = "grouping"
 
     @classmethod
     def from_select(cls, plan: Select) -> tuple[Column, ...]:
@@ -770,6 +892,19 @@ def _walk(obj: Any, clause: type[_Filter | _Projection]) -> Any:
 
     Every branch keys on the *shape* of the input; what a shape becomes is the
     clause's decision, which is what lets both positions share one traversal.
+
+    Args:
+        obj: The loose input, in any shape :meth:`Select.parse_where` documents.
+        clause: The position reading it -- :class:`_Filter`,
+            :class:`_Projection` or :class:`_Grouping`.
+
+    Returns:
+        Whatever that position builds: a predicate or ``None`` for a filter, a
+        tuple of projections otherwise.
+
+    Raises:
+        TypeError: If the input is not a string, mapping, sequence, or built
+            expression.
     """
     if obj is None:
         return clause.EMPTY
@@ -789,38 +924,71 @@ def _walk(obj: Any, clause: type[_Filter | _Projection]) -> Any:
 
 def col(
     field: str | None = None,
+    namespace: str | None = None,
     layer_name: str | None = None,
     var_column: str | None = None,
     table_name: str | None = None,
     table_key: str | None = None,
     dtype: str | None = None,
     instance_key: str | tuple[str, str] | None = None,
-    namespace: str | None = None,
 ) -> Column:
-    """Create a column expression."""
+    """Create a column expression.
+
+    The parameter order matches :class:`Column`'s field order, so a positional
+    call and a ``Column(...)`` call address the same things.
+
+    Args:
+        field: The name the column addresses, or ``None`` for a column named
+            only by its other coordinates, such as a whole layer.
+        namespace: The element the field belongs to, when one table's columns
+            are reachable under more than one.
+        layer_name: The layer to read values from instead of the primary matrix.
+        var_column: The ``var`` column that identifies ``field``, when the
+            feature is named by something other than its index.
+        table_name: The table to resolve against, when more than one is in play.
+        table_key: The container holding the field -- ``"obs"``, ``"var"``,
+            ``"obsm"`` and so on. Resolved from the table when omitted.
+        dtype: The dtype to read the values as.
+        instance_key: The column, or pair of columns, joining this table to the
+            element it annotates.
+
+    Returns:
+        The column expression.
+    """
     return Column(
         field=field,
+        namespace=namespace,
         layer_name=layer_name,
         var_column=var_column,
         table_name=table_name,
         table_key=table_key,
         dtype=dtype,
         instance_key=instance_key,
-        namespace=namespace,
     )
 
 
 def where(
     field: str | Entry | None = None,
     value: Any = None,
-    operator: str | None = None,
-    **kwargs,
+    operator: str | Operator | None = None,
+    **kwargs: Any,
 ) -> Where:
     """Create a comparison expression.
 
-    ``field`` may be an :class:`Entry` carrying the field name alongside the
-    keys shared with its siblings, in which case it supplies its own ``value``
-    and ``operator`` and the arguments of those names are the fallbacks.
+    Args:
+        field: The field to compare, or an :class:`Entry` carrying the field
+            name alongside the keys shared with its siblings. An ``Entry``
+            supplies its own ``value`` and ``operator``, and the arguments of
+            those names become the fallbacks.
+        value: The literal to compare against. ``None`` and ``"*"`` leave the
+            comparison unconstrained.
+        operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
+            ``value`` is a sequence.
+        **kwargs: Column coordinates, passed to :func:`col`. Ignored when
+            ``field`` is an :class:`Entry`, which carries its own.
+
+    Returns:
+        The comparison.
     """
     entry = field if isinstance(field, Entry) else Entry(field, kwargs)
     settings = entry.merged
@@ -832,8 +1000,18 @@ def where(
     )
 
 
-def agg(field: str | None, operator: str, **kwargs) -> Agg:
-    """Create an aggregation expression."""
+def agg(field: str | None, operator: str | AggregateOperator, **kwargs: Any) -> Agg:
+    """Create an aggregation expression.
+
+    Args:
+        field: The field to reduce, or ``None`` to reduce whatever the other
+            coordinates address, such as a whole layer.
+        operator: The reduction -- ``all``, ``any`` or ``mean``.
+        **kwargs: Column coordinates, passed to :func:`col`.
+
+    Returns:
+        The reduction.
+    """
     return Agg(column=col(field=field, **kwargs), operator=operator)
 
 
@@ -841,7 +1019,15 @@ def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicat
     """Combine operands, collapsing the degenerate cases.
 
     A one-operand AND or OR is just that operand, and building one would fail
-    the arity check on :class:`~sidus.tools.query._expr.Join`.
+    the arity check on :class:`Join`.
+
+    Args:
+        operator: The logical operator combining them.
+        operands: The predicates. ``None`` entries are dropped, so a caller can
+            pass the results of parsing without filtering first.
+
+    Returns:
+        The join, the lone surviving operand, or ``None`` when nothing survives.
     """
     operands = tuple(operand for operand in operands if operand is not None)
     if not operands:
@@ -868,17 +1054,29 @@ def not_(operand: Predicate) -> Join:
 
 def select(
     field: str | None = None,
-    value: Any | Where = None,
+    value: Any = None,
     operator: str | Operator | None = None,
     agg: str | AggregateOperator | Agg | None = None,  # pylint: disable=redefined-outer-name
     groupby: tuple[Column, ...] = (),
-    **kwargs,
+    **kwargs: Any,
 ) -> Select:
     """Create a selection expression over one column.
 
-    The aggregation, when given, becomes the projected column rather than a
-    separate field -- ``SELECT mean(x)`` rather than ``SELECT x`` plus an
-    aggregation flag.
+    Args:
+        field: The field to project.
+        value: The literal to filter on, or an already-built predicate to use
+            as the filter outright. A built predicate carries its own operator,
+            so ``operator`` is ignored in that case.
+        operator: The comparison against ``value``. Ignored when ``value`` is a
+            built predicate.
+        agg: A reduction to apply. When given it becomes the projected column
+            rather than a separate field -- ``SELECT mean(x)`` rather than
+            ``SELECT x`` plus an aggregation flag.
+        groupby: The columns to group by.
+        **kwargs: Column coordinates, passed to :func:`col`.
+
+    Returns:
+        The plan.
     """
     column = col(field=field, **kwargs)
     #

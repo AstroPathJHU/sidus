@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from sidus.shared._constants import DCONST
 from sidus.shared._constants.dataconst import QueryCONST
@@ -32,8 +33,19 @@ QUERY_KEYS: tuple[str, ...] = (
 )
 
 
-def _replace_columns(node: Any, replacements: Mapping[Column, Column]) -> Any:
-    """Rebuild ``node`` with every column swapped for its replacement."""
+def _replace_columns(node: Expr | tuple | Any, replacements: Mapping[Column, Column]) -> Any:
+    """Rebuild ``node`` with every column swapped for its replacement.
+
+    Args:
+        node: Any expression, tuple of them, or leaf value. Non-expression
+            leaves are returned untouched, so this can walk a node's whole
+            field set without knowing which fields hold children.
+        replacements: The old-to-new column mapping. A column absent from it is
+            kept as-is.
+
+    Returns:
+        The rebuilt node, or ``node`` itself when nothing beneath it changed.
+    """
     if isinstance(node, Column):
         return replacements.get(node, node)
     if isinstance(node, tuple):
@@ -73,6 +85,10 @@ class Query(BaseModel):
 
     _source_token: UUID = PrivateAttr(default_factory=uuid4)
 
+    # Unhashable on purpose: ``__eq__`` ignores ``_source_token``, so two
+    # equal-but-distinct sources would collide in a set or dict and the
+    # resolver's whole point is telling those apart. Columns stay hashable,
+    # which is what ``with_columns`` keys its replacement map on.
     __hash__ = None
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
@@ -80,8 +96,19 @@ class Query(BaseModel):
     def __init__(self, config: Any = None, /, **kwargs: Any) -> None:
         """Build from one positional configuration or from keywords.
 
-        The positional form exists because callers pass an existing query,
-        map, predicate, or field name straight through -- ``Query(existing)``.
+        Args:
+            config: A whole configuration in any shape
+                :meth:`~sidus.tools.query._expr.Select.parse` accepts, plus an
+                existing :class:`Query`. Positional-only, and mutually
+                exclusive with ``**kwargs``. The form exists because callers
+                pass an existing query, map, predicate, or field name straight
+                through -- ``Query(existing)``.
+            **kwargs: Clause keys and column coordinates, as a flat mapping.
+
+        Raises:
+            TypeError: If both ``config`` and keywords are given. Merging them
+                has no obvious meaning, and silently preferring one would
+                discard the other.
         """
         if config is None:
             super().__init__(**kwargs)
@@ -117,7 +144,7 @@ class Query(BaseModel):
 
     @model_validator(mode="wrap")
     @classmethod
-    def _retain_source_token(cls, data: Any, handler: Any) -> Self:
+    def _retain_source_token(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Self:
         """Carry provenance through revalidation of an existing query."""
         query_config: Self = handler(data)
         if isinstance(data, cls):
@@ -132,6 +159,10 @@ class Query(BaseModel):
         thing, but remain distinct *sources*. Pydantic's generated ``__eq__``
         compares private attributes too, which would make every query unequal
         to every other.
+
+        Returns:
+            Whether the maps are equal, or ``NotImplemented`` for a non-query,
+            so Python falls back to the other operand's comparison.
         """
         if not isinstance(other, Query):
             return NotImplemented
@@ -168,20 +199,22 @@ class Query(BaseModel):
     def iter_query(self, attr: str | None = None) -> Iterator[Column]:
         """Yield every column this query references.
 
+        Covers columns reached through predicates and grouping as well as the
+        projection, so a table is judged against every field the query touches
+        rather than only the ones it projects.
+
         Args:
             attr: When given, yield only columns carrying that attribute.
 
-        Note:
-            This covers columns reached through predicates and grouping as well
-            as the projection. The previous implementation yielded only the
-            projection, so a table was reported valid even when a filter
-            referenced a field it did not have.
+        Yields:
+            Each referenced :class:`~sidus.tools.query._expr.Column`, in
+            depth-first order. A column referenced twice is yielded twice.
         """
         for column in self.map.iter_columns():
             if attr is None or getattr(column, attr, None) is not None:
                 yield column
 
-    def with_columns(self, columns: Iterable[Column] | None = None, **changes: Any) -> Query:
+    def with_columns(self, columns: Iterable[Column] | None = None, **changes: Any) -> Self:
         """Return a copy with ``changes`` applied to columns.
 
         Used to bind an otherwise generic query to one resolved element, as in
@@ -193,10 +226,11 @@ class Query(BaseModel):
                 while another stays on the element that holds it directly.
             **changes: Field values to set on each rebound column.
 
-        Note:
-            The copy keeps this query's ``source_token``. Binding a query to a
-            resolved element is the same user-supplied source, not a new one,
-            and attachment is tracked by that token.
+        Returns:
+            A new query with the rebound columns; this one is unchanged. The
+            copy keeps this query's ``source_token``, because binding a query
+            to a resolved element is the same user-supplied source rather than
+            a new one, and attachment is tracked by that token.
         """
         targets = self.map.iter_columns() if columns is None else columns
         replacements = {column: column.model_copy(update=changes) for column in targets}
@@ -216,7 +250,17 @@ class Query(BaseModel):
 
 
 def query(**kwargs: Any) -> Query:
-    """Create a query from a flat keyword configuration."""
+    """Create a query from a flat keyword configuration.
+
+    A function-shaped alias for the keyword form of :class:`Query`, matching
+    the lowercase factories in :mod:`sidus.tools.query._expr`.
+
+    Args:
+        **kwargs: Clause keys and column coordinates, as a flat mapping.
+
+    Returns:
+        The query.
+    """
     return Query(**kwargs)
 
 
@@ -246,7 +290,12 @@ class QueryNormalizer(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _split_config(cls, data: Any) -> Any:
-        """Partition query keys from the surrounding configuration."""
+        """Partition query keys from the surrounding configuration.
+
+        Raises:
+            TypeError: If a ``base_config`` key is present but is not a
+                mapping, which would otherwise be flattened into nonsense.
+        """
         if isinstance(data, QueryNormalizer) or not isinstance(data, Mapping):
             return data
         #

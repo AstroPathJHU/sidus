@@ -235,7 +235,7 @@ def mock_sdata(request) -> SpatialData:
 
 @pytest.fixture
 def mock_sdata_misaligned() -> SpatialData:
-    """Create a mock SpatialData with a table and shapes."""
+    """Create a mock SpatialData whose table and shapes do not line up."""
     return _mock_sdata_misaligned()
 
 
@@ -295,7 +295,18 @@ def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
 
 @pytest.fixture
 def mock_adata() -> AnnData:
-    """Create a labeled AnnData table for query behavior tests."""
+    """Create a labeled AnnData table for query behavior tests.
+
+    Alongside the columns declared below, ``AnnDataConfig`` supplies defaults
+    the query tests assert against directly, so they are worth stating here:
+
+    - ``X`` is ``arange(12).reshape(4, 3)`` and there is a ``"normalized"``
+      layer holding ``arange(100, 112).reshape(4, 3)``.
+    - ``var_names`` are ``["var1", "var2", "var3"]`` and ``obs_names`` are
+      ``["obs1" ... "obs4"]``.
+    - ``uns["sidus_attrs"]["sampleid_key"]`` is ``"sampleid"``, and the sample
+      is ``"test"``.
+    """
     return create_anndata(
         AnnDataConfig(
             n_cells=4,
@@ -322,6 +333,10 @@ def mock_adata_awkward() -> AnnData:
     element-wise ``a == 5 & c == 9`` is empty while reducing each side first
     would wrongly report a match. The trailing empty row exercises reductions
     over no elements.
+
+    Those values are drawn from ``AwkArrayConfig(seed=42)``, not hardcoded, so
+    changing the seed invalidates both this description and the assertions in
+    ``test__query.py`` and ``test__compiler.py`` that spell the numbers out.
     """
     return create_anndata(
         AnnDataConfig(

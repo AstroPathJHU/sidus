@@ -5,23 +5,45 @@ artifact executed against data. These tests cover both halves: what the
 compiler rejects at compile time, and what the artifact computes at run time.
 """
 
+from typing import Any
+
 import awkward as ak
 import numpy as np
 import pytest
+from anndata import AnnData
 
-from sidus.tools.query._compiler import CompileError
-from sidus.tools.query._expr import Agg, Select, agg, and_, col, not_, or_, select, where
+from sidus.tools.query._compiler import CompiledExpr, CompileError
+from sidus.tools.query._expr import Agg, Expr, Select, agg, and_, col, not_, or_, select, where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends._anndata import AnnDataCompiler
 
 
-def compile_for(table, expr, **kwargs):
-    """Compile ``expr`` against ``table``'s schema."""
+def compile_for(table: AnnData, expr: Expr, **kwargs: Any) -> CompiledExpr:
+    """Compile ``expr`` against ``table``'s schema.
+
+    Args:
+        table: The table to resolve columns against.
+        expr: The expression to lower.
+        **kwargs: Compiler settings, such as ``axis``.
+
+    Returns:
+        The compiled artifact, not yet executed.
+    """
     return expr.compile(AnnDataCompiler(table, **kwargs))
 
 
-def run(table, expr, **kwargs):
-    """Compile against ``table`` and immediately execute against it."""
+def run(table: AnnData, expr: Expr, **kwargs: Any) -> Any:
+    """Compile against ``table`` and immediately execute against it.
+
+    Args:
+        table: The table used both as the schema and as the data.
+        expr: The expression to lower and run.
+        **kwargs: Compiler settings, such as ``axis``.
+
+    Returns:
+        Whatever the artifact produces -- a mask, a column of values, a scalar,
+        or a tuple of those for a multi-column projection.
+    """
     return compile_for(table, expr, **kwargs)(table)
 
 
@@ -35,7 +57,11 @@ class TestWhereEvaluation:
 
     @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
     def test_noop_values_produce_an_all_true_mask(self, mock_adata, value):
-        """None and wildcard values are unconstrained queries."""
+        """An unconstrained comparison compiles to an all-True mask.
+
+        The IR-level counterpart is ``test__expr.py``'s ``is_noop`` coverage;
+        this asserts what the backend does with such a node.
+        """
         out = run(mock_adata, where(field="group", value=value))
         np.testing.assert_array_equal(np.asarray(out), [True] * 4)
 
@@ -56,7 +82,11 @@ class TestWhereEvaluation:
     def test_every_operator_produces_the_expected_mask(
         self, mock_adata, operator, value, expected
     ):
-        """Supported operators have equivalent NumPy and pandas semantics."""
+        """Each supported operator lowers to the mask it names.
+
+        Run over ``obs["score"]``, so this exercises the pandas evaluation
+        path; the awkward path is covered by ``TestRaggedSemantics``.
+        """
         out = run(mock_adata, where(field="score", value=value, operator=operator))
         np.testing.assert_array_equal(np.asarray(out), expected)
 
@@ -69,8 +99,8 @@ class TestWhereEvaluation:
         out = run(mock_adata, where(field="score", value=0, operator="in"))
         np.testing.assert_array_equal(np.asarray(out), [False] * 4)
 
-    def test_compilation_does_not_mutate_the_source_column(self, mock_adata):
-        """Evaluating a query leaves caller-owned data unchanged."""
+    def test_evaluation_does_not_mutate_the_source_column(self, mock_adata):
+        """Compiling and running a query leaves caller-owned data unchanged."""
         before = mock_adata.obs["group"].copy()
         run(mock_adata, where(field="group", value=["A"]))
         np.testing.assert_array_equal(np.asarray(mock_adata.obs["group"]), np.asarray(before))
@@ -134,7 +164,7 @@ class TestCompileOnceExecuteMany:
         )
 
     def test_compiled_metadata_describes_the_result(self, mock_adata):
-        """The artifact carries the axis and shape callers need."""
+        """The artifact carries the axis, raggedness and kind callers need."""
         compiled = compile_for(mock_adata, where(field="group", value=["A"]))
         assert (compiled.axis, compiled.ragged, compiled.kind) == ("obs", False, "mask")
 
@@ -201,7 +231,10 @@ class TestSelectEvaluation:
 
 
 class TestAggEvaluation:
-    """Reductions, including the ragged-to-flat boundary."""
+    """Reductions over flat columns.
+
+    The ragged-to-flat boundary is ``TestRaggedReduction`` below.
+    """
 
     @pytest.mark.parametrize(
         ("operator", "expected"),
@@ -226,7 +259,12 @@ class TestAggEvaluation:
         assert (compiled.kind, compiled.axis) == ("scalar", None)
 
     def test_rejects_an_unsupported_aggregation(self, mock_adata):
-        """A backend that does not implement a reduction says so clearly."""
+        """A backend that does not implement a reduction says so clearly.
+
+        Reaches ``_reducers`` directly: an unknown aggregation cannot be built
+        into an ``Agg`` node, so the public compile path never carries one this
+        far.
+        """
         compiler = AnnDataCompiler(mock_adata)
         with pytest.raises(CompileError, match="Unsupported aggregation"):
             compiler._reducers("median")
@@ -334,11 +372,11 @@ class TestRaggedReduction:
         assert (compiled.ragged, compiled.axis, compiled.kind) == (False, "obs", "mask")
 
     def test_any_over_a_single_predicate_matches_the_eager_reduction(self, mock_adata_awkward):
-        """The new model generalizes the old one rather than changing it.
+        """Reducing at the end agrees with reducing eagerly, given one predicate.
 
-        For a *single* ragged predicate there is nothing to combine, so
-        reducing at the end must equal the previous reduce-immediately
-        behavior.
+        Combining element-wise and reducing at the end is the general rule, but
+        with a *single* ragged predicate there is nothing to combine, so it has
+        to match a plain ``ak.any`` over the raw ragged mask.
         """
         predicate = where(field="awk:a", value=5, operator="eq")
         ragged = run(mock_adata_awkward, predicate)
@@ -349,7 +387,7 @@ class TestRaggedReduction:
         np.testing.assert_array_equal(np.asarray(reduced), np.asarray(ak.any(ragged, axis=1)))
         np.testing.assert_array_equal(np.asarray(reduced), [False, False, True, False])
 
-    def test_all_over_an_empty_row_is_vacuously_true(self, mock_adata_awkward):
+    def test_empty_row_reduces_to_true_under_all_and_false_under_any(self, mock_adata_awkward):
         """The trailing empty row reduces to True under ALL, False under ANY."""
         predicate = where(field="awk:a", value=5, operator="eq")
         any_out = run(

@@ -1,12 +1,16 @@
-"""Tests for the query types in sidus.tools.query._types."""
+"""Tests for operator construction in ``sidus.tools.query._types``.
+
+Covers only how the three operator enums resolve loose input. ``islogical`` is
+exercised indirectly, through the logical-grouping cases in ``test__expr.py``.
+"""
 
 import pytest
 
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
 
-class TestQueryOperations:
-    """Tests for query and logical operator normalization helpers."""
+class TestOperatorConstruction:
+    """Every operator enum resolves strings, aliases, and members alike."""
 
     @pytest.mark.parametrize(
         ("enum_cls", "raw_operator", "expected"),
@@ -21,16 +25,20 @@ class TestQueryOperations:
             (AggregateOperator, "all", AggregateOperator.ALL),
         ],
         ids=[
-            "operation - check the value of an enum",
-            "operation - check a string value as the first alias",
-            "operation - check a string value in upper case (case insensitive)",
-            "operation - check an enum value",
-            "logical - check the value of an enum",
-            "logical - check a string value as the first alias",
-            "logical - check a string value for the or not operator",
-            "aggregator - check the value of an aggregator enum",
+            "operator-from-value",
+            "operator-from-alias",
+            "operator-from-uppercase-value",
+            "operator-from-member",
+            "logical-from-value",
+            "logical-from-alias",
+            "logical-from-value-xor",
+            "aggregate-from-value",
         ],
     )
-    def test_operator_normalizes_when_valid_input(self, enum_cls, raw_operator, expected):
-        """String, alias, and enum inputs normalize to operators."""
+    def test_operator_resolves_loose_input(self, enum_cls, raw_operator, expected):
+        """A value, an alias, or an existing member all resolve to that member.
+
+        Values are matched case-insensitively, so a query may spell an operator
+        however the caller wrote it.
+        """
         assert enum_cls(raw_operator) == expected
