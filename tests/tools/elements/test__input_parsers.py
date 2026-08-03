@@ -223,7 +223,7 @@ class TestElementRequestNormalizerSamplesElements:
         )
 
         assert list(sample_base) == ["sampleA"]
-        assert sample_base["sampleA"].column == [Query("phenotype")]
+        assert sample_base["sampleA"].query == Query(column="phenotype")
         assert sample_elements == [
             ElementRequest(
                 name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
@@ -242,7 +242,7 @@ class TestElementRequestNormalizerSamplesElements:
 
         sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
 
-        assert sample_base["sampleA"].column == [Query("phenotype")]
+        assert sample_base["sampleA"].query == Query(column="phenotype")
         assert sample_elements == [
             ElementRequest(
                 name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
@@ -269,9 +269,9 @@ class TestElementRequestNormalizerSamplesElements:
 
         assert list(sample_base) == expected
         if column is None:
-            assert not sample_base[expected[0]].column
+            assert not sample_base[expected[0]].query
         else:
-            assert sample_base[expected[0]].column == [Query(column)]
+            assert sample_base[expected[0]].query == Query(column=column)
         assert sample_elements == [ElementRequest(sampleid=expected[0], element_type=None)]
 
     def test_normalize_elements_filters_to_active_element_type(self):
@@ -349,7 +349,7 @@ class TestElementRequestNormalizerInputs:
             },
         )
 
-        assert request_set.sample_base["test"].column == [Query("total_counts")]
+        assert request_set.sample_base["test"].query == Query(column="total_counts")
         assert request_set.sample == [
             ElementRequest(
                 name="cells", element_id="shapes", element_type="shapes", sampleid="test"

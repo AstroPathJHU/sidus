@@ -294,6 +294,26 @@ def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
 
 
 @pytest.fixture
+def mock_adata() -> AnnData:
+    """Create a labeled AnnData table for query behavior tests."""
+    return create_anndata(
+        AnnDataConfig(
+            n_cells=4,
+            obs_cols={
+                "group": ["A", "B", "A", "C"],
+                "score": [1, 2, 3, 4],
+                "shared": ["X", "Y", "Z", "W"],
+            },
+            var_cols={
+                "feature_type": ["rna", "protein", "rna"],
+                "gene_id": ["ENSG1", "AB1", "ENSG2"],
+                "shared": ["M", "N", "O"],
+            },
+        )
+    )
+
+
+@pytest.fixture
 def mock_adata_awkward() -> AnnData:
     """A labeled AnnData table carrying a ragged ``obsm['awk']`` array.
 
@@ -312,25 +332,5 @@ def mock_adata_awkward() -> AnnData:
                 "score": [1, 2, 3, 4],
             },
             var_cols={"gene_id": ["ENSG1", "AB1", "ENSG2"]},
-        )
-    )
-
-
-@pytest.fixture
-def mock_adata() -> AnnData:
-    """Create a labeled AnnData table for query behavior tests."""
-    return create_anndata(
-        AnnDataConfig(
-            n_cells=4,
-            obs_cols={
-                "group": ["A", "B", "A", "C"],
-                "score": [1, 2, 3, 4],
-                "shared": ["X", "Y", "Z", "W"],
-            },
-            var_cols={
-                "feature_type": ["rna", "protein", "rna"],
-                "gene_id": ["ENSG1", "AB1", "ENSG2"],
-                "shared": ["M", "N", "O"],
-            },
         )
     )

@@ -5,9 +5,7 @@ resolver depends on; ``QueryNormalizer`` splits a flat request into its query
 and its other settings.
 """
 
-import numpy as np
 import pytest
-from anndata import AnnData
 
 from sidus.tools.query._expr import Join, Select, col, select, where
 from sidus.tools.query._query_config import Query, QueryNormalizer, query
@@ -170,34 +168,6 @@ class TestQueryIdentity:
         """Identity is the token, so a query must not be a dict key."""
         with pytest.raises(TypeError):
             hash(Query("phenotype"))
-
-
-class TestQueryTableValidation:
-    """Resolving a query against a concrete table."""
-
-    @pytest.fixture
-    def table(self) -> AnnData:
-        """A minimal table with one obs column."""
-        out = AnnData(np.zeros((2, 1)))
-        out.obs["phenotype"] = ["A", "B"]
-        return out
-
-    def test_table_is_valid_when_every_column_resolves(self, table):
-        """All referenced columns must be present."""
-        assert Query(column="phenotype").is_table_valid("test", table) is True
-
-    def test_table_is_invalid_when_a_column_is_missing(self, table):
-        """A missing column invalidates the table."""
-        assert Query(column="absent").is_table_valid("test", table) is False
-
-    def test_filtered_field_participates_in_validation(self, table):
-        """A filter on a missing field invalidates the table too."""
-        out = Query(column="phenotype", groups={"absent": 1})
-        assert out.is_table_valid("test", table) is False
-
-    def test_non_anndata_elements_are_always_valid(self):
-        """Other annotated element types carry no columns to resolve."""
-        assert Query(column="phenotype").is_table_valid("test", None) is True
 
 
 class TestQuerySerialization:

@@ -5,11 +5,13 @@ from collections.abc import Generator, Sequence
 from typing import Any, Self
 from uuid import UUID
 
+from anndata import AnnData
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._query_config import Query, QueryNormalizer
+from sidus.tools.query.backends._anndata import get_query_keys
 from sidus.utils._utils import _merge_dicts
 
 
@@ -38,7 +40,7 @@ class ElementCandidate(BaseModel):
     sample_base: QueryNormalizer = Field(default_factory=QueryNormalizer)
     base_config: QueryNormalizer = Field(default_factory=QueryNormalizer)
 
-    _attached_query_index: set[tuple[ConfigurationSource, str, UUID]] = PrivateAttr(
+    _attached_query_index: set[tuple[ConfigurationSource, UUID]] = PrivateAttr(
         default_factory=set
     )
 
@@ -62,32 +64,56 @@ class ElementCandidate(BaseModel):
         return _merge_dicts(*[c.base_config for c in self.candidate_configs[::-1]])
 
     @property
-    def candidate_query_index(self) -> dict[tuple[ConfigurationSource, str, UUID], Query]:
+    def candidate_query_index(self) -> dict[tuple[ConfigurationSource, UUID], Query]:
         """Return a dictionary of query configs for the candidate."""
-        out = {}
-        if idx_queries := self.get_query_config_with_source():
-            queries, idx = idx_queries
-            for query in queries:
-                out[(idx, query.source_token)] = query
-        return out
+        resolved = self.get_query_config_with_source()
+        if resolved is None:
+            return {}
+        query, idx = resolved
+        return {(idx, query.source_token): query}
 
     @property
-    def attached_query_index(self) -> set[tuple[ConfigurationSource, str, UUID]]:
+    def attached_query_index(self) -> set[tuple[ConfigurationSource, UUID]]:
         """Return the set of query tokens attached to a final element."""
         return self._attached_query_index
 
-    def get_query_config_with_source(self) -> tuple[list[Query], ConfigurationSource] | None:
-        """Return the effective enum, query config pair for column or groups."""
-        effective_queries = [
-            (q, idx)
-            for (idx, q) in zip(ConfigurationSource, self.candidate_configs, strict=True)
-            if q.query
-        ]
-        return effective_queries[0] if effective_queries else None
+    @staticmethod
+    def is_table_valid(query: Query, element_id: str | None, table: Any) -> bool:
+        """Whether every column of ``query`` resolves against ``table``.
 
-    def mark_query_attached(self, idx: ConfigurationSource, name: str, query: Query) -> None:
+        Lives here rather than on the query so both parsers reach it where they
+        test a query against a table source, and so the query itself stays free
+        of storage knowledge. ``query`` is explicit because the annotation
+        parser tests the subset of columns the element does not hold, not this
+        candidate's whole query.
+
+        Returns ``True`` for a non-AnnData element, which carries no columns to
+        resolve against, so other annotated element types stay compatible.
+        """
+        if table is None or not isinstance(table, AnnData):
+            return True
+        return all(
+            get_query_keys(column, table=table, element_id=element_id) is not None
+            for column in query.iter_query()
+        )
+
+    def get_query_config_with_source(self) -> tuple[Query, ConfigurationSource] | None:
+        """Return the effective query and the level that supplied it.
+
+        Each level holds at most one query -- ``column`` and ``groups`` are two
+        spellings merged into a single plan -- so the highest-precedence level
+        carrying one shadows the rest entirely.
+        """
+        effective = [
+            (config.query, idx)
+            for (idx, config) in zip(ConfigurationSource, self.candidate_configs, strict=True)
+            if config.query
+        ]
+        return effective[0] if effective else None
+
+    def mark_query_attached(self, idx: ConfigurationSource, query: Query) -> None:
         """Record that this candidate stored a query on a final element."""
-        self._attached_query_index.add((idx, name, query.source_token))
+        self._attached_query_index.add((idx, query.source_token))
 
 
 SAMPLE_MISMATCH_IN_SAMPLE_BASE = (
@@ -143,7 +169,7 @@ class ElementRequestSet(BaseModel):
     _sample_defaults: dict[str | None, ElementRequest]
     _candidates: dict[str | None, list[ElementCandidate]]
     _candidate_query_index: dict[
-        tuple[ConfigurationSource, str, UUID],
+        tuple[ConfigurationSource, UUID],
         tuple[tuple[DataElementType | None, str | None, str | None, str | None], Query],
     ]
 
@@ -208,7 +234,7 @@ class ElementRequestSet(BaseModel):
     def candidate_query_index(
         self,
     ) -> dict[
-        tuple[ConfigurationSource, str, UUID],
+        tuple[ConfigurationSource, UUID],
         tuple[tuple[DataElementType | None, str | None, str | None, str | None], Query],
     ]:
         """Return the current dictionary of query configs for all candidates."""
@@ -487,9 +513,9 @@ class ResolvedValidator:
             return
         #
         details = "; ".join(
-            f"source input level:'{idx}' - category:'{name}' - resolution key:'{resolution_key!r}' "
+            f"source input level:'{idx}' - resolution key:'{resolution_key!r}' "
             f"- query keys:'{queries}'."
-            for (idx, name, _), (resolution_key, queries) in missing
+            for (idx, _), (resolution_key, queries) in missing
         )
         msg = f"Some queries for requested elements were not resolved: {details}."
         raise ValueError(msg)

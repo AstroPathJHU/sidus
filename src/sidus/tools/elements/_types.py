@@ -14,7 +14,8 @@ from spatialdata.models import (
 )
 
 from sidus.logging.exceptions import ElementTypeError
-from sidus.shared._types import BaseStrEnum, ElementType
+from sidus.shared._enums import BaseStrEnum
+from sidus.shared._types import ElementType
 from sidus.utils._spatial import _validate_transform_attrs
 
 

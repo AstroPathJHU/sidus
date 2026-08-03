@@ -21,7 +21,6 @@ import xarray
 # Re-exported for backwards compatibility. The definitions live in
 # ``sidus.shared._enums`` so that backend-neutral modules can import them
 # without the array/storage dependencies this module carries.
-from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias  # noqa: F401
 
 BBoxInputType: TypeAlias = (
     dict[str, float | tuple[float, float]]

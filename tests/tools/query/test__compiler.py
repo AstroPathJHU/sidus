@@ -136,7 +136,7 @@ class TestCompileOnceExecuteMany:
     def test_compiled_metadata_describes_the_result(self, mock_adata):
         """The artifact carries the axis and shape callers need."""
         compiled = compile_for(mock_adata, where(field="group", value=["A"]))
-        assert (compiled.axis, compiled.jagged, compiled.kind) == ("obs", False, "mask")
+        assert (compiled.axis, compiled.ragged, compiled.kind) == ("obs", False, "mask")
 
     def test_var_columns_report_the_var_axis(self, mock_adata):
         """Axis comes from the resolved storage location."""
@@ -242,7 +242,7 @@ class TestRaggedSemantics:
     def test_ragged_column_reports_obs_axis_and_its_source(self, mock_adata_awkward):
         """Raggedness is orthogonal to the axis, not a third axis value."""
         compiled = compile_for(mock_adata_awkward, col("awk:a"))
-        assert (compiled.axis, compiled.jagged, compiled.source) == ("obs", True, "awk")
+        assert (compiled.axis, compiled.ragged, compiled.source) == ("obs", True, "awk")
 
     def test_ragged_predicate_masks_element_wise(self, mock_adata_awkward):
         """A comparison over a ragged field keeps the ragged layout."""
@@ -281,7 +281,7 @@ class TestRaggedSemantics:
         )
         compiled = compile_for(mock_adata_awkward, plan)
 
-        assert (compiled.jagged, compiled.source, compiled.axis) == (True, "awk", "obs")
+        assert (compiled.ragged, compiled.source, compiled.axis) == (True, "awk", "obs")
         # Row 2 is group "A" and has a==5, so the broadcast keeps that element.
         assert ak.to_list(compiled(mock_adata_awkward)) == [
             [False],
@@ -331,7 +331,7 @@ class TestRaggedReduction:
             operator=AggregateOperator.ANY,
         )
         compiled = compile_for(mock_adata_awkward, plan)
-        assert (compiled.jagged, compiled.axis, compiled.kind) == (False, "obs", "mask")
+        assert (compiled.ragged, compiled.axis, compiled.kind) == (False, "obs", "mask")
 
     def test_any_over_a_single_predicate_matches_the_eager_reduction(self, mock_adata_awkward):
         """The new model generalizes the old one rather than changing it.

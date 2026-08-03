@@ -60,6 +60,8 @@ class SIDUSCONST:
     """
     Label used to identify a sample's rgb image.
     """
+    LABELS: ClassVar[str] = "labels"
+    """Used to identify labels in a sample."""
     CELLS_LABEL: ClassVar[str] = "cells"
     """
     Label used to identify a sample's cell data.
@@ -131,7 +133,7 @@ class SpatialImageCONST:
 
 
 @dataclass
-class AnndataCONST:
+class AnnDataCONST:
     """constants for working with AnnData elements."""
 
     # anndata join variables
@@ -141,6 +143,14 @@ class AnndataCONST:
     FILL_VALUE: ClassVar[int] = 0
     #
     DATA_N_UNIQUE: ClassVar[str] = "data_nunique"
+    OBS: ClassVar[str] = "obs"
+    VAR: ClassVar[str] = "var"
+    OBSM: ClassVar[str] = "obsm"
+    AXES: ClassVar[tuple[str, str]] = (OBS, VAR)
+    DIM: ClassVar[str] = "dim"
+    X: ClassVar[str] = "X"
+    #
+    AWKWARD_ARRAY_ID_SEP: ClassVar[str] = ":"
 
 
 @dataclass
@@ -154,3 +164,8 @@ class SpatialDataCONST:
     DEF_SHAPE_TRANSFORMATIONS: ClassVar[dict[str, Any]] = {
         GLOBAL_CS: Identity(),
     }
+    IMAGES: ClassVar[str] = "images"
+    LABELS: ClassVar[str] = "labels"
+    SHAPES: ClassVar[str] = "shapes"
+    POINTS: ClassVar[str] = "points"
+    TABLES: ClassVar[str] = "tables"

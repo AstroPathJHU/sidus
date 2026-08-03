@@ -10,23 +10,26 @@ The map itself is the IR; nothing here evaluates it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
 
-from anndata import AnnData
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from sidus.shared._types import ElementType
+from sidus.shared._constants import DCONST
+from sidus.shared._constants.dataconst import QueryCONST
 from sidus.tools.query._expr import CONFIG_KEYS, Column, Expr, Select
-from sidus.tools.query.backends._anndata import get_query_keys
 
 #: Keys that describe the query itself rather than the surrounding config.
 #: Derived from what the map accepts rather than hardcoded, so adding a field
 #: to :class:`~sidus.tools.query._expr.Column` -- or a clause to
 #: :class:`~sidus.tools.query._expr.Select` -- cannot silently leave it behind
 #: in ``base_config``. ``map`` is this class's own spelling, not the map's.
-QUERY_KEYS: tuple[str, ...] = ("map", *Select.CLAUSE_KEYS, *sorted(CONFIG_KEYS))
+QUERY_KEYS: tuple[str, ...] = (
+    QueryCONST.MAP,
+    *QueryCONST.CLAUSE_KEYS,
+    *sorted(CONFIG_KEYS - {DCONST.DTYPE}),
+)
 
 
 def _replace_columns(node: Any, replacements: Mapping[Column, Column]) -> Any:
@@ -102,15 +105,15 @@ class Query(BaseModel):
         about this class.
         """
         if isinstance(data, Query):
-            return {"map": data.map}
+            return {QueryCONST.MAP: data.map}
         if not isinstance(data, Mapping):
-            return {"map": Select.parse(data)}
+            return {QueryCONST.MAP: Select.parse(data)}
         #
         config = {
             key: value.map if isinstance(value, Query) else value
             for key, value in data.items()
         }
-        return config if "map" in config else {"map": Select.parse(config)}
+        return config if QueryCONST.MAP in config else {QueryCONST.MAP: Select.parse(config)}
 
     @model_validator(mode="wrap")
     @classmethod
@@ -139,8 +142,13 @@ class Query(BaseModel):
         return len(tuple(self.iter_query()))
 
     def __bool__(self) -> bool:
-        """Whether this query constrains or projects anything."""
-        return bool(self.map.columns or self.map.where or self.map.groupby)
+        """Whether this query constrains or projects anything.
+
+        Each clause is tested on its own rather than chained through ``or``:
+        a filter is a predicate, and predicates raise on truth-testing, so the
+        chained form failed for every query that filters without projecting.
+        """
+        return bool(self.map.columns) or self.map.where is not None or bool(self.map.groupby)
 
     @property
     def source_token(self) -> UUID:
@@ -153,7 +161,7 @@ class Query(BaseModel):
         return tuple(
             field
             for column in self.map.columns
-            for field in (getattr(column, "field", None),)
+            for field in (getattr(column, QueryCONST.FIELD, None),)
             if field
         )
 
@@ -173,36 +181,37 @@ class Query(BaseModel):
             if attr is None or getattr(column, attr, None) is not None:
                 yield column
 
-    def with_columns(self, **changes: Any) -> Query:
-        """Return a copy with ``changes`` applied to every column.
+    def with_columns(self, columns: Iterable[Column] | None = None, **changes: Any) -> Query:
+        """Return a copy with ``changes`` applied to columns.
 
         Used to bind an otherwise generic query to one resolved element, as in
         ``query.with_columns(table_name="sample_a_cells")``.
+
+        Args:
+            columns: The columns to rebind, defaulting to every column this
+                query references. A subset is how one field is bound to a table
+                while another stays on the element that holds it directly.
+            **changes: Field values to set on each rebound column.
+
+        Note:
+            The copy keeps this query's ``source_token``. Binding a query to a
+            resolved element is the same user-supplied source, not a new one,
+            and attachment is tracked by that token.
         """
-        replacements = {
-            column: column.model_copy(update=changes) for column in self.map.iter_columns()
-        }
-        return Query(map=_replace_columns(self.map, replacements))
+        targets = self.map.iter_columns() if columns is None else columns
+        replacements = {column: column.model_copy(update=changes) for column in targets}
+        #
+        out = Query(map=_replace_columns(self.map, replacements))
+        # pylint: disable-next=protected-access
+        out._source_token = self._source_token
+        return out
 
     def as_string(self) -> str:
         """Return a compact human-readable form, for error messages."""
         return ", ".join(
-            str(column.model_dump(exclude_none=True, exclude={"kind"}))
+            str(column.model_dump(exclude_none=True, exclude={QueryCONST.KIND}))
             for column in self.iter_query()
             if column.field
-        )
-
-    def is_table_valid(self, element_id: str | None, table: ElementType | None) -> bool:
-        """Whether every column resolves against ``table``.
-
-        Returns ``True`` for a non-AnnData element, which carries no columns to
-        resolve against, so other annotated element types stay compatible.
-        """
-        if table is None or not isinstance(table, AnnData):
-            return True
-        return all(
-            get_query_keys(column, table=table, element_id=element_id) is not None
-            for column in self.iter_query()
         )
 
 
@@ -242,17 +251,16 @@ class QueryNormalizer(BaseModel):
             return data
         #
         config = dict(data)
-        nested = config.pop("base_config", None) or {}
+        nested = config.pop(QueryCONST.BASE_CONFIG, None) or {}
         if not isinstance(nested, Mapping):
             raise TypeError(cls.OUTER_TYPE_ERROR % type(nested).__name__)
         config.update(nested)
         #
-        if "query" in config:
-            return {"query": config.pop("query"), "base_config": config}
+        if QueryCONST.QUERY in config:
+            return {
+                QueryCONST.QUERY: config.pop(QueryCONST.QUERY),
+                QueryCONST.BASE_CONFIG: config,
+            }
         #
         query_config = {key: config.pop(key) for key in list(config) if key in QUERY_KEYS}
-        return {"query": Query(**query_config), "base_config": config}
-
-    def __repr__(self) -> str:
-        """Return a representation naming both halves."""
-        return f"{type(self).__name__}(base_config={self.base_config!r}, query={self.query!r})"
+        return {QueryCONST.QUERY: Query(**query_config), QueryCONST.BASE_CONFIG: config}

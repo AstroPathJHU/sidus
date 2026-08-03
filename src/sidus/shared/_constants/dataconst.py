@@ -35,7 +35,8 @@ class SpatialCONST:
     TREE_SEP: ClassVar[str] = "/"
     DATATREE_SEPARATOR: ClassVar[str] = TREE_SEP
     #
-    MIN_POINTS_IN_POLYGON = 4
+    MIN_POINTS_IN_POLYGON: ClassVar[int] = 4
+    MASK: ClassVar[str] = "mask"
 
 
 class ColorShapes(Enum):
@@ -125,12 +126,54 @@ class DCONST:
         "cval": 0.0,
         "prefilter": True,
     }
+    DTYPE: ClassVar[str] = "dtype"
+    """Used to identify the datatype of a sample."""
 
 
+@dataclass(frozen=True)
+class QueryCONST:
+    """Constants for query operations."""
+
+    KIND: ClassVar[str] = "kind"
+    FIELD: ClassVar[str] = "field"
+    VALUE: ClassVar[str] = "value"
+    VALUES: ClassVar[str] = "values"
+    OPERATOR: ClassVar[str] = "operator"
+    ANY: ClassVar[str] = "*"
+    N_BETWEEN: ClassVar[int] = 2
+    #
+    QUERY: ClassVar[str] = "query"
+    MAP: ClassVar[str] = "map"
+    SELECT: ClassVar[str] = "select"
+    WHERE: ClassVar[str] = "where"
+    JOIN: ClassVar[str] = "join"
+    AGG: ClassVar[str] = "agg"
+    DTYPE: ClassVar[str] = "dtype"
+    ALIAS: ClassVar[str] = "alias"
+    COLUMN: ClassVar[str] = "column"
+    COLUMNS: ClassVar[str] = "columns"
+    GROUPS: ClassVar[str] = "groups"
+    GROUPBY: ClassVar[str] = "groupby"
+    #
+    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, COLUMNS, WHERE, GROUPS, GROUPBY)
+    """Clause names the loose keyword form accepts.
+    Two are spellings rather than fields: ``column`` for ``columns``, and ``groups``
+    for a second filter. Stated here so callers splitting a flat configuration ask this
+    node what belongs to it instead of re-listing the vocabulary.
+    """
+    BASE_CONFIG: ClassVar[str] = "base_config"
+    #
+    AXIS: ClassVar[str] = "axis"
+    RAGGED: ClassVar[str] = "ragged"
+    SOURCE: ClassVar[str] = "source"
+
+
+@dataclass(frozen=True)
 class DEFCONST:
     """Default constants used throughout the package."""
 
     SMALL_IMAGE_SIZE: ClassVar[int] = 4_000
+    """Default size for small images, in pixels."""
 
 
 @dataclass

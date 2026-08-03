@@ -42,15 +42,18 @@ class TestValidateTableNameConsistency:
         ],
     )
     def test_validate_table_name_consistency_returns_single_table(self, configs, expected):
-        """A shared table_name is returned from all target configs."""
-        configs = [Query(field=config[0], table_name=config[1]) for config in configs]
+        """A shared table_name is returned from all target configs.
+
+        The targets are one query rather than several: ``table_name`` is
+        addressed per column, so a single plan carries all of them.
+        """
+        query = Query(column={field: {"table_name": table} for field, table in configs})
         #
         if expected is ValueError:
             with pytest.raises(ValueError, match="multiple table names"):
-                _validate_table_name_consistency(configs)
+                _validate_table_name_consistency(query)
         else:
-            out = _validate_table_name_consistency(configs)
-            assert out == expected
+            assert _validate_table_name_consistency(query) == expected
 
 
 class TestElementSelector:
@@ -178,19 +181,21 @@ class TestElementParser:
         ("base_config", "expected"),
         [
             (
-                {"column": ["total_counts", "missing"]},
-                {"element_id": "test_rna", "column": "total_counts"},
+                {"column": "total_counts"},
+                {"element_id": "test_rna", "query": Query(column="total_counts")},
             ),
             (
-                {"groups": ["total_counts", "missing"]},
-                {"element_id": "test_rna", "groups": "total_counts"},
+                {"groups": "total_counts"},
+                {"element_id": "test_rna", "query": Query(groups="total_counts")},
             ),
+            ({"column": ["total_counts", "missing"]}, {"element_id": "test_rna"}),
             ({"dtype": "rna"}, {"element_id": "test_rna", "dtype": "rna"}),
             ({"dtype": "protein"}, None),
         ],
         ids=[
-            "column present in table -> table element with column",
-            "groups present in table -> table element with groups",
+            "column present in table -> table element with query",
+            "groups present in table -> table element with query",
+            "one column missing -> whole query does not attach",
             "dtype present in table -> table element with dtype",
             "dtype is not of table type -> None",
         ],
@@ -284,23 +289,24 @@ class TestAnnotatedParser:
         element = _parse_candidate_request(data, candidate, element_type="shapes")[0]
         out = _AnnotationParser(sdata=data).parse_annotations(element, candidate)
 
-        assert out.column.fields == expected_column
+        assert list(out.query.fields) == expected_column
         #
         if not expected_column:
             assert not candidate.attached_query_index
             return
         #
+        # ``table_name`` is addressed per column, so a field the element holds
+        # keeps ``None`` while a field from the table carries its name.
+        columns = out.query.map.columns
         for i, expected in enumerate(expected_table):
-            assert out.column[i].table_name == expected
-            assert out.column[i].field == expected_column[i]
+            assert columns[i].table_name == expected
+            assert columns[i].field == expected_column[i]
         #
-        query = candidate.get_query_config_with_source("column")[0][0]
-        idx = (ConfigurationSource.SAMPLE_ELEMENT, "column", query.source_token)
-        assert idx in candidate.attached_query_index
-        assert (
-            out.column.source_token
-            == candidate.get_query_config_with_source("column")[0][0].source_token
+        query, _ = candidate.get_query_config_with_source()
+        assert (ConfigurationSource.SAMPLE_ELEMENT, query.source_token) in (
+            candidate.attached_query_index
         )
+        assert out.query.source_token == query.source_token
 
     @pytest.mark.parametrize(
         ("queries", "table", "sample", "expected_table", "expected_column"),

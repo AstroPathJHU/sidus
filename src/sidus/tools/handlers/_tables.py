@@ -11,7 +11,7 @@ from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import SidusTypeError
-from sidus.shared._constants.pkgconst import SIDUSCONST, AnndataCONST
+from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
@@ -532,7 +532,7 @@ def _select_adata_elements_by_nunique(
     element: str,
     min_nunique: int | None = None,
     max_nunique: int | None = None,
-    unique_key: str = AnndataCONST.DATA_N_UNIQUE,
+    unique_key: str = AnnDataCONST.DATA_N_UNIQUE,
 ) -> AnnData:
     """Select elements in obs or var by their nunique values.
 

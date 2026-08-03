@@ -103,13 +103,13 @@ class TestElementRequestParser:
             element_type="shapes",
             element_id="cells",
             sampleid="sampleA",
-            column={"phenotype": "CD8"},
-            groups="region",
+            column="phenotype",
+            groups={"region": "CD8"},
             alpha=0.5,
             kwargs={"column": "phenotype", "table": "cells"},
         )
         assert isinstance(request.kwargs, QueryNormalizer)
-        assert request.kwargs.column[0].root[0].field == "phenotype"
+        assert request.kwargs.query.fields == ("phenotype",)
         assert request.kwargs.base_config == {"table": "cells", "alpha": 0.5}
 
         serialized = request.model_dump()
@@ -153,7 +153,7 @@ class TestElementRequestDirectInput:
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        with pytest.raises(TypeError, match="`column` must be"):
+        with pytest.raises(TypeError, match="must be a string, mapping"):
             ElementRequest(
                 element_type="images",
                 element_id=image,

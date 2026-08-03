@@ -32,7 +32,7 @@ from sidus.shared._constants import (
     DCONST,
     MODALITYCONST,
     SIDUSCONST,
-    AnndataCONST,
+    AnnDataCONST,
     AstroPathCONST,
     SpatialDataCONST,
 )
@@ -669,10 +669,10 @@ def concat_tables(  # noqa: RET503
         if vars_to_keep is not None:
             vars_to_keep = _merge_vars(vars_to_keep, sdata[sid].var.reset_index(), suffix=sid)
     #
-    concat_kwargs.setdefault("uns_merge", AnndataCONST.UNS_MERGE_TYPE)
-    concat_kwargs.setdefault("merge", AnndataCONST.MERGE_TYPE)
-    concat_kwargs.setdefault("join", AnndataCONST.JOIN_TYPE)
-    concat_kwargs.setdefault("fill_value", AnndataCONST.FILL_VALUE)
+    concat_kwargs.setdefault("uns_merge", AnnDataCONST.UNS_MERGE_TYPE)
+    concat_kwargs.setdefault("merge", AnnDataCONST.MERGE_TYPE)
+    concat_kwargs.setdefault("join", AnnDataCONST.JOIN_TYPE)
+    concat_kwargs.setdefault("fill_value", AnnDataCONST.FILL_VALUE)
     #
     with warnings.catch_warnings():
         warnings.simplefilter(LOGDEFS.IGNORE)
@@ -750,32 +750,57 @@ def _validate_awkward_field(array: ak.Array, field: str) -> None:
     Args:
         array: The Awkward array to validate.
         field: The field to validate.
+
+    Raises:
+        KeyError: If the field is not present in the Awkward array.
     """
-    if field is None or field in ak.fields(array):
+    if field is not None and field in ak.fields(array):
         return
     msg = f"Invalid Awkward field {field!r}. Expected one of {ak.fields(array)!r}."
-    raise ValueError(msg)
+    raise KeyError(msg)
 
 
 def _get_awkward_field_from_iter(
-    field: str, table: AnnData | None = None, array: ak.Array | None = None
+    field: str | list[str], table: AnnData | None = None, array: ak.Array | None = None
 ) -> ak.Array:
-    """Get the awkward field from the table using the obsm_group."""
-    if (table is None and array is None) or (table is not None and array is not None):
+    """Get the awkward field from a table.obsm field or an array.
+
+    Args:
+        field: The field to get from the awkward array. Can be a string or a list
+            of strings for nested fields.
+        table: The AnnData table to get the field from.
+        array: The awkward array to get the field from.
+
+    Returns:
+        The awkward array with the requested field.
+
+    Raises:
+        ValueError: If both table and array are provided or if neither is provided.
+        KeyError: If the field is not found in the table.obsm or array.
+        KeyError: If the field is not found in the nested fields of the awkward array.
+    """
+    if (table is array is None) or (table is not None and array is not None):
         msg = "Must provide either a table or an array, but not both."
         raise ValueError(msg)
     #
-    field = field.split(":") if isinstance(field, str) else list(field)
+    to_validate = field.split(":") if isinstance(field, str) else list(field)
     #
-    array = table.obsm if array is None else array
-    _validate_awkward_field(array, field[0])
+    if array is not None:
+        _validate_awkward_field(array, to_validate[0])
+        obsm_field = array[to_validate[0]]
+    elif to_validate[0] in table.obsm:
+        obsm_field = table.obsm[to_validate[0]]
+    else:
+        msg = (
+            f"Invalid Awkward field {field!r}. Field was not found in "
+            f"table.obsm. Available fields: {list(table.obsm.keys())!r}."
+        )
+        raise KeyError(msg)
     #
-    obsm_field = table.obsm[field[0]]
-    #
-    if len(field) == 1:
+    if len(to_validate) == 1:
         return obsm_field
     #
-    for group in field[1:]:
+    for group in to_validate[1:]:
         _validate_awkward_field(obsm_field, group)
         obsm_field = obsm_field[group]
     #

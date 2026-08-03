@@ -41,6 +41,7 @@ from typing import (
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from sidus.logging.exceptions._base_exceptions import OperationInputError
+from sidus.shared._constants import QueryCONST
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard
@@ -75,7 +76,7 @@ class Expr(BaseModel):
         class -- ``Column.config_keys()`` -- while parsing loose input, before
         any instance exists.
         """
-        return frozenset(cls.model_fields) - {"kind"}
+        return frozenset(cls.model_fields) - {QueryCONST.KIND}
 
     def compile(self, compiler: Compiler[T]) -> T:
         """Compile this expression using the given compiler."""
@@ -122,10 +123,6 @@ class ValueExpression(Expr):  # pylint: disable=abstract-method
     describes, so no caller has to branch on it.
     """
 
-    #: The configuration key naming a reduction. Not a model field on any node
-    #: -- the reduction it names *becomes* the node rather than sitting on one.
-    AGG: ClassVar[str] = "agg"
-
     @classmethod
     def from_column(
         cls, column: Column, reduction: str | AggregateOperator | Agg | None = None
@@ -144,7 +141,7 @@ class ValueExpression(Expr):  # pylint: disable=abstract-method
     @classmethod
     def from_entry(cls, entry: Entry) -> ValueExpression:
         """Build the projection one loose ``field -> config`` entry describes."""
-        return cls.from_column(Column.model_validate(entry), entry.merged.get(cls.AGG))
+        return cls.from_column(Column.model_validate(entry), entry.merged.get(QueryCONST.AGG))
 
 
 class Alias(ValueExpression):
@@ -152,7 +149,7 @@ class Alias(ValueExpression):
 
     expression: Expression
     name: str
-    kind: Literal["alias"] = "alias"
+    kind: Literal["alias"] = QueryCONST.ALIAS
 
     def compile(self, compiler: Compiler[T]) -> T:
         """Compile this alias using the given compiler."""
@@ -185,8 +182,6 @@ class Column(ValueExpression):
     description against a concrete store is a backend concern.
     """
 
-    FIELD: ClassVar[str] = "field"
-    COLUMN: ClassVar[str] = "column"
     FIELD_CONFLICT: ClassVar[str] = (
         "Query for '%s' received both a named '%s' and an alias with different "
         "values: '%s' and '%s'."
@@ -201,7 +196,7 @@ class Column(ValueExpression):
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
 
-    kind: Literal["column"] = "column"
+    kind: Literal["column"] = QueryCONST.COLUMN
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @model_validator(mode="before")
@@ -219,13 +214,15 @@ class Column(ValueExpression):
             return data
         #
         merged = data.merged
-        named = merged.pop(cls.FIELD, None)
+        named = merged.pop(QueryCONST.FIELD, None)
         if named is not None and named != data.field:
-            raise ValueError(cls.FIELD_CONFLICT % (data.field, cls.FIELD, data.field, named))
+            raise ValueError(
+                cls.FIELD_CONFLICT % (data.field, QueryCONST.FIELD, data.field, named)
+            )
         #
         keys = cls.config_keys()
         return {key: value for key, value in merged.items() if key in keys} | {
-            cls.FIELD: data.field
+            QueryCONST.FIELD: data.field
         }
 
     def compile(self, compiler: Compiler[T]) -> T:
@@ -258,7 +255,6 @@ class PredicateExpression(Expr):  # pylint: disable=abstract-method
     An intermediate base -- concrete predicates below supply ``compile``.
     """
 
-    OPERATOR: ClassVar[str] = "operator"
     INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
 
     def __and__(self, other: PredicateExpression) -> Join:
@@ -283,13 +279,13 @@ class Join(PredicateExpression):
 
     operands: tuple[Predicate, ...]
     operator: LogicalOperator = LogicalOperator.AND
-    kind: Literal["join"] = "join"
+    kind: Literal["join"] = QueryCONST.JOIN
 
     def compile(self, compiler: Compiler[T]) -> T:
         """Compile this boolean expression using the given compiler."""
         return compiler.compile_join(self)
 
-    @field_validator(PredicateExpression.OPERATOR, mode="before")
+    @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
     def _normalize_join(cls, operator: Any) -> LogicalOperator:
         """Normalize the logical join operator."""
@@ -317,7 +313,7 @@ class ColumnClause(Expr):  # pylint: disable=abstract-method
     An intermediate base -- concrete clauses below supply ``compile``.
     """
 
-    COLUMN: ClassVar[str] = "column"
+    COLUMN: ClassVar[str] = QueryCONST.COLUMN
 
     # Widened from ``Column`` so a reduced value can be compared to a literal:
     # ``mean(X) > 5`` is a comparison whose left side is an aggregation, and
@@ -335,9 +331,6 @@ class Where(ColumnClause, PredicateExpression):
     :data:`Predicate` later without altering this class.
     """
 
-    VALUE: ClassVar[str] = "value"
-    ANY: ClassVar[str] = "*"
-    N_BETWEEN: ClassVar[int] = 2
     NUMERICAL_OPS: ClassVar[set[Operator]] = {
         Operator.GT,
         Operator.LT,
@@ -349,7 +342,7 @@ class Where(ColumnClause, PredicateExpression):
 
     value: Any = None
     operator: Operator = Operator.EQ
-    kind: Literal["where"] = "where"
+    kind: Literal["where"] = QueryCONST.WHERE
 
     def compile(self, compiler: Compiler[T]) -> T:
         """Compile this comparison using the given compiler."""
@@ -363,7 +356,7 @@ class Where(ColumnClause, PredicateExpression):
         The string check is load-bearing: an array-valued operand compares
         elementwise, and the result of that has no truth value.
         """
-        return value is None or (isinstance(value, str) and value == cls.ANY)
+        return value is None or (isinstance(value, str) and value == QueryCONST.ANY)
 
     def is_noop(self, value: Any | None = None) -> bool:
         """Return whether this predicate leaves the query unconstrained."""
@@ -401,7 +394,7 @@ class Where(ColumnClause, PredicateExpression):
         #
         out = dict(data)
         operator, value = cls._resolve_operator(
-            out.get(PredicateExpression.OPERATOR), out.get(Where.VALUE)
+            out.get(QueryCONST.OPERATOR), out.get(QueryCONST.VALUE)
         )
         out.update(value=value, operator=operator)
         return out
@@ -411,7 +404,7 @@ class Where(ColumnClause, PredicateExpression):
         """Return whether the value is invalid for a BETWEEN operator."""
         return operator == Operator.BETWEEN and (
             not _is_seq(value)
-            or len(value) != Where.N_BETWEEN
+            or len(value) != QueryCONST.N_BETWEEN
             or not all(isinstance(v, Number) for v in value)
         )
 
@@ -443,7 +436,7 @@ class Agg(ValueExpression, PredicateExpression):
 
     column: Expression | None = None
     operator: AggregateOperator
-    kind: Literal["agg"] = "agg"
+    kind: Literal["agg"] = QueryCONST.AGG
 
     model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
 
@@ -461,22 +454,10 @@ class Select(Expr):
     call*, so none of them needs to be told which part of a plan it is filling.
     """
 
-    #: Clause names the loose keyword form accepts. Two are spellings rather
-    #: than fields: ``column`` for ``columns``, and ``groups`` for a second
-    #: filter. Stated here so callers splitting a flat configuration ask this
-    #: node what belongs to it instead of re-listing the vocabulary.
-    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (
-        "column",
-        "columns",
-        "where",
-        "groups",
-        "groupby",
-    )
-
     columns: tuple[Projection, ...] = ()
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
-    kind: Literal["select"] = "select"
+    kind: Literal["select"] = QueryCONST.SELECT
 
     def compile(self, compiler: Compiler[T]) -> T:
         """Compile this selection using the given compiler."""
@@ -505,14 +486,14 @@ class Select(Expr):
             return cls(where=cls.parse_where(obj))
         #
         config = dict(obj)
-        raw_columns = config.pop("column", None)
+        raw_columns = config.pop(QueryCONST.COLUMN, None)
         if raw_columns is None:
-            raw_columns = config.pop("columns", None)
+            raw_columns = config.pop(QueryCONST.COLUMNS, None)
         #
         columns = cls.parse_columns(raw_columns)
-        groupby = cls.parse_groupby(config.pop("groupby", None))
-        select_where = cls.parse_where(config.pop("where", None))
-        groups = cls.parse_where(config.pop("groups", None))
+        groupby = cls.parse_groupby(config.pop(QueryCONST.GROUPBY, None))
+        select_where = cls.parse_where(config.pop(QueryCONST.WHERE, None))
+        groups = cls.parse_where(config.pop(QueryCONST.GROUPS, None))
         #
         if select_where is not None and groups is not None:
             select_where = select_where & groups
@@ -584,14 +565,14 @@ class Select(Expr):
 
 
 #: Anything that evaluates to a boolean mask.
-Predicate = Annotated[Where | Join | Agg, Field(discriminator="kind")]
+Predicate = Annotated[Where | Join | Agg, Field(discriminator=QueryCONST.KIND)]
 
 #: Anything that can appear in a projection list.
-Projection = Annotated[Column | Agg | Alias, Field(discriminator="kind")]
+Projection = Annotated[Column | Agg | Alias, Field(discriminator=QueryCONST.KIND)]
 
 #: Every node in the tree.
 Expression = Annotated[
-    Column | Alias | Where | Join | Agg | Select, Field(discriminator="kind")
+    Column | Alias | Where | Join | Agg | Select, Field(discriminator=QueryCONST.KIND)
 ]
 
 for _model in (Alias, Join, Where, Agg, Select):
@@ -599,7 +580,7 @@ for _model in (Alias, Join, Where, Agg, Select):
 
 #: Keys a loose mapping may use to configure a node rather than name a field.
 CONFIG_KEYS = (
-    Column.config_keys() | (Where.config_keys() - {Column.COLUMN}) | {ValueExpression.AGG}
+    Column.config_keys() | (Where.config_keys() - {QueryCONST.COLUMN}) | {QueryCONST.AGG}
 )
 
 TYPE_ERROR = (
@@ -665,7 +646,7 @@ class _Filter(_Clause):
         if isinstance(value, Expr):
             raise TypeError(TYPE_ERROR % type(value).__name__)
         #
-        config = value if isinstance(value, Mapping) else {Where.VALUE: value}
+        config = value if isinstance(value, Mapping) else {QueryCONST.VALUE: value}
         return cls.build(field, config, context)
 
     @classmethod
@@ -770,8 +751,8 @@ def _walk_mapping(obj: Mapping[str, Any], clause: type[_Filter | _Projection]) -
     #
     # An explicit ``field`` names the column outright -- the escape hatch for a
     # field whose name collides with a configuration key.
-    if Column.FIELD in obj:
-        return clause.build(obj[Column.FIELD], obj)
+    if QueryCONST.FIELD in obj:
+        return clause.build(obj[QueryCONST.FIELD], obj)
     #
     context = {key: value for key, value in obj.items() if key in CONFIG_KEYS}
     named = {key: value for key, value in obj.items() if key not in context}
@@ -846,8 +827,8 @@ def where(
     #
     return Where(
         column=ValueExpression.from_entry(entry),
-        operator=settings.get(PredicateExpression.OPERATOR, operator),
-        value=settings.get(Where.VALUE, value),
+        operator=settings.get(QueryCONST.OPERATOR, operator),
+        value=settings.get(QueryCONST.VALUE, value),
     )
 
 

@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 
+from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._compiler import CompiledExpr
 from sidus.tools.query._query_config import Query
 from sidus.tools.query.backends._anndata import AnnDataCompiler
@@ -35,22 +36,10 @@ NO_AGGREGATOR = (
 )
 
 
-def _axis_index(table: AnnData, axis: str) -> pd.Index:
-    """Return the entity labels for ``axis``."""
-    return table.obs_names if axis == "obs" else table.var_names
-
-
-def _as_series(values: Any, table: AnnData, axis: str) -> pd.Series:
-    """Return ``values`` as a mask labeled by the axis it aligns to."""
-    if isinstance(values, pd.Series):
-        return values.set_axis(_axis_index(table, axis))
-    return pd.Series(np.asarray(values), index=_axis_index(table, axis))
-
-
 class _CompiledQuery:
     """Shared compile-and-check behavior for the two entry points."""
 
-    def __init__(self, table: AnnData, axis: Literal["obs", "var"] = "obs"):
+    def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
         self.table = table
         self.axis = axis
         self.compiler = AnnDataCompiler(table, axis=axis)
@@ -87,7 +76,7 @@ class TablesFilter(_CompiledQuery):
         table: AnnData,
         sampleid: str | None = None,
         groups: QueryInput = None,
-        axis: Literal["obs", "var"] = "obs",
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs: Any,
     ):
         super().__init__(table, axis)
@@ -109,6 +98,15 @@ class TablesFilter(_CompiledQuery):
             return Query(groups=sample_filter)
         return Query(where=query.map.where, groups=sample_filter)
 
+    def _as_indexed_series(self, values: Any) -> pd.Series:
+        """Return ``values`` as a mask labeled by the axis it aligns to."""
+        indices = (
+            self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
+        )
+        if isinstance(values, pd.Series):
+            return values.set_axis(indices)
+        return pd.Series(np.asarray(values), index=indices)
+
     def get_group_masks(
         self, mask: np.ndarray | pd.Series | None = None
     ) -> tuple[pd.Series | None, ak.Array | None]:
@@ -129,19 +127,19 @@ class TablesFilter(_CompiledQuery):
         """
         predicate = self.query.map.where
         if predicate is None:
-            resolved = None if mask is None else _as_series(mask, self.table, self.axis)
+            resolved = None if mask is None else self._as_indexed_series(mask)
             return resolved, None
         #
         compiled = predicate.compile(self.compiler)
         self._check_alignment(compiled, self.query.as_string() or repr(self.axis))
         #
         result = compiled(self.table)
-        ragged = result if compiled.jagged else None
-        flat = ak.any(result, axis=1) if compiled.jagged else result
+        ragged = result if compiled.ragged else None
+        flat = ak.any(result, axis=1) if compiled.ragged else result
         #
-        out = _as_series(flat, self.table, self.axis)
+        out = self._as_indexed_series(flat)
         if mask is not None:
-            out &= _as_series(mask, self.table, self.axis)
+            out &= self._as_indexed_series(mask)
         return out, ragged
 
 
@@ -165,7 +163,7 @@ class TablesSelector(_CompiledQuery):
         column: QueryInput = None,
         mask: np.ndarray | pd.Series | None = None,
         awkward_mask: ak.Array | None = None,
-        axis: Literal["obs", "var"] = "obs",
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs: Any,
     ):
         super().__init__(table, axis)
@@ -178,7 +176,7 @@ class TablesSelector(_CompiledQuery):
         if self.mask is None:
             return table
         selector = np.asarray(self.mask)
-        return table[selector] if self.axis == "obs" else table[:, selector]
+        return table[selector] if self.axis == AnnDataCONST.OBS else table[:, selector]
 
     def select_from_queries(self) -> pd.Series | np.ndarray | ak.Array | None:
         """Return the selected data.
@@ -196,7 +194,7 @@ class TablesSelector(_CompiledQuery):
         for node in columns:
             compiled = node.compile(self.compiler)
             values = compiled(table)
-            if compiled.jagged and self.awkward_mask is not None:
+            if compiled.ragged and self.awkward_mask is not None:
                 values = values[self.awkward_mask]
             selected.append(values)
         #

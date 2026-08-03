@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypeVar
 
+from sidus.shared._constants.dataconst import QueryCONST, SpatialCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 
 T = TypeVar("T")
@@ -61,7 +62,7 @@ class BaseCompiler:
     UNSUPPORTED: str = "%s does not support %r expressions."
 
     def _unsupported(self, expr: Expr) -> Any:
-        kind = getattr(expr, "kind", type(expr).__name__)
+        kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
 
     def compile_column(self, expr: Column) -> Any:
@@ -100,10 +101,10 @@ class CompiledExpr:
     Args:
         fn: The executable. Takes the runtime data and returns the result.
         axis: Which table axis the result aligns to, or ``None`` for a scalar.
-        jagged: Whether the result is ragged *within* each row of ``axis``.
+        ragged: Whether the result is ragged *within* each row of ``axis``.
             Raggedness is orthogonal to alignment: an obsm awkward field is
             obs-aligned and ragged, not a third axis.
-        source: The container that produced a ragged layout, when ``jagged``.
+        source: The container that produced a ragged layout, when ``ragged``.
             Two different ragged sources have incompatible layouts and cannot
             be combined element-wise.
         kind: The shape of the result -- a boolean mask, a column of values,
@@ -112,9 +113,9 @@ class CompiledExpr:
 
     fn: Callable[[Any], Any]
     axis: Literal["obs", "var"] | None = None
-    jagged: bool = False
+    ragged: bool = False
     source: str | None = None
-    kind: Literal["mask", "values", "scalar"] = "mask"
+    kind: Literal["mask", "values", "scalar"] = SpatialCONST.MASK
 
     def __call__(self, data: Any) -> Any:
         """Execute against ``data``."""
@@ -123,9 +124,9 @@ class CompiledExpr:
     def replace(self, fn: Callable[[Any], Any], **changes: Any) -> CompiledExpr:
         """Return a copy carrying a new executable and optional metadata."""
         fields = {
-            "axis": self.axis,
-            "jagged": self.jagged,
-            "source": self.source,
-            "kind": self.kind,
+            QueryCONST.AXIS: self.axis,
+            QueryCONST.RAGGED: self.ragged,
+            QueryCONST.SOURCE: self.source,
+            QueryCONST.KIND: self.kind,
         }
         return CompiledExpr(fn=fn, **{**fields, **changes})

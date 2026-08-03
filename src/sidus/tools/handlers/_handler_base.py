@@ -8,7 +8,8 @@ from typing import Any
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
-from sidus.shared._types import BaseStrEnum, BBoxInputType, ElementType
+from sidus.shared._enums import BaseStrEnum
+from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import BaseElement, ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements

@@ -10,6 +10,8 @@ from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import AnnotationTableLookupError
 from sidus.logging.exceptions._element_lookup import InvalidTableNameConsistencyError
+from sidus.shared._constants.dataconst import DCONST
+from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -22,6 +24,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._expr import Column
 from sidus.tools.query._query_config import Query
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
@@ -63,8 +66,8 @@ class _ElementSelector:
     """
 
     _DEFAULTS: ClassVar[dict[DataElementType, str | None]] = {
-        DataElementType.IMAGES: "image",
-        DataElementType.LABELS: "labels",
+        DataElementType.IMAGES: SIDUSCONST.IMAGES,
+        DataElementType.LABELS: SIDUSCONST.LABELS,
         DataElementType.SHAPES: None,
         DataElementType.POINTS: None,
         DataElementType.TABLES: None,
@@ -216,21 +219,18 @@ class _ElementParser:
         user-provided in-memory tables are preserved even when lookup-derived
         table filters would otherwise exclude them.
         """
-        dtype = merged.get("dtype")
+        dtype = merged.get(DCONST.DTYPE)
         dtype_key = get_sidus_keys(self.sdata[element_id])[0]
         request = candidate.request
         #
         if dtype is not None and dtype_key != dtype:
             return None
         #
-        if idx_queries := candidate.get_query_config_with_source():
-            queries, idx = idx_queries
-            for query in queries.iter_queries():
-                if query and query.is_table_valid(element_id, self.sdata[element_id]):
-                    merged["queries"] = Query(query)
-                    candidate.mark_query_attached(idx, query)
-                    break
-                    #
+        if resolved := candidate.get_query_config_with_source():
+            query, idx = resolved
+            if candidate.is_table_valid(query, element_id, self.sdata[element_id]):
+                merged["query"] = query
+                candidate.mark_query_attached(idx, query)
         #
         return BaseElement.from_inputs(
             element_type, element_id=element_id, request=request, **merged
@@ -393,7 +393,9 @@ class _AnnotationParser:
             for table in _parse_candidate_request(
                 self.sdata, table_candidate, element_type=DataElementType.TABLES
             )
-            if query.is_table_valid(table.element_id, self.sdata[table.element_id])
+            if table_candidate.is_table_valid(
+                query, table.element_id, self.sdata[table.element_id]
+            )
         ]
         # check match ranking
         matches = defaultdict(list)
@@ -408,62 +410,58 @@ class _AnnotationParser:
             )
         return table_names[0] if table_names else False
 
-    def _resolve_direct_element_matches(
-        self, element: ShapesElement | PointsElement, query_set: Query
-    ) -> tuple[Query, Query]:
-        """Check the query fields against the element's columns and index names.
+    def _split_direct_element_matches(
+        self, element: ShapesElement | PointsElement, query: Query
+    ) -> tuple[Column, ...]:
+        """Return the query's columns the element does not itself hold.
 
-        Returns:
-            The a query config removing fields that are present in the table so that
-            the rest can be checked against table columns.
+        Walks every column the query references, not only its projection, so a
+        field reached through ``groups`` is resolved the same way as one named
+        by ``column``.
         """
-        in_element = []
-        not_in_element = []
-        #
-        for query in query_set:
-            if query.fields is None or query.fields in [
-                *_get_index_name(self.sdata[element.element_id]),
-                *self.sdata[element.element_id].columns,
-            ]:
-                in_element.append(query)
-
-            else:
-                not_in_element.append(query)
-
-        return Query(not_in_element), Query(in_element)
+        element_columns = {
+            *_get_index_name(self.sdata[element.element_id]),
+            *self.sdata[element.element_id].columns,
+        }
+        return tuple(
+            column
+            for column in query.iter_query()
+            if column.field is not None and column.field not in element_columns
+        )
 
     def _parse_queries(
         self, element: ShapesElement | PointsElement, candidate: ElementCandidate
     ) -> ShapesElement | PointsElement:
-        """Normalize ``column`` / ``groups`` and dispatch filter assignments.
+        """Bind the effective query to this element, directly or through a table.
 
-        Finds a matching query config that is compatible with the element's columns or groups.
+        Columns the element holds stay as they are; the rest are bound to the
+        table that annotates it. Both live in one plan, since ``table_name`` is
+        addressed per column rather than per query.
         """
-        idx_queries = candidate.get_query_config_with_source()
+        resolved = candidate.get_query_config_with_source()
         #
-        if not idx_queries:
+        if resolved is None:
             return element
         #
-        query_sets, idx = idx_queries
+        query, idx = resolved
         #
-        for query_set in query_sets:
-            #
-            not_in_element, in_element = self._resolve_direct_element_matches(
-                element, query_set
-            )
-            if len(in_element) == len(query_set):
-                element.query = query_set
-                candidate.mark_query_attached(idx, "query", query_set)
-                return element
-            #
-            table_name = self._get_annotation_target_from_tables(element, not_in_element)
-            #
-            if table_name:
-                new_query = query_set.column.make_copy(table_name=table_name)
-                element.query = new_query
-                candidate.mark_query_attached(idx, "query", new_query)
-                return element
+        # A query that names no field addresses nothing on a shapes or points
+        # element -- there is no column to match and nothing to bind a table to.
+        if not any(column.field for column in query.iter_query()):
+            return element
         #
+        not_in_element = self._split_direct_element_matches(element, query)
+        #
+        if not not_in_element:
+            element.query = query
+        elif table_name := self._get_annotation_target_from_tables(
+            element, Query(column=list(not_in_element))
+        ):
+            element.query = query.with_columns(not_in_element, table_name=table_name)
+        else:
+            return element
+        #
+        candidate.mark_query_attached(idx, element.query)
         return element
 
     def parse_annotations(
@@ -490,7 +488,7 @@ class _AnnotationParser:
         ):
             return element
         #
-        element = self._parse_query(element, candidate)
+        element = self._parse_queries(element, candidate)
         #
         _ = _validate_table_name_consistency(element.query)
         #

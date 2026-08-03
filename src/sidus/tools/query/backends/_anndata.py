@@ -26,27 +26,36 @@ from anndata import AnnData
 from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 
+from sidus.shared._constants import AnnDataCONST, QueryCONST, SpatialCONST
 from sidus.tools.query._compiler import BaseCompiler, CompiledExpr, CompileError
 from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._tables import (
+    _get_awkward_field_from_iter,
     _get_one_table_value_key,
     _validate_table_key_lookup_value,
     get_sidus_keys,
 )
 from sidus.utils._utils import _as_list
 
-TableKey = ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None
 
-
-def is_awkfield(column: Column, table_key: TableKey = None) -> bool:
+def is_awkfield(
+    column: Column,
+    table_key: (
+        ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None
+    ) = None,
+) -> bool:
     """Whether ``column`` addresses a ragged (awkward) obsm field.
 
     A ``':'`` in the field name denotes ragged access, but only for obsm --
     the same character is unremarkable elsewhere.
     """
-    is_table_key_obsm = (table_key or column.table_key) in (None, ad.A.obsm, "obsm")
-    return column.field is not None and ":" in column.field and is_table_key_obsm
+    is_table_key_obsm = (table_key or column.table_key) in (None, ad.A.obsm, AnnDataCONST.OBSM)
+    return (
+        column.field is not None
+        and AnnDataCONST.AWKWARD_ARRAY_ID_SEP in column.field
+        and is_table_key_obsm
+    )
 
 
 def get_query_keys(
@@ -55,7 +64,7 @@ def get_query_keys(
     element_id: str | None = None,
     *,
     strict: bool = False,
-) -> TableKey:
+) -> ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None:
     """Resolve the AnnData location holding ``column``'s field.
 
     Args:
@@ -85,22 +94,6 @@ def get_query_keys(
     return None
 
 
-def awkward_field(array: ak.Array, path: list[str]) -> ak.Array:
-    """Walk ``path`` into a ragged record array.
-
-    ``sidus.utils._tables._get_awkward_field_from_iter`` does the same walk but
-    dereferences ``table.obsm`` unconditionally, so its ``array=`` branch raises
-    on a ``None`` table. It is only reachable from dead code, so it is left
-    alone rather than changed from here.
-    """
-    for group in path:
-        if group not in ak.fields(array):
-            msg = f"Invalid Awkward field {group!r}. Expected one of {ak.fields(array)!r}."
-            raise ValueError(msg)
-        array = array[group]
-    return array
-
-
 def to_dense(_x: np.ndarray | csr_matrix) -> np.ndarray:
     """Return a dense, owned array, ravelling a trailing singleton dimension."""
     if isinstance(_x, np.ndarray) and _x.base is not None:
@@ -111,8 +104,7 @@ def to_dense(_x: np.ndarray | csr_matrix) -> np.ndarray:
     #
     if issparse(_x):
         _x.eliminate_zeros()
-        # ``todense`` returns np.matrix, which is always 2-D and breaks the
-        # isinstance dispatch below; asarray keeps it a plain ndarray.
+        #
         _x = np.asarray(_x.todense())
     #
     if _x.ndim >= 1 and _x.shape[-1] == 1:
@@ -128,7 +120,7 @@ class _AnnDataSelector:
     def get_layer(
         cls,
         table: AnnData,
-        axis: str = "obs",
+        axis: str = AnnDataCONST.OBS,
         layer: ad.LayerAcc | None = None,
         column: Column | None = None,
         idx: np.ndarray | None = None,
@@ -137,17 +129,25 @@ class _AnnDataSelector:
         if layer is None:
             layer = (
                 ad.A.layers[None]
-                if column.layer_name == "X"
+                if column.layer_name == AnnDataCONST.X
                 else ad.A.layers[column.layer_name]
             )
         if idx is None:
             return table[layer]
-        return table[layer][idx] if axis == "var" else table[layer][:, idx]
+        return table[layer][idx] if axis == AnnDataCONST.VAR else table[layer][:, idx]
 
     @classmethod
     def validate_lookup_keys(
-        cls, table: AnnData, column: Column, table_key: TableKey = None
-    ) -> tuple[TableKey, str | None]:
+        cls,
+        table: AnnData,
+        column: Column,
+        table_key: (
+            ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None
+        ) = None,
+    ) -> tuple[
+        ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None,
+        str | None,
+    ]:
         """Resolve and check the storage location a column addresses."""
         verified = _validate_table_key_lookup_value(
             column.field, column.var_column, column.layer_name, table_key
@@ -164,15 +164,17 @@ class _AnnDataSelector:
         cls,
         table: AnnData,
         column: Column,
-        axis: str = "obs",
-        table_key: TableKey = None,
+        axis: str = AnnDataCONST.OBS,
+        table_key: (
+            ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None
+        ) = None,
     ) -> pd.Series | np.ndarray | ak.Array:
         """Return the data ``column`` addresses in ``table``."""
         table_key, verified = cls.validate_lookup_keys(table, column, table_key)
         #
         if is_awkfield(column, table_key):
-            keys = column.field.split(":")
-            return awkward_field(table[table_key[keys[0]]], keys[1:])
+            keys = column.field.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)
+            return _get_awkward_field_from_iter(keys[1:], array=table[table_key[keys[0]]])
         #
         if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or table_key.dim == axis:
             return to_dense(table[table_key[verified]])
@@ -307,7 +309,7 @@ class AnnDataCompiler(BaseCompiler):
     def __init__(
         self,
         schema: AnnData,
-        axis: Literal["obs", "var"] = "obs",
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         *,
         strict: bool = True,
     ):
@@ -321,10 +323,10 @@ class AnnDataCompiler(BaseCompiler):
         ragged = is_awkfield(expr, table_key)
         return CompiledExpr(
             fn=lambda data: _AnnDataSelector.select_data(data, expr, self.axis, table_key),
-            axis=getattr(table_key, "dim", None),
-            jagged=ragged,
-            source=expr.field.split(":")[0] if ragged else None,
-            kind="values",
+            axis=getattr(table_key, AnnDataCONST.DIM, None),
+            ragged=ragged,
+            source=expr.field.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)[0] if ragged else None,
+            kind=SpatialCONST.MASK,
         )
 
     def compile_alias(self, expr: Alias) -> CompiledExpr:
@@ -336,12 +338,12 @@ class AnnDataCompiler(BaseCompiler):
         column = expr.column.compile(self)
         if expr.is_noop():
             return column.replace(
-                fn=lambda data: _Evaluator.all_true(column(data)), kind="mask"
+                fn=lambda data: _Evaluator.all_true(column(data)), kind=SpatialCONST.MASK
             )
         operator_, value = expr.operator, expr.value
         return column.replace(
             fn=lambda data: _Evaluator.evaluate(column(data), operator_, value),
-            kind="mask",
+            kind=SpatialCONST.MASK,
         )
 
     def _combined_shape(self, operands: tuple[CompiledExpr, ...]) -> dict[str, Any]:
@@ -356,15 +358,15 @@ class AnnDataCompiler(BaseCompiler):
         if len(axes) > 1:
             raise CompileError(self.MIXED_AXIS % tuple(sorted(axes)))
         #
-        sources = {operand.source for operand in operands if operand.jagged}
+        sources = {operand.source for operand in operands if operand.ragged}
         if len(sources) > 1:
             raise CompileError(self.MIXED_SOURCE % tuple(sorted(sources)))
         #
         return {
-            "axis": next(iter(axes), None),
-            "jagged": any(operand.jagged for operand in operands),
-            "source": next(iter(sources), None),
-            "kind": "mask",
+            QueryCONST.AXIS: next(iter(axes), None),
+            QueryCONST.RAGGED: any(operand.ragged for operand in operands),
+            QueryCONST.SOURCE: next(iter(sources), None),
+            QueryCONST.KIND: SpatialCONST.MASK,
         }
 
     def compile_join(self, expr: Join) -> CompiledExpr:
@@ -403,19 +405,19 @@ class AnnDataCompiler(BaseCompiler):
         child = expr.column.compile(self)
         ragged, flat = self._reducers(expr.operator)
         reduces_to_mask = expr.operator in (AggregateOperator.ANY, AggregateOperator.ALL)
-        kind = "mask" if reduces_to_mask else "values"
+        kind = SpatialCONST.MASK if reduces_to_mask else QueryCONST.VALUES
         #
-        if child.jagged:
+        if child.ragged:
             return child.replace(
                 fn=lambda data: ragged(child(data), axis=1),
-                jagged=False,
+                ragged=False,
                 source=None,
                 kind=kind,
             )
-        if child.axis is None and child.kind == "values":
+        if child.axis is None and child.kind == SpatialCONST.MASK:
             # A representation spans both axes; reduce away the one we are not
             # selecting along so the result lines up with the join axis.
-            over = 1 if self.axis == "obs" else 0
+            over = 1 if self.axis == AnnDataCONST.OBS else 0
             return child.replace(
                 fn=lambda data: flat(child(data), axis=over), axis=self.axis, kind=kind
             )
@@ -439,12 +441,12 @@ class AnnDataCompiler(BaseCompiler):
             return self._project(columns)
         #
         mask = expr.where.compile(self)
-        if mask.kind != "mask":
+        if mask.kind != SpatialCONST.MASK:
             raise CompileError(self.NOT_A_MASK % (expr.where.kind, mask.kind))
         #
         for node, column in zip(expr.columns, columns, strict=True):
-            if mask.jagged and not column.jagged:
-                name = getattr(node, "field", None) or node.kind
+            if mask.ragged and not column.ragged:
+                name = getattr(node, QueryCONST.FIELD, None) or node.kind
                 raise CompileError(self.RAGGED_FILTER % (name, mask.source, mask.axis))
         #
         if not columns:
@@ -460,5 +462,5 @@ class AnnDataCompiler(BaseCompiler):
         return CompiledExpr(
             fn=lambda data: tuple(column(data) for column in columns),
             axis=next((c.axis for c in columns if c.axis), None),
-            kind="values",
+            kind=SpatialCONST.MASK,
         )

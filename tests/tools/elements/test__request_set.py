@@ -2,7 +2,9 @@
 
 from collections import defaultdict
 
+import numpy as np
 import pytest
+from anndata import AnnData
 from pydantic import ValidationError
 
 from sidus.tools.elements._elements import ElementRequest
@@ -12,7 +14,7 @@ from sidus.tools.elements._request_set import (
     ResolvedValidator,
 )
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import QueryNormalizer
+from sidus.tools.query._query_config import Query, QueryNormalizer
 
 
 class TestElementRequestSet:
@@ -83,29 +85,74 @@ class TestElementRequestSet:
 
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
-        query = QueryNormalizer(column="phenotype").column[0]
+        query = QueryNormalizer(column="phenotype").query
         request = ElementRequest(element_type="shapes", kwargs={"column": query})
         other_request = ElementRequest(element_type="points", kwargs={"column": query})
         #
         candidate = ElementCandidate(request=request, sample=request)
         other_candidate = ElementCandidate(request=other_request, sample=other_request)
-        candidate.mark_query_attached(ConfigurationSource.GLOBAL_BASE, "column", query)
-        idx = (ConfigurationSource.GLOBAL_BASE, "column", query.source_token)
+        candidate.mark_query_attached(ConfigurationSource.GLOBAL_BASE, query)
+        idx = (ConfigurationSource.GLOBAL_BASE, query.source_token)
 
         assert idx in candidate.attached_query_index
         assert idx not in other_candidate.attached_query_index
 
     def test_get_query_config_with_source_omits_shadowed_lower_precedence_sources(self):
-        """Only the highest-precedence query field remains effective."""
+        """Only the highest-precedence level's query remains effective."""
         candidate = ElementCandidate(
             request=ElementRequest(element_type="shapes"),
             sample=ElementRequest(element_type="shapes", kwargs={"column": "sample"}),
             element=ElementRequest(element_type="shapes", kwargs={"column": "element"}),
         )
+        query, idx = candidate.get_query_config_with_source()
 
-        assert [
-            query.fields for query in candidate.get_query_config_with_source("column")[0]
-        ] == [["sample"]]
+        assert query.fields == ("sample",)
+        assert idx == ConfigurationSource.SAMPLE_ELEMENT
+
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [
+            pytest.param({"column": "phenotype"}, True, id="every-column-resolves"),
+            pytest.param({"column": "absent"}, False, id="column-missing"),
+            pytest.param(
+                {"column": "phenotype", "groups": {"absent": 1}},
+                False,
+                id="filtered-field-missing",
+            ),
+        ],
+    )
+    def test_is_table_valid_requires_every_column_to_resolve(self, config, expected):
+        """A query attaches to a table only when all its columns are present.
+
+        Filtered fields count: ``groups`` reaches columns the projection does
+        not name, and a filter on a field the table lacks is still unresolvable.
+        """
+        table = AnnData(np.zeros((2, 1)))
+        table.obs["phenotype"] = ["A", "B"]
+        candidate = ElementCandidate(request=ElementRequest(element_type="tables"))
+
+        assert candidate.is_table_valid(Query(**config), "test", table) is expected
+
+    def test_is_table_valid_accepts_non_anndata_elements(self):
+        """Other annotated element types carry no columns to resolve against."""
+        candidate = ElementCandidate(request=ElementRequest(element_type="shapes"))
+
+        assert candidate.is_table_valid(Query(column="phenotype"), "test", None) is True
+
+    def test_column_and_groups_merge_into_one_effective_query(self):
+        """The two spellings are one plan, not two separately-tracked sources."""
+        candidate = ElementCandidate(
+            request=ElementRequest(element_type="shapes"),
+            sample=ElementRequest(
+                element_type="shapes",
+                kwargs={"column": "phenotype", "groups": {"response": "CR"}},
+            ),
+        )
+        query, _ = candidate.get_query_config_with_source()
+
+        assert query.fields == ("phenotype",)
+        assert query.map.where.column.field == "response"
+        assert len(candidate.candidate_query_index) == 1
 
 
 class TestElementRequestSetCandidates:
@@ -315,13 +362,13 @@ class TestResolvedValidatorQueries:
     @staticmethod
     def _mark_all_queries_except(
         request_set: ElementRequestSet,
-        missing: set[tuple[ConfigurationSource, str]],
+        missing: set[ConfigurationSource],
     ) -> None:
-        """Mark every effective query except the selected source-level fields."""
+        """Mark every effective query except the ones from the given levels."""
         for _, candidate in request_set.iter_candidates():
-            for (source, name, _), query in candidate.candidate_query_index.items():
-                if (source, name) not in missing:
-                    candidate.mark_query_attached(source, name, query)
+            for (source, _), query in candidate.candidate_query_index.items():
+                if source not in missing:
+                    candidate.mark_query_attached(source, query)
 
     def test_accepts_global_query_when_it_attaches_to_one_of_multiple_candidates(self):
         """A shared effective source needs to attach to only one final element."""
@@ -334,10 +381,11 @@ class TestResolvedValidatorQueries:
         )
         request_set.requests_across_samples("shapes")
         first_candidate = next(candidate for _, candidate in request_set.iter_candidates())
-        source, name, _ = next(iter(first_candidate.candidate_query_index))
-        query = first_candidate.candidate_query_index[(source, name, _)]
+        token = next(iter(first_candidate.candidate_query_index))
 
-        first_candidate.mark_query_attached(source, name, query)
+        first_candidate.mark_query_attached(
+            token[0], first_candidate.candidate_query_index[token]
+        )
 
         ResolvedValidator(request_set, defaultdict(set)).validate_queries()
 
@@ -360,20 +408,18 @@ class TestResolvedValidatorQueries:
             base_config={"groups": "global_groups"},
         )
         request_set.requests_across_samples("shapes")
-        missing = {
-            (ConfigurationSource.ELEMENT, "column"),
-            (ConfigurationSource.SAMPLE_BASE, "groups"),
-        }
+        missing = {ConfigurationSource.ELEMENT, ConfigurationSource.SAMPLE_BASE}
 
         self._mark_all_queries_except(request_set, missing)
 
-        assert {(source, name) for source, name, _ in request_set.candidate_query_index} == {
-            (ConfigurationSource.SAMPLE_ELEMENT, "column"),
-            (ConfigurationSource.GLOBAL_BASE, "groups"),
-            (ConfigurationSource.ELEMENT, "column"),
-            (ConfigurationSource.SAMPLE_BASE, "groups"),
+        # The global ``groups`` is shadowed everywhere: each candidate takes
+        # only its highest-precedence level, and every candidate here has one.
+        assert {source for source, _ in request_set.candidate_query_index} == {
+            ConfigurationSource.SAMPLE_ELEMENT,
+            ConfigurationSource.ELEMENT,
+            ConfigurationSource.SAMPLE_BASE,
         }
-        with pytest.raises(ValueError, match="source input level:'2' - category:'column'"):
+        with pytest.raises(ValueError, match="source input level:'2'"):
             ResolvedValidator(request_set, defaultdict(set)).validate_queries()
 
     def test_requests_across_samples_resets_query_index_for_new_type_filter(self):
@@ -395,43 +441,34 @@ class TestResolvedValidatorQueries:
         point_index = list(request_set.candidate_query_index.values())
 
         assert [resolution[0] for resolution, _ in shape_index] == [DataElementType.SHAPES]
-        assert [query.fields for _, query in shape_index] == [["shape_column"]]
+        assert [query.fields for _, query in shape_index] == [("shape_column",)]
         assert [resolution[0] for resolution, _ in point_index] == [DataElementType.POINTS]
-        assert [query.fields for _, query in point_index] == [["point_groups"]]
+        # ``groups`` fills the filter, so the field is reached through ``where``.
+        assert [query.map.where.column.field for _, query in point_index] == ["point_groups"]
 
-    def test_tracks_reused_source_separately_for_column_and_groups(self):
-        """A reused query source requires attachment for each effective field."""
-        shared_query = QueryNormalizer(column="phenotype").column[0]
+    def test_effective_query_must_attach_before_validation_passes(self):
+        """One query per level, and it has to land on some element.
+
+        ``column`` and ``groups`` are one plan now, so there is a single token
+        to attach rather than one per category.
+        """
         request_set = ElementRequestSet(
             element=[ElementRequest(element_type="shapes", element_id="cells")],
-            base_config=QueryNormalizer(column=[shared_query], groups=[shared_query]),
+            base_config=QueryNormalizer(column="phenotype", groups={"response": "CR"}),
         )
         request_set.requests_across_samples("shapes")
         candidate = next(candidate for _, candidate in request_set.iter_candidates())
-        column_source, _, _ = next(
-            token for token in candidate.candidate_query_index if token[1] == "column"
-        )
-        column_query = candidate.candidate_query_index[
-            next(token for token in candidate.candidate_query_index if token[1] == "column")
-        ]
+        (token,) = candidate.candidate_query_index
 
-        candidate.mark_query_attached(column_source, "column", column_query)
-
-        with pytest.raises(ValueError, match="category:'groups'"):
+        with pytest.raises(ValueError, match="were not resolved"):
             ResolvedValidator(request_set, defaultdict(set)).validate_queries()
 
-        groups_source, _, _ = next(
-            token for token in candidate.candidate_query_index if token[1] == "groups"
-        )
-        groups_query = candidate.candidate_query_index[
-            next(token for token in candidate.candidate_query_index if token[1] == "groups")
-        ]
-        candidate.mark_query_attached(groups_source, "groups", groups_query)
+        candidate.mark_query_attached(token[0], candidate.candidate_query_index[token])
 
         assert ResolvedValidator(request_set, defaultdict(set)).validate_queries() is None
 
-    def test_iter_effective_queries_yields_ordered_field_query_pairs(self):
-        """Effective query iteration keeps candidate, field, and query order."""
+    def test_iter_effective_queries_yields_one_entry_per_level(self):
+        """Effective query iteration keeps candidate and level order."""
         request_set = ElementRequestSet(
             element=[
                 ElementRequest(
@@ -445,11 +482,9 @@ class TestResolvedValidatorQueries:
         request_set.requests_across_samples("shapes")
         out = list(request_set.candidate_query_index.items())
         assert [
-            (resolution[2], resolution[0], _ids[1], query.fields)
-            for (_ids), (resolution, query) in out
+            (resolution[2], resolution[0], query.fields, query.map.where.column.field)
+            for _token, (resolution, query) in out
         ] == [
-            (None, DataElementType.SHAPES, "column", ["element_1_columns"]),
-            (None, DataElementType.SHAPES, "groups", ["element_1_groups"]),
-            (None, DataElementType.SHAPES, "column", ["global_columns"]),
-            (None, DataElementType.SHAPES, "groups", ["global_groups"]),
+            (None, DataElementType.SHAPES, ("element_1_columns",), "element_1_groups"),
+            (None, DataElementType.SHAPES, ("global_columns",), "global_groups"),
         ]

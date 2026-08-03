@@ -1,5 +1,6 @@
 """Test table utility functions."""
 
+import awkward as ak
 import pandas as pd
 import pytest
 from anndata import AnnData
@@ -9,6 +10,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
 from sidus.utils._tables import (
+    _get_awkward_field_from_iter,
     _get_one_table_value_key,
     _get_table_value_keys,
     concat_tables,
@@ -232,3 +234,68 @@ class TestGetTableValueKeys:
                 column=["group", "feature_type"],
                 table_key=["obs", "var", "layers"],
             )
+
+
+class TestAwkwardFieldValidation:
+    """Tests for `_validate_awkward_field`."""
+
+    @pytest.mark.parametrize(
+        ("field", "expected"),
+        [
+            ("awk:a", ([[None], [None, None], [4, 5, None], []])),
+            (["awk", "b"], ([[None], [2, None], [None, None, 3], []])),
+        ],
+    )
+    def test_get_awkward_field_from_iter_validates_table(
+        self, mock_adata_awkward, field, expected
+    ):
+        """Getting a valid field from an awkward array should succeed."""
+        result = _get_awkward_field_from_iter(field, table=mock_adata_awkward)
+        assert isinstance(result, ak.Array)
+        assert result.to_list() == expected
+
+    @pytest.mark.parametrize(
+        ("field", "expected"),
+        [
+            ("a", ([[None], [None, None], [4, 5, None], []])),
+            (["b"], ([[None], [2, None], [None, None, 3], []])),
+        ],
+    )
+    def test_get_awkward_field_from_iter_validates_array(
+        self, mock_adata_awkward: AnnData, field, expected
+    ):
+        """Getting a valid field from an awkward array should succeed."""
+        result = _get_awkward_field_from_iter(field, array=mock_adata_awkward.obsm["awk"])
+        assert isinstance(result, ak.Array)
+        assert result.to_list() == expected
+
+    def test_get_awkward_field_from_iter_single_field(self, mock_adata_awkward):
+        """Getting a single field from an awkward array should succeed."""
+        result = _get_awkward_field_from_iter("awk", table=mock_adata_awkward)
+        assert isinstance(result, ak.Array)
+        assert result.to_list() == mock_adata_awkward.obsm["awk"].to_list()
+        #
+        result = _get_awkward_field_from_iter("a", array=mock_adata_awkward.obsm["awk"])
+        assert isinstance(result, ak.Array)
+        assert result.to_list() == [[None], [None, None], [4, 5, None], []]
+
+    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, mock_adata_awkward):
+        """Getting an invalid field from an awkward array should raise."""
+        # not array or table
+        with pytest.raises(ValueError, match="provide either a table or an array"):
+            _get_awkward_field_from_iter("missing")
+        # both table and array provided
+        with pytest.raises(ValueError, match="provide either a table or an array"):
+            _get_awkward_field_from_iter(
+                "awk:a", table=mock_adata_awkward, array=mock_adata_awkward.obsm["awk"]
+            )
+        # invalid entry point for table
+        with pytest.raises(KeyError, match="Field was not found"):
+            _get_awkward_field_from_iter("missing", table=mock_adata_awkward)
+        # field not in array
+        with pytest.raises(KeyError, match="Invalid Awkward field"):
+            _get_awkward_field_from_iter("missing", array=mock_adata_awkward.obsm["awk"])
+
+        # sub field not found
+        with pytest.raises(KeyError, match="Invalid Awkward field"):
+            _get_awkward_field_from_iter("awk:missing", table=mock_adata_awkward)

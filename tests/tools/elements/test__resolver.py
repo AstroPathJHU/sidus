@@ -16,6 +16,7 @@ from sidus.tools.elements._resolver import (
     resolve_elements,
 )
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.query._query_config import Query
 
 
 class TestElementResolver:
@@ -32,7 +33,11 @@ class TestElementResolver:
         ).resolve()
 
         assert elements == [
-            TablesElement(element_id="test_rna", sampleid="test", column="total_counts")
+            TablesElement(
+                element_id="test_rna",
+                sampleid="test",
+                query=Query(column="total_counts"),
+            )
         ]
 
     def test_raises_when_effective_table_query_attaches_nowhere(self, mock_sdata):
@@ -66,7 +71,7 @@ class TestElementResolver:
             resolver.sdata[element.element_id] is mock_sdata_image[element.element_id]
             for element in elements
         )
-        assert all(e.column.fields == ["phenotype"] for e in elements)
+        assert all(e.query.fields == ("phenotype",) for e in elements)
 
     def test_shapes_raise_when_requested_coordinate_system_excludes_one(
         self, mock_sdata_image
