@@ -434,7 +434,7 @@ class BaseElement:
         self._repr_section(p, "Properties", dict(self._iter_fields()))
         self._repr_section(p, "Keyword Arguments", self.kwargs)
         self._repr_section(p, "Spatial Context", dict(self._iter_fields(self._context)))
-        if self.query is not None and isinstance(self.query, Query):
+        if hasattr(self, "query") and self.query is not None and isinstance(self.query, Query):
             self._repr_section(p, "Query", self.query.model_dump(exclude_none=True))
 
     def _iter_fields(

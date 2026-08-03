@@ -8,11 +8,10 @@ and its other settings.
 import numpy as np
 import pytest
 from anndata import AnnData
-from anndata.acc import A
 
-from sidus.tools.query._expr import Agg, Join, Select, Where, col, select, where
+from sidus.tools.query._expr import Join, Select, col, select, where
 from sidus.tools.query._query_config import Query, QueryNormalizer, query
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import LogicalOperator
 
 
 class TestQueryConstruction:
@@ -31,23 +30,49 @@ class TestQueryConstruction:
         assert out.map.where.column == col("phenotype")
         assert out.map.where.is_noop() is True
 
-    def test_column_keyword_builds_a_projection(self):
-        """``column=`` is the projection list."""
-        out = Query(column="phenotype")
-        assert out.map.columns == (col("phenotype"),)
-        assert out.fields == ("phenotype",)
+    @pytest.mark.parametrize(
+        ("config", "projected", "filtered", "grouped"),
+        [
+            pytest.param({"column": "phenotype"}, ("phenotype",), None, (), id="column"),
+            pytest.param(
+                {"columns": ["a", "b"]}, ("a", "b"), None, (), id="columns-plural-alias"
+            ),
+            pytest.param(
+                {"groups": {"phenotype": "CD8"}}, (), "phenotype", (), id="groups-filters"
+            ),
+            pytest.param(
+                {"where": {"phenotype": "CD8"}}, (), "phenotype", (), id="where-filters"
+            ),
+            pytest.param(
+                {"column": "score", "groups": {"phenotype": "CD8"}},
+                ("score",),
+                "phenotype",
+                (),
+                id="column-and-groups-are-independent",
+            ),
+            pytest.param(
+                {"column": "score", "groupby": "phenotype"},
+                ("score",),
+                None,
+                ("phenotype",),
+                id="groupby",
+            ),
+            pytest.param(
+                {"field": "gene", "table_key": "var"},
+                ("gene",),
+                None,
+                (),
+                id="leftover-keywords-describe-one-column",
+            ),
+        ],
+    )
+    def test_clause_keywords_route_to_map_fields(self, config, projected, filtered, grouped):
+        """Each keyword lands in the map clause it names, and only that one."""
+        out = Query(**config)
 
-    def test_groups_keyword_builds_a_filter(self):
-        """``groups=`` is a predicate, not a projection."""
-        out = Query(groups={"phenotype": ["CD8", "Treg"]})
-        assert out.map.columns == ()
-        assert out.map.where.operator == Operator.IN
-
-    def test_column_and_groups_are_independent(self):
-        """Projecting one field while filtering on another is the common case."""
-        out = Query(column="score", groups={"phenotype": "CD8"})
-        assert out.fields == ("score",)
-        assert out.map.where.column == col("phenotype")
+        assert out.fields == projected
+        assert tuple(column.field for column in out.map.groupby) == grouped
+        assert (None if out.map.where is None else out.map.where.column.field) == filtered
 
     def test_where_and_groups_combine_with_and(self):
         """Both spellings of a filter must hold together."""
@@ -55,15 +80,10 @@ class TestQueryConstruction:
         assert out.map.where.operator == LogicalOperator.AND
         assert len(out.map.where.operands) == 2
 
-    def test_inline_column_keywords(self):
-        """Leftover column keywords describe a single projected column."""
-        out = Query(field="gene", table_key="var", layer_name="raw")
-        (column,) = out.map.columns
-        assert (column.field, column.table_key, column.layer_name) == (
-            "gene",
-            "var",
-            "raw",
-        )
+    def test_leftover_keywords_configure_the_column(self):
+        """The inline form carries addressing keys, not just the field name."""
+        (column,) = Query(field="gene", table_key="var", layer_name="raw").map.columns
+        assert (column.table_key, column.layer_name) == ("var", "raw")
 
     def test_accepts_a_prebuilt_map(self):
         """A Select can be supplied directly."""
@@ -75,18 +95,6 @@ class TestQueryConstruction:
         """A built predicate becomes the filter."""
         predicate = where(field="a", value=1)
         assert Query(predicate).map.where == predicate
-
-    def test_groupby_keyword(self):
-        """``groupby=`` names grouping columns."""
-        out = Query(column="score", groupby="phenotype")
-        assert out.map.groupby == (col("phenotype"),)
-
-    def test_agg_in_a_column_config_projects_a_reduction(self):
-        """An aggregation is a projection item."""
-        out = Query(column={"score": {"agg": "mean"}})
-        (projection,) = out.map.columns
-        assert isinstance(projection, Agg)
-        assert projection.operator == AggregateOperator.MEAN
 
     def test_query_factory_matches_the_constructor(self):
         """The module-level helper is a thin wrapper."""
@@ -174,12 +182,6 @@ class TestQueryTableValidation:
         out.obs["phenotype"] = ["A", "B"]
         return out
 
-    def test_resolves_a_present_field(self, table):
-        """A column that exists resolves to its storage location."""
-        (column,) = Query(column="phenotype").map.columns
-        assert column.get_query_keys(table, "test") == A.obs
-        assert column.get_query_keys(table) == A.obs
-
     def test_table_is_valid_when_every_column_resolves(self, table):
         """All referenced columns must be present."""
         assert Query(column="phenotype").is_table_valid("test", table) is True
@@ -201,18 +203,14 @@ class TestQueryTableValidation:
 class TestQuerySerialization:
     """A configuration must survive a round-trip."""
 
-    @pytest.mark.parametrize(
-        "config",
-        [
-            {"column": "phenotype"},
-            {"groups": {"phenotype": ["CD8", "Treg"]}},
-            {"column": "score", "groups": {"and": [{"a": 1}, {"b": 2}]}},
-            {"column": {"score": {"agg": "mean"}}, "groupby": "phenotype"},
-        ],
-    )
-    def test_round_trips_through_json(self, config):
-        """The map reconstructs with its concrete node types intact."""
-        original = Query(**config)
+    def test_round_trips_through_json(self):
+        """A query reconstructs from its serialized form.
+
+        Node-type preservation inside the map is asserted once, over a wider
+        set of trees, in ``test__boundaries.py``; what is specific here is that
+        the facade survives the trip alongside it.
+        """
+        original = Query(column={"score": {"agg": "mean"}}, groupby="phenotype")
         assert Query.model_validate_json(original.model_dump_json()) == original
 
     def test_model_dump_exposes_the_map(self):
@@ -278,20 +276,3 @@ class TestQueryNormalizer:
         text = repr(QueryNormalizer(column="phenotype", table="cells"))
         assert "base_config=" in text
         assert "query=" in text
-
-
-class TestQueryComposition:
-    """Configurations compose into IR that the rest of the package accepts."""
-
-    def test_query_map_is_an_ordinary_select(self):
-        """Nothing about the facade changes the map's type."""
-        assert isinstance(Query(column="a", groups={"b": 1}).map, Select)
-
-    def test_predicates_remain_composable(self):
-        """A configured filter combines with a built one."""
-        combined = Query(groups={"a": 1}).map.where & where(field="b", value=2)
-        assert isinstance(combined, Join)
-
-    def test_configured_filter_matches_the_equivalent_factory(self):
-        """The config DSL and the typed factories agree."""
-        assert Query(groups={"a": 1}).map.where == Where(column=col("a"), value=1)

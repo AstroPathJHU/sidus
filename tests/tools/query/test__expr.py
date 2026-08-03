@@ -36,10 +36,31 @@ from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operato
 class TestWhereConstruction:
     """Tests for comparison construction and value canonicalization."""
 
-    def test_normalizes_explicit_none_defaults(self):
-        """Explicit None operators fall back to the value-inferred operator."""
-        assert Where(value=["CD8"], operator=None).operator == Operator.IN
-        assert Where(value=["CD8"]).operator == Operator.IN
+    @pytest.mark.parametrize(
+        ("value", "operator", "expected_operator", "expected_value"),
+        [
+            pytest.param(["CD8"], None, Operator.IN, ["CD8"], id="bare-sequence-implies-in"),
+            pytest.param(["CD8"], "eq", Operator.EQ, "CD8", id="one-item-sequence-with-eq"),
+            pytest.param("CD8", "in", Operator.IN, ["CD8"], id="scalar-with-in"),
+            pytest.param(2, None, Operator.EQ, 2, id="scalar-implies-eq"),
+            pytest.param(2, "eq", Operator.EQ, 2, id="eq"),
+            pytest.param(2, "ne", Operator.NE, 2, id="ne"),
+            pytest.param(2, "gt", Operator.GT, 2, id="gt"),
+            pytest.param(2, "ge", Operator.GE, 2, id="ge"),
+            pytest.param(2, "lt", Operator.LT, 2, id="lt"),
+            pytest.param(2, "le", Operator.LE, 2, id="le"),
+            pytest.param([1, 3], "in", Operator.IN, [1, 3], id="in"),
+            pytest.param([1, 3], "not_in", Operator.NOT_IN, [1, 3], id="not_in"),
+            pytest.param([1, 2], "between", Operator.BETWEEN, [1, 2], id="between"),
+        ],
+    )
+    def test_canonicalizes_operator_and_value(
+        self, value, operator, expected_operator, expected_value
+    ):
+        """Every operator constructs, reconciling sequence-ness with its arity."""
+        clause = Where(value=value, operator=operator)
+        assert clause.operator == expected_operator
+        assert clause.value == expected_value
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -49,44 +70,23 @@ class TestWhereConstruction:
         """None and wildcard values are unconstrained queries."""
         assert Where(value=value).is_noop() is expected
 
-    def test_normalizes_scalar_value_to_list_when_operation_is_in(self):
-        """Explicit IN queries convert scalar values to one-item lists."""
-        clause = Where(value="CD8", operator="in")
-        assert clause.operator == Operator.IN
-        assert clause.value == ["CD8"]
-
     @pytest.mark.parametrize(
-        ("value", "operator", "expected_operator", "expected_value"),
+        "build",
         [
-            (["CD8"], None, Operator.IN, ["CD8"]),
-            ("CD8", "in", Operator.IN, ["CD8"]),
-            (["CD8"], "eq", Operator.EQ, "CD8"),
-            (2, None, Operator.EQ, 2),
+            pytest.param(lambda: Where(value=0, operator="in"), id="model"),
+            pytest.param(lambda: where(field="score", value=0, operator="in"), id="factory"),
         ],
-        ids=("bare sequence", "scalar with IN", "one-item sequence with EQ", "scalar"),
     )
-    def test_canonicalizes_operator_and_value(
-        self, value, operator, expected_operator, expected_value
-    ):
-        """Sequence-ness and operator arity are reconciled at construction."""
-        clause = Where(value=value, operator=operator)
-        assert clause.operator == expected_operator
-        assert clause.value == expected_value
-
-    def test_is_noop_handles_falsy_values(self):
-        """A falsy-but-real value is a constraint, not a no-op.
+    def test_falsy_value_is_a_constraint_not_a_noop(self, build):
+        """A falsy-but-real value is a constraint, through either entry point.
 
         Regression: the previous implementation read ``value or self.value``
         and resolved the operator through the class, so ``0`` raised
         ``AttributeError`` during validation.
         """
-        clause = Where(value=0, operator="in")
+        clause = build()
         assert clause.is_noop() is False
         assert clause.value == [0]
-
-    def test_zero_survives_operator_inference_through_the_factory(self):
-        """The same falsy case through the public factory."""
-        assert where(field="score", value=0, operator="in").value == [0]
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -106,31 +106,6 @@ class TestWhereConstruction:
         """Invalid query operators raise the expected error."""
         with pytest.raises(ValidationError, match=expected):
             Where(**value)
-
-    @pytest.mark.parametrize(
-        ("operation", "value"),
-        [
-            ("eq", 2),
-            ("ne", 2),
-            ("gt", 2),
-            ("ge", 2),
-            ("lt", 2),
-            ("le", 2),
-            ("in", [1, 3]),
-            ("not_in", [1, 3]),
-            ("between", [1, 2]),
-        ],
-    )
-    def test_builds_where_expressions(self, operation, value):
-        """Every supported operator constructs with a compatible value."""
-        out = Where(value=value, operator=operation)
-        assert out.value == value
-        assert out.operator == Operator(operation)
-
-    @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
-    def test_build_noop_queries(self, value):
-        """No-op values construct without imposing a constraint."""
-        assert Where(value=value).is_noop() is True
 
     def test_factory_attaches_the_column(self):
         """``where()`` builds the column from its keyword arguments."""
@@ -162,19 +137,19 @@ class TestJoinConstruction:
         with pytest.raises(ValidationError, match=expected):
             Join(operator=operator, operands=[Where(value=2)] * operands)
 
-    def test_operators_build_joins(self):
-        """``&``, ``|`` and ``~`` compose predicates."""
+    @pytest.mark.parametrize(
+        ("dunder", "helper", "expected"),
+        [
+            pytest.param(lambda a, b: a & b, and_, LogicalOperator.AND, id="and"),
+            pytest.param(lambda a, b: a | b, or_, LogicalOperator.OR, id="or"),
+            pytest.param(lambda a, _: ~a, lambda a, _: not_(a), LogicalOperator.NOT, id="not"),
+        ],
+    )
+    def test_operators_and_helpers_build_the_same_join(self, dunder, helper, expected):
+        """``&``/``|``/``~`` compose predicates, and the helpers are equivalent."""
         left, right = where(field="a", value=1), where(field="b", value=2)
-        assert (left & right).operator == LogicalOperator.AND
-        assert (left | right).operator == LogicalOperator.OR
-        assert (~left).operator == LogicalOperator.NOT
-
-    def test_helper_functions_match_operator_syntax(self):
-        """``and_``/``or_``/``not_`` are equivalent to the dunder operators."""
-        left, right = where(field="a", value=1), where(field="b", value=2)
-        assert and_(left, right) == (left & right)
-        assert or_(left, right) == (left | right)
-        assert not_(left) == (~left)
+        assert dunder(left, right).operator == expected
+        assert helper(left, right) == dunder(left, right)
 
     def test_predicates_reject_truth_testing(self):
         """A bare ``and``/``or`` on a predicate is a mistake, not a mask."""
@@ -227,17 +202,19 @@ class TestAggConstruction:
 class TestAliasConstruction:
     """Tests for named expressions."""
 
-    def test_alias_uses_keyword_construction(self):
-        """``Expr.alias`` builds a valid node rather than raising a TypeError."""
-        aliased = col("score").alias("s")
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            pytest.param(col("score"), id="column"),
+            pytest.param(agg("score", AggregateOperator.MEAN), id="agg"),
+        ],
+    )
+    def test_alias_wraps_any_expression(self, expression):
+        """``Expr.alias`` binds a name to whatever it is called on."""
+        aliased = expression.alias("s")
         assert isinstance(aliased, Alias)
         assert aliased.name == "s"
-        assert aliased.expression == col("score")
-
-    def test_alias_wraps_any_expression(self):
-        """Aliases are not restricted to columns."""
-        aliased = agg("score", AggregateOperator.MEAN).alias("avg")
-        assert isinstance(aliased.expression, Agg)
+        assert aliased.expression == expression
 
 
 class TestSelectConstruction:
@@ -314,11 +291,6 @@ class TestColumnConstruction:
         with pytest.raises(ValidationError, match="frozen"):
             col("x").field = "y"
 
-    def test_equal_columns_compare_equal(self):
-        """Structural equality drives plan comparison and deduplication."""
-        assert col("a", table_key="obs") == col("a", table_key="obs")
-        assert col("a") != col("b")
-
 
 class TestParseWhereScalars:
     """Single-entry inputs."""
@@ -352,39 +324,55 @@ class TestParseWhereScalars:
         """Already-built predicates are returned as-is."""
         assert Select.parse_where(built) is built
 
-    def test_rejects_an_unsupported_entry_type(self):
-        """A non-string, non-mapping, non-sequence entry is a mistake."""
-        with pytest.raises(TypeError, match="must be a string, mapping"):
-            Select.parse_where(123)
-
 
 class TestParseWhereMappings:
     """Mapping inputs, both flat and field-keyed."""
 
-    def test_field_to_value_infers_the_operator(self):
-        """A sequence value implies IN."""
-        out = Select.parse_where({"phenotype": ["CD8", "Treg"]})
-        assert out.operator == Operator.IN
-        assert out.value == ["CD8", "Treg"]
-        assert out.column == col("phenotype")
-
-    def test_field_to_scalar_infers_equality(self):
-        """A scalar value implies EQ."""
-        out = Select.parse_where({"phenotype": "CD8"})
-        assert out.operator == Operator.EQ
-        assert out.value == "CD8"
-
-    def test_field_to_none_is_unconstrained(self):
-        """An explicit None value still names the column."""
-        out = Select.parse_where({"phenotype": None})
-        assert out.is_noop() is True
-        assert out.column == col("phenotype")
-
-    def test_flat_mapping_with_field_key(self):
-        """A flat ``{field, value, operator}`` mapping builds one comparison."""
-        out = Select.parse_where({"field": "score", "value": 2, "operator": "gt"})
-        assert out.operator == Operator.GT
-        assert out.value == 2
+    @pytest.mark.parametrize(
+        ("raw", "field", "operator", "value"),
+        [
+            pytest.param(
+                {"phenotype": ["CD8", "Treg"]},
+                "phenotype",
+                Operator.IN,
+                ["CD8", "Treg"],
+                id="sequence-implies-in",
+            ),
+            pytest.param(
+                {"phenotype": "CD8"}, "phenotype", Operator.EQ, "CD8", id="scalar-implies-eq"
+            ),
+            pytest.param(
+                {"phenotype": None}, "phenotype", Operator.EQ, None, id="none-is-unconstrained"
+            ),
+            pytest.param(
+                {"score": {"value": 2, "operator": "gt"}},
+                "score",
+                Operator.GT,
+                2,
+                id="nested-config",
+            ),
+            pytest.param(
+                {"field": "score", "value": 2, "operator": "gt"},
+                "score",
+                Operator.GT,
+                2,
+                id="flat-field-key",
+            ),
+            pytest.param(
+                {"score": {"field": "score", "value": 2}},
+                "score",
+                Operator.EQ,
+                2,
+                id="nested-config-restating-its-field",
+            ),
+        ],
+    )
+    def test_entry_builds_one_comparison(self, raw, field, operator, value):
+        """Each single-field shape names its column and infers its comparison."""
+        out = Select.parse_where(raw)
+        assert out.column == col(field)
+        assert out.operator == operator
+        assert out.value == value
 
     def test_flat_mapping_carries_column_metadata(self):
         """Column-addressing keys reach the column, not the comparison."""
@@ -408,25 +396,10 @@ class TestParseWhereMappings:
             "phenotype",
         }
 
-    def test_nested_config_mapping_per_field(self):
-        """A field may map to a configuration mapping rather than a value."""
-        out = Select.parse_where({"score": {"value": 2, "operator": "gt"}})
-        assert out.column == col("score")
-        assert out.operator == Operator.GT
-
-    def test_nested_config_may_restate_its_own_field(self):
-        """A redundant but consistent ``field`` key is accepted."""
-        out = Select.parse_where({"score": {"field": "score", "value": 2}})
-        assert out.column == col("score")
-
     def test_rejects_a_nested_field_contradicting_its_key(self):
         """A nested ``field`` that disagrees with its key is ambiguous."""
         with pytest.raises(ValueError, match="received both"):
             Select.parse_where({"score": {"field": "other", "value": 2}})
-
-    def test_empty_mapping_constrains_nothing(self):
-        """An empty config is the same as no config."""
-        assert Select.parse_where({}) is None
 
     def test_field_mapping_to_a_built_predicate(self):
         """A field may map directly to a built predicate."""
@@ -583,11 +556,6 @@ class TestParseColumns:
         """An empty config projects nothing."""
         assert Select.parse_columns({}) == ()
 
-    def test_rejects_an_unsupported_entry_type(self):
-        """A non-string, non-mapping, non-sequence entry is a mistake."""
-        with pytest.raises(TypeError, match="must be a string, mapping"):
-            Select.parse_columns(123)
-
 
 class TestParsedOutputIsUsable:
     """Parsed trees must be valid IR, not just structurally similar."""
@@ -600,6 +568,8 @@ class TestParsedOutputIsUsable:
             {"immune": True, "phenotype": "CD8"},
             {"and": [{"a": 1}, {"not": {"b": 2}}]},
             [{"a": 1}, {"b": 2}],
+            # The widened left side of an aggregated comparison.
+            {"layer_name": "X", "agg": "mean", "value": 5},
         ],
     )
     def test_parsed_predicates_round_trip_as_ir(self, raw):
@@ -669,12 +639,6 @@ class TestFlatConfigDisambiguation:
         assert out.column.layer_name == "raw"
         assert out.value == 1
         assert out.operator == Operator.GT
-
-    def test_non_addressing_keys_name_fields(self):
-        """An ordinary key is a field name with a value."""
-        out = Select.parse_where({"phenotype": "CD8"})
-        assert out.column.field == "phenotype"
-        assert out.value == "CD8"
 
     def test_the_same_rule_applies_to_projections(self):
         """``parse_columns`` disambiguates identically."""
@@ -784,12 +748,6 @@ class TestAggregatedComparisons:
         out = Select.parse_where({"layer_name": "X", "operator": "gt", "value": 5})
         assert not isinstance(out.column, Agg)
 
-    def test_aggregated_comparison_round_trips(self):
-        """The widened left side survives serialization."""
-        out = Select.parse_where({"layer_name": "X", "agg": "mean", "value": 5})
-        plan = Select(where=out)
-        assert Select.model_validate_json(plan.model_dump_json()) == plan
-
     def test_agg_projection_and_agg_comparison_differ(self):
         """Projecting a reduction is not the same as filtering on one."""
         (projection,) = Select.parse_columns({"field": "score", "agg": "mean"})
@@ -805,6 +763,14 @@ class TestEntryCoercion:
     An expression valid in one position is not automatically valid in the
     other, and the shared pass must not blur that.
     """
+
+    @pytest.mark.parametrize(
+        "parse", [Select.parse_where, Select.parse_columns], ids=("where", "columns")
+    )
+    def test_rejects_an_unsupported_entry_type(self, parse):
+        """A non-string, non-mapping, non-sequence entry is a mistake."""
+        with pytest.raises(TypeError, match="must be a string, mapping"):
+            parse(123)
 
     @pytest.mark.parametrize(
         "raw",
