@@ -1,11 +1,11 @@
 """User-facing query configuration.
 
-:class:`Query` wraps a :class:`~sidus.tools.query._expr.Select` plan with the
+:class:`Query` wraps a :class:`~sidus.tools.query._expr.Select` map with the
 provenance the element-resolution machinery depends on, and accepts the loose
 input shapes users write. :class:`QueryNormalizer` splits a flat keyword
 configuration into its query part and everything else.
 
-The plan itself is the IR; nothing here evaluates it.
+The map itself is the IR; nothing here evaluates it.
 """
 
 from __future__ import annotations
@@ -18,78 +18,14 @@ from anndata import AnnData
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from sidus.shared._types import ElementType
-from sidus.tools.query._expr import Column, Expr, Select
-from sidus.tools.query._parse import parse_columns, parse_predicate
+from sidus.tools.query._expr import CONFIG_KEYS, Column, Expr, Select
 
 #: Keys that describe the query itself rather than the surrounding config.
-#: Derived from the column fields rather than hardcoded, so adding a field to
-#: :class:`~sidus.tools.query._expr.Column` does not silently leave it behind
-#: in ``base_config``.
-QUERY_KEYS: tuple[str, ...] = (
-    "plan",
-    "column",
-    "columns",
-    "where",
-    "groups",
-    "groupby",
-    "agg",
-    "value",
-    "operator",
-    # pylint: disable-next=not-an-iterable  # pydantic descriptor, is a dict
-    *(name for name in Column.model_fields if name != "kind"),
-)
-
-
-def _unwrap(value: Any, part: str) -> Any:
-    """Take one part of a query or plan supplied as a sub-configuration.
-
-    Callers pass a whole ``Query`` where a column list or predicate is
-    expected -- ``TablesSelector(column=Query(field="gene"))``. The parse layer
-    deliberately knows nothing about ``Query``, so unwrapping happens here.
-    """
-    if isinstance(value, Query):
-        return getattr(value.plan, part)
-    if isinstance(value, Select):
-        return getattr(value, part)
-    return value
-
-
-def _plan_kwargs(data: Any) -> Any:
-    """Normalize any accepted query input into ``{"plan": Select(...)}``.
-
-    Shared by the constructor and the pre-validator so the positional and
-    keyword forms cannot drift apart.
-    """
-    if isinstance(data, Query):
-        return {"plan": data.plan}
-    if isinstance(data, Select):
-        return {"plan": data}
-    if not isinstance(data, Mapping):
-        # A bare field name, predicate, or sequence of them.
-        return {"plan": Select(where=parse_predicate(data))}
-    #
-    config = dict(data)
-    if "plan" in config:
-        return config
-    #
-    raw_columns = config.pop("column", None)
-    if raw_columns is None:
-        raw_columns = config.pop("columns", None)
-    columns = parse_columns(_unwrap(raw_columns, "columns"))
-    groupby = parse_columns(_unwrap(config.pop("groupby", None), "groupby"))
-    where = parse_predicate(_unwrap(config.pop("where", None), "where"))
-    groups = parse_predicate(_unwrap(config.pop("groups", None), "where"))
-    #
-    if where is not None and groups is not None:
-        where = where & groups
-    elif groups is not None:
-        where = groups
-    #
-    # Whatever is left describes a single column inline.
-    if config and not columns:
-        columns = parse_columns(config)
-    #
-    return {"plan": Select(columns=columns, where=where, groupby=groupby)}
+#: Derived from what the map accepts rather than hardcoded, so adding a field
+#: to :class:`~sidus.tools.query._expr.Column` -- or a clause to
+#: :class:`~sidus.tools.query._expr.Select` -- cannot silently leave it behind
+#: in ``base_config``. ``map`` is this class's own spelling, not the map's.
+QUERY_KEYS: tuple[str, ...] = ("map", *Select.CLAUSE_KEYS, *sorted(CONFIG_KEYS))
 
 
 def _replace_columns(node: Any, replacements: Mapping[Column, Column]) -> Any:
@@ -113,15 +49,15 @@ def _replace_columns(node: Any, replacements: Mapping[Column, Column]) -> Any:
 class Query(BaseModel):
     """One immutable, normalized table query.
 
-    Wraps a :class:`~sidus.tools.query._expr.Select` plan. Two queries with
-    equal plans compare equal but keep distinct ``source_token`` values, so the
+    Wraps a :class:`~sidus.tools.query._expr.Select` map. Two queries with
+    equal maps compare equal but keep distinct ``source_token`` values, so the
     resolver can tell "the same config reused" from "two configs that happen to
     match".
 
     Examples:
         >>> Query(column="phenotype", groups={"response": ["CR", "PR"]}).fields
         ('phenotype',)
-        >>> Query("phenotype").plan.where.is_noop()
+        >>> Query("phenotype").map.where.is_noop()
         True
     """
 
@@ -129,7 +65,7 @@ class Query(BaseModel):
         "Query accepts either one positional configuration or keyword arguments, not both."
     )
 
-    plan: Select = Field(default_factory=Select)
+    map: Select = Field(default_factory=Select)
 
     _source_token: UUID = PrivateAttr(default_factory=uuid4)
 
@@ -141,7 +77,7 @@ class Query(BaseModel):
         """Build from one positional configuration or from keywords.
 
         The positional form exists because callers pass an existing query,
-        plan, predicate, or field name straight through -- ``Query(existing)``.
+        map, predicate, or field name straight through -- ``Query(existing)``.
         """
         if config is None:
             super().__init__(**kwargs)
@@ -149,15 +85,31 @@ class Query(BaseModel):
         if kwargs:
             raise TypeError(self.MIXED_INPUT_ERROR)
         #
-        super().__init__(**_plan_kwargs(config))
+        super().__init__(**self._build_map(config))
         if isinstance(config, Query):
             self._source_token = config.source_token
 
     @model_validator(mode="before")
     @classmethod
-    def _build_plan(cls, data: Any) -> Any:
-        """Accept a plan, another query, a loose config, or a bare predicate."""
-        return _plan_kwargs(data)
+    def _build_map(cls, data: Any) -> Any:
+        """Accept a map, another query, a loose config, or a bare predicate.
+
+        Called by the constructor as well, so the positional and keyword forms
+        cannot drift apart. Any clause may itself be given as a whole query --
+        ``column=Query(field="gene")`` -- and narrowing those is the only part
+        of the grammar the map cannot read for itself, the IR knowing nothing
+        about this class.
+        """
+        if isinstance(data, Query):
+            return {"map": data.map}
+        if not isinstance(data, Mapping):
+            return {"map": Select.parse(data)}
+        #
+        config = {
+            key: value.map if isinstance(value, Query) else value
+            for key, value in data.items()
+        }
+        return config if "map" in config else {"map": Select.parse(config)}
 
     @model_validator(mode="wrap")
     @classmethod
@@ -170,7 +122,7 @@ class Query(BaseModel):
         return query_config
 
     def __eq__(self, other: object) -> bool:
-        """Compare plans, ignoring provenance.
+        """Compare maps, ignoring provenance.
 
         Two independently supplied configs are equal when they say the same
         thing, but remain distinct *sources*. Pydantic's generated ``__eq__``
@@ -179,7 +131,7 @@ class Query(BaseModel):
         """
         if not isinstance(other, Query):
             return NotImplemented
-        return self.plan == other.plan
+        return self.map == other.map
 
     def __len__(self) -> int:
         """Return the number of columns this query references."""
@@ -187,7 +139,7 @@ class Query(BaseModel):
 
     def __bool__(self) -> bool:
         """Whether this query constrains or projects anything."""
-        return bool(self.plan.columns or self.plan.where or self.plan.groupby)
+        return bool(self.map.columns or self.map.where or self.map.groupby)
 
     @property
     def source_token(self) -> UUID:
@@ -199,7 +151,7 @@ class Query(BaseModel):
         """Field names of the projected columns, in order."""
         return tuple(
             field
-            for column in self.plan.columns
+            for column in self.map.columns
             for field in (getattr(column, "field", None),)
             if field
         )
@@ -216,7 +168,7 @@ class Query(BaseModel):
             projection, so a table was reported valid even when a filter
             referenced a field it did not have.
         """
-        for column in self.plan.iter_columns():
+        for column in self.map.iter_columns():
             if attr is None or getattr(column, attr, None) is not None:
                 yield column
 
@@ -227,9 +179,9 @@ class Query(BaseModel):
         ``query.with_columns(table_name="sample_a_cells")``.
         """
         replacements = {
-            column: column.model_copy(update=changes) for column in self.plan.iter_columns()
+            column: column.model_copy(update=changes) for column in self.map.iter_columns()
         }
-        return Query(plan=_replace_columns(self.plan, replacements))
+        return Query(map=_replace_columns(self.map, replacements))
 
     def as_string(self) -> str:
         """Return a compact human-readable form, for error messages."""

@@ -1,6 +1,6 @@
 """Tests for the user-facing query configuration.
 
-``Query`` wraps a ``Select`` plan and carries the provenance the element
+``Query`` wraps a ``Select`` map and carries the provenance the element
 resolver depends on; ``QueryNormalizer`` splits a flat request into its query
 and its other settings.
 """
@@ -22,69 +22,69 @@ class TestQueryConstruction:
         """No configuration projects nothing and filters nothing."""
         out = Query()
         assert not out
-        assert out.plan == Select()
+        assert out.map == Select()
         assert out.fields == ()
 
     def test_field_name_names_a_column(self):
         """A bare string is an unconstrained predicate on that field."""
         out = Query("phenotype")
-        assert out.plan.where.column == col("phenotype")
-        assert out.plan.where.is_noop() is True
+        assert out.map.where.column == col("phenotype")
+        assert out.map.where.is_noop() is True
 
     def test_column_keyword_builds_a_projection(self):
         """``column=`` is the projection list."""
         out = Query(column="phenotype")
-        assert out.plan.columns == (col("phenotype"),)
+        assert out.map.columns == (col("phenotype"),)
         assert out.fields == ("phenotype",)
 
     def test_groups_keyword_builds_a_filter(self):
         """``groups=`` is a predicate, not a projection."""
         out = Query(groups={"phenotype": ["CD8", "Treg"]})
-        assert out.plan.columns == ()
-        assert out.plan.where.operator == Operator.IN
+        assert out.map.columns == ()
+        assert out.map.where.operator == Operator.IN
 
     def test_column_and_groups_are_independent(self):
         """Projecting one field while filtering on another is the common case."""
         out = Query(column="score", groups={"phenotype": "CD8"})
         assert out.fields == ("score",)
-        assert out.plan.where.column == col("phenotype")
+        assert out.map.where.column == col("phenotype")
 
     def test_where_and_groups_combine_with_and(self):
         """Both spellings of a filter must hold together."""
         out = Query(where={"a": 1}, groups={"b": 2})
-        assert out.plan.where.operator == LogicalOperator.AND
-        assert len(out.plan.where.operands) == 2
+        assert out.map.where.operator == LogicalOperator.AND
+        assert len(out.map.where.operands) == 2
 
     def test_inline_column_keywords(self):
         """Leftover column keywords describe a single projected column."""
         out = Query(field="gene", table_key="var", layer_name="raw")
-        (column,) = out.plan.columns
+        (column,) = out.map.columns
         assert (column.field, column.table_key, column.layer_name) == (
             "gene",
             "var",
             "raw",
         )
 
-    def test_accepts_a_prebuilt_plan(self):
+    def test_accepts_a_prebuilt_map(self):
         """A Select can be supplied directly."""
-        plan = select(field="group", value=["A"])
-        assert Query(plan=plan).plan == plan
-        assert Query(plan).plan == plan
+        built = select(field="group", value=["A"])
+        assert Query(map=built).map == built
+        assert Query(built).map == built
 
     def test_accepts_a_prebuilt_predicate(self):
         """A built predicate becomes the filter."""
         predicate = where(field="a", value=1)
-        assert Query(predicate).plan.where == predicate
+        assert Query(predicate).map.where == predicate
 
     def test_groupby_keyword(self):
         """``groupby=`` names grouping columns."""
         out = Query(column="score", groupby="phenotype")
-        assert out.plan.groupby == (col("phenotype"),)
+        assert out.map.groupby == (col("phenotype"),)
 
     def test_agg_in_a_column_config_projects_a_reduction(self):
         """An aggregation is a projection item."""
         out = Query(column={"score": {"agg": "mean"}})
-        (projection,) = out.plan.columns
+        (projection,) = out.map.columns
         assert isinstance(projection, Agg)
         assert projection.operator == AggregateOperator.MEAN
 
@@ -131,10 +131,10 @@ class TestQueryIntrospection:
         out = Query(column="a", groups={"b": 1}).with_columns(table_name="cells")
         assert {column.table_name for column in out.iter_query()} == {"cells"}
 
-    def test_with_columns_preserves_plan_structure(self):
+    def test_with_columns_preserves_map_structure(self):
         """Rebinding must not flatten the predicate tree."""
         out = Query(groups={"and": [{"a": 1}, {"b": 2}]}).with_columns(dtype="rna")
-        assert isinstance(out.plan.where, Join)
+        assert isinstance(out.map.where, Join)
         assert {column.dtype for column in out.iter_query()} == {"rna"}
 
 
@@ -176,7 +176,7 @@ class TestQueryTableValidation:
 
     def test_resolves_a_present_field(self, table):
         """A column that exists resolves to its storage location."""
-        (column,) = Query(column="phenotype").plan.columns
+        (column,) = Query(column="phenotype").map.columns
         assert column.get_query_keys(table, "test") == A.obs
         assert column.get_query_keys(table) == A.obs
 
@@ -211,14 +211,14 @@ class TestQuerySerialization:
         ],
     )
     def test_round_trips_through_json(self, config):
-        """The plan reconstructs with its concrete node types intact."""
+        """The map reconstructs with its concrete node types intact."""
         original = Query(**config)
         assert Query.model_validate_json(original.model_dump_json()) == original
 
-    def test_model_dump_exposes_the_plan(self):
-        """Serialization is of the plan, which is the whole query."""
+    def test_model_dump_exposes_the_map(self):
+        """Serialization is of the map, which is the whole query."""
         dumped = Query(column="phenotype").model_dump()
-        assert dumped["plan"]["columns"][0]["field"] == "phenotype"
+        assert dumped["map"]["columns"][0]["field"] == "phenotype"
 
 
 class TestQueryNormalizer:
@@ -283,15 +283,15 @@ class TestQueryNormalizer:
 class TestQueryComposition:
     """Configurations compose into IR that the rest of the package accepts."""
 
-    def test_query_plan_is_an_ordinary_select(self):
-        """Nothing about the facade changes the plan's type."""
-        assert isinstance(Query(column="a", groups={"b": 1}).plan, Select)
+    def test_query_map_is_an_ordinary_select(self):
+        """Nothing about the facade changes the map's type."""
+        assert isinstance(Query(column="a", groups={"b": 1}).map, Select)
 
     def test_predicates_remain_composable(self):
         """A configured filter combines with a built one."""
-        combined = Query(groups={"a": 1}).plan.where & where(field="b", value=2)
+        combined = Query(groups={"a": 1}).map.where & where(field="b", value=2)
         assert isinstance(combined, Join)
 
     def test_configured_filter_matches_the_equivalent_factory(self):
         """The config DSL and the typed factories agree."""
-        assert Query(groups={"a": 1}).plan.where == Where(column=col("a"), value=1)
+        assert Query(groups={"a": 1}).map.where == Where(column=col("a"), value=1)

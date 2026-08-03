@@ -105,9 +105,9 @@ class TablesFilter(_CompiledQuery):
         ):
             return query
         sample_filter = {sample_key: self.sampleid}
-        if query.plan.where is None:
+        if query.map.where is None:
             return Query(groups=sample_filter)
-        return Query(where=query.plan.where, groups=sample_filter)
+        return Query(where=query.map.where, groups=sample_filter)
 
     def get_group_masks(
         self, mask: np.ndarray | pd.Series | None = None
@@ -127,7 +127,7 @@ class TablesFilter(_CompiledQuery):
             ValueError: If a predicate spans both axes without an aggregator.
             NotImplementedError: If a predicate resolves on the other axis.
         """
-        predicate = self.query.plan.where
+        predicate = self.query.map.where
         if predicate is None:
             resolved = None if mask is None else _as_series(mask, self.table, self.axis)
             return resolved, None
@@ -187,7 +187,7 @@ class TablesSelector(_CompiledQuery):
         what a caller asking only for a layer expects.
         """
         table = self._restrict(self.table)
-        columns = self.query.plan.columns
+        columns = self.query.map.columns
         #
         if not columns:
             return table.X

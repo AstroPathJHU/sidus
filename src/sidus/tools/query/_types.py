@@ -1,5 +1,7 @@
 """Types for the query module."""
 
+from typing import Self
+
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
 
 
@@ -40,6 +42,17 @@ class LogicalOperator(BaseStrEnumWithAlias):
         if key is not None:
             return key.lower() in {self.OR, self.XOR}
         return self == self.OR
+
+    @classmethod
+    def islogical(cls, value: str | None = None) -> Self | None:
+        """Check if the logical operator is a membership test."""
+        if value is None:
+            return None
+        value = value.lower() if isinstance(value, str) else value
+        for member in cls:
+            if value in (member, member.value, member.group):
+                return member
+        return None
 
 
 class AggregateOperator(BaseStrEnum):

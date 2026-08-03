@@ -53,7 +53,7 @@ Use these rules for work in this repository.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
 - When an input-classification defect originates in a shared predicate or helper, fix it at that shared seam; do not add a model-local guard solely to compensate.
-
+- Never add Co-Authored-By: Claude (or any AI assistant) trailer to commit messages
 
 ## Finish criteria
 
