@@ -31,7 +31,6 @@ dependencies = [
     "spatialdata>0.2.5",
     "spatialdata_io>0.1.7",
     "torch",
-    "polars>=1.43.1",
 ]
 
 [project.optional-dependencies]
@@ -52,6 +51,7 @@ test = [
     "pytest-mock",
     "pylint-pydantic>=0.4.1",
     "ruff",
+    "pytest-cov>=7.1.0",
 ]
 docs = [
     "ipykernel",
@@ -104,6 +104,12 @@ log_cli_level = "INFO"
 log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)s)"
 log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 markers =["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
+
+[tool.coverage.run]
+omit = [
+    # omit anything in a .local directory anywhere
+    "*/_docs/*",
+]
 
 [tool.pylint.main]
 extension-pkg-allow-list = ["cv2", "torch"]
