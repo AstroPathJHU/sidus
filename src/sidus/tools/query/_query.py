@@ -21,14 +21,8 @@ from anndata import AnnData
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._compiler import CompiledExpr
 from sidus.tools.query._query_config import Query
-from sidus.tools.query.backends._anndata import AnnDataCompiler
+from sidus.tools.query.backends._anndata import AnnDataCompiler, _AnnDataExpr
 from sidus.utils._tables import get_sampleid, get_sidus_keys
-
-#: Anything the two entry points accept as a query. Mirrors what
-#: :class:`~sidus.tools.query._query_config.Query` itself takes: an existing
-#: query, a bare field name, a mapping of clause keys or ``field -> value``
-#: pairs, a sequence of any of those, or ``None`` for no constraint.
-QueryInput = Query | str | Mapping[str, Any] | Sequence[Any] | None
 
 CROSS_AXIS = (
     "Cross-axis predicate: %s resolves on the '%s' axis but the query joins on "
@@ -97,7 +91,7 @@ class TablesFilter(_CompiledQuery):
         self,
         table: AnnData,
         sampleid: str | None = None,
-        groups: QueryInput = None,
+        groups: Query | str | Mapping[str, Any] | Sequence[Any] | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs: Any,
     ):
@@ -165,8 +159,8 @@ class TablesFilter(_CompiledQuery):
         self._check_alignment(compiled, self.query.as_string() or repr(self.axis))
         #
         result = compiled(self.table)
-        ragged = result if compiled.ragged else None
-        flat = ak.any(result, axis=1) if compiled.ragged else result
+        ragged = result if compiled.is_awkfield else None
+        flat = ak.any(result, axis=1) if compiled.is_awkfield else result
         #
         out = self._as_indexed_series(flat)
         if mask is not None:
@@ -191,7 +185,7 @@ class TablesSelector(_CompiledQuery):
     def __init__(
         self,
         table: AnnData,
-        column: QueryInput = None,
+        column: Query | str | Mapping[str, Any] | Sequence[Any] | None = None,
         mask: np.ndarray | pd.Series | None = None,
         awkward_mask: ak.Array | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
@@ -202,38 +196,51 @@ class TablesSelector(_CompiledQuery):
         self.awkward_mask = awkward_mask
         self.query = Query(column=column, **kwargs)
 
-    def _restrict(self, table: AnnData) -> AnnData:
-        """Return the table narrowed to the current mask."""
-        if self.mask is None:
-            return table
-        selector = np.asarray(self.mask)
-        return table[selector] if self.axis == AnnDataCONST.OBS else table[:, selector]
+    def _apply_mask(self, values: Any, compiled: _AnnDataExpr | None = None) -> Any:
+        """Restrict ``values`` to the mask, along the axis being selected.
 
-    def select_from_queries(self) -> pd.Series | np.ndarray | ak.Array:
+        Applied *after* the read rather than by narrowing the table first.
+        Restricting the table builds an AnnData view, which materializes the
+        whole of a layer before a single column is taken out of it, and -- more
+        importantly -- re-indexes the axis that ``awkward_mask`` is aligned to.
+
+        Args:
+            values: The values read for the projection.
+            compiled: The artifact that produced them, or ``None`` for the
+                primary matrix, which spans both axes by definition.
+        """
+        if self.mask is None:
+            return values
+        selector = np.asarray(self.mask)
+        #
+        spans_both_axes = compiled is None or (
+            compiled.axis is None and not compiled.is_awkfield
+        )
+        if spans_both_axes and np.ndim(values) > 1:
+            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
+        return values[selector]
+
+    def select_from_queries(self) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the selected data.
 
         Returns:
             The projected values. One projection returns whatever it read -- a
-            labeled ``Series`` for metadata, an array for a matrix column, an
-            ``ak.Array`` for a ragged field. Several are concatenated along
-            axis 0, so they stack rather than sitting side by side. With
-            nothing projected this falls back to the primary matrix, which is
-            what a caller asking only for a layer expects.
+            pandas extension array for metadata, an array for a matrix column,
+            an ``ak.Array`` for a ragged field. Several return a
+            ``(n_entities, n_fields)`` frame, so they sit side by side rather
+            than stacking. With nothing projected this falls back to the
+            primary matrix, which is what a caller asking only for a layer
+            expects.
         """
-        table = self._restrict(self.table)
-        columns = self.query.map.columns
+        if not self.query.map.columns:
+            return self._apply_mask(self.table.X)
         #
-        if not columns:
-            return table.X
+        compiled = self.query.map.compile(self.compiler)
+        values = compiled(self.table)
         #
-        selected = []
-        for node in columns:
-            compiled = node.compile(self.compiler)
-            values = compiled(table)
-            if compiled.ragged and self.awkward_mask is not None:
-                values = values[self.awkward_mask]
-            selected.append(values)
-        #
-        if len(selected) == 1:
-            return selected[0]
-        return np.concatenate(selected, axis=0)
+        # The ragged mask selects *within* each row and leaves the outer length
+        # alone; the flat mask then drops rows. Both were built against the
+        # unrestricted table, so this order is the only one that lines up.
+        if compiled.is_awkfield and self.awkward_mask is not None:
+            values = values[self.awkward_mask]
+        return self._apply_mask(values, compiled)

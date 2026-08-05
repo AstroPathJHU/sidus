@@ -7,6 +7,7 @@ re-deriving it, so the alignment rules are asserted here directly.
 
 import awkward as ak
 import numpy as np
+import pandas as pd
 import pytest
 from anndata import AnnData
 
@@ -81,17 +82,33 @@ class TestTablesSelector:
 
         assert np.asarray(out).tolist() == ["A", "A"]
 
-    def test_multiple_columns_concatenate(self, mock_adata: AnnData):
-        """Several projections stack into one array along axis 0.
+    def test_multiple_columns_sit_side_by_side(self, mock_adata: AnnData):
+        """Several projections make one frame, one column per field.
 
-        They are concatenated, not placed side by side, so the result is one
-        flat run of ``score`` twice rather than a two-column table.
+        Horizontal, not stacked: four cells and two fields is ``(4, 2)``, not
+        a flat run of eight. The same field twice keeps both columns rather
+        than collapsing on the shared name.
         """
         out = TablesSelector(
             mock_adata, column=Query(column=["score", "score"])
         ).select_from_queries()
 
-        np.testing.assert_array_equal(np.asarray(out), [1, 2, 3, 4, 1, 2, 3, 4])
+        assert out.shape == (4, 2)
+        np.testing.assert_array_equal(np.asarray(out), [[1, 1], [2, 2], [3, 3], [4, 4]])
+
+    def test_multiple_columns_keep_their_dtypes(self, mock_adata: AnnData):
+        """A mixed projection stays typed per column.
+
+        Stacking these in NumPy would fall back to ``object``, boxing every
+        element; a frame keeps ``score`` numeric and ``group`` categorical.
+        """
+        out = TablesSelector(
+            mock_adata, column=Query(column=["score", "group"])
+        ).select_from_queries()
+
+        assert out.shape == (4, 2)
+        assert out["score"].dtype.kind in "iuf"
+        assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 
 
 class TestTablesFilter:
@@ -229,6 +246,61 @@ class TestTablesFilterReduction:
 
         with pytest.raises(ValueError, match="aggregator"):
             TablesFilter(mock_adata, groups=groups).get_group_masks()
+
+
+class TestMaskApplicationOrder:
+    """The ragged and flat masks answer different questions, in a fixed order.
+
+    The ragged mask drops elements *within* a row and preserves the outer
+    length; the flat mask drops rows. Both are built by ``TablesFilter``
+    against the unrestricted table, so neither may be applied to an array
+    whose outer axis has already been re-indexed.
+    """
+
+    @pytest.fixture
+    def partial(self) -> AnnData:
+        """A ragged table where the reduced mask drops rows.
+
+        The existing ragged fixtures keep every row, which is exactly why the
+        ordering bug below went unnoticed.
+        """
+        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [4.0], [], [9.0]]
+        table = AnnData(
+            X=np.zeros((len(rows), 2), np.float32),
+            obs=pd.DataFrame(index=pd.Index([f"c{at}" for at in range(len(rows))])),
+            var=pd.DataFrame(index=["g0", "g1"]),
+        )
+        table.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
+        return table
+
+    def test_ragged_selection_survives_a_row_dropping_mask(self, partial: AnnData):
+        """Element selection happens first, then rows are dropped.
+
+        Regression: the selector narrowed the table to the flat mask before
+        applying the ragged one, so the ragged mask met an outer axis three
+        rows long when it was built for six -- ``IndexError: cannot fit jagged
+        slice``.
+        """
+        groups = {"field": "awk:a", "operator": "eq", "value": 9.0}
+        flat, ragged = TablesFilter(partial, groups=groups).get_group_masks()
+
+        out = TablesSelector(
+            partial, column="awk:a", mask=flat.to_numpy(), awkward_mask=ragged
+        ).select_from_queries()
+
+        assert ak.to_list(out) == [[9.0], [9.0, 9.0], [9.0]]
+
+    def test_a_ragged_projection_stays_ragged(self, partial: AnnData):
+        """A ragged predicate returns ragged values, not a flattened array."""
+        groups = {"field": "awk:a", "operator": "eq", "value": 9.0}
+        _, ragged = TablesFilter(partial, groups=groups).get_group_masks()
+
+        out = TablesSelector(
+            partial, column="awk:a", awkward_mask=ragged
+        ).select_from_queries()
+
+        assert isinstance(out, ak.Array)
+        assert ak.to_list(out) == [[9.0], [], [9.0, 9.0], [], [], [9.0]]
 
 
 class TestTablesFilterRagged:

@@ -14,10 +14,11 @@ one exception, and is documented below.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, NoReturn, Protocol, TypeVar
 
 from sidus.shared._constants.dataconst import QueryCONST, SpatialCONST
+from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 
 T = TypeVar("T")
@@ -124,13 +125,16 @@ class CompiledExpr:
 
     Args:
         fn: The executable. Takes the runtime data and returns the result.
+        table_key: The table key that produced the result, when ``axis`` is not
+            ``None`` or a layer read.
+        column_key: The key of the column that produced the result.
+        layer_name: The layer name the column reads from, or ``None`` for the
+            primary layer.
         axis: Which table axis the result aligns to, or ``None`` for a scalar.
-        ragged: Whether the result is ragged *within* each row of ``axis``.
-            Raggedness is orthogonal to alignment: an obsm awkward field is
-            obs-aligned and ragged, not a third axis.
-        source: The container that produced a ragged layout, when ``ragged``.
-            Two different ragged sources have incompatible layouts and cannot
-            be combined element-wise.
+        query_axis: Which table axis the query was executed against. This is
+            not necessarily the same as ``axis``: a column read from a var-aligned
+            table produces an obs-aligned result, and a reduction over a var-aligned
+            table produces a scalar.
         kind: How the result may be used downstream. ``"mask"`` is the default
             element-wise shape: one entry per position along ``axis``, usable
             as a filter. Column reads carry it too, because a raw read is
@@ -141,9 +145,12 @@ class CompiledExpr:
     """
 
     fn: Callable[[Any], Any]
+    sampleid: str | None = None
+    table_key: str | None = None
+    column_key: str | None = None
+    layer_name: str | None = None
     axis: Literal["obs", "var"] | None = None
-    ragged: bool = False
-    source: str | None = None
+    query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     kind: Literal["mask", "values", "scalar"] = SpatialCONST.MASK
 
     def __call__(self, data: Any) -> Any:
@@ -157,7 +164,7 @@ class CompiledExpr:
             fn: The executable for the copy. Unlike the other fields this is
                 required, because a copy that runs the same function is the
                 original.
-            **changes: Any of ``axis``, ``ragged``, ``source`` or ``kind`` to
+            **changes: Any of ``axis``, ``column_key`` or ``kind`` to
                 override; the rest carry over. Keys are passed straight to the
                 constructor, so a misspelled one raises ``TypeError`` rather
                 than being ignored.
@@ -165,10 +172,4 @@ class CompiledExpr:
         Returns:
             A new artifact; the original is unchanged.
         """
-        fields = {
-            QueryCONST.AXIS: self.axis,
-            QueryCONST.RAGGED: self.ragged,
-            QueryCONST.SOURCE: self.source,
-            QueryCONST.KIND: self.kind,
-        }
-        return CompiledExpr(fn=fn, **{**fields, **changes})
+        return replace(self, fn=fn, **changes)

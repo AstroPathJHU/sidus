@@ -1,7 +1,5 @@
 """Types for the query module."""
 
-from __future__ import annotations
-
 from typing import Self
 
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
@@ -40,7 +38,7 @@ class LogicalOperator(BaseStrEnumWithAlias):
     NOT = "not", "~"
 
     @classmethod
-    def islogical(cls, value: str | LogicalOperator | None = None) -> Self | None:
+    def islogical(cls, value: str | Self | None = None) -> Self | None:
         """Resolve ``value`` to a member, or ``None`` when it names no operator.
 
         Unlike calling the enum, this does not raise on an unrecognized value,

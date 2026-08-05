@@ -9,10 +9,10 @@ from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
+from sidus.tools.query._expr import col
 from sidus.utils._tables import (
     _get_awkward_field_from_iter,
-    _get_one_table_value_key,
-    _get_table_value_keys,
+    _verify_table_key,
     concat_tables,
     get_sidus_keys,
     rename_table_with_sampleid,
@@ -121,7 +121,7 @@ class TestConcatTables:
 
 
 class TestGetOneTableValueKey:
-    """Tests for `_get_one_table_value_key`."""
+    """Tests for `_verify_table_key`."""
 
     @pytest.mark.parametrize(
         ("column", "expected"),
@@ -138,7 +138,7 @@ class TestGetOneTableValueKey:
     )
     def test_returns_accessor_when_source_is_unambiguous(self, mock_adata, column, expected):
         """An unambiguous source should resolve to its accessor."""
-        result = _get_one_table_value_key(mock_adata, column)
+        result = _verify_table_key(mock_adata, column)
 
         assert result == expected
 
@@ -155,20 +155,24 @@ class TestGetOneTableValueKey:
             pytest.param((None, None, None, A.layers), A.layers, id="layer from Acc"),
         ],
     )
-    def test_get_one_table_value_key_resolves_configured_value_source(
+    def test_verify_table_key_resolves_configured_value_source(
         self, mock_adata, config, expected
     ):
         """Configured table sources resolve through the table's real accessors."""
-        assert _get_one_table_value_key(mock_adata, *config, required=False) == expected
+        column = col(*config)
+        assert (
+            _verify_table_key(mock_adata, column.column_key, column.table_key, required=False)
+            == expected
+        )
 
     def test_duplicate_obs_names_returns_one_accessor(self, mock_adata):
         """A duplicate obs names should resolve to one accessor."""
         names = mock_adata.obs_names
         mock_adata.obs_names = [names[1], *names[1:]]
-        result = _get_one_table_value_key(mock_adata, names[1])
+        result = _verify_table_key(mock_adata, names[1])
         assert result == A.obs
         # alternative path to validation
-        result = _get_one_table_value_key(mock_adata, names[1], table_key=A.obs)
+        result = _verify_table_key(mock_adata, names[1], table_key=A.obs)
         assert result == A.obs
 
     @pytest.mark.parametrize(
@@ -183,57 +187,12 @@ class TestGetOneTableValueKey:
     ):
         """Strict query execution reports missing and ambiguous sources."""
         with pytest.raises(KeyError, match=error):
-            _get_one_table_value_key(mock_adata, column=field)
+            _verify_table_key(mock_adata, column_key=field)
 
     def test_raises_errors_for_invalid_table_key(self, mock_adata):
         """Passing a non-string or non-accessor table_key should raise."""
         with pytest.raises(TypeError, match="'table_key'"):
-            _get_one_table_value_key(mock_adata, column="group", table_key=123)
-        #
-        with pytest.raises(ValueError, match=r"'A.obs'"):
-            _get_one_table_value_key(mock_adata, table_key=A.obs)
-
-
-class TestGetTableValueKeys:
-    """Tests for `_get_table_value_keys`."""
-
-    @pytest.mark.parametrize(
-        ("columns", "expected"),
-        [
-            (["normalized", "group", "feature_type"], [A.layers, A.obs, A.var]),
-            (["group", "feature_type"], [A.obs, A.var]),
-            (["group", "score"], [A.obs, A.obs]),
-            (["embedding", "loadings"], [A.obsm, A.varm]),
-            (["obsp_matrix", "varp_matrix"], [A.obsp, A.varp]),
-        ],
-        ids=[
-            "returns in request order",
-            "scalar None var_column broadcast to every requested column",
-            "scalar explicit source broadcast to every requested obs field",
-            "scalar explicit source broadcast to every requested var field",
-            "scalar var_column broadcast across alternate feature ids",
-        ],
-    )
-    def test_preserves_input_order_for_collection_results(self, mock_adata, columns, expected):
-        """Collection resolution should return sources in request order."""
-        result = _get_table_value_keys(mock_adata, columns)
-
-        assert result == expected
-
-    def test_preserves_optional_missing_locations_in_request_order(self, mock_adata):
-        """Optional collection resolution retains missing entries positionally."""
-        result = _get_table_value_keys(mock_adata, ["group", "missing"], required=False)
-
-        assert result == [A.obs, None]
-
-    def test_raises_when_collection_inputs_have_incompatible_lengths(self, mock_adata):
-        """Non-singleton source configuration lengths must match request count."""
-        with pytest.raises(ValueError, match="same length"):
-            _get_table_value_keys(
-                mock_adata,
-                column=["group", "feature_type"],
-                table_key=["obs", "var", "layers"],
-            )
+            _verify_table_key(mock_adata, column_key="group", table_key=123)
 
 
 class TestAwkwardFieldValidation:

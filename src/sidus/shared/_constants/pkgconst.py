@@ -146,6 +146,7 @@ class AnnDataCONST:
     OBS: ClassVar[str] = "obs"
     VAR: ClassVar[str] = "var"
     OBSM: ClassVar[str] = "obsm"
+    LAYERS: ClassVar[str] = "layers"
     AXES: ClassVar[tuple[str, str]] = (OBS, VAR)
     DIM: ClassVar[str] = "dim"
     X: ClassVar[str] = "X"

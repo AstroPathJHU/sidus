@@ -19,47 +19,7 @@ from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from sidus.shared._constants import DCONST
 from sidus.shared._constants.dataconst import QueryCONST
-from sidus.tools.query._expr import CONFIG_KEYS, Column, Expr, Select
-
-#: Keys that describe the query itself rather than the surrounding config.
-#: Derived from what the map accepts rather than hardcoded, so adding a field
-#: to :class:`~sidus.tools.query._expr.Column` -- or a clause to
-#: :class:`~sidus.tools.query._expr.Select` -- cannot silently leave it behind
-#: in ``base_config``. ``map`` is this class's own spelling, not the map's.
-QUERY_KEYS: tuple[str, ...] = (
-    QueryCONST.MAP,
-    *QueryCONST.CLAUSE_KEYS,
-    *sorted(CONFIG_KEYS - {DCONST.DTYPE}),
-)
-
-
-def _replace_columns(node: Expr | tuple | Any, replacements: Mapping[Column, Column]) -> Any:
-    """Rebuild ``node`` with every column swapped for its replacement.
-
-    Args:
-        node: Any expression, tuple of them, or leaf value. Non-expression
-            leaves are returned untouched, so this can walk a node's whole
-            field set without knowing which fields hold children.
-        replacements: The old-to-new column mapping. A column absent from it is
-            kept as-is.
-
-    Returns:
-        The rebuilt node, or ``node`` itself when nothing beneath it changed.
-    """
-    if isinstance(node, Column):
-        return replacements.get(node, node)
-    if isinstance(node, tuple):
-        return tuple(_replace_columns(item, replacements) for item in node)
-    if not isinstance(node, Expr):
-        return node
-    #
-    updates = {}
-    for name in type(node).model_fields:
-        value = getattr(node, name, None)
-        rebuilt = _replace_columns(value, replacements)
-        if rebuilt is not value:
-            updates[name] = rebuilt
-    return node.model_copy(update=updates) if updates else node
+from sidus.tools.query._expr import Column, Expr, Select
 
 
 class Query(BaseModel):
@@ -76,6 +36,12 @@ class Query(BaseModel):
         >>> Query("phenotype").map.where.is_noop()
         True
     """
+
+    QUERY_KEYS: ClassVar[tuple[str, ...]] = (
+        QueryCONST.MAP,
+        *QueryCONST.CLAUSE_KEYS,
+        *sorted(Select.CONFIG_KEYS - {DCONST.DTYPE}),
+    )
 
     MIXED_INPUT_ERROR: ClassVar[str] = (
         "Query accepts either one positional configuration or keyword arguments, not both."
@@ -214,6 +180,36 @@ class Query(BaseModel):
             if attr is None or getattr(column, attr, None) is not None:
                 yield column
 
+    def _replace_columns(
+        self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]
+    ) -> Any:
+        """Rebuild ``node`` with every column swapped for its replacement.
+
+        Args:
+            node: Any expression, tuple of them, or leaf value. Non-expression
+                leaves are returned untouched, so this can walk a node's whole
+                field set without knowing which fields hold children.
+            replacements: The old-to-new column mapping. A column absent from it is
+                kept as-is.
+
+        Returns:
+            The rebuilt node, or ``node`` itself when nothing beneath it changed.
+        """
+        if isinstance(node, Column):
+            return replacements.get(node, node)
+        if isinstance(node, tuple):
+            return tuple(self._replace_columns(item, replacements) for item in node)
+        if not isinstance(node, Expr):
+            return node
+        #
+        updates = {}
+        for name in type(node).model_fields:
+            value = getattr(node, name, None)
+            rebuilt = self._replace_columns(value, replacements)
+            if rebuilt is not value:
+                updates[name] = rebuilt
+        return node.model_copy(update=updates) if updates else node
+
     def with_columns(self, columns: Iterable[Column] | None = None, **changes: Any) -> Self:
         """Return a copy with ``changes`` applied to columns.
 
@@ -235,7 +231,7 @@ class Query(BaseModel):
         targets = self.map.iter_columns() if columns is None else columns
         replacements = {column: column.model_copy(update=changes) for column in targets}
         #
-        out = Query(map=_replace_columns(self.map, replacements))
+        out = Query(map=self._replace_columns(self.map, replacements))
         # pylint: disable-next=protected-access
         out._source_token = self._source_token
         return out
@@ -311,5 +307,7 @@ class QueryNormalizer(BaseModel):
                 QueryCONST.BASE_CONFIG: config,
             }
         #
-        query_config = {key: config.pop(key) for key in list(config) if key in QUERY_KEYS}
+        query_config = {
+            key: config.pop(key) for key in list(config) if key in Query.QUERY_KEYS
+        }
         return {QueryCONST.QUERY: Query(**query_config), QueryCONST.BASE_CONFIG: config}

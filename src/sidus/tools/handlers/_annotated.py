@@ -103,7 +103,7 @@ class AnnotatedHandler(DataHandlerBase):
         #
         instances = tables_handler.get_data(mask=common_mask, awkward_mask=awkward_mask)
         #
-        if isinstance(instances, pd.Series):
+        if isinstance(instances, (pd.Series, pd.DataFrame)):
             instances = instances.to_numpy()
         #
         anno.loc[table.obs.loc[common_mask, instance_key], columns.fields] = instances

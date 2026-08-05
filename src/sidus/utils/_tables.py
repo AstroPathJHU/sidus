@@ -11,13 +11,11 @@ from anndata import AnnData
 from anndata import concat as anndata_concat
 from anndata.acc import (
     A,
-    AdRef,
     GraphMapAcc,
     LayerAcc,
     LayerMapAcc,
     MapAcc,
     MetaAcc,
-    MultiAcc,
     MultiMapAcc,
     RefAcc,
 )
@@ -36,7 +34,7 @@ from sidus.shared._constants import (
     AstroPathCONST,
     SpatialDataCONST,
 )
-from sidus.utils._utils import _as_list, _column_to_category
+from sidus.utils._utils import _column_to_category
 from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
@@ -471,67 +469,34 @@ def add_table_from_dataframe(
     )
 
 
-def _validate_table_key_lookup_value(
-    column: str | None = None,
-    var_column: str | None = None,
-    layer_name: str | None = None,
-    table_attr: MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None = None,
-) -> str | None:
-    """Verify that a requested value is stored in an AnnData table."""
-    to_verify = column
-    #
-    if var_column is not None and table_attr in (None, A.var):
-        return var_column
-    #
-    if to_verify is None and table_attr not in (A.var, A.obs):
-        if table_attr in (None, A.layers):
-            return None if layer_name == "X" else layer_name
-        if layer_name is not None:
-            return layer_name
-    #
-    if to_verify is not None:
-        return to_verify
-    #
-    missing_key_msg = (
-        f"Malformed lookup for: {column=!r}, {var_column=!r}, {layer_name=!r}, "
-        f"{table_attr=!r} Setting all 'None' is only valid as a reference to A.X, "
-        f"which should be specified as 'layer' not '{table_attr!r}'."
-    )
-    raise ValueError(missing_key_msg)
-
-
-def _get_one_table_value_key(
+def _verify_table_key(
     table: AnnData,
-    column: str | None = None,
-    var_column: str | None = None,
-    layer_name: str | None = None,
+    column_key: str | None = None,
     table_key: str | None = None,
     *,
     required: bool = True,
 ) -> MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None:
     """Determine where a requested value is stored in an AnnData table."""
-    table_attr = (
-        table_key
-        if table_key is None or not isinstance(table_key, str)
-        else getattr(A, table_key)
-    )
-    # leave undocumented and str only typing for now.
-    if table_attr is not None and not isinstance(table_attr, (MapAcc, RefAcc)):
+    if isinstance(table_key, str):
+        resolved_key = getattr(A, table_key.replace("A.", ""))  # raises if not valid
+    # leave below undocumented and str only typing for now.
+    elif table_key is not None and not isinstance(table_key, (MapAcc, RefAcc)):
         expected = "None, string, RefAcc, or MapAcc"
         name = "table_key"
         raise SidusTypeError(name, expected, table_key)
+    else:
+        resolved_key = table_key
     #
-    to_verify = _validate_table_key_lookup_value(column, var_column, layer_name, table_attr)
-    if to_verify is None and table_attr in (None, A.layers):
+    if column_key is None and resolved_key in (None, A.layers):
         return A.layers
-    if table_attr is not None:
-        if table_attr in (A.obs, A.var) and to_verify in table[table_attr[None]]:
-            return table_attr
-        return table_attr if table_attr[to_verify] in table else None
+    if resolved_key is not None:
+        if resolved_key in (A.obs, A.var) and column_key in table[resolved_key[None]]:
+            return resolved_key
+        return resolved_key if resolved_key[column_key] in table else None
     #
-    out = [a for a in (A.var, A.obs) if to_verify in table[a[None]]]
-    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[to_verify] in table])
-    pfx = to_verify.split(":", 1)
+    out = [a for a in (A.var, A.obs) if column_key in table[a[None]]]
+    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[column_key] in table])
+    pfx = column_key.split(":", 1)
     out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[pfx[0]] in table])
     #
     if len(set(out)) == 1:
@@ -546,8 +511,7 @@ def _get_one_table_value_key(
     )
     #
     msg = (
-        f"Arguments: {column=!r}, {var_column=!r}, {layer_name=!r}, {table_key=!r} "
-        f"{err} in the input AnnData table. "
+        f"Arguments: {column_key=!r}, {err} in the input AnnData table. "
         "Please check that the names are correct or specify a 'table_key' to resolve "
         "ambiguous references. Valid inputs for column are "
         f"keys in {A.ATTRS}. For awkward arrays, use the format 'column:subcolumn'. "
@@ -555,44 +519,6 @@ def _get_one_table_value_key(
         "To specify a var column, use var_column."
     )
     raise KeyError(msg)
-
-
-def _get_table_value_keys(
-    table: AnnData,
-    column: str | list[str | None] | None = None,
-    var_column: str | list[str | None] | None = None,
-    layer_name: str | list[str | None] | None = None,
-    table_key: str | list[str | None] | None = None,
-    *,
-    required: bool = True,
-) -> list[AdRef | MultiAcc | None]:
-    """Determine where requested values are stored in an AnnData table.
-
-    Returns a list with one entry per requested column. Possible values
-    include: 'obs', 'var', 'var_index', 'obsm', 'obsm_awkward'.
-    """
-    column = _as_list(column, allow_none=True)
-    var_column = _as_list(var_column, allow_none=True)
-    layer_name = _as_list(layer_name, allow_none=True)
-    table_key = _as_list(table_key, allow_none=True)
-    #
-    keys = [column, var_column, layer_name, table_key]
-    #
-    mx_len = max(list(map(len, keys)))
-    inputs = keys if mx_len == 1 else [x * mx_len if len(x) == 1 else x for x in keys]
-    #
-    if any(len(x) != mx_len for x in inputs):
-        msg = (
-            "Input values for 'column', 'var_column', 'layer_name', and 'table_key' must "
-            "be 'None', scalar, singletons, or have the same length. "
-            f"Got the following lengths: {list(map(len, keys))!r} from inputs: {keys!r}."
-        )
-        raise ValueError(msg)
-    #
-    return [
-        _get_one_table_value_key(table, col, var_col, layer, _key, required=required)
-        for col, var_col, layer, _key in zip(*inputs, strict=True)
-    ]
 
 
 def _merge_vars(
@@ -811,3 +737,27 @@ def _get_awkward_field_from_iter(
         obsm_field = obsm_field[group]
     #
     return obsm_field
+
+
+def _check_awkward_compatibility(array_fields: set[ak.Array]) -> bool:
+    """Whether every ragged ``array`` has the same jagged layout.
+
+    Two obsm arrays under different names combine element-wise whenever
+    their rows line up -- per-element annotations of one neighbour list,
+    say. Names are not the question, layouts are, so this compares the
+    layouts rather than assuming a shared name implies a shared shape.
+
+    Compared against the schema, and against ``offsets`` where both are
+    ``ListOffsetArray``, which is the layout itself rather than a summary
+    of it. A table that diverges from the schema still fails at execution,
+    where awkward reports it as "cannot broadcast nested list".
+    """
+    if all(isinstance(layout, ak.contents.ListOffsetArray) for layout in array_fields):
+        first = np.asarray(next(iter(array_fields)).offsets)
+        return all(
+            np.array_equal(first, np.asarray(other.offsets))
+            for other in list(array_fields)[1:]
+        )
+    #
+    counts = [ak.to_numpy(ak.num(ak.Array(layout))) for layout in array_fields]
+    return all(np.array_equal(counts[0], other) for other in counts[1:])

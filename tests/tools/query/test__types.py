@@ -1,6 +1,6 @@
 """Tests for operator construction in ``sidus.tools.query._types``.
 
-Covers only how the three operator enums resolve loose input. ``islogical`` is
+Covers only how the three operator enums resolve raw input. ``islogical`` is
 exercised indirectly, through the logical-grouping cases in ``test__expr.py``.
 """
 
@@ -35,7 +35,7 @@ class TestOperatorConstruction:
             "aggregate-from-value",
         ],
     )
-    def test_operator_resolves_loose_input(self, enum_cls, raw_operator, expected):
+    def test_operator_resolves_raw_input(self, enum_cls, raw_operator, expected):
         """A value, an alias, or an existing member all resolve to that member.
 
         Values are matched case-insensitively, so a query may spell an operator
