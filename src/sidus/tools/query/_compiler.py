@@ -8,115 +8,18 @@ axis, dialect, target table -- belongs on the compiler instance, never on the
 call.
 
 Like the IR, this module stays backend-neutral; :class:`CompiledExpr` is the
-one exception, and is documented below.
+one exception, and is documented below. A compiler is parametrized over its
+artifact type -- the AnnData compiler is a ``BaseCompiler[_AnnDataExpr]`` --
+so ``compile`` keeps its return type through the dispatch.
 """
-
-from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Literal, NoReturn, Protocol, TypeVar
+from typing import Any, ClassVar, Literal, NoReturn, Protocol, Self
 
 from sidus.shared._constants.dataconst import QueryCONST, SpatialCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
-
-T = TypeVar("T")
-
-
-class Compiler(Protocol[T]):
-    """Lowers query expressions into a backend's executable artifact.
-
-    One method per node type. Adding a node to the IR means adding a method
-    here, and ``test__boundaries.py`` asserts the two stay in step.
-    """
-
-    def compile_column(self, expr: Column) -> T:
-        """Compile a column reference."""
-
-    def compile_alias(self, expr: Alias) -> T:
-        """Compile a named expression."""
-
-    def compile_where(self, expr: Where) -> T:
-        """Compile a column-vs-literal comparison."""
-
-    def compile_join(self, expr: Join) -> T:
-        """Compile a boolean combination of predicates."""
-
-    def compile_agg(self, expr: Agg) -> T:
-        """Compile a reduction."""
-
-    def compile_select(self, expr: Select) -> T:
-        """Compile a projection with optional filter and grouping."""
-
-
-class BaseCompiler:
-    """A compiler that rejects every node with a clear message.
-
-    Subclasses override only what they support, so a partial backend fails
-    with "SQLCompiler does not support 'agg' expressions." rather than an
-    ``AttributeError`` from somewhere inside the traversal. Deliberately not an
-    ABC: every method has a working default, and the point is that a subclass
-    may implement as few of them as it likes.
-    """
-
-    UNSUPPORTED: str = "%s does not support %r expressions."
-
-    def _unsupported(self, expr: Expr) -> NoReturn:
-        kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
-        raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
-
-    def compile_column(self, expr: Column) -> Any:
-        """Compile a column reference.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-    def compile_alias(self, expr: Alias) -> Any:
-        """Compile a named expression.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-    def compile_where(self, expr: Where) -> Any:
-        """Compile a column-vs-literal comparison.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-    def compile_join(self, expr: Join) -> Any:
-        """Compile a boolean combination of predicates.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-    def compile_agg(self, expr: Agg) -> Any:
-        """Compile a reduction.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-    def compile_select(self, expr: Select) -> Any:
-        """Compile a projection with optional filter and grouping.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
-        return self._unsupported(expr)
-
-
-class CompileError(ValueError):
-    """Raised when an expression cannot be lowered by a backend."""
 
 
 @dataclass(frozen=True)
@@ -157,7 +60,7 @@ class CompiledExpr:
         """Execute against ``data``."""
         return self.fn(data)
 
-    def replace(self, fn: Callable[[Any], Any], **changes: Any) -> CompiledExpr:
+    def replace(self, fn: Callable[[Any], Any], **changes: Any) -> Self:
         """Return a copy carrying a new executable and optional metadata.
 
         Args:
@@ -173,3 +76,120 @@ class CompiledExpr:
             A new artifact; the original is unchanged.
         """
         return replace(self, fn=fn, **changes)
+
+
+class Compiler[T](Protocol):
+    """Lowers query expressions into a backend's executable artifact.
+
+    One method per node type, plus the ``compile`` entry point that owns
+    traversal. Adding a node to the IR means adding a method here, and
+    ``test__compiler.py`` asserts the two stay in step.
+    """
+
+    def compile(self, expr: Expr) -> T:
+        """Lower any expression, dispatching on its ``kind`` discriminator."""
+
+    def compile_column(self, expr: Column) -> T:
+        """Compile a column reference."""
+
+    def compile_alias(self, expr: Alias) -> T:
+        """Compile a named expression."""
+
+    def compile_where(self, expr: Where) -> T:
+        """Compile a column-vs-literal comparison."""
+
+    def compile_join(self, expr: Join) -> T:
+        """Compile a boolean combination of predicates."""
+
+    def compile_agg(self, expr: Agg) -> T:
+        """Compile a reduction."""
+
+    def compile_select(self, expr: Select) -> T:
+        """Compile a projection with optional filter and grouping."""
+
+
+class BaseCompiler[T]:
+    """A compiler that rejects every node with a clear message.
+
+    Subclasses override only what they support, so a partial backend fails
+    with "SQLCompiler does not support 'agg' expressions." rather than an
+    ``AttributeError`` from somewhere inside the traversal. Deliberately not an
+    ABC: every method has a working default, and the point is that a subclass
+    may implement as few of them as it likes.
+
+    Generic over the artifact type ``T`` a subclass produces, so a fully typed
+    backend subclasses ``BaseCompiler[ItsArtifact]`` and ``compile`` returns
+    that artifact rather than ``Any``.
+    """
+
+    UNSUPPORTED: ClassVar[str] = "%s does not support %r expressions."
+    DISPATCH_PREFIX: ClassVar[str] = "compile_"
+
+    def _unsupported(self, expr: Expr) -> NoReturn:
+        kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
+        raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
+
+    def compile(self, expr: Expr) -> T:
+        """Lower ``expr`` by dispatching on its ``kind`` discriminator.
+
+        The single entry point for a whole tree: ``compile_*`` methods recurse
+        with ``self.compile(child)``, so the IR stays pure data and a subclass
+        never touches dispatch.
+
+        Raises:
+            NotImplementedError: If no ``compile_<kind>`` method exists for
+                ``expr``'s kind, naming the compiler and the node.
+        """
+        kind = getattr(expr, QueryCONST.KIND, None)
+        method = None if kind is None else getattr(self, self.DISPATCH_PREFIX + kind, None)
+        if method is None:
+            return self._unsupported(expr)
+        return method(expr)
+
+    def compile_column(self, expr: Column) -> T:
+        """Compile a column reference.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_alias(self, expr: Alias) -> T:
+        """Compile a named expression.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_where(self, expr: Where) -> T:
+        """Compile a column-vs-literal comparison.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_join(self, expr: Join) -> T:
+        """Compile a boolean combination of predicates.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_agg(self, expr: Agg) -> T:
+        """Compile a reduction.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_select(self, expr: Select) -> T:
+        """Compile a projection with optional filter and grouping.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)

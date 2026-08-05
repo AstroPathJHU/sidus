@@ -1,5 +1,8 @@
 """Miscellaneous exceptions for sidus."""
 
+from typing import ClassVar
+
+from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
 
@@ -34,7 +37,7 @@ class CoordinateSystemError(ValueError):
             super().__init__(self.COORDINATE_SYSTEM % cs)
 
 
-class DeprecatedAndReplacementArgumentError(ValueError):
+class DeprecatedAndReplacementArgumentError(SidusValueError):
     """Raised when both a deprecated argument and its replacement are passed."""
 
     DEPRCATED_AND_REPLACEMENT_ARGUMENT = (
@@ -42,12 +45,42 @@ class DeprecatedAndReplacementArgumentError(ValueError):
     )
 
     def __init__(self, deprecated_arg, replacement_arg):
+        base = (deprecated_arg, replacement_arg)
+        super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, base)
 
-        sidus_logger.error(
-            self.DEPRCATED_AND_REPLACEMENT_ARGUMENT,
-            deprecated_arg,
-            replacement_arg,
-        )
-        super().__init__(
-            self.DEPRCATED_AND_REPLACEMENT_ARGUMENT % (deprecated_arg, replacement_arg)
-        )
+
+class CompileError(SidusValueError):
+    """Raised when an expression cannot be lowered by a backend."""
+
+    MIXED_AXIS: ClassVar[str] = (
+        "Cannot combine predicates on different axes (%s and %s). Reduce one "
+        "to the other's axis first."
+    )
+    MIXED_SOURCE: ClassVar[str] = (
+        "Cannot combine ragged predicates from different sources (%r and %r); "
+        "they have incompatible layouts. Reduce one with an 'any'/'all' "
+        "aggregation first."
+    )
+    RAGGED_FILTER: ClassVar[str] = (
+        "Cannot filter the flat column %r with a ragged predicate from %r. "
+        "Wrap the predicate in an 'any' or 'all' aggregation to reduce it to "
+        "the %r axis first."
+    )
+    NOT_A_MASK: ClassVar[str] = "A %r expression produces %r, not a boolean mask."
+
+    NOOP_SELECT: ClassVar[str] = (
+        "Select expression has no columns and no filter; nothing to do. "
+        "Got columns=%r and where=%r."
+    )
+    CROSS_AXIS: ClassVar[str] = (
+        "Cross-axis predicate: %s resolves on the '%s' axis but the query joins "
+        "on '%s'. Reduce it to the join axis with an aggregation first."
+    )
+    NO_AGGREGATOR: ClassVar[str] = (
+        "Predicate on %s spans both axes and would produce a two-dimensional "
+        "mask. Add an aggregator ('mean', 'any', 'all') to reduce it to the "
+        "'%s' axis."
+    )
+
+    def __init__(self, msg: str, base: tuple | list):
+        super().__init__(msg, base)

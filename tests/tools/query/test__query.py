@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
+from sidus.logging.exceptions import CompileError
 from sidus.tools.query._query import TablesFilter, TablesSelector
 from sidus.tools.query._query_config import Query
 
@@ -183,7 +184,7 @@ class TestTablesFilter:
         self, mock_adata: AnnData, groups, axis
     ):
         """A predicate on the other axis is rejected before broadcasting."""
-        with pytest.raises(NotImplementedError, match="Cross-axis"):
+        with pytest.raises(CompileError, match="Cross-axis"):
             TablesFilter(mock_adata, groups=groups, axis=axis).get_group_masks()
 
 

@@ -181,7 +181,7 @@ class TestQuerySerialization:
         """A query reconstructs from its serialized form.
 
         Node-type preservation inside the map is asserted once, over a wider
-        set of trees, in ``test__boundaries.py``; what is specific here is that
+        set of trees, in ``test__expr.py``; what is specific here is that
         the facade survives the trip alongside it.
         """
         original = Query(column={"score": {"agg": "mean"}}, groupby="phenotype")

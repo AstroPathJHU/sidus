@@ -10,7 +10,11 @@ from sidus.logging.exceptions._element_lookup import (
     ElementTypeError,
     TableRegionKeyMismatchError,
 )
-from sidus.logging.exceptions._misc import ColumnInputError, CoordinateSystemError
+from sidus.logging.exceptions._misc import (
+    ColumnInputError,
+    CompileError,
+    CoordinateSystemError,
+)
 from sidus.logging.exceptions._paths import (
     InvalidAstroPathSampleIDError,
     InvalidInputPathError,
@@ -21,6 +25,7 @@ from sidus.logging.exceptions._paths import (
 __all__ = [
     "AnnotationTableLookupError",
     "ColumnInputError",
+    "CompileError",
     "CoordinateSystemError",
     "DirectElementAssignmentError",
     "ElementInputTypeError",

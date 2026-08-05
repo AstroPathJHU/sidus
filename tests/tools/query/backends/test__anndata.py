@@ -11,10 +11,10 @@ import pandas as pd
 import pytest
 from scipy.sparse import csr_matrix
 
-from sidus.tools.query._compiler import CompileError
+from sidus.logging.exceptions import CompileError
 from sidus.tools.query._expr import Agg, Select, agg, and_, col, not_, or_, select, where
 from sidus.tools.query._types import AggregateOperator
-from sidus.tools.query.backends._anndata import AnnDataCompiler
+from sidus.tools.query.backends._anndata import AnnDataEngine
 
 
 class TestWhereEvaluation:
@@ -23,7 +23,7 @@ class TestWhereEvaluation:
     def test_in_operator_masks_matching_rows(self, mock_adata):
         """A sequence value compiles to an IN mask."""
         expr = where(field="group", value=["A"])
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
 
     @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
@@ -34,7 +34,7 @@ class TestWhereEvaluation:
         this asserts what the backend does with such a node.
         """
         expr = where(field="group", value=value)
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), [True] * 4)
 
     @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ class TestWhereEvaluation:
         path; the awkward path is covered by ``TestRaggedSemantics``.
         """
         out = where(field="score", value=value, operator=operator)
-        out = out.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(out)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
     def test_falsy_value_is_a_real_constraint(self, mock_adata):
@@ -70,14 +70,14 @@ class TestWhereEvaluation:
         through the class and raised ``AttributeError`` on any falsy value.
         """
         expr = where(field="score", value=0, operator="in")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), [False] * 4)
 
     def test_evaluation_does_not_mutate_the_source_column(self, mock_adata):
         """Compiling and running a query leaves caller-owned data unchanged."""
         before = mock_adata.obs["group"].copy()
         expr = where(field="group", value=["A"])
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
         np.testing.assert_array_equal(np.asarray(mock_adata.obs["group"]), np.asarray(before))
 
@@ -114,7 +114,7 @@ class TestJoinEvaluation:
     def test_logical_operators(self, mock_adata, build, expected):
         """AND, OR and NOT combine masks as expected."""
         expr = build()
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
     def test_rejects_predicates_on_different_axes(self, mock_adata):
@@ -124,7 +124,7 @@ class TestJoinEvaluation:
             where(field="gene_id", value=["ENSG1"]),
         )
         with pytest.raises(CompileError, match="different axes"):
-            mixed.compile(AnnDataCompiler(mock_adata))
+            AnnDataEngine(mock_adata).compile(mixed)
 
 
 class TestCompileOnceExecuteMany:
@@ -133,7 +133,7 @@ class TestCompileOnceExecuteMany:
     def test_one_artifact_runs_against_two_tables(self, mock_adata, mock_adata_awkward):
         """A plan compiled against a schema executes on any table sharing it."""
         expr = where(field="group", value=["A"])
-        compiled = expr.compile(AnnDataCompiler(mock_adata))
+        compiled = AnnDataEngine(mock_adata).compile(expr)
 
         np.testing.assert_array_equal(
             np.asarray(compiled(mock_adata)), [True, False, True, False]
@@ -145,13 +145,13 @@ class TestCompileOnceExecuteMany:
     def test_compiled_metadata_describes_the_result(self, mock_adata):
         """The artifact carries the axis, raggedness and kind callers need."""
         expr = where(field="group", value=["A"])
-        compiled = expr.compile(AnnDataCompiler(mock_adata))
+        compiled = AnnDataEngine(mock_adata).compile(expr)
         assert (compiled.axis, compiled.is_awkfield, compiled.kind) == ("obs", False, "mask")
 
     def test_var_columns_report_the_var_axis(self, mock_adata):
         """Axis comes from the resolved storage location."""
         expr = where(field="gene_id", value=["ENSG1"])
-        compiled = expr.compile(AnnDataCompiler(mock_adata))
+        compiled = AnnDataEngine(mock_adata).compile(expr)
         assert compiled.axis == "var"
 
 
@@ -161,7 +161,7 @@ class TestColumnSelection:
     def test_selects_obs_column(self, mock_adata):
         """An obs column reads from obs."""
         expr = col("group")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
 
     def test_selects_var_column_via_layer(self, mock_adata):
@@ -172,19 +172,19 @@ class TestColumnSelection:
         ``var_column`` lookup.
         """
         expr = col("ENSG1", var_column="gene_id", layer_name="normalized")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), [100, 103, 106, 109])
 
     def test_selects_named_layer(self, mock_adata):
         """A layer name reads the whole layer."""
         expr = col(layer_name="normalized")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         assert np.asarray(out).shape == (4, 3)
 
     def test_aliases_are_transparent_in_memory(self, mock_adata):
         """An alias compiles to its underlying expression."""
         expr = col("group").alias("g")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
 
 
@@ -194,7 +194,7 @@ class TestReadsAreNotCopied:
     def test_a_metadata_read_shares_the_frame_buffer(self, mock_adata):
         """An obs column is read as ``df[k].array``, not copied out of it."""
         expr = col("score")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         assert np.shares_memory(np.asarray(out), mock_adata.obs["score"].to_numpy())
 
     def test_a_feature_read_is_a_view_into_the_layer(self, mock_adata):
@@ -204,7 +204,7 @@ class TestReadsAreNotCopied:
         and then need ravelling back to one dimension.
         """
         expr = col("var2")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         assert np.shares_memory(out, mock_adata.X)
 
     def test_a_categorical_is_not_densified_to_objects(self, mock_adata):
@@ -214,7 +214,7 @@ class TestReadsAreNotCopied:
         object array first, which is what the pandas dispatch avoids.
         """
         expr = col("group")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
         assert isinstance(out, pd.Categorical)
 
     def test_reading_a_sparse_layer_leaves_the_stored_matrix_alone(self, mock_adata):
@@ -236,7 +236,7 @@ class TestReadsAreNotCopied:
         before = mock_adata.layers["sparse"].nnz
 
         expr = col(layer_name="sparse")
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
 
         assert mock_adata.layers["sparse"].nnz == before
         assert isinstance(out, np.ndarray)
@@ -248,7 +248,7 @@ class TestInstanceKeyIndex:
     def test_a_scalar_key_labels_the_projection(self, mock_adata):
         """The result carries the join key, not the table's own labels."""
         expr = Select(columns=(col("score", instance_key="cell_id"),))
-        out = expr.compile(AnnDataCompiler(mock_adata))(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(expr)
 
         assert isinstance(out, pd.Series)
         np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"])
@@ -256,7 +256,7 @@ class TestInstanceKeyIndex:
     def test_a_multi_column_projection_is_labeled_too(self, mock_adata):
         """One key labels the whole frame, whichever column names it."""
         plan = Select(columns=(col("group"), col("score", instance_key="cell_id")))
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
 
         assert list(out.columns) == ["group", "score"]
@@ -269,7 +269,7 @@ class TestInstanceKeyIndex:
         be, which is why the field accepts a pair.
         """
         plan = Select(columns=(col("score", instance_key=("regions", "cell_id")),))
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
 
         assert isinstance(out.index, pd.MultiIndex)
@@ -282,7 +282,7 @@ class TestSelectEvaluation:
     def test_select_applies_the_filter(self, mock_adata):
         """The projected column is masked by the predicate."""
         plan = select(field="group", value=["A", "B"])
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
         np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A"])
 
@@ -290,21 +290,21 @@ class TestSelectEvaluation:
     def test_noop_filter_returns_the_whole_column(self, mock_adata, value):
         """A no-op predicate selects everything."""
         plan = select(field="group", value=value)
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
         np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
 
     def test_select_without_a_filter_returns_the_column(self, mock_adata):
         """No predicate means no masking."""
         plan = select(field="score")
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
         np.testing.assert_array_equal(np.asarray(out), [1, 2, 3, 4])
 
     def test_multiple_projections_return_one_frame(self, mock_adata):
         """A multi-column projection yields one frame, a column per field."""
         plan = Select(columns=(col("group"), col("score")))
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
 
         assert list(out.columns) == ["group", "score"]
@@ -322,7 +322,7 @@ class TestSelectEvaluation:
             columns=(col("group"), col("score")),
             where=where(field="group", value=["A"], operator="in"),
         )
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
 
         assert list(out.columns) == ["group", "score"]
@@ -350,14 +350,14 @@ class TestAggEvaluation:
         through itself, recursing until the stack ran out.
         """
         plan = agg("score", operator)
-        expr = plan.compile(AnnDataCompiler(mock_adata))
+        expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
         assert out == expected
 
     def test_flat_reduction_reports_a_scalar(self, mock_adata):
         """The artifact advertises that it no longer has an axis."""
         expr = agg("score", AggregateOperator.MEAN)
-        compiled = expr.compile(AnnDataCompiler(mock_adata))
+        compiled = AnnDataEngine(mock_adata).compile(expr)
         assert (compiled.kind, compiled.axis) == ("scalar", None)
 
 
@@ -371,7 +371,7 @@ class TestRaggedSemantics:
     def test_ragged_column_reports_obs_axis_and_its_source(self, mock_adata_awkward):
         """Raggedness is orthogonal to the axis, not a third axis value."""
         expr = col("awk:a")
-        compiled = expr.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(expr)
         assert (compiled.axis, compiled.is_awkfield, compiled.column_key) == (
             "obs",
             True,
@@ -381,7 +381,7 @@ class TestRaggedSemantics:
     def test_ragged_predicate_masks_element_wise(self, mock_adata_awkward):
         """A comparison over a ragged field keeps the ragged layout."""
         expr = where(field="awk:a", value=5, operator="eq")
-        compiled = expr.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(expr)
         out = compiled(mock_adata_awkward)
         assert ak.to_list(out) == [[False], [False, False], [False, True, False], []]
 
@@ -397,7 +397,7 @@ class TestRaggedSemantics:
             where(field="awk:a", value=5, operator="eq"),
             where(field="awk:c", value=9, operator="eq"),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
         assert ak.to_list(out) == [[False], [False, False], [False, False, False], []]
 
@@ -407,7 +407,7 @@ class TestRaggedSemantics:
             where(field="awk:a", value=4, operator="eq"),
             where(field="awk:c", value=8, operator="eq"),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
         assert ak.to_list(out) == [[False], [False, False], [True, False, False], []]
 
@@ -417,7 +417,7 @@ class TestRaggedSemantics:
             where(field="awk:a", value=5, operator="eq"),
             where(field="group", value=["A"]),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
 
         assert (compiled.is_awkfield, compiled.column_key, compiled.axis) == (
             True,
@@ -438,7 +438,7 @@ class TestRaggedSemantics:
             where(field="awk:b", value=2, operator="eq"),
             where(field="group", value=["A"]),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
         assert ak.to_list(out) == [[False], [False, False], [False, False, False], []]
 
@@ -461,7 +461,7 @@ class TestRaggedSemantics:
             where(field="other:a", value=5, operator="eq"),
         )
         with pytest.raises(CompileError, match="different sources"):
-            plan.compile(AnnDataCompiler(mock_adata_awkward))(mock_adata_awkward)
+            AnnDataEngine(mock_adata_awkward).execute(plan)
 
     def test_combines_ragged_predicates_across_matching_layouts(self, mock_adata_awkward):
         """Two obsm names sharing a layout combine element-wise.
@@ -478,7 +478,7 @@ class TestRaggedSemantics:
             where(field="awk:a", value=5, operator="eq"),
             where(field="other:a", value=5, operator="eq"),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
 
         # Both operands match wherever ``awk:a == 5`` does, since ``other`` is
@@ -495,7 +495,7 @@ class TestRaggedReduction:
             column=where(field="awk:a", value=5, operator="eq"),
             operator=AggregateOperator.ANY,
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         assert (compiled.is_awkfield, compiled.axis, compiled.kind) == (False, "obs", "mask")
 
     def test_any_over_a_single_predicate_matches_the_eager_reduction(self, mock_adata_awkward):
@@ -506,11 +506,9 @@ class TestRaggedReduction:
         to match a plain ``ak.any`` over the raw ragged mask.
         """
         predicate = where(field="awk:a", value=5, operator="eq")
-        ragged = predicate.compile(AnnDataCompiler(mock_adata_awkward))(mock_adata_awkward)
+        ragged = AnnDataEngine(mock_adata_awkward).execute(predicate)
         reduced_predicate = Agg(column=predicate, operator=AggregateOperator.ANY)
-        reduced = reduced_predicate.compile(AnnDataCompiler(mock_adata_awkward))(
-            mock_adata_awkward
-        )
+        reduced = AnnDataEngine(mock_adata_awkward).execute(reduced_predicate)
         # The eager reduction is the reference, since it is the simplest and most
         np.testing.assert_array_equal(np.asarray(reduced), np.asarray(ak.any(ragged, axis=1)))
         np.testing.assert_array_equal(np.asarray(reduced), [False, False, True, False])
@@ -520,12 +518,9 @@ class TestRaggedReduction:
         predicate = where(field="awk:a", value=5, operator="eq")
         any_predicate = Agg(column=predicate, operator=AggregateOperator.ANY)
         all_predicate = Agg(column=predicate, operator=AggregateOperator.ALL)
-        any_out = any_predicate.compile(AnnDataCompiler(mock_adata_awkward))(
-            mock_adata_awkward
-        )
-        all_out = all_predicate.compile(AnnDataCompiler(mock_adata_awkward))(
-            mock_adata_awkward
-        )
+        engine = AnnDataEngine(mock_adata_awkward)
+        any_out = engine.execute(any_predicate)
+        all_out = engine.execute(all_predicate)
         assert bool(np.asarray(any_out)[-1]) is False
         assert bool(np.asarray(all_out)[-1]) is True
 
@@ -536,7 +531,7 @@ class TestRaggedReduction:
             columns=(col("group"),),
             where=Agg(column=predicate, operator=AggregateOperator.ANY),
         )
-        compiled = plan.compile(AnnDataCompiler(mock_adata_awkward))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
         np.testing.assert_array_equal(np.asarray(out), ["A"])
 
@@ -547,4 +542,4 @@ class TestRaggedReduction:
             where=where(field="awk:a", value=5, operator="eq"),
         )
         with pytest.raises(CompileError, match="Wrap the predicate in an 'any'"):
-            plan.compile(AnnDataCompiler(mock_adata_awkward))
+            AnnDataEngine(mock_adata_awkward).compile(plan)

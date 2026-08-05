@@ -7,7 +7,9 @@ what allows a second backend, such as a SQL compiler, to consume the same tree.
 
 Nodes carry a ``kind`` discriminator so a tree round-trips through
 ``model_dump()`` / ``model_validate()`` with its concrete node types
-intact (a plan has to be serializable to be handed to a database).
+intact (a plan has to be serializable to be handed to a database). The same
+discriminator is what a compiler dispatches on -- the IR owns no compilation
+(see :mod:`sidus.tools.query._compiler`).
 
 The raw grammar users write, a string, a mapping, or a list of those,
 is normalized here by :meth:`Select.parse_where`, :meth:`Select.parse_columns`
@@ -22,16 +24,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from numbers import Number
 from types import MappingProxyType
-from typing import (
-    TYPE_CHECKING,
-    Annotated,
-    Any,
-    ClassVar,
-    Literal,
-    NamedTuple,
-    Self,
-    TypeVar,
-)
+from typing import Annotated, Any, ClassVar, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -40,11 +33,6 @@ from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._utils import _is_seq
-
-if TYPE_CHECKING:  # pragma: no cover - import cycle guard
-    from sidus.tools.query._compiler import Compiler
-
-T = TypeVar("T")
 
 
 class Entry(NamedTuple):
@@ -71,15 +59,6 @@ class Expr(BaseModel):
         """Keys that configure this node, excluding the ``kind`` discriminator."""
         return frozenset(cls.model_fields) - {QueryCONST.KIND}
 
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this expression using the given compiler.
-
-        Raises:
-            NotImplementedError: Always. Every concrete node overrides this to
-                dispatch to the compiler method for its type.
-        """
-        raise NotImplementedError
-
     def alias(self, name: str) -> Alias:
         """Return this expression bound to an output ``name``."""
         return Alias(expression=self, name=name)
@@ -91,7 +70,7 @@ class Expr(BaseModel):
             This expression first, then each descendant.
         """
         yield self
-        for name in type(self).model_fields:
+        for name in type(self).model_fields:  # pylint: disable=not-an-iterable
             value = getattr(self, name, None)
             children = value if isinstance(value, tuple) else (value,)
             for child in children:
@@ -108,7 +87,7 @@ class Expr(BaseModel):
         return (node for node in self.walk() if isinstance(node, Column))
 
 
-class ValueExpression(Expr):  # pylint: disable=abstract-method
+class ValueExpression(Expr):
     """An expression that evaluates to a value, so it may be projected.
 
     The mirror of :class:`~.PredicateExpression`: these two bases state
@@ -148,10 +127,6 @@ class Alias(ValueExpression):
     expression: Expression
     name: str
     kind: Literal["alias"] = QueryCONST.ALIAS
-
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this alias using the given compiler."""
-        return compiler.compile_alias(self)
 
 
 class Column(ValueExpression):
@@ -212,10 +187,6 @@ class Column(ValueExpression):
             QueryCONST.FIELD: field
         }
 
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this column expression using the given compiler."""
-        return compiler.compile_column(self)
-
     @property
     def column_key(self) -> str | None:
         """Return the key that uniquely identifies this column in a store.
@@ -250,10 +221,11 @@ class Column(ValueExpression):
         )
 
 
-class PredicateExpression(Expr):  # pylint: disable=abstract-method
+class PredicateExpression(Expr):
     """An expression that evaluates to a boolean mask.
 
-    An intermediate base -- concrete predicates below supply ``compile``.
+    An intermediate base; compilation is dispatched on ``kind`` by the
+    compiler.
     """
 
     INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
@@ -283,10 +255,11 @@ class PredicateExpression(Expr):  # pylint: disable=abstract-method
         raise TypeError(self.INVALID_BOOL)
 
 
-class ColumnClause(Expr):  # pylint: disable=abstract-method
+class ColumnClause(Expr):
     """A clause that applies to a single column.
 
-    An intermediate base -- concrete clauses below supply ``compile``.
+    An intermediate base; compilation is dispatched on ``kind`` by the
+    compiler.
     """
 
     # Widened from ``Column`` so a reduced value can be compared to a literal:
@@ -317,10 +290,6 @@ class Where(ColumnClause, PredicateExpression):
     value: Any = None
     operator: Operator = Operator.EQ
     kind: Literal["where"] = QueryCONST.WHERE
-
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this comparison using the given compiler."""
-        return compiler.compile_where(self)
 
     def is_noop(self) -> bool:
         """Return whether this predicate leaves the query unconstrained.
@@ -417,10 +386,6 @@ class Agg(ValueExpression, PredicateExpression):
 
     model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
 
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this aggregation using the given compiler."""
-        return compiler.compile_agg(self)
-
 
 class Join(PredicateExpression):
     """A boolean combination of predicates."""
@@ -432,10 +397,6 @@ class Join(PredicateExpression):
     operands: tuple[Predicate, ...]
     operator: LogicalOperator = LogicalOperator.AND
     kind: Literal["join"] = QueryCONST.JOIN
-
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this boolean expression using the given compiler."""
-        return compiler.compile_join(self)
 
     @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
@@ -596,10 +557,6 @@ class Select(Expr):
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
     kind: Literal["select"] = QueryCONST.SELECT
-
-    def compile(self, compiler: Compiler[T]) -> T:
-        """Compile this selection using the given compiler."""
-        return compiler.compile_select(self)
 
     @classmethod
     def parse(cls, obj: Any) -> Select:

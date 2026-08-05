@@ -4,7 +4,7 @@ Checks if a node was added without a matching compiler method is added.
 """
 
 import inspect
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -48,29 +48,29 @@ class NullCompiler(BaseCompiler):
     def compile_alias(self, expr: Alias) -> str | list[Any]:
         """Record the alias and descend into the aliased expression."""
         self._visit(expr)
-        return expr.expression.compile(self)
+        return self.compile(expr.expression)
 
     def compile_where(self, expr: Where) -> str | list[Any]:
         """Record the comparison and descend into its column."""
         self._visit(expr)
-        return expr.column.compile(self) if expr.column else "where"
+        return self.compile(expr.column) if expr.column else "where"
 
     def compile_join(self, expr: Join) -> list[Any]:
         """Record the join and descend into each operand."""
         self._visit(expr)
-        return [operand.compile(self) for operand in expr.operands]
+        return [self.compile(operand) for operand in expr.operands]
 
     def compile_agg(self, expr: Agg) -> str | list[Any]:
         """Record the reduction and descend into its operand."""
         self._visit(expr)
-        return expr.column.compile(self) if expr.column else "agg"
+        return self.compile(expr.column) if expr.column else "agg"
 
     def compile_select(self, expr: Select) -> list[Any]:
         """Record the select and descend into projection and filter."""
         self._visit(expr)
-        out = [column.compile(self) for column in expr.columns]
+        out = [self.compile(column) for column in expr.columns]
         if expr.where is not None:
-            expr.where.compile(self)
+            self.compile(expr.where)
         return out
 
 
@@ -109,10 +109,41 @@ class TestCompilerContract:
         }
         assert nodes == methods
 
-    def test_every_node_overrides_the_base_compile(self):
-        """No node may inherit ``Expr.compile``, which only raises."""
+    def test_ir_nodes_do_not_own_compilation(self):
+        """The IR is pure data: no node class carries a ``compile`` method."""
+        assert not hasattr(Expr, "compile")
         for cls in self._expr_node_types():
-            assert cls.compile is not Expr.compile, f"{cls.__name__} has no compile()"
+            assert "compile" not in vars(cls), f"{cls.__name__} owns compile()"
+
+    def test_base_compiler_dispatches_every_kind(self):
+        """``BaseCompiler.compile`` routes every node kind to its method.
+
+        The bare base rejects everything, so reaching each kind's well-worded
+        refusal through ``compile`` proves the dispatch found the method.
+        """
+        nodes = (
+            col("x"),
+            col("x").alias("s"),
+            where(field="x", value=1),
+            and_(where(field="x", value=1), where(field="y", value=2)),
+            Agg(column=col("x"), operator=AggregateOperator.ANY),
+            Select(),
+        )
+        assert {node.kind for node in nodes} == {
+            cls.model_fields["kind"].default for cls in self._expr_node_types()
+        }
+        for node in nodes:
+            with pytest.raises(NotImplementedError, match=f"'{node.kind}'"):
+                BaseCompiler().compile(node)
+
+    def test_compile_rejects_an_unregistered_kind_by_name(self):
+        """A node with no ``compile_<kind>`` method still fails with the named message."""
+
+        class Rogue(Expr):
+            kind: Literal["rogue"] = "rogue"
+
+        with pytest.raises(NotImplementedError, match="does not support 'rogue'"):
+            BaseCompiler().compile(Rogue())
 
     def test_null_compiler_traverses_a_nested_tree(self):
         """A backend-agnostic visitor reaches every node without a data store.
@@ -132,7 +163,7 @@ class TestCompilerContract:
             groupby=(col("group"),),
         )
         compiler = NullCompiler()
-        plan.compile(compiler)
+        compiler.compile(plan)
 
         assert compiler.visited[0] == "select"
         assert set(compiler.visited) == {"select", "alias", "column", "agg", "join", "where"}
@@ -145,9 +176,9 @@ class TestCompilerContract:
                 """Support only column references."""
                 return "ok"
 
-        assert col("x").compile(PartialCompiler()) == "ok"
+        assert PartialCompiler().compile(col("x")) == "ok"
         with pytest.raises(NotImplementedError, match="PartialCompiler does not support"):
-            where(field="x", value=1).compile(PartialCompiler())
+            PartialCompiler().compile(where(field="x", value=1))
 
 
 class TestCompiledExpr:

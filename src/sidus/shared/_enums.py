@@ -3,7 +3,7 @@
 Kept free of array/storage dependencies so that modules which must stay
 backend-neutral -- notably the query expression IR in
 :mod:`sidus.tools.query._expr` -- can import these without pulling in
-``anndata``. See ``tests/tools/query/test__boundaries.py``.
+``anndata``. See ``tests/tools/query/test__compiler.py``.
 """
 
 from enum import StrEnum

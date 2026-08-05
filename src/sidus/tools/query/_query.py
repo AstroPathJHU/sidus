@@ -1,14 +1,12 @@
-"""Applies query configurations to AnnData tables.
+"""Front ends applying user query configurations to AnnData tables.
 
-Both entry points compile their configuration once through
-:class:`~sidus.tools.query.backends._anndata.AnnDataCompiler` and then execute
-it. The compiled artifact reports which axis it aligns to and whether it is
-ragged, so the axis bookkeeping these classes used to do by hand -- grouping
-predicates by axis, deciding when to reduce a ragged mask -- is now read off
-the artifact rather than reconstructed.
+Both entry points normalize raw user grammar into a :class:`Query` and apply
+the sidus-domain rewrites -- constraining a query to a sample -- before
+delegating to the backend engine
+(:class:`~sidus.tools.query.backends._anndata.AnnDataEngine`). Compilation,
+alignment checking, and execution mechanics live on the engine; nothing here
+touches storage.
 """
-
-from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
@@ -19,52 +17,24 @@ import pandas as pd
 from anndata import AnnData
 
 from sidus.shared._constants.pkgconst import AnnDataCONST
-from sidus.tools.query._compiler import CompiledExpr
 from sidus.tools.query._query_config import Query
-from sidus.tools.query.backends._anndata import AnnDataCompiler, _AnnDataExpr
+from sidus.tools.query.backends._anndata import AnnDataEngine
+from sidus.tools.query.backends._base import QueryEngine
 from sidus.utils._tables import get_sampleid, get_sidus_keys
 
-CROSS_AXIS = (
-    "Cross-axis predicate: %s resolves on the '%s' axis but the query joins on "
-    "'%s'. Reduce it to the join axis with an aggregation first."
-)
-NO_AGGREGATOR = (
-    "Predicate on %s spans both axes and would produce a two-dimensional mask. "
-    "Add an aggregator ('mean', 'any', 'all') to reduce it to the '%s' axis."
-)
 
-
-class _CompiledQuery:
-    """Shared compile-and-check behavior for the two entry points."""
+class _QueryFrontEnd:
+    """Shared construction: one backend engine per ``(table, axis)`` pair."""
 
     def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
         self.table = table
         self.axis = axis
-        self.compiler = AnnDataCompiler(table, axis=axis)
-
-    def _check_alignment(self, compiled: CompiledExpr, name: str) -> None:
-        """Reject a predicate that cannot produce a mask on the join axis.
-
-        The sole source of both errors :meth:`TablesFilter.get_group_masks`
-        documents.
-
-        Args:
-            compiled: The compiled predicate to check.
-            name: How to name the predicate in the error message.
-
-        Raises:
-            ValueError: If the predicate aligns to no axis, meaning it spans
-                both and would produce a two-dimensional mask.
-            NotImplementedError: If it aligns to the axis this query does not
-                join on.
-        """
-        if compiled.axis is None:
-            raise ValueError(NO_AGGREGATOR % (name, self.axis))
-        if compiled.axis != self.axis:
-            raise NotImplementedError(CROSS_AXIS % (name, compiled.axis, self.axis))
+        # Annotated as the seam, not the concrete engine: the front end may
+        # only use what every backend provides.
+        self.engine: QueryEngine = AnnDataEngine(table, axis=axis)
 
 
-class TablesFilter(_CompiledQuery):
+class TablesFilter(_QueryFrontEnd):
     """Builds axis-aligned masks from a group query.
 
     Args:
@@ -123,15 +93,6 @@ class TablesFilter(_CompiledQuery):
             return Query(groups=sample_filter)
         return Query(where=query.map.where, groups=sample_filter)
 
-    def _as_indexed_series(self, values: np.ndarray | pd.Series) -> pd.Series:
-        """Return ``values`` as a mask labeled by the axis it aligns to."""
-        indices = (
-            self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
-        )
-        if isinstance(values, pd.Series):
-            return values.set_axis(indices)
-        return pd.Series(np.asarray(values), index=indices)
-
     def get_group_masks(
         self, mask: np.ndarray | pd.Series | None = None
     ) -> tuple[pd.Series | None, ak.Array | None]:
@@ -147,28 +108,19 @@ class TablesFilter(_CompiledQuery):
             detail the reduced mask cannot express.
 
         Raises:
-            ValueError: If a predicate spans both axes without an aggregator.
-            NotImplementedError: If a predicate resolves on the other axis.
+            CompileError: If a predicate spans both axes without an
+                aggregator, or resolves on the axis this query does not
+                join on.
         """
         predicate = self.query.map.where
-        if predicate is None:
-            resolved = None if mask is None else self._as_indexed_series(mask)
-            return resolved, None
-        #
-        compiled = predicate.compile(self.compiler)
-        self._check_alignment(compiled, self.query.as_string() or repr(self.axis))
-        #
-        result = compiled(self.table)
-        ragged = result if compiled.is_awkfield else None
-        flat = ak.any(result, axis=1) if compiled.is_awkfield else result
-        #
-        out = self._as_indexed_series(flat)
-        if mask is not None:
-            out &= self._as_indexed_series(mask)
-        return out, ragged
+        return self.engine.filter_masks(
+            predicate,
+            mask=mask,
+            name="" if predicate is None else self.query.as_string() or repr(self.axis),
+        )
 
 
-class TablesSelector(_CompiledQuery):
+class TablesSelector(_QueryFrontEnd):
     """Selects data from a table for a column query.
 
     Args:
@@ -196,30 +148,6 @@ class TablesSelector(_CompiledQuery):
         self.awkward_mask = awkward_mask
         self.query = Query(column=column, **kwargs)
 
-    def _apply_mask(self, values: Any, compiled: _AnnDataExpr | None = None) -> Any:
-        """Restrict ``values`` to the mask, along the axis being selected.
-
-        Applied *after* the read rather than by narrowing the table first.
-        Restricting the table builds an AnnData view, which materializes the
-        whole of a layer before a single column is taken out of it, and -- more
-        importantly -- re-indexes the axis that ``awkward_mask`` is aligned to.
-
-        Args:
-            values: The values read for the projection.
-            compiled: The artifact that produced them, or ``None`` for the
-                primary matrix, which spans both axes by definition.
-        """
-        if self.mask is None:
-            return values
-        selector = np.asarray(self.mask)
-        #
-        spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_awkfield
-        )
-        if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
-        return values[selector]
-
     def select_from_queries(self) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the selected data.
 
@@ -232,15 +160,6 @@ class TablesSelector(_CompiledQuery):
             primary matrix, which is what a caller asking only for a layer
             expects.
         """
-        if not self.query.map.columns:
-            return self._apply_mask(self.table.X)
-        #
-        compiled = self.query.map.compile(self.compiler)
-        values = compiled(self.table)
-        #
-        # The ragged mask selects *within* each row and leaves the outer length
-        # alone; the flat mask then drops rows. Both were built against the
-        # unrestricted table, so this order is the only one that lines up.
-        if compiled.is_awkfield and self.awkward_mask is not None:
-            values = values[self.awkward_mask]
-        return self._apply_mask(values, compiled)
+        return self.engine.select(
+            self.query.map, mask=self.mask, ragged_mask=self.awkward_mask
+        )

@@ -8,8 +8,6 @@ configuration into its query part and everything else.
 The map itself is the IR; nothing here evaluates it.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, ClassVar, Self
 from uuid import UUID, uuid4
