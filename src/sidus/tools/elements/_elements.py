@@ -434,8 +434,6 @@ class BaseElement:
         self._repr_section(p, "Properties", dict(self._iter_fields()))
         self._repr_section(p, "Keyword Arguments", self.kwargs)
         self._repr_section(p, "Spatial Context", dict(self._iter_fields(self._context)))
-        if hasattr(self, "query") and self.query is not None and isinstance(self.query, Query):
-            self._repr_section(p, "Query", self.query.model_dump(exclude_none=True))
 
     def _iter_fields(
         self, field_names: Sequence[str] | None = None
@@ -485,6 +483,17 @@ class AnnotatedElement(BaseElement):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.query = Query(self.query)
+
+    def _repr_pretty_(self, p, cycle):
+        """Subclass using super() to inherit formatting."""
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        #
+        super()._repr_pretty_(p, cycle)
+        #
+        if hasattr(self, "query") and self.query is not None and isinstance(self.query, Query):
+            self._repr_section(p, "Query", self.query.model_dump(exclude_none=True))
 
 
 @dataclass(repr=False)

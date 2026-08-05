@@ -20,7 +20,7 @@ from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import ApplyTransformsToImages, apply_transforms_to_points
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
-from sidus.utils._spatial import BBox
+from sidus.utils._spatial import BBox, _get_bbox_edges
 from sidus.utils.image_utils import ImageProperties, _validate_image_scale
 
 
@@ -48,42 +48,6 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
         kwargs.setdefault(SpatialCONST.DIMS, SpatialCONST.IMAGE_DIMS_2D)
     #
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
-
-
-def _get_bbox_edges(min_samples: int, max_samples: int, props: ImageProperties):
-    """Get edge points of the input image bounding box in physical space."""
-    #
-    bbox = props.bbox_physical
-    #
-    edge_min = bbox[:, 0]
-    edge_max = bbox[:, 1]
-    #
-    n_samples = np.clip(
-        int(np.sqrt(props.shape[0] * props.shape[1])), min_samples, max_samples
-    )
-    #
-    y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
-    x_edges = np.linspace(edge_min[1], edge_max[1], n_samples)
-    #
-    yy = np.linspace(edge_min[0], edge_max[0], n_samples)
-    xx = np.linspace(edge_min[1], edge_max[1], n_samples)
-    #
-    y_edges = np.concatenate(
-        (
-            np.full_like(xx, edge_min[0]),
-            np.full_like(xx, edge_max[0]),
-            np.tile(yy, 2),
-        )
-    )
-    x_edges = np.concatenate(
-        (
-            np.tile(xx, 2),
-            np.full_like(yy, edge_min[1]),
-            np.full_like(yy, edge_max[1]),
-        )
-    )
-    #
-    return y_edges, x_edges
 
 
 class ImageHandler(DataHandlerBase):

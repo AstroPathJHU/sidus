@@ -198,16 +198,18 @@ class Column(ValueExpression):
         query always represents the same underlying data, regardless of the
         backend used to resolve it.
         """
+        is_none = self.table_key is None
+        is_str = isinstance(self.table_key, str)
+        # pylint: disable=unsupported-membership-test
         if self.var_column is not None and (
-            self.table_key is None or AnnDataCONST.VAR in self.table_key
+            is_none or (is_str and AnnDataCONST.VAR in self.table_key)
         ):
             return self.var_column
         #
         if self.field is None and (
-            self.table_key is None
-            or all(v not in self.table_key for v in (AnnDataCONST.VAR, AnnDataCONST.OBS))
+            is_none or (is_str and all(v not in self.table_key for v in AnnDataCONST.AXES))
         ):
-            if self.table_key is None or AnnDataCONST.LAYERS in self.table_key:
+            if is_none or (is_str and AnnDataCONST.LAYERS in self.table_key):
                 return None if self.layer_name == AnnDataCONST.X else self.layer_name
             if self.layer_name is not None:
                 return self.layer_name

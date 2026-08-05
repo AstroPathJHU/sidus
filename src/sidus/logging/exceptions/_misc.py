@@ -81,6 +81,3 @@ class CompileError(SidusValueError):
         "mask. Add an aggregator ('mean', 'any', 'all') to reduce it to the "
         "'%s' axis."
     )
-
-    def __init__(self, msg: str, base: tuple | list):
-        super().__init__(msg, base)

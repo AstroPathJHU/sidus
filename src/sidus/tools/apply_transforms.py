@@ -26,7 +26,7 @@ from sidus.shared._constants import DCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
 from sidus.tools._image_grid import make_image_grid_2d
-from sidus.utils._spatial import BBox, _validate_transforms
+from sidus.utils._spatial import BBox, _get_bbox_edges, _validate_transforms
 from sidus.utils._utils import _as_2d
 from sidus.utils.image_utils import ImageProperties, _get_image_mask_from_datatree
 
@@ -317,41 +317,6 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         self._properties = ImageProperties.from_spatial_image(self._image)
 
-    def _get_bbox_edges(self, min_samples: int, max_samples: int):
-        """Get edge points of the input image bounding box in physical space."""
-        #
-        image_shape = np.asarray(self._image.shape[-2:], dtype=np.float64)
-
-        edge_min = self._properties.origin - self._properties.spacing / 2.0
-        edge_max = self._properties.origin + self._properties.spacing * (image_shape - 0.5)
-        #
-        n_samples = np.clip(
-            int(np.sqrt(image_shape[0] * image_shape[1])), min_samples, max_samples
-        )
-        #
-        y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
-        x_edges = np.linspace(edge_min[1], edge_max[1], n_samples)
-        #
-        yy = np.linspace(edge_min[0], edge_max[0], n_samples)
-        xx = np.linspace(edge_min[1], edge_max[1], n_samples)
-        #
-        y_edges = np.concatenate(
-            (
-                np.full_like(xx, edge_min[0]),
-                np.full_like(xx, edge_max[0]),
-                np.tile(yy, 2),
-            )
-        )
-        x_edges = np.concatenate(
-            (
-                np.tile(xx, 2),
-                np.full_like(yy, edge_min[1]),
-                np.full_like(yy, edge_max[1]),
-            )
-        )
-        #
-        return y_edges, x_edges
-
     def _infer_output_domain(
         self, min_samples: int = 32, max_samples: int = 256
     ) -> dict[str, np.ndarray | tuple[int, int]]:
@@ -364,7 +329,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             tuple of (y, x) shape of the output image in pixels
             and origin (y, x) physical-space origin of the output image
         """
-        y_edges, x_edges = self._get_bbox_edges(min_samples, max_samples)
+        y_edges, x_edges = _get_bbox_edges(min_samples, max_samples, self._properties)
 
         y_trans, x_trans = self.apply_transforms_to_points(y_edges, x_edges, inverse=False)
         #
