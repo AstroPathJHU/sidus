@@ -52,6 +52,11 @@ class DeprecatedAndReplacementArgumentError(SidusValueError):
 class CompileError(SidusValueError):
     """Raised when an expression cannot be lowered by a backend."""
 
+    MISSING_FIELD: ClassVar[str] = (
+        "Field %r not found in table key %r. Check that the field is present "
+        "in the table and that the correct table key is being used."
+    )
+
     MIXED_AXIS: ClassVar[str] = (
         "Cannot combine predicates on different axes (%s and %s). Reduce one "
         "to the other's axis first."

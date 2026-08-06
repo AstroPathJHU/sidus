@@ -152,7 +152,7 @@ class TestGetOneTableValueKey:
             pytest.param((None, None, "normalized", None), A.layers, id="from layer only"),
             pytest.param((None, None, None, None), A.layers, id="from none only"),
             pytest.param((None, None, "embedding", None), A.obsm, id="layer to obsm"),
-            pytest.param((None, None, None, A.layers), A.layers, id="layer from Acc"),
+            pytest.param((None, None, None, str(A.layers)), A.layers, id="layer from Acc"),
         ],
     )
     def test_verify_table_key_resolves_configured_value_source(

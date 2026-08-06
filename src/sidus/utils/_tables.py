@@ -7,18 +7,8 @@ from collections.abc import Mapping
 import awkward as ak
 import numpy as np
 import pandas as pd
-from anndata import AnnData
+from anndata import AnnData, acc
 from anndata import concat as anndata_concat
-from anndata.acc import (
-    A,
-    GraphMapAcc,
-    LayerAcc,
-    LayerMapAcc,
-    MapAcc,
-    MetaAcc,
-    MultiMapAcc,
-    RefAcc,
-)
 from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
@@ -475,29 +465,31 @@ def _verify_table_key(
     table_key: str | None = None,
     *,
     required: bool = True,
-) -> MetaAcc | MultiMapAcc | GraphMapAcc | LayerAcc | LayerMapAcc | None:
+) -> acc.MetaAcc | acc.MultiMapAcc | acc.GraphMapAcc | acc.LayerAcc | acc.LayerMapAcc | None:
     """Determine where a requested value is stored in an AnnData table."""
     if isinstance(table_key, str):
-        resolved_key = getattr(A, table_key.replace("A.", ""))  # raises if not valid
+        resolved_key = getattr(acc.A, table_key.replace("A.", ""))  # raises if not valid
     # leave below undocumented and str only typing for now.
-    elif table_key is not None and not isinstance(table_key, (MapAcc, RefAcc)):
+    elif table_key is not None and not isinstance(table_key, (acc.MapAcc, acc.RefAcc)):
         expected = "None, string, RefAcc, or MapAcc"
         name = "table_key"
         raise SidusTypeError(name, expected, table_key)
     else:
         resolved_key = table_key
     #
-    if column_key is None and resolved_key in (None, A.layers):
-        return A.layers
+    if column_key is None and resolved_key in (None, acc.A.layers):
+        return acc.A.layers
     if resolved_key is not None:
-        if resolved_key in (A.obs, A.var) and column_key in table[resolved_key[None]]:
+        if resolved_key in (acc.A.obs, acc.A.var) and column_key in table[resolved_key[None]]:
             return resolved_key
         return resolved_key if resolved_key[column_key] in table else None
     #
-    out = [a for a in (A.var, A.obs) if column_key in table[a[None]]]
-    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[column_key] in table])
+    out = [a for a in (acc.A.var, acc.A.obs) if column_key in table[a[None]]]
+    out.extend(
+        [getattr(acc.A, a) for a in acc.A.ATTRS if getattr(acc.A, a)[column_key] in table]
+    )
     pfx = column_key.split(":", 1)
-    out.extend([getattr(A, a) for a in A.ATTRS if getattr(A, a)[pfx[0]] in table])
+    out.extend([getattr(acc.A, a) for a in acc.A.ATTRS if getattr(acc.A, a)[pfx[0]] in table])
     #
     if len(set(out)) == 1:
         return out[0]
@@ -514,7 +506,7 @@ def _verify_table_key(
         f"Arguments: {column_key=!r}, {err} in the input AnnData table. "
         "Please check that the names are correct or specify a 'table_key' to resolve "
         "ambiguous references. Valid inputs for column are "
-        f"keys in {A.ATTRS}. For awkward arrays, use the format 'column:subcolumn'. "
+        f"keys in {acc.A.ATTRS}. For awkward arrays, use the format 'column:subcolumn'. "
         "If the column is in a layer, specify the layer name as the column or layer_name. "
         "To specify a var column, use var_column."
     )

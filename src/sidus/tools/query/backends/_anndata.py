@@ -124,6 +124,8 @@ class _AnnDataExpr(CompiledExpr):
             index = None
         else:
             lookup = table_key[None] if expr.var_column is None else table_key[expr.var_column]
+            if expr.field not in lookup:
+                raise CompileError(CompileError.MISSING_FIELD, (expr.field, table_key))
             index = int(pd.Index(table[lookup]).get_indexer(_as_list(expr.field))[0])
         #
         layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
@@ -623,6 +625,7 @@ class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
             axis=_LogicalEvaluator.axes(operands),
             kind=SpatialCONST.MASK,
             query_axis=self.axis,
+            still_awkward=any(op.is_awkfield for op in operands),
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
@@ -771,6 +774,15 @@ class AnnDataEngine:
         if compiled.axis != self.axis:
             raise CompileError(CompileError.CROSS_AXIS, (name, compiled.axis, self.axis))
 
+    def _as_indexed_series(self, values: np.ndarray | pd.Series) -> pd.Series:
+        """Return ``values`` as a mask labeled by the axis it aligns to."""
+        indices = (
+            self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
+        )
+        if isinstance(values, pd.Series):
+            return values.set_axis(indices)
+        return pd.Series(np.asarray(values), index=indices)
+
     def filter_masks(
         self,
         predicate: Expr | None,
@@ -812,6 +824,37 @@ class AnnDataEngine:
             out &= self._as_indexed_series(mask)
         return out, ragged
 
+    def _apply_mask(
+        self,
+        values: Any,
+        compiled: _AnnDataExpr | None,
+        mask: np.ndarray | pd.Series | None,
+    ) -> Any:
+        """Restrict ``values`` to ``mask``, along the axis being selected.
+
+        Applied *after* the read rather than by narrowing the table first.
+        Restricting the table builds an AnnData view, which materializes the
+        whole of a layer before a single column is taken out of it, and --
+        more importantly -- re-indexes the axis that a ragged mask is aligned
+        to.
+
+        Args:
+            values: The values read for the projection.
+            compiled: The artifact that produced them, or ``None`` for the
+                primary matrix, which spans both axes by definition.
+            mask: The flat mask to apply, or ``None`` for no restriction.
+        """
+        if mask is None:
+            return values
+        selector = np.asarray(mask)
+        #
+        spans_both_axes = compiled is None or (
+            compiled.axis is None and not compiled.is_awkfield
+        )
+        if spans_both_axes and np.ndim(values) > 1:
+            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
+        return values[selector]
+
     def select(
         self,
         plan: Select,
@@ -847,43 +890,3 @@ class AnnDataEngine:
         if compiled.is_awkfield and ragged_mask is not None:
             values = values[ragged_mask]
         return self._apply_mask(values, compiled, mask)
-
-    def _as_indexed_series(self, values: np.ndarray | pd.Series) -> pd.Series:
-        """Return ``values`` as a mask labeled by the axis it aligns to."""
-        indices = (
-            self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
-        )
-        if isinstance(values, pd.Series):
-            return values.set_axis(indices)
-        return pd.Series(np.asarray(values), index=indices)
-
-    def _apply_mask(
-        self,
-        values: Any,
-        compiled: _AnnDataExpr | None,
-        mask: np.ndarray | pd.Series | None,
-    ) -> Any:
-        """Restrict ``values`` to ``mask``, along the axis being selected.
-
-        Applied *after* the read rather than by narrowing the table first.
-        Restricting the table builds an AnnData view, which materializes the
-        whole of a layer before a single column is taken out of it, and --
-        more importantly -- re-indexes the axis that a ragged mask is aligned
-        to.
-
-        Args:
-            values: The values read for the projection.
-            compiled: The artifact that produced them, or ``None`` for the
-                primary matrix, which spans both axes by definition.
-            mask: The flat mask to apply, or ``None`` for no restriction.
-        """
-        if mask is None:
-            return values
-        selector = np.asarray(mask)
-        #
-        spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_awkfield
-        )
-        if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
-        return values[selector]
