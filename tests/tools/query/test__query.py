@@ -354,6 +354,17 @@ class TestTablesFilterSample:
         """A sampleid the table does not carry adds no constraint."""
         assert TablesFilter(mock_adata, sampleid="absent").get_group_masks() == (None, None)
 
+    def test_ignores_a_sample_when_the_table_has_no_sample_column(self, mock_adata: AnnData):
+        """A table without the sample key is filtered as if none were given."""
+        sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]
+        del mock_adata.obs[sample_key]
+
+        mask, _ = TablesFilter(
+            mock_adata, sampleid="test", groups={"group": "A"}
+        ).get_group_masks()
+
+        np.testing.assert_array_equal(mask.to_numpy(), [True, False, True, False])
+
     def test_keeps_an_explicit_sample_predicate(self, mock_adata: AnnData):
         """An existing constraint on the sample key is not duplicated."""
         sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]

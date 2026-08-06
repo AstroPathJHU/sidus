@@ -33,14 +33,16 @@ class CompiledExpr:
             ``None`` if the result is not sample-specific.
         table_key: The table key that produced the result, when ``axis`` is not
             ``None`` or a layer read.
-        column_key: The key of the column that produced the result.
+        column_key: The key for the column to get the result from. This
+            is normalized from a combination of the :class:`~.Column` ``field``,
+            ``var_column``, ``layer_name`` and ``table_key``. ``None`` corresponds
+            to a raw data read (``A.X``).
         layer_name: The layer name the column reads from, or ``None`` for the
-            primary layer.
-        axis: Which table axis the result aligns to, or ``None`` for a scalar.
-        query_axis: Which table axis the query was executed against. This is
-            not necessarily the same as ``axis``: a column read from a var-aligned
-            table produces an obs-aligned result, and a reduction over a var-aligned
-            table produces a scalar.
+            primary layer (``A.X``).
+        axis: Which table axis the data comes from. ``None`` for a layer or expression
+            matrix read, which is not aligned to either axis.
+        query_axis: The full axis the total query is aligned to. This is always ``obs`` or
+            ``var`` and indicates the output axis or shape of the query.
         kind: How the result may be used downstream. ``"mask"`` is the default
             element-wise shape: one entry per position along ``axis``, usable
             as a filter. Column reads carry it too, because a raw read is
@@ -48,6 +50,20 @@ class CompiledExpr:
             ``"values"`` marks a non-boolean reduction (``mean``), which is
             therefore *not* usable as a filter, and ``"scalar"`` a reduction
             all the way down to a single value.
+
+    .. note::
+
+        The ``query_axis`` is used to determine the output shape of the query.
+        For example, a query with ``query_axis=obs`` will return a result aligned
+        to the observation axis, while a query with ``query_axis=var`` will return
+        a result aligned to the variable axis.
+
+        As discrete examples:
+            - ``axis=var, query_axis=obs`` -> index for a column from ``obs``
+              and returns all obs rows for that column.
+            - ``axis=var, query_axis=var`` -> A column from ``var``
+              returns ``var`` rows for that column.
+
     """
 
     fn: Callable[[Any], Any]

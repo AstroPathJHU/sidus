@@ -159,7 +159,7 @@ class Column(ValueExpression):
     @model_validator(mode="before")
     @classmethod
     def _accept_entry(cls, data: Any) -> Any:
-        """Accept a parsed :class:`Entry` beside an ordinary field mapping.
+        """Accept a parsed :class:`~.Entry` beside an ordinary field mapping.
 
         This is the single seam every raw ``field -> config`` entry passes
         through, whether it becomes a projection or the left side of a
@@ -196,18 +196,16 @@ class Column(ValueExpression):
         query always represents the same underlying data, regardless of the
         backend used to resolve it.
         """
-        is_none = self.table_key is None
-        is_str = isinstance(self.table_key, str)
         # pylint: disable=unsupported-membership-test
         if self.var_column is not None and (
-            is_none or (is_str and AnnDataCONST.VAR in self.table_key)
+            self.table_key is None or AnnDataCONST.VAR in self.table_key
         ):
             return self.var_column
         #
         if self.field is None and (
-            is_none or (is_str and all(v not in self.table_key for v in AnnDataCONST.AXES))
+            self.table_key is None or all(v not in self.table_key for v in AnnDataCONST.AXES)
         ):
-            if is_none or (is_str and AnnDataCONST.LAYERS in self.table_key):
+            if self.table_key is None or AnnDataCONST.LAYERS in self.table_key:
                 return None if self.layer_name == AnnDataCONST.X else self.layer_name
             if self.layer_name is not None:
                 return self.layer_name
@@ -375,8 +373,8 @@ class Agg(ValueExpression, PredicateExpression):
 
     ``ANY``/``ALL`` over a ragged predicate are the explicit ragged-to-flat
     boundary -- they are predicates themselves, which is why this inherits
-    :class:`PredicateExpression`. ``MEAN`` over a column reduces to a scalar,
-    which is why it also inherits :class:`ValueExpression`. A backend decides
+    :class:`~.PredicateExpression`. ``MEAN`` over a column reduces to a scalar,
+    which is why it also inherits :class:`~.ValueExpression`. A backend decides
     which of those a given operand produces.
     """
 
@@ -551,7 +549,7 @@ class Select(Expr):
     CONFIG_KEYS: ClassVar[frozenset[str]] = (
         Column.config_keys() | (Where.config_keys() - {QueryCONST.COLUMN}) | {QueryCONST.AGG}
     )
-    """The set of valid configuration input keys for a :class:`Select`."""
+    """The set of valid configuration input keys for a :class:`~.Select`."""
 
     columns: tuple[Projection, ...] = ()
     where: Predicate | None = None
@@ -570,11 +568,11 @@ class Select(Expr):
         entry points supply the two separately.
 
         Args:
-            obj: An already-built :class:`Select`, a mapping of clause keys, or
+            obj: An already-built :class:`~.Select`, a mapping of clause keys, or
                 any shape :meth:`parse_where` accepts.
 
         Returns:
-            The plan. An already-built :class:`Select` is returned unchanged.
+            The plan. An already-built :class:`~.Select` is returned unchanged.
 
         Examples:
             >>> plan = Select.parse({"column": "phenotype", "groups": {"a": 1}})
@@ -682,8 +680,8 @@ class Select(Expr):
 
         Args:
             obj: The raw input, in any shape :meth:`Select.parse_where` documents.
-            clause: The position reading it -- :class:`_Filter`,
-                :class:`_Projection` or :class:`_Grouping`.
+            clause: The position reading it -- :class:`~._Filter`,
+                :class:`~._Projection` or :class:`~._Grouping`.
 
         Returns:
             Whatever that position builds: a predicate or ``None`` for a filter, a
@@ -738,7 +736,7 @@ def col(
 ) -> Column:
     """Create a column expression.
 
-    The parameter order matches :class:`Column`'s field order, so a positional
+    The parameter order matches :class:`~.Column`'s field order, so a positional
     call and a ``Column(...)`` call address the same things.
 
     Args:
@@ -779,7 +777,7 @@ def where(
     """Create a comparison expression.
 
     Args:
-        field: The field to compare, or an :class:`Entry` carrying the field
+        field: The field to compare, or an :class:`~.Entry` carrying the field
             name alongside the keys shared. An ``Entry``
             supplies its own ``value`` and ``operator``, and the arguments of
             those names become the fallbacks.
@@ -788,7 +786,7 @@ def where(
         operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
             ``value`` is a sequence.
         **kwargs: Column coordinates, passed to :func:`col`. Ignored when
-            ``field`` is an :class:`Entry`, which carries its own.
+            ``field`` is an :class:`~.Entry`, which carries its own.
 
     Returns:
         The comparison.
@@ -822,7 +820,7 @@ def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicat
     """Combine operands, collapsing the degenerate cases.
 
     A one-operand AND or OR is just that operand, and building one would fail
-    the arity check on :class:`Join`.
+    the arity check on :class:`~.Join`.
 
     Args:
         operator: The logical operator combining them.

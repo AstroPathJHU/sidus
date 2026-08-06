@@ -73,7 +73,8 @@ class TablesFilter(_QueryFrontEnd):
         """Return ``query`` constrained to ``sampleid``, when that is wanted.
 
         Returns the query untouched unless a ``sampleid`` was given, the table
-        carries it, and the query does not already constrain the sample key.
+        carries it, and the query does not already constrain the sample key. A
+        table with no sample column at all reads as not carrying it.
 
         When it does apply, the result is rebuilt from the incoming ``where``
         plus the new sample filter -- any projection or grouping is dropped.
@@ -82,11 +83,8 @@ class TablesFilter(_QueryFrontEnd):
         """
         sample_key = get_sidus_keys(self.table)[2]
         constrained = any(column.field == sample_key for column in query.iter_query())
-        if (
-            self.sampleid is None
-            or constrained
-            or self.sampleid not in get_sampleid(self.table)
-        ):
+        carried = get_sampleid(self.table) or ()
+        if self.sampleid is None or constrained or self.sampleid not in carried:
             return query
         sample_filter = {sample_key: self.sampleid}
         if query.map.where is None:
