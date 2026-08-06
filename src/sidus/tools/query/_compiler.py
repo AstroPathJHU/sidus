@@ -28,6 +28,9 @@ class CompiledExpr:
 
     Args:
         fn: The executable. Takes the runtime data and returns the result.
+        sampleid: The sample ID associated with the result, this is helpful
+            for naming downstream and useful in the case of a multi-sample query.
+            ``None`` if the result is not sample-specific.
         table_key: The table key that produced the result, when ``axis`` is not
             ``None`` or a layer read.
         column_key: The key of the column that produced the result.

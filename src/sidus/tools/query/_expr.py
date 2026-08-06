@@ -12,11 +12,9 @@ discriminator is what a compiler dispatches on -- the IR owns no compilation
 (see :mod:`sidus.tools.query._compiler`).
 
 The raw grammar users write, a string, a mapping, or a list of those,
-is normalized here by :meth:`Select.parse_where`, :meth:`Select.parse_columns`
-and :meth:`Select.parse_groupby`. They build ``Select`` fields, so the
-clause is *which method called*. The shape of the input is decided once,
-in :func:`_walk`; what an input becomes is the clause's decision (see
-:class:`~._Filter` or :class:`~._Projection`).
+is normalized here by :meth:`Select.parse`. This builds ``Select`` fields, so the
+clause is attached to the appropriate ``Select`` location in a ``Select`` instance.
+The shape of the input is decided once.
 """
 
 from __future__ import annotations
@@ -550,10 +548,10 @@ class Select(Expr):
 
     EMPTY: ClassVar[Any] = object()
 
-    CONFIG_KEYS: ClassVar[tuple[str, ...]] = (
+    CONFIG_KEYS: ClassVar[frozenset[str]] = (
         Column.config_keys() | (Where.config_keys() - {QueryCONST.COLUMN}) | {QueryCONST.AGG}
     )
-    """Raised when the input is not one of the three allowed raw grammar input shapes."""
+    """The set of valid configuration input keys for a :class:`Select`."""
 
     columns: tuple[Projection, ...] = ()
     where: Predicate | None = None

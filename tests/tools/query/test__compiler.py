@@ -78,11 +78,7 @@ class TestCompilerContract:
     """Every node must be reachable through the compiler interface."""
 
     @staticmethod
-    def _expr_node_types() -> set[type[Expr]]:
-        """Get the set of all node types in the expression IR.
-
-        This is a structural test, so it must be robust to new nodes being added.
-        """
+    def _expr_node_types() -> list[type[Expr]]:
         """Return every concrete IR node class -- an ``Expr`` with a ``kind`` field.
 
         Derived by reflection rather than listed, so a node added to ``_expr``
@@ -99,8 +95,13 @@ class TestCompilerContract:
             and "kind" in getattr(cls, "model_fields", {})
         ]
 
-    def test_every_node_type_has_a_compiler_method(self):
-        """A node added without a matching compiler method fails here."""
+    def test_the_ir_is_pure_data_with_a_method_per_node(self):
+        """Every node kind has a compiler method, and no node owns compilation.
+
+        The two halves of one invariant: compilation is the compiler's job, so a
+        node added to ``_expr`` must gain a ``compile_<kind>`` method here rather
+        than a ``compile`` of its own.
+        """
         nodes = {cls.model_fields["kind"].default for cls in self._expr_node_types()}
         methods = {
             name.removeprefix("compile_")
@@ -108,19 +109,25 @@ class TestCompilerContract:
             if name.startswith("compile_")
         }
         assert nodes == methods
-
-    def test_ir_nodes_do_not_own_compilation(self):
-        """The IR is pure data: no node class carries a ``compile`` method."""
+        #
         assert not hasattr(Expr, "compile")
         for cls in self._expr_node_types():
             assert "compile" not in vars(cls), f"{cls.__name__} owns compile()"
 
-    def test_base_compiler_dispatches_every_kind(self):
-        """``BaseCompiler.compile`` routes every node kind to its method.
+    def test_dispatch_reaches_the_method_for_every_kind(self):
+        """``BaseCompiler.compile`` routes each node kind to its own method.
 
         The bare base rejects everything, so reaching each kind's well-worded
-        refusal through ``compile`` proves the dispatch found the method.
+        refusal through ``compile`` proves the dispatch found the method. A
+        partial subclass then shows the same dispatch honoring an override,
+        which is what makes "implement as few as you like" work.
         """
+
+        class PartialCompiler(BaseCompiler):
+            def compile_column(self, expr):  # noqa: ARG002
+                """Support only column references."""
+                return "ok"
+
         nodes = (
             col("x"),
             col("x").alias("s"),
@@ -136,8 +143,16 @@ class TestCompilerContract:
             with pytest.raises(NotImplementedError, match=f"'{node.kind}'"):
                 BaseCompiler().compile(node)
 
+        assert PartialCompiler().compile(col("x")) == "ok"
+        with pytest.raises(NotImplementedError, match="PartialCompiler does not support"):
+            PartialCompiler().compile(where(field="x", value=1))
+
     def test_compile_rejects_an_unregistered_kind_by_name(self):
-        """A node with no ``compile_<kind>`` method still fails with the named message."""
+        """A node with no ``compile_<kind>`` method still fails with the named message.
+
+        A different branch from the refusals above: those reach a default method,
+        this one finds no method at all.
+        """
 
         class Rogue(Expr):
             kind: Literal["rogue"] = "rogue"
@@ -168,30 +183,20 @@ class TestCompilerContract:
         assert compiler.visited[0] == "select"
         assert set(compiler.visited) == {"select", "alias", "column", "agg", "join", "where"}
 
-    def test_base_compiler_rejects_unsupported_nodes_by_name(self):
-        """A partial backend fails with a message naming itself and the node."""
-
-        class PartialCompiler(BaseCompiler):
-            def compile_column(self, expr):  # noqa: ARG002
-                """Support only column references."""
-                return "ok"
-
-        assert PartialCompiler().compile(col("x")) == "ok"
-        with pytest.raises(NotImplementedError, match="PartialCompiler does not support"):
-            PartialCompiler().compile(where(field="x", value=1))
-
 
 class TestCompiledExpr:
     """The in-memory artifact carries the metadata callers need."""
 
-    def test_defaults_describe_a_flat_mask(self):
-        """A plain compiled predicate is a flat, unsourced, callable mask."""
+    def test_defaults_describe_a_flat_mask_that_replace_carries_over(self):
+        """A plain compiled predicate is a flat, unsourced, callable mask.
+
+        ``replace`` is how a backend wraps a child without losing its shape, so
+        the metadata it carries over is the same metadata asserted here.
+        """
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
         assert (compiled.column_key, compiled.kind) == (None, "mask")
         assert compiled(1) == 1
 
-    def test_replace_swaps_the_callable_and_keeps_metadata(self):
-        """``replace`` is how a backend wraps a child without losing its shape."""
         child = CompiledExpr(fn=lambda data: data, axis="obs", column_key="obsm")
         wrapped = child.replace(fn=lambda data: data * 2)
         assert (wrapped.axis, wrapped.column_key, wrapped.kind) == ("obs", "obsm", "mask")

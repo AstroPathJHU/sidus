@@ -3,6 +3,10 @@
 ``TablesFilter`` produces axis-aligned masks; ``TablesSelector`` projects data.
 Both read their axis and raggedness off the compiled artifact rather than
 re-deriving it, so the alignment rules are asserted here directly.
+
+Evaluation semantics belong to the backend and are covered exhaustively in
+``backends/test__anndata.py``; what is asserted here is the front end's own
+behavior -- sample resolution, and that the axis and masks reach the engine.
 """
 
 import awkward as ak
@@ -11,7 +15,6 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.logging.exceptions import CompileError
 from sidus.tools.query._query import TablesFilter, TablesSelector
 from sidus.tools.query._query_config import Query
 
@@ -35,60 +38,55 @@ class TestTablesSelector:
         expected = mock_adata.X if layer_name in (None, "X") else mock_adata.layers[layer_name]
         np.testing.assert_array_equal(np.asarray(out), np.asarray(expected))
 
-    @pytest.mark.parametrize(
-        ("field", "var_column", "layer_name", "expected"),
-        [
-            pytest.param("var1", None, None, [0, 3, 6, 9], id="var-name-from-x"),
-            pytest.param(
-                "ENSG1", "gene_id", None, [0, 3, 6, 9], id="alternate-var-identifier"
-            ),
-            pytest.param(
-                "ENSG1", "gene_id", "normalized", [100, 103, 106, 109], id="from-layer"
-            ),
-        ],
-    )
-    def test_selects_one_feature_when_var_source_identifies_it(
-        self, mock_adata: AnnData, field, var_column, layer_name, expected
-    ):
-        """A var source locates one expression feature across observations."""
-        column = Query(field=field, var_column=var_column, layer_name=layer_name)
+    def test_selects_one_feature_when_var_source_identifies_it(self, mock_adata: AnnData):
+        """A var source locates one expression feature across observations.
+
+        The one integration case for var-identified reads; the layer variants
+        are covered at the backend. Passing a whole ``Query`` as the column is
+        also how a built plan reaches the projection clause.
+        """
+        column = Query(field="ENSG1", var_column="gene_id")
         out = TablesSelector(mock_adata, column=column).select_from_queries()
 
         assert np.asarray(out).ndim == 1
-        np.testing.assert_array_equal(np.asarray(out), expected)
+        np.testing.assert_array_equal(np.asarray(out), [0, 3, 6, 9])
 
     @pytest.mark.parametrize(
-        ("field", "axis", "expected"),
+        ("field", "axis", "mask", "expected"),
         [
-            pytest.param("group", "obs", ["A", "B", "A", "C"], id="obs-metadata"),
-            pytest.param("feature_type", "var", ["rna", "protein", "rna"], id="var-metadata"),
+            pytest.param("group", "obs", None, ["A", "B", "A", "C"], id="obs-metadata"),
+            pytest.param(
+                "feature_type", "var", None, ["rna", "protein", "rna"], id="var-metadata"
+            ),
+            pytest.param(
+                "group",
+                "obs",
+                np.array([True, False, True, False]),
+                ["A", "A"],
+                id="a-mask-narrows-the-selection",
+            ),
         ],
     )
     def test_returns_metadata_for_the_requested_axis(
-        self, mock_adata: AnnData, field, axis, expected
+        self, mock_adata: AnnData, field, axis, mask, expected
     ):
-        """Metadata is read from whichever axis the selection runs along."""
+        """Metadata is read from whichever axis the selection runs along.
+
+        A supplied mask narrows the table before projecting.
+        """
         out = TablesSelector(
-            mock_adata, column=Query(field=field), axis=axis
+            mock_adata, column=Query(field=field), axis=axis, mask=mask
         ).select_from_queries()
 
         assert np.asarray(out).tolist() == expected
-
-    def test_mask_restricts_the_selection(self, mock_adata: AnnData):
-        """A supplied mask narrows the table before projecting."""
-        mask = np.array([True, False, True, False])
-        out = TablesSelector(
-            mock_adata, column=Query(field="group"), mask=mask
-        ).select_from_queries()
-
-        assert np.asarray(out).tolist() == ["A", "A"]
 
     def test_multiple_columns_sit_side_by_side(self, mock_adata: AnnData):
         """Several projections make one frame, one column per field.
 
         Horizontal, not stacked: four cells and two fields is ``(4, 2)``, not
         a flat run of eight. The same field twice keeps both columns rather
-        than collapsing on the shared name.
+        than collapsing on the shared name. Per-column dtypes are asserted at
+        the backend, which is what builds the frame.
         """
         out = TablesSelector(
             mock_adata, column=Query(column=["score", "score"])
@@ -96,20 +94,6 @@ class TestTablesSelector:
 
         assert out.shape == (4, 2)
         np.testing.assert_array_equal(np.asarray(out), [[1, 1], [2, 2], [3, 3], [4, 4]])
-
-    def test_multiple_columns_keep_their_dtypes(self, mock_adata: AnnData):
-        """A mixed projection stays typed per column.
-
-        Stacking these in NumPy would fall back to ``object``, boxing every
-        element; a frame keeps ``score`` numeric and ``group`` categorical.
-        """
-        out = TablesSelector(
-            mock_adata, column=Query(column=["score", "group"])
-        ).select_from_queries()
-
-        assert out.shape == (4, 2)
-        assert out["score"].dtype.kind in "iuf"
-        assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 
 
 class TestTablesFilter:
@@ -120,6 +104,12 @@ class TestTablesFilter:
         [
             pytest.param({"group": "A"}, "obs", [True, False, True, False], id="obs"),
             pytest.param({"feature_type": "rna"}, "var", [True, False, True], id="var"),
+            pytest.param(
+                {"group": "A", "score": {"value": 2, "operator": "gt"}},
+                "obs",
+                [False, False, True, False],
+                id="sibling-keys-must-both-hold",
+            ),
         ],
     )
     def test_returns_axis_aligned_mask(self, mock_adata: AnnData, groups, axis, expected):
@@ -142,15 +132,13 @@ class TestTablesFilter:
         np.testing.assert_array_equal(mask.to_numpy(), [True, False, False, False])
 
     def test_empty_query_returns_the_supplied_mask(self, mock_adata: AnnData):
-        """With nothing to filter on, the input mask passes through."""
+        """With nothing to filter on, the input mask passes through unchanged."""
         initial = np.array([True, False, True, False])
         mask, ragged = TablesFilter(mock_adata).get_group_masks(initial)
 
         assert ragged is None
         np.testing.assert_array_equal(mask.to_numpy(), initial)
-
-    def test_empty_query_without_a_mask_is_none(self, mock_adata: AnnData):
-        """Nothing in, nothing out."""
+        # Nothing in, nothing out.
         assert TablesFilter(mock_adata).get_group_masks() == (None, None)
 
     def test_combines_query_masks_when_later_query_uses_or_join(self, mock_adata: AnnData):
@@ -164,28 +152,6 @@ class TestTablesFilter:
         mask, _ = TablesFilter(mock_adata, groups=groups).get_group_masks()
 
         np.testing.assert_array_equal(mask.to_numpy(), [True, False, True, True])
-
-    def test_and_of_two_predicates(self, mock_adata: AnnData):
-        """Sibling keys must both hold."""
-        mask, _ = TablesFilter(
-            mock_adata, groups={"group": "A", "score": {"value": 2, "operator": "gt"}}
-        ).get_group_masks()
-
-        np.testing.assert_array_equal(mask.to_numpy(), [False, False, True, False])
-
-    @pytest.mark.parametrize(
-        ("groups", "axis"),
-        [
-            pytest.param({"feature_type": "rna"}, "obs", id="var-source-on-obs-axis"),
-            pytest.param({"group": "A"}, "var", id="obs-source-on-var-axis"),
-        ],
-    )
-    def test_raises_when_predicate_crosses_the_join_axis(
-        self, mock_adata: AnnData, groups, axis
-    ):
-        """A predicate on the other axis is rejected before broadcasting."""
-        with pytest.raises(CompileError, match="Cross-axis"):
-            TablesFilter(mock_adata, groups=groups, axis=axis).get_group_masks()
 
 
 class TestTablesFilterReduction:
@@ -274,8 +240,28 @@ class TestMaskApplicationOrder:
         table.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
         return table
 
-    def test_ragged_selection_survives_a_row_dropping_mask(self, partial: AnnData):
+    @pytest.mark.parametrize(
+        ("flat_mask", "expected"),
+        [
+            pytest.param(
+                lambda flat: flat.to_numpy(),
+                [[9.0], [9.0, 9.0], [9.0]],
+                id="rows-are-dropped-after-elements-are-selected",
+            ),
+            pytest.param(
+                lambda _: None,
+                [[9.0], [], [9.0, 9.0], [], [], [9.0]],
+                id="a-ragged-projection-stays-ragged",
+            ),
+        ],
+    )
+    def test_ragged_selection_survives_a_row_dropping_mask(
+        self, partial: AnnData, flat_mask, expected
+    ):
         """Element selection happens first, then rows are dropped.
+
+        Without the flat mask the outer length is preserved, so a ragged
+        predicate returns ragged values rather than a flattened array.
 
         Regression: the selector narrowed the table to the flat mask before
         applying the ragged one, so the ragged mask met an outer axis three
@@ -286,39 +272,49 @@ class TestMaskApplicationOrder:
         flat, ragged = TablesFilter(partial, groups=groups).get_group_masks()
 
         out = TablesSelector(
-            partial, column="awk:a", mask=flat.to_numpy(), awkward_mask=ragged
-        ).select_from_queries()
-
-        assert ak.to_list(out) == [[9.0], [9.0, 9.0], [9.0]]
-
-    def test_a_ragged_projection_stays_ragged(self, partial: AnnData):
-        """A ragged predicate returns ragged values, not a flattened array."""
-        groups = {"field": "awk:a", "operator": "eq", "value": 9.0}
-        _, ragged = TablesFilter(partial, groups=groups).get_group_masks()
-
-        out = TablesSelector(
-            partial, column="awk:a", awkward_mask=ragged
+            partial, column="awk:a", mask=flat_mask(flat), awkward_mask=ragged
         ).select_from_queries()
 
         assert isinstance(out, ak.Array)
-        assert ak.to_list(out) == [[9.0], [], [9.0, 9.0], [], [], [9.0]]
+        assert ak.to_list(out) == expected
 
 
 class TestTablesFilterRagged:
     """Ragged predicates keep their element detail alongside the flat mask."""
 
-    def test_returns_both_the_reduced_and_ragged_masks(self, mock_adata_awkward: AnnData):
-        """The pair is the reduced obs mask and the element-level mask."""
-        mask, ragged = TablesFilter(mock_adata_awkward, groups={"awk:a": 5}).get_group_masks()
+    @pytest.mark.parametrize(
+        ("initial", "expected"),
+        [
+            pytest.param(None, [False, False, True, False], id="unrestricted"),
+            pytest.param(
+                np.array([True, True, False, True]),
+                [False, False, False, False],
+                id="intersected-with-a-supplied-mask",
+            ),
+        ],
+    )
+    def test_returns_both_the_reduced_and_ragged_masks(
+        self, mock_adata_awkward: AnnData, initial, expected
+    ):
+        """The pair is the reduced obs mask and the element-level mask.
 
-        np.testing.assert_array_equal(mask.to_numpy(), [False, False, True, False])
+        Only the reduced half combines with an existing mask; the ragged half
+        keeps the detail that reduction cannot express.
+        """
+        mask, ragged = TablesFilter(mock_adata_awkward, groups={"awk:a": 5}).get_group_masks(
+            initial
+        )
+
+        np.testing.assert_array_equal(mask.to_numpy(), expected)
         assert ak.to_list(ragged) == [[False], [False, False], [False, True, False], []]
 
     def test_ragged_detail_survives_combination(self, mock_adata_awkward: AnnData):
         """Two ragged predicates combine element-wise before reduction.
 
         Row 2 holds ``a=5`` and ``c=9`` on different elements, so no single
-        element satisfies both and the reduced mask is empty.
+        element satisfies both and the reduced mask is empty. The element-wise
+        semantics themselves are asserted at the backend; this is the one case
+        proving the front end returns both halves of that result.
         """
         groups = {"awk:a": 5, "awk:c": 9}
         mask, ragged = TablesFilter(mock_adata_awkward, groups=groups).get_group_masks()
@@ -326,31 +322,33 @@ class TestTablesFilterRagged:
         assert not mask.to_numpy().any()
         assert ak.to_list(ragged) == [[False], [False, False], [False, False, False], []]
 
-    def test_ragged_mask_intersects_a_supplied_mask(self, mock_adata_awkward: AnnData):
-        """The reduced mask still combines with an existing one."""
-        initial = np.array([True, True, False, True])
-        mask, ragged = TablesFilter(mock_adata_awkward, groups={"awk:a": 5}).get_group_masks(
-            initial
-        )
-
-        assert ragged is not None
-        np.testing.assert_array_equal(mask.to_numpy(), [False, False, False, False])
-
 
 class TestTablesFilterSample:
     """Sample constraints are added only when they apply."""
 
-    def test_adds_a_sample_constraint(self, mock_adata: AnnData):
+    @pytest.mark.parametrize(
+        ("groups", "expected"),
+        [
+            pytest.param(None, [True, True, True, True], id="the-sample-is-the-whole-filter"),
+            pytest.param(
+                {"group": "A"},
+                [True, False, True, False],
+                id="anded-onto-an-existing-filter",
+            ),
+        ],
+    )
+    def test_adds_a_sample_constraint(self, mock_adata: AnnData, groups, expected):
         """A sampleid the table carries becomes a constraint on the sample key.
 
-        Every row of this single-sample table satisfies it, so the mask is
-        all-True -- what is asserted is that a mask exists at all, where an
-        unconstrained query would have returned ``None``.
+        Every row of this single-sample table satisfies it, so the first case
+        is all-True -- what it asserts is that a mask exists at all, where an
+        unconstrained query would have returned ``None``. The second keeps the
+        incoming filter and ANDs the sample onto it.
         """
-        mask, _ = TablesFilter(mock_adata, sampleid="test").get_group_masks()
+        mask, _ = TablesFilter(mock_adata, sampleid="test", groups=groups).get_group_masks()
 
         assert mask is not None
-        assert mask.to_numpy().all()
+        np.testing.assert_array_equal(mask.to_numpy(), expected)
 
     def test_ignores_an_unknown_sample(self, mock_adata: AnnData):
         """A sampleid the table does not carry adds no constraint."""

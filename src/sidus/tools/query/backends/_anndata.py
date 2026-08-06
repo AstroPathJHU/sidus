@@ -74,6 +74,9 @@ def get_query_keys(
         or get_sidus_keys(table)[0] == column.dtype
     ):
         return _verify_table_key(table, column.column_key, column.table_key, required=strict)
+    if strict:
+        args = (column.column_key, column.table_key, column.table_name, column.dtype)
+        raise CompileError(CompileError.INVALID_FIELD, args)
     return None
 
 
@@ -118,15 +121,17 @@ class _AnnDataExpr(CompiledExpr):
             raise NotImplementedError(msg)
         #
         column_key = expr.column_key
-        axis = table_key.dim if table_key is not None and table_key != ad.A.layers else None
+        axis = table_key.dim if table_key != ad.A.layers else None
 
-        if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or table_key.dim == query_axis:
+        if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
             index = None
         else:
             lookup = table_key[None] if expr.var_column is None else table_key[expr.var_column]
-            if expr.field not in lookup:
+            if expr.field not in table[lookup]:
                 raise CompileError(CompileError.MISSING_FIELD, (expr.field, table_key))
-            index = int(pd.Index(table[lookup]).get_indexer(_as_list(expr.field))[0])
+            index = int(
+                pd.Index(table[lookup]).get_indexer(_as_list(expr.field, allow_none=True))[0]
+            )
         #
         layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
         #
@@ -362,7 +367,7 @@ class _Evaluator:
 
 
 class _LogicalEvaluator:
-    """A collection of operations for use in query expressions."""
+    """Evaluate logical expressions in the context of an AnnData object."""
 
     BINARY: ClassVar[dict[LogicalOperator, Callable[[bool, bool], bool]]] = {
         LogicalOperator.AND: operator.and_,
@@ -379,14 +384,14 @@ class _LogicalEvaluator:
         return next(iter(axes), None)
 
     @staticmethod
-    def get_keys(operands: tuple[_AnnDataExpr, ...]) -> set[str | None]:
+    def get_keys(operands: tuple[_AnnDataExpr, ...]) -> str | None:
         """Return the column keys of the operands, ignoring scalars."""
         keys = {operand.column_key for operand in operands if operand.is_awkfield}
         return next(iter(keys or {operand.column_key for operand in operands}), None)
 
     @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
-        """Get the operator callable for a join operation."""
+        """The logical operator applied to the operands' data, dispatching on data type."""
         if op is LogicalOperator.NOT:
             return ~operands[0](data)
         #
@@ -401,6 +406,8 @@ class _LogicalEvaluator:
 
 
 class _AggEvaluator:
+    """Evaluate aggregation expressions in the context of an AnnData object."""
+
     AWK_AGG: ClassVar[dict[AggregateOperator, Callable[..., ak.Array]]] = {
         AggregateOperator.ANY: ak.any,
         AggregateOperator.ALL: ak.all,
@@ -412,15 +419,6 @@ class _AggEvaluator:
         AggregateOperator.ALL: np.all,
         AggregateOperator.MEAN: np.mean,
     }
-
-    @staticmethod
-    def operand_spans_axes(operand: _AnnDataExpr) -> bool:
-        """Whether ``operand`` is a boolean mask, not a value array."""
-        return (
-            operand.axis is None
-            and operand.kind == SpatialCONST.MASK
-            and not operand.is_awkfield
-        )
 
     @staticmethod
     def return_kind(
@@ -444,7 +442,7 @@ class _AggEvaluator:
         operand_kind: Literal["mask", "values", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> Callable[..., Any]:
-        """Get the operator callable for an aggregation operation."""
+        """Evaluate an aggregation expression in the context of an AnnData object."""
         #
         if isinstance(data, ak.Array):
             return _AggEvaluator.AWK_AGG[op](data, axis=1)
@@ -458,7 +456,7 @@ class _AggEvaluator:
 
 
 class _SelectEvaluator:
-    """A collection of operations for use in query expressions."""
+    """Evaluate select expressions in the context of an AnnData object."""
 
     @staticmethod
     def _instance_index(
@@ -664,12 +662,10 @@ class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
     def _compile_select_groups(
         self, expr: Select, columns: tuple[_AnnDataExpr, ...]
     ) -> _AnnDataExpr | None:
-        """Apply a comparison, or an all-True mask when the value is a no-op.
+        """Compile the grouping mask clauses of a select expression.
 
-        Raises:
-            CompileError: If the filter does not produce a mask -- a ``mean``
-                reduction, say -- or if a ragged filter is applied to a flat
-                column, whose rows it has no per-element shape for.
+        Returns:
+            The compiled grouping mask, or ``None`` if no grouping is specified.
         """
         if expr.where is None:
             return None
@@ -707,7 +703,7 @@ class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
         """
         columns = tuple(self.compile(column) for column in expr.columns)
         #
-        if expr.where is None and columns is None:
+        if expr.where is None and not columns:
             raise CompileError(CompileError.NOOP_SELECT, (columns, expr.where))
         #
         mask = self._compile_select_groups(expr, columns)

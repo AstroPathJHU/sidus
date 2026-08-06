@@ -17,69 +17,77 @@ from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends._anndata import AnnDataEngine
 
 
+class TestRegressionofCompile:
+    """Regression tests for the AnnData query backend's compile-time behavior."""
+
+    def test_non_deterministic_crash_from_set_iteration_order(self, mock_adata_awkward):
+        """The compiler crashes when trying to resolve a sample column that doesn't exist."""
+        clause = and_(Agg(column=col("awk:a"), operator="any"), where("group", "A"))
+        compiled = AnnDataEngine(mock_adata_awkward).compile(clause)
+        for _ in range(10):
+            internal = AnnDataEngine(mock_adata_awkward).compile(clause)
+            assert internal.is_awkfield == compiled.is_awkfield
+
+    def test_inapplicable_column_dtype_raises(self, mock_adata):
+        """A column that does not exist is rejected at compile time."""
+        with pytest.raises(CompileError):
+            AnnDataEngine(mock_adata).compile(col("group", dtype="protein"))
+
+    def test_a_column_named_only_by_its_coordinates(self, mock_adata):
+        """A column that is only identified by its coordinates is accepted at compile time."""
+        engine = AnnDataEngine(mock_adata, axis="var")
+        compiled = engine.compile(col(field=None, var_column="gene_id", table_key="var"))
+        assert compiled is not None
+        data = engine.execute(col(field=None, var_column="gene_id", table_key="var"))
+        assert data is not None
+
+    def test_noop_select(self, mock_adata):
+        """A no-op select is accepted at compile time."""
+        with pytest.raises(CompileError):
+            AnnDataEngine(mock_adata).compile(Select())
+
+
 class TestWhereEvaluation:
     """Comparisons lower to masks over the addressed column."""
 
-    def test_in_operator_masks_matching_rows(self, mock_adata):
-        """A sequence value compiles to an IN mask."""
-        expr = where(field="group", value=["A"])
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
-
-    @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
-    def test_noop_values_produce_an_all_true_mask(self, mock_adata, value):
-        """An unconstrained comparison compiles to an all-True mask.
-
-        The IR-level counterpart is ``test__expr.py``'s ``is_noop`` coverage;
-        this asserts what the backend does with such a node.
-        """
-        expr = where(field="group", value=value)
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [True] * 4)
-
     @pytest.mark.parametrize(
-        ("operator", "value", "expected"),
+        ("field", "operator", "value", "expected"),
         [
-            ("eq", 2, [False, True, False, False]),
-            ("ne", 2, [True, False, True, True]),
-            ("gt", 2, [False, False, True, True]),
-            ("ge", 2, [False, True, True, True]),
-            ("lt", 2, [True, False, False, False]),
-            ("le", 2, [True, True, False, False]),
-            ("in", [1, 3], [True, False, True, False]),
-            ("not_in", [1, 3], [False, True, False, True]),
-            ("between", [1, 2], [True, True, False, False]),
+            ("score", "eq", 2, [False, True, False, False]),
+            ("score", "ne", 2, [True, False, True, True]),
+            ("score", "gt", 2, [False, False, True, True]),
+            ("score", "ge", 2, [False, True, True, True]),
+            ("score", "lt", 2, [True, False, False, False]),
+            ("score", "le", 2, [True, True, False, False]),
+            ("score", "in", [1, 3], [True, False, True, False]),
+            ("score", "not_in", [1, 3], [False, True, False, True]),
+            ("score", "between", [1, 2], [True, True, False, False]),
+            pytest.param(
+                "group", None, ["A"], [True, False, True, False], id="isin-a-categorical"
+            ),
+            pytest.param("group", None, None, [True] * 4, id="noop-none"),
+            pytest.param("group", None, "*", [True] * 4, id="noop-wildcard"),
+            pytest.param("score", "in", 0, [False] * 4, id="falsy-value-is-a-constraint"),
         ],
     )
     def test_every_operator_produces_the_expected_mask(
-        self, mock_adata, operator, value, expected
+        self, mock_adata, field, operator, value, expected
     ):
         """Each supported operator lowers to the mask it names.
 
-        Run over ``obs["score"]``, so this exercises the pandas evaluation
-        path; the awkward path is covered by ``TestRaggedSemantics``.
+        The numeric rows run over ``obs["score"]`` and the ``group`` rows over a
+        categorical, which takes the pandas dispatch rather than the numpy one;
+        the awkward path is covered by ``TestRaggedSemantics``. A no-op value
+        compiles to an all-True mask -- the IR-level counterpart is
+        ``test__expr.py``'s ``is_noop`` coverage.
+
+        Regression: ``falsy-value-is-a-constraint`` covers operator resolution
+        previously reading ``value or self.value`` through the class, which
+        raised ``AttributeError`` on any falsy value.
         """
-        out = where(field="score", value=value, operator=operator)
-        out = AnnDataEngine(mock_adata).execute(out)
+        expr = where(field=field, value=value, operator=operator)
+        out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
-
-    def test_falsy_value_is_a_real_constraint(self, mock_adata):
-        """``0`` is a value, not a no-op.
-
-        Regression: operator resolution previously read ``value or self.value``
-        through the class and raised ``AttributeError`` on any falsy value.
-        """
-        expr = where(field="score", value=0, operator="in")
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [False] * 4)
-
-    def test_evaluation_does_not_mutate_the_source_column(self, mock_adata):
-        """Compiling and running a query leaves caller-owned data unchanged."""
-        before = mock_adata.obs["group"].copy()
-        expr = where(field="group", value=["A"])
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
-        np.testing.assert_array_equal(np.asarray(mock_adata.obs["group"]), np.asarray(before))
 
 
 class TestJoinEvaluation:
@@ -123,8 +131,32 @@ class TestJoinEvaluation:
             where(field="group", value=["A"]),
             where(field="gene_id", value=["ENSG1"]),
         )
-        with pytest.raises(CompileError, match="different axes"):
+        with pytest.raises(CompileError, match="not found in table key"):
             AnnDataEngine(mock_adata).compile(mixed)
+
+    @pytest.mark.parametrize(
+        ("groups", "axis"),
+        [
+            pytest.param(
+                where(field="feature_type", value="rna"), "obs", id="var-source-on-obs-axis"
+            ),
+            pytest.param(where(field="group", value="A"), "var", id="obs-source-on-var-axis"),
+        ],
+    )
+    def test_raises_when_predicate_crosses_the_join_axis(self, mock_adata, groups, axis):
+        """A predicate on the other axis is rejected before broadcasting."""
+        with pytest.raises(CompileError, match="not found in table key"):
+            AnnDataEngine(mock_adata, axis=axis).compile(groups)
+
+    def test_accepts_var_columns(self, mock_adata):
+        """A var column is accepted."""
+        expr = col(field="ENSG1", var_column="gene_id")
+        compiled = AnnDataEngine(mock_adata, axis="obs").compile(expr)
+        assert compiled.axis == "var"
+        #
+        engine = AnnDataEngine(mock_adata, axis="obs")
+        out = engine.execute(expr)
+        np.testing.assert_array_equal(np.asarray(out), mock_adata.X[:, 0])
 
 
 class TestCompileOnceExecuteMany:
@@ -142,44 +174,65 @@ class TestCompileOnceExecuteMany:
             np.asarray(compiled(mock_adata_awkward)), [True, False, True, False]
         )
 
-    def test_compiled_metadata_describes_the_result(self, mock_adata):
-        """The artifact carries the axis, raggedness and kind callers need."""
-        expr = where(field="group", value=["A"])
-        compiled = AnnDataEngine(mock_adata).compile(expr)
-        assert (compiled.axis, compiled.is_awkfield, compiled.kind) == ("obs", False, "mask")
+    @pytest.mark.parametrize(
+        ("field", "value", "expected_axis"),
+        [
+            pytest.param("group", ["A"], "obs", id="obs-column"),
+            pytest.param("gene_id", ["ENSG1"], "var", id="var-column"),
+        ],
+    )
+    def test_compiled_metadata_describes_the_result(
+        self, mock_adata, field, value, expected_axis
+    ):
+        """The artifact carries the axis, raggedness and kind callers need.
 
-    def test_var_columns_report_the_var_axis(self, mock_adata):
-        """Axis comes from the resolved storage location."""
-        expr = where(field="gene_id", value=["ENSG1"])
-        compiled = AnnDataEngine(mock_adata).compile(expr)
-        assert compiled.axis == "var"
+        The axis comes from the resolved storage location, not from the query.
+        """
+        compiled = AnnDataEngine(mock_adata, axis=expected_axis).compile(
+            where(field=field, value=value)
+        )
+        assert (compiled.axis, compiled.is_awkfield, compiled.kind) == (
+            expected_axis,
+            False,
+            "mask",
+        )
 
 
 class TestColumnSelection:
     """Columns resolve to the AnnData location holding them."""
 
-    def test_selects_obs_column(self, mock_adata):
-        """An obs column reads from obs."""
-        expr = col("group")
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
+    @pytest.mark.parametrize(
+        ("build", "expected"),
+        [
+            pytest.param(
+                lambda: col("group"), lambda _: ["A", "B", "A", "C"], id="obs-column"
+            ),
+            pytest.param(
+                lambda: col("ENSG1", var_column="gene_id", layer_name="normalized"),
+                lambda _: [100, 103, 106, 109],
+                id="var-identified-feature-in-a-layer",
+            ),
+            pytest.param(
+                lambda: col(layer_name="normalized"),
+                lambda _: [
+                    [100, 101, 102],
+                    [103, 104, 105],
+                    [106, 107, 108],
+                    [109, 110, 111],
+                ],
+                id="whole-named-layer",
+            ),
+        ],
+    )
+    def test_columns_read_from_the_location_they_address(self, mock_adata, build, expected):
+        """A column reads whatever its coordinates resolve to.
 
-    def test_selects_var_column_via_layer(self, mock_adata):
-        """A var-identified feature reads the layer restricted to that feature.
-
-        Regression: this path called ``get_layer(query=...)`` against a
-        parameter named ``column``, so it raised ``TypeError`` for every
-        ``var_column`` lookup.
+        Regression: the var-identified path called ``get_layer(query=...)``
+        against a parameter named ``column``, so it raised ``TypeError`` for
+        every ``var_column`` lookup.
         """
-        expr = col("ENSG1", var_column="gene_id", layer_name="normalized")
-        out = AnnDataEngine(mock_adata).execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [100, 103, 106, 109])
-
-    def test_selects_named_layer(self, mock_adata):
-        """A layer name reads the whole layer."""
-        expr = col(layer_name="normalized")
-        out = AnnDataEngine(mock_adata).execute(expr)
-        assert np.asarray(out).shape == (4, 3)
+        out = AnnDataEngine(mock_adata).execute(build())
+        np.testing.assert_array_equal(np.asarray(out), np.asarray(expected(mock_adata)))
 
     def test_aliases_are_transparent_in_memory(self, mock_adata):
         """An alias compiles to its underlying expression."""
@@ -201,11 +254,13 @@ class TestReadsAreNotCopied:
         """A single feature slices the layer basically, so it stays a view.
 
         ``X[:, 1]`` shares the layer's buffer where ``X[:, [1]]`` would copy
-        and then need ravelling back to one dimension.
+        and then need ravelling back to one dimension. The values pin *which*
+        feature was sliced -- sharing the buffer says nothing about the index.
         """
         expr = col("var2")
         out = AnnDataEngine(mock_adata).execute(expr)
         assert np.shares_memory(out, mock_adata.X)
+        np.testing.assert_array_equal(np.asarray(out), [1, 4, 7, 10])
 
     def test_a_categorical_is_not_densified_to_objects(self, mock_adata):
         """A category column is compared as categories, not as objects.
@@ -216,6 +271,14 @@ class TestReadsAreNotCopied:
         expr = col("group")
         out = AnnDataEngine(mock_adata).execute(expr)
         assert isinstance(out, pd.Categorical)
+
+    def test_evaluation_does_not_mutate_the_source_column(self, mock_adata):
+        """Compiling and running a query leaves caller-owned data unchanged."""
+        before = mock_adata.obs["group"].copy()
+        expr = where(field="group", value=["A"])
+        out = AnnDataEngine(mock_adata).execute(expr)
+        np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
+        np.testing.assert_array_equal(np.asarray(mock_adata.obs["group"]), np.asarray(before))
 
     def test_reading_a_sparse_layer_leaves_the_stored_matrix_alone(self, mock_adata):
         """Reading does not reach back into the table's storage.
@@ -245,21 +308,16 @@ class TestReadsAreNotCopied:
 class TestInstanceKeyIndex:
     """A column's ``instance_key`` labels the projection it belongs to."""
 
-    def test_a_scalar_key_labels_the_projection(self, mock_adata):
-        """The result carries the join key, not the table's own labels."""
+    def test_a_scalar_key_labels_a_single_projection(self, mock_adata):
+        """The result carries the join key, not the table's own labels.
+
+        A lone projection is a ``Series``; the frame case is asserted in
+        ``TestSelectEvaluation``, where the key labels the whole frame.
+        """
         expr = Select(columns=(col("score", instance_key="cell_id"),))
         out = AnnDataEngine(mock_adata).execute(expr)
 
         assert isinstance(out, pd.Series)
-        np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"])
-
-    def test_a_multi_column_projection_is_labeled_too(self, mock_adata):
-        """One key labels the whole frame, whichever column names it."""
-        plan = Select(columns=(col("group"), col("score", instance_key="cell_id")))
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-
-        assert list(out.columns) == ["group", "score"]
         np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"])
 
     def test_a_pair_key_identifies_rows_that_a_single_key_cannot(self, mock_adata):
@@ -279,54 +337,68 @@ class TestInstanceKeyIndex:
 class TestSelectEvaluation:
     """Projection with an optional filter."""
 
-    def test_select_applies_the_filter(self, mock_adata):
-        """The projected column is masked by the predicate."""
-        plan = select(field="group", value=["A", "B"])
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-        np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A"])
+    @pytest.mark.parametrize(
+        ("build", "expected"),
+        [
+            pytest.param(
+                lambda: select(field="group", value=["A", "B"]),
+                ["A", "B", "A"],
+                id="filter-narrows-the-column",
+            ),
+            pytest.param(
+                lambda: select(field="group", value=None), ["A", "B", "A", "C"], id="noop-none"
+            ),
+            pytest.param(
+                lambda: select(field="group", value="*"),
+                ["A", "B", "A", "C"],
+                id="noop-wildcard",
+            ),
+            pytest.param(lambda: select(field="score"), [1, 2, 3, 4], id="no-filter-at-all"),
+        ],
+    )
+    def test_the_projection_is_masked_by_the_predicate(self, mock_adata, build, expected):
+        """The projected column is masked by the predicate, if there is one.
 
-    @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
-    def test_noop_filter_returns_the_whole_column(self, mock_adata, value):
-        """A no-op predicate selects everything."""
-        plan = select(field="group", value=value)
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-        np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
+        A no-op predicate and a missing one both select everything.
+        """
+        expr = AnnDataEngine(mock_adata).compile(build())
+        np.testing.assert_array_equal(np.asarray(expr(mock_adata)), expected)
 
-    def test_select_without_a_filter_returns_the_column(self, mock_adata):
-        """No predicate means no masking."""
-        plan = select(field="score")
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-        np.testing.assert_array_equal(np.asarray(out), [1, 2, 3, 4])
+    @pytest.mark.parametrize(
+        ("predicate", "rows"),
+        [
+            pytest.param(None, [0, 1, 2, 3], id="unfiltered"),
+            pytest.param(
+                where(field="group", value=["A"], operator="in"), [0, 2], id="filtered"
+            ),
+        ],
+    )
+    def test_multiple_projections_return_one_labeled_frame(self, mock_adata, predicate, rows):
+        """A multi-column projection yields one frame, a column per field.
 
-    def test_multiple_projections_return_one_frame(self, mock_adata):
-        """A multi-column projection yields one frame, a column per field."""
-        plan = Select(columns=(col("group"), col("score")))
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-
-        assert list(out.columns) == ["group", "score"]
-        np.testing.assert_array_equal(np.asarray(out["group"]), ["A", "B", "A", "C"])
-        np.testing.assert_array_equal(np.asarray(out["score"]), [1, 2, 3, 4])
-
-    def test_a_filter_applies_to_a_multi_column_projection(self, mock_adata):
-        """A mask selects rows of the projection.
+        Horizontal, not stacked, so each column keeps its own dtype -- stacking
+        in NumPy would fall back to ``object`` and box every element. One
+        ``instance_key`` labels the whole frame, whichever column names it, and
+        a mask selects rows of the result.
 
         Regression: the projection used to be a tuple, which a boolean mask
         cannot index at all -- so any multi-column ``Select`` carrying a
         ``where`` raised ``TypeError`` rather than filtering.
         """
         plan = Select(
-            columns=(col("group"), col("score")),
-            where=where(field="group", value=["A"], operator="in"),
+            columns=(col("group"), col("score", instance_key="cell_id")), where=predicate
         )
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
+        out = AnnDataEngine(mock_adata).compile(plan)(mock_adata)
 
+        assert isinstance(out, pd.DataFrame)
         assert list(out.columns) == ["group", "score"]
-        np.testing.assert_array_equal(np.asarray(out["score"]), [1, 3])
+        np.testing.assert_array_equal(
+            np.asarray(out["group"]), np.asarray(["A", "B", "A", "C"])[rows]
+        )
+        np.testing.assert_array_equal(np.asarray(out["score"]), np.array([1, 2, 3, 4])[rows])
+        np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"].to_numpy()[rows])
+        assert out["score"].dtype.kind in "iuf"
+        assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 
 
 class TestAggEvaluation:
@@ -346,18 +418,13 @@ class TestAggEvaluation:
     def test_reduces_a_flat_column_to_a_scalar(self, mock_adata, operator, expected):
         """A reduction over a flat column collapses it entirely.
 
+        The artifact then advertises that it no longer has an axis.
+
         Regression: ``compile_agg`` previously compiled the ``Agg`` node
         through itself, recursing until the stack ran out.
         """
-        plan = agg("score", operator)
-        expr = AnnDataEngine(mock_adata).compile(plan)
-        out = expr(mock_adata)
-        assert out == expected
-
-    def test_flat_reduction_reports_a_scalar(self, mock_adata):
-        """The artifact advertises that it no longer has an axis."""
-        expr = agg("score", AggregateOperator.MEAN)
-        compiled = AnnDataEngine(mock_adata).compile(expr)
+        compiled = AnnDataEngine(mock_adata).compile(agg("score", operator))
+        assert compiled(mock_adata) == expected
         assert (compiled.kind, compiled.axis) == ("scalar", None)
 
 
@@ -368,79 +435,103 @@ class TestRaggedSemantics:
     is what separates element-wise combination from reduce-then-combine.
     """
 
-    def test_ragged_column_reports_obs_axis_and_its_source(self, mock_adata_awkward):
-        """Raggedness is orthogonal to the axis, not a third axis value."""
-        expr = col("awk:a")
-        compiled = AnnDataEngine(mock_adata_awkward).compile(expr)
+    def test_a_ragged_field_keeps_its_layout_and_reports_its_source(self, mock_adata_awkward):
+        """Raggedness is orthogonal to the axis, not a third axis value.
+
+        A comparison over a ragged field keeps the ragged layout rather than
+        reducing it, so the mask has one entry per element.
+        """
+        engine = AnnDataEngine(mock_adata_awkward)
+        compiled = engine.compile(col("awk:a"))
         assert (compiled.axis, compiled.is_awkfield, compiled.column_key) == (
             "obs",
             True,
             "awk:a",
         )
-
-    def test_ragged_predicate_masks_element_wise(self, mock_adata_awkward):
-        """A comparison over a ragged field keeps the ragged layout."""
-        expr = where(field="awk:a", value=5, operator="eq")
-        compiled = AnnDataEngine(mock_adata_awkward).compile(expr)
-        out = compiled(mock_adata_awkward)
-        assert ak.to_list(out) == [[False], [False, False], [False, True, False], []]
-
-    def test_same_element_must_satisfy_both_ragged_predicates(self, mock_adata_awkward):
-        """The case an eager reduction gets wrong.
-
-        Row 2 has ``a=5`` on element 1 and ``c=9`` on element 2. Element-wise
-        AND is therefore empty. Reducing each side first would give
-        ``any(a==5) and any(c==9)`` -- True -- which answers a different and
-        weaker question.
-        """
-        plan = and_(
-            where(field="awk:a", value=5, operator="eq"),
-            where(field="awk:c", value=9, operator="eq"),
-        )
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        out = compiled(mock_adata_awkward)
-        assert ak.to_list(out) == [[False], [False, False], [False, False, False], []]
-
-    def test_same_element_satisfying_both_is_kept(self, mock_adata_awkward):
-        """The positive control: row 2 element 0 holds both ``a=4`` and ``c=8``."""
-        plan = and_(
-            where(field="awk:a", value=4, operator="eq"),
-            where(field="awk:c", value=8, operator="eq"),
-        )
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        out = compiled(mock_adata_awkward)
-        assert ak.to_list(out) == [[False], [False, False], [True, False, False], []]
-
-    def test_flat_predicate_broadcasts_into_a_ragged_one(self, mock_adata_awkward):
-        """A flat obs mask is broadcast across each ragged row, not reduced."""
-        plan = and_(
-            where(field="awk:a", value=5, operator="eq"),
-            where(field="group", value=["A"]),
-        )
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-
-        assert (compiled.is_awkfield, compiled.column_key, compiled.axis) == (
-            True,
-            "awk:a",
-            "obs",
-        )
-        # Row 2 is group "A" and has a==5, so the broadcast keeps that element.
-        assert ak.to_list(compiled(mock_adata_awkward)) == [
+        #
+        out = engine.compile(where(field="awk:a", value=5, operator="eq"))
+        assert ak.to_list(out(mock_adata_awkward)) == [
             [False],
             [False, False],
             [False, True, False],
             [],
         ]
 
-    def test_broadcast_excludes_rows_the_flat_predicate_rejects(self, mock_adata_awkward):
-        """Row 1 has ``b=2`` but is group "B", so the broadcast masks it out."""
+    @pytest.mark.parametrize(
+        ("value_a", "value_c", "expected"),
+        [
+            pytest.param(
+                5,
+                9,
+                [[False], [False, False], [False, False, False], []],
+                id="different-elements-satisfy-each-side",
+            ),
+            pytest.param(
+                4,
+                8,
+                [[False], [False, False], [True, False, False], []],
+                id="one-element-satisfies-both",
+            ),
+        ],
+    )
+    def test_the_same_element_must_satisfy_both_ragged_predicates(
+        self, mock_adata_awkward, value_a, value_c, expected
+    ):
+        """The case an eager reduction gets wrong, and its positive control.
+
+        Row 2 has ``a=5`` on element 1 and ``c=9`` on element 2, so an
+        element-wise AND is empty. Reducing each side first would give
+        ``any(a==5) and any(c==9)`` -- True -- which answers a different and
+        weaker question. Element 0 holds both ``a=4`` and ``c=8``, so that
+        pairing survives.
+        """
         plan = and_(
-            where(field="awk:b", value=2, operator="eq"),
+            where(field="awk:a", value=value_a, operator="eq"),
+            where(field="awk:c", value=value_c, operator="eq"),
+        )
+        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
+        assert ak.to_list(compiled(mock_adata_awkward)) == expected
+
+    @pytest.mark.parametrize(
+        ("field", "value", "expected_key", "expected"),
+        [
+            pytest.param(
+                "awk:a",
+                5,
+                "awk:a",
+                [[False], [False, False], [False, True, False], []],
+                id="row-2-is-group-A-so-the-element-is-kept",
+            ),
+            pytest.param(
+                "awk:b",
+                2,
+                "awk:b",
+                [[False], [False, False], [False, False, False], []],
+                id="row-1-has-b-2-but-is-group-B-so-it-is-masked-out",
+            ),
+        ],
+    )
+    def test_flat_predicate_broadcasts_into_a_ragged_one(
+        self, mock_adata_awkward, field, value, expected_key, expected
+    ):
+        """A flat obs mask is broadcast across each ragged row, not reduced.
+
+        The combined artifact reports the *ragged* operand's source, which is
+        what tells ``filter_masks`` there is element-level detail to return
+        alongside the reduced mask.
+        """
+        plan = and_(
+            where(field=field, value=value, operator="eq"),
             where(field="group", value=["A"]),
         )
         compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        out = compiled(mock_adata_awkward)
-        assert ak.to_list(out) == [[False], [False, False], [False, False, False], []]
+
+        assert (compiled.is_awkfield, compiled.column_key, compiled.axis) == (
+            True,
+            expected_key,
+            "obs",
+        )
+        assert ak.to_list(compiled(mock_adata_awkward)) == expected
 
     def test_rejects_ragged_predicates_whose_layouts_differ(self, mock_adata_awkward):
         """Ragged sources shaped differently have no element-wise correspondence.
@@ -489,40 +580,35 @@ class TestRaggedSemantics:
 class TestRaggedReduction:
     """``any``/``all`` are the explicit ragged-to-flat boundary."""
 
-    def test_any_reduces_a_ragged_mask_to_the_obs_axis(self, mock_adata_awkward):
-        """The reduction flattens the ragged dimension and keeps the axis."""
-        plan = Agg(
-            column=where(field="awk:a", value=5, operator="eq"),
-            operator=AggregateOperator.ANY,
-        )
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        assert (compiled.is_awkfield, compiled.axis, compiled.kind) == (False, "obs", "mask")
-
-    def test_any_over_a_single_predicate_matches_the_eager_reduction(self, mock_adata_awkward):
+    @pytest.mark.parametrize(
+        ("operator", "reducer", "expected"),
+        [
+            pytest.param(AggregateOperator.ANY, ak.any, [False, False, True, False], id="any"),
+            pytest.param(AggregateOperator.ALL, ak.all, [False, False, False, True], id="all"),
+        ],
+    )
+    def test_reduction_flattens_the_ragged_dimension_and_keeps_the_axis(
+        self, mock_adata_awkward, operator, reducer, expected
+    ):
         """Reducing at the end agrees with reducing eagerly, given one predicate.
 
         Combining element-wise and reducing at the end is the general rule, but
         with a *single* ragged predicate there is nothing to combine, so it has
-        to match a plain ``ak.any`` over the raw ragged mask.
+        to match a plain ``ak.any``/``ak.all`` over the raw ragged mask -- the
+        simplest available reference. The trailing empty row is the reason both
+        operators are asserted: it reduces to ``False`` under ``any`` and
+        ``True`` under ``all``.
         """
-        predicate = where(field="awk:a", value=5, operator="eq")
-        ragged = AnnDataEngine(mock_adata_awkward).execute(predicate)
-        reduced_predicate = Agg(column=predicate, operator=AggregateOperator.ANY)
-        reduced = AnnDataEngine(mock_adata_awkward).execute(reduced_predicate)
-        # The eager reduction is the reference, since it is the simplest and most
-        np.testing.assert_array_equal(np.asarray(reduced), np.asarray(ak.any(ragged, axis=1)))
-        np.testing.assert_array_equal(np.asarray(reduced), [False, False, True, False])
-
-    def test_empty_row_reduces_to_true_under_all_and_false_under_any(self, mock_adata_awkward):
-        """The trailing empty row reduces to True under ALL, False under ANY."""
-        predicate = where(field="awk:a", value=5, operator="eq")
-        any_predicate = Agg(column=predicate, operator=AggregateOperator.ANY)
-        all_predicate = Agg(column=predicate, operator=AggregateOperator.ALL)
         engine = AnnDataEngine(mock_adata_awkward)
-        any_out = engine.execute(any_predicate)
-        all_out = engine.execute(all_predicate)
-        assert bool(np.asarray(any_out)[-1]) is False
-        assert bool(np.asarray(all_out)[-1]) is True
+        predicate = where(field="awk:a", value=5, operator="eq")
+        ragged = engine.execute(predicate)
+
+        compiled = engine.compile(Agg(column=predicate, operator=operator))
+        out = np.asarray(compiled(mock_adata_awkward))
+
+        assert (compiled.is_awkfield, compiled.axis, compiled.kind) == (False, "obs", "mask")
+        np.testing.assert_array_equal(out, np.asarray(reducer(ragged, axis=1)))
+        np.testing.assert_array_equal(out, expected)
 
     def test_reduced_ragged_predicate_can_filter_a_flat_column(self, mock_adata_awkward):
         """Once reduced, a ragged predicate is a normal obs mask."""

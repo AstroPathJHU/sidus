@@ -1,7 +1,11 @@
 """Tests for operator construction in ``sidus.tools.query._types``.
 
-Covers only how the three operator enums resolve raw input. ``islogical`` is
-exercised indirectly, through the logical-grouping cases in ``test__expr.py``.
+Two seams: how the operator enums resolve raw input, and ``islogical``, which is
+the only behavior this module adds on top of the shared enum bases.
+
+``Operator`` and ``LogicalOperator`` share ``BaseStrEnumWithAlias``, so the
+resolution rules are asserted once, on ``Operator``. ``AggregateOperator`` is a
+plain ``BaseStrEnum`` with a different ``_missing_``, so it carries its own case.
 """
 
 import pytest
@@ -19,20 +23,14 @@ class TestOperatorConstruction:
             (Operator, "==", Operator.EQ),
             (Operator, "IN", Operator.IN),
             (Operator, Operator.GT, Operator.GT),
-            (LogicalOperator, "and", LogicalOperator.AND),
-            (LogicalOperator, "&", LogicalOperator.AND),
-            (LogicalOperator, "xor", LogicalOperator.XOR),
             (AggregateOperator, "all", AggregateOperator.ALL),
         ],
         ids=[
-            "operator-from-value",
-            "operator-from-alias",
-            "operator-from-uppercase-value",
-            "operator-from-member",
-            "logical-from-value",
-            "logical-from-alias",
-            "logical-from-value-xor",
-            "aggregate-from-value",
+            "from-value",
+            "from-alias",
+            "from-uppercase-value",
+            "from-an-existing-member",
+            "aggregate-has-no-aliases",
         ],
     )
     def test_operator_resolves_raw_input(self, enum_cls, raw_operator, expected):
@@ -42,3 +40,24 @@ class TestOperatorConstruction:
         however the caller wrote it.
         """
         assert enum_cls(raw_operator) == expected
+
+
+class TestIsLogical:
+    """``islogical`` answers "is this key a grouping?" without raising."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(None, None, id="none"),
+            pytest.param("phenotype", None, id="a-field-name-is-not-an-operator"),
+            pytest.param("&", LogicalOperator.AND, id="alias"),
+        ],
+    )
+    def test_islogical_resolves_or_declines(self, value, expected):
+        """Unlike calling the enum, an unrecognized value is ``None``, not a raise.
+
+        That is what lets :meth:`Select._logical_group` test a mapping key
+        without catching ``ValueError``. The recognized-value case is exercised
+        throughout ``test__expr.py``'s logical-grouping tests.
+        """
+        assert LogicalOperator.islogical(value) is expected

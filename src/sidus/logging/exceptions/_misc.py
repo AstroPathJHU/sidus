@@ -54,7 +54,13 @@ class CompileError(SidusValueError):
 
     MISSING_FIELD: ClassVar[str] = (
         "Field %r not found in table key %r. Check that the field is present "
-        "in the table and that the correct table key is being used."
+        "in the table. When querying across axes, use a var_column to indicate "
+        "which column to use on the var axis and the field to select an "
+        "element from that column or an index if var_column is None or querying "
+        "an obs filter."
+    )
+    INVALID_FIELD: ClassVar[str] = (
+        "Field %r is not valid for table key %r, table_name %r, and dtype %r."
     )
 
     MIXED_AXIS: ClassVar[str] = (

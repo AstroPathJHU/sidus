@@ -482,7 +482,13 @@ def _verify_table_key(
     if resolved_key is not None:
         if resolved_key in (acc.A.obs, acc.A.var) and column_key in table[resolved_key[None]]:
             return resolved_key
-        return resolved_key if resolved_key[column_key] in table else None
+        # a passed table key does not reference a valid location.
+        if resolved_key[column_key] in table:
+            return resolved_key
+        if required:
+            msg = f"Field {column_key} is not valid for table key {resolved_key}."
+            raise KeyError(msg)
+        return None
     #
     out = [a for a in (acc.A.var, acc.A.obs) if column_key in table[a[None]]]
     out.extend(
