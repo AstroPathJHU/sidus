@@ -354,11 +354,7 @@ class TestLayerStorageTypes:
         ],
     )
     def test_one_feature_is_one_value_per_axis(self, stored, col_name, query_axis, expected):
-        """An obs-axis feature read is flat, whatever the layer is stored as.
-
-        A ``(4, 1)`` result combined with any obs mask broadcasts to ``(4, 4)``
-        instead of raising, so the wrong answer is silent.
-        """
+        """Every axis feature read is flat, whatever the layer is stored as."""
         ad_expr = _AnnDataExpr.from_table(
             stored, col(col_name, layer_name="store"), query_axis=query_axis
         )

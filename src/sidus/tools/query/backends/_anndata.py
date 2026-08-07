@@ -169,23 +169,18 @@ class _AnnDataSelector:
     def _to_dense(
         self, _x: np.ndarray | np.ma.MaskedArray | csr_matrix | da.Array
     ) -> np.ndarray | np.ma.MaskedArray | da.Array:
-        """Return a dense array, flattening a one-feature read to one dimension.
-
-        ``csr_matrix[:, 1]`` keeps a singleton second dimension and
-        ``csr_matrix[1]`` a singleton first one, where a dense read of either
-        is already flat.
+        """Return a dense array, flattening single features to one dimension.
 
         Args:
             _x: A dense array, a masked array, or any scipy sparse matrix or
-                array. Anything else, e.g. a dask array, or an ``h5py``/``zarr``
-                dataset from a backed table, passes through as it is, so a
-                lazy read stays lazy.
+                array.
 
         Returns:
             A dense array sharing the table's buffer where the container allows
             it, shaped ``(n,)`` when query is for a single feature. A masked array
-            keeps its mask: what a missing entry means is the evaluator's decision,
-            not the reader's.
+            keeps its mask, downstream numpy operations ignore these values. A dask
+            array or ``h5py``/``zarr`` dataset from a backed table, pass through as is,
+            so a lazy read stays lazy.
         """
         if np.ma.isMaskedArray(_x):
             values = np.ma.asanyarray(_x)  # keeps both the mask and the buffer
@@ -211,8 +206,7 @@ class _AnnDataSelector:
 
         Returns:
             The values, not copied: a pandas extension array for metadata, an
-            array for a matrix read, or an ``ak.Array`` for a ragged obsm
-            field.
+            array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
         """
         if self.expr.is_awkfield:
             keys = self.expr.column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)
