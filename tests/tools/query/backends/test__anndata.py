@@ -20,7 +20,7 @@ from sidus.logging.exceptions import CompileError
 from sidus.tools.query._expr import Agg, Select, agg, and_, col, not_, or_, select, where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends import _anndata as backend
-from sidus.tools.query.backends._anndata import AnnDataEngine
+from sidus.tools.query.backends._anndata import AnnDataEngine, _AnnDataExpr, _AnnDataSelector
 
 
 class TestWhereEvaluation:
@@ -359,7 +359,10 @@ class TestLayerStorageTypes:
         A ``(4, 1)`` result combined with any obs mask broadcasts to ``(4, 4)``
         instead of raising, so the wrong answer is silent.
         """
-        out = AnnDataEngine(stored, axis=query_axis).execute(col(col_name, layer_name="store"))
+        ad_expr = _AnnDataExpr.from_table(
+            stored, col(col_name, layer_name="store"), query_axis=query_axis
+        )
+        out = _AnnDataSelector(ad_expr).select_data(stored)
 
         assert np.ndim(out) == 1
         np.testing.assert_array_equal(np.asarray(out), expected)
@@ -367,7 +370,8 @@ class TestLayerStorageTypes:
 
     def test_a_whole_layer_keeps_both_dimensions(self, stored):
         """Only a single-feature read collapses; the matrix itself is untouched."""
-        out = AnnDataEngine(stored).execute(col(layer_name="store"))
+        ad_expr = _AnnDataExpr.from_table(stored, col(layer_name="store"), query_axis="obs")
+        out = _AnnDataSelector(ad_expr).select_data(stored)
 
         assert np.shape(out) == (4, 3)
         np.testing.assert_array_equal(np.asarray(out), np.asarray(stored.X, dtype=float))
@@ -390,7 +394,8 @@ class TestLayerStorageTypes:
             var=pd.DataFrame(index=[f"g{at}" for at in range(shape[1])]),
         )
 
-        out = AnnDataEngine(table).execute(col(layer_name=None))
+        ad_expr = _AnnDataExpr.from_table(table, col(), query_axis="obs")
+        out = _AnnDataSelector(ad_expr).select_data(table)
 
         assert np.shape(out) == shape
         np.testing.assert_array_equal(np.asarray(out), values)

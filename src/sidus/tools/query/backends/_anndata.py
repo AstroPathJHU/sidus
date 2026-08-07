@@ -148,13 +148,7 @@ class _AnnDataExpr(CompiledExpr):
 
     @property
     def is_awkfield(self) -> bool:
-        """Whether ``column`` addresses a ragged (awkward) obsm field.
-
-        A ``':'`` in the field name denotes ragged access for an obsm field.
-
-        Returns:
-            Whether reading this column yields a ragged result.
-        """
+        """Is the expression for a ragged field (obsm and has ``':'`` in the field name)."""
         return (
             self.still_awkward
             and self.column_key is not None
@@ -172,7 +166,7 @@ class _AnnDataSelector:
     def __init__(self, expr: _AnnDataExpr):
         self.expr = expr
 
-    def to_dense(
+    def _to_dense(
         self, _x: np.ndarray | np.ma.MaskedArray | csr_matrix | da.Array
     ) -> np.ndarray | np.ma.MaskedArray | da.Array:
         """Return a dense array, flattening a one-feature read to one dimension.
@@ -189,8 +183,8 @@ class _AnnDataSelector:
 
         Returns:
             A dense array sharing the table's buffer where the container allows
-            it, shaped ``(n,)`` when ``single_feature``. A masked array keeps
-            its mask: what a missing entry means is the evaluator's decision,
+            it, shaped ``(n,)`` when query is for a single feature. A masked array
+            keeps its mask: what a missing entry means is the evaluator's decision,
             not the reader's.
         """
         if np.ma.isMaskedArray(_x):
@@ -202,9 +196,9 @@ class _AnnDataSelector:
         else:
             values = _x
         #
-        if self.expr.index is None or len(values.shape) != _AnnDataSelector.N_AXES:
-            return values
-        return values.reshape(-1)
+        if self.expr.index is not None and values.ndim >= 1 and min(values.shape) == 1:
+            return np.ravel(values)
+        return values
 
     def select_data(
         self, table: AnnData
@@ -220,7 +214,6 @@ class _AnnDataSelector:
             array for a matrix read, or an ``ak.Array`` for a ragged obsm
             field.
         """
-        #
         if self.expr.is_awkfield:
             keys = self.expr.column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)
             return _get_awkward_field_from_iter(
@@ -228,22 +221,22 @@ class _AnnDataSelector:
             )
         #
         if self.expr.index is None:
-            return self.to_dense(table[self.expr.table_key[self.expr.column_key]])
-        #
+            return self._to_dense(table[self.expr.table_key[self.expr.column_key]])
+        # (axis='obs' and query_axis='var') -> var shape
+        # (axis='var' and query_axis='obs') -> obs shape
         data = (
             table[ad.A.layers[self.expr.layer_name]][self.expr.index]
-            if self.expr.query_axis == self.expr.axis
+            if self.expr.axis == AnnDataCONST.OBS
             else table[ad.A.layers[self.expr.layer_name]][:, self.expr.index]
         )
         #
-        return self.to_dense(data)
+        return self._to_dense(data)
 
 
 class _OperatorEvaluator:
     """Applies a comparison operator to selected data.
 
-    Dispatch is by container type: pandas, awkward, and numpy each need a
-    different spelling of the same comparison.
+    Dispatch is by container type: pandas, awkward, and numpy.
     """
 
     NUMPY_OPERATORS: ClassVar[dict[Operator, Callable[..., Any]]] = {
@@ -280,13 +273,7 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _as_bool(result: Any) -> np.ndarray:
-        """Return a plain boolean array, reading missing as False.
-
-        Comparing a nullable extension array yields a ``BooleanArray``, which
-        holds ``pd.NA`` and cannot index a NumPy array. Collapsing missing to
-        False here is the flat counterpart of the ``ak.fill_none(..., False)``
-        that :meth:`_eval_awkward` applies to ragged results.
-        """
+        """Return a plain boolean array, reading missing as False."""
         return (
             result.to_numpy(dtype=bool, na_value=False)
             if isinstance(result, pd.api.extensions.ExtensionArray)
@@ -297,18 +284,7 @@ class _OperatorEvaluator:
     def _eval_pandas(
         array: pd.Series | pd.api.extensions.ExtensionArray, op: Operator, value: Any
     ) -> pd.Series | np.ndarray:
-        """Apply the operator with pandas semantics.
-
-        This covers extension arrays as well as ``Series``, which is what
-        reads produce when accessing a column from an AnnData object.
-        For example, ``adata[A.obs['x']]`` hands back ``df['x'].array``.
-        The distinction is not cosmetic: a ``Categorical`` compares against
-        its codes here, where NumPy would first densify it to an object array.
-
-        Returns:
-            A ``Series`` when given one, so labels survive; otherwise a plain
-            boolean array.
-        """
+        """Apply the operator with pandas semantics."""
         if op == Operator.IN:
             result = array.isin(value)
         elif op == Operator.NOT_IN:
@@ -329,14 +305,10 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply the ``in`` filter to a ragged array.
-
-        ``value`` must be non-empty: the strategy is chosen from its first
-        element.
-        """
+        """Apply ``in`` filter to a ragged array, filter choosen from array's first value."""
         if isinstance(value[0], str):
             return ak.str.is_in(values, value)  # pylint: disable=no-member
-        # A regular array can go through NumPy directly.
+        # A regular array can go through numpy directly.
         if isinstance(value[0], Number) and len(np.unique_values(ak.num(values))) == 1:
             return ak.from_regular(np.isin(values, value))
         mask = ak.zeros_like(values, dtype=bool)
@@ -357,12 +329,7 @@ class _OperatorEvaluator:
 
     @staticmethod
     def evaluate(data: Any, op: Operator, value: Any) -> Any:
-        """Apply ``op`` to ``data``, dispatching on the container type.
-
-        Extension arrays go the pandas way, not the NumPy way: a metadata read
-        returns ``df[k].array``, and sending a ``Categorical`` through
-        :func:`numpy.isin` densifies it to an object array first.
-        """
+        """Apply ``op`` to ``data``, dispatching on the container type."""
         if isinstance(data, (pd.Series, pd.api.extensions.ExtensionArray)):
             return _OperatorEvaluator._eval_pandas(data, op, value)
         if isinstance(data, ak.Array):
@@ -459,7 +426,6 @@ class _AggEvaluator:
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> Callable[..., Any]:
         """Evaluate an aggregation expression in the context of an AnnData object."""
-        #
         if isinstance(data, ak.Array):
             return _AggEvaluator.AWK_AGG[op](data, axis=1)
         #
@@ -478,12 +444,7 @@ class _SelectEvaluator:
     def _instance_index(
         data: AnnData, keys: str | tuple[str, str], query_axis: Literal["obs", "var"]
     ) -> pd.Index | pd.MultiIndex:
-        """Label the projection by the key joining this table to its element.
-
-        A pair of keys becomes a :class:`~pandas.MultiIndex`. That is the form
-        that works for a table spanning several regions, where instance ids
-        repeat and a single key does not identify a row on its own.
-        """
+        """Label the projection by the key joining this table to its element."""
         df = data.obs if query_axis == AnnDataCONST.OBS else data.var
         if isinstance(keys, str):
             return pd.Index(df[keys], name=keys)
@@ -491,11 +452,7 @@ class _SelectEvaluator:
 
     @staticmethod
     def _get_instance_keys(nodes: tuple[Projection, ...]) -> str | tuple[str, str] | None:
-        """Return the key(s) joining this table to its element.
-
-        A pair of keys is returned when the table spans several regions, where
-        instance ids repeat and a single key does not identify a row on its own.
-        """
+        """Return the key(s) joining this table to its element."""
         node_keys = (
             node.instance_key
             for node in nodes
@@ -507,11 +464,7 @@ class _SelectEvaluator:
     def _project_single_column(
         expr: _AnnDataExpr, keys: str | tuple[str, str] | None
     ) -> _AnnDataExpr:
-        """Return a single column as its own projection.
-
-        A single column is its own projection and is returned as-is, so a single
-        read still comes back in whatever container it was read from.
-        """
+        """Return a single column as its own projection."""
         if keys is None:
             return expr
         return expr.replace(
@@ -699,11 +652,7 @@ class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
     def _compile_select_groups(
         self, expr: Select, columns: tuple[_AnnDataExpr, ...]
     ) -> _AnnDataExpr | None:
-        """Compile the grouping mask clauses of a select expression.
-
-        Returns:
-            The compiled grouping mask, or ``None`` if no grouping is specified.
-        """
+        """Compile the grouping mask clauses of a select expression."""
         if expr.where is None:
             return None
         #
@@ -714,13 +663,7 @@ class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
     def _compile_select_columns(
         self, expr: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr | None
     ) -> _AnnDataExpr | None:
-        """Project columns, applying the filter when one is present.
-
-        Raises:
-            CompileError: If the filter does not produce a mask -- a ``mean``
-                reduction, say -- or if a ragged filter is applied to a flat
-                column, whose rows it has no per-element shape for.
-        """
+        """Project columns, applying the filter when one is present."""
         if not columns:
             return None
         #
@@ -783,17 +726,7 @@ class AnnDataEngine:
         self.compiler = AnnDataCompiler(table, axis=axis)
 
     def _check_alignment(self, compiled: CompiledExpr, name: str) -> None:
-        """Reject a predicate that cannot produce a mask on the join axis.
-
-        Args:
-            compiled: The compiled predicate to check.
-            name: How to name the predicate in the error message.
-
-        Raises:
-            CompileError: If the predicate aligns to no axis, meaning it spans
-                both and would produce a two-dimensional mask, or aligns to
-                the axis this engine does not join on.
-        """
+        """Reject a predicate that cannot produce a mask on the join axis."""
         if compiled.axis is None:
             raise CompileError(CompileError.NO_AGGREGATOR, (name, self.axis))
         if compiled.axis != self.axis:
