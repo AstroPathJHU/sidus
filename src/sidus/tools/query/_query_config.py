@@ -243,21 +243,6 @@ class Query(BaseModel):
         )
 
 
-def query(**kwargs: Any) -> Query:
-    """Create a query from a flat keyword configuration.
-
-    A function-shaped alias for the keyword form of :class:`Query`, matching
-    the lowercase factories in :mod:`sidus.tools.query._expr`.
-
-    Args:
-        **kwargs: Clause keys and column coordinates, as a flat mapping.
-
-    Returns:
-        The query.
-    """
-    return Query(**kwargs)
-
-
 class QueryNormalizer(BaseModel):
     """Splits a flat configuration into its query and its other settings.
 

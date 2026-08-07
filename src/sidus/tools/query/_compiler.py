@@ -9,7 +9,7 @@ call.
 
 Like the IR, this module stays backend-neutral; :class:`CompiledExpr` is the
 one exception, and is documented below. A compiler is parametrized over its
-artifact type -- the AnnData compiler is a ``BaseCompiler[_AnnDataExpr]`` --
+artifact type -- the AnnData compiler is a ``BaseQueryCompiler[_AnnDataExpr]`` --
 so ``compile`` keeps its return type through the dispatch.
 """
 
@@ -97,37 +97,7 @@ class CompiledExpr:
         return replace(self, fn=fn, **changes)
 
 
-class Compiler[T](Protocol):
-    """Lowers query expressions into a backend's executable artifact.
-
-    One method per node type, plus the ``compile`` entry point that owns
-    traversal. Adding a node to the IR means adding a method here, and
-    ``test__compiler.py`` asserts the two stay in step.
-    """
-
-    def compile(self, expr: Expr) -> T:
-        """Lower any expression, dispatching on its ``kind`` discriminator."""
-
-    def compile_column(self, expr: Column) -> T:
-        """Compile a column reference."""
-
-    def compile_alias(self, expr: Alias) -> T:
-        """Compile a named expression."""
-
-    def compile_where(self, expr: Where) -> T:
-        """Compile a column-vs-literal comparison."""
-
-    def compile_join(self, expr: Join) -> T:
-        """Compile a boolean combination of predicates."""
-
-    def compile_agg(self, expr: Agg) -> T:
-        """Compile a reduction."""
-
-    def compile_select(self, expr: Select) -> T:
-        """Compile a projection with optional filter and grouping."""
-
-
-class BaseCompiler[T]:
+class BaseQueryCompiler[T](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Subclasses override only what they support, so a partial backend fails
@@ -137,7 +107,7 @@ class BaseCompiler[T]:
     may implement as few of them as it likes.
 
     Generic over the artifact type ``T`` a subclass produces, so a fully typed
-    backend subclasses ``BaseCompiler[ItsArtifact]`` and ``compile`` returns
+    backend subclasses ``BaseQueryCompiler[ItsArtifact]`` and ``compile`` returns
     that artifact rather than ``Any``.
     """
 

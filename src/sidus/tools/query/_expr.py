@@ -20,42 +20,39 @@ The shape of the input is decided once.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from enum import StrEnum
 from numbers import Number
 from types import MappingProxyType
-from typing import Annotated, Any, ClassVar, Literal, NamedTuple, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from sidus.logging.exceptions._base_exceptions import OperationInputError, SidusTypeError
+from sidus.logging.exceptions._base_exceptions import (
+    OperationInputError,
+    SidusTypeError,
+    SidusValueError,
+)
 from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._utils import _is_seq
 
 
-class Entry(NamedTuple):
-    """One ``field -> config`` pair with the keys shared.
-
-    The two possible namings of a column, the key or a ``field`` inside the
-    config, are kept apart until :meth:`~.Column._accept_entry` has compared
-    them. A mapping cannot hold both at once, so merging first is what would
-    let one silently overwrite the other.
-    """
-
-    field: str | None = None
-    config: Mapping[str, Any] = {}
-    context: Mapping[str, Any] = {}
-
-
 class Expr(BaseModel):
     """Base class for query expressions."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: str
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        validate_by_alias=True,
+        validate_by_name=True,
+    )
 
     @classmethod
     def config_keys(cls) -> frozenset[str]:
         """Keys that configure this node, excluding the ``kind`` discriminator."""
-        return frozenset(cls.model_fields) - {QueryCONST.KIND}
+        return frozenset(cls.model_fields)
 
     def alias(self, name: str) -> Alias:
         """Return this expression bound to an output ``name``."""
@@ -97,26 +94,26 @@ class ValueExpression(Expr):
     """
 
     @classmethod
-    def from_column(
-        cls, column: Column, reduction: str | AggregateOperator | Agg | None = None
+    def from_entry(
+        cls,
+        column: str | Column | None,
+        reduction: str | AggregateOperator | Agg | None = None,
+        **kwargs,
     ) -> ValueExpression:
-        """Return ``column``, reduced by ``reduction`` when one is given.
-
-        An already-built :class:`~.Agg` passes through; callers holding the
-        reduction do not have to take it apart to supply it.
-        """
+        """Build the projection one raw ``field -> config`` entry describes."""
+        #
+        if reduction is None:
+            reduction = kwargs.pop(QueryCONST.AGG, None)
         if isinstance(reduction, Agg):
             return reduction
+        #
+        if not isinstance(column, Column):
+            kwargs.update(name=column)
+            column = Column.model_validate(kwargs)
+        #
         if reduction is None:
             return column
         return Agg(column=column, operator=AggregateOperator(reduction))
-
-    @classmethod
-    def from_entry(cls, entry: Entry) -> ValueExpression:
-        """Build the projection one raw ``field -> config`` entry describes."""
-        return cls.from_column(
-            Column.model_validate(entry), {**entry.context, **entry.config}.get(QueryCONST.AGG)
-        )
 
 
 class Alias(ValueExpression):
@@ -135,8 +132,7 @@ class Column(ValueExpression):
     """
 
     FIELD_CONFLICT: ClassVar[str] = (
-        "Query for '%s' received both a named '%s' and an alias with different "
-        "values: '%s' and '%s'."
+        "Query received both a named '%s' and an alias with different values: '%s' and '%s'."
     )
     MISSING_KEY_MSG: ClassVar[str] = (
         "Malformed lookup for: field: '%s', var_column: '%s', layer_name: '%s', "
@@ -144,7 +140,7 @@ class Column(ValueExpression):
         "raw data representation, which should be specified as a 'layers' table_key."
     )
 
-    field: str | None = None
+    field: str | None = Field(default=None, validation_alias="name")
     var_column: str | None = None
     layer_name: str | None = None
     table_key: str | None = None
@@ -154,36 +150,32 @@ class Column(ValueExpression):
     namespace: str | None = None
 
     kind: Literal["column"] = QueryCONST.COLUMN
-    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @model_validator(mode="before")
     @classmethod
-    def _accept_entry(cls, data: Any) -> Any:
-        """Accept a parsed :class:`~.Entry` beside an ordinary field mapping.
-
-        This is the single seam every raw ``field -> config`` entry passes
-        through, whether it becomes a projection or the left side of a
-        comparison. Keeping the check here rather than in each caller is what
-        stops one position from validating a contradictory ``field`` while the
-        other silently discards it.
+    def _validate_mapping(cls, data: Any) -> Any:
+        """Validate an ordinary field mapping.
 
         Raises:
-            ValueError: If the entry's config carries a ``field`` key that
-                disagrees with the entry's own field name.
+            ValidationError: If the ``name`` and ``field`` keys disagree.
         """
-        if not isinstance(data, Entry):
+        if not isinstance(data, dict):
             return data
         #
-        merged = {**data.context, **data.config}
-        field = data.field
-        named = merged.pop(QueryCONST.FIELD, None)
-        if named is not None and named != field:
-            raise ValueError(cls.FIELD_CONFLICT % (field, QueryCONST.FIELD, field, named))
+        merged = dict(data)
         #
-        keys = cls.config_keys()
-        return {key: value for key, value in merged.items() if key in keys} | {
-            QueryCONST.FIELD: field
-        }
+        name = merged.pop("name", None)
+        field = merged.pop(QueryCONST.FIELD, None)
+        #
+        if field is not None and name is not None:
+            if field != name:
+                base_error = (QueryCONST.FIELD, field, name)
+                raise SidusValueError(cls.FIELD_CONFLICT, base_error)
+            merged.update(field=field)
+        else:
+            merged.update(field=field or name)
+        #
+        return merged
 
     @property
     def column_key(self) -> str | None:
@@ -213,17 +205,15 @@ class Column(ValueExpression):
         if self.field is not None:
             return self.field
         #
-        raise ValueError(
-            self.MISSING_KEY_MSG
-            % (self.field, self.var_column, self.layer_name, self.table_key)
-        )
+        err_params = (self.field, self.var_column, self.layer_name, self.table_key)
+        raise SidusValueError(self.MISSING_KEY_MSG, err_params)
 
 
 class PredicateExpression(Expr):
     """An expression that evaluates to a boolean mask.
 
-    An intermediate base; compilation is dispatched on ``kind`` by the
-    compiler.
+    An intermediate base; compilation should be dispatched on
+    ``kind`` by the compiler.
     """
 
     INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
@@ -253,21 +243,71 @@ class PredicateExpression(Expr):
         raise TypeError(self.INVALID_BOOL)
 
 
-class ColumnClause(Expr):
-    """A clause that applies to a single column.
+class _ColumnClause(Expr):
+    """An abstract base clause for any clause with a column in the query."""
 
-    An intermediate base; compilation is dispatched on ``kind`` by the
-    compiler.
-    """
+    OVERLAPPING_FIELDS: ClassVar[str] = (
+        "Cannot specify a field in both a 'column' mapping and in "
+        "the flattened fields for clauses. Got column:'%r' and flattened "
+        "fields: %r"
+    )
 
-    # Widened from ``Column`` so a reduced value can be compared to a literal:
-    # ``mean(X) > 5`` is a comparison whose left side is an aggregation, and
-    # reducing after comparing would answer a different question.
-    column: Projection | None = None
-    model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
+    column: Expression | None = None
+
+    @classmethod
+    def _get_column(cls, out: dict[str, Any]) -> dict[str, Any]:
+        """Extract the column or aggregation from the output dictionary.
+
+        Returns:
+            A dictionary with the column or aggregation data in the column field and
+            the rest of the data in the output dictionary at the normal
+            level.
+        """
+        reduction = out.pop(QueryCONST.AGG, None)
+        column = dict(out.pop(QueryCONST.COLUMN, {}))
+        #
+        if isinstance(reduction, Agg):
+            return reduction
+        #
+        column_data = {k: v for k, v in out.items() if k not in cls.model_fields}
+        #
+        if isinstance(column, str):
+            column = {QueryCONST.FIELD: column}
+        overlap = [k for k in column_data if k in column]
+        if overlap:
+            raise SidusValueError(cls.OVERLAPPING_FIELDS, (column, column_data))
+        column.update(**column_data)
+        column.setdefault(QueryCONST.KIND, QueryCONST.COLUMN)
+        #
+        if reduction is None:
+            return column
+        return Agg(column=column, operator=AggregateOperator(reduction))
+
+    @classmethod
+    def _resolve_column(cls, out: dict[str, Any]) -> dict[str, Any]:
+        """Extract the column from the output dictionary.
+
+        Pushes the column data from the output dictionary to the column
+        dictionary, ensuring that no keys are duplicated between the two.
+
+        Returns:
+            A dictionary with the column data in the column field and
+            the rest of the data in the output dictionary at the normal
+            level.
+
+        Raises:
+            SidusValueError: If there are overlapping keys between the
+                column and the flattened fields.
+        """
+        column = cls._get_column(out)
+        #
+        out = {k: v for k, v in out.items() if k in cls.model_fields}
+        out.update(column=column)
+        #
+        return out
 
 
-class Where(ColumnClause, PredicateExpression):
+class Where(_ColumnClause, PredicateExpression):
     """A comparison between a column and a literal value.
 
     The left side is a value-producing expression, a column, an aggregation
@@ -284,7 +324,7 @@ class Where(ColumnClause, PredicateExpression):
         Operator.BITWISE_AND,
         Operator.BITWISE_OR,
     }
-
+    column: Projection | None = None
     value: Any = None
     operator: Operator = Operator.EQ
     kind: Literal["where"] = QueryCONST.WHERE
@@ -304,14 +344,15 @@ class Where(ColumnClause, PredicateExpression):
         )
 
     @classmethod
-    def _resolve_operator(
-        cls, operator: str | Operator | None, value: Any
-    ) -> tuple[Operator, Any]:
+    def _resolve_operator(cls, out: dict[str, Any]) -> tuple[Operator, Any]:
         """Coerces the operator/value pair when not explicitly given.
 
         A bare sequence implies ``in``; ``in`` with a scalar wraps it; ``eq``
         with a one-item sequence unwraps it.
         """
+        operator = out.pop(QueryCONST.OPERATOR, None)
+        value = out.pop(QueryCONST.VALUE, None)
+        #
         if operator is None and _is_seq(value):
             return Operator.IN, value
         #
@@ -331,10 +372,10 @@ class Where(ColumnClause, PredicateExpression):
             return data
         #
         out = dict(data)
-        operator, value = cls._resolve_operator(
-            out.get(QueryCONST.OPERATOR), out.get(QueryCONST.VALUE)
-        )
-        out.update(value=value, operator=operator)
+        operator, value = cls._resolve_operator(out)
+        out = cls._resolve_column(out)
+        out.update(operator=operator, value=value)
+        #
         return out
 
     @staticmethod
@@ -368,7 +409,7 @@ class Where(ColumnClause, PredicateExpression):
         return self
 
 
-class Agg(ValueExpression, PredicateExpression):
+class Agg(ValueExpression, PredicateExpression, _ColumnClause):
     """A reduction over an expression.
 
     ``ANY``/``ALL`` over a ragged predicate are the explicit ragged-to-flat
@@ -382,7 +423,13 @@ class Agg(ValueExpression, PredicateExpression):
     operator: AggregateOperator
     kind: Literal["agg"] = QueryCONST.AGG
 
-    model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
+    @model_validator(mode="before")
+    @classmethod
+    def _canonicalize_agg(cls, data: Any) -> Any:
+        """Canonicalize the aggregate expression."""
+        if not isinstance(data, Mapping):
+            return data
+        return cls._resolve_column(dict(data))
 
 
 class Join(PredicateExpression):
@@ -422,117 +469,124 @@ class Join(PredicateExpression):
 
         return self
 
+    @classmethod
+    def safe_join(
+        cls, operator: LogicalOperator, operands: tuple[Predicate, ...]
+    ) -> Predicate | None:
+        """Safely join the operands, collapsing the degenerate arities."""
+        operands = tuple(operand for operand in operands if operand is not None)
+        if not operands:
+            return None
+        if len(operands) == 1 and operator != LogicalOperator.NOT:
+            return operands[0]
+        return cls(operator=operator, operands=operands)
+
 
 INPUT_TYPE_ERROR = (
     "Query expression",
     "a string, mapping, or list/tuple of strings or mappings",
 )
-NODE_INPUT_ERROR = "A %s expression cannot be used as a %s."
+NODE_INPUT_ERROR = (
+    "A %s expression cannot be used as a %s type clause. "
+    "Group and where clauses (merged as where clauses) must evaluate to a "
+    "boolean mask, and column clauses must evaluate to a value."
+)
 
 
-class _Filter:
-    """Predicate clauses are entries that compare, mappings AND, lists alternatives OR."""
+class _ClauseT(StrEnum):
+    """The types of clauses in a query."""
 
-    EMPTY: ClassVar[Any] = None
-    _CLAUSE_TYPE: ClassVar[str] = "filter"
+    SELECT = "select"
+    WHERE = "where"
+    GROUPBY = "groupby"
+    ORDERBY = "orderby"
+    COLUMN = "columns"
 
-    @classmethod
-    def build(
-        cls,
-        field: str | None = None,
-        config: Mapping[str, Any] = MappingProxyType({}),
-        context: Mapping[str, Any] = MappingProxyType({}),
-    ) -> Where:
-        """Build one comparison."""
-        return where(Entry(field, (config or {}), (context or {})))
 
-    @classmethod
-    def accept(cls, node: Expr) -> Predicate:
-        """Place a built node, reading a bare column as an unconstrained filter."""
+class _ParseSelect:
+    """Parse a select clause."""
+
+    def __init__(self, clause: _ClauseT) -> None:
+        """Initialize the parser.
+
+        Args:
+            clause: The clause type to fill.
+        """
+        self.clause = clause
+
+    @property
+    def value(self) -> str:
+        return self.clause.value
+
+    def accept(self, node: Expr) -> Predicate | tuple[Projection, ...]:
+        """Accept a built node, or raise if it is the wrong type.
+
+        Args:
+            node: The node to accept.
+        """
+        if self.clause != _ClauseT.WHERE:
+            if not isinstance(node, ValueExpression):
+                raise TypeError(NODE_INPUT_ERROR % (node.kind, self.value))
+            return (node,)
+        #
         if isinstance(node, Column):
             return Where(column=node, value=None)
         if not isinstance(node, PredicateExpression):
-            raise TypeError(NODE_INPUT_ERROR % (node.kind, cls._CLAUSE_TYPE))
+            raise TypeError(NODE_INPUT_ERROR % (node.kind, self.value))
         return node
 
-    @classmethod
-    def entry(cls, field: str, value: Any, context: Mapping[str, Any]) -> Predicate:
-        """Expand one entry, whose value may configure, compare, or already be built."""
-        if isinstance(value, PredicateExpression):
-            return value
-        if isinstance(value, Expr):
-            raise TypeError(NODE_INPUT_ERROR % (value.kind, cls._CLAUSE_TYPE))
-        config = value if isinstance(value, Mapping) else {QueryCONST.VALUE: value}
-        return cls.build(field, config, context)
-
-    @classmethod
-    def combine(cls, operator: LogicalOperator, operands: tuple[Any, ...]) -> Predicate | None:
-        """Join the operands, collapsing the degenerate arities."""
-        return join(operator, operands)
-
-    @classmethod
-    def from_select(cls, plan: Select) -> Predicate | None:
-        """Take the plan's filter."""
-        return plan.where
-
-
-class _Projection:
-    """Projection clauses are entries that address a column, results concatenate."""
-
-    EMPTY: ClassVar[Any] = ()
-    _CLAUSE_TYPE: ClassVar[str] = "projection"
-
-    @classmethod
     def build(
-        cls,
+        self,
         field: str | None = None,
         config: Mapping[str, Any] = MappingProxyType({}),
-        context: Mapping[str, Any] = MappingProxyType({}),
-    ) -> tuple[Projection, ...]:
-        """Build one projected column or reduction."""
-        return (ValueExpression.from_entry(Entry(field, (config or {}), (context or {}))),)
+    ) -> Predicate | tuple[Projection, ...]:
+        """Build one node from a field and its configuration.
 
-    @classmethod
-    def accept(cls, node: Expr) -> tuple[Projection, ...]:
-        """Place a built node as a one-item projection list."""
-        if not isinstance(node, ValueExpression):
-            raise TypeError(NODE_INPUT_ERROR % (node.kind, cls._CLAUSE_TYPE))
-        return (node,)
+        Args:
+            field: The field name, or ``None`` if the configuration is a bare node.
+            config: The configuration for the node, which may be empty.
+        """
+        expr = (
+            Where(name=field, **config)
+            if self.clause == _ClauseT.WHERE
+            else ValueExpression.from_entry(field, **config)
+        )
+        return self.accept(expr)
 
-    @classmethod
-    def entry(
-        cls, field: str, value: Any, context: Mapping[str, Any]
-    ) -> tuple[Projection, ...]:
-        """Expand one entry, whose value configures the column rather than filtering it."""
+    def entry(self, field: str, value: Any = None) -> Predicate | tuple[Projection, ...]:
+        """Expand one entry, whose value may configure, compare, or already be built.
+
+        Args:
+            field: The field name.
+            value: The configuration for the node, which may be empty.
+        """
         if isinstance(value, Expr):
-            return cls.accept(value)
+            return self.accept(value)
+        #
+        if isinstance(field, Expr) and value is None:
+            return self.accept(field)
+        #
+        if self.clause == _ClauseT.WHERE:
+            if field in Select.CONFIG_KEYS:
+                if isinstance(value, str | int | float | bool) or value is None:
+                    return self.build(None, {field: value})
+                raise SidusTypeError(*INPUT_TYPE_ERROR, value)
+            value = value if isinstance(value, Mapping) else {QueryCONST.VALUE: value}
+        #
         if value is not None and not isinstance(value, Mapping):
             raise SidusTypeError(*INPUT_TYPE_ERROR, value)
         #
-        return cls.build(field, value, context)
+        return self.build(field, value or {})
 
-    @classmethod
     def combine(
-        cls, _operator: LogicalOperator, operands: tuple[Any, ...]
-    ) -> tuple[Projection, ...]:
-        """Concatenate in order; a projection list has no boolean structure."""
-        return tuple(node for group in operands for node in group)
-
-    @classmethod
-    def from_select(cls, plan: Select) -> tuple[Projection, ...]:
-        """Take the plan's projection list."""
-        return plan.columns
-
-
-class _Grouping(_Projection):
-    """Grouping clauses address columns, but group them rather than projecting them."""
-
-    _CLAUSE_TYPE: ClassVar[str] = "grouping"
-
-    @classmethod
-    def from_select(cls, plan: Select) -> tuple[Column, ...]:
-        """Take the plan's grouping columns."""
-        return plan.groupby
+        self, operator: LogicalOperator, operands: tuple[Any, ...]
+    ) -> Predicate | tuple[Projection, ...]:
+        """Join the operands, collapsing the degenerate arities."""
+        return (
+            Join.safe_join(operator, operands)
+            if self.clause == _ClauseT.WHERE
+            else tuple(node for group in operands for node in group)
+        )
 
 
 class Select(Expr):
@@ -561,7 +615,7 @@ class Select(Expr):
         """Build a whole plan from raw input.
 
         Reads the clause keys in
-        :data:`~sidus.shared._constants.dataconst.QueryCONST.CLAUSE_KEYS`, then
+        :data:`~.QueryCONST.CLAUSE_KEYS`, then
         treats whatever is left as describing one column inline --
         ``{"field": "gene", "table_key": "var"}``. ``groups`` is a second
         filter, AND-ed into ``where``, because element requests and plotting
@@ -584,129 +638,84 @@ class Select(Expr):
         #
         if not isinstance(obj, Mapping):
             # A bare field name, predicate, or sequence of them.
-            return cls(where=cls._parse_where(obj))
+            return cls(where=cls._walk(_ClauseT.WHERE, obj))
         #
         config = dict(obj)
-        raw_columns = config.pop(QueryCONST.COLUMN, None)
-        if raw_columns is None:
-            raw_columns = config.pop(QueryCONST.COLUMNS, None)
+        raw_columns = config.pop(QueryCONST.COLUMN, config.pop(QueryCONST.COLUMNS, None))
         #
-        columns = cls._parse_columns(raw_columns)
-        groupby = cls._parse_groupby(config.pop(QueryCONST.GROUPBY, None))
-        select_where = cls._parse_where(config.pop(QueryCONST.WHERE, None))
-        groups = cls._parse_where(config.pop(QueryCONST.GROUPS, None))
+        select_where = cls._walk(_ClauseT.WHERE, config.pop(QueryCONST.WHERE, None))
+        groups = cls._walk(_ClauseT.WHERE, config.pop(QueryCONST.GROUPS, None))
+        groupby = cls._walk(_ClauseT.GROUPBY, config.pop(QueryCONST.GROUPBY, None))
         #
-        if select_where is not None and groups is not None:
-            select_where = select_where & groups
-        elif groups is not None:
-            select_where = groups
+        if groups is not None:
+            select_where = groups if select_where is None else select_where & groups
+        # Whatever is left describes a single column.
+        columns_ = config if raw_columns is None and config else raw_columns
+        columns = cls._walk(_ClauseT.COLUMN, columns_)
         #
-        # Whatever is left describes a single column inline.
-        if config and not columns:
-            columns = cls._parse_columns(config)
-        #
-        return cls(columns=columns, where=select_where, groupby=groupby)
+        return cls(columns=columns or (), where=select_where, groupby=groupby or ())
 
     @classmethod
-    def _parse_where(cls, obj: Any) -> Predicate | None:
-        """Build a filter from raw input."""
-        return cls._walk(obj, _Filter)
+    def _walk_mapping(
+        cls, parser: _ParseSelect, key: str, content: Any
+    ) -> Predicate | tuple[Projection, ...]:
+        """Normalize a non-empty mapping, from user input raw grammar to clause nodes.
 
-    @classmethod
-    def _parse_columns(cls, obj: Any) -> tuple[Projection, ...]:
-        """Build a projection list from raw input."""
-        return cls._walk(obj, _Projection)
-
-    @classmethod
-    def _parse_groupby(cls, obj: Any) -> tuple[Column, ...]:
-        """Build a grouping list from raw input, similar to :meth:`~.parse_columns`."""
-        return cls._walk(obj, _Grouping)
-
-    @classmethod
-    def _logical_group(
-        cls, obj: Mapping[str, Any], clause: type[_Filter | _Projection]
-    ) -> Any:
-        """Read a single-key mapping as an ``and``/``or``/``not``/``xor`` grouping.
-
-        A single logical key is always read as a grouping, so a column literally
-        named ``and`` must be assigned to a ``field`` key.
+        The walk is recursive, so a mapping may contain other mappings, sequences,
+        or built nodes. This is dispatched for each key/value pair in a mapping,
+        and the key is checked for a logical operator. If it is one, the value is
+        processed as a logical expression otherwise it is treated as a named field.
         """
-        if len(obj) != 1:
-            return cls.EMPTY
-        #
-        ((key, content),) = obj.items()
         operator = LogicalOperator.islogical(key)
         if operator is None:
-            return cls.EMPTY
-        #
+            return parser.entry(key, content)
         if operator == LogicalOperator.NOT:
-            return clause.combine(operator, (cls._walk(content, clause),))
-        #
+            return parser.combine(operator, (cls._walk(parser, content),))
         items = content if _is_seq(content) else [content]
-        return clause.combine(operator, tuple(cls._walk(item, clause) for item in items))
+        return parser.combine(operator, tuple(cls._walk(parser, item) for item in items))
 
     @classmethod
-    def _walk_mapping(cls, obj: Mapping[str, Any], clause: type[_Filter | _Projection]) -> Any:
-        """Normalize a non-empty mapping, which is the ambiguous case.
-
-        A mapping either groups predicates, configures one node, or names several
-        fields. The three are told apart by their keys. A lone logical key groups and
-        keys drawn entirely from predicate fields configure. Anything else
-        names a field and uses the rest of the mapping as its context.
-        """
-        grouped = cls._logical_group(obj, clause)
-        if grouped is not cls.EMPTY:
-            return grouped
-        # An explicit ``field`` names the column outright.
-        if QueryCONST.FIELD in obj:
-            return clause.build(obj[QueryCONST.FIELD], obj)
-        #
-        context = {key: value for key, value in obj.items() if key in cls.CONFIG_KEYS}
-        named = {key: value for key, value in obj.items() if key not in context}
-        if not named:
-            return clause.build(config=context)
-        #
-        return clause.combine(
-            LogicalOperator.AND,
-            tuple(clause.entry(field, value, context) for field, value in named.items()),
-        )
-
-    @classmethod
-    def _walk(cls, obj: Any, clause: type[_Filter | _Projection]) -> Any:
-        """Normalize raw input into the nodes one clause position accepts.
-
-        Every branch keys on the *shape* of the input; what a shape becomes is the
-        clause's decision, which is what lets both positions share one traversal.
+    def _walk(
+        cls, clause: _ClauseT | _ParseSelect, obj: Any
+    ) -> Predicate | tuple[Projection, ...]:
+        """Normalize raw input into the nodes one clause type accepts.
 
         Args:
+            clause: The clause type to fill.
             obj: The raw input, in any shape :meth:`Select.parse_where` documents.
-            clause: The position reading it -- :class:`~._Filter`,
-                :class:`~._Projection` or :class:`~._Grouping`.
 
         Returns:
-            Whatever that position builds: a predicate or ``None`` for a filter, a
-            tuple of projections otherwise.
+            Either a :class:`~.Predicate` for a filter clause, or a tuple of
+            :class:`~.Projection` for a projection clause.
 
         Raises:
             TypeError: If the input is not a string, mapping, sequence, or built
                 expression.
         """
-        if obj is None:
-            return clause.EMPTY
-        if isinstance(obj, str):
-            return clause.build(obj)
-        if isinstance(obj, Select):
-            return clause.from_select(obj)
-        if isinstance(obj, Expr):
-            return clause.accept(obj)
+        if obj is None or (not isinstance(obj, Expr) and not obj):
+            return None
+        #
+        if isinstance(obj, cls):
+            return getattr(obj, clause.value)
+        #
+        parser = clause if isinstance(clause, _ParseSelect) else _ParseSelect(clause)
+        #
+        if isinstance(obj, str | Expr):
+            return parser.entry(obj)
         if _is_seq(obj):
-            return clause.combine(
-                LogicalOperator.OR, tuple(cls._walk(item, clause) for item in obj)
+            return parser.combine(
+                LogicalOperator.OR, tuple(cls._walk(parser, item) for item in obj)
             )
+        #
         if not isinstance(obj, Mapping):
             raise SidusTypeError(*INPUT_TYPE_ERROR, obj)
         #
-        return cls._walk_mapping(obj, clause) if obj else clause.EMPTY
+        if any(key in cls.CONFIG_KEYS for key in obj):
+            return parser.build(config=obj)
+        return parser.combine(
+            LogicalOperator.AND,
+            tuple(cls._walk_mapping(parser, field, value) for field, value in obj.items()),
+        )
 
 
 Predicate = Annotated[Where | Join | Agg, Field(discriminator=QueryCONST.KIND)]
@@ -722,174 +731,3 @@ Expression = Annotated[
 
 for _model in (Alias, Join, Where, Agg, Select):
     _model.model_rebuild()
-
-
-def col(
-    field: str | None = None,
-    var_column: str | None = None,
-    layer_name: str | None = None,
-    table_key: str | None = None,
-    table_name: str | None = None,
-    dtype: str | None = None,
-    instance_key: str | tuple[str, str] | None = None,
-    namespace: str | None = None,
-) -> Column:
-    """Create a column expression.
-
-    The parameter order matches :class:`~.Column`'s field order, so a positional
-    call and a ``Column(...)`` call address the same things.
-
-    Args:
-        field: The name the column addresses, or ``None`` for a column named
-            only by its other coordinates, such as a whole layer.
-        var_column: The ``var`` column that identifies ``field``, when the
-            feature is named by something other than its index.
-        layer_name: The layer to read values from instead of the primary matrix.
-        table_key: The container holding the field -- ``"obs"``, ``"var"``,
-            ``"obsm"`` and so on. Resolved from the table when omitted.
-        table_name: The table the column resolves against.
-        dtype: The dtype to read the values as.
-        instance_key: The column, or pair of columns, joining this table to the
-            element it annotates.
-        namespace: A backend specific namespace for the column to resolve against.
-
-    Returns:
-        The column expression.
-    """
-    return Column(
-        field=field,
-        layer_name=layer_name,
-        var_column=var_column,
-        table_key=table_key,
-        table_name=table_name,
-        dtype=dtype,
-        instance_key=instance_key,
-        namespace=namespace,
-    )
-
-
-def where(
-    field: str | Entry | None = None,
-    value: Any = None,
-    operator: str | Operator | None = None,
-    **kwargs: Any,
-) -> Where:
-    """Create a comparison expression.
-
-    Args:
-        field: The field to compare, or an :class:`~.Entry` carrying the field
-            name alongside the keys shared. An ``Entry``
-            supplies its own ``value`` and ``operator``, and the arguments of
-            those names become the fallbacks.
-        value: The literal to compare against. ``None`` and ``"*"`` leave the
-            comparison unconstrained.
-        operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
-            ``value`` is a sequence.
-        **kwargs: Column coordinates, passed to :func:`col`. Ignored when
-            ``field`` is an :class:`~.Entry`, which carries its own.
-
-    Returns:
-        The comparison.
-    """
-    entry = field if isinstance(field, Entry) else Entry(field, kwargs)
-    settings = {**entry.context, **entry.config}
-    #
-    return Where(
-        column=ValueExpression.from_entry(entry),
-        operator=settings.get(QueryCONST.OPERATOR, operator),
-        value=settings.get(QueryCONST.VALUE, value),
-    )
-
-
-def agg(field: str | None, operator: str | AggregateOperator, **kwargs: Any) -> Agg:
-    """Create an aggregation expression.
-
-    Args:
-        field: The field to reduce, or ``None`` to reduce whatever the other
-            coordinates address, such as a whole layer.
-        operator: The reduction -- ``all``, ``any`` or ``mean``.
-        **kwargs: Column coordinates, passed to :func:`col`.
-
-    Returns:
-        The reduction.
-    """
-    return Agg(column=col(field=field, **kwargs), operator=operator)
-
-
-def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicate | None:
-    """Combine operands, collapsing the degenerate cases.
-
-    A one-operand AND or OR is just that operand, and building one would fail
-    the arity check on :class:`~.Join`.
-
-    Args:
-        operator: The logical operator combining them.
-        operands: The predicates. ``None`` entries are dropped, so a caller can
-            pass the results of parsing without filtering first.
-
-    Returns:
-        The join, the lone surviving operand, or ``None`` when nothing survives.
-    """
-    operands = tuple(operand for operand in operands if operand is not None)
-    if not operands:
-        return None
-    if len(operands) == 1 and operator != LogicalOperator.NOT:
-        return operands[0]
-    return Join(operator=operator, operands=operands)
-
-
-def and_(*operands: Predicate) -> Join:
-    """Create an AND join expression."""
-    return Join(operator=LogicalOperator.AND, operands=operands)
-
-
-def or_(*operands: Predicate) -> Join:
-    """Create an OR join expression."""
-    return Join(operator=LogicalOperator.OR, operands=operands)
-
-
-def not_(operand: Predicate) -> Join:
-    """Create a NOT join expression."""
-    return Join(operator=LogicalOperator.NOT, operands=(operand,))
-
-
-def select(
-    field: str | None = None,
-    value: Any = None,
-    operator: str | Operator | None = None,
-    agg: str | AggregateOperator | Agg | None = None,  # pylint: disable=redefined-outer-name
-    groupby: tuple[Column, ...] = (),
-    **kwargs: Any,
-) -> Select:
-    """Create a selection expression over one column.
-
-    Args:
-        field: The field to project.
-        value: The literal to filter on, or an already-built predicate to use
-            as the filter outright. A built predicate carries its own operator,
-            so ``operator`` is ignored in that case.
-        operator: The comparison against ``value``. Ignored when ``value`` is a
-            built predicate.
-        agg: A reduction to apply. When given it becomes the projected column
-            rather than a separate field -- ``SELECT mean(x)`` rather than
-            ``SELECT x`` plus an aggregation flag.
-        groupby: The columns to group by.
-        **kwargs: Column coordinates, passed to :func:`col`.
-
-    Returns:
-        The plan.
-    """
-    column = col(field=field, **kwargs)
-    #
-    # Any prebuilt predicate passes through -- a Join is as valid a filter as a
-    # Where, and wrapping one in ``Where(value=<Join>)`` would be nonsense.
-    if value is None or isinstance(value, PredicateExpression):
-        select_where = value
-    else:
-        select_where = Where(column=column, operator=operator, value=value)
-    #
-    return Select(
-        columns=(ValueExpression.from_column(column, agg),),
-        where=select_where,
-        groupby=groupby,
-    )

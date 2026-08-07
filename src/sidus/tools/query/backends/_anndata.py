@@ -28,7 +28,7 @@ from scipy.sparse import csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
 from sidus.shared._constants import AnnDataCONST, QueryCONST, SpatialCONST
-from sidus.tools.query._compiler import BaseCompiler, CompiledExpr
+from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Projection, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._tables import (
@@ -404,7 +404,6 @@ class _AggEvaluator:
         """Return the kind of result an aggregation produces."""
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
         kind = SpatialCONST.MASK if reduces_to_mask else QueryCONST.VALUES
-        #
         if operand.is_awkfield:
             return kind, operand.axis
         if operand.axis is None and operand.kind == SpatialCONST.MASK:
@@ -427,7 +426,6 @@ class _AggEvaluator:
             # A representation spans both axes; reduce away the one we are not selecting on.
             over = 1 if query_axis == AnnDataCONST.OBS else 0
             return _AggEvaluator.NUMPY_AGG[op](data, axis=over)
-        #
         return _AggEvaluator.NUMPY_AGG[op](data)
 
 
@@ -443,16 +441,6 @@ class _SelectEvaluator:
         if isinstance(keys, str):
             return pd.Index(df[keys], name=keys)
         return pd.MultiIndex.from_arrays([df[key] for key in keys], names=list(keys))
-
-    @staticmethod
-    def _get_instance_keys(nodes: tuple[Projection, ...]) -> str | tuple[str, str] | None:
-        """Return the key(s) joining this table to its element."""
-        node_keys = (
-            node.instance_key
-            for node in nodes
-            if getattr(node, "instance_key", None) is not None
-        )
-        return next(node_keys, None)
 
     @staticmethod
     def _project_single_column(
@@ -487,7 +475,12 @@ class _SelectEvaluator:
         so a caller assigning into the element this table annotates aligns on
         the join key rather than on position.
         """
-        keys = _SelectEvaluator._get_instance_keys(nodes)
+        node_keys = (
+            node.instance_key
+            for node in nodes
+            if getattr(node, "instance_key", None) is not None
+        )
+        keys = next(node_keys, None)
         #
         if len(columns) == 1:
             return _SelectEvaluator._project_single_column(columns[0], keys)
@@ -540,7 +533,7 @@ def _refuse_groupby(plan: Select, owner: object) -> None:
     raise NotImplementedError(msg)
 
 
-class AnnDataCompiler(BaseCompiler[_AnnDataExpr]):
+class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
 
     Columns are resolved against ``table`` at compile time, which is what

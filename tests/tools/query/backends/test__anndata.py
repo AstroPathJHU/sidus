@@ -17,7 +17,9 @@ import pytest
 from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
-from sidus.tools.query._expr import Agg, Select, agg, and_, col, not_, or_, select, where
+from sidus.tools.query._composite_constructs import select
+from sidus.tools.query._constructs import agg, and_, col, not_, or_, where
+from sidus.tools.query._expr import Agg, Select
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends import _anndata as backend
 from sidus.tools.query.backends._anndata import AnnDataEngine, _AnnDataExpr, _AnnDataSelector

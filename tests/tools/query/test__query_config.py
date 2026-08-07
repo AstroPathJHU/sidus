@@ -7,8 +7,10 @@ and its other settings.
 
 import pytest
 
-from sidus.tools.query._expr import Join, Select, col, select, where
-from sidus.tools.query._query_config import Query, QueryNormalizer, query
+from sidus.tools.query._composite_constructs import query, select
+from sidus.tools.query._constructs import col, where
+from sidus.tools.query._expr import Join, Select
+from sidus.tools.query._query_config import Query, QueryNormalizer
 from sidus.tools.query._types import LogicalOperator
 
 

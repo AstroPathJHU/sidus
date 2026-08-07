@@ -7,26 +7,16 @@ import inspect
 from typing import Any, Literal
 
 import pytest
+from pydantic_core import PydanticUndefinedType
 
 from sidus.tools.query import _expr
-from sidus.tools.query._compiler import BaseCompiler, CompiledExpr, Compiler
-from sidus.tools.query._expr import (
-    Agg,
-    Alias,
-    Column,
-    Expr,
-    Join,
-    Select,
-    Where,
-    and_,
-    col,
-    not_,
-    where,
-)
+from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
+from sidus.tools.query._constructs import and_, col, not_, where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator
 
 
-class NullCompiler(BaseCompiler):
+class NullCompiler(BaseQueryCompiler):
     """A backend that returns each node's ``kind`` and records the traversal.
 
     Proves the visitor is complete and needs nothing from a storage layer. A
@@ -81,11 +71,7 @@ class TestCompilerContract:
     def _expr_node_types() -> list[type[Expr]]:
         """Return every concrete IR node class -- an ``Expr`` with a ``kind`` field.
 
-        Derived by reflection rather than listed, so a node added to ``_expr``
-        without a matching compiler method is caught here instead of going unseen.
-
-        Returns:
-            The node classes, in declaration order.
+        Derived by reflection, the undefined default is the base Expr class.
         """
         return [
             cls
@@ -93,6 +79,7 @@ class TestCompilerContract:
             if inspect.isclass(cls)
             and issubclass(cls, Expr)
             and "kind" in getattr(cls, "model_fields", {})
+            and not isinstance(cls.model_fields["kind"].default, PydanticUndefinedType)
         ]
 
     def test_the_ir_is_pure_data_with_a_method_per_node(self):
@@ -105,7 +92,7 @@ class TestCompilerContract:
         nodes = {cls.model_fields["kind"].default for cls in self._expr_node_types()}
         methods = {
             name.removeprefix("compile_")
-            for name in vars(Compiler)
+            for name in vars(BaseQueryCompiler)
             if name.startswith("compile_")
         }
         assert nodes == methods
@@ -117,13 +104,11 @@ class TestCompilerContract:
     def test_dispatch_reaches_the_method_for_every_kind(self):
         """``BaseCompiler.compile`` routes each node kind to its own method.
 
-        The bare base rejects everything, so reaching each kind's well-worded
-        refusal through ``compile`` proves the dispatch found the method. A
-        partial subclass then shows the same dispatch honoring an override,
+        A partial subclass shows the dispatch honoring an override and not others,
         which is what makes "implement as few as you like" work.
         """
 
-        class PartialCompiler(BaseCompiler):
+        class PartialCompiler(BaseQueryCompiler):
             def compile_column(self, expr):  # noqa: ARG002
                 """Support only column references."""
                 return "ok"
@@ -140,8 +125,10 @@ class TestCompilerContract:
             cls.model_fields["kind"].default for cls in self._expr_node_types()
         }
         for node in nodes:
+            if node.kind == "column":
+                continue
             with pytest.raises(NotImplementedError, match=f"'{node.kind}'"):
-                BaseCompiler().compile(node)
+                PartialCompiler().compile(node)
 
         assert PartialCompiler().compile(col("x")) == "ok"
         with pytest.raises(NotImplementedError, match="PartialCompiler does not support"):
@@ -158,7 +145,7 @@ class TestCompilerContract:
             kind: Literal["rogue"] = "rogue"
 
         with pytest.raises(NotImplementedError, match="does not support 'rogue'"):
-            BaseCompiler().compile(Rogue())
+            NullCompiler().compile(Rogue())
 
     def test_null_compiler_traverses_a_nested_tree(self):
         """A backend-agnostic visitor reaches every node without a data store.

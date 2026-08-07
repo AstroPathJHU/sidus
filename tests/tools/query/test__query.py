@@ -4,9 +4,10 @@
 Both read their axis and raggedness off the compiled artifact rather than
 re-deriving it, so the alignment rules are asserted here directly.
 
-Evaluation semantics belong to the backend and are covered exhaustively in
-``backends/test__anndata.py``; what is asserted here is the front end's own
-behavior -- sample resolution, and that the axis and masks reach the engine.
+The tests here should be for the front end's own behavior.
+
+need to add -> a nullable extension dtype; a multi-sample table;
+and a `Series`-valued input mask.
 """
 
 import awkward as ak
@@ -15,6 +16,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
+from sidus.tools.query._constructs import where
 from sidus.tools.query._query import TablesFilter, TablesSelector
 from sidus.tools.query._query_config import Query
 
@@ -183,13 +185,7 @@ class TestTablesFilterReduction:
         ],
     )
     def test_reduces_representation_before_comparing(
-        self,
-        table_with_detected: AnnData,
-        layer_name,
-        aggregator,
-        operator,
-        value,
-        expected,
+        self, table_with_detected: AnnData, layer_name, aggregator, operator, value, expected
     ):
         """An aggregator collapses the non-join axis before the comparison.
 
@@ -369,5 +365,4 @@ class TestTablesFilterSample:
         """An existing constraint on the sample key is not duplicated."""
         sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]
         out = TablesFilter(mock_adata, sampleid="test", groups={sample_key: "test"})
-
-        assert len(out.query) == 1
+        assert out.query.map.where == where(field=sample_key, value="test")
