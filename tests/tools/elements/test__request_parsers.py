@@ -18,7 +18,7 @@ from sidus.tools.elements._request_parsers import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import Query, QueryNormalizer
+from sidus.tools.query._query import Query, QueryNormalizer
 
 # pylint: disable=protected-access
 
@@ -185,8 +185,8 @@ class TestElementParser:
                 {"element_id": "test_rna", "query": Query(column="total_counts")},
             ),
             (
-                {"groups": "total_counts"},
-                {"element_id": "test_rna", "query": Query(groups="total_counts")},
+                {"where": "total_counts"},
+                {"element_id": "test_rna", "query": Query(where="total_counts")},
             ),
             ({"column": ["total_counts", "missing"]}, {"element_id": "test_rna"}),
             ({"dtype": "rna"}, {"element_id": "test_rna", "dtype": "rna"}),
@@ -297,7 +297,7 @@ class TestAnnotatedParser:
         #
         # ``table_name`` is addressed per column, so a field the element holds
         # keeps ``None`` while a field from the table carries its name.
-        columns = out.query.map.columns
+        columns = out.query.map.column
         for i, expected in enumerate(expected_table):
             assert columns[i].table_name == expected
             assert columns[i].field == expected_column[i]

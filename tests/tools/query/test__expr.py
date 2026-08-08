@@ -13,9 +13,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sidus.tools.query._constructs import agg, and_, col, where
 from sidus.tools.query._expr import Agg, Alias, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query.dsl import agg, and_, col, where
 
 
 class TestJoinConstruction:
@@ -203,7 +203,7 @@ class TestSelectConstruction:
         the discriminated union is what refuses it.
         """
         plan = Select()
-        assert (plan.columns, plan.where, plan.groupby) == ((), None, ())
+        assert (plan.column, plan.where, plan.groupby) == ((), None, ())
         with pytest.raises(ValidationError):
             Select(where=col("group"))
 
@@ -377,22 +377,22 @@ class TestParseWhereLogicalGroups:
 class TestParseColumns:
     """Projection lists name what to select, not what to filter."""
 
-    def test_projection_shapes_name_columns(self):
+    def test_projection_shapes_name_column(self):
         """Names, sequences and empty inputs all resolve to a column tuple."""
-        assert Select.parse({"columns": "phenotype"}).columns == (col("phenotype"),)
-        assert Select.parse({"columns": ["a", "b"]}).columns == (col("a"), col("b"))
+        assert Select.parse({"column": "phenotype"}).column == (col("phenotype"),)
+        assert Select.parse({"column": ["a", "b"]}).column == (col("a"), col("b"))
         # A non-mapping value is ignored; the key is the column.
-        assert Select.parse({"columns": {"score": None}}).columns == (col("score"),)
+        assert Select.parse({"column": {"score": None}}).column == (col("score"),)
         # Sequences of sequences flatten in order.
-        assert Select.parse({"columns": [["a"], ["b", "c"]]}).columns == (
+        assert Select.parse({"column": [["a"], ["b", "c"]]}).column == (
             col("a"),
             col("b"),
             col("c"),
         )
         # No projection is empty, not a one-item tuple holding None.
-        assert Select.parse({"columns": None}).columns == ()
-        assert Select.parse({"columns": []}).columns == ()
-        assert Select.parse({"columns": {}}).columns == ()
+        assert Select.parse({"column": None}).column == ()
+        assert Select.parse({"column": []}).column == ()
+        assert Select.parse({"column": {}}).column == ()
 
     @pytest.mark.parametrize(
         ("func", "params"),
@@ -405,12 +405,12 @@ class TestParseColumns:
     def test_built_projections_pass_through(self, func, params):
         """Columns, aggregations and aliases are all valid projections."""
         built = func(*params)
-        assert Select.parse({"columns": built}).columns == (built,)
+        assert Select.parse({"column": built}).column == (built,)
 
     def test_aliases_are_preserved_in_the_projection(self):
         """An alias is a projection, not a filter, so it is preserved as-is."""
         built = agg("a", AggregateOperator.MEAN).alias("s")
-        assert Select.parse({"columns": built}).columns == (built,)
+        assert Select.parse({"column": built}).column == (built,)
 
     def test_mapping_value_configures_rather_than_filters(self):
         """A mapping value configures the column instead of comparing against it.
@@ -418,7 +418,7 @@ class TestParseColumns:
         The same input in the filter position would become a comparison; this
         is the one place the two positions read an identical shape differently.
         """
-        assert Select.parse({"columns": {"gene": {"table_key": "var"}}}).columns == (
+        assert Select.parse({"column": {"gene": {"table_key": "var"}}}).column == (
             col("gene", table_key="var"),
         )
 
@@ -428,12 +428,12 @@ class TestParseColumns:
         The flat form below is the other spelling: a column addressed through a
         ``field`` key rather than through the mapping key.
         """
-        (projection,) = Select.parse({"columns": {"score": {"agg": "mean"}}}).columns
+        (projection,) = Select.parse({"column": {"score": {"agg": "mean"}}}).column
         assert isinstance(projection, Agg)
         assert projection.operator == AggregateOperator.MEAN
         assert projection.column == col("score")
         #
-        assert Select.parse({"columns": {"field": "gene", "table_key": "var"}}).columns == (
+        assert Select.parse({"column": {"field": "gene", "table_key": "var"}}).column == (
             col("gene", table_key="var"),
         )
 
@@ -445,12 +445,12 @@ class TestParseColumns:
         how ``Query(column=Query(...))`` narrows a query to one clause.
         """
         plan = Select(
-            columns=(col("a"), col("b")),
+            column=(col("a"), col("b")),
             where=where(field="w", value=1),
             groupby=(col("g"),),
         )
         assert Select.parse(plan) is plan
-        assert Select.parse({"columns": plan}).columns == (col("a"), col("b"))
+        assert Select.parse({"column": plan}).column == (col("a"), col("b"))
         assert Select.parse({"where": plan}).where == plan.where
         assert Select.parse({"groupby": plan}).groupby == (col("g"),)
 
@@ -465,7 +465,7 @@ class TestPlanSerialization:
             ({"where": {"immune": True, "phenotype": "CD8"}}),
             ({"where": {"and": [{"a": 1}, {"not": {"b": 2}}]}}),
             ({"where": {"layer_name": "X", "agg": "mean", "value": 5}}),
-            ({"columns": ["a", {"score": {"agg": "mean"}}], "groupby": "phenotype"}),
+            ({"column": ["a", {"score": {"agg": "mean"}}], "groupby": "phenotype"}),
         ],
         ids=[
             "unconstrained-where",
@@ -493,7 +493,7 @@ class TestPlanSerialization:
         ordinary IR: every node revalidates in the union its clause declares.
         """
         raw = {
-            "columns": col("score").alias("s"),
+            "column": col("score").alias("s"),
             "where": {
                 "or": [
                     {"group": "A"},
@@ -506,7 +506,7 @@ class TestPlanSerialization:
 
 
 class TestFlatConfigDisambiguation:
-    """Telling a column *configuration* from a mapping that *names* columns.
+    """Telling a column *configuration* from a mapping that *names* column.
 
     ``{"layer_name": "raw"}`` addresses one column; ``{"phenotype": "CD8"}``
     names one and gives it a value. They are distinguished by whether every key
@@ -539,19 +539,19 @@ class TestFlatConfigDisambiguation:
 
     def test_the_same_rules_apply_to_projections(self):
         """The projection position disambiguates and shares context identically."""
-        (configured,) = Select.parse({"columns": {"layer_name": "raw"}}).columns
-        (named,) = Select.parse({"columns": {"phenotype": {}}}).columns
+        (configured,) = Select.parse({"column": {"layer_name": "raw"}}).column
+        (named,) = Select.parse({"column": {"phenotype": {}}}).column
         assert (configured.field, configured.layer_name) == (None, "raw")
         assert named.field == "phenotype"
         #
         out = Select.parse(
             {
-                "columns": {
+                "column": {
                     "gene_id": {"table_key": "var"},
                     "feature_type": {"table_key": "var"},
                 }
             }
-        ).columns
+        ).column
         assert {column.field for column in out} == {"gene_id", "feature_type"}
         assert {column.table_key for column in out} == {"var"}
 
@@ -580,7 +580,7 @@ class TestAggregatedComparisons:
 
         What differs is the clause it lands in, not the node.
         """
-        (projection,) = Select.parse({"columns": {"field": "score", "agg": "mean"}}).columns
+        (projection,) = Select.parse({"column": {"field": "score", "agg": "mean"}}).column
         predicate = Select.parse({"where": {"field": "score", "agg": "mean", "value": 5}})
         assert isinstance(projection, Agg)
         assert isinstance(predicate.where.column, Agg)
@@ -598,8 +598,8 @@ class TestInputCoercion:
         "raw",
         [
             pytest.param({"where": 123}, id="filter-position"),
-            pytest.param({"columns": 123}, id="projection-position"),
-            pytest.param({"columns": {"score": 5}}, id="projection-entry-value"),
+            pytest.param({"column": 123}, id="projection-position"),
+            pytest.param({"column": {"score": 5}}, id="projection-entry-value"),
         ],
     )
     def test_rejects_an_unsupported_entry_type(self, raw):

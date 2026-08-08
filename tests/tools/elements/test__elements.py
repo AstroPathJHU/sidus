@@ -20,7 +20,7 @@ from sidus.tools.elements._elements import (
     tables,
 )
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryNormalizer
+from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._spatial import BBox
 
 
@@ -74,11 +74,11 @@ class TestElementRequestParser:
                 "element_type": "tables",
                 "sampleid": "sampleA",
                 "column": "phenotype",
-                "groups": "response",
+                "where": "response",
             },
             name="fallback",
         )
-        config = QueryNormalizer(column="phenotype", groups="response")
+        config = QueryNormalizer(column="phenotype", where="response")
         assert out == ElementRequest(
             name="alias",
             element_id="cells",
@@ -104,7 +104,7 @@ class TestElementRequestParser:
             element_id="cells",
             sampleid="sampleA",
             column="phenotype",
-            groups={"region": "CD8"},
+            where={"region": "CD8"},
             alpha=0.5,
             kwargs={"column": "phenotype", "table": "cells"},
         )
@@ -153,7 +153,7 @@ class TestElementRequestDirectInput:
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        with pytest.raises(TypeError, match="must be a string, mapping"):
+        with pytest.raises(TypeError, match="a string, mapping"):
             ElementRequest(
                 element_type="images",
                 element_id=image,

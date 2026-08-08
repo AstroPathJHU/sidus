@@ -1,12 +1,13 @@
 """Methods for accessing elements in with :class:`~spatialdata.SpatialData`."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
+import pandas as pd
 from anndata import AnnData
 from spatialdata import SpatialData
 
@@ -15,8 +16,7 @@ from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.query._query import TablesFilter, TablesSelector
-from sidus.tools.query._query_config import Query
+from sidus.tools.query._query import Query
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils._utils import SIDUSRAND
 from sidus.utils.sdata_utils import lookup_element
@@ -226,43 +226,40 @@ class TablesHandler(DataHandlerBase):
         table_name = self._resolve_table_name(table_name, sampleid)
         return self.sdata[table_name]
 
-    def get_group_masks(
+    def masks_from_query(
         self,
         table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | int | None = None,
-        groups: Query | Mapping[str, Any] | Sequence[Query | Mapping[str, Any]] | None = None,
-        **kwargs,
-    ) -> TablesFilter:
-        """Get a :class:`~.TablesFilter` instance for the specified table."""
+        sampleid: str | None = None,
+        where: str | None = None,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        **kwargs: Any,
+    ) -> np.ndarray | pd.Series | ak.Array | None:
+        """Get a :class:`~.Query` instance for the specified table and queyr it."""
         table = self.table(table_name, sampleid)
-        if not groups and not kwargs:
-            groups = self.get_attr(
-                "groups", element_id=self._resolve_table_name(table_name, sampleid)
-            )
-        return TablesFilter(
-            table, sampleid=sampleid, groups=groups, **kwargs
-        ).get_group_masks()
+        preset_where = self.get_attr(
+            "query", element_id=self._resolve_table_name(table_name, sampleid)
+        )
+        return Query(preset_where).masks_from_query(
+            table=table, sampleid=sampleid, where=where, axis=axis, **kwargs
+        )
 
     def get_data(
         self,
         table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | int | None = None,
-        column: (
-            Query | str | Mapping[str, Any] | Sequence[Query | str | Mapping[str, Any]] | None
-        ) = None,
-        mask: np.ndarray | None = None,
-        awkward_mask: ak.Array | None = None,
+        sampleid: str | None = None,
+        column: str | None = None,
+        mask: np.ndarray | pd.Series | ak.Array | None = None,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
-    ) -> TablesSelector:
+    ) -> np.ndarray | pd.Series | ak.Array | None:
         """Use a :class:`~.TablesSelector` instance to select data from the specified table."""
         table = self.table(table_name, sampleid)
-        if not column and not kwargs:
-            column = self.get_attr(
-                "column", element_id=self._resolve_table_name(table_name, sampleid)
-            )
-        return TablesSelector(
-            table=table, column=column, mask=mask, awkward_mask=awkward_mask, **kwargs
-        ).select_from_queries()
+        preset_column = self.get_attr(
+            "query", element_id=self._resolve_table_name(table_name, sampleid)
+        )
+        return Query(preset_column).data_from_query(
+            table=table, column=column, mask=mask, axis=axis, **kwargs
+        )
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""
@@ -485,7 +482,7 @@ class TablesAnalyzer:
         %{sampleid}s
         %{tables}s
         %{column}s
-        %{groups}s
+        %{where}s
         dtype: The datatype for the view. By default will be inferred from
             the `table_name` :term:`datatype_key`.
         layer_name: The layer name of :attr:`~anndata.AnnData.X` for the table

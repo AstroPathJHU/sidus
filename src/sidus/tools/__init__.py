@@ -6,14 +6,12 @@ from sidus.tools.handlers._annotated import ShapesHandler
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
-from sidus.tools.query._query import TablesFilter
 
 __all__ = (
     "ElementHandler",
     "ImageHandler",
     "ShapesHandler",
     "TablesAnalyzer",
-    "TablesFilter",
     "TablesHandler",
     "cluster",
     "spagcn",

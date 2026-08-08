@@ -264,7 +264,10 @@ class _ColumnClause(Expr):
             level.
         """
         reduction = out.pop(QueryCONST.AGG, None)
-        column = dict(out.pop(QueryCONST.COLUMN, {}))
+        column = out.pop(QueryCONST.COLUMN, {})
+        if isinstance(column, str):
+            column = {QueryCONST.FIELD: column}
+        column = dict(column)
         #
         if isinstance(reduction, Agg):
             return reduction
@@ -488,7 +491,7 @@ INPUT_TYPE_ERROR = (
 )
 NODE_INPUT_ERROR = (
     "A %s expression cannot be used as a %s type clause. "
-    "Group and where clauses (merged as where clauses) must evaluate to a "
+    "Column filter and where clauses (merged as where clauses) must evaluate to a "
     "boolean mask, and column clauses must evaluate to a value."
 )
 
@@ -500,7 +503,7 @@ class _ClauseT(StrEnum):
     WHERE = "where"
     GROUPBY = "groupby"
     ORDERBY = "orderby"
-    COLUMN = "columns"
+    COLUMN = "column"
 
 
 class _ParseSelect:
@@ -605,10 +608,28 @@ class Select(Expr):
     )
     """The set of valid configuration input keys for a :class:`~.Select`."""
 
-    columns: tuple[Projection, ...] = ()
+    column: tuple[Projection, ...] = ()
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
     kind: Literal["select"] = QueryCONST.SELECT
+
+    def iter_clauses(self, attr: str | None = None) -> Iterator[Column]:
+        """Yield every column the select statement references.
+
+        Covers a column or columns reached through predicates and grouping as well as the
+        projection, so a table is judged against every field the query touches
+        rather than only the ones it projects.
+
+        Args:
+            attr: When given, yield only columns carrying that attribute.
+
+        Yields:
+            Each referenced :class:`~sidus.tools.query._expr.Column`, in
+            depth-first order. A column referenced twice is yielded twice.
+        """
+        for column in self.iter_columns():
+            if attr is None or getattr(column, attr, None) is not None:
+                yield column
 
     @classmethod
     def parse(cls, obj: Any) -> Select:
@@ -630,7 +651,7 @@ class Select(Expr):
 
         Examples:
             >>> plan = Select.parse({"column": "phenotype", "groups": {"a": 1}})
-            >>> plan.columns[0].field
+            >>> plan.column[0].field
             'phenotype'
         """
         if isinstance(obj, Select):
@@ -639,21 +660,16 @@ class Select(Expr):
         if not isinstance(obj, Mapping):
             # A bare field name, predicate, or sequence of them.
             return cls(where=cls._walk(_ClauseT.WHERE, obj))
-        #
         config = dict(obj)
-        raw_columns = config.pop(QueryCONST.COLUMN, config.pop(QueryCONST.COLUMNS, None))
         #
         select_where = cls._walk(_ClauseT.WHERE, config.pop(QueryCONST.WHERE, None))
-        groups = cls._walk(_ClauseT.WHERE, config.pop(QueryCONST.GROUPS, None))
         groupby = cls._walk(_ClauseT.GROUPBY, config.pop(QueryCONST.GROUPBY, None))
         #
-        if groups is not None:
-            select_where = groups if select_where is None else select_where & groups
-        # Whatever is left describes a single column.
+        raw_columns = config.pop(QueryCONST.COLUMN, None)
         columns_ = config if raw_columns is None and config else raw_columns
         columns = cls._walk(_ClauseT.COLUMN, columns_)
         #
-        return cls(columns=columns or (), where=select_where, groupby=groupby or ())
+        return cls(column=columns or (), where=select_where, groupby=groupby or ())
 
     @classmethod
     def _walk_mapping(

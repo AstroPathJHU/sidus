@@ -31,10 +31,12 @@ from sidus.shared._constants import AnnDataCONST, QueryCONST, SpatialCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Projection, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query.backends._base import QueryEngine
 from sidus.utils._tables import (
     _check_awkward_compatibility,
     _get_awkward_field_from_iter,
     _verify_table_key,
+    get_sampleid,
     get_sidus_keys,
 )
 from sidus.utils._utils import _as_list
@@ -133,8 +135,8 @@ class _AnnDataExpr(CompiledExpr):
             index = int(
                 pd.Index(table[lookup]).get_indexer(_as_list(expr.field, allow_none=True))[0]
             )
-        #
-        layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
+            layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
+            table_key = ad.A.layers[layer_name]
         #
         return cls(
             fn=lambda x: x,
@@ -142,7 +144,6 @@ class _AnnDataExpr(CompiledExpr):
             column_key=column_key,
             axis=axis,
             query_axis=query_axis,
-            layer_name=layer_name,
             index=index,
         )
 
@@ -195,7 +196,7 @@ class _AnnDataSelector:
             return np.ravel(values)
         return values
 
-    def select_data(
+    def data_from_table(
         self, table: AnnData
     ) -> pd.api.extensions.ExtensionArray | np.ndarray | ak.Array:
         """Return the data ``column`` addresses in ``table``.
@@ -219,9 +220,9 @@ class _AnnDataSelector:
         # (axis='obs' and query_axis='var') -> var shape
         # (axis='var' and query_axis='obs') -> obs shape
         data = (
-            table[ad.A.layers[self.expr.layer_name]][self.expr.index]
+            table[self.expr.table_key][self.expr.index]
             if self.expr.axis == AnnDataCONST.OBS
-            else table[ad.A.layers[self.expr.layer_name]][:, self.expr.index]
+            else table[self.expr.table_key][:, self.expr.index]
         )
         #
         return self._to_dense(data)
@@ -433,6 +434,68 @@ class _SelectEvaluator:
     """Evaluate select expressions in the context of an AnnData object."""
 
     @staticmethod
+    def _refuse_groupby(plan: Select | None) -> None:
+        """Reject a plan that groups, which no AnnData lowering implements.
+
+        Args:
+            plan: The selection being compiled or executed.
+            owner: Whichever of the compiler or the engine is refusing.
+
+        Raises:
+            NotImplementedError: If ``plan`` carries a ``groupby``. The IR accepts
+                the clause but this backend has no reduction for it.
+        """
+        if plan is None or not plan.groupby:
+            return
+        fields = tuple(column.field for column in plan.groupby)
+        msg = (
+            f"'groupby' expressions are not yet supported "
+            f"(grouping on {fields}). Reduce with an aggregation instead, or group "
+            "the projected result yourself."
+        )
+        raise NotImplementedError(msg)
+
+    @staticmethod
+    def _validate_mask(
+        expr: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
+    ) -> None:
+        """Raise if ``mask`` is not a boolean array."""
+        if mask.kind != SpatialCONST.MASK:
+            raise CompileError(CompileError.NOT_A_MASK, (expr.where.kind, mask.kind))
+        #
+        for node, column in zip(expr.column, columns, strict=True):
+            if not mask.is_awkfield or column.is_awkfield:
+                continue
+            name = getattr(node, QueryCONST.FIELD, None) or node.kind
+            raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
+
+    @staticmethod
+    def validate_query(
+        plan: Select | None,
+        columns: tuple[_AnnDataExpr, ...] | None,
+        _query_axis: str,
+        mask: _AnnDataExpr | None = None,
+    ) -> None:
+        """Raise if the plan is not executable against AnnData.
+
+        Args:
+            plan: The selection being compiled or executed.
+            columns: A tuple of compiled columns, or ``None`` if no columns are projected.
+            query_axis: The axis being selected along.
+            mask: The mask expression, or ``None`` if no mask is applied.
+
+        Raises:
+            NotImplementedError: If the plan is not executable against AnnData.
+        """
+        _SelectEvaluator._refuse_groupby(plan)
+        #
+        if columns is None:
+            return
+        #
+        if mask is not None:
+            _SelectEvaluator._validate_mask(plan, columns, mask)
+
+    @staticmethod
     def _instance_index(
         data: AnnData, keys: str | tuple[str, str], query_axis: Literal["obs", "var"]
     ) -> pd.Index | pd.MultiIndex:
@@ -496,42 +559,6 @@ class _SelectEvaluator:
 
         return _AnnDataExpr(fn=_frame, axis=next((c.axis for c in columns if c.axis), None))
 
-    @staticmethod
-    def validate_mask(
-        expr: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
-    ) -> None:
-        """Raise if ``mask`` is not a boolean array."""
-        if mask.kind != SpatialCONST.MASK:
-            raise CompileError(CompileError.NOT_A_MASK, (expr.where.kind, mask.kind))
-        #
-        for node, column in zip(expr.columns, columns, strict=True):
-            if not mask.is_awkfield or column.is_awkfield:
-                continue
-            name = getattr(node, QueryCONST.FIELD, None) or node.kind
-            raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
-
-
-def _refuse_groupby(plan: Select, owner: object) -> None:
-    """Reject a plan that groups, which no AnnData lowering implements.
-
-    Args:
-        plan: The selection being compiled or executed.
-        owner: Whichever of the compiler or the engine is refusing.
-
-    Raises:
-        NotImplementedError: If ``plan`` carries a ``groupby``. The IR accepts
-            the clause but this backend has no reduction for it.
-    """
-    if not plan.groupby:
-        return
-    fields = tuple(column.field for column in plan.groupby)
-    msg = (
-        f"{type(owner).__name__} does not support 'groupby' expressions "
-        f"(grouping on {fields}). Reduce with an aggregation instead, or group "
-        "the projected result yourself."
-    )
-    raise NotImplementedError(msg)
-
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
@@ -563,7 +590,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Read the data a column addresses, resolving it against the table."""
         #
         ad_expr = _AnnDataExpr.from_table(table=self.table, expr=expr, query_axis=self.axis)
-        return ad_expr.replace(fn=lambda data: _AnnDataSelector(ad_expr).select_data(data))
+        return ad_expr.replace(fn=lambda data: _AnnDataSelector(ad_expr).data_from_table(data))
 
     def compile_alias(self, expr: Alias) -> _AnnDataExpr:
         """Names are metadata in memory, so this is the aliased expression."""
@@ -636,30 +663,6 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             kind=return_kind,
         )
 
-    def _compile_select_groups(
-        self, expr: Select, columns: tuple[_AnnDataExpr, ...]
-    ) -> _AnnDataExpr | None:
-        """Compile the grouping mask clauses of a select expression."""
-        if expr.where is None:
-            return None
-        #
-        mask = self.compile(expr.where)
-        _SelectEvaluator.validate_mask(expr, columns, mask)
-        return mask
-
-    def _compile_select_columns(
-        self, expr: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr | None
-    ) -> _AnnDataExpr | None:
-        """Project columns, applying the filter when one is present."""
-        if not columns:
-            return None
-        #
-        if mask is None:
-            return _SelectEvaluator.project(expr.columns, columns, self.axis)
-        #
-        projected = _SelectEvaluator.project(expr.columns, columns, self.axis)
-        return projected.replace(fn=lambda data: projected(data)[mask(data)])
-
     def compile_select(self, expr: Select) -> _AnnDataExpr:
         """Project columns, applying the filter when one is present.
 
@@ -670,20 +673,25 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
                 reduction, say -- or if a ragged filter is applied to a flat
                 column, whose rows it has no per-element shape for.
         """
-        _refuse_groupby(expr, self)
         #
-        columns = tuple(self.compile(column) for column in expr.columns)
+        columns = tuple(self.compile(column) for column in expr.column)
+        _SelectEvaluator.validate_query(expr, columns, self.axis)
         #
-        if expr.where is None and not columns:
+        if expr.where is None:
+            if columns:
+                return _SelectEvaluator.project(expr.column, columns, self.axis)
             raise CompileError(CompileError.NOOP_SELECT, (columns, expr.where))
         #
-        mask = self._compile_select_groups(expr, columns)
-        projected = self._compile_select_columns(expr, columns, mask)
+        mask = self.compile(expr.where)
+        _SelectEvaluator.validate_query(expr, columns, self.axis, mask)
+        if not columns:
+            return mask
         #
-        return mask if projected is None else projected
+        projected = _SelectEvaluator.project(expr.column, columns, self.axis)
+        return projected.replace(fn=lambda data: projected(data)[mask(data)])
 
 
-class AnnDataEngine:
+class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     """Executes query plans against one :class:`~anndata.AnnData` table.
 
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution
@@ -707,114 +715,32 @@ class AnnDataEngine:
             array(['A', 'A'], dtype=object)
     """
 
-    def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
-        self.table = table
+    def __init__(self, data: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
+        self.data = data
         self.axis = axis
-        self.compiler = AnnDataCompiler(table, axis=axis)
+        self._compiler = AnnDataCompiler(data, axis=axis)
 
-    def _check_alignment(self, compiled: CompiledExpr, name: str) -> None:
-        """Reject a predicate that cannot produce a mask on the join axis."""
-        if compiled.axis is None:
-            raise CompileError(CompileError.NO_AGGREGATOR, (name, self.axis))
-        if compiled.axis != self.axis:
-            raise CompileError(CompileError.CROSS_AXIS, (name, compiled.axis, self.axis))
-
-    def _as_indexed_series(self, values: np.ndarray | pd.Series) -> pd.Series:
-        """Return ``values`` as a mask labeled by the axis it aligns to."""
-        indices = (
-            self.table.obs_names if self.axis == AnnDataCONST.OBS else self.table.var_names
-        )
-        if isinstance(values, pd.Series):
-            return values.set_axis(indices)
-        return pd.Series(np.asarray(values), index=indices)
-
-    def filter_masks(
-        self,
-        predicate: Expr | None,
-        *,
-        mask: np.ndarray | pd.Series | None = None,
-        name: str = "",
-    ) -> tuple[pd.Series | None, ak.Array | None]:
-        """Return the axis mask and the ragged mask for ``predicate``.
-
-        Args:
-            predicate: The filter to evaluate, or ``None`` to only pass
-                ``mask`` through, labeled by the join axis.
-            mask: An existing mask to intersect with, aligned to the join axis.
-            name: How to name the predicate in error messages.
-
-        Returns:
-            A ``(mask, ragged_mask)`` pair. The first is always aligned to the
-            join axis. The second is ``None`` unless the predicate reached into
-            a ragged representation, in which case it retains the element-level
-            detail the reduced mask cannot express.
-
-        Raises:
-            CompileError: If the predicate spans both axes without an
-                aggregator, or resolves on the axis this engine does not
-                join on.
-        """
-        if predicate is None:
-            return (None if mask is None else self._as_indexed_series(mask)), None
+    def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
+        """Compile and execute the where mask clauses of a select expression."""
+        selectable = self._as_select(expr)
+        if selectable.where is None:
+            return None
+        column = tuple(self.compile(column) for column in selectable.column)
         #
-        compiled = self.compile(predicate)
-        self._check_alignment(compiled, name)
-        #
-        result = compiled(self.table)
-        ragged = result if compiled.is_awkfield else None
-        flat = ak.any(result, axis=1) if compiled.is_awkfield else result
-        #
-        out = self._as_indexed_series(flat)
-        if mask is not None:
-            out &= self._as_indexed_series(mask)
-        return out, ragged
+        mask = self.compile(selectable.where)
+        _SelectEvaluator.validate_query(selectable, column, self.axis, mask)
+        return mask(self.data)
 
-    def _apply_mask(
-        self,
-        values: Any,
-        compiled: _AnnDataExpr | None,
-        mask: np.ndarray | pd.Series | None,
-    ) -> Any:
-        """Restrict ``values`` to ``mask``, along the axis being selected.
-
-        Applied *after* the read rather than by narrowing the table first.
-        Restricting the table builds an AnnData view, which materializes the
-        whole of a layer before a single column is taken out of it, and --
-        more importantly -- re-indexes the axis that a ragged mask is aligned
-        to.
-
-        Args:
-            values: The values read for the projection.
-            compiled: The artifact that produced them, or ``None`` for the
-                primary matrix, which spans both axes by definition.
-            mask: The flat mask to apply, or ``None`` for no restriction.
-        """
-        if mask is None:
-            return values
-        selector = np.asarray(mask)
-        #
-        spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_awkfield
-        )
-        if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == compiled.axis else values[:, selector]
-        return values[selector]
-
-    def select(
-        self,
-        plan: Select,
-        *,
-        mask: np.ndarray | pd.Series | None = None,
-        ragged_mask: ak.Array | None = None,
+    def select_data(
+        self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None
     ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``plan`` projects, restricted by the masks.
 
         Args:
-            plan: The selection to evaluate. With nothing projected this falls
+            expr: The selection to evaluate. With nothing projected this falls
                 back to the primary matrix, which is what a caller asking only
                 for a layer expects.
             mask: A mask aligned to the join axis restricting the selection.
-            ragged_mask: A ragged mask restricting ragged selections.
 
         Returns:
             The projected values. One projection returns whatever it read -- a
@@ -828,20 +754,46 @@ class AnnDataEngine:
                 here as well as at compile time, because the fallback below
                 returns before anything is compiled.
         """
-        _refuse_groupby(plan, self)
+        compiled = self.compile(self._as_select(expr))
+        values = self.data.X if compiled is None else compiled(self.data)
         #
-        if not plan.columns:
-            return self._apply_mask(self.table.X, None, mask)
+        spans_both_axes = compiled is None or (
+            compiled.axis is None and not compiled.is_awkfield
+        )
+        # this is a hold over from the old implementation which used a data mask
+        # and a selection mask. Might get rid of this soon.
+        if mask is None:
+            return values
         #
-        compiled = self.compile(plan)
-        values = compiled(self.table)
+        selector = np.asarray(mask)
         #
-        # The ragged mask selects *within* each row and leaves the outer length
-        # alone; the flat mask then drops rows. Both were built against the
-        # unrestricted table, so this order is the only one that lines up.
-        if compiled.is_awkfield and ragged_mask is not None:
-            values = values[ragged_mask]
-        return self._apply_mask(values, compiled, mask)
+        if spans_both_axes and np.ndim(values) > 1:
+            return values[selector] if self.axis == compiled.axis else values[:, selector]
+        return values[selector]
+
+    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
+        """Return ``query`` constrained to ``sampleid``, when that is wanted.
+
+        Returns the query untouched unless a ``sampleid`` was given, the table
+        carries it, and the query does not already constrain the sample key. A
+        table with no sample column at all reads as not carrying it.
+
+        When it does apply, the result is rebuilt from the incoming ``where``
+        plus the new sample filter -- any projection or grouping is dropped.
+        That is invisible to :class:`TablesFilter`, which reads only ``where``,
+        but makes this unsafe to reuse for a query whose other clauses matter.
+        """
+        selectable = self._as_select(expr)
+        sample_key = get_sidus_keys(self.data)[2]
+        constrained = any(column.field == sample_key for column in selectable.iter_clauses())
+        carried = get_sampleid(self.data) or ()
+        if sampleid is None or constrained or sampleid not in carried:
+            return selectable
+        sample_filter = Where(column=sample_key, value=sampleid)
+        filters = (
+            sample_filter if selectable.where is None else selectable.where & sample_filter
+        )
+        return selectable.model_copy(update={"where": filters})
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact.
@@ -849,8 +801,11 @@ class AnnDataEngine:
         The artifact resolves columns against this table's schema and can then
         be executed against any table sharing it.
         """
-        return self.compiler.compile(expr)
+        return self._compiler.compile(expr)
 
-    def execute(self, expr: Expr, data: AnnData | None = None) -> Any:
+    def execute(
+        self, expr: Expr | _AnnDataExpr, data: AnnData | None = None
+    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Compile ``expr`` and run it against ``data``, defaulting to this table."""
-        return self.compile(expr)(self.table if data is None else data)
+        compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
+        return compiled(self.data if data is None else data)

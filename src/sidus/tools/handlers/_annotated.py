@@ -6,6 +6,7 @@ format from SpatialData instances.
 
 from typing import ClassVar
 
+import awkward as ak
 import dask.dataframe as dd
 import pandas as pd
 from geopandas import GeoDataFrame
@@ -47,37 +48,36 @@ class AnnotatedHandler(DataHandlerBase):
         )
         return element_object
 
-    def _query_anno_table_groups(
+    def _query_anno_table_where(
         self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
     ) -> tuple[GeoDataFrame | dd.DataFrame]:
         """Query the shapes filters on the ganno and return rest."""
-        for group in element.groups:
-            if group.table_name is not None or group.value is None:
-                continue
-            anno = anno[
-                anno[group.field].isin(
-                    group.value if isinstance(group.value, list) else [group.value]
-                )
-            ]
-        return anno
+        group = element.query.map.where
+        if group is None or group.column.table_name is not None or group.value is None:
+            return anno
+        return anno[
+            anno[group.column.field].isin(
+                group.value if isinstance(group.value, list) else [group.value]
+            )
+        ]
 
     def get_table_annotation(
         self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
     ) -> GeoDataFrame | dd.DataFrame:
         """Get the table annotation for the given column and table filters."""
         #
-        columns = element.query
-        groups = element.query
+        column = element.query.map.column
+        where = element.query.map.where
         #
-        table_name = _validate_table_name_consistency([*columns, *groups])
+        table_name = _validate_table_name_consistency(element.query)
         #
         if table_name is None:
             return anno
         #
         tables_handler = TablesHandler.from_inputs(
-            self.sdata, tables=table_name, column=columns, groups=groups
+            self.sdata, tables=table_name, column=column, where=where
         )
-        common_mask, awkward_mask = tables_handler.get_group_masks()
+        common_mask = tables_handler.masks_from_query()
         #
         table = tables_handler.table()
         _, _, instance_key = get_table_keys(table)
@@ -88,12 +88,14 @@ class AnnotatedHandler(DataHandlerBase):
         #
         anno = anno.loc[anno.index.notna()]
         #
-        if not columns:
+        if not column:
             common_mask = slice(None) if common_mask is None else common_mask
+            if isinstance(common_mask, ak.Array):
+                common_mask = ak.any(common_mask, axis=1).to_numpy()
             common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
             return anno.loc[common_mask]
         #
-        fields_in_anno = [f for f in columns.fields if f in anno.columns]
+        fields_in_anno = [f for f in element.query.fields if f in anno.columns]
         if fields_in_anno:
             anno = anno.drop(columns=fields_in_anno)
         #
@@ -101,14 +103,14 @@ class AnnotatedHandler(DataHandlerBase):
         #
         common_mask = anno_common if common_mask is None else anno_common & common_mask
         #
-        instances = tables_handler.get_data(mask=common_mask, awkward_mask=awkward_mask)
+        instances = tables_handler.get_data(mask=common_mask)
         #
         if isinstance(instances, (pd.Series, pd.DataFrame)):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], columns.fields] = instances
+        anno.loc[table.obs.loc[common_mask, instance_key], element.query.fields] = instances
         #
-        return anno.dropna(subset=columns.fields)
+        return anno.dropna(subset=element.query.fields)
 
     def get_annotated_table(
         self,
@@ -121,7 +123,7 @@ class AnnotatedHandler(DataHandlerBase):
         element = self.get_element(element_id=element_id, as_object=False)
         #
         anno = self._filter_by_bb(anno, element.element_id, bbox, scope)
-        anno = self._query_anno_table_groups(anno, element)
+        anno = self._query_anno_table_where(anno, element)
         anno = self.get_table_annotation(anno, element)
         #
         return self._reset_index(anno)

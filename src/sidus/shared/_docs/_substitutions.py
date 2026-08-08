@@ -170,8 +170,8 @@ PARAM_SUBSTITUTIONS = {
         "``column`` values are interpreted against the specified ``var`` "
         "column."
     ),
-    "groups": (
-        "groups: Group target specification for table filtering. "
+    "where": (
+        "where: Group target specification for table filtering. "
         "Accepts a mapping of group keys to filter specs, or a list of "
         "mappings (where supported). Group keys should resolve to valid "
         "table data keys."

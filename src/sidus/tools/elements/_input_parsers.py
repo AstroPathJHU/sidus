@@ -10,12 +10,11 @@ from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
-from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import QueryNormalizer
+from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._utils import _is_mapping, _is_seq
 
 type ElementInputTypes = (
@@ -360,7 +359,6 @@ class ElementRequestNormalizer:
         )
 
 
-@_docstring.interpd
 def build_element_requests(
     data: SpatialData | ElementType | None,
     sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
@@ -378,18 +376,23 @@ def build_element_requests(
     """Normalize raw resolver inputs into request objects without resolving.
 
     Args:
-        %{data}s
-        %{sampleid}s
-        %{element_type}s
-        %{images}s
-        %{labels}s
-        %{shapes}s
-        %{points}s
-        %{tables}s
-        %{coordinate_system}s
-        %{bbox}s
-        %{column}s
-        %{groups}s
+        data: ``None``, a :class:`~spatialdata.SpatialData` container, or a direct
+            element object such as an :class:`~xarray.DataArray`,
+            :class:`~xarray.DataTree`, :class:`~geopandas.GeoDataFrame`,
+            Dask dataframe, or :class:`~anndata.AnnData`.
+        sampleid: Sample selection/configuration input. See
+            :class:`~.ElementRequestNormalizer` for details.
+        images: Image selectors, configs, or direct raster elements.
+        labels: Label selectors, configs, or direct raster elements.
+        shapes: Shape selectors, configs, or direct shape elements.
+        points: Point selectors, configs, or direct point elements.
+        tables: Table selectors, configs, or direct table elements.
+        element_type: Optional element type from the surrounding context.
+        coordinate_system: Optional coordinate system for the requests.
+        bbox: Optional bounding box for the requests.
+        column: Optional column selection for the requests.
+        where: Optional where clause for the requests.
+        **kwargs: Additional keyword arguments for the requests.
 
     Returns:
         The normalized :class:`~spatialdata.SpatialData`, unresolved

@@ -15,7 +15,7 @@ class TestQueryEngineSeam:
         Return annotations may narrow per backend; the parameters may not, or
         the front end could no longer swap engines without changing its calls.
         """
-        for name in ("filter_masks", "select"):
+        for name in ("select_masks", "select_data", "on_sampleid", "compile", "execute"):
             protocol = inspect.signature(getattr(QueryEngine, name)).parameters
             engine = inspect.signature(getattr(AnnDataEngine, name)).parameters
             assert list(engine) == list(protocol), name

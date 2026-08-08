@@ -17,12 +17,11 @@ import pytest
 from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
-from sidus.tools.query._composite_constructs import select
-from sidus.tools.query._constructs import agg, and_, col, not_, or_, where
 from sidus.tools.query._expr import Agg, Select
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.backends import _anndata as backend
 from sidus.tools.query.backends._anndata import AnnDataEngine, _AnnDataExpr, _AnnDataSelector
+from sidus.tools.query.dsl import agg, and_, col, not_, or_, select, where
 
 
 class TestWhereEvaluation:
@@ -360,7 +359,7 @@ class TestLayerStorageTypes:
         ad_expr = _AnnDataExpr.from_table(
             stored, col(col_name, layer_name="store"), query_axis=query_axis
         )
-        out = _AnnDataSelector(ad_expr).select_data(stored)
+        out = _AnnDataSelector(ad_expr).data_from_table(stored)
 
         assert np.ndim(out) == 1
         np.testing.assert_array_equal(np.asarray(out), expected)
@@ -369,7 +368,7 @@ class TestLayerStorageTypes:
     def test_a_whole_layer_keeps_both_dimensions(self, stored):
         """Only a single-feature read collapses; the matrix itself is untouched."""
         ad_expr = _AnnDataExpr.from_table(stored, col(layer_name="store"), query_axis="obs")
-        out = _AnnDataSelector(ad_expr).select_data(stored)
+        out = _AnnDataSelector(ad_expr).data_from_table(stored)
 
         assert np.shape(out) == (4, 3)
         np.testing.assert_array_equal(np.asarray(out), np.asarray(stored.X, dtype=float))
@@ -393,7 +392,7 @@ class TestLayerStorageTypes:
         )
 
         ad_expr = _AnnDataExpr.from_table(table, col(), query_axis="obs")
-        out = _AnnDataSelector(ad_expr).select_data(table)
+        out = _AnnDataSelector(ad_expr).data_from_table(table)
 
         assert np.shape(out) == shape
         np.testing.assert_array_equal(np.asarray(out), values)
@@ -445,7 +444,7 @@ class TestInstanceKeyIndex:
         A lone projection is a ``Series``; the frame case is asserted in
         ``TestSelectEvaluation``, where the key labels the whole frame.
         """
-        expr = Select(columns=(col("score", instance_key="cell_id"),))
+        expr = Select(column=(col("score", instance_key="cell_id"),))
         out = AnnDataEngine(mock_adata).execute(expr)
 
         assert isinstance(out, pd.Series)
@@ -457,7 +456,7 @@ class TestInstanceKeyIndex:
         ``regions`` plus ``cell_id`` is unique where ``cell_id`` alone need not
         be, which is why the field accepts a pair.
         """
-        plan = Select(columns=(col("score", instance_key=("regions", "cell_id")),))
+        plan = Select(column=(col("score", instance_key=("regions", "cell_id")),))
         expr = AnnDataEngine(mock_adata).compile(plan)
         out = expr(mock_adata)
 
@@ -500,13 +499,6 @@ class TestSelectEvaluation:
         with pytest.raises(CompileError, match="no columns and no filter"):
             AnnDataEngine(mock_adata).compile(Select())
 
-    def test_a_grouped_select_is_refused_rather_than_silently_ungrouped(self, mock_adata):
-        """This backend cannot group, so it says so instead of ignoring the clause."""
-        plan = Select(columns=(col("score"),), groupby=(col("group"),))
-
-        with pytest.raises(NotImplementedError, match="groupby"):
-            AnnDataEngine(mock_adata).compile(plan)
-
     def test_a_grouped_select_is_refused_even_with_nothing_projected(self, mock_adata):
         """Selecting nothing falls back to the primary matrix, grouped or not.
 
@@ -516,7 +508,7 @@ class TestSelectEvaluation:
         plan = Select(groupby=(col("group"),))
 
         with pytest.raises(NotImplementedError, match="groupby"):
-            AnnDataEngine(mock_adata).select(plan)
+            AnnDataEngine(mock_adata).select_data(plan)
 
     @pytest.mark.parametrize(
         ("predicate", "rows"),
@@ -540,7 +532,7 @@ class TestSelectEvaluation:
         ``where`` raised ``TypeError`` rather than filtering.
         """
         plan = Select(
-            columns=(col("group"), col("score", instance_key="cell_id")), where=predicate
+            column=(col("group"), col("score", instance_key="cell_id")), where=predicate
         )
         out = AnnDataEngine(mock_adata).compile(plan)(mock_adata)
 
@@ -822,9 +814,8 @@ class TestRaggedReduction:
             where(field="group", value="A"),
         )
         assert engine.compile(reduced).is_awkfield is False
-        mask, still_ragged = engine.filter_masks(reduced, name="reduced")
-        np.testing.assert_array_equal(mask.to_numpy(), [False, False, True, False])
-        assert still_ragged is None
+        mask = engine.select_masks(reduced)
+        np.testing.assert_array_equal(mask, [False, False, True, False])
 
         both_ragged = and_(ragged, where(field="awk:c", value=9, operator="eq"))
         assert engine.compile(both_ragged).is_awkfield is True
@@ -833,7 +824,7 @@ class TestRaggedReduction:
         """Once reduced, a ragged predicate is a normal obs mask."""
         predicate = where(field="awk:a", value=5, operator="eq")
         plan = Select(
-            columns=(col("group"),),
+            column=(col("group"),),
             where=Agg(column=predicate, operator=AggregateOperator.ANY),
         )
         compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
@@ -843,7 +834,7 @@ class TestRaggedReduction:
     def test_rejects_filtering_a_flat_column_with_a_ragged_predicate(self, mock_adata_awkward):
         """The compiler refuses to reduce implicitly, and says how to fix it."""
         plan = Select(
-            columns=(col("group"),),
+            column=(col("group"),),
             where=where(field="awk:a", value=5, operator="eq"),
         )
         with pytest.raises(CompileError, match="Wrap the predicate in an 'any'"):

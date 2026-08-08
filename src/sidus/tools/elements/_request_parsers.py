@@ -25,7 +25,7 @@ from sidus.tools.elements._elements import (
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._expr import Column
-from sidus.tools.query._query_config import Query
+from sidus.tools.query._query import Query
 from sidus.utils._tables import get_sidus_keys
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
@@ -37,7 +37,7 @@ def _validate_table_name_consistency(
     """Validate that all requested targets point to a single table name.
 
     Args:
-        queries: Mapping of requested column/group names to normalized
+        queries: Mapping of requested column/where names to normalized
             query configs.
 
     Returns:
@@ -312,12 +312,12 @@ class _AnnotationParser:
 
     .. note::
 
-        ``column`` and ``groups`` may be provided globally or inside
+        ``column`` and ``where`` may be provided globally or inside
         mapping-based ``sampleid`` / element-id specifications. Filters
         follow the selection precedence: sample-element,
         sample-base, element-wise, then global.
 
-        Top-level list inputs for ``column`` or ``groups`` are interpreted as
+        Top-level list inputs for ``column`` or ``where`` are interpreted as
         separate annotation relationships. Column and group lists do not need
         to be positionally aligned on input; each entry is resolved
         independently to the selected shapes/points directly or through
@@ -373,7 +373,7 @@ class _AnnotationParser:
         """Resolve table and target element for table-derived filter keys.
 
         Resolution order:
-            1. Find all tables that contain requested column or group config.
+            1. Find all tables that contain requested columns or where config.
             2. For each table, check the candidate elements for those element
                ids that are annotated by the table via region keys.
             3. If no region-key matches are found, check for candidate elements
@@ -416,7 +416,7 @@ class _AnnotationParser:
         """Return the query's columns the element does not itself hold.
 
         Walks every column the query references, not only its projection, so a
-        field reached through ``groups`` is resolved the same way as one named
+        field reached through ``where`` is resolved the same way as one named
         by ``column``.
         """
         element_columns = {
@@ -470,7 +470,7 @@ class _AnnotationParser:
         """Parse the correct annotation to the appropriate element.
 
         Search across a list of query configs to find if any of them match the
-        element's columns or groups. If a match is found, the corresponding
+        element's columns or where. If a match is found, the corresponding
         config is updated with the matched table names and applied to the
         element. If no match is found, the element is returned unchanged.
 
@@ -480,7 +480,7 @@ class _AnnotationParser:
             candidate: The candidate with query to match against the
                 element. Precedence order is
                 applied in the request set already at this point, so the
-                first matching query from the groups and column set are
+                first matching query from the where and columns set are
                 applied to the element.
         """
         if not DataElementType.is_type(

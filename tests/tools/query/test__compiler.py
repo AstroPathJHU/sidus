@@ -11,9 +11,9 @@ from pydantic_core import PydanticUndefinedType
 
 from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._constructs import and_, col, not_, where
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator
+from sidus.tools.query.dsl import and_, col, not_, where
 
 
 class NullCompiler(BaseQueryCompiler):
@@ -58,7 +58,7 @@ class NullCompiler(BaseQueryCompiler):
     def compile_select(self, expr: Select) -> list[Any]:
         """Record the select and descend into projection and filter."""
         self._visit(expr)
-        out = [self.compile(column) for column in expr.columns]
+        out = [self.compile(column) for column in expr.column]
         if expr.where is not None:
             self.compile(expr.where)
         return out
@@ -154,7 +154,7 @@ class TestCompilerContract:
         which are reached through ``walk`` rather than by ``compile_select``.
         """
         plan = Select(
-            columns=(
+            column=(
                 col("score").alias("s"),
                 Agg(column=col("score"), operator=AggregateOperator.MEAN),
             ),

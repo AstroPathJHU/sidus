@@ -119,7 +119,7 @@ class ElementResolver:
             %{coordinate_system}s
             %{bbox}s
             %{column}s
-            %{groups}s
+            %{where}s
             strict: If ``False``, return all elements of ``element_type`` when
                 neither ``sampleid`` nor an element identifier is provided.
             **kwargs: Additional keyword arguments passed through to
@@ -256,7 +256,7 @@ def resolve_elements(
         %{coordinate_system}s
         %{bbox}s
         %{column}s
-        %{groups}s
+        %{where}s
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
         **kwargs: Additional keyword arguments passed through as properties to

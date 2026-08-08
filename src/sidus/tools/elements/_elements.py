@@ -19,7 +19,7 @@ from spatialdata.transformations import Identity, get_transformation
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import Query, QueryNormalizer
+from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._spatial import BBox, _validate_coordinate_system_consistency
 from sidus.utils._utils import _parse_dataclass_fields
 
@@ -243,7 +243,7 @@ def element_request(
         **kwargs: Additional keyword arguments to include in the request.
             These are skipped for mappings and existing requests, which
             are assumed to already contain the relevant configuration.
-            Additional kwargs include ``column``, ``groups``, ``bbox``.
+            Additional kwargs include ``column``, ``where``, ``bbox``.
 
     Returns:
         A normalized :class:`~.ElementRequest`, which can be used by the

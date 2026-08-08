@@ -14,7 +14,7 @@ from sidus.tools.elements._request_set import (
     ResolvedValidator,
 )
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import Query, QueryNormalizer
+from sidus.tools.query._query import Query, QueryNormalizer
 
 
 class TestElementRequestSet:
@@ -115,7 +115,7 @@ class TestElementRequestSet:
             pytest.param({"column": "phenotype"}, True, id="every-column-resolves"),
             pytest.param({"column": "absent"}, False, id="column-missing"),
             pytest.param(
-                {"column": "phenotype", "groups": {"absent": 1}},
+                {"column": "phenotype", "where": {"absent": 1}},
                 False,
                 id="filtered-field-missing",
             ),
@@ -124,7 +124,7 @@ class TestElementRequestSet:
     def test_is_table_valid_requires_every_column_to_resolve(self, config, expected):
         """A query attaches to a table only when all its columns are present.
 
-        Filtered fields count: ``groups`` reaches columns the projection does
+        Filtered fields count: ``where`` reaches columns the projection does
         not name, and a filter on a field the table lacks is still unresolvable.
         """
         table = AnnData(np.zeros((2, 1)))
@@ -139,13 +139,13 @@ class TestElementRequestSet:
 
         assert candidate.is_table_valid(Query(column="phenotype"), "test", None) is True
 
-    def test_column_and_groups_merge_into_one_effective_query(self):
+    def test_column_and_where_merge_into_one_effective_query(self):
         """The two spellings are one plan, not two separately-tracked sources."""
         candidate = ElementCandidate(
             request=ElementRequest(element_type="shapes"),
             sample=ElementRequest(
                 element_type="shapes",
-                kwargs={"column": "phenotype", "groups": {"response": "CR"}},
+                kwargs={"column": "phenotype", "where": {"response": "CR"}},
             ),
         )
         query, _ = candidate.get_query_config_with_source()
@@ -404,15 +404,15 @@ class TestResolvedValidatorQueries:
                     element_type="shapes", element_id="cells", column="element_column"
                 )
             ],
-            sample_base={"sample_b": {"groups": "sample_base_groups"}},
-            base_config={"groups": "global_groups"},
+            sample_base={"sample_b": {"where": "sample_base_where"}},
+            base_config={"where": "global_where"},
         )
         request_set.requests_across_samples("shapes")
         missing = {ConfigurationSource.ELEMENT, ConfigurationSource.SAMPLE_BASE}
 
         self._mark_all_queries_except(request_set, missing)
 
-        # The global ``groups`` is shadowed everywhere: each candidate takes
+        # The global ``where`` is shadowed everywhere: each candidate takes
         # only its highest-precedence level, and every candidate here has one.
         assert {source for source, _ in request_set.candidate_query_index} == {
             ConfigurationSource.SAMPLE_ELEMENT,
@@ -429,9 +429,7 @@ class TestResolvedValidatorQueries:
                 ElementRequest(
                     element_type="shapes", element_id="cells", column="shape_column"
                 ),
-                ElementRequest(
-                    element_type="points", element_id="spots", groups="point_groups"
-                ),
+                ElementRequest(element_type="points", element_id="spots", where="point_where"),
             ]
         )
 
@@ -443,18 +441,18 @@ class TestResolvedValidatorQueries:
         assert [resolution[0] for resolution, _ in shape_index] == [DataElementType.SHAPES]
         assert [query.fields for _, query in shape_index] == [("shape_column",)]
         assert [resolution[0] for resolution, _ in point_index] == [DataElementType.POINTS]
-        # ``groups`` fills the filter, so the field is reached through ``where``.
-        assert [query.map.where.column.field for _, query in point_index] == ["point_groups"]
+        # ``where`` fills the filter, so the field is reached through ``where``.
+        assert [query.map.where.column.field for _, query in point_index] == ["point_where"]
 
     def test_effective_query_must_attach_before_validation_passes(self):
         """One query per level, and it has to land on some element.
 
-        ``column`` and ``groups`` are one plan now, so there is a single token
+        ``column`` and ``where`` are one plan now, so there is a single token
         to attach rather than one per category.
         """
         request_set = ElementRequestSet(
             element=[ElementRequest(element_type="shapes", element_id="cells")],
-            base_config=QueryNormalizer(column="phenotype", groups={"response": "CR"}),
+            base_config=QueryNormalizer(column="phenotype", where={"response": "CR"}),
         )
         request_set.requests_across_samples("shapes")
         candidate = next(candidate for _, candidate in request_set.iter_candidates())
@@ -473,11 +471,11 @@ class TestResolvedValidatorQueries:
             element=[
                 ElementRequest(
                     element_type="shapes",
-                    kwargs={"column": "element_1_columns", "groups": "element_1_groups"},
+                    kwargs={"column": "element_1_columns", "where": "element_1_where"},
                 ),
                 ElementRequest(element_type="shapes"),
             ],
-            base_config={"column": "global_columns", "groups": "global_groups"},
+            base_config={"column": "global_columns", "where": "global_where"},
         )
         request_set.requests_across_samples("shapes")
         out = list(request_set.candidate_query_index.items())
@@ -485,6 +483,6 @@ class TestResolvedValidatorQueries:
             (resolution[2], resolution[0], query.fields, query.map.where.column.field)
             for _token, (resolution, query) in out
         ] == [
-            (None, DataElementType.SHAPES, ("element_1_columns",), "element_1_groups"),
-            (None, DataElementType.SHAPES, ("global_columns",), "global_groups"),
+            (None, DataElementType.SHAPES, ("element_1_columns",), "element_1_where"),
+            (None, DataElementType.SHAPES, ("global_columns",), "global_where"),
         ]

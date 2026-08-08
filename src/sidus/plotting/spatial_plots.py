@@ -39,7 +39,7 @@ class SpatialPlot:
         %{coordinate_system}s
         %{bbox}s
         %{column}s
-        %{groups}s
+        %{where}s
         ax: the axis to display on
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
@@ -76,7 +76,7 @@ class SpatialPlot:
         shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
         points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
         column: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
-        groups: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
+        where: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
         coordinate_system: str | None = None,
         bbox: tuple | None = None,
         scale: str | int | None = None,
@@ -99,7 +99,7 @@ class SpatialPlot:
             shapes=shapes,
             points=points,
             column=column,
-            groups=groups,
+            where=where,
             coordinate_system=coordinate_system,
             bbox=bbox,
             scale=scale,

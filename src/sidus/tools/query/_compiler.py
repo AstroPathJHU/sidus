@@ -31,14 +31,11 @@ class CompiledExpr:
         sampleid: The sample ID associated with the result, this is helpful
             for naming downstream and useful in the case of a multi-sample query.
             ``None`` if the result is not sample-specific.
-        table_key: The table key that produced the result, when ``axis`` is not
-            ``None`` or a layer read.
+        table_key: The table key that produced the result.
         column_key: The key for the column to get the result from. This
             is normalized from a combination of the :class:`~.Column` ``field``,
             ``var_column``, ``layer_name`` and ``table_key``. ``None`` corresponds
             to a raw data read (``A.X``).
-        layer_name: The layer name the column reads from, or ``None`` for the
-            primary layer (``A.X``).
         axis: Which table axis the data comes from. ``None`` for a layer or expression
             matrix read, which is not aligned to either axis.
         query_axis: The full axis the total query is aligned to. This is always ``obs`` or
@@ -70,7 +67,6 @@ class CompiledExpr:
     sampleid: str | None = None
     table_key: str | None = None
     column_key: str | None = None
-    layer_name: str | None = None
     axis: Literal["obs", "var"] | None = None
     query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     kind: Literal["mask", "values", "scalar"] = SpatialCONST.MASK
@@ -97,7 +93,7 @@ class CompiledExpr:
         return replace(self, fn=fn, **changes)
 
 
-class BaseQueryCompiler[T](Protocol):
+class BaseQueryCompiler[CompiledExprT](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Subclasses override only what they support, so a partial backend fails
@@ -106,7 +102,7 @@ class BaseQueryCompiler[T](Protocol):
     ABC: every method has a working default, and the point is that a subclass
     may implement as few of them as it likes.
 
-    Generic over the artifact type ``T`` a subclass produces, so a fully typed
+    Generic over the artifact type ``CompiledExprT`` a subclass produces, so a fully typed
     backend subclasses ``BaseQueryCompiler[ItsArtifact]`` and ``compile`` returns
     that artifact rather than ``Any``.
     """
@@ -118,7 +114,7 @@ class BaseQueryCompiler[T](Protocol):
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
 
-    def compile(self, expr: Expr) -> T:
+    def compile(self, expr: Expr) -> CompiledExprT:
         """Lower ``expr`` by dispatching on its ``kind`` discriminator.
 
         The single entry point for a whole tree: ``compile_*`` methods recurse
@@ -135,7 +131,7 @@ class BaseQueryCompiler[T](Protocol):
             return self._unsupported(expr)
         return method(expr)
 
-    def compile_column(self, expr: Column) -> T:
+    def compile_column(self, expr: Column) -> CompiledExprT:
         """Compile a column reference.
 
         Raises:
@@ -143,7 +139,7 @@ class BaseQueryCompiler[T](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_alias(self, expr: Alias) -> T:
+    def compile_alias(self, expr: Alias) -> CompiledExprT:
         """Compile a named expression.
 
         Raises:
@@ -151,7 +147,7 @@ class BaseQueryCompiler[T](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_where(self, expr: Where) -> T:
+    def compile_where(self, expr: Where) -> CompiledExprT:
         """Compile a column-vs-literal comparison.
 
         Raises:
@@ -159,7 +155,7 @@ class BaseQueryCompiler[T](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_join(self, expr: Join) -> T:
+    def compile_join(self, expr: Join) -> CompiledExprT:
         """Compile a boolean combination of predicates.
 
         Raises:
@@ -167,7 +163,7 @@ class BaseQueryCompiler[T](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_agg(self, expr: Agg) -> T:
+    def compile_agg(self, expr: Agg) -> CompiledExprT:
         """Compile a reduction.
 
         Raises:
@@ -175,7 +171,7 @@ class BaseQueryCompiler[T](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_select(self, expr: Select) -> T:
+    def compile_select(self, expr: Select) -> CompiledExprT:
         """Compile a projection with optional filter and grouping.
 
         Raises:

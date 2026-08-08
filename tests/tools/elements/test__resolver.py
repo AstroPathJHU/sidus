@@ -16,7 +16,7 @@ from sidus.tools.elements._resolver import (
     resolve_elements,
 )
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query_config import Query
+from sidus.tools.query._query import Query
 
 
 class TestElementResolver:

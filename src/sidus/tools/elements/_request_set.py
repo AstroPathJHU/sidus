@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_valida
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query_config import Query, QueryNormalizer
+from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.backends._anndata import get_query_keys
 from sidus.utils._utils import _merge_dicts
 
@@ -100,7 +100,7 @@ class ElementCandidate(BaseModel):
     def get_query_config_with_source(self) -> tuple[Query, ConfigurationSource] | None:
         """Return the effective query and the level that supplied it.
 
-        Each level holds at most one query -- ``column`` and ``groups`` are two
+        Each level holds at most one query -- ``column`` and ``where`` are two
         spellings merged into a single plan -- so the highest-precedence level
         carrying one shadows the rest entirely.
         """

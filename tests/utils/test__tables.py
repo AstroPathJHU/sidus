@@ -9,7 +9,7 @@ from pandas import CategoricalDtype
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
-from sidus.tools.query._expr import col
+from sidus.tools.query.dsl import col
 from sidus.utils._tables import (
     _get_awkward_field_from_iter,
     _verify_table_key,
