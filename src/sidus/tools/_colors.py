@@ -726,7 +726,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         np.divide(t_data - t_min, denom, out=out, where=denom != 0)
         return out
 
-    def autoscale_None(self, A: np.ndarray | da.Array) -> None:  # noqa: N802, N803
+    def autoscale_None(self, A: np.ndarray | da.Array) -> None:
         """Set missing vmin/vmax independently per channel."""
         if isinstance(A, da.Array):
             a = A
@@ -753,7 +753,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
             self._vmax = nanmax(a, axis=reduce_axes)
 
     def __call__(
-        self, value: np.ndarray | da.Array, *, clip: bool | None = None
+        self, value: np.ndarray | da.Array, clip: bool | None = None
     ) -> np.ndarray | da.Array:
         if clip is None:
             clip = self.clip
