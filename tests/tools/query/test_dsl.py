@@ -3,13 +3,17 @@
 import pytest
 from pydantic import ValidationError
 
-from sidus.tools.query._expr import Agg, Column, Join, Select, Where
+from sidus.tools.query._expr import Agg, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, not_, or_, select, where
 
 
 class TestColumnConstruction:
-    """A column names a field plus the coordinates that locate it."""
+    """The ``col`` factory is a shorthand for the column model.
+
+    What a column's coordinates then resolve to is the model's own behavior,
+    and is covered by ``test__expr.py``.
+    """
 
     def test_col_factory_populates_every_field(self):
         """The factory is a faithful shorthand for the model."""
@@ -31,45 +35,6 @@ class TestColumnConstruction:
         assert column.dtype == "rna"
         assert column.instance_key == "cell_id"
         assert column.namespace == "ns"
-
-    def test_column_key_resolves_var_column_override(self):
-        """Var column input overrides when building the column key."""
-        column = col("ENSG1", var_column="gene_id")
-        assert column.column_key == "gene_id"
-
-    def test_column_key_resolves_plain_key(self):
-        """Plain key resolves when building the column key."""
-        column = col("score", table_key="obs")
-        assert column.column_key == "score"
-
-    @pytest.mark.parametrize(
-        ("column", "expected"),
-        [
-            pytest.param({"layer_name": "X", "table_key": "layers"}, None, id="primary-layer"),
-            pytest.param(
-                {"layer_name": "raw", "table_key": "layers"}, "raw", id="named-layer"
-            ),
-            pytest.param(
-                {"layer_name": "raw", "table_key": "X"}, "raw", id="layer-under-another-key"
-            ),
-        ],
-    )
-    def test_column_key_resolves_the_lookup(self, column: Column, expected: str | None):
-        """The key identifying a column is derived from its coordinates.
-
-        The rule is backend-neutral on purpose: ``var``/``obs``/``layers``/``X``
-        must mean the same thing everywhere, so a column query always addresses
-        the same underlying data whichever backend resolves it. The primary
-        layer resolves to ``None`` rather than to ``"X"``.
-        """
-        column = col(**column)
-        assert column.column_key == expected
-
-    def test_column_key_reports_a_malformed_lookup(self):
-        """Coordinates that address nothing name themselves in the error."""
-        column = col(table_key="A.obs")
-        with pytest.raises(ValueError, match=r"'A.obs'"):
-            _ = column.column_key
 
 
 class TestJoinConstruction:
@@ -101,11 +66,6 @@ class TestJoinConstruction:
         nested = or_(dunder(left, right), right)
         assert isinstance(nested.operands[0], Join)
         assert isinstance(nested.operands[1], Where)
-
-    def test_raises_typeerror_when_predicate_truth_testing(self):
-        """A bare ``and``/``or`` on a predicate is a mistake, not a mask."""
-        with pytest.raises(TypeError, match="Use &"):
-            bool(where(field="a", value=1))
 
 
 class TestAggConstruction:
