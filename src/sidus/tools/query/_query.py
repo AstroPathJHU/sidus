@@ -1,9 +1,9 @@
 """User-facing query configuration.
 
-:class:`Query` wraps a :class:`~sidus.tools.query._expr.Select` root with the
-provenance the element-resolution machinery depends on, and accepts the loose
-input shapes users write. :class:`QueryNormalizer` splits a flat keyword
-configuration into its query part and everything else.
+:class:`~.Query` wraps a :class:`~.Select` root with the provenance the
+element-resolution machinery depends on, and accepts the loose input shapes
+users write. :class:`~.QueryNormalizer` splits a flat keyword configuration
+into its query part and everything else.
 
 The root itself is the IR; nothing here evaluates it.
 """
@@ -195,7 +195,7 @@ class Query(RootModel[Select]):
             attr: When given, yield only columns carrying that attribute.
 
         Yields:
-            Each referenced :class:`~sidus.tools.query._expr.Column`, in
+            Each referenced :class:`~.Column`, in
             depth-first order. A column referenced twice is yielded twice.
         """
         yield from self.root.iter_clauses(attr=attr)

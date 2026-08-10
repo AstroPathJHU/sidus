@@ -838,7 +838,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         return values[selector]
 
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
-        """Return ``query`` constrained to ``sampleid``, when that is wanted.
+        """Return ``expr`` constrained to ``sampleid``, when that is wanted.
 
         Returns the query untouched unless a ``sampleid`` was given, the table
         carries it, and the query does not already constrain the sample key. A

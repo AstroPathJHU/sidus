@@ -2,12 +2,12 @@
 
 A backend lowers an expression tree (:mod:`sidus.tools.query._expr`) into
 whatever artifact it executes: the AnnData backend produces a
-:class:`CompiledExpr` closure, a SQL backend would produce a statement. The
+:class:`~.CompiledExpr` closure, a SQL backend would produce a statement. The
 tree is compiled once and the artifact reused, so per-backend configuration --
 axis, dialect, target table -- belongs on the compiler instance, never on the
 call.
 
-Like the IR, this module stays backend-neutral; :class:`CompiledExpr` is the
+Like the IR, this module stays backend-neutral; :class:`~.CompiledExpr` is the
 one exception, and is documented below. A compiler is parametrized over its
 artifact type -- the AnnData compiler is a ``BaseQueryCompiler[_AnnDataExpr]`` --
 so ``compile`` keeps its return type through the dispatch.

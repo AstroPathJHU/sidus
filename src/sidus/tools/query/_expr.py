@@ -2,8 +2,8 @@
 
 This module defines the query expression tree. It knows nothing about how
 an expression is evaluated, that is performed in the :mod:`~.backends`. The IR
-shoud remain free of storage dependencies to allows a second backend, such as an SQL
-compiler, to consume the same tree.
+should remain free of storage dependencies to allow a second backend, such as
+an SQL compiler, to consume the same tree.
 
 Nodes carry a ``kind`` discriminator so a tree round-trips through
 ``model_dump()`` / ``model_validate()`` with its concrete node types
@@ -12,7 +12,7 @@ performed by a compiler, see :mod:`~._compiler`.
 
 The nodes are the vocabulary for queries. :class:`~._ParseQueryInput` normalizes
 raw query input (referred to as "raw grammar") into these nodes. This allows
-users to write queries using the programmatic constructors in :mod:`dsl` or as basic
+users to write queries using the programmatic constructors in :mod:`~.dsl` or as basic
 strings, mappings, or lists. The nodes themselves only contain the
 normalization each node owes itself. For example, :class:`~.Where` canonicalizes its
 operator and value, then folds a flattened configuration
