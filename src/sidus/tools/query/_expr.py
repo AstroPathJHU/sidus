@@ -802,9 +802,7 @@ class Select(Expr):
     groupby: tuple[Column, ...] = ()
     kind: Literal["select"] = "select"
 
-    model_config = ConfigDict(
-        extra="forbid", frozen=True, revalidate_instances="always", from_attributes=True
-    )
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @classmethod
     def _columns_from_where(cls, clause: _ClauseT, data: dict[str, Any]) -> tuple[Any, ...]:
