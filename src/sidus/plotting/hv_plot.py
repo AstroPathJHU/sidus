@@ -19,7 +19,7 @@ from sidus.plotting._hvplots.viz_metrics import MetricsPlot, ScatterPlot
 from sidus.shared._docs import _docstring
 
 
-def ensure_backend(backend="bokeh"):
+def ensure_backend(backend: str = "bokeh") -> None:
     """Ensure backend exists."""
     if backend not in hv.Store.renderers:
         hv.extension(backend, logo=False)
@@ -45,7 +45,7 @@ def metrics_plot(
     dynamic: bool = True,
     debug: bool = False,
     **plot_options,
-):
+) -> hv.HoloMap:
     """Creates a visualization of a table in SpatialData.
 
     Args:
@@ -94,7 +94,7 @@ def scatter_plot(
     dynamic: bool = True,
     debug: bool = False,
     **plot_options,
-):
+) -> hv.HoloMap:
     """A scatter plot using HoloViews from a :class:`~spatialdata.SpatialData`.
 
     Will render single or multiple plots based on the input. If a single plot
@@ -148,7 +148,7 @@ def scatter_plot(
     ).render_output()
 
 
-def ranked_heatmap(  # noqa: PLR0913
+def ranked_heatmap(
     sdata: SpatialData | AnnData,
     table_name: str | list[str] | None = None,
     var_names: list[str] | None = None,
@@ -173,7 +173,7 @@ def ranked_heatmap(  # noqa: PLR0913
     invert_axes: bool = False,
     dynamic: bool = False,
     **kwargs,
-):
+) -> hv.HoloMap:
     """A heatmap plot using HoloViews from a :class:`~spatialdata.SpatialData`.
 
     Will render single or multiple plots based on the input. If a single plot
@@ -286,7 +286,7 @@ def pca_heatmap(
     uselog: bool = False,
     dynamic: bool = True,
     **kwargs,
-):
+) -> hv.HoloMap:
     """A heatmap plot of var vs obs to view PCA reductions using HoloViews.
 
     Will render single or multiple plots based on the input. If a single plot

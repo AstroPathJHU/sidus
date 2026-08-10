@@ -3,7 +3,7 @@
 import numpy as np
 
 
-def _scotts_step_size(data):
+def _scotts_step_size(data: np.ndarray) -> float:
     """Calculate Scott's step size for histogram binning.
 
     Args:
@@ -21,7 +21,7 @@ def _scotts_step_size(data):
 EMPTY_DATA_N = 2
 
 
-def _freedman_diaconis_step_size(data, clip=0.995):
+def _freedman_diaconis_step_size(data: np.ndarray, clip: float = 0.995) -> float:
     """Calculate Freedman-Diaconis step size for histogram binning."""
     data = np.asarray(data)
     if len(data) < EMPTY_DATA_N:
@@ -42,7 +42,7 @@ def get_histogram_parameters(
     d: np.ndarray,
     step_size: float = 0,
     bounds: tuple | None = None,
-):
+) -> tuple[float, tuple[float, float]]:
     """Get the histogram parameters based on Freedman-Diaconis rule."""
     #
     if bounds is None:
@@ -117,12 +117,12 @@ def get_transformed_aabb(affine: np.ndarray, bbox: np.ndarray) -> tuple[int, int
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 
 
-def relative_error(x, y):
+def relative_error(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Compute the relative error between two arrays."""
     return np.abs(x - y) / np.maximum(np.abs(x), 1e-10)
 
 
-def _average_degree(adj, bandwidth):
+def _average_degree(adj: np.ndarray, bandwidth: float) -> float:
     """Compute the average degree of the kernelized adjacency matrix.
 
     Args:
@@ -133,7 +133,14 @@ def _average_degree(adj, bandwidth):
     return k.sum(1).mean() - 1.0
 
 
-def choose_bandwidth(adj, k_target, b_lo=1e-6, b_hi=None, tol=1e-2, max_iter=60):
+def choose_bandwidth(
+    adj: np.ndarray,
+    k_target: float,
+    b_lo: float = 1e-6,
+    b_hi: float | None = None,
+    tol: float = 1e-2,
+    max_iter: int = 60,
+) -> float:
     """Choose bandwidth parameter b to achieve target average degree k_target.
 
     Args:
@@ -207,7 +214,9 @@ def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
     return sums / counts[:, None]
 
 
-def _estimate_points_per_bin(n_points, method, resolution, exponent):
+def _estimate_points_per_bin(
+    n_points: int, method: str, resolution: float, exponent: float
+) -> float:
     """Estimate the target number of points per cell based on the method.
 
     This function provides a flexible way to estimate the number of points per
@@ -244,16 +253,16 @@ def _estimate_points_per_bin(n_points, method, resolution, exponent):
 
 
 def estimate_2d_grid_size(
-    n_points,
-    total_bounds,
-    method="log",
-    resolution=10.0,
-    exponent=0.60,
-    min_count=1,
-    max_count=1000,
+    n_points: int,
+    total_bounds: tuple[float, float, float, float],
+    method: str = "log",
+    resolution: float = 10.0,
+    exponent: float = 0.60,
+    min_count: int = 1,
+    max_count: int = 1000,
     *,
-    maintain_aspect=True,
-):
+    maintain_aspect: bool = True,
+) -> tuple[int, int]:
     """Estimate number of bins in x and y directions for 2D spatial binning.
 
     This function estimates the optimal number of bins in the x and y

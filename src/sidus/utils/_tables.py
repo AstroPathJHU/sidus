@@ -344,7 +344,7 @@ def __get_spatial_keys_from_dataframe(
     sample_id: str = SIDUSCONST.SAMPLE_LABEL,
     region_id: str = TableModel.REGION_KEY,
     label: str | None = None,
-):
+) -> tuple[pd.DataFrame, list[str], str, list[str]]:
     """Convert columns to correct types and find distinct regions.
 
     Args:
@@ -393,7 +393,7 @@ def add_table_from_dataframe(
     modality: str | None = "misc",
     merged_key: str | None = None,
     uns: str | None = None,
-):
+) -> None:
     """Add a :class:`~pandas.DataFrame` to the tables element.
 
     The input is converted to a :class:`~anndata.AnnData` which
@@ -553,7 +553,7 @@ def concat_tables(  # noqa: RET503
     *,
     inplace: bool = True,
     **concat_kwargs,
-):
+) -> None:
     """Merge the :class:`~spatialdata.SpatialData` tables data from ``var``.
 
     This function enables merging :class:`~anndata.AnnData` tables from

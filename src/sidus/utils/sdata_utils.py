@@ -1,5 +1,6 @@
 """Utilities for interacting with :class:`~spatialdata.SpatialData`."""
 
+from collections.abc import Mapping
 from re import compile as re_compile
 
 from sidus.shared._constants import DCONST, SIDUSCONST
@@ -59,7 +60,7 @@ def _validate_lookup_elements(
 
 
 def lookup_element(
-    element,
+    element: list[str] | Mapping[str],
     label: str | None = None,
     sampleid: str | int | None = None,
     *,

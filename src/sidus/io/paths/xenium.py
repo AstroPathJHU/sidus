@@ -97,7 +97,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         create_image_backing: bool = True,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         #
         self.spatial_rna = spatial_rna
@@ -143,7 +143,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         return self._spatial_rna
 
     @spatial_rna.setter
-    def spatial_rna(self, value: Path | str | None):
+    def spatial_rna(self, value: Path | str | None) -> None:
         #
         if value is not None:
             self._spatial_rna = self._resolve_relative_path(

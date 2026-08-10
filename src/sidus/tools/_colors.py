@@ -84,7 +84,9 @@ class NormalizedColorMap:
 class ColorSelector:
     """Select distinct colors from a Matplotlib colormap."""
 
-    def __init__(self, min_distance=22, relaxation_step=2, max_iter=None):
+    def __init__(
+        self, min_distance: float = 22, relaxation_step: float = 2, max_iter: int | None = None
+    ) -> None:
         self.min_distance = float(min_distance)
         self.relaxation_step = float(relaxation_step)
         self.max_iter = max_iter
@@ -351,7 +353,10 @@ class ColorMapNormalizer:
             colors=Color.normalize_to_tuples(colors_in), values=self.values, source=self.cmap
         )
 
-    def normalize(self, cmap=None) -> NormalizedColorMap:
+    def normalize(
+        self,
+        cmap: mcolors.Colormap | Sequence[ColorType | np.ndarray] | np.ndarray | None = None,
+    ) -> NormalizedColorMap:
         """Normalize the input color map."""
         #
         cmap = cmap or self.cmap
@@ -438,8 +443,8 @@ class DataFrameColorMapNormalizer:
         data_df: DataFrame | None = None,
         plotting_backend: str | plotconst.PlotBackend = plotconst.PlotBackend.GEOPANDAS,
         *,
-        categorical=True,
-    ):
+        categorical: bool = True,
+    ) -> None:
         self.cmap = cmap
         self._column = column
         self._data_df = data_df
@@ -543,7 +548,7 @@ class ImageColorMapNormalizer:
         n_channels: int | None = None,
         layer_column: str = DCONST.LAYER,
         fallback_cmap: str | mcolors.Colormap | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
-    ):
+    ) -> None:
         self.values = values
         self.n_channels = len(values) if n_channels is None else n_channels
         self._layer_column = layer_column
@@ -670,7 +675,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         *,
         channel_axis: int = -1,
         clip: bool = False,
-    ):
+    ) -> None:
         if scaling <= 0 or linear_width <= 0:
             msg = (
                 "'scaling' and 'linear_width' must be positive, got "
@@ -697,7 +702,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         return _reshape_param_to_ndim(value, ndim, self.channel_axis)
 
     def _normalize_data(
-        self, data: np.ndarray | da.Array, *, clip: bool, mod
+        self, data: np.ndarray | da.Array, *, clip: bool, mod: Any
     ) -> np.ndarray | da.Array:
         """Normalize array data after Matplotlib input processing."""
         self.autoscale_None(data)
@@ -721,7 +726,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         np.divide(t_data - t_min, denom, out=out, where=denom != 0)
         return out
 
-    def autoscale_None(self, A: np.ndarray | da.Array):  # noqa: N802, N803
+    def autoscale_None(self, A: np.ndarray | da.Array) -> None:  # noqa: N802, N803
         """Set missing vmin/vmax independently per channel."""
         if isinstance(A, da.Array):
             a = A
@@ -747,7 +752,9 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         if self.vmax is None:
             self._vmax = nanmax(a, axis=reduce_axes)
 
-    def __call__(self, value, clip=None):
+    def __call__(
+        self, value: np.ndarray | da.Array, *, clip: bool | None = None
+    ) -> np.ndarray | da.Array:
         if clip is None:
             clip = self.clip
         #
@@ -796,15 +803,17 @@ class ColorTransform:
         cmap: ColorInputType | None = None,
         ctransform: str = ColorCONST.ASINH,
         gamma: float | Sequence = ColorCONST.GAMMA,
-        ctransform_kwargs=None,
-    ):
+        ctransform_kwargs: dict[str, Any] | None = None,
+    ) -> None:
         self.image = image
         self.cmap = cmap
         self.ctransform = ctransform
         self.gamma = np.asarray(gamma, dtype=float)
         self.ctransform_kwargs = self._parse_args(ctransform, ctransform_kwargs)
 
-    def _parse_args(self, ctransform, ctransform_kwargs):
+    def _parse_args(
+        self, ctransform: str, ctransform_kwargs: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         #
         ctransform_kwargs = dict(ctransform_kwargs or {})
         #
@@ -821,13 +830,13 @@ class ColorTransform:
         return ctransform_kwargs
 
     @staticmethod
-    def _data_from_scaled_vector(rgb_vec):
+    def _data_from_scaled_vector(rgb_vec: np.ndarray | da.Array) -> np.ndarray | da.Array:
         """Return array data from a scaled color vector."""
         if isinstance(rgb_vec, DataArray | np.ma.MaskedArray):
             return rgb_vec.data
         return rgb_vec
 
-    def _apply_multi_channel_scaling(self):
+    def _apply_multi_channel_scaling(self) -> np.ndarray | da.Array:
         #
         colvector = self.image.stack(spatial=[SpatialCONST.Y, SpatialCONST.X]).transpose(
             SpatialDataCONST.SPATIAL, SpatialCONST.C
@@ -857,7 +866,7 @@ class ColorTransform:
         shape = [self.image.sizes[d] for d in self.image.dims if d != SpatialCONST.C]
         return rgb_vec.reshape((*shape, 3))
 
-    def get_display_image(self):
+    def get_display_image(self) -> np.ndarray | da.Array:
         """Get the display image."""
         if self.image.ndim == ColorShapes.GREY_SCALE_NDIMS.value:
             return self.image

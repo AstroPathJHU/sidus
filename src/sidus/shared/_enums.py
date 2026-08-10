@@ -51,7 +51,7 @@ class BaseStrEnumWithAlias(BaseStrEnum):
     which can be used for user-facing representations of the operator.
     """
 
-    def __new__(cls, value: str, alias: str):
+    def __new__(cls, value: str, alias: str) -> Self:
         """Create a new enum member with the given value and alias."""
         member = str.__new__(cls, value)
         member._value_ = value

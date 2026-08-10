@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import shapely
 from dask import delayed
+from dask.delayed import Delayed
 from geopandas import GeoDataFrame
 from scipy.ndimage import map_coordinates
 from spatial_image import to_spatial_image
@@ -57,14 +58,14 @@ class ApplyTransforms:
         *,
         inverse: bool = False,
         displacement_interp: Mapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         self.transforms = transforms
         self.inverse = inverse
         self._displacement_interp = asdict(
             TransformInterpolationArgs(**{**DCONST.DISPLACEMENT_INTERP, **displacement_interp})
         )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         o = "ApplyTransforms(\n"
         o += f"  transforms: {self.transforms}\n"
         o += f"  inverse: {self.inverse}\n"
@@ -72,10 +73,10 @@ class ApplyTransforms:
         o += ")"
         return o
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.__repr__()
 
-    def _resolve_transform(self, *, inverse: bool | None = None):
+    def _resolve_transform(self, *, inverse: bool | None = None) -> BaseTransformation:
         #
         inverse = self.inverse if inverse is None else inverse
         #
@@ -103,7 +104,7 @@ class ApplyTransforms:
 
     def _apply_affine_transform_to_points(
         self, coords: np.ndarray, affine: BaseTransformation, *, invert: bool = False
-    ):
+    ) -> np.ndarray:
         """Apply an affine transform to the input data."""
         affine = affine.to_affine_matrix(("y", "x"), ("y", "x"))
         #
@@ -128,7 +129,7 @@ class ApplyTransforms:
 
     def _apply_displacement_field_to_points(
         self, coords: np.ndarray, displacement_field: BaseTransformation
-    ):
+    ) -> np.ndarray:
         """Apply a displacement field to the input data."""
         if not isinstance(displacement_field, Displacements):
             msg = f"Expected a Displacements transform, got {type(displacement_field).__name__!r}."
@@ -154,7 +155,9 @@ class ApplyTransforms:
         msg = f"Unsupported transform type in apply transforms: {type(tform).__name__!r}"
         raise TypeError(msg)
 
-    def apply_transforms_to_points(self, y, x, *, inverse: bool | None = None) -> np.ndarray:
+    def apply_transforms_to_points(
+        self, y: np.ndarray, x: np.ndarray, *, inverse: bool | None = None
+    ) -> np.ndarray:
         """Apply a series of transforms to the input points.
 
         Args:
@@ -199,7 +202,11 @@ def apply_transforms_to_points(
 
 
 def _apply_transforms_to_image(
-    image, output_shape, output_origin, image_interp, **kwargs
+    image: np.ndarray,
+    output_shape: tuple[int, int],
+    output_origin: tuple[float, float],
+    image_interp: Mapping[str, Any],
+    **kwargs,
 ) -> np.ndarray:
     """Apply a series of transforms to the input image.
 
@@ -267,13 +274,13 @@ class ApplyTransformsToImages(ApplyTransforms):
         image_interp: Mapping[str, Any] = MappingProxyType({}),
         output_shape: int | tuple[int, int] | None = None,
         output_origin: int | tuple[float, float] | None = None,
-        output_chunks=None,
+        output_chunks: tuple[int, int] | None = None,
         output_mask: bool = False,
         input_mask: bool = False,
         overlap: float = 0.05,
         min_coverage: float = 0.01,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         #
         self._image_interp = asdict(
@@ -282,10 +289,10 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         self._validate_image(image)
         self._validate_output_domain(output_shape, output_origin)
-        self._get_output_grid(output_chunks, output_mask, overlap, min_coverage)
-        self._get_input_grid(image, input_mask, min_coverage)
+        self._get_output_grid(output_chunks, overlap, min_coverage, mask=output_mask)
+        self._get_input_grid(image, min_coverage, mask=input_mask)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         o = "ApplyTransformsToImages(\n"
         o += f"  transforms: {self.transforms}\n"
         o += f"  inverse: {self.inverse}\n"
@@ -294,7 +301,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         o += ")"
         return o
 
-    def _validate_image(self, image: DataArray):
+    def _validate_image(self, image: DataArray) -> None:
         """Set a new image and optionally update the output domain."""
         self._image = image
         #
@@ -343,12 +350,18 @@ class ApplyTransformsToImages(ApplyTransforms):
         return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
 
     @staticmethod
-    def _validate_output_domain_param(input_param, default, dtype=np.float64) -> np.ndarray:
+    def _validate_output_domain_param(
+        input_param: tuple[float, float] | np.ndarray | None,
+        default: tuple[float, float],
+        dtype: np.dtype = np.float64,
+    ) -> np.ndarray:
         """Validate output domain parameter as 2D array."""
         param = input_param if input_param is not None else default
         return _as_2d(param, dtype=dtype)
 
-    def _validate_output_domain(self, output_shape, output_origin):
+    def _validate_output_domain(
+        self, output_shape: tuple[int, int] | None, output_origin: tuple[float, float] | None
+    ) -> None:
         #
         if output_shape is None or output_origin is None:
             inferred_domain = self._infer_output_domain()
@@ -366,7 +379,14 @@ class ApplyTransformsToImages(ApplyTransforms):
             output_origin, default=self._properties.spacing / 2.0
         )
 
-    def _get_output_grid(self, output_chunks, mask, overlap, min_coverage):
+    def _get_output_grid(
+        self,
+        output_chunks: tuple[int, int] | None,
+        overlap: float,
+        min_coverage: float,
+        *,
+        mask: np.ndarray | bool | None = None,
+    ) -> None:
         """Get output image grid."""
         if output_chunks is None:
             if hasattr(self._image.data, "chunks") and self._image.data.chunks:
@@ -391,7 +411,9 @@ class ApplyTransformsToImages(ApplyTransforms):
             min_coverage=min_coverage,
         )
 
-    def _get_input_grid(self, image, mask, min_coverage):
+    def _get_input_grid(
+        self, image: DataArray, min_coverage: float, *, mask: np.ndarray | bool | None = None
+    ) -> None:
         """Input image grid from transformed output."""
         # Output grid windows are local edge offsets.
         # Convert them to absolute
@@ -440,7 +462,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             min_coverage=min_coverage,
         )
 
-    def _transformed_tile(self, iy, ix, output_shape):
+    def _transformed_tile(self, iy: int, ix: int, output_shape: tuple[int, int]) -> Delayed:
         """Transform tile."""
         s = self._input_grid.tile(iy, ix).get_slice()
         im_slice = self._image.sel(y=s[0], x=s[1])
@@ -456,7 +478,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             image_interp=self._image_interp,
         )
 
-    def _background_tile(self, output_shape):
+    def _background_tile(self, output_shape: tuple[int, int]) -> Delayed:
         """Get background tile."""
         bkg = self._image_interp.get("cval")
         if bkg == 0:
@@ -465,7 +487,7 @@ class ApplyTransformsToImages(ApplyTransforms):
             return delayed(np.ones)(output_shape, dtype=self._image.dtype)
         return delayed(np.full)(output_shape, fill_value=bkg, dtype=self._image.dtype)
 
-    def _delayed_tile(self, iy, ix):
+    def _delayed_tile(self, iy: int, ix: int) -> Delayed:
         """Get tile."""
         output_shape = self._output_grid.tile(iy, ix).core_shape / self._properties.spacing
         output_shape = tuple(output_shape.astype(int))
@@ -480,7 +502,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         return da.from_delayed(tile, shape=output_shape, dtype=self._image.dtype)
 
-    def transformed_dask_array(self):
+    def transformed_dask_array(self) -> da.Array:
         """Get transformed dask array image."""
         #
         tiles = []
@@ -493,7 +515,7 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         return da.block(tiles)
 
-    def transformed_xarray(self):
+    def transformed_xarray(self) -> DataArray:
         """Get transformed xarray image."""
         #
         out_image = self.transformed_dask_array()
@@ -526,14 +548,14 @@ def transform_bbox(
 
 
 def apply_transforms_to_geometry(
-    geoms,
+    geoms: shapely.Polygon | shapely.MultiPolygon | shapely.GeometryCollection | np.ndarray,
     transforms: BaseTransformation | None = None,
     *,
     inverse: bool = False,
-    max_segment_length=None,
-    simplify_tolerance=None,
+    max_segment_length: float | None = None,
+    simplify_tolerance: float | None = None,
     preserve_topology: bool = True,
-):
+) -> shapely.Polygon | shapely.MultiPolygon | shapely.GeometryCollection | np.ndarray:
     """Apply a coordinate transform to a geometry or array of geometries.
 
     Allows for nonlinear transformations, it is recommended to use
@@ -561,7 +583,7 @@ def apply_transforms_to_geometry(
             max_segment_length=max_segment_length,
         )
 
-    def _transform(coords):
+    def _transform(coords: np.ndarray) -> np.ndarray:
         x = coords[:, 0]
         y = coords[:, 1]
 
@@ -587,8 +609,8 @@ def apply_transforms_to_geodataframe(
     *,
     inverse: bool = False,
     geometry_col: str | None = None,
-    max_segment_length=None,
-    simplify_tolerance=None,
+    max_segment_length: float | None = None,
+    simplify_tolerance: float | None = None,
     preserve_topology: bool = True,
     copy: bool = True,
     transforms: BaseTransformation | None = None,
@@ -653,7 +675,7 @@ def _apply_transforms_to_partition(
     df: pd.DataFrame,
     transforms: BaseTransformation,
     *,
-    inverse=False,
+    inverse: bool = False,
     x_col: str = "x",
     y_col: str = "y",
 ) -> pd.DataFrame:
@@ -674,7 +696,7 @@ def apply_transforms_to_dask_dataframe(
     ddf: dd.DataFrame,
     coordinate_system: str | None = None,
     *,
-    inverse=False,
+    inverse: bool = False,
     x_col: str = "x",
     y_col: str = "y",
     transforms: BaseTransformation | None = None,

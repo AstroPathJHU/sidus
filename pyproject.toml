@@ -155,7 +155,9 @@ docstring-code-line-length = 70
 
 [tool.ruff.lint]
 ignore = [
-    "ANN",
+    "ANN002", # args type hints
+    "ANN003", # kwargs type hints
+    "ANN401", # use of Any
     "COM812",
     "D107",   # missing docstring in __init__
     "D105",   # missing docstring in magic method
@@ -192,6 +194,12 @@ ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/sidus/__init__.py" = ["I001"]
+"src/sidus/plotting/hv_plot.py" = [
+    "PLR0917", "PLR0913"
+]
+"src/sidus/plotting/spatial_plots.py" = [
+    "PLR0917", "PLR0913", "FBT001"
+]
 "src/sidus/shared/_spatialdata_patch.py" = [
     "SLF001",
     "PLW1641",
@@ -200,5 +208,8 @@ ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 ]
 "tests/_factories.py" = ["E501"]
 "tests/_data.py" = ["E501"]
-"tests/*" = ["S101", "PLR2004", "SLF001"]
+"tests/*" = ["S101", "PLR2004", "SLF001", "ANN"]
 "docs/*" = ["ALL"]
+
+[tool.ruff.lint.flake8-annotations]
+suppress-dummy-args = true

@@ -14,7 +14,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 
 
-def _validate_seed(seed: int | np.random.Generator = 0):
+def _validate_seed(seed: int | np.random.Generator = 0) -> np.random.Generator:
     """Validate and return a random number generator."""
     if isinstance(seed, np.random.Generator):
         return seed
@@ -32,7 +32,7 @@ class SyntheticDataGenerator:
         shape: tuple[int, int] | None = None,
         seed: int | np.random.Generator = 0,
         edge_buffer: int = 20,
-    ):
+    ) -> None:
         if not isinstance(shape, tuple) and shape is None:
             shape = (512, 512)
         self.shape = shape
@@ -87,7 +87,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         region_sigmas: list | float = 10.0,
         region_pcts: list | float = 90.0,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         #
         self.tissue_sigma = tissue_sigma
@@ -197,7 +197,7 @@ class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
         channel_regions: list | int = 0,
         noise_std: float = 0.02,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.n_channels = n_channels
         self.channel_sigmas = self._validate_input_list_param(

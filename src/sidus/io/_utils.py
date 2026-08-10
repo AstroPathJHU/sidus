@@ -17,12 +17,12 @@ from xarray import DataArray, DataTree, open_zarr
 from sidus.shared._constants import SpatialDataCONST
 
 
-def _readtsv(path, **kwargs):
+def _readtsv(path: str | Path, **kwargs) -> pd.DataFrame:
     """Uses pandas to read a tsv file and return a pandas df."""
     return pd.read_csv(path, sep="\t", **kwargs)
 
 
-def _writetsv(data, path, *, index=False, **kwargs):
+def _writetsv(data: pd.DataFrame, path: str | Path, *, index: bool = False, **kwargs) -> None:
     """Write a pandas dataframe to a tsv file."""
     data.to_csv(path, sep="\t", index=index, **kwargs)
 

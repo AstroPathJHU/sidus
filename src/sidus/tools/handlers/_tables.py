@@ -34,7 +34,7 @@ class TablesHandler(DataHandlerBase):
 
     element_type = DataElementType.TABLES
 
-    def __init__(self, *args, dtype: str | None = None, **kwargs):
+    def __init__(self, *args, dtype: str | None = None, **kwargs) -> None:
         #
         super().__init__(*args, **kwargs)
         #
@@ -331,7 +331,7 @@ class TablesHandler(DataHandlerBase):
     def apply_method_from_class_to_tables(
         self,
         cls: type,
-        method=None,
+        method: str | None = None,
         *args,
         on_project: bool = True,
         on_samples: bool = True,
@@ -367,7 +367,12 @@ class TablesHandler(DataHandlerBase):
                 )
                 raise RuntimeError(msg) from e
 
-    def apply_method_to_tables_from_dict(self, method_kwargs, input_kwargs, table_name):
+    def apply_method_to_tables_from_dict(
+        self,
+        method_kwargs: Mapping[str, Any],
+        input_kwargs: Mapping[str, Any],
+        table_name: str,
+    ) -> None:
         """Apply method configs from a dictionary to a selected table.
 
         Args:
@@ -489,7 +494,7 @@ class TablesAnalyzer:
             of interest to use.
     """
 
-    def __init__(self, *args, dtype: str | None = None, **kwargs):
+    def __init__(self, *args, dtype: str | None = None, **kwargs) -> None:
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)

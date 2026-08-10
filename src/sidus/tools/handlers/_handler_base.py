@@ -1,9 +1,9 @@
 """The location of the base handler class for accessing SpatialData elements."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
@@ -68,7 +68,7 @@ class DataHandlerBase:
 
     def __init__(
         self, sdata: SpatialData, elements: list[ElementObjectType], context: SpatialContext
-    ):
+    ) -> None:
         self.sdata: SpatialData = sdata
         self.elements: list[ElementObjectType] = list(elements)
         self.context: SpatialContext = context
@@ -76,13 +76,13 @@ class DataHandlerBase:
     def __len__(self) -> int:
         return len(self.elements)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[ElementObjectType]:
         return iter(self.elements)
 
     @classmethod
     def from_inputs(
         cls, *args, cls_kwargs: Mapping[str, Any] = MappingProxyType({}), **kwargs
-    ):
+    ) -> Self:
         """Generate a handler instance from resolver-normalized inputs.
 
         This is a convenience method for creating type-specific handlers
@@ -326,7 +326,7 @@ class DataHandlerBase:
             raise ValueError(msg)
         return matches[0]
 
-    def iter_elements(self):
+    def iter_elements(self) -> Iterator[tuple[ElementObjectType]]:
         """Iterate over all elements with config and resolved object pairs."""
         for config in self.elements:
             yield config, self.get_element(config)

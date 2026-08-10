@@ -129,7 +129,7 @@ class Query(RootModel[Select]):
         return query_config
 
     @model_serializer()
-    def serialize_model(self):
+    def serialize_model(self) -> dict[str, Any]:
         """Serialize and return with the root node intact.
 
         The ensures that it can be revalidated it.

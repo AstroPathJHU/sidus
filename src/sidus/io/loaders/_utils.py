@@ -9,7 +9,9 @@ from sidus.io.loaders._transforms import validate_transform_dict
 from sidus.shared._types import ImageInputTypes
 
 
-def _read_as_spatialdata_image(image_path: ImageInputTypes, prefix=None):
+def _read_as_spatialdata_image(
+    image_path: ImageInputTypes, prefix: str | None = None
+) -> DataTree:
     """Internal function to read images and convert them to SpatialData format.
 
     Args:

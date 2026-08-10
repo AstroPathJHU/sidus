@@ -84,7 +84,7 @@ class PreProcessScanpy(TablesAnalyzer):
         if DCONST.TOTAL_COUNTS not in self.tables.table(table_name).var.columns:
             self._sc_qc_metrics(table_name, **kwargs)
 
-    def _qc_housekeeping_genes(self, table_name: str):
+    def _qc_housekeeping_genes(self, table_name: str) -> None:
         adata = self.tables.sdata[table_name]
         #
         adata.var["mt"] = adata.var_names.str.startswith("MT-")
@@ -98,7 +98,7 @@ class PreProcessScanpy(TablesAnalyzer):
         filter_mt: bool = True,
         filter_ribo: bool = True,
         filter_hb: bool = True,
-    ):
+    ) -> None:
         adata = self.tables.sdata[table_name]
         #
         _filt = Series(data=False, index=adata.var.index)
@@ -122,7 +122,7 @@ class PreProcessScanpy(TablesAnalyzer):
         qc_metrics_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         """Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
@@ -164,7 +164,7 @@ class PreProcessScanpy(TablesAnalyzer):
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
-    ):
+    ) -> None:
         """Preprocess the data by running qc metrics and filter cells/genes.
 
         Args:
@@ -189,7 +189,7 @@ def preprocess(
     filter_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
     filter_cells_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
-):
+) -> None:
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
@@ -221,7 +221,7 @@ def sc_qc_metrics(
     dtype: str | None = None,
     layer_name: str | None = None,
     **kwargs,
-):
+) -> None:
     """Get QC metrics iterating on the datatype tables.
 
     Runs :func:`scanpy.pp.calculate_qc_metrics` across the input tables

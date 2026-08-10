@@ -164,7 +164,7 @@ class _AnnDataSelector:
     N_AXES: ClassVar[int] = 2
     """A table spans two axes, so a read is at most two-dimensional."""
 
-    def __init__(self, expr: _AnnDataExpr):
+    def __init__(self, expr: _AnnDataExpr) -> None:
         self.expr = expr
 
     def _to_dense(
@@ -581,7 +581,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             array(['A', 'A'], dtype=object)
     """
 
-    def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
+    def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
         self.table = table
         self.axis = axis
 
@@ -714,7 +714,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             array(['A', 'A'], dtype=object)
     """
 
-    def __init__(self, data: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
+    def __init__(self, data: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
         self.data = data
         self.axis = axis
         self._compiler = AnnDataCompiler(data, axis=axis)

@@ -14,7 +14,9 @@ class ElementTypeError(SidusTypeError):
         "a string, DataElementType, or list of strings or DataElementTypes"
     )
 
-    def __init__(self, element_type, expected=None, element=None):
+    def __init__(
+        self, element_type: str | type, expected: str | None = None, element: str | None = None
+    ) -> None:
         msg = expected or self.DATA_ELEMENT_TYPE_ERROR
         super().__init__(self.ARGUMENT_NAME, msg, element_type, element)
 
@@ -29,7 +31,9 @@ class ElementInputTypeError(SidusTypeError):
         "name='%s'}"
     )
 
-    def __init__(self, element_type, element, sampleid, name):
+    def __init__(
+        self, element_type: str | type, element: str | None, sampleid: str, name: str
+    ) -> None:
         msg = self.INVALID_ELEMENT_INPUT_TYPE % (element_type, sampleid, name)
         super().__init__(self.ARGUMENT_NAME, msg, element)
 
@@ -54,7 +58,9 @@ class DirectElementAssignmentError(SidusValueError):
         "mapping with a unique key/name or sampleid for the direct element."
     )
 
-    def __init__(self, element_type, name, *, has_spatialdata: bool = True):
+    def __init__(
+        self, element_type: str | type, name: str, *, has_spatialdata: bool = True
+    ) -> None:
         message = (
             self.DIRECT_ELEMENT_ASSIGNMENT
             if has_spatialdata
@@ -76,7 +82,7 @@ class InvalidTableNameConsistencyError(SidusValueError):
         "multiple table names: '%s' for columns '%s'."
     )
 
-    def __init__(self, table_names, queries):
+    def __init__(self, table_names: list[str], queries: list[str]) -> None:
         base = (", ".join(table_names), ", ".join(list(queries)))
         super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY, base)
 
@@ -98,7 +104,7 @@ class AnnotationTableLookupError(SidusValueError):
         "`SpatialData.set_table_annotates_spatialelement`."
     )
 
-    def __init__(self, element_id: str, table_names: str, queries: str):
+    def __init__(self, element_id: str, table_names: str, queries: str) -> None:
         base = (element_id, table_names, queries)
         super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, base)
 
@@ -120,7 +126,7 @@ class TableRegionKeyMismatchError(SidusValueError):
         "`SpatialData.set_table_annotates_spatialelement`."
     )
 
-    def __init__(self, element: str, table: str, instance_key: str, data_index: str):
+    def __init__(self, element: str, table: str, instance_key: str, data_index: str) -> None:
         base = (element, table, instance_key, data_index)
         super().__init__(self.TABLE_REGION_KEY_MISMATCH, base)
 
@@ -135,7 +141,13 @@ class ElementLookupError(SidusValueError):
         "No '%s' found for requested ids: '%s', sampleid: '%s', and coordinate system: '%s'."
     )
 
-    def __init__(self, element_type, requested_ids, sampleid, coordinate_system):
+    def __init__(
+        self,
+        element_type: str | type,
+        requested_ids: str,
+        sampleid: str,
+        coordinate_system: str,
+    ) -> None:
         base = (element_type, requested_ids, sampleid, coordinate_system)
         #
         super().__init__(self.ELEMENT_LOOKUP_MISSING, base)

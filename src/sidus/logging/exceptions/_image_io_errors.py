@@ -1,6 +1,7 @@
 """IO exceptions for image handling."""
 
 from pathlib import Path
+from typing import Any
 
 from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 
@@ -13,7 +14,7 @@ class ImageReadInputError(SidusTypeError):
         ".nii/.nii.gz file, or an xarray DataArray, Dataset, or DataTree"
     )
 
-    def __init__(self, path, *, is_reader=False):
+    def __init__(self, path: str | Path, *, is_reader: bool = False) -> None:
         input_type = "image reader" if is_reader else "image"
         msg = (
             "a reader for " + self.INVALID_IMAGE_INPUT
@@ -32,7 +33,7 @@ class UnknownXarrayTypeError(SidusTypeError):
         "only xarray.DataArray objects"
     )
 
-    def __init__(self, image, group_keys: list[str] | None = None):
+    def __init__(self, image: Any, group_keys: list[str] | None = None) -> None:
         super().__init__("image", self.INVALID_XARRAY_INPUT, image, group_keys)
 
 
@@ -53,7 +54,7 @@ class OMEZarrReadError(SidusValueError):
 
     OME_METADATA_ERROR = "Expected exactly one '%s' in OME-Zarr metadata, found '%s'."
 
-    def __init__(self, path: str | Path, context: tuple[str, int] | None = None):
+    def __init__(self, path: str | Path, context: tuple[str, int] | None = None) -> None:
         msg = self.INVALID_ZARR_STORE
         if context is not None:
             msg = msg + " " + self.OME_METADATA_ERROR % context
@@ -70,7 +71,7 @@ class OMEZarrTransformError(SidusValueError):
         "taken to specify the 'physical' coordinate system."
     )
 
-    def __init__(self, transform):
+    def __init__(self, transform: Any) -> None:
         super().__init__(self.INVALID_TRANSFORM, transform)
 
 
@@ -81,7 +82,7 @@ class DisplacementFieldReadError(SidusValueError):
         "Invalid displacement field. Expected %s. Found '%s' in '%s'. "
     )
 
-    def __init__(self, mode, entries, path):
+    def __init__(self, mode: str, entries: str, path: str) -> None:
         super().__init__(self.INVALID_DISPLACEMENT_ENTRIES, (mode, entries, path))
 
 
@@ -94,5 +95,5 @@ class UnsupportedAstroPathImageVersionError(SidusValueError):
         "which is not yet implemented)."
     )
 
-    def __init__(self, image_version):
+    def __init__(self, image_version: str) -> None:
         super().__init__(self.UNSUPPORTED_ASTROPATH_IMAGE_VERSION, image_version)

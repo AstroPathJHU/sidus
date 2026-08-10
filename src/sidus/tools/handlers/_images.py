@@ -24,7 +24,7 @@ from sidus.utils._spatial import BBox, _get_bbox_edges
 from sidus.utils.image_utils import ImageProperties, _validate_image_scale
 
 
-def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs):
+def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs) -> None:
     """Add an image to the `sdata` setting default coordinate systems and dims.
 
     This is useful for adding altered images to the object.
@@ -219,7 +219,7 @@ class ImageHandler(DataHandlerBase):
         coordinate_system: str | None = None,
         bbox: BBox | BBoxInputType | None = None,
         **kwargs,
-    ):
+    ) -> DataArray:
         """Apply transformations to the image element.
 
         Args:

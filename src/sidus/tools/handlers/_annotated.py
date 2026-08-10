@@ -249,7 +249,7 @@ class PointsHandler(AnnotatedHandler):
 
 def add_shape(
     sdata: SpatialData, shape: GeoDataFrame, label: str, *, append: bool = False, **kwargs
-):
+) -> None:
     """Add shapes with default coordinate systems.
 
     Runs :meth:`spatialdata.models.ShapesModel.parse` and assigns

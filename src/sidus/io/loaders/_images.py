@@ -54,7 +54,7 @@ class ImageReaderBase:
     _type: ImageType = None
     """The type of image this reader reads."""
 
-    def __init__(self, image_path: ImageInputTypes):
+    def __init__(self, image_path: ImageInputTypes) -> None:
         self._image_path = image_path
 
     @property
@@ -72,14 +72,14 @@ class ImageReaderBase:
         return validate_transform_dict(*args, reference_path=self._image_path, **kwargs)
 
     @abstractmethod
-    def read(self, **kwargs):
+    def read(self, **kwargs) -> DataArray:
         """Read the image and return as a DataArray."""
 
     def _to_data_tree(
         self,
         xarrays: list[DataArray] | Mapping[str, DataArray],
         transforms: Mapping[str, Any],
-    ):
+    ) -> DataTree:
         """Convert a list of xarrays to a datatree, and add transformations."""
         if isinstance(xarrays, Mapping):
             xarrays = list(xarrays.values())
@@ -114,7 +114,7 @@ class DataArrayImageReader(ImageReaderBase):
 
     _type = ImageType.DATAARRAY
 
-    def __init__(self, image_path: str | Path | DataArray | Dataset):
+    def __init__(self, image_path: str | Path | DataArray | Dataset) -> None:
         super().__init__(image_path)
 
     def _parse_xarray(self, image: DataArray | Dataset) -> DataArray:
@@ -170,7 +170,7 @@ class DataTreeImageReader(DataArrayImageReader):
 
     _type = ImageType.DATATREE
 
-    def __init__(self, image_path: DataTree | str | Path):
+    def __init__(self, image_path: DataTree | str | Path) -> None:
         super().__init__(image_path)
 
     def _read_to_dataarrays(self) -> list[DataArray]:
@@ -216,7 +216,7 @@ class NIFTIImageReader(ImageReaderBase):
 
     _type = ImageType.NIFTI
 
-    def __init__(self, image_path: str | Path):
+    def __init__(self, image_path: str | Path) -> None:
         super().__init__(image_path)
 
     def _to_spatial_image(self, image: SpatialImage) -> DataArray:
@@ -279,10 +279,10 @@ class NDPIImageReader(ImageReaderBase):
 
     _type = ImageType.NDPI
 
-    def __init__(self, image_path: str | Path):
+    def __init__(self, image_path: str | Path) -> None:
         super().__init__(image_path)
 
-    def _ndpi_to_spatial_images(self):
+    def _ndpi_to_spatial_images(self) -> list[DataArray]:
         #
         dims = ["c", "y", "x"]
         data = []
@@ -351,7 +351,7 @@ class NDPIImageReader(ImageReaderBase):
         return self._to_data_tree(data, transforms=_transforms)
 
 
-def _get_astropath_image_version(store) -> str:
+def _get_astropath_image_version(store: str | Path) -> str:
     """Gets the AstroPath ImageVersion from the zarr store.
 
     Will return '0.0' if not found.
@@ -370,7 +370,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
     _type = ImageType.OMEZARR
 
-    def __init__(self, image_path: str | Path):
+    def __init__(self, image_path: str | Path) -> None:
         super().__init__(image_path)
         #
         image_loc = ZarrLocation(Path(self._image_path))
@@ -547,7 +547,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
 
     _type = ImageType.DISPLACEMENTS
 
-    def __init__(self, image_path: str | Path):
+    def __init__(self, image_path: str | Path) -> None:
         super().__init__(image_path)
         #
         array = zarr.open(Path(self._image_path), mode="r")

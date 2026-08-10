@@ -25,7 +25,7 @@ class ElementHandler:
         sdata: SpatialData,
         elements: Sequence[ElementObjectType],
         context: SpatialContext,
-    ):
+    ) -> None:
         self.sdata: SpatialData = sdata
         """
         Resolved SpatialData object, which may be a subset of the input data.
@@ -42,7 +42,7 @@ class ElementHandler:
         self.tables: TablesHandler = self._make_handler(DataElementType.TABLES, TablesHandler)
 
     @classmethod
-    def from_inputs(cls, *args, **kwargs):
+    def from_inputs(cls, *args, **kwargs) -> Self:
         """Build a local-scope handler by normalizing and resolving inputs."""
         sdata, elements, context = resolve_elements(*args, **kwargs)
         return cls(sdata, elements, context)
@@ -68,7 +68,7 @@ class ElementHandler:
         return self.context.coordinate_system
 
     @coordinate_system.setter
-    def coordinate_system(self, value: str | None):
+    def coordinate_system(self, value: str | None) -> None:
         """Set the coordinate system for the selected elements."""
         if self.context.coordinate_system == value:
             return
@@ -86,7 +86,7 @@ class ElementHandler:
         """Return list of elements for a given element type."""
         return [element for element in self.elements if element.element_type == element_type]
 
-    def _make_handler(self, element_type, handler_cls):
+    def _make_handler(self, element_type: DataElementType, handler_cls: type[Self]) -> Self:
         return handler_cls(self.sdata, self.elements_for(element_type), context=self.context)
 
     def handler_for_element_type(

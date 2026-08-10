@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 import scanpy as sc
 from anndata import AnnData
 from spatialdata import SpatialData
@@ -56,7 +57,7 @@ class FindHVGScanpy(TablesAnalyzer):
         normalize: Mapping[str, Any] = MappingProxyType({}),
         log1p: Mapping[str, Any] = MappingProxyType({}),
         find_hvg: Mapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         """Run basic scanpy hvg pipeline.
 
         Args:
@@ -100,7 +101,7 @@ def basic_scanpy(
     log1p: Mapping[str, Any] = True,
     find_hvg: Mapping[str, Any] = True,
     **kwargs,
-):
+) -> None:
     """`scanpy` method to normalize data and find hvg iterating on samples.
 
     Runs the normalize, log1p, and highly variable genes preprocessing
@@ -178,7 +179,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         r_path: str | None = None,
         r_version: str | None = None,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         RUtils.setup_r_home(r_path, r_version)
         RUtils.install_seurat()
@@ -186,7 +187,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         self._key_added = f"{key_added}{DCONST.LABEL_SPACER}" if key_added else ""
         self._mimic_seurat_v3 = mimic_seurat_v3
 
-    def _handle_kwargs(self, **kwargs):
+    def _handle_kwargs(self, **kwargs) -> tuple[str, list[str] | None]:
         """Sets default kwargs and create an argument string that can be passed.
 
         Sets `verbose` and `return_only_var_genes` to `False`. Will replace
@@ -201,7 +202,14 @@ class FindHVGSCTransform(TablesAnalyzer):
         vtr = [vtr] if isinstance(vtr, str) else vtr
         return kwargs_str, vtr
 
-    def run_sctransform(self, layer, cell_names, gene_names, obs, **kwargs):
+    def run_sctransform(
+        self,
+        layer: np.ndarray,
+        cell_names: list[str],
+        gene_names: list[str],
+        obs: pd.DataFrame,
+        **kwargs,
+    ) -> tuple[list[str], tuple]:
         """Run SCTransform on a matrix of genes x cells.
 
         work flow adapted from
@@ -278,7 +286,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         filtout_indicator = np.isin(gene_names, filtout_genes)
         return adata[:, ~filtout_indicator].copy()
 
-    def _add_sct_layers(self, adata: AnnData, sct_data: tuple):
+    def _add_sct_layers(self, adata: AnnData, sct_data: tuple) -> None:
         #
         if not self._use_x:
             adata.layers[f"{self._key_added}scale_data"] = sct_data[0].T
@@ -288,7 +296,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         adata.layers[f"{self._key_added}counts"] = sct_data[1].T
         adata.layers[f"{self._key_added}data"] = sct_data[2].T
 
-    def _add_sct_features(self, adata: AnnData, var_features: tuple):
+    def _add_sct_features(self, adata: AnnData, var_features: tuple) -> None:
         #
         suffix = f"{self._key_added}" if not self._mimic_seurat_v3 else ""
         #
@@ -304,7 +312,9 @@ class FindHVGSCTransform(TablesAnalyzer):
         else:
             adata.uns["hvg"] = {"flavor": "sctransform"}
 
-    def _check_for_default_vars_to_regress(self, adata: AnnData, kwargs):
+    def _check_for_default_vars_to_regress(
+        self, adata: AnnData, kwargs: dict[str, Any]
+    ) -> dict[str, Any]:
         #
         cols = adata.obs.columns
         vars_to_regress = []
@@ -316,7 +326,7 @@ class FindHVGSCTransform(TablesAnalyzer):
             kwargs.setdefault("vars_to_regress", vars_to_regress)
         return kwargs
 
-    def _sctransform(self, table_name: str, **kwargs):
+    def _sctransform(self, table_name: str, **kwargs) -> None:
         #
         layer = self.tables.layer_name  # self.layer(table_name=table_name)
         adata = self.tables.table(table_name)
@@ -349,7 +359,7 @@ class FindHVGSCTransform(TablesAnalyzer):
         on_project: bool = True,
         on_samples: bool = True,
         **kwargs,
-    ):
+    ) -> None:
         """Runs SCTransform on a set of samples, adds the result as new tables.
 
         Will add the corrected counts data and log transformed data as new
@@ -392,7 +402,7 @@ def sctransform(
     key_added: str | bool = False,
     mimic_seurat_v3: bool = True,
     **kwargs,
-):
+) -> None:
     """Runs SCTransform on a set of samples and adds the result as new tables.
 
     Will add the corrected counts data and log transformed data as new

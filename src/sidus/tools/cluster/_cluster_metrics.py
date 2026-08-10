@@ -216,7 +216,7 @@ def evaluate_clustering(
     neighbors_key: str = "neighbors",
     leiden_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
-):
+) -> ClusterEval:
     """Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
 
     Args:

@@ -16,7 +16,7 @@ from sidus.externals.cluster_expression import apply_leiden
 from sidus.utils._math import cluster_means
 
 
-def _set_rand_seeds(seed: int = 100):
+def _set_rand_seeds(seed: int = 100) -> None:
     """Helper method to set appropriate rand seeds."""
     r_seed = t_seed = seed
     random.seed(r_seed)
@@ -27,13 +27,13 @@ def _set_rand_seeds(seed: int = 100):
 class GraphConvolution1L(nn.Module):
     """Simple GCN layer, similar to https://arxiv.org/abs/1609.02907."""
 
-    def __init__(self, in_features, out_features, *, bias=True):
+    def __init__(self, in_features: int, out_features: int, *, bias: bool = True) -> None:
         super().__init__()
         self.weight = nn.parameter.Parameter(torch.empty(in_features, out_features))
         self.bias = nn.parameter.Parameter(torch.empty(out_features)) if bias else None
         self.reset_parameters()
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         """Reset the parameters of the layer.
 
         Initializes the weights and biases of the layer.
@@ -45,7 +45,7 @@ class GraphConvolution1L(nn.Module):
             if self.bias is not None:
                 self.bias.uniform_(-stdv, stdv)
 
-    def forward(self, x, a_hat):
+    def forward(self, x: torch.Tensor, a_hat: torch.Tensor) -> torch.Tensor:
         """Forward pass for the graph convolution layer.
 
         Args:
@@ -66,7 +66,7 @@ class GraphConvolution1L(nn.Module):
         return z
 
 
-def _row_l2(x, eps=1e-12):
+def _row_l2(x: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
     """Compute the row-wise L2 normalization of a tensor."""
     return x / (x.norm(p=2, dim=1, keepdim=True) + eps)
 
@@ -89,14 +89,14 @@ class GCDEC1L(nn.Module):
 
     def __init__(
         self,
-        n_features,
-        n_hidden,
-        alpha=0.2,
+        n_features: int,
+        n_hidden: int,
+        alpha: float = 0.2,
         *,
-        use_residual=False,
-        row_l2=False,
-        update_mu=False,
-    ):
+        use_residual: bool = False,
+        row_l2: bool = False,
+        update_mu: bool = False,
+    ) -> None:
         super().__init__()
         self.gc = GraphConvolution1L(n_features, n_hidden)
         self.skip = nn.Linear(n_features, n_hidden, bias=False) if use_residual else None
@@ -107,7 +107,7 @@ class GCDEC1L(nn.Module):
         self.alpha = float(alpha)
         self.reset_parameters()
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         """Reset the parameters of the model.
 
         Initializes the weights of the graph convolution layer and the
@@ -117,14 +117,14 @@ class GCDEC1L(nn.Module):
         """
         nn.init.xavier_uniform_(self.mu)
 
-    def encode(self, x, a_hat):
+    def encode(self, x: torch.Tensor, a_hat: torch.Tensor) -> torch.Tensor:
         """Encode input features using GCN layer."""
         z = self.gc(x, a_hat)
         if self.skip is not None:
             z = z + self.skip(x)
         return z
 
-    def soft_assign(self, z):
+    def soft_assign(self, z: torch.Tensor) -> torch.Tensor:
         """Compute soft assignments using Student-t distribution."""
         if self.row_l2:
             z = _row_l2(z)
@@ -141,7 +141,9 @@ class GCDEC1L(nn.Module):
         q = base.pow(-(self.alpha + 1.0) / 2.0)
         return q / (q.sum(1, keepdim=True) + 1e-12)
 
-    def forward(self, x, a_hat):
+    def forward(
+        self, x: torch.Tensor, a_hat: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Forward pass through the model."""
         z = self.encode(x, a_hat)
         q = self.soft_assign(z)
@@ -183,7 +185,7 @@ class DECTrainer:
         cfg: Training configuration.
     """
 
-    def __init__(self, model: GCDEC1L, cfg: TrainConfig):
+    def __init__(self, model: GCDEC1L, cfg: TrainConfig) -> None:
         self.model = model
         self.cfg = cfg
         self.mu_ema = None
@@ -192,17 +194,17 @@ class DECTrainer:
         self._p = None
 
     @staticmethod
-    def target_distribution(q):
+    def target_distribution(q: torch.Tensor) -> torch.Tensor:
         """Compute target distribution p from soft assignments q."""
         w = (q**2) / (q.sum(0, keepdim=True) + 1e-12)
         return w / (w.sum(1, keepdim=True) + 1e-12)
 
     @staticmethod
-    def kld(p, q):
+    def kld(p: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
         """Kullback-Leibler divergence D_KL(P||Q)."""
         return torch.mean(torch.sum(p * (torch.log(p + 1e-12) - torch.log(q + 1e-12)), dim=1))
 
-    def _update_p(self, q, epoch):
+    def _update_p(self, q: torch.Tensor, epoch: int) -> None:
         """Update target distribution p using EMA."""
         if (epoch - 1) % self.cfg.update_interval == 0:
             p_new = self.target_distribution(q).detach()
@@ -212,7 +214,7 @@ class DECTrainer:
                 self._p.mul_(self.cfg.ema_p).add_(p_new * (1 - self.cfg.ema_p))
 
     @no_grad()
-    def init_centers(self, x, a_hat):
+    def init_centers(self, x: torch.Tensor, a_hat: torch.Tensor) -> None:
         """Initialize cluster centers using KMeans on the encoded features."""
         z = self.model.encode(x, a_hat)
         if self.cfg.row_l2:
@@ -250,7 +252,7 @@ class DECTrainer:
         self.mu_ema = torch.tensor(cluster_centers).clone()
         self.p_ema = None
 
-    def _select_optimizer(self):
+    def _select_optimizer(self) -> optim.Optimizer:
         """Select optimizer based on configuration."""
         if self.cfg.optimizer_name == "sgd":
             return optim.SGD(self.model.parameters(), lr=self.cfg.lr, momentum=0.9)
@@ -266,7 +268,7 @@ class DECTrainer:
         )
         raise ValueError(msg)
 
-    def _early_stop(self, q, epoch):
+    def _early_stop(self, q: torch.Tensor, epoch: int) -> bool:
         """Check for early stopping criteria."""
         if epoch % self.cfg.update_interval != 0:
             return False
@@ -284,7 +286,7 @@ class DECTrainer:
             return True
         return False
 
-    def fit(self, x, a_hat):
+    def fit(self, x: torch.Tensor, a_hat: torch.Tensor) -> None:
         """Train the model using DEC.
 
         Args:
@@ -322,7 +324,9 @@ class DECTrainer:
 
         self.model.eval()
 
-    def predict(self, x, a_hat):
+    def predict(
+        self, x: torch.Tensor, a_hat: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Make predictions with the trained model.
 
         Args:
@@ -338,7 +342,9 @@ class DECTrainer:
             y = torch.argmax(q, 1)
         return z.cpu().numpy(), q.cpu().numpy(), y.cpu().numpy()
 
-    def fit_predict(self, x, a_hat):
+    def fit_predict(
+        self, x: torch.Tensor, a_hat: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Fit the model and make predictions.
 
         Args:

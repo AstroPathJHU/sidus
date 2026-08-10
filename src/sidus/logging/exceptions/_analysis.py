@@ -8,6 +8,6 @@ class RNAAnalysisInputError(Exception):
 
     RNA_ANALYSIS_NO_GENES = "either gene_sets or use_default_set must be passed and not both"
 
-    def __init__(self):
+    def __init__(self) -> None:
         sidus_logger.error(self.RNA_ANALYSIS_NO_GENES)
         super().__init__()

@@ -71,7 +71,7 @@ class ImageStyle(SpatialStyleBase):
     Whether to clip the output of the color transformation to [0, 255].
     """
 
-    def __post_init__(self, linear_width: float, scaling: float, clip: bool):
+    def __post_init__(self, linear_width: float, scaling: float, clip: bool) -> None:
         self.ctransform_kwargs = {
             "linear_width": linear_width,
             "scaling": scaling,
@@ -143,13 +143,13 @@ class ImageRenderer:
         element_id: str,
         plot_context: PlotContext,
         scale: str | None = None,
-    ):
+    ) -> None:
         self.style = style
         self.plot_context = plot_context
         self.element_id = element_id
         self.scale = scale
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -168,7 +168,7 @@ class ImageRenderer:
             p.breakable()
             p.text(f"|- extent: {self.extent_from_center_coords()}")
 
-    def extent_from_center_coords(self):
+    def extent_from_center_coords(self) -> list[float]:
         """Calculate the extent for imshow from center coordinates."""
         x = self.style.data.coords["x"].values
         y = self.style.data.coords["y"].values
@@ -192,7 +192,7 @@ class ImageRenderer:
         origin_error_msg = f"Invalid origin '{self.style.origin}'. Must be 'upper' or 'lower'."
         raise ValueError(origin_error_msg)
 
-    def render(self):
+    def render(self) -> None:
         """Render the image using the current style and plot context."""
         ctransform = ColorTransform(
             image=self.style.data,
@@ -227,13 +227,13 @@ class ImageRendererFactory:
         images: ImageHandler | ElementRequest,
         plot_context: PlotContext,
         style: ImageStyle,
-    ):
+    ) -> None:
         self.images = images
         self.plot_context = plot_context
         self._init_style = style
         self.style = style
 
-    def update_style(self, element_id: str, image_data: DataTree | None = None):
+    def update_style(self, element_id: str, image_data: DataTree | None = None) -> None:
         """Update style and optionally re-resolve image properties."""
         if isinstance(self.images, ElementRequest):
             image_element = ImagesElement.from_inputs(

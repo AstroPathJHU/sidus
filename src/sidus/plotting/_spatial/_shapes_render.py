@@ -1,5 +1,6 @@
 """Classes for rendering shapes in spatial plots."""
 
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
@@ -54,12 +55,12 @@ class ShapesGeomRender:
         ),
         shape_key: str,
         plot_context: PlotContext,
-    ):
+    ) -> None:
         self.style = style
         self.shape_key = shape_key
         self.plot_context = plot_context
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -73,7 +74,7 @@ class ShapesGeomRender:
             p.text("|- ")
             p.pretty(self.style)
 
-    def resolve_geometries(self):
+    def resolve_geometries(self) -> None:
         """Apply coordinate transformation to geometries for plotting."""
         self.style.set_markersize()
         # scale the geometry if needed
@@ -81,7 +82,7 @@ class ShapesGeomRender:
             self.style.data, self.plot_context.context.coordinate_system
         )
 
-    def _column_boundaries(self):
+    def _column_boundaries(self) -> None:
         """Plot boundaries colored by column values.
 
         list of colors for groups
@@ -121,7 +122,7 @@ class ShapesGeomRender:
         #
         self.plot_context.ax.add_collection(line_collection)
 
-    def _plot_boundaries(self):
+    def _plot_boundaries(self) -> None:
         """Replot the edges to enhance.
 
         skip if edgecolor is provided or geom is POINT data type
@@ -158,13 +159,13 @@ class DatashaderRender:
         style: DatashaderStyle | DiscreteDatashaderStyle,
         shape_key: str,
         plot_context: PlotContext,
-    ):
+    ) -> None:
         self.style = style
         self.shape_key = shape_key
         self.plot_context = plot_context
         self._transformed_points = None
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -192,7 +193,7 @@ class DatashaderRender:
             p.text("|- canvas_size: ")
             p.pretty(canvas)
 
-    def _validate_span_for_colorize(self, agg):
+    def _validate_span_for_colorize(self, agg: Any) -> None:
         """Handle colors and check the data span for datashader."""
         if self.style.cmap is not None:
             cmap = self.style.cmap
@@ -209,7 +210,7 @@ class DatashaderRender:
             self.style.cmap = cmap
             self.style.color_key = cmap
 
-    def resolve_data_values(self):
+    def resolve_data_values(self) -> None:
         """Apply coordinate transformation to data values for datashader."""
         if self.style.resolved_column:
             self.style.data.dropna(subset=[self.style.resolved_column], inplace=True)
@@ -241,7 +242,7 @@ class DatashaderRender:
             extent,
         )
 
-    def _render_to_canvas(self, canvas, agg_function) -> Any:
+    def _render_to_canvas(self, canvas: ds.Canvas, agg_function: Callable) -> Any:
         """Aggregate the data onto the canvas."""
         if isinstance(self.style.data, GeoDataFrame):
             return canvas.points(self.style.data, geometry="geometry", agg=agg_function)
@@ -288,7 +289,7 @@ class AnnotatedRendererFactory:
         handler: ShapesHandler | ElementRequest,
         plot_context: PlotContext,
         style: SpatialObjectStyle,
-    ):
+    ) -> None:
 
         self.handler = handler
         self.plot_context = plot_context
@@ -307,7 +308,9 @@ class AnnotatedRendererFactory:
             hasattr(self.style, "scheme") and self.style.scheme == "quantiles"
         ) or _is_discrete(ganno[self.style.resolved_column])
 
-    def _resolve_cmap(self, ganno: GeoDataFrame, backend: str, *, discrete=True) -> None:
+    def _resolve_cmap(
+        self, ganno: GeoDataFrame, backend: str, *, discrete: bool = True
+    ) -> None:
         """Sets up defaults for the colors of all elements.
 
         If 'color' input is passed, will plot colors normally.
@@ -348,7 +351,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         shapes: ShapesHandler | ElementRequest,
         plot_context: PlotContext,
         style: ShapeStyle,
-    ):
+    ) -> None:
         super().__init__(shapes, plot_context, style)
 
     def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
@@ -367,7 +370,9 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             return ganno[ganno["spot_id"].notna()].copy(), "spots"
         return ganno.copy(), "shapes"
 
-    def _update_shapes_style(self, element_id: str, ganno: GeoDataFrame, shape_type: str):
+    def _update_shapes_style(
+        self, element_id: str, ganno: GeoDataFrame, shape_type: str
+    ) -> None:
         """Update style and optionally re-resolve image properties."""
         #
         if isinstance(self.handler, ElementRequest):
@@ -477,7 +482,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         points: PointsHandler | ElementRequest,
         plot_context: PlotContext,
         style: ShapeStyle,
-    ):
+    ) -> None:
         super().__init__(points, plot_context, style)
 
     def _update_points_style(self, element_id: str, panno: dd.DataFrame) -> None:

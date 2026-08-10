@@ -175,7 +175,7 @@ def score_vars(
     on_project: bool = True,
     on_samples: bool = True,
     **kwargs,
-):
+) -> None:
     """Counts a mapping of var sets iterating on the datatype tables.
 
     Args:
@@ -201,10 +201,10 @@ def count_vars(
     on_project: bool = True,
     on_samples: bool = True,
     **kwargs,
-):
-    """Scores a mapping of var sets iterating on the datatype tables.
+) -> None:
+    """Counts a mapping of var sets iterating on the datatype tables.
 
-    Uses :meth:`~.GetMetrics._score_vars` to loop through the mappings
+    Uses :meth:`~.GetMetrics._count_vars` to loop through the mappings
     and run each var set. That method in turn implements
     :func:`scanpy.tl.score_genes`.
 

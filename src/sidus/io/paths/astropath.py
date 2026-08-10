@@ -72,7 +72,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         ihc_image: str | Path | bool | None = None,
         he_image: str | Path | bool | None = None,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         if slideid:
             self.sample = self.sample.with_name(str(slideid))
@@ -121,7 +121,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         return self.__batchid
 
     @batchid.setter
-    def batchid(self, value: str):
+    def batchid(self, value: str) -> None:
         value = self._lookup_batchid() if value is None else value
         self.__batchid = str(value).zfill(2) if value is not None else value
 

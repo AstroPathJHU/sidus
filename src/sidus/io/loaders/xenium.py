@@ -65,7 +65,7 @@ class XeniumSample(PathUtils):
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
         **kwargs,
-    ):
+    ) -> None:
         self.paths: XeniumSpatialPaths = XeniumSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
@@ -102,7 +102,7 @@ class XeniumSample(PathUtils):
             return False
         return self.xenium_version >= parse(version)
 
-    def _load_images(self):
+    def _load_images(self) -> SpatialData:
         """The images are loaded using the :func:`spatialdata_io.xenium`.
 
         The rest of the data is loaded using slightly modified methods.
@@ -134,7 +134,7 @@ class XeniumSample(PathUtils):
         #
         return sdata
 
-    def _load_labels(self, sdata, label):
+    def _load_labels(self, sdata: SpatialData, label: str) -> None:
         #
         mask_id = 1
         labels_label = sidus_element_label(self.paths.sampleid, label)
@@ -258,7 +258,7 @@ class XeniumSample(PathUtils):
         #
         store.close()
 
-    def _load_cells_table(self, sdata) -> AnnData:
+    def _load_cells_table(self, sdata: SpatialData) -> AnnData:
         """Load the cells table from the xenium spatial data.
 
         The cells table is loaded from the
@@ -270,7 +270,7 @@ class XeniumSample(PathUtils):
         target the cells labels or points derived from the cells.
         """
         if not self.paths.cells_table:
-            return
+            return None
         #
         target = self._get_table_target()
         self.specs["region"] = sidus_element_label(self.paths.sampleid, target)
@@ -301,7 +301,7 @@ class XeniumSample(PathUtils):
             merged_key=self._merged_key,
         )
 
-    def _load_polygons(self, sdata, file, label):
+    def _load_polygons(self, sdata: SpatialData, file: str, label: str) -> None:
         """Significant performance improvement loading the polygons."""
         #
         if not file:
@@ -333,7 +333,7 @@ class XeniumSample(PathUtils):
         #
         sdata[shape_label] = ShapesModel.parse(gdf, transformations=self.transformations)
 
-    def _load_transcripts(self, sdata):
+    def _load_transcripts(self, sdata: SpatialData) -> None:
         """Load transcript points from a file and add them to the spatial data.
 
         Args:

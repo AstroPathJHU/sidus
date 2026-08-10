@@ -16,14 +16,14 @@ from sidus.tools.handlers._annotated import ShapesHandler, add_shape
 
 
 def join_geoms_on_category(
-    sdata,
-    sampleid=None,
-    element_id=None,
-    column=None,
-    label=None,
+    sdata: gpd.GeoDataFrame,
+    sampleid: str | None = None,
+    element_id: str | None = None,
+    column: str | None = None,
+    label: str | None = None,
     *,
-    filter_islands=False,
-):
+    filter_islands: bool = False,
+) -> None:
     """Joins multiple geometeries from a spatialdata object into one.
 
     Args:
@@ -74,12 +74,14 @@ def join_geoms_on_category(
     add_shape(sdata, merged_gdf.set_geometry("geometry"), label=label)
 
 
-def _is_point(geom_data) -> bool:
+def _is_point(geom_data: gpd.GeoDataFrame) -> bool:
     """Checks if the geometry column is "Point" or not."""
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 
-def _translate_geoms(geom_data, bb, *, inplace=True):
+def _translate_geoms(
+    geom_data: gpd.GeoDataFrame, bb: tuple[float, float] | None = None, *, inplace: bool = True
+) -> gpd.GeoDataFrame:
     """Applies an affine transformation from the :class:`.ShapesHandler`.
 
     The affine transformations should usually be applied after updating
@@ -94,7 +96,7 @@ def _translate_geoms(geom_data, bb, *, inplace=True):
     return geom_data
 
 
-def _geom_to_point(geom_data, *, inplace=True):
+def _geom_to_point(geom_data: gpd.GeoDataFrame, *, inplace: bool = True) -> gpd.GeoDataFrame:
     """Converts the geometry column to points."""
     if not _is_point(geom_data):
         if not inplace:
@@ -124,7 +126,9 @@ def _as_polygon_parts(
                 yield from part.geoms
 
 
-def _polygon_to_contours(poly, xoff=0, yoff=0):
+def _polygon_to_contours(
+    poly: shapely.Polygon, xoff: float = 0, yoff: float = 0
+) -> tuple[np.ndarray, list[np.ndarray]]:
     """Convert a shapely Polygon to contours in local pixel coordinates."""
     exterior = np.asarray(poly.exterior.coords, dtype=np.float64)
     exterior[:, 0] -= xoff
@@ -142,13 +146,15 @@ def _polygon_to_contours(poly, xoff=0, yoff=0):
     return exterior, interiors
 
 
-def _infer_size_from_gdf(gdf: gpd.GeoDataFrame):
+def _infer_size_from_gdf(gdf: gpd.GeoDataFrame) -> tuple[int, int]:
     """Infer size of output label matrix from the bounds of the geometries."""
     _, _, maxx, maxy = gdf.total_bounds
     return int(np.ceil(maxy)) + 1, int(np.ceil(maxx)) + 1
 
 
-def _label_values(gdf: gpd.GeoDataFrame, label_col=None, dtype=np.int32):
+def _label_values(
+    gdf: gpd.GeoDataFrame, label_col: str | None = None, dtype: type[np.generic] = np.int32
+) -> np.ndarray:
     """Get labels from GeoDataFrame or generate if no column specified."""
     if label_col is None:
         return np.arange(1, len(gdf) + 1, dtype=dtype)
@@ -156,7 +162,9 @@ def _label_values(gdf: gpd.GeoDataFrame, label_col=None, dtype=np.int32):
     return gdf[label_col].to_numpy().astype(dtype)
 
 
-def _points_to_polygons(gdf: gpd.GeoDataFrame, buffer_size: float | None = None, *, copy=True):
+def _points_to_polygons(
+    gdf: gpd.GeoDataFrame, buffer_size: float | None = None, *, copy: bool = True
+) -> gpd.GeoDataFrame:
     """Convert point geometries to polygons by buffering."""
     if copy:
         gdf = gdf.copy()
@@ -169,7 +177,15 @@ def _points_to_polygons(gdf: gpd.GeoDataFrame, buffer_size: float | None = None,
     return gdf
 
 
-def _render_shapes_to_mask(gdf, labels, dtype, shape, bounds, *, clip=False):
+def _render_shapes_to_mask(
+    gdf: gpd.GeoDataFrame,
+    labels: np.ndarray,
+    dtype: type[np.generic],
+    shape: tuple[int, int],
+    bounds: tuple[float, float, float, float],
+    *,
+    clip: bool = False,
+) -> np.ndarray:
     """Render geometries to a mask using OpenCV."""
     #
     out = np.zeros(shape, dtype=dtype)
@@ -221,9 +237,9 @@ def label_matrix_from_geometries(
     inverse: bool = False,
     label_col: str | None = None,
     shape: tuple[int, int] | None = None,
-    dtype=np.int32,
+    dtype: type[np.generic] = np.int32,
     copy: bool = True,
-):
+) -> DataArray:
     """Convert a GeoDataFrame of geometries to a label matrix.
 
     Converts the geometries to polygons if they are points, applies an optional
@@ -275,7 +291,7 @@ def label_matrix_from_geometries(
     )
 
 
-def mask_to_geom(input_mask):
+def mask_to_geom(input_mask: np.ndarray) -> gpd.GeoDataFrame:
     """Convert an image mask (0s, and 1s) to a geopandas dataframe."""
     #
     polygons = imantics.Mask(input_mask).polygons()

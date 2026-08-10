@@ -7,13 +7,13 @@ from pathlib import Path
 from random import uniform
 from typing import Any
 
+import dask.dataframe as dd
 import numpy as np
-from dask import dataframe as dd
+import pandas as pd
 from geopandas import GeoDataFrame
 from numpy.random import MT19937, SeedSequence
 from numpy.random import RandomState as NumpyRand
 from packaging.version import Version
-from pandas import CategoricalDtype, DataFrame, Series, concat
 from pandas.api.types import is_string_dtype
 from xarray import DataTree
 
@@ -41,12 +41,12 @@ def _is_seq(value: Any) -> bool:
     )
 
 
-def _join_list(*args, sep: str = DCONST.LABEL_SPACER):
+def _join_list(*args, sep: str = DCONST.LABEL_SPACER) -> str:
     """Join a list of strings with a separator."""
     return sep.join(str(arg) for arg in args if arg is not None)
 
 
-def _as_list(value, *, allow_none: bool = False):
+def _as_list(value: Any, *, allow_none: bool = False) -> list:
     """Normalize input to a list, preserving None as an empty list."""
     if value is None or len(value) == 0:
         if allow_none:
@@ -88,7 +88,7 @@ def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _get_std_label(label_id: str, label_exten: str):
+def _get_std_label(label_id: str, label_exten: str) -> str:
     """Return a convenient formatted label that is used for naming new fields.
 
     Converts to lower case, spaces replaced with "_" and
@@ -99,7 +99,7 @@ def _get_std_label(label_id: str, label_exten: str):
     return DCONST.LABEL_SPACER.join((clean_label, label_exten))
 
 
-def _get_std_title(s):
+def _get_std_title(s: str) -> str:
     """Return a convenient formatted title for naming things like plots.
 
     Removes "_" and white space. Also captializes words if they have no
@@ -117,23 +117,25 @@ def _get_std_title(s):
     return title.strip()
 
 
-def _series_to_category(series: DataFrame | Series, col: str | None = None) -> Series:
+def _series_to_category(series: pd.DataFrame | pd.Series, col: str | None = None) -> pd.Series:
     """Convert a series to category if not already done."""
-    if isinstance(series, DataFrame):
+    if isinstance(series, pd.DataFrame):
         series = series.iloc[:, 0] if col is None else series[col]
-    if not isinstance(series.dtype, CategoricalDtype):
+    if not isinstance(series.dtype, pd.CategoricalDtype):
         return series.astype(str).astype("category")
     return series
 
 
-def _column_to_category(df: DataFrame, col: str | None = None) -> None:
+def _column_to_category(df: pd.DataFrame, col: str | None = None) -> None:
     """Convert a data frame columne to category if not already done."""
-    if col in df.columns and not isinstance(df[col].dtype, CategoricalDtype):
+    if col in df.columns and not isinstance(df[col].dtype, pd.CategoricalDtype):
         df[col] = df[col].astype(str).astype("category")
 
 
-def _is_discrete(series: DataFrame | Series, nunique: int = 50, col: str | None = None):
-    """Determine if a pandas Series contains discrete values.
+def _is_discrete(
+    series: pd.DataFrame | pd.Series, nunique: int = 50, col: str | None = None
+) -> bool:
+    """Determine if a pandas series contains discrete values.
 
     From ChatGPT
     """
@@ -143,19 +145,19 @@ def _is_discrete(series: DataFrame | Series, nunique: int = 50, col: str | None 
     # A column is considered discrete if it's categorical, string,
     # or has a small number of unique values
     #
-    if isinstance(series, DataFrame):
+    if isinstance(series, pd.DataFrame):
         series = series.iloc[:, 0] if col is None else series[col]
     #
     return (
-        isinstance(series.dtype, CategoricalDtype)
+        isinstance(series.dtype, pd.CategoricalDtype)
         or is_string_dtype(series)
         or series.nunique() < nunique
     )
 
 
 def _categorical_col_to_df(
-    df: DataFrame,
-    series: DataFrame | Series | np.ndarray,
+    df: pd.DataFrame,
+    series: pd.DataFrame | pd.Series | np.ndarray,
     nunique: int = 50,
     col_name: str = "color",
 ) -> None:
@@ -163,7 +165,7 @@ def _categorical_col_to_df(
 
     Args:
         df: The DataFrame containing the column.
-        series: The Series or np.ndarray to add as a column.
+        series: The series or ndarray to add as a column.
         nunique: The number of unique values to consider for discrete
             categorization.
         col_name: The name of the column to add.
@@ -193,7 +195,7 @@ def _update_dict_with_defaults(
     return default_dict
 
 
-def _as_2d(arr: float | list | tuple | np.ndarray, dtype=None) -> np.ndarray:
+def _as_2d(arr: float | list | tuple | np.ndarray, dtype: type | None = None) -> np.ndarray:
     """Broadcast scalar/1D to 2D-length int array.
 
     Args:
@@ -273,7 +275,7 @@ class RUtils:
     """class for utilties in setting up an R environ in Python."""
 
     @staticmethod
-    def setup_r_home(r_path: str | None = None, r_version: str | None = None):
+    def setup_r_home(r_path: str | None = None, r_version: str | None = None) -> None:
         """Set up the R_HOME in os enivron."""
         #
         if "R_HOME" in os.environ or os.name != "nt":
@@ -311,7 +313,7 @@ class RUtils:
         os.environ["R_HOME"] = str(max(valid_versions, key=lambda x: x[1])[0])
 
     @staticmethod
-    def r_string_from_kwargs(**kwargs):
+    def r_string_from_kwargs(**kwargs) -> str:
         """Create an argument string from input arguments for R."""
         kwargs_str = []
         for k, v in kwargs.items():
@@ -325,7 +327,7 @@ class RUtils:
         return ", ".join(kwargs_str)
 
     @staticmethod
-    def install_seurat():
+    def install_seurat() -> None:
         """Install `Seurat` in an R environment.
 
         Checks if the packages are already installed before installing.
@@ -368,7 +370,7 @@ class StratifiedSampler:
     """Stratify sample a dataframe.
 
     Args:
-        df: The DataFrame object containing observations.
+        df: The dataframe object containing observations.
         groupby: The column or columns to stratify by.
         n_rows: The total number of observations to sample.
         rank_by: Column name to rank observations by.
@@ -378,12 +380,12 @@ class StratifiedSampler:
 
     def __init__(
         self,
-        df,
+        df: pd.DataFrame,
         groups: str | list | None = None,
         n_rows: int = 1000,
         rank_by: str = "None",
         groupby_groups: Mapping[str, list] | list | None = None,
-    ):
+    ) -> None:
 
         self.df = df
         self.groups = [groups] if isinstance(groups, str) else groups
@@ -393,7 +395,9 @@ class StratifiedSampler:
         self.group_sizes = None
         self._rng = np.random.default_rng()
 
-    def __validate_groupby_groups(self, groupby_groups):
+    def __validate_groupby_groups(
+        self, groupby_groups: Mapping[str, list] | list | None
+    ) -> list | None:
         #
         if self.groups is None or len(self.groups) == 0:
             return None
@@ -415,9 +419,11 @@ class StratifiedSampler:
         #
         for i, group in enumerate(self.groups):
             target_dtype = self.df[group].dtype
-            if isinstance(target_dtype, CategoricalDtype):
+            if isinstance(target_dtype, pd.CategoricalDtype):
                 target_dtype = self.df[group].cat.categories.dtype
-            groupby_groups[i] = Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
+            groupby_groups[i] = (
+                pd.Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
+            )
         #
         if len(groupby_groups) != len(self.groups):
             msg = "If groupby_groups is a list, it must match the number of groups."
@@ -427,7 +433,7 @@ class StratifiedSampler:
             return groupby_groups[0]
         return list(product(*groupby_groups))
 
-    def _group_and_summarize_rows(self):
+    def _group_and_summarize_rows(self) -> tuple[dict, pd.Series, int]:
         """Group the observations by groupby column and summarize the data."""
         # Get the indices for each group
         grouping = self.df.groupby(self.groups, observed=False)[self.groups]
@@ -438,7 +444,7 @@ class StratifiedSampler:
         #
         return group_indices, group_counts, group_counts.sum()
 
-    def _allocate_equal_group_sizes(self, group_counts):
+    def _allocate_equal_group_sizes(self, group_counts: pd.Series) -> pd.Series:
         """Allocate observations group sizes equally."""
         n_groups = len(group_counts)
         base = self.n_rows // n_groups
@@ -462,7 +468,9 @@ class StratifiedSampler:
 
         return allocated
 
-    def _allocate_proportional_group_sizes(self, group_counts, total_n):
+    def _allocate_proportional_group_sizes(
+        self, group_counts: pd.Series, total_n: int
+    ) -> pd.Series:
         """Allocate observations group sizes."""
         # Floor-based proportional targets
         allocated = np.floor(group_counts / total_n * self.n_rows).astype(int)
@@ -485,11 +493,13 @@ class StratifiedSampler:
         #
         return allocated
 
-    def _ranked_indices(self, indices, size):
+    def _ranked_indices(self, indices: np.ndarray, size: int) -> np.ndarray:
         """Selects observation indices based on ranking by a column."""
         return self.df[self.rank_by][indices].nlargest(size).index.to_numpy()
 
-    def _allocate_indices(self, group_indices, residual_n, allocated):
+    def _allocate_indices(
+        self, group_indices: dict[str, np.ndarray], residual_n: int, allocated: pd.Series
+    ) -> dict[str, np.ndarray]:
         #
         result = {}
         eligible = []
@@ -536,7 +546,9 @@ class StratifiedSampler:
         # Return the result
         return result
 
-    def select_indices(self, *, as_dict: bool = True, equal: bool = True):
+    def select_indices(
+        self, *, as_dict: bool = True, equal: bool = True
+    ) -> dict[str, np.ndarray] | list:
         """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
@@ -575,13 +587,13 @@ class StratifiedSampler:
             return inds
         return np.concatenate(list(inds.values()))
 
-    def get_sampled_df(self):
+    def get_sampled_df(self) -> pd.DataFrame:
         """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
 
         Returns:
-            A DataFrame containing the sampled observations.
+            A dataframe containing the sampled observations.
         """
         sampled_indices = self.select_indices()
         if isinstance(sampled_indices, dict):
@@ -590,15 +602,15 @@ class StratifiedSampler:
 
 
 def zero_padded_dataframe(
-    df,
-    groups,
-    value_cols=None,
-    n_rows=2,
-    group_counts=None,
-    jitter=0.000001,
-    groupby_groups=None,
-):
-    """Ensure that each group in the DataFrame has at least two rows."""
+    df: pd.DataFrame,
+    groups: list[str],
+    value_cols: list[str] | None = None,
+    n_rows: int = 2,
+    group_counts: pd.Series | None = None,
+    jitter: float = 0.000001,
+    groupby_groups: list[str] | None = None,
+) -> pd.DataFrame:
+    """Ensure that each group in the dataframe has at least two rows."""
     if not groups:
         return df
     if value_cols is None:
@@ -623,7 +635,7 @@ def zero_padded_dataframe(
             padding_rows.append(padding_row)
 
     # Combine with original
-    df = concat([df, DataFrame(padding_rows)], ignore_index=True)
+    df = pd.concat([df, pd.DataFrame(padding_rows)], ignore_index=True)
     #
     for group in groups:
         df[group] = df[group].astype(str)

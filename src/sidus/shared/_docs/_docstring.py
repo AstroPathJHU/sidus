@@ -6,6 +6,7 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 
 import inspect
 import re
+from collections.abc import Generator
 from importlib import import_module
 from types import GetSetDescriptorType, MemberDescriptorType
 from typing import ClassVar, MethodDescriptorType, MethodWrapperType
@@ -37,7 +38,7 @@ TYPE_ALIASES = {
 RETURN_ANNOTATION = "return"
 
 
-def recursive_subclasses(cls):
+def recursive_subclasses(cls: type) -> Generator[type, None, None]:
     """Yield *cls* and direct and indirect subclasses of *cls*.
 
     Added directly to remove dep. on ``matplotlib``
@@ -49,7 +50,7 @@ def recursive_subclasses(cls):
         yield from recursive_subclasses(subcls)
 
 
-def get_type_annotations(obj) -> dict:
+def get_type_annotations(obj: object) -> dict:
     """Gets the type annotations for an object."""
     annotations = {}
     if inspect.getattr_static(obj, "__init__", None) is not None:
@@ -67,13 +68,13 @@ class _KwdocLoader(dict):
     _base_class_ids: ClassVar[list[str]] = []
     types: ClassVar[dict[str, type]] = {}
 
-    def __missing__(self, key):
+    def __missing__(self, key: str) -> str:
         #
         obj = self._get_key_target(key)
         self.types.setdefault(key, get_type_annotations(obj))
         return self.setdefault(key, self.extract_kwdoc_for_kwargs(obj))
 
-    def _get_key_id(self, key):
+    def _get_key_id(self, key: str) -> tuple[str, str | None]:
         if not key.endswith(":args"):
             raise KeyError(key)
         name = key[: -len(":args")]
@@ -83,13 +84,13 @@ class _KwdocLoader(dict):
             return name.split(".")
         return name, None
 
-    def _get_class_elements(self):
+    def _get_class_elements(self) -> Generator[type, None, None]:
         for class_id in self._base_class_ids:
             mod_name, class_name = class_id.rsplit(".", 1)
             class_ = getattr(import_module(mod_name), class_name)
             yield from recursive_subclasses(class_)
 
-    def _get_key_target(self, key):
+    def _get_key_target(self, key: str) -> object:
         """Basic parser to lookup the substitution.
 
         The lookup is for elements before ":args", by default
@@ -114,7 +115,7 @@ class _KwdocLoader(dict):
             return getattr(obj, meth)
         return obj
 
-    def extract_kwdoc_for_kwargs(self, obj):
+    def extract_kwdoc_for_kwargs(self, obj: object) -> str:
         """Extract only the kwargs-related section from the docstring."""
         doc = obj.__doc__
         if doc is None:
@@ -178,11 +179,11 @@ class _KwdocSubstitution:
     SUB_RE = re.compile(r"%\{(?P<key>[^}]+)\}s")
     _ARG_RE = re.compile(r"%\{(?P<key>[^}]+:args)\}s")
 
-    def __init__(self, default_loader=_PathsKwdocLoader):
+    def __init__(self, default_loader: type[_KwdocLoader] = _PathsKwdocLoader) -> None:
         self.params = default_loader()
         self.params.update(SUBSTITUTION_REFS)
 
-    def __call__(self, obj):
+    def __call__(self, obj: object) -> object:
         #
         if not obj.__doc__:
             return obj
@@ -202,7 +203,7 @@ class _KwdocSubstitution:
         #
         return obj
 
-    def update(self, *args, **kwargs):
+    def update(self, *args, **kwargs) -> None:
         """Update ``self.params`` (which must be a dict) with supplied args."""
         self.params.update(*args, **kwargs)
 

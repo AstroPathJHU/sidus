@@ -46,7 +46,7 @@ class TransformFromPathBase:
     Base path for writing files.
     """
 
-    def __init__(self, transform_path: str | Path | None = None):
+    def __init__(self, transform_path: str | Path | None = None) -> None:
         self._transform_path = None
         self._base_path = Path(transform_path) if transform_path is not None else None
 
@@ -67,7 +67,7 @@ class TransformFromPathBase:
         return self._transform_path
 
     @transform_path.setter
-    def transform_path(self, path: str | Path | None):
+    def transform_path(self, path: str | Path | None) -> None:
         """Set the original transform path."""
         self._update_transform_path(path)
 
@@ -83,7 +83,7 @@ class TransformFromPathBase:
     ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | DataArray:
         """Get the transform data."""
 
-    def _update_transform_path(self, path: str | Path | None):
+    def _update_transform_path(self, path: str | Path | None) -> None:
         """Update the transform path."""
         self._transform_path = Path(path) if path is not None else self._transform_path
 
@@ -118,7 +118,7 @@ class AffineFromPath(TransformFromPathBase):
         *,
         deshear: bool = False,
         **_,
-    ):
+    ) -> None:
         super().__init__(transform_path=transform_path)
         self._type = TransformFromPathType.AFFINE
         self._deshear = deshear

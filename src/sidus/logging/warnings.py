@@ -1,8 +1,10 @@
 """circuss warnings."""
 
 import functools
+import io
 import logging
 import warnings
+from collections.abc import Generator
 from contextlib import contextmanager
 
 from sidus.logging._log_constants import LOGDEFS, WARN
@@ -11,18 +13,18 @@ from sidus.logging.sidus_logging import sidus_logger
 
 
 @contextmanager
-def sidus_warning(_logger=sidus_logger):
+def sidus_warning(_logger: logging.Logger = sidus_logger) -> Generator[None, None, None]:
     """Temporarily redirect warnings to the package logger."""
 
     # pylint: disable=unused-argument
     def sidus_show_warning(
-        message,
-        category,
-        filename,
-        lineno,
-        file=None,  # noqa: ARG001
-        line=None,
-    ):
+        message: str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: io.TextIOWrapper | None = None,  # noqa: ARG001
+        line: str | None = None,
+    ) -> None:
         formatted_warning = warnings.formatwarning(message, category, filename, lineno, line)
         _logger.warning(formatted_warning)
 
@@ -32,12 +34,14 @@ def sidus_warning(_logger=sidus_logger):
         yield
 
 
-def deprecated_function(new_function, _logger=sidus_logger):
+def deprecated_function(
+    new_function: callable, _logger: logging.Logger = sidus_logger
+) -> callable:
     """Decorator to mark a function as deprecated."""
 
-    def decorator(func):
+    def decorator(func: callable) -> callable:
         @functools.wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args, **kwargs) -> None:
             with sidus_warning(_logger=_logger):
                 warnings.warn(
                     WARN.DEPRECATION % (func.__name__, new_function.__name__),
@@ -51,12 +55,14 @@ def deprecated_function(new_function, _logger=sidus_logger):
     return decorator
 
 
-def deprecated_arg_name(aliases, _logger=sidus_logger):
+def deprecated_arg_name(
+    aliases: dict[str, str], _logger: logging.Logger = sidus_logger
+) -> callable:
     """Decorator to mark a argument as deprecated."""
 
-    def decorator(func):
+    def decorator(func: callable) -> callable:
         @functools.wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args, **kwargs) -> None:
             for name, alia in aliases.items():
                 if name in kwargs:
                     if alia in kwargs and not alia.endswith("kwargs"):
@@ -83,14 +89,14 @@ def deprecated_arg_name(aliases, _logger=sidus_logger):
     return decorator
 
 
-def deprecated_class(new_class, _logger=sidus_logger):
+def deprecated_class(new_class: type, _logger: logging.Logger = sidus_logger) -> type:
     """Decorator to mark a class as deprecated."""
 
-    def decorator(cls):
+    def decorator(cls: type) -> type:
         original_init = cls.__init__
 
         @functools.wraps(original_init)
-        def wrapped_init(self, *args, **kwargs):
+        def wrapped_init(self: type, *args, **kwargs) -> None:
             with sidus_warning(_logger=_logger):
                 warnings.warn(
                     WARN.DEPRECATION % (cls.__name__, new_class.__name__),
@@ -109,9 +115,9 @@ def deprecated_class(new_class, _logger=sidus_logger):
 @contextmanager
 def _suppress_spatialdata_warnings(
     logger_name: str = LOGDEFS.SPATIAL_DATA_LOGGER,
-    level=logging.ERROR,
-    warning_action=LOGDEFS.IGNORE,
-):
+    level: int = logging.ERROR,
+    warning_action: str = LOGDEFS.IGNORE,
+) -> Generator[None, None, None]:
     """Context manager to suppress warnings from SpatialData logger."""
     logger = logging.getLogger(logger_name)
     old_level = logger.level

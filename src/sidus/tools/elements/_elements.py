@@ -408,7 +408,7 @@ class BaseElement:
         """Return a stable logical layer identifier for this element."""
         return self.name or self.element_id
 
-    def _repr_section(self, p, title: str, items: Mapping[str, Any]) -> None:
+    def _repr_section(self, p: Any, title: str, items: Mapping[str, Any]) -> None:
         """Return a formatted section of the representation."""
         if not items:
             return
@@ -421,7 +421,7 @@ class BaseElement:
                 p.text(f"{key}: {value!r}")
             p.text("]")
 
-    def _repr_pretty_(self, p, cycle) -> None:
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -484,7 +484,7 @@ class AnnotatedElement(BaseElement):
         super().__post_init__()
         self.query = Query(self.query)
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Subclass using super() to inherit formatting."""
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")

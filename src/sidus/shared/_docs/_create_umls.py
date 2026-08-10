@@ -5,7 +5,9 @@ import subprocess
 import warnings
 
 
-def create_base_umls(pkg_directory=None, pkg_name="sidus"):
+def create_base_umls(
+    pkg_directory: pathlib.Path | None = None, pkg_name: str = "sidus"
+) -> pathlib.Path:
     """Run pyreverse on the directory to create the base uml diagrams.
 
     use main package directory.
@@ -27,7 +29,9 @@ def create_base_umls(pkg_directory=None, pkg_name="sidus"):
     return output_directory
 
 
-def parse_class_umls_by_pkg(output_directory, pkg_name="sidus"):
+def parse_class_umls_by_pkg(
+    output_directory: pathlib.Path, pkg_name: str = "sidus"
+) -> tuple[dict[str, list[str]], list[str]]:
     """Separate the classes uml from pyreverse by head pkg name."""
     classes = {}
     associations = []
@@ -54,7 +58,7 @@ def parse_class_umls_by_pkg(output_directory, pkg_name="sidus"):
     return classes, associations
 
 
-def create_uml_links(class_def_line):
+def create_uml_links(class_def_line: str) -> str:
     """Create uml links on classes."""
     if "class" not in class_def_line:
         return class_def_line
@@ -64,7 +68,7 @@ def create_uml_links(class_def_line):
     return class_def_line.replace(" {", class_link)
 
 
-def create_class_umls(output_directory, classes):
+def create_class_umls(output_directory: pathlib.Path, classes: dict[str, list[str]]) -> None:
     """Create individual uml files by head pkg names (no associations)."""
     for class_name, class_def in classes.items():
         with pathlib.Path(output_directory, class_name).open(
@@ -81,7 +85,7 @@ def create_class_umls(output_directory, classes):
             class_puml.write("@enduml")
 
 
-def create_associations_uml(output_directory, associations):
+def create_associations_uml(output_directory: pathlib.Path, associations: list[str]) -> None:
     """Create a uml file for class associations."""
     with pathlib.Path(output_directory, "associations_").open(
         "w", encoding="utf-8"
@@ -93,8 +97,12 @@ def create_associations_uml(output_directory, associations):
 
 
 def create_pkg_sep_classes_uml(
-    output_directory, classes, associations_lines=None, no_guts=None
-):
+    output_directory: pathlib.Path,
+    classes: dict[str, list[str]],
+    associations_lines: list[str] | None = None,
+    *,
+    no_guts: bool | None = None,
+) -> None:
     """Create a class uml file with classes sep by head pkg names w assos."""
     n = "classes_no_guts_" if no_guts else "classes_"
     with pathlib.Path(output_directory, n).open("w", encoding="utf-8") as classes_puml:

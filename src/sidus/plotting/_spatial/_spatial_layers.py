@@ -25,7 +25,7 @@ class SpatialLayer:
         type[ImageRendererFactory] | type[PointsRendererFactory] | type[ShapesRendererFactory]
     )
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.renderers: dict[str, Any] = {}
         self.style: SpatialStyleBase = SpatialStyleBase()
 
@@ -87,7 +87,7 @@ class ImageLayer(SpatialLayer):
     ELEMENT_TYPE = DataElementType.IMAGES
     RENDERER_FACTORY = ImageRendererFactory
 
-    def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})):
+    def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
         super().__init__()
         self.style = ImageStyle.from_inputs(**imshow_kwargs)
 
@@ -115,7 +115,7 @@ class ShapesLayer(SpatialLayer):
         self,
         legend_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         super().__init__()
         self.style = ShapeStyle.from_inputs(**legend_kwargs, **shapes_kwargs)
 
@@ -147,7 +147,7 @@ class PointsLayer(SpatialLayer):
     ELEMENT_TYPE = DataElementType.POINTS
     RENDERER_FACTORY = PointsRendererFactory
 
-    def __init__(self, points_kwargs: MutableMapping[str, Any] = MappingProxyType({})):
+    def __init__(self, points_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
         super().__init__()
         self.style = PointsStyle.from_inputs(**points_kwargs)
 

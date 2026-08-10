@@ -22,7 +22,7 @@ from sidus.utils.image_utils import ImageProperties
 def _validate_transform_attrs(
     element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None,
     coordinate_system: str | None = None,
-):
+) -> None:
     """Validate that an element has transforms attr, allowing for a fallback.
 
     If the ``element`` is an :class:`~anndata.AnnData` or ``None``, it returns
@@ -363,7 +363,8 @@ class BBox(NamedTuple):
 
 
 def bbox_from_points_model(
-    ddf: dd.DataFrame, axes=(SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X)
+    ddf: dd.DataFrame,
+    axes: tuple[str, str, str] = (SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X),
 ) -> BBox:
     """Calculate the bounding box from a Dask DataFrame of points."""
     axes = [ax for ax in axes if ax in ddf.columns]
@@ -376,7 +377,9 @@ def bbox_from_points_model(
     return BBox.from_dict({**mins, **maxs})
 
 
-def _get_bbox_edges(min_samples: int, max_samples: int, props: ImageProperties):
+def _get_bbox_edges(
+    min_samples: int, max_samples: int, props: ImageProperties
+) -> tuple[np.ndarray, np.ndarray]:
     """Get edge points of the input image bounding box in physical space."""
     #
     bbox = props.bbox_physical

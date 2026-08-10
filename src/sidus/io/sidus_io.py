@@ -93,7 +93,7 @@ class BaseProject:
         #
         self.operation_key = ""
 
-    def _process_sample(self, sampleid, **input_args):
+    def _process_sample(self, sampleid: str, **input_args) -> SpatialData:
         """Load a sample."""
         sidus_logger.debug("Processing sample %s with %s", sampleid, self.operation_key)
         sidus_logger.debug("kwargs: %s", {**input_args, **self.paths.project_kwargs})
@@ -109,12 +109,14 @@ class BaseProject:
         subset_args.setdefault(PathCONST.SAMPLE_PATH, self.paths.append_project_path(sampleid))
         return self.OPERATION_MAPPING[self.operation_key](sampleid=sampleid, **subset_args)
 
-    def _process_samples_from_list(self, sampleids, **input_args):
+    def _process_samples_from_list(
+        self, sampleids: list[str], **input_args
+    ) -> list[SpatialData]:
         """Process samples from a list of sampleids."""
         sidus_logger.debug("Processing %d samples", len(sampleids))
         return [self._process_sample(sampleid, **input_args) for sampleid in sampleids]
 
-    def _process_samples_from_file(self, **kwargs):
+    def _process_samples_from_file(self, **kwargs) -> list[SpatialData]:
         """Process samples from the samples file."""
         sdatas = []
         #
@@ -144,7 +146,7 @@ class BaseProject:
             sdatas += [self._process_sample(sampleid, **kwargs, **sample_row)]
         return sdatas
 
-    def _process_samples(self, **kwargs):
+    def _process_samples(self, **kwargs) -> list[SpatialData]:
         #
         if not self.paths.samples.is_file():
             return self._process_samples_from_list(self.sampleids, **kwargs)
@@ -203,7 +205,7 @@ class LoadProject(BaseProject):
         samples: SpatialData | list[SpatialData] | None = None,
         merge_tables: bool = False,
         **kwargs,
-    ):
+    ) -> None:
         #
         super().__init__(*args, **kwargs)
         self.datatypes = [datatypes] if isinstance(datatypes, str) else datatypes
@@ -214,7 +216,7 @@ class LoadProject(BaseProject):
         #
         self._validate_input()
 
-    def _validate_input(self):
+    def _validate_input(self) -> None:
         #
         if self.samples is not None:
             return
@@ -230,7 +232,9 @@ class LoadProject(BaseProject):
             msg = f"Modality {self.operation_key} is not valid"
             raise ValueError(msg)
 
-    def _process_samples_from_list(self, sampleids, **input_args):
+    def _process_samples_from_list(
+        self, sampleids: list[str], **input_args
+    ) -> list[SpatialData]:
         """Process samples from sampleids with modality and datatypes."""
         if self.datatypes:
             return [
@@ -241,7 +245,7 @@ class LoadProject(BaseProject):
         #
         return super()._process_samples_from_list(sampleids, **input_args)
 
-    def _process_samples(self, **kwargs):
+    def _process_samples(self, **kwargs) -> list[SpatialData]:
         #
         if self.samples is not None:
             return self.samples if isinstance(self.samples, list) else [self.samples]

@@ -19,6 +19,7 @@ from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, Sha
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import element_request
+from sidus.tools.elements._input_parsers import ElementInputTypes
 from sidus.tools.elements._resolver import ElementResolver
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
@@ -66,7 +67,7 @@ class SpatialPlot:
         }
     )
     # pylint: disable=too-many-arguments, too-many-locals
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         data: ElementType | None = None,
         sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
@@ -89,7 +90,7 @@ class SpatialPlot:
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
         elements_to_plot: list[DataElementType | str] | None = None,
         **axes_kwargs,
-    ):
+    ) -> None:
         #
         self._resolver = ElementResolver.from_inputs(
             data=data,
@@ -116,7 +117,7 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        imvisible = axes_kwargs.pop("imvisible", None)
+        imvisible: bool | None = axes_kwargs.pop("imvisible", None)
         #
         self.plot_context = PlotContext(
             context=self._resolver.context,
@@ -137,7 +138,7 @@ class SpatialPlot:
             sampleid, images, labels, shapes, points, elements_to_plot
         )
         self._element_types_to_plot = self._check_imvisible_deprecation(
-            imvisible, elements_types_to_plot
+            imvisible=imvisible, elements_to_plot=elements_types_to_plot
         )
         self._rendered = False
 
@@ -153,7 +154,13 @@ class SpatialPlot:
         return self.ehandler.coordinate_system
 
     def _resolve_elements_to_plot(
-        self, sampleid, image, labels, shapes, points, elements_to_plot
+        self,
+        sampleid: str | None,
+        image: ElementInputTypes | None,
+        labels: ElementInputTypes | None,
+        shapes: ElementInputTypes | None,
+        points: ElementInputTypes | None,
+        elements_to_plot: list[str] | None,
     ) -> list[DataElementType]:
         """Determine which element types to plot based on inputs.
 
@@ -182,7 +189,7 @@ class SpatialPlot:
         return elements_to_plot
 
     def _check_imvisible_deprecation(
-        self, imvisible, elements_to_plot: list[DataElementType]
+        self, *, imvisible: bool | None, elements_to_plot: list[DataElementType]
     ) -> list[DataElementType]:
         if imvisible is None:
             return elements_to_plot
@@ -233,7 +240,7 @@ class SpatialPlot:
             layer = self._layer_for_element_type(element_type)
             layer.get_renderers(self.ehandler, self.plot_context)
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:
         """Pretty print the plot object."""
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")
@@ -333,7 +340,7 @@ class SpatialPlot:
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **axes_kwargs,
-    ):
+    ) -> None:
         """Update the base styles for the plot context and layers.
 
         Args:
@@ -424,7 +431,9 @@ class SubPlots:
             figure creation.
     """
 
-    def __init__(self, *args: SpatialPlot, columns=2, set_aspect=True, **kwargs):
+    def __init__(
+        self, *args: SpatialPlot, columns: int = 2, set_aspect: bool = True, **kwargs
+    ) -> None:
         #
         rows = ceil(len(args) / columns)
         self.fig = plt.figure(**self._fig_defaults(kwargs))
@@ -441,7 +450,7 @@ class SubPlots:
             for ax in self.axs:
                 ax.set_aspect("equal", adjustable="box")
 
-    def _fig_defaults(self, fig_kwargs):
+    def _fig_defaults(self, fig_kwargs: dict[str, object]) -> dict[str, object]:
         #
         fig_kwargs = dict(fig_kwargs)
         fig_kwargs.setdefault("layout", "constrained")

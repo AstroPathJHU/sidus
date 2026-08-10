@@ -52,7 +52,7 @@ class MergeConfig(PathUtils):
         merge_config: The path to a merge config file.
     """
 
-    def __init__(self, *, merge_config_path: str | Path | bool, batchid):
+    def __init__(self, *, merge_config_path: str | Path | bool, batchid: str) -> None:
         self.merge_config = merge_config_path
         self.batchid = batchid
         """
@@ -143,7 +143,7 @@ class MergeConfig(PathUtils):
         """Get the expression columns specified to use by the file."""
         filtered_merge_config_data = self._target_merge_config()
 
-        def merge_and_clean(compartment, opal):
+        def merge_and_clean(compartment: str, opal: str) -> str:
             merged = f"mean{compartment}{opal}"
             cleaned = "".join(e for e in merged if e.isalnum())
             return cleaned.lower()
@@ -159,7 +159,7 @@ class MergeConfig(PathUtils):
         """Get the expression columns specified to use by the file."""
         filtered_merge_config_data = self._target_merge_config()
 
-        def merge_and_clean(compartment, opal):
+        def merge_and_clean(compartment: str, opal: str) -> str:
             merged = f"c{compartment}{opal}"
             cleaned = "".join(e for e in merged if e.isalnum())
             return cleaned.lower()
@@ -183,7 +183,7 @@ class MergeConfig(PathUtils):
         }
 
 
-def filter_primary_area(df):
+def filter_primary_area(df: DataFrame) -> DataFrame:
     #
     """Vectorized function to filter only cells in the primary area."""
     mask = (
@@ -195,7 +195,7 @@ def filter_primary_area(df):
     return df[mask]
 
 
-def filter_primary_area_geoms(df):
+def filter_primary_area_geoms(df: DataFrame) -> DataFrame:
     #
     """Vectorized function to filter only cells in the primary area."""
     mask = (
@@ -238,7 +238,7 @@ class AstroSample(PathUtils):
         datatype: str | None = None,
         merged_key: str = MODALITYCONST.MIF_MERGED_KEY,
         **kwargs,
-    ):
+    ) -> None:
         self.paths: AstroPathMxFSpatialPaths = AstroPathMxFSpatialPaths(*args, **kwargs)
         """
         A dataclass to hold applicable paths for loading the data.
@@ -248,7 +248,7 @@ class AstroSample(PathUtils):
         self._merged_key = merged_key
         self.__fields = None
 
-    def _get_merge_elements(self):
+    def _get_merge_elements(self) -> list[str] | None:
         #
         if None in (
             self.paths.fields,
@@ -265,7 +265,7 @@ class AstroSample(PathUtils):
         return merge_config.extract_merge_config_elements()
 
     @property
-    def fields(self):
+    def fields(self) -> DataFrame:
         """Returns the fields csv file as a dataframe."""
         if self.__fields is None:
             fields = read_csv(self.paths.fields)
@@ -277,11 +277,11 @@ class AstroSample(PathUtils):
         return self.__fields
 
     @property
-    def _sample_coordinate_system(self):
+    def _sample_coordinate_system(self) -> dict[str, dict]:
         name = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
         return {name: SpatialDataCONST.DEF_SHAPE_TRANSFORMATIONS[SpatialDataCONST.GLOBAL_CS]}
 
-    def _load_astropath_image(self, sdata: SpatialData):
+    def _load_astropath_image(self, sdata: SpatialData) -> None:
         """Load the astropath image if the path is not `None`."""
         image_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True
@@ -293,7 +293,7 @@ class AstroSample(PathUtils):
         cs = f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
         sdata[image_label] = _read_as_spatialdata_image(self.paths.image, cs)
 
-    def _load_ihc_image(self, sdata: SpatialData):
+    def _load_ihc_image(self, sdata: SpatialData) -> None:
         """Load the astropath ihc image if the path is not `None`."""
         ihc_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_ihc", sample_label=True
@@ -305,7 +305,7 @@ class AstroSample(PathUtils):
         cs = sidus_element_label(self.paths.sampleid, "ihc", sample_label=True)
         sdata[ihc_image_label] = _read_as_spatialdata_image(self.paths.ihc_image, cs)
 
-    def _load_he_image(self, sdata: SpatialData):
+    def _load_he_image(self, sdata: SpatialData) -> None:
         """Load the astropath he image if the path is not `None`."""
         he_image_label = sidus_element_label(
             self.paths.sampleid, f"{SIDUSCONST.IMAGES}_he", sample_label=True
@@ -343,7 +343,7 @@ class AstroSample(PathUtils):
             geoms_df, transformations=self._sample_coordinate_system
         )
 
-    def _load_cells_boundaries(self, sdata: SpatialData):
+    def _load_cells_boundaries(self, sdata: SpatialData) -> None:
         """Load the astropath cell geoms if the path is not `None`."""
         shape_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
@@ -381,7 +381,7 @@ class AstroSample(PathUtils):
         #
         self._post_processs_cells_boundaries(sdata, shape_label, geoms_df, "poly")
 
-    def _load_from_results_tables(self):
+    def _load_from_results_tables(self) -> DataFrame:
         #
         expr_ddf = dd.read_csv(f"{self.paths.cells_table!s}/*.csv", assume_missing=True)
         slideid = expr_ddf["SlideID"].astype(str)
@@ -414,7 +414,9 @@ class AstroSample(PathUtils):
         expr_df["cellid"] = expr_df["cellid"].astype(object)
         return expr_df.sort_values("cellid").reset_index(drop=True)
 
-    def _load_cell_points(self, sdata: SpatialData, expr_df, pos_cols):
+    def _load_cell_points(
+        self, sdata: SpatialData, expr_df: DataFrame, pos_cols: list[str]
+    ) -> str:
         #
         points_label = sidus_element_label(
             self.paths.sampleid, SIDUSCONST.CELLS_POSITIONS, sample_label=True

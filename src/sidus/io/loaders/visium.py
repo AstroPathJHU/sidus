@@ -5,7 +5,7 @@ import warnings
 from functools import partial
 
 from anndata.io import read_h5ad
-from pandas import read_csv
+from pandas import DataFrame, read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 from spatialdata.models import get_table_keys
@@ -74,7 +74,7 @@ class VisiumSample(PathUtils):
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__()
         self.paths: VisiumSpatialPaths = VisiumSpatialPaths(*args, **kwargs)
         """
@@ -84,7 +84,7 @@ class VisiumSample(PathUtils):
         self._datatype = datatype or MODALITYCONST.RNA_DATATYPE
         self._merged_key = merged_key
 
-    def _update_spot_index_to_string(self, sdata: SpatialData):
+    def _update_spot_index_to_string(self, sdata: SpatialData) -> None:
         #
         table = sdata[SpatialDataCONST.TABLE_ID]
         region, _, instance_key = get_table_keys(table)
@@ -261,7 +261,7 @@ class VisiumSample(PathUtils):
         return sdata
 
 
-def _read_tissue_positions_list(path: str):
+def _read_tissue_positions_list(path: str) -> DataFrame:
     """Read the visium tissue positions list.
 
     The logic is from :func:`spatialdata_io.visium`

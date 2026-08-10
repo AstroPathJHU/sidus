@@ -85,7 +85,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     Threshold for number of geometries to switch to datashader
     """
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.query:
             self.query = Query(column=self.column, where=self.where)
         self.resolve_column()
@@ -224,7 +224,7 @@ class ShapeStyle(SpatialObjectStyle):
         self,
         as_datashader: bool = False,  # noqa: RUF033
         as_geopandas: bool = False,  # noqa: RUF033
-    ):
+    ) -> None:
         #
         super().__post_init__()
         #
@@ -303,7 +303,7 @@ class GeomStyle(ShapeStyle):
         as_datashader: bool,
         as_geopandas: bool,
         legend_kwargs: Mapping[str, Any],
-    ):
+    ) -> None:
         super().__post_init__(as_datashader, as_geopandas)
         legend_kwds = {**legend_kwargs, **self.legend_kwds}
         #
@@ -421,7 +421,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def set_markersize(self):
+    def set_markersize(self) -> None:
         """Resolve large-cell plotting as centroid points with marker sizes.
 
         Cell collections at or below the cell-as-points threshold are left as
@@ -598,7 +598,7 @@ class DatashaderStyle(ShapeStyle):
     """
     valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
 
-    def __post_init__(self, *args, **kwargs):
+    def __post_init__(self, *args, **kwargs) -> None:
         """Validate 'agg', 'spread', and 'dynspread' settings."""
         super().__post_init__(*args, **kwargs)
         #
@@ -611,7 +611,7 @@ class DatashaderStyle(ShapeStyle):
         if self.alpha < 1.0:
             self.alpha = int(self.alpha * 255)
 
-    def _validate_agg_function(self):
+    def _validate_agg_function(self) -> None:
         """Validate the 'agg' parameter to ensure it's valid."""
         if self.agg is None or callable(self.agg):
             return
@@ -625,7 +625,12 @@ class DatashaderStyle(ShapeStyle):
             )
             raise ValueError(agg_error_msg)
 
-    def _validate_spread(self, val, cls, name):
+    def _validate_spread(
+        self,
+        val: float | DatashaderSpread | dict[str, str | int] | None,
+        cls: type[DatashaderSpread],
+        name: str,
+    ) -> None:
         if val is None or isinstance(val, cls):
             return val
         if isinstance(val, (int, float)):

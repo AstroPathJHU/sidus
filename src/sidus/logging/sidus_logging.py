@@ -19,13 +19,13 @@ warnings.filterwarnings(
 )
 
 
-def _set_log_level(log_level=None):
+def _set_log_level(log_level: int | None = None) -> None:
     """Set the log level."""
     if log_level is not None:
         logging.getLogger(LOGDEFS.PACKAGE_NAME).setLevel(log_level)
 
 
-def _set_log_formatting():
+def _set_log_formatting() -> None:
     """Set the log formatting."""
     formatter = logging.Formatter(LOGDEFS.LOGGING_FORMAT)
     handler = logging.StreamHandler()
@@ -36,7 +36,7 @@ def _set_log_formatting():
 sidus_logger = logging.getLogger(LOGDEFS.PACKAGE_NAME)
 
 
-def init_log(log_level):
+def init_log(log_level: int | None = None) -> None:
     """Set up the log for sidus.
 
     Args:

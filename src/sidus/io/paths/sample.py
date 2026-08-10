@@ -62,7 +62,7 @@ class SampleSpatialPaths(PathUtils):
         *,
         h5ad_file: Path | str | bool | None = False,
         **_,
-    ):
+    ) -> None:
         self.sampleid = str(sampleid)
         self.sample = self._resolve_relative_path(input_path=sample_path, validate=True)
         self._modality = modality

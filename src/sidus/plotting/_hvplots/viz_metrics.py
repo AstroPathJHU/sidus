@@ -1,10 +1,12 @@
 """plot some metrics."""
 
 from abc import abstractmethod
+from typing import Any
 
 import datashader as ds
 import holoviews as hv
 import numpy as np
+import pandas as pd
 import panel as pn
 import param
 from holoviews import opts
@@ -39,7 +41,7 @@ class MetricsPlotBase(HVSDataPlotBase):
     agg_func = param.Selector(objects=["mean", "median", "sum"], default="mean")
 
     @property
-    def as_layout(self):
+    def as_layout(self) -> bool:
         """Determines when plotting should be returned as a layout."""
         return (
             len(self.table_names) > 1
@@ -49,27 +51,27 @@ class MetricsPlotBase(HVSDataPlotBase):
 
     @property
     @abstractmethod
-    def groupby_opts(self):
+    def groupby_opts(self) -> list[str]:
         """Available options for the groupby parameter."""
 
     @property
     @abstractmethod
-    def colorby_opts(self):
+    def colorby_opts(self) -> list[str]:
         """Available options for the colorby parameter."""
 
     @abstractmethod
-    def _on_groupby_change(self):
+    def _on_groupby_change(self) -> None:
         """Update available ``groups`` options for selection."""
 
     @abstractmethod
-    def _on_colorby_change(self):
+    def _on_colorby_change(self) -> None:
         """Update available ``colorby`` options for selection."""
 
     @abstractmethod
-    def _column_name(self):
+    def _column_name(self) -> str:
         """The label for the column to be plotted."""
 
-    def _default_grouping_categories(self, *, with_columns=False):
+    def _default_grouping_categories(self, *, with_columns: bool = False) -> list[str]:
         """Used to get the grouping categories for colorby or groupby."""
         elem = "var" if self.basis == "var_columns" else "obs"
         gopts = _select_adata_elements_by_nunique(self.adata, elem, 1, 100)
@@ -77,7 +79,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             return ["None", "columns", *gopts]
         return ["None", *gopts]
 
-    def _on_basis_change(self):
+    def _on_basis_change(self) -> None:
         #
         self._update_param("colorby", self.colorby_opts)
         self._update_param("groupby", self.groupby_opts)
@@ -85,14 +87,14 @@ class MetricsPlotBase(HVSDataPlotBase):
         self._on_colorby_change()
         self._on_groupby_change()
 
-    def _on_table_name_change(self):
+    def _on_table_name_change(self) -> None:
         super()._on_table_name_change()
         self._on_basis_change()
 
-    def _initialize_params(self):
+    def _initialize_params(self) -> None:
         self._on_table_name_change()
 
-    def _on_var_column_change(self):
+    def _on_var_column_change(self) -> None:
         """If the basis is var and var_names change we should update as well.
 
         The dimensions should be updated to reflect the new ``var_names``.
@@ -100,7 +102,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         if self.basis == "var":
             self._update_column_options()
 
-    def _set_cmap(self, df):
+    def _set_cmap(self, df: pd.DataFrame) -> tuple[str, Any]:
         """Set the colormap for the plot.
 
         This method is used to set the colormap based on the current
@@ -122,7 +124,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         )
         #
 
-    def _handle_histogram_colors(self, df):
+    def _handle_histogram_colors(self, df: pd.DataFrame) -> tuple[list[str], str, Any]:
         """Handle the colors for the histogram plot."""
         _, cmap = self._set_cmap(df)
         #
@@ -138,11 +140,17 @@ class MetricsPlotBase(HVSDataPlotBase):
         #
         return unique_colors, colorby_id, cmap
 
-    def _get_column_dim(self, bounds=None):
+    def _get_column_dim(self, bounds: tuple[float, float] | None = None) -> hv.Dimension:
         dim = hv.Dimension("values", label=self._column_name())
         return dim if bounds is None else dim.clone(range=bounds)
 
-    def _histogram_from_df(self, df, c_color, _step_size, bounds):
+    def _histogram_from_df(
+        self,
+        df: pd.DataFrame,
+        c_color: str,
+        _step_size: float,
+        bounds: tuple[float, float] | None,
+    ) -> hv.Area:
         """Generate a histogram from the DataFrame."""
         vdim, pidx = ["Density", 1] if self.kde else ["Frequency", 2]
         color_df = df.loc[df["color"] == c_color, "values"]
@@ -154,7 +162,9 @@ class MetricsPlotBase(HVSDataPlotBase):
             label=_get_std_title(c_color),
         )
 
-    def _render_histogram_overlay(self, df, unique_colors, colorby_id, cmap):
+    def _render_histogram_overlay(
+        self, df: pd.DataFrame, unique_colors: list[str], colorby_id: str, cmap: Any
+    ) -> hv.Overlay:
         #
         c_cycle = hv.Cycle(self._get_colors_from_cmap(cmap, unique_colors))
         #
@@ -174,7 +184,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             opts.Overlay(**self.legend_options),
         )
 
-    def _render_histogram(self, df):
+    def _render_histogram(self, df: pd.DataFrame) -> hv.Layout | hv.Overlay:
         #
         unique_colors, colorby_id, cmap = self._handle_histogram_colors(df)
         #
@@ -193,9 +203,9 @@ class MetricsPlotBase(HVSDataPlotBase):
         #
         return hv.Layout(layouts).opts(shared_axes=False).cols(cols)
 
-    def _get_dims(self):
+    def _get_dims(self) -> tuple[list[hv.Dimension], list[hv.Dimension], str]:
         """Get the dims for Violin and Bar plots."""
-        kdims = []
+        kdims: list[hv.Dimension] = []
         #
         if self.groupby != "None":
             group_label = _get_std_title(self.groupby)
@@ -210,7 +220,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         #
         return kdims, [self._get_column_dim()], self._column_name()
 
-    def _render_violin(self, df):
+    def _render_violin(self, df: pd.DataFrame) -> hv.Element:
         #
         kdims, vdims, group = self._get_dims()
         colorid, cmap = self._set_cmap(df)
@@ -222,7 +232,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         }
         return violin.opts(opts.Violin(**violin_args, **self.plot_options))
 
-    def _render_bar(self, df):
+    def _render_bar(self, df: pd.DataFrame) -> hv.Element:
         #
         if self.agg_func not in PlotOptions.BAR_AGGERGATE_OPTIONS:
             invalid_agg_func_error = (
@@ -246,7 +256,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         )
 
     @abstractmethod
-    def _get_data_df(self):
+    def _get_data_df(self) -> DataFrame:
         """Get the DataFrame containing the data to be plotted.
 
         This method should be implemented in subclasses to return the
@@ -254,7 +264,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         """
 
     @param.depends("_nrenders", watch=False)
-    def render_graph(self):
+    def render_graph(self) -> hv.Element:
         """Render the graph for the plot type.
 
         Would need to add an optional depends on ``groupby``
@@ -263,7 +273,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             return getattr(self, f"_render_{self.kind}")(self._get_data_df())
         return getattr(self, f"_render_{self.kind}")(self._empty_plot_df())
 
-    def _validate_column_inputs(self, column):
+    def _validate_column_inputs(self, column: str | list[str] | None) -> None:
         """Validate the column input for the plot."""
         if column is None:
             return
@@ -285,7 +295,9 @@ class MetricsPlotBase(HVSDataPlotBase):
             raise ValueError(invalid_input_error)
         self.column.value = column
 
-    def _render_layout(self, column, table_name):
+    def _render_layout(
+        self, column: str | list[str] | dict[str, str] | None, table_name: str | None
+    ) -> hv.Element:
         #
         self._validate_column_inputs(column)
         #
@@ -294,7 +306,7 @@ class MetricsPlotBase(HVSDataPlotBase):
             return self.render_graph().relabel(table_label)
         return self.render_graph()
 
-    def render_layout(self):
+    def render_layout(self) -> hv.Layout:
         """Render a layout with multiple columns or groups."""
         if self.kind == "histogram" and self.groupby != "None":
             cols = len(self.groupby_groups)
@@ -341,7 +353,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
     basis = param.Selector(default="obs", objects=["obs", "var", "var_columns"])
 
     @property
-    def widgets(self):
+    def widgets(self) -> pn.Column:
         """Return the widgets for the metrics panel grid."""
         return pn.Column(
             self._widget_param(MetricWidgets.TOP),
@@ -357,26 +369,26 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         )
 
     @property
-    def groupby_opts(self):
+    def groupby_opts(self) -> list[str]:
         """Available options for the groupby parameter."""
         return self._default_grouping_categories()
 
     @property
-    def colorby_opts(self):
+    def colorby_opts(self) -> list[str]:
         """Available options for the colorby parameter."""
         return self._default_grouping_categories(with_columns=True)
 
-    def _on_groupby_change(self):
+    def _on_groupby_change(self) -> None:
         """Update available ``groups`` options for selection."""
         self._sync_group_options("groupby")
 
-    def _on_colorby_change(self):
+    def _on_colorby_change(self) -> None:
         """Update available ``colorby`` options for selection."""
         self._sync_group_options("colorby")
         if self.colorby != "columns" and len(self.column_value) > 1:
             self._update_column_options()
 
-    def _column_name(self):
+    def _column_name(self) -> str:
         """The label for the column to be plotted."""
         if self.colorby == "columns" and self.column_id is not None:
             return f"{_get_std_title(self.column_id)} "
@@ -384,7 +396,9 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
             return f"{_get_std_title(self.column_value[0])} "
         return "Values"
 
-    def _sample_adata(self, n_rows=PlotOptions.SAMPLING_N_ROWS):
+    def _sample_adata(
+        self, n_rows: int = PlotOptions.SAMPLING_N_ROWS
+    ) -> tuple[Any, dict[str, int]]:
         """Sample the adata object to reduce the number of rows for plotting."""
         sampling_groupby_groups = {}
         #
@@ -406,7 +420,7 @@ class MetricsPlot(MetricsPlotBase, HVRenderBase):
         #
         return adata, sampler.group_sizes
 
-    def _get_data_df(self):
+    def _get_data_df(self) -> DataFrame:
         #
         sampling_groups = []
         sampling_groupby_groups = {}
@@ -468,7 +482,7 @@ class ScatterPlotBase(HVSDataPlotBase):
     y_dimension = param.Selector(default=None, objects=[])
     kind = param.Selector(default="scatter", objects=["scatter"])
 
-    def __init__(self, *args, dimensions=None, **params):
+    def __init__(self, *args: Any, dimensions: Any | None = None, **params: Any) -> None:
         #
         self.colorbys, self.x_dimensions, self.y_dimensions = [[None]] * 3
         i_dims = {
@@ -481,29 +495,29 @@ class ScatterPlotBase(HVSDataPlotBase):
         super().__init__(*args, dimensions=i_dim_vals[:2], colorby=i_dim_vals[2], **params)
 
     @property
-    def as_layout(self):
+    def as_layout(self) -> bool:
         """Determines when plotting should be returned as a layout."""
         return (
             len(self.x_dimensions) > 1 or len(self.colorbys) > 1 or len(self.table_names) > 1
         )
 
     @property
-    def obsm_array_basis_opts(self):
+    def obsm_array_basis_opts(self) -> list[str]:
         """Get the basis for the x dimension based on the selected basis."""
         return [bas for bas in self.adata.obsm if bas.startswith("X_")]
 
     @property
     @abstractmethod
-    def default_basis_opts(self):
+    def default_basis_opts(self) -> list[str]:
         """The default basis options for the scatter plot."""
 
     @property
     @abstractmethod
-    def colorby_opts(self):
+    def colorby_opts(self) -> list[str]:
         """Collect available ``colorby`` options for selection."""
 
     @property
-    def dimensions_opts(self):
+    def dimensions_opts(self) -> list[Any]:
         """Find the available dimensions options based on the basis."""
         if self.basis == "var":
             return self._update_var_column_options()
@@ -512,20 +526,20 @@ class ScatterPlotBase(HVSDataPlotBase):
         return list(range(self.adata.obsm[self.basis].shape[1]))
 
     @staticmethod
-    def _parse_dimensions(dimensions, ndim):
+    def _parse_dimensions(dimensions: Any, ndim: int) -> Any:
         if not isinstance(dimensions, list):
             return None
         if isinstance(dimensions, list) and isinstance(dimensions[0], list):
             return [dim[ndim] for dim in dimensions]
         return dimensions[ndim]
 
-    def _on_x_dimension_change(self):
+    def _on_x_dimension_change(self) -> None:
         self.dimensions[0] = self.x_dimension
 
-    def _on_y_dimension_change(self):
+    def _on_y_dimension_change(self) -> None:
         self.dimensions[1] = self.y_dimension
 
-    def _update_dimensions_options(self):
+    def _update_dimensions_options(self) -> None:
         """Update ``dimensions`` options based on the selected ``basis``."""
         d_opts = self.dimensions_opts
         self._update_param("dimensions", d_opts)
@@ -535,22 +549,22 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         self.param.update(x_dimension=self.dimensions[0], y_dimension=self.dimensions[1])
 
-    def _on_table_name_change(self):
+    def _on_table_name_change(self) -> None:
         #
         super()._on_table_name_change()
         self._update_param("basis", self.default_basis_opts + self.obsm_array_basis_opts)
         self._on_basis_change()
 
-    def _on_basis_change(self):
+    def _on_basis_change(self) -> None:
         self._update_param("colorby", self.colorby_opts)
         self._on_colorby_change()
         self.param.update(uselog=False)
         self._update_dimensions_options()
 
-    def _initialize_params(self):
+    def _initialize_params(self) -> None:
         self._on_table_name_change()
 
-    def _on_var_column_change(self):
+    def _on_var_column_change(self) -> None:
         """If the basis is var and var_names change we should update as well.
 
         The dimensions should be updated to reflect the new ``var_names``.
@@ -561,14 +575,14 @@ class ScatterPlotBase(HVSDataPlotBase):
             self._update_dimensions_options()
 
     @abstractmethod
-    def _on_colorby_change(self):
+    def _on_colorby_change(self) -> None:
         """Update available ``colorby`` options for selection."""
 
     @abstractmethod
-    def _get_default_basis_data(self):
+    def _get_default_basis_data(self) -> Any:
         """Get data method for the default basis options."""
 
-    def _get_colorby_column_data(self, df):
+    def _get_colorby_column_data(self, df: DataFrame) -> DataFrame:
         """Add a color column to the DataFrame based on the colorby."""
         el = self.basis if self.basis == "var_columns" else None
         color = self._get_data(element=el, column=self.colorby)
@@ -594,7 +608,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         return df
 
-    def _get_data_df(self):
+    def _get_data_df(self) -> DataFrame:
         #
         if self.basis in self.default_basis_opts:
             df = self._get_default_basis_data()
@@ -610,7 +624,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             return self._get_colorby_column_data(df)
         return df
 
-    def _kdim(self, axis, lims, lbl=None):
+    def _kdim(self, axis: str, lims: Any, lbl: str | None = None) -> hv.Dimension:
         """Get the label for the dimension based on the ndim."""
         ndim = 0 if axis == "x" else 1
         if lbl is not None:
@@ -619,7 +633,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             lbl = _get_std_title(self.dimensions[ndim])
         return hv.Dimension(axis, label=lbl, range=lims[ndim])
 
-    def _get_dims(self, df):
+    def _get_dims(self, df: DataFrame) -> tuple[list[hv.Dimension], Any]:
         """Get the dimensions for the scatter plot."""
         if self.basis in self.default_basis_opts:
             lbl = None
@@ -629,7 +643,9 @@ class ScatterPlotBase(HVSDataPlotBase):
         kdims = [self._kdim("x", lims, lbl), self._kdim("y", lims, lbl)]
         return kdims, lims
 
-    def _clean_plot_options(self, plot_opts, options_to_remove=None):
+    def _clean_plot_options(
+        self, plot_opts: dict[str, Any], options_to_remove: list[str] | None = None
+    ) -> dict[str, Any]:
         """Clean the plot options for the scatter plot."""
         if options_to_remove is None:
             options_to_remove = [
@@ -638,11 +654,10 @@ class ScatterPlotBase(HVSDataPlotBase):
                 "legend_position",
             ]
         for k in options_to_remove:
-            if k in plot_opts:
-                del plot_opts[k]
+            plot_opts.pop(k, None)
         return plot_opts
 
-    def _get_cmap_sp(self, df=None, *, check_as_dict=False):
+    def _get_cmap_sp(self, df: DataFrame | None = None, *, check_as_dict: bool = False) -> Any:
         #
         if df is None:
             return self._get_cmap(None, option_type="continuous")
@@ -665,7 +680,7 @@ class ScatterPlotBase(HVSDataPlotBase):
             )
         return cmap
 
-    def _render_scatter_no_color(self):
+    def _render_scatter_no_color(self) -> hv.Element:
         """Render a scatter plot without color grouping."""
         df = self._get_data_df()
         kdims, lims = self._get_dims(df)
@@ -679,7 +694,13 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         return plot.opts(cmap=self._get_cmap_sp(), xlim=lims[0], ylim=lims[1], **_plot_opts)
 
-    def _render_scatter_color_large(self, df, kdims, vdims, plot_opts):
+    def _render_scatter_color_large(
+        self,
+        df: DataFrame,
+        kdims: list[hv.Dimension],
+        vdims: list[hv.Dimension],
+        plot_opts: dict[str, Any],
+    ) -> hv.Element:
         """Render a scatter plot with color grouping for large datasets."""
         cmap = self._get_cmap_sp(df, check_as_dict=True)
         #
@@ -720,7 +741,7 @@ class ScatterPlotBase(HVSDataPlotBase):
         #
         return dynplot * hv.NdOverlay(color_key, kdims=vdims).opts(**plot_opts)
 
-    def _render_scatter_color(self):
+    def _render_scatter_color(self) -> hv.Element:
         """Render a scatter plot with color grouping."""
         df = self._get_data_df()
         kdims, _ = self._get_dims(df)
@@ -754,13 +775,13 @@ class ScatterPlotBase(HVSDataPlotBase):
         return hv.Points(df, kdims=kdims, vdims=vdims).opts(**_plot_opts)
 
     @param.depends("_nrenders", watch=False)
-    def render_graph(self):
+    def render_graph(self) -> hv.Element:
         """Collect the data and render the heatmap when any settings change."""
         if self.colorby == "None":
             return self._render_scatter_no_color()
         return self._render_scatter_color()
 
-    def render_layout(self):
+    def render_layout(self) -> hv.Layout:
         """Render a layout with multiple columns or groups."""
         n_dims, n_colors, n_tables = map(
             len, [self.x_dimensions, self.colorbys, self.table_names]
@@ -800,7 +821,7 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
     """
 
     @property
-    def widgets(self):
+    def widgets(self) -> pn.Column:
         """Return the widgets for the metrics panel grid."""
         return pn.Column(
             self._build_widgets_row(
@@ -814,12 +835,12 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
         )
 
     @property
-    def default_basis_opts(self):
+    def default_basis_opts(self) -> list[str]:
         """The default basis options for the scatter plot."""
         return ["var", "var_columns"]
 
     @property
-    def colorby_opts(self):
+    def colorby_opts(self) -> list[str]:
         """Collect available ``colorby`` options for selection."""
         if self.basis == "var_columns":
             return ["None", *self.adata.var.columns.tolist()]
@@ -829,10 +850,10 @@ class ScatterPlot(ScatterPlotBase, HVRenderBase):
             *self._update_var_column_options(),
         ]
 
-    def _on_colorby_change(self):
+    def _on_colorby_change(self) -> None:
         """Update available ``colorby`` options for selection."""
         self._sync_group_options("colorby", option_type="continuous")
 
-    def _get_default_basis_data(self):
+    def _get_default_basis_data(self) -> Any:
         """Get data method for the default basis options."""
         return self._get_data(element=self.basis, column=self.dimensions)

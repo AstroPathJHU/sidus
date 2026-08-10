@@ -53,7 +53,7 @@ class ObsVarElementBase(ParamPlotBase):
         doc="If True, the axes will be inverted.",
     )
 
-    def __init__(self, **params):
+    def __init__(self, **params) -> None:
         super().__init__(**params)
         if not self.indices or not isinstance(self.indices, dict):
             no_indices = (
@@ -73,7 +73,7 @@ class ObsVarElementBase(ParamPlotBase):
         )
 
     @property
-    def group_size_order(self):
+    def group_size_order(self) -> np.ndarray:
         """Returns the order of the categories based on their size."""
         return np.argsort([len(self.indices[v]) for v in self.groupby_order])[::-1]
 
@@ -92,7 +92,7 @@ class CategorySegments(ObsVarElementBase):
     )
 
     @property
-    def _buffer_positions(self):
+    def _buffer_positions(self) -> tuple[list[str], list[str], list[str]]:
         """Returns the horizontal segment positions for the categories."""
         x, y, c = [], [], []
         for cat_idx in self.group_size_order:
@@ -111,7 +111,7 @@ class CategorySegments(ObsVarElementBase):
         return x, y, c
 
     @property
-    def buffer_positions(self):
+    def buffer_positions(self) -> list[tuple[list[str], list[str], list[str]]]:
         """Returns the segment positions based on the direction."""
         x, y, c = self._buffer_positions
         if self.is_horizontal:
@@ -119,7 +119,7 @@ class CategorySegments(ObsVarElementBase):
         return [(y, x, c)]
 
     @property
-    def positions(self):
+    def positions(self) -> list[np.ndarray]:
         """Returns the segment positions based on the direction."""
         paths = []
         for category_idx in self.group_size_order:
@@ -131,7 +131,7 @@ class CategorySegments(ObsVarElementBase):
                 paths.append(np.column_stack([y, x, category]))
         return paths
 
-    def _get_category_segments(self, category):
+    def _get_category_segments(self, category: str) -> tuple[list[str], list[str], list[str]]:
         x, y, c = [], [], []
         for i, ind in enumerate(self.indices[category]):
             if i not in (0, len(self.indices[category]) - 1):
@@ -142,14 +142,14 @@ class CategorySegments(ObsVarElementBase):
             c.append(category)
         return x, y, c
 
-    def _render_buffer(self, buffer_label=" "):
+    def _render_buffer(self, buffer_label: str = " ") -> hv.Path:
         x, _, _ = self._buffer_positions
         y = [buffer_label] * len(x)
         if self.is_horizontal:
             return hv.Path([(x, y)]).opts(line_width=0, color=None)
         return hv.Path([(y, x)]).opts(line_width=0, color=None)
 
-    def _render_buffers(self):
+    def _render_buffers(self) -> tuple[list[hv.Path], list[hv.Path]]:
         """Renders the buffers based on the current parameters.
 
         Returns:
@@ -163,7 +163,7 @@ class CategorySegments(ObsVarElementBase):
             [self._render_buffer("\n" * i) for i in range(padding, padding * 2)],
         )
 
-    def render_segments(self):
+    def render_segments(self) -> hv.Overlay:
         """Renders the segments based on the current parameters.
 
         Returns:
@@ -191,7 +191,7 @@ class CategoryLabels(ObsVarElementBase):
     kind = param.Selector(default="category_labels", objects=["category_labels"])
 
     @property
-    def positions(self):
+    def positions(self) -> list[tuple[str, str, str]]:
         """Returns the segment positions based on the direction."""
         positions = []
         for cat in self.groupby_order:
@@ -200,13 +200,15 @@ class CategoryLabels(ObsVarElementBase):
             positions.extend(self._position(cat, ind_label, cat))
         return positions
 
-    def _position(self, cat, ind_label, clbl):
+    def _position(
+        self, cat: str, ind_label: str | int, clbl: str
+    ) -> list[tuple[str, str, str]]:
         """Returns labels positions for categories."""
         if self.is_horizontal:
             return [(f"{cat}-{ind_label}", self.groupby, clbl)]
         return [(self.groupby, f"{cat}-{ind_label}", clbl)]
 
-    def render_labels(self):
+    def render_labels(self) -> hv.Labels:
         """Renders the segments based on the current parameters.
 
         Returns:
@@ -227,7 +229,9 @@ class Dendrogram(ObsVarElementBase):
         doc="Dendrogram data containing the coordinates and categories.",
     )
 
-    def __init__(self, *args, dendrogram_data=None, indices=None, **params):
+    def __init__(
+        self, *args, dendrogram_data: dict | None = None, indices: dict | None = None, **params
+    ) -> None:
         #
         groupby_order, indices = self._on_dendrogram_data_change(dendrogram_data, indices)
         #
@@ -240,7 +244,9 @@ class Dendrogram(ObsVarElementBase):
         )
         self._get_category_locations()
 
-    def _on_dendrogram_data_change(self, dendrogram_data, indices):
+    def _on_dendrogram_data_change(
+        self, dendrogram_data: dict | None, indices: dict | None
+    ) -> tuple[list[str], dict[str, list | None]]:
         """Parse the dendrogram data to extract the necessary information.
 
         This method sets the ``groupby_order`, ``dcoord``, and ``icoord``
@@ -272,7 +278,7 @@ class Dendrogram(ObsVarElementBase):
         #
         return groupby_order, indices
 
-    def _get_category_locations(self):
+    def _get_category_locations(self) -> None:
         #
         if self.indices[self.groupby_order[0]] is None:
             self.dendro_locs = None
@@ -296,7 +302,9 @@ class Dendrogram(ObsVarElementBase):
         self.dendro_locs = locations
         self.dendro_mid_points = mid_points
 
-    def _stack_coords(self, x, y):
+    def _stack_coords(
+        self, x: list[float] | np.ndarray, y: list[float] | np.ndarray
+    ) -> np.ndarray:
         """Stack the coordinates based on the orientation of the dendrogram.
 
         Args:
@@ -310,7 +318,7 @@ class Dendrogram(ObsVarElementBase):
             return np.column_stack([x, y])
         return np.column_stack([y, x])
 
-    def _get_dendrogram_paths(self):
+    def _get_dendrogram_paths(self) -> list[np.ndarray]:
         # leaves branch in the horizontal direction
         if self.dendro_locs is None:
             return [
@@ -331,6 +339,6 @@ class Dendrogram(ObsVarElementBase):
         #
         return _paths
 
-    def render_dendrogram(self):
+    def render_dendrogram(self) -> hv.Path:
         """Render the dendrogram."""
         return hv.Path(self._get_dendrogram_paths()).opts(**self.plot_options)

@@ -14,7 +14,7 @@ class ColumnInputError(TypeError):
 
     COLUMN_INPUT_ERROR = "`column` must be a string or a mapping, not %s."
 
-    def __init__(self, col_type):
+    def __init__(self, col_type: str | dict[str, str]) -> None:
         sidus_logger.error(self.COLUMN_INPUT_ERROR, type(col_type))
         super().__init__(self.COLUMN_INPUT_ERROR % type(col_type))
 
@@ -28,7 +28,7 @@ class CoordinateSystemError(ValueError):
         "Coordinate system %s not found in SpatialData instance, element: %s."
     )
 
-    def __init__(self, cs, element_id):
+    def __init__(self, cs: str, element_id: str) -> None:
         if isinstance(element_id, str):
             sidus_logger.error(self.COORDINATE_SYSTEM_ELEMENT, cs, element_id)
             super().__init__(self.COORDINATE_SYSTEM_ELEMENT % (cs, element_id))
@@ -44,7 +44,7 @@ class DeprecatedAndReplacementArgumentError(SidusValueError):
         "Received both deprecated argument %r and new replacement argument %r."
     )
 
-    def __init__(self, deprecated_arg, replacement_arg):
+    def __init__(self, deprecated_arg: str, replacement_arg: str) -> None:
         base = (deprecated_arg, replacement_arg)
         super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, base)
 

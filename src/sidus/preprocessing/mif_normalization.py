@@ -6,12 +6,15 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 from sklearn.preprocessing import StandardScaler
+from spatialdata import SpatialData
 
 from sidus.logging import sidus_logger
 from sidus.utils._math import relative_error
 
 
-def map_phenotypes_to_columns(sdata, table_name=None, mapping_source=None):
+def map_phenotypes_to_columns(
+    sdata: SpatialData, table_name: str | None = None, mapping_source: str | None = None
+) -> None:
     """Map phenotypes to columns in the adata object.
 
     This function maps either "phenotype" to "ptype" or "ptype" to "phenotype"
@@ -82,7 +85,7 @@ class NoiseShiftBase:
 
     def __init__(
         self,
-        sdata,
+        sdata: SpatialData,
         table_name: str,
         layer: str | None = None,
         var_name: str | None = None,
@@ -97,7 +100,7 @@ class NoiseShiftBase:
         scale_markers_method: str = "noise_shift",
         inplace: bool = True,
         key_added: str | None = None,
-    ):
+    ) -> None:
 
         self.adata = sdata[table_name]
         if layer is None:
@@ -119,16 +122,18 @@ class NoiseShiftBase:
         self._max_iter = 1000
 
     @property
-    def key_id(self):
+    def key_id(self) -> str:
         """Key identifier for storing results in adata.uns."""
         return f"{self.key_added}_" if self.key_added is not None else ""
 
     @property
-    def shift_factors_key(self):
+    def shift_factors_key(self) -> str:
         """Key for storing shift factors results in adata.uns."""
         return f"{self.key_id}shift_factors"
 
-    def _validate_targets_input(self, var_name, targets):
+    def _validate_targets_input(
+        self, var_name: str | None, targets: str | Sequence[str] | None
+    ) -> None:
         if var_name is not None:
             if var_name not in self.adata.var.columns:
                 msg = "var_name provided but not found in adata.var columns."
@@ -177,7 +182,7 @@ class NoiseShiftBase:
         self._target_idxs = target_indices
         self._targets = targets
 
-    def _extract_init_data(self, sample_key):
+    def _extract_init_data(self, sample_key: str) -> None:
         """Extract sample information from the AnnData object.
 
         Args:
@@ -196,7 +201,9 @@ class NoiseShiftBase:
         self._unique_samples, self._sample_idx = np.unique(sampleids, return_inverse=True)
         self._n_groups = len(self._unique_samples)
 
-    def _update_target_vectors(self, target, target_index):
+    def _update_target_vectors(
+        self, target: str, target_index: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         #
         _x = np.ravel(self._x_all[:, target_index])
         is_negative = (self.adata.obs.loc[:, target] == 0).to_numpy()
@@ -211,7 +218,9 @@ class NoiseShiftBase:
         return _x, n_j, _neg_sample_idx, is_valid_negative, is_negative
 
     @staticmethod
-    def _update_posterior(data, mu_g, sigma_j2, sigma_g2):
+    def _update_posterior(
+        data: np.ndarray, mu_g: np.ndarray, sigma_j2: np.ndarray, sigma_g2: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
         # Compute posterior mean and variance
         inv_j = 1.0 / sigma_j2
         inv_g = 1.0 / sigma_g2
@@ -223,7 +232,13 @@ class NoiseShiftBase:
         return mu_post, var_post
 
     @staticmethod
-    def _update_variance(data, mu_post, var_post, *, return_mean=True):
+    def _update_variance(
+        data: np.ndarray,
+        mu_post: np.ndarray,
+        var_post: np.ndarray,
+        *,
+        return_mean: bool = True,
+    ) -> np.ndarray | float:
         #
         sigma = data**2 - (2 * mu_post * data) + mu_post**2 + var_post
         #
@@ -231,7 +246,9 @@ class NoiseShiftBase:
             return np.mean(sigma)
         return sigma
 
-    def _test_convergence(self, j_prev, j, g_prev, g):
+    def _test_convergence(
+        self, j_prev: np.ndarray, j: np.ndarray, g_prev: np.ndarray, g: np.ndarray
+    ) -> bool:
         # Check for convergence
         mu_j_err = np.max(relative_error(j_prev, j))
         mu_g_err = np.max(relative_error(g_prev, g))
@@ -244,7 +261,9 @@ class NoiseShiftBase:
 class DenoiseCorrection(NoiseShiftBase):
     """Class for performing noise shift correction on mIF data."""
 
-    def _get_sample_data(self, _x_neg, n_j, _neg_sample_idx):
+    def _get_sample_data(
+        self, _x_neg: np.ndarray, n_j: np.ndarray, _neg_sample_idx: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Get data for a specific sample."""
         mu_w = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         sigma_w2 = np.var(_x_neg - mu_w[_neg_sample_idx])
@@ -254,7 +273,15 @@ class DenoiseCorrection(NoiseShiftBase):
 
         return mu_w, sigma_j2, sigma_w2
 
-    def _compute_sample_shift(self, _x_neg, _neg_sample_idx, n_j, mu_w, sigma_j2, sigma_w2):
+    def _compute_sample_shift(
+        self,
+        _x_neg: np.ndarray,
+        _neg_sample_idx: np.ndarray,
+        n_j: np.ndarray,
+        mu_w: np.ndarray,
+        sigma_j2: np.ndarray,
+        sigma_w2: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Compute shift for a specific sample."""
         sx2 = np.bincount(_neg_sample_idx, weights=_x_neg * _x_neg, minlength=self._n_groups)
         total_n_j = n_j.sum()
@@ -286,7 +313,14 @@ class DenoiseCorrection(NoiseShiftBase):
         #
         return mu_w, sigma_j2, sigma_w2
 
-    def _derive_denoise_shift(self, _x, is_negative, mu_w, sigma_j2, sigma_w2):
+    def _derive_denoise_shift(
+        self,
+        _x: np.ndarray,
+        is_negative: np.ndarray,
+        mu_w: np.ndarray,
+        sigma_j2: np.ndarray,
+        sigma_w2: np.ndarray,
+    ) -> np.ndarray:
         #
         _x_neg = _x[is_negative]
         _neg_sample_idx = self._sample_idx[is_negative]
@@ -299,7 +333,14 @@ class DenoiseCorrection(NoiseShiftBase):
         #
         return _x
 
-    def denoise_samples(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
+    def denoise_samples(
+        self,
+        _x: np.ndarray,
+        _x_neg: np.ndarray,
+        n_j: np.ndarray,
+        _neg_sample_idx: np.ndarray,
+        is_negative: np.ndarray,
+    ) -> tuple[np.ndarray, dict[str, float]]:
         """Compute noise correction for the data and apply it if specified."""
         mu_w, sigma_j2, sigma_w2 = self._get_sample_data(_x_neg, n_j, _neg_sample_idx)
         mu_w, sigma_j2, sigma_w2 = self._compute_sample_shift(
@@ -321,12 +362,14 @@ class DenoiseCorrection(NoiseShiftBase):
 class SampleAlignment(NoiseShiftBase):
     """Class for performing noise shift correction on mIF data."""
 
-    def _update_global(self, data):
+    def _update_global(self, data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         mu_g = np.mean(data)
         sigma_g2 = np.mean((data - mu_g) ** 2)
         return mu_g, sigma_g2
 
-    def _update_sample(self, data, n_j, _neg_sample_idx):
+    def _update_sample(
+        self, data: np.ndarray, n_j: np.ndarray, _neg_sample_idx: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
         #
         mu_j = np.bincount(_neg_sample_idx, weights=data) / n_j
         sigma_j2 = (
@@ -335,7 +378,13 @@ class SampleAlignment(NoiseShiftBase):
         #
         return mu_j, sigma_j2
 
-    def _derive_sample_alignment_shift(self, _x_neg, mu2_j, n_j, _neg_sample_idx):
+    def _derive_sample_alignment_shift(
+        self,
+        _x_neg: np.ndarray,
+        mu2_j: np.ndarray,
+        n_j: np.ndarray,
+        _neg_sample_idx: np.ndarray,
+    ) -> np.ndarray:
         #
         mu_j_original = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         #
@@ -344,7 +393,14 @@ class SampleAlignment(NoiseShiftBase):
         #
         return mu2_j - mu_j_original
 
-    def compute_sample_alignment(self, _x, _x_neg, n_j, _neg_sample_idx, is_negative):
+    def compute_sample_alignment(
+        self,
+        _x: np.ndarray,
+        _x_neg: np.ndarray,
+        n_j: np.ndarray,
+        _neg_sample_idx: np.ndarray,
+        is_negative: np.ndarray,
+    ) -> tuple[np.ndarray, dict[str, float]]:
         """Compute noise correction for the data and apply it."""
         mu2_g, sigma2_g2 = self._update_global(_x_neg)
         mu2_j, sigma2_j2 = self._update_sample(_x_neg, n_j, _neg_sample_idx)
@@ -394,7 +450,7 @@ class SampleAlignment(NoiseShiftBase):
 class MarkersStandardization(NoiseShiftBase):
     """Class for standardizing markers in mIF data."""
 
-    def noise_shift_standard_scalar(self):
+    def noise_shift_standard_scalar(self) -> tuple[np.ndarray, dict[str, float]]:
         """Apply standardization with values from the noise alignment.
 
         Note precision is lost vs the single pass computations from denoising
@@ -418,7 +474,7 @@ class MarkersStandardization(NoiseShiftBase):
         #
         return (self._x_all - mu) / sigma, scale_factors
 
-    def standard_scalar(self):
+    def standard_scalar(self) -> tuple[np.ndarray, None]:
         """Standardize markers in the AnnData object.
 
         Args:
@@ -430,7 +486,7 @@ class MarkersStandardization(NoiseShiftBase):
         scaler = StandardScaler()
         return scaler.fit_transform(self._x_all), None
 
-    def scale_markers(self):
+    def scale_markers(self) -> tuple[np.ndarray, dict[str, float] | None]:
         """Scale markers in the AnnData object based on the specified method.
 
         Returns:
@@ -455,7 +511,9 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
 
     MIN_NEGATIVE_CELLS = 2
 
-    def _compute_target_shift(self, target, target_index):
+    def _compute_target_shift(
+        self, target: str, target_index: int
+    ) -> tuple[np.ndarray, dict[str, float] | None, dict[str, float] | None]:
         """Compute noise correction for a specific target."""
         #
         sidus_logger.info("Processing target: %s - index: %d", target, target_index)
@@ -490,7 +548,12 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
         #
         return _x, denoise_factors, align_factors
 
-    def _get_shift_factor_dict(self, denoise_factors_all, align_factors_all, scale_factors):
+    def _get_shift_factor_dict(
+        self,
+        denoise_factors_all: dict[str, dict[str, float] | None],
+        align_factors_all: dict[str, dict[str, float] | None],
+        scale_factors: dict[str, float] | None,
+    ) -> dict[str, object]:
         return {
             "denoise": self._options["denoise"],
             "align_samples": self._options["align_samples"],
@@ -509,7 +572,7 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
         }
 
     # pylint:disable = inconsistent-return-statements
-    def compute_noise_correction(self):  # noqa: RET503
+    def compute_noise_correction(self) -> tuple[np.ndarray, dict[str, object]]:  # noqa: RET503
         """Compute noise correction for the data and apply it if specified."""
         denoise_factors_all = {}
         align_factors_all = {}
@@ -543,7 +606,7 @@ class NoiseShiftCorrection(DenoiseCorrection, SampleAlignment, MarkersStandardiz
 
 
 def compute_noise_shift_correction(
-    sdata,
+    sdata: SpatialData,
     table_name: str,
     layer: str | None = None,
     var_name: str | None = None,
@@ -558,7 +621,7 @@ def compute_noise_shift_correction(
     scale_markers: bool = True,
     scale_markers_method: str = "noise_shift",
     key_added: str | None = None,
-):
+) -> tuple[np.ndarray, dict[str, object]]:
     """Compute noise shift correction for mIF data.
 
     Args:
@@ -604,20 +667,20 @@ def compute_noise_shift_correction(
 
 
 def normalize_and_scale_mif(
-    sdata,
-    table_name,
+    sdata: SpatialData,
+    table_name: str,
     *,
-    map_phenotypes=True,
-    mapping_source="ptype",
-    filter_cells=True,
-    min_counts=0,
-    log_transform=True,
-    epsilon=None,
-    denoise=True,
-    align_samples=True,
-    scale_markers=True,
+    map_phenotypes: bool = True,
+    mapping_source: str = "ptype",
+    filter_cells: bool = True,
+    min_counts: int = 0,
+    log_transform: bool = True,
+    epsilon: float | None = None,
+    denoise: bool = True,
+    align_samples: bool = True,
+    scale_markers: bool = True,
     **kwargs,
-):
+) -> tuple[np.ndarray, dict[str, object]]:
     """Preprocess the mIF data by applying log transformation and scaling."""
     if map_phenotypes:
         map_phenotypes_to_columns(

@@ -51,7 +51,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         neighbors: bool | Mapping[str, Any] = MappingProxyType({}),
         umap: bool | Mapping[str, Any] = MappingProxyType({}),
         leiden: bool | Mapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
@@ -85,7 +85,7 @@ class ClusterExprScanpy(TablesAnalyzer):
             )
             self.tables.set_valid_random_state(c_table_name)
 
-    def import_clusters(self, table_name: str, clusters_filename: str | Path):
+    def import_clusters(self, table_name: str, clusters_filename: str | Path) -> None:
         """Imports the cluster file and appends it to the provided table."""
         clusters = pd_read_csv(clusters_filename)
         clusters_formatted = clusters.set_index("index").drop(columns="Unnamed: 0")
@@ -104,7 +104,7 @@ def cluster_leiden(
     umap: bool | Mapping[str, Any] = True,
     leiden: bool | Mapping[str, Any] = True,
     **kwargs,
-):
+) -> None:
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
@@ -136,7 +136,7 @@ def apply_umap(
     on_samples: bool = True,
     umap: bool | Mapping[str, Any] = True,
     **kwargs,
-):
+) -> None:
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
@@ -162,7 +162,7 @@ def apply_leiden(
     umap: bool | Mapping[str, Any] = False,
     leiden: bool | Mapping[str, Any] = True,
     **kwargs,
-):
+) -> None:
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:
@@ -215,7 +215,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
         on_samples: bool = True,
         rank_genes_groups: bool | Mapping[str, Any] = MappingProxyType({}),
         dendrogram: bool | Mapping[str, Any] = MappingProxyType({}),
-    ):
+    ) -> None:
         """Run basic scanpy leiden clustering pipeline, scale to leiden.
 
         Args:
@@ -249,7 +249,7 @@ def rank_groups_and_get_dendrogram(
     rank_genes_groups: bool | Mapping[str, Any] = True,
     dendrogram: bool | Mapping[str, Any] = True,
     **kwargs,
-):
+) -> None:
     """Rank groups and get dendrogram.
 
     Args:

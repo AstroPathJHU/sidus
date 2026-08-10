@@ -1,6 +1,6 @@
 """Image processing utilities."""
 
-from typing import ClassVar
+from typing import ClassVar, Self
 
 import cv2
 import dask.array as da
@@ -153,7 +153,7 @@ class ImageProperties:
         ndim: int = 2,
         shape: tuple[int, int] | None = None,
         channels: int | None = None,
-    ):
+    ) -> None:
         self.ndim = ndim
         self.spacing = spacing
         self.origin = origin
@@ -161,7 +161,7 @@ class ImageProperties:
         self.channels = channels
         self.shape = shape
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             "ImageProperties(\n"
             f"  ndim={self.ndim},\n"
@@ -179,7 +179,7 @@ class ImageProperties:
         zooms: list[float] | None = None,
         ndim: int = 2,
         origin: list[float] | None = None,
-    ):
+    ) -> Self:
         """Create ImageProperties from an affine matrix.
 
         Args:
@@ -211,7 +211,7 @@ class ImageProperties:
     @classmethod
     def from_ras_affine(
         cls, affine: np.ndarray, zooms: list[float] | None = None, ndim: int = 2
-    ):
+    ) -> Self:
         """Create ImageProperties from a RAS affine matrix.
 
         First, convert an index, RAS affine to index, LPS
@@ -226,7 +226,7 @@ class ImageProperties:
         return cls.from_affine(lps_affine, zooms, ndim)
 
     @classmethod
-    def from_spatial_image(cls, image: DataArray | None):
+    def from_spatial_image(cls, image: DataArray | None) -> Self:
         """Create ImageProperties from spatial image.
 
         order of properties is determined by the order of
@@ -268,7 +268,7 @@ class ImageProperties:
         return self.__spacing
 
     @spacing.setter
-    def spacing(self, value: tuple | list | np.ndarray):
+    def spacing(self, value: tuple | list | np.ndarray) -> None:
         self.__spacing = self.__parse_input_to_array(
             value, default=[1.0] * self.ndim, element_name="Spacing"
         )
@@ -279,7 +279,7 @@ class ImageProperties:
         return self.__origin
 
     @origin.setter
-    def origin(self, value: tuple | list | np.ndarray):
+    def origin(self, value: tuple | list | np.ndarray) -> None:
         self.__origin = self.__parse_input_to_array(
             value, default=[0.0] * self.ndim, element_name="Origin"
         )
@@ -290,7 +290,7 @@ class ImageProperties:
         return self.__direction
 
     @direction.setter
-    def direction(self, value: tuple | list | np.ndarray | None):
+    def direction(self, value: tuple | list | np.ndarray | None) -> None:
         if value is None:
             value = np.eye(self.ndim)
         #
@@ -354,7 +354,7 @@ class ImageProperties:
         return self.__shape
 
     @shape.setter
-    def shape(self, value: tuple[int, int] | tuple[int, int, int] | None):
+    def shape(self, value: tuple[int, int] | tuple[int, int, int] | None) -> None:
         if value is None:
             self.__shape = None
             return
@@ -402,8 +402,8 @@ class ImageProperties:
         value: tuple | list | np.ndarray | None,
         default: list | np.ndarray,
         element_name: str,
-        dtype=np.float64,
-    ):
+        dtype: np.dtype = np.float64,
+    ) -> np.ndarray:
         """Parse input value to a list of length ndim."""
         if value is None:
             return default
@@ -538,7 +538,7 @@ def _get_image_polarity(
     max_pixels: int = 1_000_000_000,
     rng: np.random.Generator | int | None = None,
     image_polarity: str | None = None,
-):
+) -> str:
     """Classify an image as bright (white background) or dark (black).
 
     Supports 0 to 255 images and very large images via subsampling.
@@ -645,7 +645,7 @@ def get_image_mask(
     expansion: int = 1,
     *,
     ostu_fall_back: bool = False,
-):
+) -> np.ndarray:
     """Create a binary mask from an image.
 
     Starts by converting the image to gray scale (if its not already),
@@ -680,7 +680,7 @@ def get_image_mask(
     image_polarity = _get_image_polarity(img_gray, image_polarity=image_polarity)
 
     #
-    def _ostu_fall_back(img_gray, image_polarity):
+    def _ostu_fall_back(img_gray: np.ndarray, image_polarity: str) -> np.ndarray:
         if ostu_fall_back:
             return _ostu_threshold(img_gray, image_polarity)
         if image_polarity == "bright":
@@ -793,7 +793,7 @@ def rescale_image(
     interp: str | None = None,
     *,
     is_mask: bool = True,
-):
+) -> np.ndarray:
     """Scale an image to a desired output scale.
 
     Args:
@@ -852,11 +852,11 @@ class ImageWeights:
 
     def __init__(
         self, image: np.ndarray, border: float | list | tuple | np.ndarray | None = None
-    ):
+    ) -> None:
         self.shape = _parse_image_shape(image)
         self.border = self.__parse_border(border)
 
-    def __parse_border(self, border):
+    def __parse_border(self, border: float | list | tuple | np.ndarray | None) -> np.ndarray:
         if border is None:
             b = (np.array(self.shape) / 2).astype(int)
             return np.stack([b, b], axis=-1).flatten()
@@ -883,7 +883,7 @@ class ImageWeights:
         )
         raise ValueError(msg)
 
-    def __call__(self, method="raised-cosine"):
+    def __call__(self, method: str = "raised-cosine") -> np.ndarray:
         """Generate weights based on the specified method."""
         if method == "raised-cosine":
             return self.raised_cosine_weights()
@@ -894,7 +894,7 @@ class ImageWeights:
         )
         raise ValueError(msg)
 
-    def _rc_asym_1d(self, n, left_w, right_w):
+    def _rc_asym_1d(self, n: int, left_w: int, right_w: int) -> np.ndarray:
         w = np.ones(n, np.float32)
         if left_w > 0:
             t = np.linspace(0, np.pi, left_w, dtype=np.float32, endpoint=False)
@@ -904,7 +904,7 @@ class ImageWeights:
             w[-right_w:] = 0.5 * (1 - np.cos(t))[::-1]
         return w
 
-    def raised_cosine_weights(self):
+    def raised_cosine_weights(self) -> np.ndarray:
         """2D raised-cosine that is 1.0 in the core and weighted based on input.
 
         1 at the core tapers to 0 across band corresponding to (ho, wo). If
@@ -917,7 +917,7 @@ class ImageWeights:
         #
         return np.outer(wy, wx)
 
-    def distance_weights(self):
+    def distance_weights(self) -> np.ndarray:
         """2D distance-based weights that is 1.0 in the core and tapers to 0.
 
         The weights are calculated based on the distance from the border.
@@ -936,7 +936,9 @@ class ImageWeights:
         return 1 - (dist / m)
 
 
-def raised_cosine_weights(image, border=None):
+def raised_cosine_weights(
+    image: np.ndarray, border: float | list | tuple | np.ndarray | None = None
+) -> np.ndarray:
     """Compute raised cosine weights for a 2D image.
 
     Args:
@@ -950,7 +952,9 @@ def raised_cosine_weights(image, border=None):
     return ImageWeights(image, border=border)()
 
 
-def distance_weights(image, border=None):
+def distance_weights(
+    image: np.ndarray, border: float | list | tuple | np.ndarray | None = None
+) -> np.ndarray:
     """Compute distance-based weights for a 2D image.
 
     Args:
@@ -964,7 +968,7 @@ def distance_weights(image, border=None):
     return ImageWeights(image, border=border)("distance")
 
 
-def rect_sum(s, y0, x0, y1, x1):
+def rect_sum(s: np.ndarray, y0: int, x0: int, y1: int, x1: int) -> np.ndarray:
     """Rectangle sum via integral image S over [y0:y1, x0:x1), vectorized.
 
     y/x arrays are broadcastable to a common shape.
@@ -972,7 +976,7 @@ def rect_sum(s, y0, x0, y1, x1):
     return s[y1, x1] - s[y0, x1] - s[y1, x0] + s[y0, x0]
 
 
-def compute_coverage(s, sy, sx, ty, tx) -> np.ndarray:
+def compute_coverage(s: np.ndarray, sy: int, sx: int, ty: int, tx: int) -> np.ndarray:
     """Compute coverage in [0,1] for given ranges with integral image."""
     #
     area = (ty - sy) * (tx - sx)

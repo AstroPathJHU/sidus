@@ -77,7 +77,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         cell_annotations: Path | str | None = None,
         spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.spatial_rna = self._validate_element_args(
             defaults=VisiumCONST.SPATIAL_RNA_SPEC, input_path=spatial_rna, use_dirname=True
@@ -182,7 +182,7 @@ class VisiumSpatialPaths(SampleSpatialPaths):
         return self.__counts_file
 
     @counts_file.setter
-    def counts_file(self, value: Path | str | None):
+    def counts_file(self, value: Path | str | None) -> None:
         #
         if value is not None:
             sr_file = list(filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES))

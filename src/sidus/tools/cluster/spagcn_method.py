@@ -48,7 +48,7 @@ class SpaGCNTrainConfig:
 class SpaGCNModel(DECTrainer):
     """SpaGCN model trainer."""
 
-    def __init__(self, *args, n_features=50, n_hidden=50, **kwargs):
+    def __init__(self, *args, n_features: int = 50, n_hidden: int = 50, **kwargs) -> None:
 
         model = GCDEC1L(n_features, n_hidden, alpha=0.2)
         cfg = SpaGCNTrainConfig(*args, **kwargs)
@@ -56,22 +56,22 @@ class SpaGCNModel(DECTrainer):
 
 
 def _tune_resolution(
-    embed,
-    adjacency_matrix,
-    n_clusters,
-    res=0.4,
-    step=0.1,
-    tol=5e-3,
-    lr=0.5,
-    max_epochs=10,
-    max_run=100,
-):
+    embed: np.ndarray,
+    adjacency_matrix: np.ndarray,
+    n_clusters: int,
+    res: float = 0.4,
+    step: float = 0.1,
+    tol: float = 5e-3,
+    lr: float = 0.5,
+    max_epochs: int = 10,
+    max_run: int = 100,
+) -> float:
     """Tune resolution parameter to get desired number of clusters."""
     embed = torch.tensor(embed.copy(), dtype=torch.float32)
     adjacency_matrix = torch.tensor(adjacency_matrix.copy(), dtype=torch.float32)
 
     #
-    def run_at(r):
+    def run_at(r: float) -> int:
         clf = SpaGCNModel(
             n_features=embed.shape[1],
             n_hidden=embed.shape[1],
@@ -115,7 +115,7 @@ class ClusterSpatialSpaGCN:
         coordinate_system: str | None = None,
         strict: bool = False,
         **kwargs,
-    ):
+    ) -> None:
         #
         cs = coordinate_system if coordinate_system is not None else False
         self.ehandler = ElementHandler.from_inputs(
@@ -144,7 +144,9 @@ class ClusterSpatialSpaGCN:
         #
         return sample_context
 
-    def _label_to_adjacency(self, label_matrix, image, x, y):
+    def _label_to_adjacency(
+        self, label_matrix: np.ndarray, image: np.ndarray, x: np.ndarray, y: np.ndarray
+    ) -> np.ndarray:
         #
         image_data = image.transpose("y", "x", "c").data.compute()
         stats = measure.regionprops_table(
@@ -166,7 +168,7 @@ class ClusterSpatialSpaGCN:
         #
         return cdist(_x, _x, metric="euclidean")
 
-    def _get_adjacency(self, sample_context: ElementHandler):
+    def _get_adjacency(self, sample_context: ElementHandler) -> tuple[np.ndarray, np.ndarray]:
         #
         scale = sample_context.images.get_scale()
         scale = scale if scale is not None else "0"
@@ -205,7 +207,7 @@ class ClusterSpatialSpaGCN:
         #
         return np.exp(-1 * (adj**2) / (2 * (bandwidth**2))), px
 
-    def _refine_spagcn(self, labels, px):
+    def _refine_spagcn(self, labels: np.ndarray, px: np.ndarray) -> list[str]:
         #
         adj_2d = cdist(px, px, metric="euclidean")
         #
@@ -229,7 +231,9 @@ class ClusterSpatialSpaGCN:
 
         return [code_to_label[c] for c in out_codes]
 
-    def _store_results(self, sample_context: ElementHandler, y_pred, px):
+    def _store_results(
+        self, sample_context: ElementHandler, y_pred: np.ndarray, px: np.ndarray
+    ) -> None:
         #
         adata = self.ehandler.tables.table(sample_context.tables.table_name)
         adata.obs["pred"] = y_pred
@@ -240,7 +244,7 @@ class ClusterSpatialSpaGCN:
         adata.obs["refined_pred"] = refined_pred
         adata.obs["refined_pred"] = adata.obs["refined_pred"].astype("category")
 
-    def _spagcn(self, sample, n_clusters, use_rep):
+    def _spagcn(self, sample: ElementHandler, n_clusters: int, use_rep: str) -> None:
         #
         sample_context = self._get_sample_context(sample)
         #
@@ -266,7 +270,7 @@ class ClusterSpatialSpaGCN:
         on_project: bool = True,
         on_samples: bool = True,
         n_clusters: int = 7,
-        use_rep="X_pca",
+        use_rep: str = "X_pca",
     ) -> None:
         """Run SpaGCN on a set of samples.
 
@@ -291,7 +295,7 @@ def spagcn(
     n_clusters: int = 7,
     use_rep: str = "X_pca",
     **kwargs,
-):
+) -> None:
     """Preprocess the data by running qc metrics and filter cells/genes.
 
     Args:

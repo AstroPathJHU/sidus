@@ -59,7 +59,7 @@ class ProjectSpatialPaths(PathUtils):
         project_path: Path | str | None = None,
         samples_csv_path: Path | str | None = None,
         **kwargs,
-    ):
+    ) -> None:
         #
         if project_path is None and samples_csv_path is not None:
             samples_csv_path = self._resolve_relative_path(
@@ -81,7 +81,7 @@ class ProjectSpatialPaths(PathUtils):
         return self.__project
 
     @project.setter
-    def project(self, value: Path | str | None):
+    def project(self, value: Path | str | None) -> None:
         self.__project = (
             value
             if value is None
@@ -94,7 +94,7 @@ class ProjectSpatialPaths(PathUtils):
         return self.__samples
 
     @samples.setter
-    def samples(self, value: Path | str | None):
+    def samples(self, value: Path | str | None) -> None:
         #
         if value is not None:
             self.__samples = self._resolve_relative_path(input_path=value, validate=True)

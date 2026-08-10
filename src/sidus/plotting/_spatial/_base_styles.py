@@ -171,7 +171,7 @@ class SpatialStyleBase:
                 #
         return out
 
-    def _repr_pretty_(self, p, cycle):
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
         #
         if cycle:
@@ -245,7 +245,7 @@ class FontSizeStyle:
         }
     )
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Set derived font sizes based on the base font size."""
         if self.fontsize is None:
             return
@@ -263,7 +263,7 @@ class FontSizeStyle:
         if self.xx_small is None:
             self.xx_small = self.fontsize * 0.7
 
-    def _set_fontsize(self, ax: Axes, element: str, color: ColorType | None = None):
+    def _set_fontsize(self, ax: Axes, element: str, color: ColorType | None = None) -> None:
         """Set the font size for an element on the given axes."""
         fontsize_key = self._used_for.get(element)
         fontsize = getattr(self, fontsize_key) if fontsize_key else None
@@ -283,7 +283,7 @@ class FontSizeStyle:
         tick_id: str,
         color: ColorType | None = None,
         max_tick: int | None = None,
-    ):
+    ) -> None:
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
         #
@@ -314,7 +314,7 @@ class FontSizeStyle:
         color: ColorType | None = None,
         xmax_tick: int | None = None,
         ymax_tick: int | None = None,
-    ):
+    ) -> None:
         """Set font sizes for all elements on the given axes."""
         for element in self._used_for:
             if element in ["xticks", "yticks"]:
@@ -324,7 +324,7 @@ class FontSizeStyle:
             else:
                 self._set_fontsize(ax, element, color=color)
 
-    def add_arial(self):
+    def add_arial(self) -> None:
         """Add arial font to sys fonts."""
         font_files = font_manager.findSystemFonts(fontpaths=None, fontext="ttf")
         #
@@ -428,7 +428,7 @@ class SpatialAxes(SpatialStyleBase):
     Stored FontSizeStyle for managing font sizes of plot elements.
     """
 
-    def __post_init__(self, fontsize: int | None):
+    def __post_init__(self, fontsize: int | None) -> None:
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
 
     def style_update_kwargs(self) -> dict[str, Any]:
@@ -504,7 +504,7 @@ class PlotContext:
         fig_kwargs: Mapping[str, Any],
         legend_kwargs: Mapping[str, Any],
         axes_kwargs: Mapping[str, Any],
-    ):
+    ) -> None:
         self.fig_style = SpatialFigure.from_inputs(**fig_kwargs)
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
@@ -526,7 +526,7 @@ class PlotContext:
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **axes_kwargs,
-    ):
+    ) -> None:
         """Update styles based on provided keyword arguments."""
         if fig_kwargs:
             self.fig_style = SpatialFigure.from_style(self.fig_style, **fig_kwargs)
@@ -535,7 +535,7 @@ class PlotContext:
         if axes_kwargs:
             self.axes_style = SpatialAxes.from_style(self.axes_style, **axes_kwargs)
 
-    def toggle_axes_visibility(self):
+    def toggle_axes_visibility(self) -> None:
         """Toggle axes visibility based on the style setting."""
         if self.axes_style.axes_visible:
             self.ax.axis("on")
@@ -568,7 +568,9 @@ class PlotContext:
         facecolor = self.fig_style.facecolor
         return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
 
-    def handle_fontsizes(self, xmax_tick: int | None = None, ymax_tick: int | None = None):
+    def handle_fontsizes(
+        self, xmax_tick: int | None = None, ymax_tick: int | None = None
+    ) -> None:
         """Set font sizes for all elements on the current axes."""
         self.create_axes()
         label_color = self._get_label_color()

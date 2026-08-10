@@ -29,7 +29,7 @@ from sidus.tools.query._expr import Expr, Select
 class QueryEngine[DataT, CompiledExprT](Protocol):
     """The operations the query front end needs from a backend."""
 
-    def __init__(self, data: DataT, axis: Literal["obs", "var"] = AnnDataCONST.OBS):
+    def __init__(self, data: DataT, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
         self.data = data
         self.axis = axis
         self._compiler = BaseQueryCompiler[CompiledExprT](data, axis=axis)
