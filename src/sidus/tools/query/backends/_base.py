@@ -11,8 +11,8 @@ The protocol therefore returns labeled containers rather than positional
 arrays: an engine's mask is indexed by its join axis, and a projection is
 labeled by the plan's ``instance_key`` when one is present. A mask computed by
 one engine is plain labeled data, so it can restrict another engine's
-``filter_masks``/``select`` -- that is the hook a coordinator uses to join SQL
-or GeoDataFrame results with AnnData results.
+``select_masks``/``select_data`` -- that is the hook a coordinator uses to
+join SQL or GeoDataFrame results with AnnData results.
 """
 
 from typing import Literal, Protocol
@@ -27,7 +27,16 @@ from sidus.tools.query._expr import Expr, Select
 
 
 class QueryEngine[DataT, CompiledExprT](Protocol):
-    """The operations the query front end needs from a backend."""
+    """The operations the query front end needs from a backend.
+
+    An engine owns the table in ``data`` and the join ``axis`` queries align
+    to. It lowers a plan through its compiler into a reusable artifact
+    (:meth:`compile`) and runs that artifact against ``data``
+    (:meth:`execute`). Reads return labeled containers -- a mask indexed by
+    the join axis, a projection labeled by the plan's ``instance_key`` -- so a
+    coordinator can combine results from different engines without knowing
+    how each one stores data.
+    """
 
     def __init__(self, data: DataT, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
         self.data = data
@@ -35,15 +44,15 @@ class QueryEngine[DataT, CompiledExprT](Protocol):
         self._compiler = BaseQueryCompiler[CompiledExprT](data, axis=axis)
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
-        """Build the flat axis mask and, when ragged, the element-level mask."""
+        """Build the flat axis mask for ``expr``, and the element-level mask when ragged."""
 
     def select_data(
         self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None
     ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
-        """Project ``plan``'s columns, restricted by the masks."""
+        """Project ``expr``'s columns, restricted along the join axis by ``mask``."""
 
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
-        """Return ``query`` constrained to ``sampleid``, when that is wanted."""
+        """Return ``expr`` as a :class:`~.Select` restricted to ``sampleid``, when given."""
 
     def compile(self, expr: Expr) -> CompiledExprT:
         """Lower ``expr`` against this engine's table into a reusable artifact."""

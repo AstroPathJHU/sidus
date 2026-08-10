@@ -1,9 +1,12 @@
 """Structural tests for the backend execution seam."""
 
 import inspect
+from typing import Any
 
+from sidus.tools.query._expr import Expr
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._base import QueryEngine
+from sidus.tools.query.dsl import col
 
 
 class TestQueryEngineSeam:
@@ -22,3 +25,58 @@ class TestQueryEngineSeam:
             for param_name, param in protocol.items():
                 assert engine[param_name].kind == param.kind, (name, param_name)
                 assert engine[param_name].default == param.default, (name, param_name)
+
+    def test_default_compile_and_execute_delegate_to_the_compiler(self):
+        """The default ``compile``/``execute`` bodies run through ``self._compiler``.
+
+        A minimal structural engine, built without ``QueryEngine.__init__``,
+        proves the defaults work for any subclass, not just
+        :class:`~.AnnDataEngine`, which overrides every seam method itself. An
+        already-compiled artifact passed to ``execute`` runs without a second
+        compile call.
+        """
+
+        class _RecordingArtifact:
+            """A compiled artifact recording the data it ran against."""
+
+            def __init__(self):
+                self.calls: list[Any] = []
+
+            def __call__(self, data):
+                self.calls.append(data)
+                return data
+
+        class _StubCompiler:
+            """A compiler recording each expression it compiles."""
+
+            def __init__(self):
+                self.compiled: list[Expr] = []
+
+            def compile(self, expr):
+                self.compiled.append(expr)
+                return _RecordingArtifact()
+
+        class _StubEngine(QueryEngine):
+            """A structural engine set up without the protocol's ``__init__``."""
+
+            def __init__(self, data, compiler):
+                self.data = data
+                self._compiler = compiler
+
+        compiler = _StubCompiler()
+        engine = _StubEngine(data="table", compiler=compiler)
+        expr = col("x")
+
+        artifact = engine.compile(expr)
+        assert compiler.compiled == [expr]
+        assert isinstance(artifact, _RecordingArtifact)
+
+        result = engine.execute(expr)
+        assert compiler.compiled == [expr, expr]
+        assert result == "table"
+
+        already_compiled = _RecordingArtifact()
+        result = engine.execute(already_compiled)
+        assert compiler.compiled == [expr, expr]
+        assert already_compiled.calls == ["table"]
+        assert result == "table"
