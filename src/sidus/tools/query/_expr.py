@@ -88,7 +88,7 @@ class Expr(BaseModel):
             This expression first, then each descendant.
         """
         yield self
-        for name in type(self).model_fields:  # pylint: disable=not-an-iterable
+        for name in list(type(self).model_fields):  # pylint: disable=not-an-iterable
             value = getattr(self, name, None)
             children = value if isinstance(value, tuple) else (value,)
             for child in children:
@@ -415,7 +415,7 @@ class _ColumnClause(Expr):
         if isinstance(reduction, Agg):
             return reduction
         #
-        column_data = {k: v for k, v in out.items() if k not in cls.model_fields}
+        column_data = {k: v for k, v in out.items() if k not in list(cls.model_fields)}
         #
         overlap = [k for k in column_data if k in column]
         if overlap:
@@ -440,7 +440,7 @@ class _ColumnClause(Expr):
         """
         column = cls._get_column(out)
         #
-        out = {k: v for k, v in out.items() if k in cls.model_fields}
+        out = {k: v for k, v in out.items() if k in list(cls.model_fields)}
         out.update(column=column)
         #
         return out

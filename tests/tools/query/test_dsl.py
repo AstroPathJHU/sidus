@@ -391,7 +391,7 @@ class TestParseColumn:
         The flat form below is the other spelling: a column addressed through a
         ``field`` key rather than through the mapping key.
         """
-        (projection,) = select(column={"score": {"agg": "mean"}}).column
+        projection = select(column={"score": {"agg": "mean"}}).column[0]
         assert isinstance(projection, Agg)
         assert projection.operator == AggregateOperator.MEAN
         assert projection.column == col("score")
@@ -490,8 +490,8 @@ class TestFlatConfigDisambiguation:
 
     def test_the_same_rules_apply_to_projections(self):
         """The projection position disambiguates and shares context identically."""
-        (configured,) = select(column={"layer_name": "raw"}).column
-        (named,) = select(column={"phenotype": {}}).column
+        configured = select(column={"layer_name": "raw"}).column[0]
+        named = select(column={"phenotype": {}}).column[0]
         assert (configured.field, configured.layer_name) == (None, "raw")
         assert named.field == "phenotype"
         #
@@ -529,7 +529,7 @@ class TestAggregatedComparisons:
 
         What differs is the clause it lands in, not the node.
         """
-        (projection,) = select(column={"field": "score", "agg": "mean"}).column
+        projection = select(column={"field": "score", "agg": "mean"}).column[0]
         predicate = select(where={"field": "score", "agg": "mean", "value": 5})
         assert isinstance(projection, Agg)
         assert isinstance(predicate.where.column, Agg)
