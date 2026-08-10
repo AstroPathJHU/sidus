@@ -1,7 +1,7 @@
 """The AnnData backend: resolves and evaluates the query IR against AnnData.
 
 Everything that knows about AnnData's storage layout lives here, so the IR in
-:mod:`~._expr` stays neutral.
+:mod:`sidus.tools.query._expr` stays neutral.
 
 Columns are resolved against a *schema* when the plan is compiled, and the
 resulting :class:`~.CompiledExpr` is executed against
@@ -51,17 +51,28 @@ def get_query_keys(
 ) -> ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None:
     """Resolve the AnnData location holding ``column``'s field.
 
+    Two coordinates gate the lookup before it happens, and both must pass:
+    ``element_id`` against the column's ``table_name``, and the table's
+    :term:`datatype_key` (``get_sidus_keys(table)[0]``) against the column's
+    ``dtype``. Each gate is satisfied when either side is unset or the two
+    match, so a column carrying neither coordinate resolves against any table.
+    A gate that fails means the column addresses a different table.
+
     Args:
         column: The column to resolve.
         table: Table to search for the column's ``field``.
-        element_id: Table element key being evaluated. When both this and the
-            column's ``table_name`` are set, a mismatch means the column does
-            not apply to this table.
-        strict: Whether a missing field raises instead of returning ``None``.
+        element_id: Table element key being evaluated, matched against the
+            column's ``table_name``.
+        strict: Whether a column that does not apply, or a missing field,
+            raises instead of returning ``None``.
 
     Returns:
         The resolved table value location, such as ``A.obs`` or ``A.var``, or
         ``None`` when this column does not apply to the table.
+
+    Raises:
+        CompileError: If ``strict`` and either gate fails, naming the column
+            key, table key, ``table_name`` and ``dtype`` that were asked for.
     """
     if (None in (element_id, column.table_name) or element_id == column.table_name) and (
         None in (get_sidus_keys(table)[0], column.dtype)
@@ -99,14 +110,24 @@ class _AnnDataExpr(CompiledExpr):
         Args:
             table: The table to resolve against.
             expr: The column being read.
-            query_axis: The axis being selected along. This determines the output shape
-                of the query, which is not necessarily the same as the column's ``axis``.
-                See :class:`~.CompiledExpr` docstring for details.
+            query_axis: The axis the result aligns to, which determines the output
+                shape of the query. The column's own ``axis`` -- the axis its data
+                comes from -- is resolved from the storage location, so a
+                ``var``-identified feature read on an obs query keeps ``axis="var"``
+                and gains an ``index``. See :class:`~.CompiledExpr` for details.
+
+        Returns:
+            An artifact carrying the resolved ``table_key``, ``column_key``,
+            ``axis``, ``query_axis`` and ``index``, and an identity ``fn`` for
+            the caller to replace with the read.
 
         Raises:
             NotImplementedError: If the column resolves to ``obsp`` or ``varp``.
                 These are pairwise matrices over one axis and could be implemented in
                 the future, but are not currently supported.
+            CompileError: If a cross-axis identifier is absent from the frame
+                column or axis names it is looked up in
+                (:attr:`~.CompileError.MISSING_FIELD`).
         """
         table_key = get_query_keys(expr, table, strict=True)
         #
@@ -190,11 +211,10 @@ class _AnnDataSelector:
     def data_from_table(
         self, table: AnnData
     ) -> pd.api.extensions.ExtensionArray | np.ndarray | ak.Array:
-        """Return the data ``column`` addresses in ``table``.
+        """Return the data this selector's expression addresses in ``table``.
 
         Args:
             table: The table to read from.
-            expr: The expression to evaluate.
 
         Returns:
             The values, not copied: a pandas extension array for metadata, an
@@ -240,6 +260,7 @@ class _OperatorEvaluator:
         Operator.BITWISE_AND: np.bitwise_and,
         Operator.BITWISE_OR: np.bitwise_or,
     }
+    """Element-wise callables for numpy arrays, also used for ragged reads."""
 
     PANDAS_OPERATORS: ClassVar[dict[Operator, Callable[..., Any]]] = {
         Operator.EQ: operator.eq,
@@ -251,6 +272,11 @@ class _OperatorEvaluator:
         Operator.BITWISE_AND: operator.and_,
         Operator.BITWISE_OR: operator.or_,
     }
+    """Element-wise callables for pandas containers.
+
+    ``IN``, ``NOT_IN`` and ``BETWEEN`` are handled through the pandas methods
+    in :meth:`_eval_pandas`.
+    """
 
     @staticmethod
     def _eval_numpy(array: np.ndarray, op: Operator, value: Any) -> np.ndarray:
@@ -291,7 +317,13 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply ``in`` filter to a ragged array, filter choosen from array's first value."""
+        """Apply an ``in`` filter to a ragged array.
+
+        The strategy comes from the first filter value's type: strings go
+        through ``ak.str.is_in``, numbers through numpy when every row has the
+        same length, and anything else builds the mask by OR-ing element-wise
+        equality against each filter value.
+        """
         if isinstance(value[0], str):
             return ak.str.is_in(values, value)  # pylint: disable=no-member
         # A regular array can go through numpy directly.
@@ -315,7 +347,14 @@ class _OperatorEvaluator:
 
     @staticmethod
     def evaluate(data: Any, op: Operator, value: Any) -> Any:
-        """Apply ``op`` to ``data``, dispatching on the container type."""
+        """Apply ``op`` to ``data``, dispatching on the container type.
+
+        Returns:
+            The comparison result in the container family ``data`` arrived in:
+            a ``Series`` for a ``Series``, a boolean array for any other pandas
+            container, an ``ak.Array`` for a ragged read, and a numpy array
+            otherwise.
+        """
         if isinstance(data, (pd.Series, pd.api.extensions.ExtensionArray)):
             return _OperatorEvaluator._eval_pandas(data, op, value)
         if isinstance(data, ak.Array):
@@ -342,7 +381,16 @@ class _LogicalEvaluator:
 
     @staticmethod
     def axes(operands: tuple[_AnnDataExpr, ...]) -> Literal["obs", "var"] | None:
-        """Return the axes of the operands, ignoring scalars."""
+        """Return the one axis the operands resolve on, ignoring unaligned ones.
+
+        Returns:
+            The axis shared by every aligned operand, or ``None`` when every
+            operand is unaligned -- a layer or other two-dimensional read.
+
+        Raises:
+            CompileError: If the operands resolve on more than one axis
+                (:attr:`~.CompileError.MIXED_AXIS`).
+        """
         axes = {operand.axis for operand in operands if operand.axis is not None}
         if len(axes) > 1:
             raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes)))
@@ -356,7 +404,17 @@ class _LogicalEvaluator:
 
     @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
-        """The logical operator applied to the operands' data, dispatching on data type."""
+        """Apply ``op`` to the operands' data, dispatching on the container type.
+
+        ``NOT`` short-circuits on the first operand: it inverts that operand's
+        result and the remaining operands are never evaluated. The binary
+        operators evaluate every operand and reduce the results left to right.
+
+        Raises:
+            CompileError: If two or more operands are ragged with layouts that
+                cannot be combined element-wise
+                (:attr:`~.CompileError.MIXED_SOURCE`).
+        """
         if op is LogicalOperator.NOT:
             return ~operands[0](data)
         #
@@ -392,7 +450,19 @@ class _AggEvaluator:
     def return_kind(
         op: AggregateOperator, operand: _AnnDataExpr
     ) -> tuple[Literal["mask", "values", "scalar"], Literal["obs", "var"] | None]:
-        """Return the kind of result an aggregation produces."""
+        """Return the kind of result an aggregation produces, and its axis.
+
+        ``ANY``/``ALL`` keep the result usable as a filter (``"mask"``);
+        ``MEAN`` marks it ``"values"``. What the result aligns to depends on
+        the operand:
+
+        - **ragged** -- the ragged dimension collapses, leaving the operand's
+          own axis.
+        - **unaligned mask** (``axis`` is ``None``) -- the axis that is not
+          being selected on collapses, leaving the operand's ``query_axis``.
+        - **flat** -- already one value per entity, so the result is
+          ``("scalar", None)``.
+        """
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
         kind = SpatialCONST.MASK if reduces_to_mask else QueryCONST.VALUES
         if operand.is_awkfield:
@@ -408,8 +478,22 @@ class _AggEvaluator:
         operand_axis: int | None,
         operand_kind: Literal["mask", "values", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-    ) -> Callable[..., Any]:
-        """Evaluate an aggregation expression in the context of an AnnData object."""
+    ) -> ak.Array | np.ndarray | np.generic:
+        """Reduce ``data`` with ``op``, dispatching on the operand's alignment.
+
+        Args:
+            data: The operand's result.
+            op: The reduction to apply.
+            operand_axis: The axis the operand's data comes from, ``None`` for
+                a layer or other two-dimensional read.
+            operand_kind: How the operand's result may be used downstream.
+            query_axis: The axis the result aligns to.
+
+        Returns:
+            The reduced result: an ``ak.Array`` with one value per row for a
+            ragged operand, an array along ``query_axis`` for an unaligned
+            mask, and a scalar for an operand that is already flat.
+        """
         if isinstance(data, ak.Array):
             return _AggEvaluator.AWK_AGG[op](data, axis=1)
         #
@@ -429,7 +513,6 @@ class _SelectEvaluator:
 
         Args:
             plan: The selection being compiled or executed.
-            owner: Whichever of the compiler or the engine is refusing.
 
         Raises:
             NotImplementedError: If ``plan`` carries a ``groupby``. The IR accepts
@@ -471,11 +554,16 @@ class _SelectEvaluator:
         Args:
             plan: The selection being compiled or executed.
             columns: A tuple of compiled columns, or ``None`` if no columns are projected.
-            query_axis: The axis being selected along.
+            _query_axis: Accepted and unused, reserved for alignment checks
+                between the columns and the axis being selected along.
             mask: The mask expression, or ``None`` if no mask is applied.
 
         Raises:
-            NotImplementedError: If the plan is not executable against AnnData.
+            NotImplementedError: If the plan carries a ``groupby``.
+            CompileError: If ``mask`` is not a boolean mask
+                (:attr:`~.CompileError.NOT_A_MASK`), or if it is ragged while a
+                projected column is flat
+                (:attr:`~.CompileError.RAGGED_FILTER`).
         """
         _SelectEvaluator._refuse_groupby(plan)
         #
@@ -555,7 +643,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
     Columns are resolved against ``table`` at compile time, which is what
     determines each node's axis and raggedness. The resulting artifact is then
-    reusable against any table sharing that table.
+    reusable against any table sharing that schema.
 
     Args:
         table: A representative table used to resolve columns.
@@ -677,12 +765,12 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution
     -- the split a SQL backend makes between statement compilation and the
     connection that runs statements. :meth:`compile` and :meth:`execute` are
-    the general-purpose entry points; :meth:`filter_masks` and :meth:`select`
-    implement the :class:`~.QueryEngine` seam
-    the front end is written against.
+    the general-purpose entry points; :meth:`select_masks` and
+    :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end
+    is written against.
 
     Args:
-        table: The table queries run against, also used to resolve columns at
+        data: The table queries run against, also used to resolve columns at
             compile time.
         axis: The axis queries join on.
     """
@@ -756,10 +844,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         carries it, and the query does not already constrain the sample key. A
         table with no sample column at all reads as not carrying it.
 
-        When it does apply, the result is rebuilt from the incoming ``where``
-        plus the new sample filter -- any projection or grouping is dropped.
-        That is invisible to :class:`TablesFilter`, which reads only ``where``,
-        but makes this unsafe to reuse for a query whose other clauses matter.
+        When it does apply, the result is a copy whose ``where`` is the
+        incoming filter AND-joined with a comparison on the table's sample key.
+        :meth:`~.Query.masks_from_query` is the caller this is written for; it
+        reads the filter off the returned selection.
         """
         selectable = self._as_select(expr)
         sample_key = get_sidus_keys(self.data)[2]
