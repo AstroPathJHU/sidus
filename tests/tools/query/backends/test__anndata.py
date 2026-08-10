@@ -24,6 +24,28 @@ from sidus.tools.query.backends._anndata import AnnDataEngine, _AnnDataExpr, _An
 from sidus.tools.query.dsl import agg, and_, col, not_, or_, select, where
 
 
+class TestGetQueryKeys:
+    """Resolving a column to the AnnData location holding its field."""
+
+    @pytest.mark.parametrize(
+        ("table_name", "dtype", "element_id"),
+        [
+            pytest.param("other", None, "this", id="table-name-addresses-another-table"),
+            pytest.param(None, "protein", None, id="dtype-addresses-another-datatype"),
+        ],
+    )
+    def test_a_column_that_does_not_apply_resolves_to_none(
+        self, mock_adata, table_name, dtype, element_id
+    ):
+        """A failed gate means the column addresses elsewhere, not an error.
+
+        Raising instead is opt-in through ``strict``, which
+        ``TestColumnSelection`` covers.
+        """
+        column = col("score", table_name=table_name, dtype=dtype)
+        assert backend.get_query_keys(column, mock_adata, element_id=element_id) is None
+
+
 class TestWhereEvaluation:
     """Comparisons lower to masks over the addressed column."""
 
@@ -109,6 +131,19 @@ class TestJoinEvaluation:
             where(field="gene_id", value=["ENSG1"]),
         )
         with pytest.raises(CompileError, match="not found in table key"):
+            AnnDataEngine(mock_adata).compile(mixed)
+
+    def test_rejects_operands_that_resolve_on_different_axes(self, mock_adata):
+        """Both sides resolve here, and the axes they resolve on disagree.
+
+        ``varm`` is var-aligned wherever the query joins, so the conflict shows
+        up as mixed axes rather than as a field the obs frame does not hold.
+        """
+        mixed = and_(
+            where(field="score", value=1, operator="gt"),
+            where(field="loadings", table_key="varm", value=1, operator="gt"),
+        )
+        with pytest.raises(CompileError, match="different axes"):
             AnnDataEngine(mock_adata).compile(mixed)
 
     @pytest.mark.parametrize(
@@ -221,6 +256,20 @@ class TestColumnSelection:
         """A column addressed at another datatype names nothing here."""
         with pytest.raises(CompileError, match="is not valid for table key"):
             AnnDataEngine(mock_adata).compile(col("group", dtype="protein"))
+
+    @pytest.mark.parametrize(
+        ("field", "table_key"),
+        [
+            pytest.param("obsp_matrix", "obsp", id="obsp"),
+            pytest.param("varp_matrix", "varp", id="varp"),
+        ],
+    )
+    def test_a_pairwise_matrix_is_not_a_selectable_location(
+        self, mock_adata, field, table_key
+    ):
+        """A pairwise matrix spans one axis twice, which no read is shaped for."""
+        with pytest.raises(NotImplementedError, match="not supported for selection"):
+            AnnDataEngine(mock_adata).compile(col(field, table_key=table_key))
 
     def test_a_column_named_only_by_its_coordinates(self, mock_adata):
         """``field=None`` names the column its other coordinates point at.
@@ -499,6 +548,32 @@ class TestSelectEvaluation:
         with pytest.raises(CompileError, match="no columns and no filter"):
             AnnDataEngine(mock_adata).compile(Select())
 
+    def test_a_filter_that_produces_values_rather_than_a_mask_is_rejected(self, mock_adata):
+        """``mean`` reduces to a value, and a value selects nothing.
+
+        ``any``/``all`` are the reductions that stay usable as a filter, which
+        ``TestRaggedReduction`` covers.
+        """
+        plan = Select(
+            column=(col("score"),),
+            where=Agg(column=col("score"), operator=AggregateOperator.MEAN),
+        )
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            AnnDataEngine(mock_adata).compile(plan)
+
+    def test_a_mask_narrows_a_whole_layer_read_along_the_join_axis(self, mock_adata):
+        """A whole-layer read keeps both axes, so the mask picks out a submatrix.
+
+        The read is unaligned -- it spans both axes -- so the mask is taken to
+        address the axis being joined on, here ``var``, and the observations
+        come back whole.
+        """
+        plan = Select(column=(col(layer_name="normalized"),))
+        out = AnnDataEngine(mock_adata, axis="var").select_data(
+            plan, mask=np.array([True, False, True])
+        )
+        np.testing.assert_array_equal(out, [[100, 102], [103, 105], [106, 108], [109, 111]])
+
     def test_a_grouped_select_is_refused_even_with_nothing_projected(self, mock_adata):
         """Selecting nothing falls back to the primary matrix, grouped or not.
 
@@ -604,6 +679,81 @@ class TestRaggedSemantics:
         ]
 
     @pytest.mark.parametrize(
+        ("field", "operator", "value", "expected"),
+        [
+            pytest.param(
+                "awk:y",
+                "in",
+                ["i", "g"],
+                [[True], [False, True], [False, False, False], []],
+                id="strings-go-through-the-arrow-kernel",
+            ),
+            pytest.param(
+                "awk:c",
+                "in",
+                [8, 9],
+                [[False], [False, False], [True, False, True], []],
+                id="numbers-or-together-element-wise-equality",
+            ),
+            pytest.param(
+                "awk:c",
+                "not_in",
+                [8, 9],
+                [[False], [False, True], [False, False, False], []],
+                id="not-in-inverts-the-membership-mask",
+            ),
+        ],
+    )
+    def test_membership_over_a_ragged_field_keeps_the_layout(
+        self, mock_adata_awkward, field, operator, value, expected
+    ):
+        """Membership filters are element-wise, and missing elements read False.
+
+        The filter values' type picks the strategy: strings go through
+        ``ak.str.is_in`` and numbers through element-wise equality, since the
+        fixture's rows have differing lengths.
+        """
+        out = AnnDataEngine(mock_adata_awkward).execute(
+            where(field=field, value=value, operator=operator)
+        )
+        assert ak.to_list(out) == expected
+
+    def test_membership_over_equal_length_rows_is_one_numpy_call(self, mock_adata_awkward):
+        """Rows of one length are rectangular, so numpy filters them directly.
+
+        The fixture's own rows are ``[1, 2, 3, 0]`` long, which cannot take
+        this route.
+        """
+        mock_adata_awkward.obsm["even"] = ak.Array(
+            [
+                [{"a": 1}, {"a": 2}],
+                [{"a": 5}, {"a": 6}],
+                [{"a": 4}, {"a": 0}],
+                [{"a": 3}, {"a": 9}],
+            ]
+        )
+        out = AnnDataEngine(mock_adata_awkward).execute(
+            where(field="even:a", value=[4, 5], operator="in")
+        )
+        assert ak.to_list(out) == [
+            [False, False],
+            [True, False],
+            [True, False],
+            [False, False],
+        ]
+
+    @pytest.mark.parametrize("value", [None, "*"], ids=["none", "wildcard"])
+    def test_a_no_op_predicate_over_a_ragged_field_matches_the_row_lengths(
+        self, mock_adata_awkward, value
+    ):
+        """An unconstrained filter is all-True, one entry per ragged element."""
+        mock_adata_awkward.obsm["even"] = ak.Array(
+            [[{"a": 1}], [{"a": 2}, {"a": 3}], [{"a": 4}, {"a": 5}, {"a": 6}], []]
+        )
+        out = AnnDataEngine(mock_adata_awkward).execute(where(field="even:a", value=value))
+        assert ak.to_list(out) == [[True], [True, True], [True, True, True], []]
+
+    @pytest.mark.parametrize(
         ("value_a", "value_c", "expected"),
         [
             pytest.param(
@@ -663,7 +813,7 @@ class TestRaggedSemantics:
         """A flat obs mask is broadcast across each ragged row, not reduced.
 
         The combined artifact reports the *ragged* operand's source, which is
-        what tells ``filter_masks`` there is element-level detail to return
+        what tells ``select_masks`` there is element-level detail to return
         alongside the reduced mask.
         """
         plan = and_(
