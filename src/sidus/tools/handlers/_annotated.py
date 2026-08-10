@@ -91,6 +91,7 @@ class AnnotatedHandler(DataHandlerBase):
         if not column:
             common_mask = slice(None) if common_mask is None else common_mask
             if isinstance(common_mask, ak.Array):
+                # pylint: disable=no-member
                 common_mask = ak.any(common_mask, axis=1).to_numpy()
             common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
             return anno.loc[common_mask]
