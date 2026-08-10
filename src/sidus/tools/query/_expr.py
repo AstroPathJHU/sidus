@@ -379,8 +379,8 @@ class _ColumnClause(Expr):
 
     OVERLAPPING_FIELDS: ClassVar[str] = (
         "Cannot specify a field in both a 'column' mapping and in "
-        "the flattened fields for clauses. Got column:'%r' and flattened "
-        "fields: %r"
+        "the flattened fields for clauses. Got column:%r and flattened "
+        "fields:%r"
     )
     """Message raised when a coordinate is given both nested and flattened."""
 

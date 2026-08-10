@@ -10,7 +10,7 @@ Every member declares a canonical lower-case value, and the two alias enums
 declare a second, symbolic spelling as well, so ``GE`` answers to ``"ge"`` and
 to ``">="``. Construction is case-insensitive, which lets raw user input be
 resolved by calling the enum at each call site. The alias is stored on the
-member as :attr:`~.BaseStrEnumWithAlias.group`.
+member as and `alias` attribute.
 
 The two alias vocabularies overlap: ``"&"`` and ``"|"`` name ``BITWISE_AND``
 and ``BITWISE_OR`` on :class:`~.Operator`, and ``AND`` and ``OR`` on
@@ -125,7 +125,7 @@ class LogicalOperator(BaseStrEnumWithAlias):
             return None
         value = value.lower() if isinstance(value, str) else value
         for member in cls:
-            if value in (member, member.value, member.group):
+            if value in (member, member.value, member.alias):
                 return member
         return None
 

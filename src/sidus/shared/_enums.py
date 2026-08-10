@@ -1,9 +1,6 @@
 """Base string enum classes shared across ``sidus``.
 
-Kept free of array/storage dependencies so that modules which must stay
-backend-neutral -- notably the query expression IR in
-:mod:`sidus.tools.query._expr` -- can import these without pulling in
-``anndata``. See ``tests/tools/query/test__compiler.py``.
+Tests for usage are in the implemented enums for :mod:`~.query._types`.
 """
 
 from enum import StrEnum
@@ -50,18 +47,18 @@ class BaseStrEnum(StrEnum):
 class BaseStrEnumWithAlias(BaseStrEnum):
     """Base class for query operators and logical operators.
 
-    The group attribute is used to store an alias for the operator,
+    The alias attribute is used to store an alias for the operator,
     which can be used for user-facing representations of the operator.
     """
 
     def __new__(cls, value: str, alias: str):
-        """Create a new enum member with the given value and group."""
+        """Create a new enum member with the given value and alias."""
         member = str.__new__(cls, value)
         member._value_ = value
-        member.group = alias
+        member.alias = alias
         return member
 
-    group: str
+    alias: str
 
     @classmethod
     def _missing_(cls, value: str | Self) -> Self:
@@ -75,15 +72,15 @@ class BaseStrEnumWithAlias(BaseStrEnum):
         """
         value = value.lower() if isinstance(value, str) else value
         for member in cls:
-            if value in (member.value, member.group):
+            if value in (member.value, member.alias):
                 return member
         #
         formatted_members = [member.value for member in cls]
-        formatted_groups = [member.group for member in cls]
+        formatted_aliases = [member.alias for member in cls]
         #
         msg = (
             f"Invalid query operator {value!r} of type {type(value)!r}. "
             f"Expected one of {formatted_members!r} or one of "
-            f"{formatted_groups!r}."
+            f"{formatted_aliases!r}."
         )
         raise ValueError(msg)

@@ -115,6 +115,3 @@ makes `_apply_mask` treat the frame as spanning both axes and attempt `values[:,
 | Item | Note |
 | --- | --- |
 | `Operator.BITWISE_AND` / `BITWISE_OR` | Present in every dispatch map but raise at execution: `TypeError: unsupported operand type(s) for &: 'NumpyExtensionArray' and 'int'`. Shipped operators that do not work |
-
----
-

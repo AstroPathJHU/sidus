@@ -151,11 +151,9 @@ class QueryCONST:
     DTYPE: ClassVar[str] = "dtype"
     ALIAS: ClassVar[str] = "alias"
     COLUMN: ClassVar[str] = "column"
-    COLUMNS: ClassVar[str] = "columns"
-    GROUPS: ClassVar[str] = "groups"
     GROUPBY: ClassVar[str] = "groupby"
     #
-    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, COLUMNS, WHERE, GROUPS, GROUPBY)
+    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY)
     """Clause names the loose keyword form accepts.
     Two are spellings rather than fields: ``column`` for ``columns``, and ``groups``
     for a second filter. Stated here so callers splitting a flat configuration ask this
