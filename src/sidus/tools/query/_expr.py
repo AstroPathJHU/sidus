@@ -138,10 +138,10 @@ class ValueExpression(Expr):
     @classmethod
     def from_entry(
         cls,
-        column: str | Column | None = None,
+        column: str | Projection | None = None,
         reduction: str | AggregateOperator | Agg | None = None,
-        **kwargs,
-    ) -> ValueExpression:
+        **kwargs: Any,
+    ) -> Projection:
         """Build the projection one raw ``field -> config`` entry describes.
 
         One entry may name a bare column, a column plus the coordinates that
@@ -195,8 +195,8 @@ class Alias(ValueExpression):
 
     An alias supplies the output name a projection is read under, which lets
     two reductions over the same column sit side by side. The wrapped
-    expression may be any member of :data:`~.Expression`, including a
-    :class:`~.Select`, so a subquery is expressible.
+    expression may be any member of :data:`~.Expression`, so a predicate is
+    nameable alongside a value.
 
     Args:
         expression: The expression being named.
@@ -579,7 +579,7 @@ class Where(_ColumnClause, PredicateExpression):
         return out
 
     @staticmethod
-    def _is_between_invalid(operator: Operator, value: Sequence[Number]) -> bool:
+    def _is_between_invalid(operator: Operator, value: Any) -> bool:
         """Return whether the value is invalid for a BETWEEN operator.
 
         Args:
@@ -717,7 +717,7 @@ class Join(PredicateExpression):
     @classmethod
     def safe_join(
         cls,
-        operands: Predicate | tuple[Predicate, ...],
+        operands: Predicate | Sequence[Predicate | None] | None,
         operator: LogicalOperator | str = LogicalOperator.AND,
     ) -> Predicate | None:
         """Join the operands, collapsing the arities a :class:`~.Join` refuses.
@@ -824,7 +824,7 @@ class Select(Expr):
     )
 
     @classmethod
-    def _columns_from_where(cls, clause: _ClauseT, data: dict[str, Any]) -> Any:
+    def _columns_from_where(cls, clause: _ClauseT, data: dict[str, Any]) -> tuple[Any, ...]:
         """Split the columns out of a clause that arrived as comparisons.
 
         A projection or a grouping may arrive as :class:`~.Where` nodes, because
@@ -855,9 +855,7 @@ class Select(Expr):
             return tuple(obj)
         if obj is None or (not isinstance(obj, Expr) and not obj):
             return ()
-        obj: tuple[Predicate, ...] | tuple[Projection, ...] | None = (
-            obj if isinstance(obj, tuple) else (obj,)
-        )
+        obj = obj if isinstance(obj, tuple) else (obj,)
         if not all(isinstance(col, Where) for col in obj):
             return obj
         #
@@ -934,9 +932,9 @@ Projection = Annotated[Column | Agg | Alias, Field(discriminator=QueryCONST.KIND
 """Evaluates to a value or a projection of the data."""
 
 Expression = Annotated[
-    Column | Alias | Where | Join | Agg | Select, Field(discriminator=QueryCONST.KIND)
+    Column | Alias | Where | Join | Agg, Field(discriminator=QueryCONST.KIND)
 ]
-"""Any expression in a query plan, whether it produces a value or a mask."""
+"""Any expression a clause can own, whether it produces a value or a mask."""
 
 for _model in (Alias, Join, Where, Agg, Select):
     _model.model_rebuild()

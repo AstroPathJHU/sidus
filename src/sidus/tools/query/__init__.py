@@ -2,6 +2,7 @@
 
 from sidus.tools.query._expr import (
     Agg,
+    Alias,
     Column,
     Expr,
     Expression,
@@ -16,6 +17,7 @@ from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, query, select
 
 __all__ = [
     "Agg",
+    "Alias",
     "Column",
     "Expr",
     "Expression",

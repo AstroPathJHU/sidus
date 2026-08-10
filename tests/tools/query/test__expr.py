@@ -61,6 +61,11 @@ class TestExprTraversal:
         column = Column(field="score")
         assert column.alias("s") == Alias(expression=column, name="s")
 
+    def test_a_predicate_can_be_aliased(self):
+        """``alias`` is defined on the base, so a predicate is nameable too."""
+        predicate = Where(column=Column(field="a"), value=1)
+        assert predicate.alias("x") == Alias(expression=predicate, name="x")
+
 
 class TestExprConfigKeys:
     """A node reports the keys that configure it."""

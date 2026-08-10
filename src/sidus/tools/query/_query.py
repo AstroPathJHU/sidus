@@ -313,7 +313,8 @@ class Query(RootModel[Select]):
 
         Args:
             table: The table to select from.
-            column: The column query, in any shape :data:`QueryInput` allows.
+            column: The column to project, as a field name, a built projection,
+                or a mapping of column coordinates.
             mask: A mask aligned to ``axis`` restricting the selection.
             axis: The axis being selected along.
             **kwargs: Additional keys for the added column query.
