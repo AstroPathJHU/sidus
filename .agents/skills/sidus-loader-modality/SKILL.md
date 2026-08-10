@@ -1,11 +1,11 @@
 ---
 name: sidus-loader-modality
-description: Add or modify Sidus data loaders and modality support. Use when working on Visium, Xenium, AstroPath, path reference classes, LoadProject mappings, loader kwargs, or SpatialData/AnnData loading behavior.
+description: Add or modify Sidus data loaders and modality support. Use when working on Visium, Xenium, AstroPath, path reference classes, LoadProject mappings, loader kwargs, or SpatialData/AnnData loading behavior in the `src/sidus/io/` directory.
 ---
 
 # Sidus Loader and Modality Work
 
-Use this skill when changing loader behavior or adding modality support.
+Use this skill when changing loader behavior or adding modality support. Do use this skill unless the requested change explicitly affects data loaders or makes changes to the `src/sidus/io/` directory.
 
 ## 1. Inspect existing loader patterns
 

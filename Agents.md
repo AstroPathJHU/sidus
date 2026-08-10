@@ -8,8 +8,7 @@ Use these rules for work in this repository.
 
 ## Package architecture
 
-- `sidus` is a spatial-omics Python package built around `SpatialData` and
-  `AnnData` objects.
+- `sidus` is a spatial-omics Python package built around `SpatialData` and `AnnData` objects.
 - Core package areas are:
   - `src/sidus/io`
   - `src/sidus/tools`
@@ -19,40 +18,22 @@ Use these rules for work in this repository.
   - `src/sidus/preprocessing`
   - `src/sidus/shared`
   - `src/sidus/logging`
-- Package import intentionally imports `sidus.shared._spatialdata_patch` from
-  `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove,
-  delay, or make this import optional unless the package design changes.
+- Package import intentionally imports `sidus.shared._spatialdata_patch` from `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove, delay, or make this import optional unless the package design changes.
 
 ## Core data conventions
 
-- Preserve table and element naming conventions based on `sampleid` prefixes,
-  commonly `sampleid_<id>_<label>`.
-- Use `sidus_element_label()` from `src/sidus/utils/sdata_utils.py` and
-  `resolve_elements()` from `src/sidus/tools/elements/_resolver.py` rather than
-  creating parallel lookup logic.
-- Loaders must call `update_sidus_attrs()` so tables carry `datatype_key`,
-  `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`.
-- Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`,
-  infers behavior from these attrs. Treat metadata drift as a breaking change.
-- For Sidus element resolver/config/test tasks under `src/sidus/tools/elements/`
-  or `tests/tools/elements/`, do not load `sidus-loader-modality` unless the
-  requested change explicitly affects data loaders, modality support,
-  `LoadProject`, path reference classes, or loader kwargs.
+- Preserve table and element naming conventions based on `sampleid` prefixes, commonly `sampleid_<id>_<label>`.
+- Use `sidus_element_label()` from `src/sidus/utils/sdata_utils.py` and `resolve_elements()` from `src/sidus/tools/elements/_resolver.py` rather than creating parallel lookup logic.
+- Loaders must call `update_sidus_attrs()` so tables carry `datatype_key`, `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`.
+- Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`, infers behavior from these attrs. Treat metadata drift as a breaking change.
 
 ## Preferred implementation patterns
 
-- Keep public module functions as thin wrappers around classes. Example:
-  `analysis.metrics.score_vars()` delegates to
-  `GetMetrics`.
-- Prefer the typed handlers in `sidus.tools.handlers` (`ShapesHandler`,
-  `PointsHandler`, `ImageHandler`, and `TablesHandler`) for behavior tied to
-  SpatialData elements or tables.
-- Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
-  plotting code should call `ensure_backend()` where nearby code expects it.
+- Keep public module functions as thin wrappers around classes. Example: `analysis.metrics.score_vars()` delegates to `GetMetrics`.
+- Prefer the typed handlers in `sidus.tools.handlers` (`ShapesHandler`, `PointsHandler`, `ImageHandler`, and `TablesHandler`) for behavior tied to SpatialData elements or tables.
+- Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive plotting code should call `ensure_backend()` where nearby code expects it.
 - When an input-classification defect originates in a shared predicate or helper, fix it at that shared seam; do not add a model-local guard solely to compensate.
-- Never add Co-Authored-By: AI assistant trailer to commit messages
 
 ## Finish criteria
 
-Before completing a code change, verify that naming conventions, sidus table
-attrs, public wrappers, tests, and related documentation still agree.
+Before completing a code change, verify that naming conventions, sidus table attrs, public wrappers, tests, and related documentation still agree.
