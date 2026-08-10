@@ -104,12 +104,11 @@ log_cli_level = "INFO"
 log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)s)"
 log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 markers =["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
+addopts = "--doctest-modules"
 
 [tool.coverage.run]
-omit = [
-    # omit anything in a .local directory anywhere
-    "*/_docs/*",
-]
+# omit anything in the _docs documenter directory
+omit = ["*/_docs/*"]
 
 [tool.pylint.main]
 extension-pkg-allow-list = ["cv2", "torch"]
