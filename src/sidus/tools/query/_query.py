@@ -1,11 +1,11 @@
 """User-facing query configuration.
 
-:class:`Query` wraps a :class:`~sidus.tools.query._expr.Select` map with the
+:class:`Query` wraps a :class:`~sidus.tools.query._expr.Select` root with the
 provenance the element-resolution machinery depends on, and accepts the loose
 input shapes users write. :class:`QueryNormalizer` splits a flat keyword
 configuration into its query part and everything else.
 
-The map itself is the IR; nothing here evaluates it.
+The root itself is the IR; nothing here evaluates it.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -16,28 +16,44 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    RootModel,
+    model_serializer,
+    model_validator,
+)
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from sidus.shared._constants import DCONST, AnnDataCONST, QueryCONST
-from sidus.tools.query._expr import Column, Expr, Join, Select, ValueExpression, Where
-from sidus.tools.query._types import LogicalOperator
+from sidus.tools.query._expr import (
+    Column,
+    Expr,
+    Join,
+    Select,
+    ValueExpression,
+    Where,
+    _ClauseT,
+)
+from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._base import QueryEngine
 
 
-class Query(BaseModel):
+class Query(RootModel[Select]):
     """One immutable, normalized table query.
 
-    Wraps a :class:`~sidus.tools.query._expr.Select` map. Two queries with
-    equal maps compare equal but keep distinct ``source_token`` values, so the
+    Wraps a :class:`~sidus.tools.query._expr.Select` root. Two queries with
+    equal roots compare equal but keep distinct ``source_token`` values, so the
     resolver can tell "the same config reused" from "two configs that happen to
     match".
 
     Examples:
         >>> Query(column="phenotype", where={"response": ["CR", "PR"]}).fields
         ('phenotype',)
-        >>> Query("phenotype").map.where.is_noop()
+        >>> Query("phenotype").root.where.is_noop()
         True
     """
 
@@ -51,66 +67,56 @@ class Query(BaseModel):
         "Query accepts either one positional configuration or keyword arguments, not both."
     )
 
-    map: Select = Field(default_factory=Select)
     _engine: type[QueryEngine] = PrivateAttr(default=AnnDataEngine)
     _source_token: UUID = PrivateAttr(default_factory=uuid4)
 
     # Unhashable on purpose: ``__eq__`` ignores ``_source_token``, so two
     # equal-but-distinct sources would collide in a set or dict and the
     # resolver's whole point is telling those apart. Columns stay hashable,
-    # which is what ``with_column`` keys its replacement map on.
+    # which is what ``with_column`` keys its replacement root on.
     __hash__ = None
 
-    model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
+    model_config = ConfigDict(frozen=True)
 
-    def __init__(self, config: Any = None, /, **kwargs: Any) -> None:
-        """Build from one positional configuration or from keywords.
-
-        Args:
-            config: A whole configuration in any shape
-                :meth:`~sidus.tools.query._expr.Select.parse` accepts, plus an
-                existing :class:`Query`. Positional-only, and mutually
-                exclusive with ``**kwargs``. The form exists because callers
-                pass an existing query, map, predicate, or field name straight
-                through -- ``Query(existing)``.
-            **kwargs: Clause keys and column coordinates, as a flat mapping.
-
-        Raises:
-            TypeError: If both ``config`` and keywords are given. Merging them
-                has no obvious meaning, and silently preferring one would
-                discard the other.
-        """
-        if config is None:
-            super().__init__(**kwargs)
-            return
-        if kwargs:
-            raise TypeError(self.MIXED_INPUT_ERROR)
-        #
-        super().__init__(**self._build_map(config))
-        if isinstance(config, Query):
-            self._source_token = config.source_token
+    @property
+    def map(self) -> Select:
+        """Return the underlying select root."""
+        return self.root
 
     @model_validator(mode="before")
     @classmethod
-    def _build_map(cls, data: Any) -> Any:
-        """Accept a map, another query, a loose config, or a bare predicate.
+    def _build_root(cls, data: Any) -> Any:
+        """Accept a root, another query, a loose config, or a bare predicate.
 
-        Called by the constructor as well, so the positional and keyword forms
-        cannot drift apart. Any clause may itself be given as a whole query --
-        ``column=Query(field="gene")`` -- and narrowing those is the only part
-        of the grammar the map cannot read for itself, the IR knowing nothing
-        about this class.
+        Any clause may itself be given as a whole query, ``column=Query(field="gene")``,
+        and narrowing those is the only part of the grammar the root cannot read for
+        itself, the IR knowing nothing about this class.
         """
         if isinstance(data, Query):
-            return {QueryCONST.MAP: data.map}
+            return data.root
+        if isinstance(data, Select):
+            return data
         if not isinstance(data, Mapping):
-            return {QueryCONST.MAP: Select.parse(data)}
+            return _ParseQueryInput.parse_inputs(column_fields=data)
         #
         config = {
-            key: value.map if isinstance(value, Query) else value
+            key: value.root if isinstance(value, Query) else value
             for key, value in data.items()
         }
-        return config if QueryCONST.MAP in config else {QueryCONST.MAP: Select.parse(config)}
+        #
+        root = config.pop("root", None)
+        if root is not None:
+            if config:
+                raise TypeError(cls.MIXED_INPUT_ERROR)
+            return root
+        column, where, groupby = (
+            config.pop(_ClauseT.COLUMN, None),
+            config.pop(_ClauseT.WHERE, None),
+            config.pop(_ClauseT.GROUPBY, None),
+        )
+        return _ParseQueryInput.parse_inputs(
+            column=column, where=where, groupby=groupby, column_fields=config
+        )
 
     @model_validator(mode="wrap")
     @classmethod
@@ -122,21 +128,29 @@ class Query(BaseModel):
             query_config._source_token = data.source_token
         return query_config
 
+    @model_serializer()
+    def serialize_model(self):
+        """Serialize and return with the root node intact.
+
+        The ensures that it can be revalidated it.
+        """
+        data = self.root.model_dump()
+        return {"root": data}
+
     def __eq__(self, other: object) -> bool:
-        """Compare maps, ignoring provenance.
+        """Compare roots, ignoring provenance.
 
         Two independently supplied configs are equal when they say the same
         thing, but remain distinct *sources*. Pydantic's generated ``__eq__``
-        compares private attributes too, which would make every query unequal
-        to every other.
+        compares private attributes too (see ``_source_token``).
 
         Returns:
-            Whether the maps are equal, or ``NotImplemented`` for a non-query,
+            Whether the roots are equal, or ``NotImplemented`` for a non-query,
             so Python falls back to the other operand's comparison.
         """
         if not isinstance(other, Query):
             return NotImplemented
-        return self.map == other.map
+        return self.root == other.root
 
     def __len__(self) -> int:
         """Return the number of columns this query references."""
@@ -149,7 +163,7 @@ class Query(BaseModel):
         a filter is a predicate, and predicates raise on truth-testing, so the
         chained form failed for every query that filters without projecting.
         """
-        return bool(self.map.column) or self.map.where is not None or bool(self.map.groupby)
+        return bool(self.root.column) or self.root.where is not None or bool(self.map.groupby)
 
     @property
     def source_token(self) -> UUID:
@@ -161,7 +175,7 @@ class Query(BaseModel):
         """Field names of the projected columns, in order."""
         return tuple(
             field
-            for column in self.map.column
+            for column in self.root.column
             for field in (getattr(column, QueryCONST.FIELD, None),)
             if field
         )
@@ -180,7 +194,7 @@ class Query(BaseModel):
             Each referenced :class:`~sidus.tools.query._expr.Column`, in
             depth-first order. A column referenced twice is yielded twice.
         """
-        yield from self.map.iter_clauses(attr=attr)
+        yield from self.root.iter_clauses(attr=attr)
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]
@@ -230,10 +244,10 @@ class Query(BaseModel):
             to a resolved element is the same user-supplied source rather than
             a new one, and attachment is tracked by that token.
         """
-        targets = self.map.iter_columns() if columns is None else columns
+        targets = self.root.iter_columns() if columns is None else columns
         replacements = {column: column.model_copy(update=changes) for column in targets}
         #
-        out = Query(map=self._replace_columns(self.map, replacements))
+        out = Query(self._replace_columns(self.root, replacements))
         # pylint: disable-next=protected-access
         out._source_token = self._source_token
         return out
@@ -281,8 +295,8 @@ class Query(BaseModel):
             query_kwargs.update(name=where)
         #
         new = Where(query_kwargs) if query_kwargs else None
-        updates = Join.safe_join(LogicalOperator.AND, (self.map.where, new))
-        out_query = self.map.model_copy(update={"where": updates})
+        updates = Join.safe_join((self.root.where, new))
+        out_query = self.root.model_copy(update={"where": updates})
         #
         input_query = _engine.on_sampleid(out_query, sampleid)
         return _engine.select_masks(input_query)
@@ -315,11 +329,11 @@ class Query(BaseModel):
         """
         if column is not None or kwargs:
             column_query = ValueExpression.from_entry(column, **kwargs)
-            out_select = self.map.model_copy(
-                update={"column": (column_query, *self.map.column)}
+            out_select = self.root.model_copy(
+                update={"column": (column_query, *self.root.column)}
             )
         else:
-            out_select = self.map
+            out_select = self.root
         _engine = self._engine(table, axis=axis)
         return _engine.select_data(out_select, mask=mask)
 
@@ -335,7 +349,7 @@ class Query(BaseModel):
         Returns:
             The result of the query.
         """
-        return self._engine(table, axis=axis).execute(self.map, table)
+        return self._engine(table, axis=axis).execute(self.root, table)
 
 
 class QueryNormalizer(BaseModel):
@@ -388,4 +402,4 @@ class QueryNormalizer(BaseModel):
         query_config = {
             key: config.pop(key) for key in list(config) if key in Query.QUERY_KEYS
         }
-        return {QueryCONST.QUERY: Query(**query_config), QueryCONST.BASE_CONFIG: config}
+        return {QueryCONST.QUERY: Query(query_config), QueryCONST.BASE_CONFIG: config}

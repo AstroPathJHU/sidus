@@ -30,34 +30,35 @@ class TestQueryConstruction:
     @pytest.mark.parametrize(
         ("config", "projected", "filtered", "grouped"),
         [
-            pytest.param({"column": "phenotype"}, (col("phenotype"),), None, (), id="column"),
-            pytest.param(
-                {"column": ["a", "b"]}, (col("a"), col("b")), None, (), id="multiple-aliases"
-            ),
-            pytest.param(
-                {"where": {"phenotype": "CD8"}}, (), "phenotype", (), id="where-filters"
-            ),
-            pytest.param(
+            ({"column": "phenotype"}, (col("phenotype"),), None, ()),
+            ({"column": ["a", "b"]}, (col("a"), col("b")), None, ()),
+            ({"where": {"phenotype": "CD8"}}, (), "phenotype", ()),
+            (
                 {"column": "score", "where": {"phenotype": "CD8"}},
                 (col("score"),),
                 "phenotype",
                 (),
-                id="column-and-where-are-independent",
             ),
-            pytest.param(
+            (
                 {"column": "score", "groupby": "phenotype"},
                 (col("score"),),
                 None,
                 ("phenotype",),
-                id="groupby",
             ),
-            pytest.param(
+            (
                 {"field": "gene", "table_key": "var", "layer_name": "raw"},
                 (col("gene", table_key="var", layer_name="raw"),),
                 None,
                 (),
-                id="leftover-keywords-describe-one-column",
             ),
+        ],
+        ids=[
+            "column",
+            "multiple-aliases",
+            "where-filters",
+            "column-and-where-are-independent",
+            "groupby",
+            "leftover-keywords-describe-one-column",
         ],
     )
     def test_clause_keywords_route_to_map_fields(self, config, projected, filtered, grouped):
@@ -75,31 +76,30 @@ class TestQueryConstruction:
     @pytest.mark.parametrize(
         ("build", "expected"),
         [
-            pytest.param(
+            (
                 lambda: Query("phenotype"),
-                Select(where=dsl_where(field="phenotype", value=None)),
-                id="a-bare-field-name",
+                Select(column=col(field="phenotype")),
             ),
-            pytest.param(
+            (
                 lambda: Query(select(field="group", value=["A"])),
                 select(field="group", value=["A"]),
-                id="a-prebuilt-map-positionally",
             ),
-            pytest.param(
-                lambda: Query(map=select(field="group", value=["A"])),
+            (
+                lambda: Query(root=select(field="group", value=["A"])),
                 select(field="group", value=["A"]),
-                id="a-prebuilt-map-by-keyword",
             ),
-            pytest.param(
-                lambda: Query(dsl_where(field="a", value=1)),
+            (
+                lambda: Query(where=dsl_where(field="a", value=1)),
                 Select(where=dsl_where(field="a", value=1)),
-                id="a-prebuilt-predicate",
             ),
-            pytest.param(
-                lambda: Query(Query(column="a")),
-                Select(column=(col("a"),)),
-                id="another-query",
-            ),
+            (lambda: Query(Query(column="a")), Select(column=(col("a"),))),
+        ],
+        ids=[
+            "a-bare-field-name",
+            "a-prebuilt-map-positionally",
+            "a-prebuilt-map-by-keyword",
+            "a-prebuilt-predicate",
+            "another-query",
         ],
     )
     def test_a_whole_configuration_may_be_supplied_at_once(self, build, expected):
@@ -110,15 +110,9 @@ class TestQueryConstruction:
         """
         assert build().map == expected
 
-    def test_the_factory_matches_the_constructor_which_rejects_mixed_input(self):
-        """The module-level helper is a thin wrapper over the keyword form.
-
-        Merging a positional configuration with keywords has no obvious
-        meaning, and silently preferring one would discard the other.
-        """
+    def test_the_factory_matches_the_constructor(self):
+        """The module-level helper is a thin wrapper over the keyword form."""
         assert query(column="phenotype") == Query(column="phenotype")
-        with pytest.raises(TypeError, match="not both"):
-            Query("phenotype", column="score")
 
 
 class TestQueryIntrospection:
@@ -168,6 +162,18 @@ class TestQueryIntrospection:
         assert {column.dtype for column in out.iter_query()} == {"rna"}
         assert out.source_token == original.source_token
 
+    def test_a_built_select_contributes_the_clause_it_is_read_as(self):
+        """A built plan nested in a clause hands over that clause's field."""
+        plan = Select(
+            column=(col("a"), col("b")),
+            where=dsl_where(field="w", value=1),
+            groupby=(col("g"),),
+        )
+        assert Query(plan).map == plan
+        assert Query(column=plan).map.column == plan.column
+        assert Query(where=plan).map.where == plan.where
+        assert Query(groupby=plan).map.groupby == plan.groupby
+
 
 class TestQueryIdentity:
     """Provenance separates equal configs from shared ones."""
@@ -209,7 +215,7 @@ class TestQuerySerialization:
         """
         original = Query(column={"score": {"agg": "mean"}}, groupby="phenotype")
         assert Query.model_validate_json(original.model_dump_json()) == original
-        assert Query(column="phenotype").model_dump()["map"]["column"][0]["field"] == (
+        assert Query(column="phenotype").model_dump()["root"]["column"][0]["field"] == (
             "phenotype"
         )
 

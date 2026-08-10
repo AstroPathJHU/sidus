@@ -103,7 +103,6 @@ class TestElementRequestParser:
             element_type="shapes",
             element_id="cells",
             sampleid="sampleA",
-            column="phenotype",
             where={"region": "CD8"},
             alpha=0.5,
             kwargs={"column": "phenotype", "table": "cells"},

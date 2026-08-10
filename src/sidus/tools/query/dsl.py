@@ -5,21 +5,21 @@ They are for programmatic construction of expressions, and they are used in the
 query facade to provide a more user-friendly interface for building expressions.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from sidus.tools.query._expr import (
     Agg,
     Column,
-    Expr,
     Expression,
     Join,
     Predicate,
-    PredicateExpression,
     Projection,
     Select,
     ValueExpression,
     Where,
 )
+from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._query import Query
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
@@ -68,10 +68,30 @@ def col(
     )
 
 
+def agg(
+    field: str | Expression | None = None,
+    reduction: str | AggregateOperator = AggregateOperator.ALL,
+    **column_fields,
+) -> Agg:
+    """Create an aggregation expression.
+
+    Args:
+        field: The name of the field to compare against.
+        reduction: The reduction -- ``all``, ``any`` or ``mean``.
+        **column_fields: Column field data to locate the field in
+            an abstract store.
+
+    Returns:
+        The reduction.
+    """
+    return ValueExpression.from_entry(column=field, reduction=reduction, **column_fields)
+
+
 def where(
     field: str | Projection | None = None,
     value: Any = None,
     operator: str | Operator | None = None,
+    reduction: str | AggregateOperator | Agg | None = None,
     **column_fields,
 ) -> Where:
     """Create a comparison expression.
@@ -82,38 +102,15 @@ def where(
         operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
             ``value`` is a sequence.
         field: The name of the field to compare against.
+        reduction: The reduction to apply to the field.
         **column_fields: Column field data which helps locate the field in
             an abstract store.
 
     Returns:
         The comparison.
     """
-    if isinstance(field, ValueExpression):
-        return Where(column=field, operator=operator, value=value)
-    column_fields.update(name=field)
-    return Where(column=column_fields, operator=operator, value=value)
-
-
-def agg(
-    field: str | Expression | None = None,
-    operator: str | AggregateOperator = AggregateOperator.ALL,
-    **column_fields,
-) -> Agg:
-    """Create an aggregation expression.
-
-    Args:
-        field: The name of the field to compare against.
-        operator: The reduction -- ``all``, ``any`` or ``mean``.
-        **column_fields: Column field data to locate the field in
-            an abstract store.
-
-    Returns:
-        The reduction.
-    """
-    if isinstance(field, Expr):
-        return Agg(column=field, operator=operator)
-    column_fields.update(name=field)
-    return Agg(column=column_fields, operator=operator)
+    column = ValueExpression.from_entry(field, reduction, **column_fields)
+    return Where(column=column, operator=operator, value=value)
 
 
 def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicate | None:
@@ -145,50 +142,56 @@ def not_(operand: Predicate) -> Join:
 
 
 def select(
-    field: str | None = None,
-    value: Any = None,
-    operator: str | Operator | None = None,
-    agg: str | AggregateOperator | Agg | None = None,
-    groupby: tuple[Column, ...] = (),
+    *args,
+    column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
     **column_fields,
 ) -> Select:
     """Create a selection expression over one column.
 
     Args:
-        field: The field to project.
-        value: The literal to filter on, or an already-built predicate to use
+        *args: Additional positional arguments.
+        column: The field to project or a column expression to project.
+        where: The literal to filter on, or an already-built predicate to use
             as the filter outright. A built predicate carries its own operator,
             so ``operator`` is ignored in that case.
-        operator: The comparison against ``value``. Ignored when ``value`` is a
-            built predicate.
-        agg: A reduction to apply. When given it becomes the projected column
-            rather than a separate field -- ``SELECT mean(x)`` rather than
-            ``SELECT x`` plus an aggregation flag.
         groupby: The columns to group by.
         **column_fields: Column field data which helps locate the field in an abstract store.
 
     Returns:
         A :class:`~.Select` with one projected column, an optional filter, and grouping.
     """
-    column = col(field=field, **column_fields)
-    #
-    if value is not None and not isinstance(value, PredicateExpression):
-        value = Where(column=column, operator=operator, value=value)
-    #
-    column = (ValueExpression.from_entry(column, agg),)
-    return Select(column=column, where=value, groupby=groupby)
+    if args or column_fields:
+        column_fields = Where(*args, **column_fields)
+    return _ParseQueryInput.parse_inputs(
+        column=column, where=where, groupby=groupby, column_fields=column_fields
+    )
 
 
-def query(**kwargs: Any) -> Query:
+def query(
+    *args,
+    column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+    **column_fields,
+) -> Query:
     """Create a query from a flat keyword configuration.
 
     A function-shaped alias for the keyword form of :class:`Query`, matching
     the lowercase factories in :mod:`sidus.tools.query._expr`.
 
     Args:
-        **kwargs: Clause keys and column coordinates, as a flat mapping.
+        *args: Additional positional arguments for a column input,
+            combined with ``**column_fields`` to form an additional column.
+        column: The column clause for the query.
+        where: The where clause for the query.
+        groupby: The groupby clause for the query.
+        **column_fields: Other keyword arguments for a single column input.
+            These can be passed for a single column.
 
     Returns:
         The query.
     """
-    return Query(kwargs)
+    selectable = select(*args, column=column, where=where, groupby=groupby, **column_fields)
+    return Query(selectable)

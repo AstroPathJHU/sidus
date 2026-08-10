@@ -34,16 +34,8 @@ class QueryEngine[DataT, CompiledExprT](Protocol):
         self.axis = axis
         self._compiler = BaseQueryCompiler[CompiledExprT](data, axis=axis)
 
-    def _as_select(self, expr: Expr) -> Select:
-        """Extract the select expression from a general expression."""
-        return Select.parse(expr)
-
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
-        """Build the flat axis mask and, when ragged, the element-level mask.
-
-        A ``None`` predicate passes ``mask`` through, labeled by the join
-        axis. ``name`` labels the predicate in error messages.
-        """
+        """Build the flat axis mask and, when ragged, the element-level mask."""
 
     def select_data(
         self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None

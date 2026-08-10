@@ -22,10 +22,10 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from enum import StrEnum
 from numbers import Number
-from types import MappingProxyType
 from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic_core import PydanticUndefinedType
 
 from sidus.logging.exceptions._base_exceptions import (
     OperationInputError,
@@ -96,7 +96,7 @@ class ValueExpression(Expr):
     @classmethod
     def from_entry(
         cls,
-        column: str | Column | None,
+        column: str | Column | None = None,
         reduction: str | AggregateOperator | Agg | None = None,
         **kwargs,
     ) -> ValueExpression:
@@ -107,7 +107,7 @@ class ValueExpression(Expr):
         if isinstance(reduction, Agg):
             return reduction
         #
-        if not isinstance(column, Column):
+        if not isinstance(column, cls):
             kwargs.update(name=column)
             column = Column.model_validate(kwargs)
         #
@@ -288,20 +288,7 @@ class _ColumnClause(Expr):
 
     @classmethod
     def _resolve_column(cls, out: dict[str, Any]) -> dict[str, Any]:
-        """Extract the column from the output dictionary.
-
-        Pushes the column data from the output dictionary to the column
-        dictionary, ensuring that no keys are duplicated between the two.
-
-        Returns:
-            A dictionary with the column data in the column field and
-            the rest of the data in the output dictionary at the normal
-            level.
-
-        Raises:
-            SidusValueError: If there are overlapping keys between the
-                column and the flattened fields.
-        """
+        """Extract the column from the input clause dictionary."""
         column = cls._get_column(out)
         #
         out = {k: v for k, v in out.items() if k in cls.model_fields}
@@ -462,7 +449,6 @@ class Join(PredicateExpression):
         """
         if self.operator == LogicalOperator.NOT and len(self.operands) != 1:
             raise ValueError(self.NOT_ERROR)
-
         if (
             self.operator in {LogicalOperator.AND, LogicalOperator.OR}
             and len(self.operands) < self.MIN_OR
@@ -474,26 +460,19 @@ class Join(PredicateExpression):
 
     @classmethod
     def safe_join(
-        cls, operator: LogicalOperator, operands: tuple[Predicate, ...]
+        cls,
+        operands: Predicate | tuple[Predicate, ...],
+        operator: LogicalOperator | str = LogicalOperator.AND,
     ) -> Predicate | None:
         """Safely join the operands, collapsing the degenerate arities."""
+        operands = operands if isinstance(operands, tuple | list) else (operands,)
+        #
         operands = tuple(operand for operand in operands if operand is not None)
         if not operands:
             return None
-        if len(operands) == 1 and operator != LogicalOperator.NOT:
+        if len(operands) == 1 and LogicalOperator(operator) != LogicalOperator.NOT:
             return operands[0]
         return cls(operator=operator, operands=operands)
-
-
-INPUT_TYPE_ERROR = (
-    "Query expression",
-    "a string, mapping, or list/tuple of strings or mappings",
-)
-NODE_INPUT_ERROR = (
-    "A %s expression cannot be used as a %s type clause. "
-    "Column filter and where clauses (merged as where clauses) must evaluate to a "
-    "boolean mask, and column clauses must evaluate to a value."
-)
 
 
 class _ClauseT(StrEnum):
@@ -506,92 +485,6 @@ class _ClauseT(StrEnum):
     COLUMN = "column"
 
 
-class _ParseSelect:
-    """Parse a select clause."""
-
-    def __init__(self, clause: _ClauseT) -> None:
-        """Initialize the parser.
-
-        Args:
-            clause: The clause type to fill.
-        """
-        self.clause = clause
-
-    @property
-    def value(self) -> str:
-        return self.clause.value
-
-    def accept(self, node: Expr) -> Predicate | tuple[Projection, ...]:
-        """Accept a built node, or raise if it is the wrong type.
-
-        Args:
-            node: The node to accept.
-        """
-        if self.clause != _ClauseT.WHERE:
-            if not isinstance(node, ValueExpression):
-                raise TypeError(NODE_INPUT_ERROR % (node.kind, self.value))
-            return (node,)
-        #
-        if isinstance(node, Column):
-            return Where(column=node, value=None)
-        if not isinstance(node, PredicateExpression):
-            raise TypeError(NODE_INPUT_ERROR % (node.kind, self.value))
-        return node
-
-    def build(
-        self,
-        field: str | None = None,
-        config: Mapping[str, Any] = MappingProxyType({}),
-    ) -> Predicate | tuple[Projection, ...]:
-        """Build one node from a field and its configuration.
-
-        Args:
-            field: The field name, or ``None`` if the configuration is a bare node.
-            config: The configuration for the node, which may be empty.
-        """
-        expr = (
-            Where(name=field, **config)
-            if self.clause == _ClauseT.WHERE
-            else ValueExpression.from_entry(field, **config)
-        )
-        return self.accept(expr)
-
-    def entry(self, field: str, value: Any = None) -> Predicate | tuple[Projection, ...]:
-        """Expand one entry, whose value may configure, compare, or already be built.
-
-        Args:
-            field: The field name.
-            value: The configuration for the node, which may be empty.
-        """
-        if isinstance(value, Expr):
-            return self.accept(value)
-        #
-        if isinstance(field, Expr) and value is None:
-            return self.accept(field)
-        #
-        if self.clause == _ClauseT.WHERE:
-            if field in Select.CONFIG_KEYS:
-                if isinstance(value, str | int | float | bool) or value is None:
-                    return self.build(None, {field: value})
-                raise SidusTypeError(*INPUT_TYPE_ERROR, value)
-            value = value if isinstance(value, Mapping) else {QueryCONST.VALUE: value}
-        #
-        if value is not None and not isinstance(value, Mapping):
-            raise SidusTypeError(*INPUT_TYPE_ERROR, value)
-        #
-        return self.build(field, value or {})
-
-    def combine(
-        self, operator: LogicalOperator, operands: tuple[Any, ...]
-    ) -> Predicate | tuple[Projection, ...]:
-        """Join the operands, collapsing the degenerate arities."""
-        return (
-            Join.safe_join(operator, operands)
-            if self.clause == _ClauseT.WHERE
-            else tuple(node for group in operands for node in group)
-        )
-
-
 class Select(Expr):
     """The relational root; a projection, an optional filter, and grouping.
 
@@ -601,7 +494,10 @@ class Select(Expr):
     call*, so none of them needs to be told which part of a plan it is filling.
     """
 
-    EMPTY: ClassVar[Any] = object()
+    INPUT_TYPE_ERROR: ClassVar[tuple[str, str]] = (
+        "Query expression",
+        "a string, mapping, or list/tuple of strings or mappings",
+    )
 
     CONFIG_KEYS: ClassVar[frozenset[str]] = (
         Column.config_keys() | (Where.config_keys() - {QueryCONST.COLUMN}) | {QueryCONST.AGG}
@@ -612,6 +508,60 @@ class Select(Expr):
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
     kind: Literal["select"] = QueryCONST.SELECT
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, revalidate_instances="always", from_attributes=True
+    )
+
+    @classmethod
+    def _columns_from_where(
+        cls, clause: _ClauseT, data: dict[str, Any]
+    ) -> tuple[Projection, ...]:
+        """Return the columns referenced in a where clause."""
+        obj = data.get(clause)
+        if isinstance(obj, list):
+            return tuple(obj)
+        if obj is None or (not isinstance(obj, Expr) and not obj):
+            return ()
+        obj: tuple[Predicate, ...] | tuple[Projection, ...] | None = (
+            obj if isinstance(obj, tuple) else (obj,)
+        )
+        if not all(isinstance(col, Where) for col in obj):
+            return obj
+        #
+        columns = tuple(col.column for col in obj)
+        not_noop = tuple(col for col in obj if not col.is_noop())
+        #
+        if clause == _ClauseT.GROUPBY and not_noop:
+            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, not_noop, "Groupby where clause")
+        #
+        if clause == _ClauseT.COLUMN and not_noop:
+            select_where = data.get(_ClauseT.WHERE)
+            select_where = Join.safe_join((select_where, Join.safe_join(not_noop)))
+            data.update(where=select_where)
+        #
+        return columns
+
+    @model_validator(mode="before")
+    @classmethod
+    def parse(cls, obj: Any) -> Select:
+        """Parse input into a :class:`~.Select` plan.
+
+        Splits ``column`` with any where clause into a :class:`~.Where` and
+        a column, and merges that with the top-level where clause. Performs the
+        same split for ``groupby``. Raises if the where clause is malformed.
+        """
+        if isinstance(obj, PydanticUndefinedType):
+            return {}
+        if not isinstance(obj, Mapping):
+            return obj
+        data = dict(obj)
+        #
+        groupby = cls._columns_from_where(_ClauseT.GROUPBY, data)
+        columns = cls._columns_from_where(_ClauseT.COLUMN, data)
+        data.update(column=columns, groupby=groupby)
+        #
+        return data
 
     def iter_clauses(self, attr: str | None = None) -> Iterator[Column]:
         """Yield every column the select statement references.
@@ -630,108 +580,6 @@ class Select(Expr):
         for column in self.iter_columns():
             if attr is None or getattr(column, attr, None) is not None:
                 yield column
-
-    @classmethod
-    def parse(cls, obj: Any) -> Select:
-        """Build a whole plan from raw input.
-
-        Reads the clause keys in
-        :data:`~.QueryCONST.CLAUSE_KEYS`, then
-        treats whatever is left as describing one column inline --
-        ``{"field": "gene", "table_key": "var"}``. ``groups`` is a second
-        filter, AND-ed into ``where``, because element requests and plotting
-        entry points supply the two separately.
-
-        Args:
-            obj: An already-built :class:`~.Select`, a mapping of clause keys, or
-                any shape :meth:`parse_where` accepts.
-
-        Returns:
-            The plan. An already-built :class:`~.Select` is returned unchanged.
-
-        Examples:
-            >>> plan = Select.parse({"column": "phenotype", "groups": {"a": 1}})
-            >>> plan.column[0].field
-            'phenotype'
-        """
-        if isinstance(obj, Select):
-            return obj
-        #
-        if not isinstance(obj, Mapping):
-            # A bare field name, predicate, or sequence of them.
-            return cls(where=cls._walk(_ClauseT.WHERE, obj))
-        config = dict(obj)
-        #
-        select_where = cls._walk(_ClauseT.WHERE, config.pop(QueryCONST.WHERE, None))
-        groupby = cls._walk(_ClauseT.GROUPBY, config.pop(QueryCONST.GROUPBY, None))
-        #
-        raw_columns = config.pop(QueryCONST.COLUMN, None)
-        columns_ = config if raw_columns is None and config else raw_columns
-        columns = cls._walk(_ClauseT.COLUMN, columns_)
-        #
-        return cls(column=columns or (), where=select_where, groupby=groupby or ())
-
-    @classmethod
-    def _walk_mapping(
-        cls, parser: _ParseSelect, key: str, content: Any
-    ) -> Predicate | tuple[Projection, ...]:
-        """Normalize a non-empty mapping, from user input raw grammar to clause nodes.
-
-        The walk is recursive, so a mapping may contain other mappings, sequences,
-        or built nodes. This is dispatched for each key/value pair in a mapping,
-        and the key is checked for a logical operator. If it is one, the value is
-        processed as a logical expression otherwise it is treated as a named field.
-        """
-        operator = LogicalOperator.islogical(key)
-        if operator is None:
-            return parser.entry(key, content)
-        if operator == LogicalOperator.NOT:
-            return parser.combine(operator, (cls._walk(parser, content),))
-        items = content if _is_seq(content) else [content]
-        return parser.combine(operator, tuple(cls._walk(parser, item) for item in items))
-
-    @classmethod
-    def _walk(
-        cls, clause: _ClauseT | _ParseSelect, obj: Any
-    ) -> Predicate | tuple[Projection, ...]:
-        """Normalize raw input into the nodes one clause type accepts.
-
-        Args:
-            clause: The clause type to fill.
-            obj: The raw input, in any shape :meth:`Select.parse_where` documents.
-
-        Returns:
-            Either a :class:`~.Predicate` for a filter clause, or a tuple of
-            :class:`~.Projection` for a projection clause.
-
-        Raises:
-            TypeError: If the input is not a string, mapping, sequence, or built
-                expression.
-        """
-        if obj is None or (not isinstance(obj, Expr) and not obj):
-            return None
-        #
-        if isinstance(obj, cls):
-            return getattr(obj, clause.value)
-        #
-        parser = clause if isinstance(clause, _ParseSelect) else _ParseSelect(clause)
-        #
-        if isinstance(obj, str | Expr):
-            return parser.entry(obj)
-        if _is_seq(obj):
-            return parser.combine(
-                LogicalOperator.OR, tuple(cls._walk(parser, item) for item in obj)
-            )
-        #
-        if not isinstance(obj, Mapping):
-            raise SidusTypeError(*INPUT_TYPE_ERROR, obj)
-        #
-        if any(key in cls.CONFIG_KEYS for key in obj):
-            return parser.build(config=obj)
-        return parser.combine(
-            LogicalOperator.AND,
-            tuple(cls._walk_mapping(parser, field, value) for field, value in obj.items()),
-        )
 
 
 Predicate = Annotated[Where | Join | Agg, Field(discriminator=QueryCONST.KIND)]

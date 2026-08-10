@@ -809,9 +809,11 @@ class TestRaggedReduction:
         engine = AnnDataEngine(mock_adata_awkward)
         ragged = where(field="awk:a", value=5, operator="eq")
 
-        reduced = and_(
-            Agg(column=ragged, operator=AggregateOperator.ANY),
-            where(field="group", value="A"),
+        reduced = select(
+            where=and_(
+                Agg(column=ragged, operator=AggregateOperator.ANY),
+                where(field="group", value="A"),
+            )
         )
         assert engine.compile(reduced).is_awkfield is False
         mask = engine.select_masks(reduced)

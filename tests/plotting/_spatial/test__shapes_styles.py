@@ -1,7 +1,5 @@
 """Unit tests for shapes style classes used in spatial plotting."""
 
-from types import SimpleNamespace
-
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -18,7 +16,8 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.shared._constants import plotconst
-from sidus.tools.elements._elements import Query
+from sidus.tools.elements._elements import ShapesElement
+from sidus.tools.query.dsl import query
 
 
 class TestSpatialObjectStyle:
@@ -27,10 +26,12 @@ class TestSpatialObjectStyle:
     def test_build_plot_title_with_column_and_groups(self):
         """Plot titles should include element label, color key, and filters."""
         style = SpatialObjectStyle()
-        element = SimpleNamespace(
+        element = ShapesElement(
             element_id="sampleid_test_shapes",
-            column=Query(where={"phenotype": "T-cell"}),
-            groups=Query(where={"region": ["tumor", "stroma"]}),
+            query=query(
+                column={"phenotype": "T-cell"},
+                where={"region": ["tumor", "stroma"]},
+            ),
         )
         title = style.plot_title([element])
         assert "Sampleid Test Shapes" in str(title)

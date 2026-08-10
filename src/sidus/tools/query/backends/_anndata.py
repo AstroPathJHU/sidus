@@ -720,6 +720,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         self.axis = axis
         self._compiler = AnnDataCompiler(data, axis=axis)
 
+    def _as_select(self, expr: Expr) -> Select:
+        """Extract the select expression from a general expression."""
+        return expr if isinstance(expr, Select) else Select.model_validate(expr)
+
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Compile and execute the where mask clauses of a select expression."""
         selectable = self._as_select(expr)
@@ -761,7 +765,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             compiled.axis is None and not compiled.is_awkfield
         )
         # this is a hold over from the old implementation which used a data mask
-        # and a selection mask. Might get rid of this soon.
+        # and a selection mask. Might get rid of this soon since the logic is now
+        # encapsulated in the selection itself. Pending final join with the
+        # shapes and points queries.
         if mask is None:
             return values
         #

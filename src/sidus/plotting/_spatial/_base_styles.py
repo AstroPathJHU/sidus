@@ -19,6 +19,7 @@ from xarray import DataArray, DataTree
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import BaseElement, SpatialContext
+from sidus.tools.query._expr import Expr
 from sidus.tools.query._query import Query
 from sidus.utils._utils import _parse_dataclass_fields
 
@@ -127,7 +128,7 @@ class SpatialStyleBase:
             kwargs: Additional keyword arguments to override or extend the
                 existing style properties.
         """
-        style_dict = style.style_update_kwargs() if style is not None else {}
+        style_dict = {} if style is None else style.style_update_kwargs()
         style_kwargs = style_dict.pop("kwargs", {})
         #
         merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
@@ -158,9 +159,11 @@ class SpatialStyleBase:
             if not config:
                 continue
             for key, value in config.items():
-                if key in ("where", "column"):
-                    if (isinstance(value, Query) and value.fields) or (
-                        isinstance(value, list) and value
+                if key in ("where", "column", "query"):
+                    if (
+                        (isinstance(value, Query) and value.fields)
+                        or (isinstance(value, list | tuple) and value)
+                        or (isinstance(value, Expr) and value is not None)
                     ):
                         out[key] = value
                 elif value is not None:

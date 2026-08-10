@@ -50,16 +50,16 @@ class TestSpatialStyleBase:
     def test_keep_first_column_mapping_when_new_value_is_empty(self):
         """Special-case merge should keep prior column mapping."""
         merged = SpatialStyleBase._merge_dicts(
-            {"column": Query({"column": 1})},
+            {"column": Query({"column": "1"})},
             {"column": Query()},
         )
-        assert merged["column"] == Query({"column": 1})
+        assert merged["column"] == Query({"column": "1"})
         #
         merged = SpatialStyleBase._merge_dicts(
-            {"column": [{"my_col": 1}]},
+            {"column": [{"my_col": "1"}]},
             {"column": []},
         )
-        assert merged["column"] == [{"my_col": 1}]
+        assert merged["column"] == [{"my_col": "1"}]
 
 
 class TestFontSizeStyle:
