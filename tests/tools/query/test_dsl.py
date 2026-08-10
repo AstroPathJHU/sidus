@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from sidus.tools.query._expr import Agg, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
-from sidus.tools.query.dsl import agg, and_, col, not_, or_, select, where
+from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, select, where
 
 
 class TestColumnConstruction:
@@ -39,6 +39,20 @@ class TestColumnConstruction:
 
 class TestJoinConstruction:
     """Predicates combine into joins, whose arity the operator decides."""
+
+    def test_join_factory_wraps_safe_join(self):
+        """``join`` delegates to :meth:`~.Join.safe_join`, collapsing where it does.
+
+        A ``None`` operand drops out and a lone survivor returns unwrapped; two
+        real operands build an ordinary :class:`~.Join`.
+        """
+        only = where(field="a", value=1)
+        assert join((only, None)) is only
+        #
+        left, right = where(field="a", value=1), where(field="b", value=2)
+        combined = join((left, right), "or")
+        assert isinstance(combined, Join)
+        assert combined.operator == LogicalOperator.OR
 
     @pytest.mark.parametrize(
         ("dunder", "expected"),

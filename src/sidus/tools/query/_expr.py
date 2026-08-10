@@ -211,7 +211,9 @@ class Column(ValueExpression):
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
         table_name: The table the column resolves against.
-        dtype: The dtype to read the values as.
+        dtype: The table's :term:`datatype_key` to require, matched via
+            :func:`~.get_sidus_keys`; gates whether the column applies to
+            a table rather than naming a value dtype.
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend-specific namespace for the column to resolve

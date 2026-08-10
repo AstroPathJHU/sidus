@@ -1,8 +1,9 @@
-"""Convenience constructors for creating expressions.
+"""Programmatic constructors for query expressions.
 
-They should not be used in the query parser, where raw grammar is normalized,
-They are for programmatic construction of expressions, and they are used in the
-query facade to provide a more user-friendly interface for building expressions.
+Each factory builds one :mod:`~._expr` node directly and is used by the query
+facade to construct a plan without going through raw grammar. Normalizing raw
+grammar -- strings, mappings, lists -- is a separate concern, owned by
+:class:`~._ParseQueryInput`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -48,13 +49,21 @@ def col(
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
         table_name: The table the column resolves against.
-        dtype: The dtype to read the values as.
+        dtype: The table's :term:`datatype_key` to require, matched via
+            :func:`~.get_sidus_keys`; gates whether the column applies to
+            a table rather than naming a value dtype.
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend specific namespace for the column to resolve against.
 
     Returns:
-        The column expression.
+        The :class:`~.Column`.
+
+    Examples:
+        >>> col("phenotype").field
+        'phenotype'
+        >>> col("gene", table_key="var").table_key
+        'var'
     """
     return Column(
         field=field,
@@ -76,13 +85,21 @@ def agg(
     """Create an aggregation expression.
 
     Args:
-        field: The name of the field to compare against.
+        field: The field being reduced, as a name or an already-built value
+            expression. ``None`` reduces whatever ``**column_fields``
+            addresses on its own, such as a whole layer.
         reduction: The reduction -- ``all``, ``any`` or ``mean``.
         **column_fields: Column field data to locate the field in
             an abstract store.
 
     Returns:
-        The reduction.
+        The :class:`~.Agg`.
+
+    Examples:
+        >>> agg("score", "mean").operator
+        <AggregateOperator.MEAN: 'mean'>
+        >>> agg("score", "mean").column.field
+        'score'
     """
     return ValueExpression.from_entry(column=field, reduction=reduction, **column_fields)
 
@@ -97,17 +114,23 @@ def where(
     """Create a comparison expression.
 
     Args:
+        field: The name of the field to compare against.
         value: The literal to compare against. ``None`` and ``"*"`` leave the
             comparison unconstrained.
         operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
             ``value`` is a sequence.
-        field: The name of the field to compare against.
         reduction: The reduction to apply to the field.
         **column_fields: Column field data which helps locate the field in
             an abstract store.
 
     Returns:
-        The comparison.
+        The :class:`~.Where`.
+
+    Examples:
+        >>> where("score", 1, ">").operator
+        <Operator.GT: 'gt'>
+        >>> where("phenotype", ["CD8", "Treg"]).operator
+        <Operator.IN: 'isin'>
     """
     column = ValueExpression.from_entry(field, reduction, **column_fields)
     return Where(column=column, operator=operator, value=value)
@@ -120,27 +143,66 @@ def join(
     """Combine operands, collapsing a single-operand case.
 
     Args:
-        operator: The logical operator combining them.
         operands: The predicates. ``None`` entries are dropped.
+        operator: The logical operator combining them.
 
     Returns:
         The join, a single operand (if there is only one), or ``None``.
+
+    Examples:
+        >>> join((where("a", 1), None)) == where("a", 1)
+        True
+        >>> join((where("a", 1), where("b", 2)), "or").operator
+        <LogicalOperator.OR: 'or'>
     """
     return Join.safe_join(operands, operator)
 
 
 def and_(*operands: Predicate) -> Join:
-    """Create an AND join expression."""
+    """Create an AND join expression.
+
+    Args:
+        *operands: The predicates being combined.
+
+    Returns:
+        The :class:`~.Join`.
+
+    Examples:
+        >>> and_(where("a", 1), where("b", 2)).operator
+        <LogicalOperator.AND: 'and'>
+    """
     return Join(operands=operands, operator=LogicalOperator.AND)
 
 
 def or_(*operands: Predicate) -> Join:
-    """Create an OR join expression."""
+    """Create an OR join expression.
+
+    Args:
+        *operands: The predicates being combined.
+
+    Returns:
+        The :class:`~.Join`.
+
+    Examples:
+        >>> or_(where("a", 1), where("b", 2)).operator
+        <LogicalOperator.OR: 'or'>
+    """
     return Join(operands=operands, operator=LogicalOperator.OR)
 
 
 def not_(operand: Predicate) -> Join:
-    """Create a NOT join expression."""
+    """Create a NOT join expression.
+
+    Args:
+        operand: The predicate being negated.
+
+    Returns:
+        The :class:`~.Join`.
+
+    Examples:
+        >>> not_(where("a", 1)).operator
+        <LogicalOperator.NOT: 'not'>
+    """
     return Join(operands=(operand,), operator=LogicalOperator.NOT)
 
 
@@ -164,14 +226,19 @@ def select(
         operator: The operator to use for the comparison.
         reduction: The reduction to apply to the field.
         column: The field to project or a column expression to project.
-        where: The literal to filter on, or an already-built predicate to use
-            as the filter outright. A built predicate carries its own operator,
-            so ``operator`` is ignored in that case.
+        where: The filter -- a field name, mapping, sequence of clauses, or
+            an already-built predicate. Combines with the comparison
+            ``field``/``value``/``operator`` describe, when that comparison
+            is not a no-op.
         groupby: The columns to group by.
         **column_fields: Column field data which helps locate the field in an abstract store.
 
     Returns:
         A :class:`~.Select` with one projected column, an optional filter, and grouping.
+
+    Examples:
+        >>> select("phenotype", value="CD8").where.value
+        'CD8'
     """
     if field or reduction or value or operator or column_fields:
         column_fields = ValueExpression.from_entry(field, reduction, **column_fields)
@@ -192,8 +259,9 @@ def query(
 ) -> Query:
     """Create a query from a flat keyword configuration.
 
-    A function-shaped alias for the keyword form of :class:`Query`, matching
-    the lowercase factories in :mod:`sidus.tools.query._expr`.
+    A function-shaped alias for the keyword form of :class:`~.Query`,
+    pairing with it the way the other lowercase factories in this module
+    pair with their :mod:`~._expr` nodes.
 
     Args:
         *args: Additional positional arguments for a column input,
@@ -205,7 +273,11 @@ def query(
             These can be passed for a single column.
 
     Returns:
-        The query.
+        The :class:`~.Query`.
+
+    Examples:
+        >>> query(where={"group": "A"}).map.where.column.field
+        'group'
     """
     selectable = select(*args, column=column, where=where, groupby=groupby, **column_fields)
     return Query(selectable)

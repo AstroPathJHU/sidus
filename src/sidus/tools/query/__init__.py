@@ -1,4 +1,13 @@
-"""Data filters and queries for the sidus library."""
+"""Data filters and queries for the sidus library.
+
+The public surface has three parts: the expression IR -- :class:`~.Expr` and
+its concrete nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Join`,
+:class:`~.Agg`, :class:`~.Alias`, :class:`~.Select`), plus the
+:data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions
+that type them; :class:`~.Query`, the immutable, provenance-carrying wrapper
+around a :class:`~.Select` root; and the lowercase factories in
+:mod:`~.dsl` that build the IR programmatically.
+"""
 
 from sidus.tools.query._expr import (
     Agg,
