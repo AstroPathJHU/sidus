@@ -47,33 +47,37 @@ class ElementResolver:
         Use suffix matching with ``sampleid`` for one element type
         (also works across element types when ``element_type=None``).
 
-        >>> resolver = ElementResolver.from_inputs(
-        ...     data=sdata,
-        ...     sampleid="sampleA",
-        ...     element_type="images",
-        ...     images="hires",
-        ... )
-        >>> elements, context = resolver.resolve()
-        >>> [element.element_id for element in elements]
-        ["sampleA_image_hires"]
+        .. code-block:: python
+
+            resolver = ElementResolver.from_inputs(
+                data=sdata,
+                sampleid="A",
+                element_type="images",
+                images="hires",
+            )
+            elements, context = resolver.resolve()
+            [element.element_id for element in elements]
+            # ['A_image_hires']
 
         Use mapping-based element-id input with per-element configs
         and multiple samples.
 
-        >>> resolver = ElementResolver.from_inputs(
-        ...     data=sdata,
-        ...     element_type="shapes",
-        ...     sampleid={
-        ...         "A": {"elements": ["hires"]},
-        ...         "B": {"elements": ["hires"]},
-        ...     },
-        ...     shapes={
-        ...         "cells": {"foo": "bar"},
-        ...     },
-        ... )
-        >>> elements, context = resolver.resolve()
-        >>> [(element.name, element.element_id) for element in elements]
-        [("cells", "A_shapes_cells"), ("cells", "B_shapes_cells")]
+        .. code-block:: python
+
+            resolver = ElementResolver.from_inputs(
+                data=sdata,
+                element_type="shapes",
+                sampleid={
+                    "A": {"elements": ["cells"]},
+                    "B": {"elements": ["cells"]},
+                },
+                shapes={
+                    "cells": {"foo": "bar"},
+                },
+            )
+            elements, context = resolver.resolve()
+            [(element.name, element.element_id) for element in elements]
+            # [('cells', 'A_shapes_cells'), ('cells', 'B_shapes_cells')]
 
     """
 
