@@ -29,7 +29,5 @@
         //"comments": "#5C9148" // single-line comments
     },
     "editor.fontSize": 13,
-    "editor.fontFamily": "Monospace",
-    "editor.semanticHighlighting.enabled": true
 }
    

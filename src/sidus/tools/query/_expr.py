@@ -41,7 +41,6 @@ from sidus.utils._utils import _is_seq
 class Expr(BaseModel):
     """Base class for query expressions."""
 
-    kind: str
     model_config = ConfigDict(
         extra="forbid",
         frozen=True,
@@ -121,7 +120,7 @@ class Alias(ValueExpression):
 
     expression: Expression
     name: str
-    kind: Literal["alias"] = QueryCONST.ALIAS
+    kind: Literal["alias"] = "alias"
 
 
 class Column(ValueExpression):
@@ -149,7 +148,7 @@ class Column(ValueExpression):
     instance_key: str | tuple[str, str] | None = None
     namespace: str | None = None
 
-    kind: Literal["column"] = QueryCONST.COLUMN
+    kind: Literal["column"] = "column"
 
     @model_validator(mode="before")
     @classmethod
@@ -317,7 +316,7 @@ class Where(_ColumnClause, PredicateExpression):
     column: Projection | None = None
     value: Any = None
     operator: Operator = Operator.EQ
-    kind: Literal["where"] = QueryCONST.WHERE
+    kind: Literal["where"] = "where"
 
     def is_noop(self) -> bool:
         """Return whether this predicate leaves the query unconstrained.
@@ -411,7 +410,7 @@ class Agg(ValueExpression, PredicateExpression, _ColumnClause):
 
     column: Expression | None = None
     operator: AggregateOperator
-    kind: Literal["agg"] = QueryCONST.AGG
+    kind: Literal["agg"] = "agg"
 
     @model_validator(mode="before")
     @classmethod
@@ -431,7 +430,7 @@ class Join(PredicateExpression):
 
     operands: tuple[Predicate, ...]
     operator: LogicalOperator = LogicalOperator.AND
-    kind: Literal["join"] = QueryCONST.JOIN
+    kind: Literal["join"] = "join"
 
     @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
@@ -507,16 +506,14 @@ class Select(Expr):
     column: tuple[Projection, ...] = ()
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
-    kind: Literal["select"] = QueryCONST.SELECT
+    kind: Literal["select"] = "select"
 
     model_config = ConfigDict(
         extra="forbid", frozen=True, revalidate_instances="always", from_attributes=True
     )
 
     @classmethod
-    def _columns_from_where(
-        cls, clause: _ClauseT, data: dict[str, Any]
-    ) -> tuple[Projection, ...]:
+    def _columns_from_where(cls, clause: _ClauseT, data: dict[str, Any]) -> Any:
         """Return the columns referenced in a where clause."""
         obj = data.get(clause)
         if isinstance(obj, list):
@@ -533,7 +530,8 @@ class Select(Expr):
         not_noop = tuple(col for col in obj if not col.is_noop())
         #
         if clause == _ClauseT.GROUPBY and not_noop:
-            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, not_noop, "Groupby where clause")
+            msg = "Groupby where clause"
+            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, not_noop, msg)
         #
         if clause == _ClauseT.COLUMN and not_noop:
             select_where = data.get(_ClauseT.WHERE)
@@ -544,7 +542,7 @@ class Select(Expr):
 
     @model_validator(mode="before")
     @classmethod
-    def parse(cls, obj: Any) -> Select:
+    def parse(cls, obj: Any) -> Any:
         """Parse input into a :class:`~.Select` plan.
 
         Splits ``column`` with any where clause into a :class:`~.Where` and

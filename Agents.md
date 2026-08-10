@@ -22,9 +22,6 @@ Use these rules for work in this repository.
 - Package import intentionally imports `sidus.shared._spatialdata_patch` from
   `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove,
   delay, or make this import optional unless the package design changes.
-- Data loading is modality-driven (`visium`, `astropath`, `xenium`). Project
-  loading is orchestrated by `LoadProject` in `src/sidus/io/sidus_io.py` through
-  `LOADERS_MAPPING` and `LOADERS_ALLOWED_KWARGS`.
 
 ## Core data conventions
 
@@ -53,7 +50,7 @@ Use these rules for work in this repository.
 - Plot entry points live in `src/sidus/plotting/expose_plots.py`; interactive
   plotting code should call `ensure_backend()` where nearby code expects it.
 - When an input-classification defect originates in a shared predicate or helper, fix it at that shared seam; do not add a model-local guard solely to compensate.
-- Never add Co-Authored-By: Claude (or any AI assistant) trailer to commit messages
+- Never add Co-Authored-By: AI assistant trailer to commit messages
 
 ## Finish criteria
 
