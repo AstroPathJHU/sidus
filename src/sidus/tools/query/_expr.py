@@ -122,7 +122,7 @@ class ValueExpression(Expr):
         cls,
         column: str | Projection | None = None,
         reduction: str | AggregateOperator | Agg | None = None,
-        **kwargs: Any,
+        **kwargs,
     ) -> Projection:
         """Build the projection one raw ``field -> config`` entry describes.
 

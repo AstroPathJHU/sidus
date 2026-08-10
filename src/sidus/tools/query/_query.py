@@ -266,7 +266,7 @@ class Query(RootModel[Select]):
         sampleid: str | None = None,
         where: str | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        **kwargs: Any,
+        **kwargs,
     ) -> np.ndarray | pd.Series | ak.Array | None:
         """Builds axis-aligned masks from a where query.
 

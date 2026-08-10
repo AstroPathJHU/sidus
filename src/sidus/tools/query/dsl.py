@@ -146,6 +146,8 @@ def not_(operand: Predicate) -> Join:
 
 def select(
     field: str | Projection | None = None,
+    value: Any = None,
+    operator: str | Operator | None = None,
     reduction: str | AggregateOperator | Agg | None = None,
     column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
     where: (  # pylint: disable=redefined-outer-name
@@ -158,6 +160,8 @@ def select(
 
     Args:
         field: The name of the field to project.
+        value: The value to compare against.
+        operator: The operator to use for the comparison.
         reduction: The reduction to apply to the field.
         column: The field to project or a column expression to project.
         where: The literal to filter on, or an already-built predicate to use
@@ -169,8 +173,9 @@ def select(
     Returns:
         A :class:`~.Select` with one projected column, an optional filter, and grouping.
     """
-    if field or reduction or column_fields:
+    if field or reduction or value or operator or column_fields:
         column_fields = ValueExpression.from_entry(field, reduction, **column_fields)
+        column_fields = Where(column=column_fields, operator=operator, value=value)
     return _ParseQueryInput.parse_inputs(
         column=column, where=where, groupby=groupby, column_fields=column_fields
     )

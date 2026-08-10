@@ -31,6 +31,7 @@ class TestOperatorConstruction:
             (Operator, Operator.GT, Operator.GT),
             (Operator, "not_isin", Operator.NOT_IN),
             (Operator, "btwn", Operator.BETWEEN),
+            (LogicalOperator, "or", LogicalOperator.OR),
             (LogicalOperator, "~", LogicalOperator.NOT),
             (AggregateOperator, "all", AggregateOperator.ALL),
             (AggregateOperator, "MEAN", AggregateOperator.MEAN),
@@ -68,7 +69,7 @@ class TestOperatorConstruction:
         """
         for member in enum_cls:
             assert enum_cls(member.value) is member
-            assert enum_cls(member.group) is member
+            assert enum_cls(member.alias) is member
             assert enum_cls(member.value.upper()) is member
 
     @pytest.mark.parametrize(
