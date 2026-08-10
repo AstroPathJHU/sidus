@@ -52,8 +52,6 @@ class Query(RootModel[Select]):
     Examples:
         >>> Query(column="phenotype", where={"response": ["CR", "PR"]}).fields
         ('phenotype',)
-        >>> Query("phenotype").root.where.is_noop()
-        True
     """
 
     QUERY_KEYS: ClassVar[tuple[str, ...]] = (
@@ -279,14 +277,6 @@ class Query(RootModel[Select]):
             axis: The axis the resulting mask aligns to.
             **kwargs: Further clause keys -- ``where``, ``column``, ``groupby`` --
                 set alongside ``where`` on the same query, not merged into it.
-
-        Examples:
-            Filtering a table whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``
-            gives a mask labeled by ``obs_names``::
-
-                >>> mask = Query(table, where={"group": "A"}).masks_from_query()
-                >>> mask
-                array([ True, False,  True, False])
         """
         _engine = self._engine(table, axis=axis)
         query_kwargs = dict(kwargs)

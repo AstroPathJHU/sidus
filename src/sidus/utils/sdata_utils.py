@@ -116,14 +116,15 @@ def lookup_element(
         validated against the ``expected`` argument if provided.
 
     Examples:
-        >>> lookup_element(sdata.images, label="image")
+        >>> images = {"sampleid_1_image": "image1", "sampleid_2_image": "image2"}
+        >>> lookup_element(images, label="image")
         ['sampleid_1_image', 'sampleid_2_image']
-        >>> lookup_element(sdata.images, label="image", sampleid=1)
+        >>> lookup_element(images, label="image", sampleid=1)
         ['sampleid_1_image']
-        >>> lookup_element(sdata.images, label="image", sampleid=1, expected=1)
+        >>> lookup_element(images, label="image", sampleid=1, expected=1)
         ['sampleid_1_image']
         >>> lookup_element(
-        ...     sdata.images, label="image", sampleid=3, exclusive_label=False
+        ...     images, label="image", sampleid=3, exclusive_label=False
         ... )
         []
 

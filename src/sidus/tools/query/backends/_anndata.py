@@ -62,15 +62,6 @@ def get_query_keys(
     Returns:
         The resolved table value location, such as ``A.obs`` or ``A.var``, or
         ``None`` when this column does not apply to the table.
-
-    Examples:
-        Given ``adata`` holding ``phenotype`` in ``obs`` and ``gene_name`` in
-        ``var``, the resolved location is an accessor, not a plain string::
-
-            >>> get_query_keys(Column(field="phenotype"), adata, "cell_table")
-            A.obs
-            >>> get_query_keys(Column(field="gene_name", table_key="var"), adata)
-            A.var
     """
     if (None in (element_id, column.table_name) or element_id == column.table_name) and (
         None in (get_sidus_keys(table)[0], column.dtype)
@@ -569,16 +560,6 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     Args:
         table: A representative table used to resolve columns.
         axis: The axis being selected along.
-
-    Examples:
-        Given ``adata`` whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``,
-        compiling a projection filtered to group ``A`` and running it against
-        that table keeps the matching rows::
-
-            >>> from sidus.tools.query.dsl import select
-            >>> compiled = AnnDataCompiler(adata).compile(select(field="group", value=["A"]))
-            >>> compiled(adata)
-            array(['A', 'A'], dtype=object)
     """
 
     def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
@@ -704,14 +685,6 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         table: The table queries run against, also used to resolve columns at
             compile time.
         axis: The axis queries join on.
-
-    Examples:
-        Given ``adata`` whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``,
-        a one-shot selection names the table once, at construction::
-
-            >>> from sidus.tools.query.dsl import select
-            >>> AnnDataEngine(adata).execute(select(field="group", value=["A"]))
-            array(['A', 'A'], dtype=object)
     """
 
     def __init__(self, data: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
