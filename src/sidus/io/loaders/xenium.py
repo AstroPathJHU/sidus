@@ -258,7 +258,7 @@ class XeniumSample(PathUtils):
         #
         store.close()
 
-    def _load_cells_table(self, sdata: SpatialData) -> AnnData:
+    def _load_cells_table(self, sdata: SpatialData) -> None:
         """Load the cells table from the xenium spatial data.
 
         The cells table is loaded from the
@@ -270,7 +270,7 @@ class XeniumSample(PathUtils):
         target the cells labels or points derived from the cells.
         """
         if not self.paths.cells_table:
-            return None
+            return
         #
         target = self._get_table_target()
         self.specs["region"] = sidus_element_label(self.paths.sampleid, target)

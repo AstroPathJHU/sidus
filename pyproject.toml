@@ -131,6 +131,7 @@ max-public-methods = 35       # 20
 max-returns = 8               # 6
 min-public-methods = 0        # 2
 max-positional-arguments = 15
+max-bool-expr = 8        # 5
 
 [tool.pylint.format]
 max-line-length = 100
@@ -184,6 +185,7 @@ max-args = 15            # 5
 max-locals = 20          # pipeline functions in image_masking
 max-returns = 8          # 6
 max-positional-args = 15
+max-bool-expr = 8        # 5
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 95
