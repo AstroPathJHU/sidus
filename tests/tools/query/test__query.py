@@ -110,6 +110,15 @@ class TestQueryConstruction:
         """
         assert build().map == expected
 
+    def test_a_positional_root_mixed_with_other_keys_is_rejected(self):
+        """A ``root`` key sharing one config with other keys cannot be split.
+
+        ``root`` names a whole prebuilt plan, so any other key given
+        alongside it in the same mapping has nothing left to configure.
+        """
+        with pytest.raises(TypeError, match="not both"):
+            Query({"root": Select(column=(col("a"),)), "column": "b"})
+
     def test_the_factory_matches_the_constructor(self):
         """The module-level helper is a thin wrapper over the keyword form."""
         assert query(column="phenotype") == Query(column="phenotype")
@@ -220,8 +229,8 @@ class TestQuerySerialization:
         )
 
 
-class TestTablesSelector:
-    """Projecting resolved AnnData representations."""
+class TestDataFromQuery:
+    """Selecting projected values from a table via ``data_from_query`` and ``execute``."""
 
     @pytest.mark.parametrize(
         "layer_name",
@@ -289,9 +298,19 @@ class TestTablesSelector:
         assert out.shape == (4, 2)
         np.testing.assert_array_equal(np.asarray(out), [[1, 1], [2, 2], [3, 3], [4, 4]])
 
+    def test_column_added_to_an_existing_where_is_filtered_by_it(self, mock_adata: AnnData):
+        """A column added through ``data_from_query`` is filtered by the query's where.
 
-class TestTablesFilter:
-    """Group predicates resolved through public query inputs."""
+        ``where`` keeps every row it constrains; only ``column`` is added
+        alongside it, so the projection comes back restricted to the rows
+        the existing filter selects.
+        """
+        out = Query(where={"group": "A"}).data_from_query(mock_adata, column="score")
+        np.testing.assert_array_equal(np.asarray(out), [1, 3])
+
+
+class TestMasksFromQuery:
+    """Building axis-aligned masks from a where query via ``masks_from_query``."""
 
     @pytest.mark.parametrize(
         ("where", "axis", "expected"),
@@ -314,6 +333,14 @@ class TestTablesFilter:
         """
         mask = Query(where=where).masks_from_query(mock_adata, axis=axis)
         np.testing.assert_array_equal(mask, expected)
+
+    def test_where_and_value_kwargs_are_a_convenience_for_one_predicate(
+        self, mock_adata: AnnData
+    ):
+        """``where=``/``value=`` build the same predicate as an equivalent mapping."""
+        from_kwargs = Query().masks_from_query(mock_adata, where="group", value="A")
+        from_mapping = Query(where={"group": "A"}).masks_from_query(mock_adata)
+        np.testing.assert_array_equal(from_kwargs, from_mapping)
 
     def test_combines_a_supplied_mask(self, mock_adata: AnnData):
         """An existing mask is intersected with the predicate."""
@@ -339,7 +366,7 @@ class TestTablesFilter:
         np.testing.assert_array_equal(mask, [True, False, True, True])
 
 
-class TestTablesFilterReduction:
+class TestMasksFromQueryReduction:
     """Representations spanning both axes must be reduced to the join axis."""
 
     @pytest.fixture
@@ -402,9 +429,9 @@ class TestMaskApplicationOrder:
     """The ragged and flat masks answer different questions, in a fixed order.
 
     The ragged mask drops elements *within* a row and preserves the outer
-    length; the flat mask drops rows. Both are built by ``TablesFilter``
-    against the unrestricted table, so neither may be applied to an array
-    whose outer axis has already been re-indexed.
+    length; the flat mask drops rows. Both are built against the
+    unrestricted table, so neither may be applied to an array whose outer
+    axis has already been re-indexed.
     """
 
     @pytest.fixture
@@ -441,7 +468,7 @@ class TestMaskApplicationOrder:
         assert ak.to_list(output) == expected
 
 
-class TestTablesFilterRagged:
+class TestMasksFromQueryRagged:
     """Ragged predicates keep their element detail alongside the flat mask."""
 
     def test_ragged_detail_survives_combination(self, mock_adata_awkward: AnnData):
@@ -458,7 +485,7 @@ class TestTablesFilterRagged:
         assert ak.to_list(mask) == [[False], [False, False], [False, False, False], []]
 
 
-class TestTablesFilterSample:
+class TestMasksFromQuerySample:
     """Sample constraints are added only when they apply."""
 
     @pytest.mark.parametrize(

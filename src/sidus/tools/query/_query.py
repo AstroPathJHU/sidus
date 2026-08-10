@@ -32,6 +32,7 @@ from sidus.tools.query._expr import (
     Column,
     Expr,
     Join,
+    Projection,
     Select,
     ValueExpression,
     Where,
@@ -129,7 +130,8 @@ class Query(RootModel[Select]):
     def serialize_model(self) -> dict[str, Any]:
         """Serialize and return with the root node intact.
 
-        The ensures that it can be revalidated it.
+        Dumps the root under a ``"root"`` key, so the result round-trips
+        through validation.
         """
         data = self.root.model_dump()
         return {"root": data}
@@ -169,7 +171,12 @@ class Query(RootModel[Select]):
 
     @property
     def fields(self) -> tuple[str, ...]:
-        """Field names of the projected columns, in order."""
+        """Field names of the projected columns, in order.
+
+        Examples:
+            >>> Query(column=["a", "b"]).fields
+            ('a', 'b')
+        """
         return tuple(
             field
             for column in self.root.column
@@ -240,6 +247,13 @@ class Query(RootModel[Select]):
             copy keeps this query's ``source_token``, because binding a query
             to a resolved element is the same user-supplied source rather than
             a new one, and attachment is tracked by that token.
+
+        Examples:
+            >>> out = Query(column="a").with_columns(table_name="t")
+            >>> out.fields
+            ('a',)
+            >>> out.map.column[0].table_name
+            't'
         """
         targets = self.root.iter_columns() if columns is None else columns
         replacements = {column: column.model_copy(update=changes) for column in targets}
@@ -250,7 +264,12 @@ class Query(RootModel[Select]):
         return out
 
     def as_string(self) -> str:
-        """Return a compact human-readable form, for error messages."""
+        """Return a compact human-readable form, for error messages.
+
+        Examples:
+            >>> Query(column="phenotype").as_string()
+            "{'field': 'phenotype'}"
+        """
         return ", ".join(
             str(column.model_dump(exclude_none=True, exclude={QueryCONST.KIND}))
             for column in self.iter_query()
@@ -271,12 +290,19 @@ class Query(RootModel[Select]):
             table: The table to filter.
             sampleid: When the table carries a sample key and the query does not
                 already constrain it, restrict to this sample.
-            where: A single where name to filter on, passed with kwargs to
-                build a Where predicate. This is a convenience for the common
-                case of filtering.
+            where: A single field name to filter on, folded with ``**kwargs``
+                into one added :class:`~.Where` that is AND-joined onto this
+                query's existing filter. A convenience for the common case of
+                filtering by one field without building a predicate by hand.
             axis: The axis the resulting mask aligns to.
-            **kwargs: Further clause keys -- ``where``, ``column``, ``groupby`` --
-                set alongside ``where`` on the same query, not merged into it.
+            **kwargs: Further fields for the added predicate -- ``value``,
+                ``operator``, an ``agg`` reduction, or column coordinates such
+                as ``table_key`` locating ``where`` in the table.
+
+        Returns:
+            The boolean mask aligned to ``axis`` -- a NumPy array, a pandas
+            ``Series``, or an ``ak.Array`` for a ragged predicate -- or
+            ``None`` when the query has no filter.
         """
         _engine = self._engine(table, axis=axis)
         query_kwargs = dict(kwargs)
@@ -293,17 +319,18 @@ class Query(RootModel[Select]):
     def data_from_query(
         self,
         table: AnnData,
-        column: str | None = None,
+        column: str | Projection | None = None,
         mask: np.ndarray | pd.Series | ak.Array | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
-    ) -> np.ndarray | pd.Series | ak.Array | None:
+    ) -> np.ndarray | pd.Series | pd.DataFrame | ak.Array | None:
         """Selects data from a table for a column query.
 
         Args:
             table: The table to select from.
-            column: The column to project, as a field name, a built projection,
-                or a mapping of column coordinates.
+            column: The column to project, as a field name or a built
+                projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
+                :class:`~.Alias`.
             mask: A mask aligned to ``axis`` restricting the selection.
             axis: The axis being selected along.
             **kwargs: Additional keys for the added column query.
@@ -329,15 +356,19 @@ class Query(RootModel[Select]):
 
     def execute(
         self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS
-    ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Executes the query on the given table.
+    ) -> np.ndarray | pd.Series | pd.DataFrame | ak.Array | None:
+        """Runs the query against a table.
+
+        Compiles ``root`` against a fresh engine built for ``table`` on
+        ``axis``, then runs the compiled plan against ``table``.
 
         Args:
             table: The table to execute the query on.
             axis: The axis to execute the query on.
 
         Returns:
-            The result of the query.
+            Whatever the plan produces -- a boolean mask, a values frame, or
+            a scalar -- depending on the root's clauses.
         """
         return self._engine(table, axis=axis).execute(self.root, table)
 
@@ -348,12 +379,6 @@ class QueryNormalizer(BaseModel):
     Element requests carry query keys and element-addressing keys in one flat
     mapping. This separates them without losing either, so ``base_config`` can
     be merged across precedence levels while the query stays intact.
-
-    Examples:
-        >>> QueryNormalizer(column="phenotype", table="cells").base_config
-        {'table': 'cells'}
-        >>> QueryNormalizer(column="phenotype", table="cells").query.fields
-        ('phenotype',)
     """
 
     OUTER_TYPE_ERROR: ClassVar[str] = (
