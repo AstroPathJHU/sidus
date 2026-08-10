@@ -45,10 +45,9 @@ from sidus.tools.query.backends._base import QueryEngine
 class Query(RootModel[Select]):
     """One immutable, normalized table query.
 
-    Wraps a :class:`~sidus.tools.query._expr.Select` root. Two queries with
-    equal roots compare equal but keep distinct ``source_token`` values, so the
-    resolver can tell "the same config reused" from "two configs that happen to
-    match".
+    Wraps a :class:`~.Select` root. Two queries with equal roots compare equal but
+    keep distinct ``source_token`` values, so the resolver can tell
+    "the same config reused" from "two configs that happen to match".
 
     Examples:
         >>> Query(column="phenotype", where={"response": ["CR", "PR"]}).fields
@@ -285,7 +284,7 @@ class Query(RootModel[Select]):
             Filtering a table whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``
             gives a mask labeled by ``obs_names``::
 
-                >>> mask = TablesFilter(table, where={"group": "A"}).masks_from_query()
+                >>> mask = Query(table, where={"group": "A"}).masks_from_query()
                 >>> mask
                 array([ True, False,  True, False])
         """

@@ -575,7 +575,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         compiling a projection filtered to group ``A`` and running it against
         that table keeps the matching rows::
 
-            >>> from sidus.tools.query._expr import select
+            >>> from sidus.tools.query.dsl import select
             >>> compiled = AnnDataCompiler(adata).compile(select(field="group", value=["A"]))
             >>> compiled(adata)
             array(['A', 'A'], dtype=object)
@@ -709,7 +709,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         Given ``adata`` whose ``obs["group"]`` reads ``["A", "B", "A", "B"]``,
         a one-shot selection names the table once, at construction::
 
-            >>> from sidus.tools.query._expr import select
+            >>> from sidus.tools.query.dsl import select
             >>> AnnDataEngine(adata).execute(select(field="group", value=["A"]))
             array(['A', 'A'], dtype=object)
     """

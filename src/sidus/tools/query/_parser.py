@@ -174,7 +174,7 @@ class _ParseQueryInput:
             The plan. An already-built :class:`~.Select` is returned unchanged.
 
         Examples:
-            >>> plan = Select.parse({"column": "phenotype", "groups": {"a": 1}})
+            >>> plan = Select({"column": "phenotype", "groups": {"a": 1}})
             >>> plan.column[0].field
             'phenotype'
         """
