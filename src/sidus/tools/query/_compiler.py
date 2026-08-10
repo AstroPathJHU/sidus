@@ -56,10 +56,11 @@ class CompiledExpr:
         a result aligned to the variable axis.
 
         As discrete examples:
-            - ``axis=var, query_axis=obs`` -> index for a column from ``obs``
-              and returns all obs rows for that column.
-            - ``axis=var, query_axis=var`` -> A column from ``var``
-              returns ``var`` rows for that column.
+            - ``axis=var, query_axis=obs`` -> a ``var``-identified feature read
+              on an obs query: ``index`` pins its position along ``var``, and
+              the read returns that one feature's value for every obs row.
+            - ``axis=var, query_axis=var`` -> a native ``var`` column read: no
+              ``index`` is needed, and the read returns one value per var row.
 
     """
 
@@ -82,8 +83,9 @@ class CompiledExpr:
             fn: The executable for the copy. Unlike the other fields this is
                 required, because a copy that runs the same function is the
                 original.
-            **changes: Any of ``axis``, ``column_key`` or ``kind`` to
-                override; the rest carry over. Keys are passed straight to the
+            **changes: Any other field to override -- ``sampleid``,
+                ``table_key``, ``column_key``, ``axis``, ``query_axis`` or
+                ``kind``; the rest carry over. Keys are passed straight to the
                 constructor, so a misspelled one raises ``TypeError`` rather
                 than being ignored.
 
@@ -108,7 +110,10 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
     """
 
     UNSUPPORTED: ClassVar[str] = "%s does not support %r expressions."
+    """Error message naming the compiler and the rejected node's kind."""
+
     DISPATCH_PREFIX: ClassVar[str] = "compile_"
+    """Method-name prefix combined with a node's ``kind`` to dispatch on."""
 
     def _unsupported(self, expr: Expr) -> NoReturn:
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)

@@ -105,13 +105,17 @@ class TestCompilerContract:
         """``BaseCompiler.compile`` routes each node kind to its own method.
 
         A partial subclass shows the dispatch honoring an override and not others,
-        which is what makes "implement as few as you like" work.
+        which is what makes "implement as few as you like" work; a bare subclass
+        shows the column stub refuses by default too, same as the rest.
         """
 
         class PartialCompiler(BaseQueryCompiler):
             def compile_column(self, expr):  # noqa: ARG002
                 """Support only column references."""
                 return "ok"
+
+        class BareCompiler(BaseQueryCompiler):
+            """A backend that overrides nothing, exercising every default refusal."""
 
         nodes = (
             col("x"),
@@ -133,6 +137,10 @@ class TestCompilerContract:
         assert PartialCompiler().compile(col("x")) == "ok"
         with pytest.raises(NotImplementedError, match="PartialCompiler does not support"):
             PartialCompiler().compile(where(field="x", value=1))
+        with pytest.raises(
+            NotImplementedError, match="BareCompiler does not support 'column'"
+        ):
+            BareCompiler().compile(col("x"))
 
     def test_compile_rejects_an_unregistered_kind_by_name(self):
         """A node with no ``compile_<kind>`` method still fails with the named message.
