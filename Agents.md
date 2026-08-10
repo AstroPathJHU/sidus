@@ -24,8 +24,7 @@ Use these rules for work in this repository.
 
 - Preserve table and element naming conventions based on `sampleid` prefixes, commonly `sampleid_<id>_<label>`.
 - Use `sidus_element_label()` from `src/sidus/utils/sdata_utils.py` and `resolve_elements()` from `src/sidus/tools/elements/_resolver.py` rather than creating parallel lookup logic.
-- Loaders must call `update_sidus_attrs()` so tables carry `datatype_key`, `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`.
-- Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`, infers behavior from these attrs. Treat metadata drift as a breaking change.
+- Loaders must call `update_sidus_attrs()` so tables carry `datatype_key`, `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`. Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`, infers behavior from these attrs. Treat metadata drift as a breaking change.
 
 ## Preferred implementation patterns
 
