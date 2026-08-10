@@ -5,7 +5,7 @@ They are for programmatic construction of expressions, and they are used in the
 query facade to provide a more user-friendly interface for building expressions.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sidus.tools.query._expr import (
@@ -113,7 +113,10 @@ def where(
     return Where(column=column, operator=operator, value=value)
 
 
-def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicate | None:
+def join(
+    operands: Predicate | Sequence[Predicate | None] | None,
+    operator: LogicalOperator | str = LogicalOperator.AND,
+) -> Predicate | None:
     """Combine operands, collapsing a single-operand case.
 
     Args:
@@ -123,22 +126,22 @@ def join(operator: LogicalOperator, operands: tuple[Predicate, ...]) -> Predicat
     Returns:
         The join, a single operand (if there is only one), or ``None``.
     """
-    return Join.safe_join(operator, operands)
+    return Join.safe_join(operands, operator)
 
 
 def and_(*operands: Predicate) -> Join:
     """Create an AND join expression."""
-    return Join(operator=LogicalOperator.AND, operands=operands)
+    return Join(operands=operands, operator=LogicalOperator.AND)
 
 
 def or_(*operands: Predicate) -> Join:
     """Create an OR join expression."""
-    return Join(operator=LogicalOperator.OR, operands=operands)
+    return Join(operands=operands, operator=LogicalOperator.OR)
 
 
 def not_(operand: Predicate) -> Join:
     """Create a NOT join expression."""
-    return Join(operator=LogicalOperator.NOT, operands=(operand,))
+    return Join(operands=(operand,), operator=LogicalOperator.NOT)
 
 
 def select(

@@ -67,34 +67,6 @@ class TestExprTraversal:
         assert predicate.alias("x") == Alias(expression=predicate, name="x")
 
 
-class TestExprConfigKeys:
-    """A node reports the keys that configure it."""
-
-    @pytest.mark.parametrize(
-        ("node_cls", "expected"),
-        [
-            (Where, {"column", "value", "operator", "kind"}),
-            (Alias, {"expression", "name", "kind"}),
-            (Select, {"column", "where", "groupby", "kind"}),
-        ],
-        ids=["where", "alias", "select"],
-    )
-    def test_config_keys_reports_every_field(self, node_cls, expected):
-        """Field names are reported, the ``kind`` discriminator among them."""
-        assert node_cls.config_keys() == expected
-
-    def test_config_keys_reports_a_field_under_its_own_name(self):
-        """``Column`` reports ``field``, the name it stores the alias under."""
-        assert {"field", "table_key"} <= Column.config_keys()
-        assert "name" not in Column.config_keys()
-
-    def test_select_config_keys_unions_a_column_and_a_comparison(self):
-        """The flat grammar is a column's coordinates plus a comparison's keys."""
-        assert Column.config_keys() <= Select.CONFIG_KEYS
-        assert {"agg", "operator", "value"} <= Select.CONFIG_KEYS
-        assert "column" not in Select.CONFIG_KEYS
-
-
 class TestValueExpressionFromEntry:
     """One raw entry resolves to the projection it describes."""
 
@@ -348,7 +320,6 @@ class TestJoinConstruction:
         [
             pytest.param("and", 2, id="and"),
             pytest.param("or", 2, id="or"),
-            pytest.param("xor", 2, id="xor"),
             pytest.param("not", 1, id="not"),
         ],
     )
@@ -400,7 +371,7 @@ class TestSafeJoin:
         """An empty set of operands resolves to ``None``."""
         assert Join.safe_join(operands) is None
 
-    @pytest.mark.parametrize("operator", ["and", "or", "xor"])
+    @pytest.mark.parametrize("operator", ["and", "or"])
     def test_returns_the_operand_itself_when_only_one_survives(self, operator):
         """A single operand is returned as itself, given bare or in a tuple."""
         only = Where(column=Column(field="a"), value=1)
@@ -436,7 +407,7 @@ class TestSelectProjection:
     )
     def test_projection_is_empty_when_no_column_is_given(self, column):
         """An absent projection resolves to an empty tuple."""
-        assert Select(column=column).column == ()
+        assert not Select(column=column).column
 
     def test_built_projections_pass_through(self):
         """Columns, aggregations and aliases are each preserved as given."""

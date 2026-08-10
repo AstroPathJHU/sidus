@@ -272,21 +272,20 @@ class TestParseSelectWhere:
 
 
 class TestParseWhereLogicalGroups:
-    """Explicit ``and``/``or``/``not``/``xor`` groupings."""
+    """Explicit ``and``/``or``/``not`` groupings."""
 
     @pytest.mark.parametrize(
         ("raw", "expected", "operand_operators"),
         [
             ({"and": [{"a": 1}, {"b": 2}]}, LogicalOperator.AND, (None, None)),
             ({"or": [{"a": 1}, {"b": 2}]}, LogicalOperator.OR, (None, None)),
-            ({"xor": [{"a": 1}, {"b": 2}]}, LogicalOperator.XOR, (None, None)),
             (
                 {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
                 LogicalOperator.AND,
                 (None, LogicalOperator.OR),
             ),
         ],
-        ids=["and", "or", "xor", "groupings-nest-to-any-depth"],
+        ids=["and", "or", "groupings-nest-to-any-depth"],
     )
     def test_groupings_combine_their_operands(self, raw, expected, operand_operators):
         """A logical key groups its contents; a bare sequence is an alternative.

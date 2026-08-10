@@ -347,7 +347,6 @@ class _LogicalEvaluator:
     BINARY: ClassVar[dict[LogicalOperator, Callable[[bool, bool], bool]]] = {
         LogicalOperator.AND: operator.and_,
         LogicalOperator.OR: operator.or_,
-        LogicalOperator.XOR: operator.xor,
     }
 
     @staticmethod

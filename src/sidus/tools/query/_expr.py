@@ -54,10 +54,8 @@ class Expr(BaseModel):
     the far side of a serialization boundary and what a compiler dispatches on.
 
     This base owns only what holds for any node -- naming it
-    (:meth:`~.Expr.alias`), walking it (:meth:`~.Expr.walk`,
-    :meth:`~.Expr.iter_columns`), and reporting its field names
-    (:meth:`~.Expr.config_keys`). What a node *means* is decided by its own
-    validators and by a backend.
+    (:meth:`~.Expr.alias`), walking it (:meth:`~.Expr.walk` and
+    :meth:`~.Expr.iter_columns`).
     """
 
     model_config = ConfigDict(
@@ -66,22 +64,6 @@ class Expr(BaseModel):
         validate_by_alias=True,
         validate_by_name=True,
     )
-
-    @classmethod
-    def config_keys(cls) -> frozenset[str]:
-        """Return the field names that configure this node.
-
-        Used to tell a mapping that *configures* a node from a mapping that
-        *names* fields: a parser asks the node which keys belong to it rather
-        than repeating the vocabulary. The ``kind`` discriminator is an ordinary
-        field and is therefore included, so a mapping carrying ``kind`` is read
-        as a configuration.
-
-        Returns:
-            The node's field names, so :class:`~.Column` reports ``field`` for
-            the field it also validates from the ``name`` alias.
-        """
-        return frozenset(cls.model_fields)
 
     def alias(self, name: str) -> Alias:
         """Return this expression bound to an output ``name``.
@@ -804,14 +786,15 @@ class Select(Expr):
     )
 
     CONFIG_KEYS: ClassVar[frozenset[str]] = (
-        Column.config_keys() | (Where.config_keys() - {QueryCONST.COLUMN}) | {QueryCONST.AGG}
+        frozenset(Column.model_fields)
+        | (frozenset(Where.model_fields) - {QueryCONST.COLUMN})
+        | {QueryCONST.AGG}
     )
     """The set of valid configuration input keys for a :class:`~.Select`.
 
     A column's fields, a comparison's own fields, and ``agg``. The ``column``
-    key is excluded because it introduces a clause, and ``kind`` is included,
-    following from :meth:`~.Expr.config_keys`. The parser reads this to tell a
-    mapping that *configures* one column from a mapping that *names* columns.
+    key is excluded because it introduces a clause. The parser reads this to
+    tell a mapping that *configures* one column from a mapping that *names* columns.
     """
 
     column: tuple[Projection, ...] = ()

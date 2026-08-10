@@ -294,7 +294,7 @@ class Query(RootModel[Select]):
         if query_kwargs or where is not None:
             query_kwargs.update(name=where)
         #
-        new = Where(query_kwargs) if query_kwargs else None
+        new = Where.model_validate(query_kwargs) if query_kwargs else None
         updates = Join.safe_join((self.root.where, new))
         out_query = self.root.model_copy(update={"where": updates})
         #

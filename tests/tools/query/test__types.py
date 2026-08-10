@@ -31,7 +31,6 @@ class TestOperatorConstruction:
             (Operator, Operator.GT, Operator.GT),
             (Operator, "not_isin", Operator.NOT_IN),
             (Operator, "btwn", Operator.BETWEEN),
-            (LogicalOperator, "xor", LogicalOperator.XOR),
             (LogicalOperator, "~", LogicalOperator.NOT),
             (AggregateOperator, "all", AggregateOperator.ALL),
             (AggregateOperator, "MEAN", AggregateOperator.MEAN),
@@ -133,7 +132,6 @@ class TestIsLogical:
             pytest.param("AND", LogicalOperator.AND, id="uppercase-value"),
             pytest.param(LogicalOperator.NOT, LogicalOperator.NOT, id="member"),
             pytest.param("~", LogicalOperator.NOT, id="not-alias"),
-            pytest.param("^", LogicalOperator.XOR, id="xor-alias"),
             pytest.param(Operator.BITWISE_AND, None, id="another-enums-member"),
         ],
     )

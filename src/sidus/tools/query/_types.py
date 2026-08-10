@@ -88,7 +88,6 @@ class LogicalOperator(BaseStrEnumWithAlias):
 
     AND = "and", "&"
     OR = "or", "|"
-    XOR = "xor", "^"
     NOT = "not", "~"
 
     @classmethod
