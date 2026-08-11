@@ -54,13 +54,26 @@ class CompileError(SidusValueError):
 
     MISSING_FIELD: ClassVar[str] = (
         "Field %r not found in table key %r. Check that the field is present "
-        "in the table. When querying across axes, use a var_column to indicate "
-        "which column to use on the var axis and the field to select an "
-        "element from that column or an index if var_column is None or querying "
-        "an obs filter."
+        "in the table. When querying across axes, use an id_column (accepted "
+        "as 'var_column' or 'obs_column') naming the identifying column on "
+        "the other axis, or leave it None to match against the axis names."
     )
     INVALID_FIELD: ClassVar[str] = (
         "Field %r is not valid for table key %r, table_name %r, and dtype %r."
+    )
+    CROSS_AXIS_COLUMN: ClassVar[str] = (
+        "%r is a metadata column of %r, but the query joins on the '%s' axis. "
+        "Query along the other axis to read it, or reduce it onto the join "
+        "axis with an aggregation."
+    )
+    OWN_AXIS_NAME: ClassVar[str] = (
+        "%r is a name on %r, not a column of it. An axis name identifies a "
+        "feature when read from the other axis; on its own axis there is no "
+        "column to read."
+    )
+    NON_UNIQUE_ID: ClassVar[str] = (
+        "Identifying column %r in %r holds duplicate values, so %r cannot "
+        "resolve to a single feature position."
     )
 
     MIXED_AXIS: ClassVar[str] = (
@@ -78,17 +91,3 @@ class CompileError(SidusValueError):
         "the %r axis first."
     )
     NOT_A_MASK: ClassVar[str] = "A %r expression produces %r, not a boolean mask."
-
-    NOOP_SELECT: ClassVar[str] = (
-        "Select expression has no columns and no filter; nothing to do. "
-        "Got columns=%r and where=%r."
-    )
-    CROSS_AXIS: ClassVar[str] = (
-        "Cross-axis predicate: %s resolves on the '%s' axis but the query joins "
-        "on '%s'. Reduce it to the join axis with an aggregation first."
-    )
-    NO_AGGREGATOR: ClassVar[str] = (
-        "Predicate on %s spans both axes and would produce a two-dimensional "
-        "mask. Add an aggregator ('mean', 'any', 'all') to reduce it to the "
-        "'%s' axis."
-    )

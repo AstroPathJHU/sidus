@@ -88,6 +88,41 @@ class TestWhereEvaluation:
         out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
+    @pytest.mark.parametrize(
+        ("build", "axis", "expected"),
+        [
+            pytest.param(
+                lambda: where(
+                    field="ENSG1",
+                    var_column="gene_id",
+                    layer_name="normalized",
+                    value=104,
+                    operator=">",
+                ),
+                "obs",
+                [False, False, True, True],
+                id="var-identified-filter-on-obs",
+            ),
+            pytest.param(
+                lambda: where(
+                    field="Y",
+                    obs_column="shared",
+                    table_key="obs",
+                    layer_name="normalized",
+                    value=103,
+                    operator=">",
+                ),
+                "var",
+                [False, True, True],
+                id="obs-identified-filter-on-var",
+            ),
+        ],
+    )
+    def test_cross_axis_identified_filters(self, mock_adata, build, axis, expected):
+        """A feature identified from the other axis filters along the query axis."""
+        out = AnnDataEngine(mock_adata, axis=axis).execute(build())
+        np.testing.assert_array_equal(np.asarray(out), expected)
+
 
 class TestJoinEvaluation:
     """Boolean combination of flat predicates."""
@@ -130,7 +165,7 @@ class TestJoinEvaluation:
             where(field="group", value=["A"]),
             where(field="gene_id", value=["ENSG1"]),
         )
-        with pytest.raises(CompileError, match="not found in table key"):
+        with pytest.raises(CompileError, match="metadata column of"):
             AnnDataEngine(mock_adata).compile(mixed)
 
     def test_rejects_operands_that_resolve_on_different_axes(self, mock_adata):
@@ -157,7 +192,7 @@ class TestJoinEvaluation:
     )
     def test_raises_when_predicate_crosses_the_join_axis(self, mock_adata, groups, axis):
         """A predicate on the other axis is rejected before broadcasting."""
-        with pytest.raises(CompileError, match="not found in table key"):
+        with pytest.raises(CompileError, match="metadata column of"):
             AnnDataEngine(mock_adata, axis=axis).compile(groups)
 
     def test_accepts_var_columns(self, mock_adata):
@@ -169,6 +204,28 @@ class TestJoinEvaluation:
         engine = AnnDataEngine(mock_adata, axis="obs")
         out = engine.execute(expr)
         np.testing.assert_array_equal(np.asarray(out), mock_adata.X[:, 0])
+
+
+class TestCrossAxisErrorContract:
+    """A cross-axis request fails by what it actually is, not as 'missing'."""
+
+    def test_cross_axis_metadata_column_is_named_as_such(self, mock_adata):
+        """``feature_type`` exists — as var metadata — so 'missing' was a lie."""
+        with pytest.raises(CompileError, match="metadata column of"):
+            AnnDataEngine(mock_adata, axis="obs").compile(
+                where(field="feature_type", value="rna")
+            )
+
+    def test_a_genuinely_missing_field_stays_missing(self, mock_adata):
+        """A name in no frame and no id lookup keeps the accurate message."""
+        with pytest.raises(CompileError, match="not found in table key"):
+            AnnDataEngine(mock_adata, axis="obs").compile(col("BOGUS", var_column="gene_id"))
+
+    def test_a_non_unique_id_column_is_a_compile_error(self, mock_adata):
+        """Duplicate identifiers cannot elect one feature position."""
+        mock_adata.var["gene_dup"] = ["G1", "G1", "G2"]
+        with pytest.raises(CompileError, match="duplicate values"):
+            AnnDataEngine(mock_adata, axis="obs").compile(col("G1", var_column="gene_dup"))
 
 
 class TestCompileOnceExecuteMany:
@@ -213,44 +270,56 @@ class TestCompileOnceExecuteMany:
 class TestColumnSelection:
     """Columns resolve to the AnnData location holding them."""
 
-    @pytest.mark.parametrize(
-        ("build", "expected"),
-        [
-            pytest.param(
-                lambda: col("group"), lambda _: ["A", "B", "A", "C"], id="obs-column"
-            ),
-            pytest.param(
-                lambda: col("ENSG1", var_column="gene_id", layer_name="normalized"),
-                lambda _: [100, 103, 106, 109],
-                id="var-identified-feature-in-a-layer",
-            ),
-            pytest.param(
-                lambda: col(layer_name="normalized"),
-                lambda _: [
-                    [100, 101, 102],
-                    [103, 104, 105],
-                    [106, 107, 108],
-                    [109, 110, 111],
-                ],
-                id="whole-named-layer",
-            ),
-        ],
-    )
-    def test_columns_read_from_the_location_they_address(self, mock_adata, build, expected):
-        """A column reads whatever its coordinates resolve to.
+    def test_a_layer_column_reads_the_whole_layer(self, mock_adata):
+        """A column named only by its layer reads that layer, not one feature.
 
         Regression: the var-identified path called ``get_layer(query=...)``
         against a parameter named ``column``, so it raised ``TypeError`` for
         every ``var_column`` lookup.
         """
-        out = AnnDataEngine(mock_adata).execute(build())
-        np.testing.assert_array_equal(np.asarray(out), np.asarray(expected(mock_adata)))
+        out = AnnDataEngine(mock_adata).execute(col(layer_name="normalized"))
+        expected = [
+            [100, 101, 102],
+            [103, 104, 105],
+            [106, 107, 108],
+            [109, 110, 111],
+        ]
+        np.testing.assert_array_equal(np.asarray(out), expected)
 
-    def test_obs_columns_read_from_var(self, mock_adata):
-        """An alias compiles to its underlying expression."""
-        expr = col("Y", obs_column="shared", layer_name="normalized", table_key="obs")
-        out = AnnDataEngine(mock_adata, axis="var").execute(expr)
-        np.testing.assert_array_equal(np.asarray(out), [103, 104, 105])
+    @pytest.mark.parametrize(
+        ("build", "axis", "expected"),
+        [
+            pytest.param(
+                lambda: col("ENSG1", var_column="gene_id", layer_name="normalized"),
+                "obs",
+                [100, 103, 106, 109],
+                id="var-identified-on-obs",
+            ),
+            pytest.param(
+                lambda: col(
+                    "Y", obs_column="shared", layer_name="normalized", table_key="obs"
+                ),
+                "var",
+                [103, 104, 105],
+                id="obs-identified-on-var",
+            ),
+            pytest.param(lambda: col("group"), "obs", ["A", "B", "A", "C"], id="own-axis-obs"),
+            pytest.param(
+                lambda: col("feature_type"),
+                "var",
+                ["rna", "protein", "rna"],
+                id="own-axis-var",
+            ),
+        ],
+    )
+    def test_the_four_axis_branches_read(self, mock_adata, build, axis, expected):
+        """Reads work for every (query_axis, identifier home) combination.
+
+        The obs-identified case pins ``table_key="obs"`` because ``shared``
+        exists on both axes and would otherwise be ambiguous.
+        """
+        out = AnnDataEngine(mock_adata, axis=axis).execute(build())
+        np.testing.assert_array_equal(np.asarray(out), expected)
 
     def test_aliases_are_transparent_in_memory(self, mock_adata):
         """An alias compiles to its underlying expression."""
@@ -304,6 +373,11 @@ class TestColumnSelection:
 
         with pytest.raises(CompileError, match="not found in table key"):
             AnnDataEngine(mock_adata, axis="var").compile(expr)
+
+    def test_an_axis_name_is_not_a_column_on_its_own_axis(self, mock_adata):
+        """``var2`` identifies a feature from obs; on the var axis it is only a name."""
+        with pytest.raises(CompileError, match="not a column of"):
+            AnnDataEngine(mock_adata, axis="var").compile(col("var2"))
 
 
 class TestReadsAreNotCopied:

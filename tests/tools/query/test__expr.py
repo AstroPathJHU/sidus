@@ -141,6 +141,20 @@ class TestColumnConstruction:
         with pytest.raises(ValueError, match="Malformed lookup"):
             _ = column.column_key
 
+    def test_identifier_aliases_fold_into_id_column(self):
+        """Both spellings validate into ``id_column`` and round-trip as it."""
+        built = Column.model_validate({"field": "ENSG1", "var_column": "gene_id"})
+        assert built.id_column == "gene_id"
+        assert Column.model_validate(built.model_dump()) == built
+        assert (
+            Column.model_validate({"field": "Y", "obs_column": "shared"}).id_column == "shared"
+        )
+
+    def test_both_identifier_aliases_in_one_mapping_are_rejected(self):
+        """``AliasChoices`` consumes one spelling; ``extra="forbid"`` rejects the other."""
+        with pytest.raises(ValidationError):
+            Column.model_validate({"field": "x", "var_column": "a", "obs_column": "b"})
+
 
 class TestPredicateOperators:
     """A predicate composes with the bitwise operators."""

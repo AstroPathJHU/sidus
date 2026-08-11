@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, select, where
@@ -35,6 +36,11 @@ class TestColumnConstruction:
         assert column.dtype == "rna"
         assert column.instance_key == "cell_id"
         assert column.namespace == "ns"
+
+    def test_col_rejects_both_identifying_columns(self):
+        """A column has one identifying column; silently preferring one hides a bug."""
+        with pytest.raises(SidusValueError, match="one identifying column"):
+            col("Y", var_column="gene_id", obs_column="shared")
 
 
 class TestJoinConstruction:

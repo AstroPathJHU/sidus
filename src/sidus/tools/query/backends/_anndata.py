@@ -102,6 +102,39 @@ class _AnnDataExpr(CompiledExpr):
     still_awkward: bool = True
 
     @classmethod
+    def _get_valid_axis_index(
+        cls, table: AnnData, expr: Column, table_key: str, query_axis: Literal["obs", "var"]
+    ) -> tuple[int | None, ad.LayerMapAcc]:
+        """Get the axis index when the column is resolved through ``id_column``.
+
+        Performs additional validation to check if the key is resolved to the table
+        and the correct axis before returning. Errors raised are described in the
+        calling :meth:`~.AnnDataExpr.from_table` docstring.
+
+        Returns:
+            A tuple of the resolved index and table key.
+        """
+        lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
+        identifiers = pd.Index(table[lookup])
+        #
+        if expr.field not in identifiers:
+            if expr.field in table[table_key]:
+                raise CompileError(
+                    CompileError.CROSS_AXIS_COLUMN, (expr.field, table_key, query_axis)
+                )
+            raise CompileError(CompileError.MISSING_FIELD, (expr.field, table_key))
+        if not identifiers.is_unique:
+            raise CompileError(
+                CompileError.NON_UNIQUE_ID, (expr.id_column, table_key, expr.field)
+            )
+        #
+        index = int(identifiers.get_indexer(_as_list(expr.field, allow_none=True))[0])
+        layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
+        table_key = ad.A.layers[layer_name]
+        #
+        return index, table_key
+
+    @classmethod
     def from_table(
         cls, table: AnnData, expr: Column, query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     ) -> Self:
@@ -125,9 +158,12 @@ class _AnnDataExpr(CompiledExpr):
             NotImplementedError: If the column resolves to ``obsp`` or ``varp``.
                 These are pairwise matrices over one axis and could be implemented in
                 the future, but are not currently supported.
-            CompileError: If a cross-axis identifier is absent from the frame
-                column or axis names it is looked up in
-                (:attr:`~.CompileError.MISSING_FIELD`).
+            CompileError: If an axis name is read as a column on its own axis; if
+                a cross-axis identifier names a metadata column of the other axis
+                instead of one of its values; if a cross-axis identifier is absent
+                from both the id lookup and the frame columns; or if the identifying
+                column holds duplicate values, so no single feature position can
+                be resolved.
         """
         table_key = get_query_keys(expr, table, strict=True)
         #
@@ -138,18 +174,14 @@ class _AnnDataExpr(CompiledExpr):
         column_key = expr.column_key
         axis = table_key.dim if table_key != ad.A.layers else None
 
-        if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
+        if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm):
+            index = None
+        elif axis == query_axis:
+            if column_key not in table[table_key]:
+                raise CompileError(CompileError.OWN_AXIS_NAME, (column_key, table_key))
             index = None
         else:
-            lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
-            if expr.field not in table[lookup]:
-                raise CompileError(CompileError.MISSING_FIELD, (expr.field, table_key))
-            # will error out if not unqiue
-            index = int(
-                pd.Index(table[lookup]).get_indexer(_as_list(expr.field, allow_none=True))[0]
-            )
-            layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
-            table_key = ad.A.layers[layer_name]
+            index, table_key = cls._get_valid_axis_index(table, expr, table_key, query_axis)
         #
         return cls(
             fn=lambda x: x,
