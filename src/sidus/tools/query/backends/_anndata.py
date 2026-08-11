@@ -141,9 +141,10 @@ class _AnnDataExpr(CompiledExpr):
         if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
             index = None
         else:
-            lookup = table_key[None] if expr.var_column is None else table_key[expr.var_column]
+            lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
             if expr.field not in table[lookup]:
                 raise CompileError(CompileError.MISSING_FIELD, (expr.field, table_key))
+            # will error out if not unqiue
             index = int(
                 pd.Index(table[lookup]).get_indexer(_as_list(expr.field, allow_none=True))[0]
             )
@@ -567,9 +568,6 @@ class _SelectEvaluator:
         """
         _SelectEvaluator._refuse_groupby(plan)
         #
-        if columns is None:
-            return
-        #
         if mask is not None:
             _SelectEvaluator._validate_mask(plan, columns, mask)
 
@@ -745,10 +743,13 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         columns = tuple(self.compile(column) for column in expr.column)
         _SelectEvaluator.validate_query(expr, columns, self.axis)
         #
+        if expr.where is None and not columns:
+            expr = Select(column=(Column(),))
+            columns = tuple(self.compile(column) for column in expr.column)
+            return _SelectEvaluator.project(expr.column, columns, self.axis)
+        #
         if expr.where is None:
-            if columns:
-                return _SelectEvaluator.project(expr.column, columns, self.axis)
-            raise CompileError(CompileError.NOOP_SELECT, (columns, expr.where))
+            return _SelectEvaluator.project(expr.column, columns, self.axis)
         #
         mask = self.compile(expr.where)
         _SelectEvaluator.validate_query(expr, columns, self.axis, mask)
@@ -783,6 +784,30 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _as_select(self, expr: Expr) -> Select:
         """Extract the select expression from a general expression."""
         return expr if isinstance(expr, Select) else Select.model_validate(expr)
+
+    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
+        """Return ``expr`` constrained to ``sampleid``, when that is wanted.
+
+        Returns the query untouched unless a ``sampleid`` was given, the table
+        carries it, and the query does not already constrain the sample key. A
+        table with no sample column at all reads as not carrying it.
+
+        When it does apply, the result is a copy whose ``where`` is the
+        incoming filter AND-joined with a comparison on the table's sample key.
+        :meth:`~.Query.masks_from_query` is the caller this is written for; it
+        reads the filter off the returned selection.
+        """
+        selectable = self._as_select(expr)
+        sample_key = get_sidus_keys(self.data)[2]
+        constrained = any(column.field == sample_key for column in selectable.iter_clauses())
+        carried = get_sampleid(self.data) or ()
+        if sampleid is None or constrained or sampleid not in carried:
+            return selectable
+        sample_filter = Where(column=sample_key, value=sampleid)
+        filters = (
+            sample_filter if selectable.where is None else selectable.where & sample_filter
+        )
+        return selectable.model_copy(update={"where": filters})
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Compile and execute the where mask clauses of a select expression."""
@@ -819,47 +844,27 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
                 returns before anything is compiled.
         """
         compiled = self.compile(self._as_select(expr))
-        values = self.data.X if compiled is None else compiled(self.data)
+        values = compiled(self.data)
         #
         spans_both_axes = compiled is None or (
             compiled.axis is None and not compiled.is_awkfield
         )
-        # this is a hold over from the old implementation which used a data mask
-        # and a selection mask. Might get rid of this soon since the logic is now
-        # encapsulated in the selection itself. Pending final join with the
-        # shapes and points queries.
         if mask is None:
             return values
+        # this separate mask logic is a hold over from the old implementation which
+        # used a data mask and a selection mask. Might get rid of this soon since
+        # the logic is now encapsulated in the selection itself. Pending final
+        # join with the shapes and points queries.
+        #
+        # Do not add additional tests the input physical masks separately unless explicitly
+        # requested or verified with the development team. Use a where clause or a conditioned
+        # column clause instead and let the query engine handle the filtering.
         #
         selector = np.asarray(mask)
         #
         if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == compiled.axis else values[:, selector]
+            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
         return values[selector]
-
-    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
-        """Return ``expr`` constrained to ``sampleid``, when that is wanted.
-
-        Returns the query untouched unless a ``sampleid`` was given, the table
-        carries it, and the query does not already constrain the sample key. A
-        table with no sample column at all reads as not carrying it.
-
-        When it does apply, the result is a copy whose ``where`` is the
-        incoming filter AND-joined with a comparison on the table's sample key.
-        :meth:`~.Query.masks_from_query` is the caller this is written for; it
-        reads the filter off the returned selection.
-        """
-        selectable = self._as_select(expr)
-        sample_key = get_sidus_keys(self.data)[2]
-        constrained = any(column.field == sample_key for column in selectable.iter_clauses())
-        carried = get_sampleid(self.data) or ()
-        if sampleid is None or constrained or sampleid not in carried:
-            return selectable
-        sample_filter = Where(column=sample_key, value=sampleid)
-        filters = (
-            sample_filter if selectable.where is None else selectable.where & sample_filter
-        )
-        return selectable.model_copy(update={"where": filters})
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact.

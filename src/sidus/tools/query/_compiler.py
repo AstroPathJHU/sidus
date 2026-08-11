@@ -34,7 +34,7 @@ class CompiledExpr:
         table_key: The table key that produced the result.
         column_key: The key for the column to get the result from. This
             is normalized from a combination of the :class:`~.Column` ``field``,
-            ``var_column``, ``layer_name`` and ``table_key``. ``None`` corresponds
+            ``id_column``, ``layer_name`` and ``table_key``. ``None`` corresponds
             to a raw data read (``A.X``).
         axis: Which table axis the data comes from. ``None`` for a layer or expression
             matrix read, which is not aligned to either axis.
@@ -109,7 +109,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
     that artifact rather than ``Any``.
     """
 
-    UNSUPPORTED: ClassVar[str] = "%s does not support %r expressions."
+    UNSUPPORTED: ClassVar[str] = "%s does not support '%s' expressions."
     """Error message naming the compiler and the rejected node's kind."""
 
     DISPATCH_PREFIX: ClassVar[str] = "compile_"

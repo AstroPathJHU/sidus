@@ -27,20 +27,23 @@ misspelled key is an error rather than a silently ignored one.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from enum import StrEnum
 from numbers import Number
 from typing import Annotated, Any, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions._base_exceptions import (
-    OperationInputError,
-    SidusTypeError,
-    SidusValueError,
-)
+from sidus.logging.exceptions._base_exceptions import OperationInputError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
+from sidus.shared._enums import BaseStrEnum
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.utils._utils import _is_seq
 
@@ -172,6 +175,37 @@ class ValueExpression(Expr):
         return Agg(column=column, operator=AggregateOperator(reduction))
 
 
+class _ClauseT(BaseStrEnum):
+    """The types of clauses in a query.
+
+    These are the different 'kinds' of clauses that can appear in a query.
+    The :class:`~._SelectClauseT` enum is used to represent the different
+    types of clauses as they appear in a select statement.
+    """
+
+    SELECT = "select"
+    WHERE = "where"
+    COLUMN = "column"
+    ALIAS = "alias"
+    AGG = "agg"
+    JOIN = "join"
+
+
+class _SelectClauseT(BaseStrEnum):
+    """The types of clauses in a select statement.
+
+    The values double as the :class:`~.Select` field each clause fills, so a
+    parser can route a clause by its member alone. ``SELECT`` and ``ORDERBY``
+    are reserved for future clauses.
+    """
+
+    SELECT = "select"
+    WHERE = "where"
+    COLUMN = "column"
+    GROUPBY = "groupby"
+    ORDERBY = "orderby"
+
+
 class Alias(ValueExpression):
     """An expression bound to an output name.
 
@@ -188,7 +222,7 @@ class Alias(ValueExpression):
 
     expression: Expression
     name: str
-    kind: Literal["alias"] = "alias"
+    kind: Literal[_ClauseT.ALIAS] = _ClauseT.ALIAS
 
 
 class Column(ValueExpression):
@@ -207,13 +241,15 @@ class Column(ValueExpression):
             only by its other fields, such as a whole layer.
         var_column: The ``var`` column that identifies ``field``, when the
             feature is named by something other than its index.
+        obs_column: The ``obs`` column that identifies ``field``, when the
+            feature is named by something other than its index.
         layer_name: The layer to read values from instead of the primary matrix.
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
         table_name: The table the column resolves against.
         dtype: The table's :term:`datatype_key` to require, matched via
-            :func:`~.get_sidus_keys`; gates whether the column applies to
-            a table rather than naming a value dtype.
+            :func:`~.get_sidus_keys`; used to determine whether the column applies to
+            a table if given.
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend-specific namespace for the column to resolve
@@ -227,14 +263,16 @@ class Column(ValueExpression):
     """Message raised when the ``name`` alias and ``field`` disagree."""
 
     MISSING_KEY_MSG: ClassVar[str] = (
-        "Malformed lookup for: field: '%s', var_column: '%s', layer_name: '%s', "
+        "Malformed lookup for: field: '%s', id_column: '%s', layer_name: '%s', "
         "table_key: '%s'. Setting all 'None' is only valid as a reference to the "
         "raw data representation, which should be specified as a 'layers' table_key."
     )
     """Message raised when the coordinates address nothing resolvable."""
 
     field: str | None = Field(default=None, validation_alias="name")
-    var_column: str | None = None
+    id_column: str | None = Field(
+        default=None, validation_alias=AliasChoices("var_column", "obs_column")
+    )
     layer_name: str | None = None
     table_key: str | None = None
     table_name: str | None = None
@@ -242,7 +280,7 @@ class Column(ValueExpression):
     instance_key: str | tuple[str, str] | None = None
     namespace: str | None = None
 
-    kind: Literal["column"] = "column"
+    kind: Literal[_ClauseT.COLUMN] = _ClauseT.COLUMN
 
     @model_validator(mode="before")
     @classmethod
@@ -286,7 +324,7 @@ class Column(ValueExpression):
         query always represents the same underlying data, regardless of the
         backend used to resolve it.
 
-        The coordinates are read in order. A ``var_column`` wins while the
+        The coordinates are read in order. A ``id_column`` wins while the
         column is addressed at ``var`` or at no container, because it renames
         what ``field`` addresses. A column holding only a ``layer_name`` is a
         whole layer and names itself by that layer, while the primary matrix
@@ -299,7 +337,7 @@ class Column(ValueExpression):
 
         Raises:
             SidusValueError: If the coordinates address nothing, naming
-                ``field``, ``var_column``, ``layer_name`` and ``table_key`` in
+                ``field``, ``id_column``, ``layer_name`` and ``table_key`` in
                 the message.
 
         Examples:
@@ -313,10 +351,10 @@ class Column(ValueExpression):
             True
         """
         # pylint: disable=unsupported-membership-test
-        if self.var_column is not None and (
-            self.table_key is None or AnnDataCONST.VAR in self.table_key
+        if self.id_column is not None and (
+            self.table_key is None or any(v in self.table_key for v in AnnDataCONST.AXES)
         ):
-            return self.var_column
+            return self.id_column
         #
         if self.field is None and (
             self.table_key is None or all(v not in self.table_key for v in AnnDataCONST.AXES)
@@ -329,7 +367,7 @@ class Column(ValueExpression):
         if self.field is not None:
             return self.field
         #
-        err_params = (self.field, self.var_column, self.layer_name, self.table_key)
+        err_params = (self.field, self.id_column, self.layer_name, self.table_key)
         raise SidusValueError(self.MISSING_KEY_MSG, err_params)
 
 
@@ -441,10 +479,8 @@ class _ColumnClause(Expr):
             mapping or the :class:`~.Agg` that replaced it.
         """
         column = cls._get_column(out)
-        #
         out = {k: v for k, v in out.items() if k in list(cls.model_fields)}
         out.update(column=column)
-        #
         return out
 
 
@@ -494,11 +530,17 @@ class Where(_ColumnClause, PredicateExpression):
 
     ``between`` takes a sequence of exactly two numbers.
     """
+    SINGULAR_OPS: ClassVar[set[Operator]] = {Operator.EQ, Operator.NE} | NUMERICAL_OPS
+    """Operators that require a single value.
+
+    This includes equality and inequality operators, as well as numerical operators.
+    """
+    SEQUENCE_OPS: ClassVar[set[Operator]] = {Operator.IN, Operator.NOT_IN}
 
     column: Projection | None = None
     value: Any = None
     operator: Operator = Operator.EQ
-    kind: Literal["where"] = "where"
+    kind: Literal[_ClauseT.WHERE] = _ClauseT.WHERE
 
     def is_noop(self) -> bool:
         """Return whether this predicate leaves the query unconstrained.
@@ -539,9 +581,9 @@ class Where(_ColumnClause, PredicateExpression):
         #
         operator = Operator.EQ if operator is None else Operator(operator)
         is_noop = value is None or (isinstance(value, str) and value == QueryCONST.ANY)
-        if operator in (Operator.IN, Operator.NOT_IN) and not is_noop and not _is_seq(value):
+        if operator in cls.SEQUENCE_OPS and not is_noop and not _is_seq(value):
             return operator, [value]
-        if operator in (Operator.EQ, Operator.NE) and _is_seq(value) and len(value) == 1:
+        if operator in cls.SINGULAR_OPS and _is_seq(value) and len(value) == 1:
             return operator, value[0]
         return operator, value
 
@@ -597,7 +639,7 @@ class Where(_ColumnClause, PredicateExpression):
             return self
         #
         if (
-            (self.operator in (Operator.EQ, Operator.NE) and _is_seq(self.value))
+            (self.operator in Where.SINGULAR_OPS and _is_seq(self.value))
             or (self.operator in Where.NUMERICAL_OPS and not isinstance(self.value, Number))
             or (self._is_between_invalid(self.operator, self.value))
         ):
@@ -624,7 +666,7 @@ class Agg(ValueExpression, PredicateExpression, _ColumnClause):
 
     column: Expression | None = None
     operator: AggregateOperator
-    kind: Literal["agg"] = "agg"
+    kind: Literal[_ClauseT.AGG] = _ClauseT.AGG
 
     @model_validator(mode="before")
     @classmethod
@@ -664,7 +706,7 @@ class Join(PredicateExpression):
 
     operands: tuple[Predicate, ...]
     operator: LogicalOperator = LogicalOperator.AND
-    kind: Literal["join"] = "join"
+    kind: Literal[_ClauseT.JOIN] = _ClauseT.JOIN
 
     @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
@@ -743,21 +785,6 @@ class Join(PredicateExpression):
         return cls(operator=operator, operands=operands)
 
 
-class _ClauseT(StrEnum):
-    """The types of clauses in a query.
-
-    The values double as the :class:`~.Select` field each clause fills, so a
-    parser can route a clause by its member alone. ``SELECT`` and ``ORDERBY``
-    are reserved for future clauses.
-    """
-
-    SELECT = "select"
-    WHERE = "where"
-    GROUPBY = "groupby"
-    ORDERBY = "orderby"
-    COLUMN = "column"
-
-
 class Select(Expr):
     """The relational root; a projection, an optional filter, and grouping.
 
@@ -782,6 +809,11 @@ class Select(Expr):
         kind: The node discriminator, ``"select"``.
     """
 
+    NODE_INPUT_ERROR: ClassVar[str] = (
+        "A '%s' expression cannot be used as a '%s' type clause. Got %s."
+    )
+    """Message template for an expression that cannot fill its clause."""
+
     INPUT_TYPE_ERROR: ClassVar[tuple[str, str]] = (
         "Query expression",
         "a string, mapping, or list/tuple of strings or mappings",
@@ -802,12 +834,14 @@ class Select(Expr):
     column: tuple[Projection, ...] = ()
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
-    kind: Literal["select"] = "select"
+    kind: Literal[_ClauseT.SELECT] = _ClauseT.SELECT
 
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     @classmethod
-    def _columns_from_where(cls, clause: _ClauseT, data: dict[str, Any]) -> tuple[Any, ...]:
+    def _columns_from_where(
+        cls, clause: _SelectClauseT, data: dict[str, Any]
+    ) -> tuple[Any, ...]:
         """Split the columns out of a clause that arrived as comparisons.
 
         A projection or a grouping may arrive as :class:`~.Where` nodes, because
@@ -829,9 +863,9 @@ class Select(Expr):
             not made of comparisons.
 
         Raises:
-            SidusTypeError: If a grouping entry carries a real constraint. This
-                derives from ``TypeError``, so it propagates as itself through
-                validation.
+            ValidationError: If a grouping entry carries a real constraint and
+                evaluates to a where clause. Raises a ``SidusValueError`` which
+                is propagated as a ``ValidationError`` by ``pydantic``.
         """
         obj = data.get(clause)
         if isinstance(obj, list):
@@ -839,18 +873,16 @@ class Select(Expr):
         if obj is None or (not isinstance(obj, Expr) and not obj):
             return ()
         obj = obj if isinstance(obj, tuple) else (obj,)
-        if not all(isinstance(col, Where) for col in obj):
-            return obj
         #
-        columns = tuple(col.column for col in obj)
-        not_noop = tuple(col for col in obj if not col.is_noop())
+        columns = tuple(col.column if isinstance(col, Where) else col for col in obj)
+        not_noop = tuple(col for col in obj if isinstance(col, Where) and not col.is_noop())
         #
-        if clause == _ClauseT.GROUPBY and not_noop:
-            msg = "Groupby where clause"
-            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, not_noop, msg)
+        if clause == _SelectClauseT.GROUPBY and not_noop:
+            base = (_SelectClauseT.WHERE, clause, not_noop)
+            raise SidusValueError(Select.NODE_INPUT_ERROR, base)
         #
-        if clause == _ClauseT.COLUMN and not_noop:
-            select_where = data.get(_ClauseT.WHERE)
+        if clause == _SelectClauseT.COLUMN and not_noop:
+            select_where = data.get(_SelectClauseT.WHERE)
             select_where = Join.safe_join((select_where, Join.safe_join(not_noop)))
             data.update(where=select_where)
         #
@@ -884,8 +916,8 @@ class Select(Expr):
             return obj
         data = dict(obj)
         #
-        groupby = cls._columns_from_where(_ClauseT.GROUPBY, data)
-        columns = cls._columns_from_where(_ClauseT.COLUMN, data)
+        groupby = cls._columns_from_where(_SelectClauseT.GROUPBY, data)
+        columns = cls._columns_from_where(_SelectClauseT.COLUMN, data)
         data.update(column=columns, groupby=groupby)
         #
         return data

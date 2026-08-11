@@ -38,10 +38,12 @@ class QueryEngine[DataT, CompiledExprT](Protocol):
     how each one stores data.
     """
 
+    data: DataT
+    axis: Literal["obs", "var"]
+    _compiler: BaseQueryCompiler[CompiledExprT]
+
     def __init__(self, data: DataT, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
-        self.data = data
-        self.axis = axis
-        self._compiler = BaseQueryCompiler[CompiledExprT](data, axis=axis)
+        """Initialize the query engine with the given data and axis."""
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Build the flat axis mask for ``expr``, and the element-level mask when ragged."""

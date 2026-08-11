@@ -234,7 +234,7 @@ class TablesHandler(DataHandlerBase):
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs: Any,
     ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Get a :class:`~.Query` instance for the specified table and queyr it."""
+        """Get a :class:`~.Query` instance for the specified table and query it."""
         table = self.table(table_name, sampleid)
         preset_where = self.get_attr(
             "query", element_id=self._resolve_table_name(table_name, sampleid)
@@ -252,7 +252,35 @@ class TablesHandler(DataHandlerBase):
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
     ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Use a :class:`~.TablesSelector` instance to select data from the specified table."""
+        """Query data from the specified table using the :class:`~.Query` class.
+
+        A query can be passed in two ways. First, it can be passed on construction
+        of the :class:`~.TablesHandler`. In that case, the query will be attached
+        to the table or tables that it applies to, according to the resolver workflow.
+
+        A query can also be passed directly to this method. Queries passed to the method
+        will be added as column clauses to those that are already attached to the table
+        and the data will be combined with the existing queries.
+
+        Args:
+            table_name: The name of the table to query. This will be used with the sampleid
+                to determine the specific table to query (in the case that the handler is
+                associated with multiple tables). If not provided, and multiple tables
+                exist in the SpatialData instance, the handler must have been constructed to
+                specify only a single table. In that case that table will be queried.
+            sampleid: The ID of the sample to query. If provided, the query will be filtered
+                to only include data from that sample. This may also be used to select the
+                element id of the table to query on, along with a passed table name.
+            column: The column to query.
+            mask: A boolean mask to apply to the data. This will be applied in addition
+                to any existing where clauses in the queries (passed here or on construction).
+            axis: The axis along which to query (obs or var), this will
+                determine the orientation axis of the data.
+            **kwargs: Additional keyword arguments to pass to the query.
+
+        Returns:
+            The queried data aligned to the specified axis.
+        """
         table = self.table(table_name, sampleid)
         preset_column = self.get_attr(
             "query", element_id=self._resolve_table_name(table_name, sampleid)

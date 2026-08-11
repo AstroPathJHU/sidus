@@ -103,21 +103,14 @@ class TestOperatorRejection:
     """An unknown operator fails differently depending on the enum's base."""
 
     @pytest.mark.parametrize(
-        "enum_cls", [Operator, LogicalOperator], ids=["comparison", "logical"]
+        "enum_cls",
+        [Operator, LogicalOperator, AggregateOperator],
+        ids=["comparison", "logical", "aggregate"],
     )
     def test_raises_a_vocabulary_error_when_the_operator_is_unknown(self, enum_cls):
         """An alias enum names the value and lists both spellings of every member."""
-        with pytest.raises(ValueError, match="Invalid query operator 'bogus'"):
+        with pytest.raises(ValueError, match=f"Invalid {enum_cls.__name__} 'bogus'"):
             enum_cls("bogus")
-
-    def test_raises_the_stock_enum_error_when_a_reduction_is_unknown(self):
-        """``AggregateOperator`` declares no aliases, so it fails as a plain enum.
-
-        Its base returns ``None`` from ``_missing_`` rather than raising, which
-        is what leaves the stock message in place.
-        """
-        with pytest.raises(ValueError, match="is not a valid AggregateOperator"):
-            AggregateOperator("bogus")
 
 
 class TestIsLogical:

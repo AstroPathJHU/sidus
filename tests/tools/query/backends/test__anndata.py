@@ -246,6 +246,12 @@ class TestColumnSelection:
         out = AnnDataEngine(mock_adata).execute(build())
         np.testing.assert_array_equal(np.asarray(out), np.asarray(expected(mock_adata)))
 
+    def test_obs_columns_read_from_var(self, mock_adata):
+        """An alias compiles to its underlying expression."""
+        expr = col("Y", obs_column="shared", layer_name="normalized", table_key="obs")
+        out = AnnDataEngine(mock_adata, axis="var").execute(expr)
+        np.testing.assert_array_equal(np.asarray(out), [103, 104, 105])
+
     def test_aliases_are_transparent_in_memory(self, mock_adata):
         """An alias compiles to its underlying expression."""
         expr = col("group").alias("g")
@@ -284,6 +290,20 @@ class TestColumnSelection:
 
         with pytest.raises(CompileError, match="not found in table key"):
             AnnDataEngine(mock_adata, axis="obs").compile(expr)
+
+    def test_a_column_named_only_by_its_coordinates_on_obs(self, mock_adata):
+        """``field=None`` names the column its other coordinates point at.
+
+        On the obs axis ``obs_column`` is the whole address. Off it there is
+        no feature for the coordinates to select, which is an error.
+        """
+        expr = col(field=None, obs_column="group", table_key="obs")
+
+        out = AnnDataEngine(mock_adata, axis="obs").execute(expr)
+        np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
+
+        with pytest.raises(CompileError, match="not found in table key"):
+            AnnDataEngine(mock_adata, axis="var").compile(expr)
 
 
 class TestReadsAreNotCopied:
@@ -543,10 +563,21 @@ class TestSelectEvaluation:
         expr = AnnDataEngine(mock_adata).compile(build())
         np.testing.assert_array_equal(np.asarray(expr(mock_adata)), expected)
 
-    def test_a_select_that_neither_projects_nor_filters_is_rejected(self, mock_adata):
-        """An empty plan asks for nothing, and saying so beats returning it."""
-        with pytest.raises(CompileError, match="no columns and no filter"):
-            AnnDataEngine(mock_adata).compile(Select())
+    def test_a_select_that_has_an_empty_column_or_select_returns_the_matrix(self, mock_adata):
+        """An empty column or select returns the matrix by default."""
+        np.testing.assert_array_equal(
+            np.asarray(mock_adata.X),
+            AnnDataEngine(mock_adata).execute(Select(column=col())),
+        )
+        # axis change
+        np.testing.assert_array_equal(
+            np.asarray(mock_adata.X),
+            AnnDataEngine(mock_adata, axis="var").execute(Select(column=col())),
+        )
+        # empty plan
+        np.testing.assert_array_equal(
+            np.asarray(mock_adata.X), AnnDataEngine(mock_adata).execute(Select())
+        )
 
     def test_a_filter_that_produces_values_rather_than_a_mask_is_rejected(self, mock_adata):
         """``mean`` reduces to a value, and a value selects nothing.
@@ -573,6 +604,12 @@ class TestSelectEvaluation:
             plan, mask=np.array([True, False, True])
         )
         np.testing.assert_array_equal(out, [[100, 102], [103, 105], [106, 108], [109, 111]])
+        #
+        plan = Select(column=(col(),), where=where(field="group", value=["A"], operator="in"))
+        out = AnnDataEngine(mock_adata, axis="obs").select_data(
+            plan, mask=np.array([False, True])
+        )
+        np.testing.assert_array_equal(out, [[6, 7, 8]])
 
     def test_a_grouped_select_is_refused_even_with_nothing_projected(self, mock_adata):
         """Selecting nothing falls back to the primary matrix, grouped or not.
@@ -748,7 +785,12 @@ class TestRaggedSemantics:
     ):
         """An unconstrained filter is all-True, one entry per ragged element."""
         mock_adata_awkward.obsm["even"] = ak.Array(
-            [[{"a": 1}], [{"a": 2}, {"a": 3}], [{"a": 4}, {"a": 5}, {"a": 6}], []]
+            [
+                [{"a": 1}],
+                [{"a": 2}, {"a": 3}],
+                [{"a": 4}, {"a": 5}, {"a": 6}],
+                [],
+            ]
         )
         out = AnnDataEngine(mock_adata_awkward).execute(where(field="even:a", value=value))
         assert ak.to_list(out) == [[True], [True, True], [True, True, True], []]

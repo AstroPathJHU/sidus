@@ -17,11 +17,11 @@ that already have a tree to construct rather than grammar to read.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions._base_exceptions import SidusTypeError
+from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools.query._expr import (
     Expr,
@@ -31,17 +31,10 @@ from sidus.tools.query._expr import (
     Select,
     ValueExpression,
     Where,
-    _ClauseT,
+    _SelectClauseT,
 )
 from sidus.tools.query._types import LogicalOperator
 from sidus.utils._utils import _is_seq
-
-NODE_INPUT_ERROR = (
-    "A %s expression cannot be used as a %s type clause. "
-    "Column filter and where clauses (merged as where clauses) must evaluate to a "
-    "boolean mask, and column clauses must evaluate to a value."
-)
-"""Message template for an expression that cannot fill its clause; unused today."""
 
 
 class _ParseQueryInput:
@@ -53,8 +46,16 @@ class _ParseQueryInput:
     into the clauses a :class:`~.Select` accepts.
     """
 
+    NESTED_SEQUENCE_ERROR: ClassVar[str] = (
+        "A nested sequence is not allowed in a '%s' clause. "
+        "Only 'where' clauses can contain nested sequences which are OR'd together."
+    )
+    """Message template for a nested sequence in a non-WHERE clause."""
+
     @classmethod
-    def _clause_from_expr(cls, clause: _ClauseT, obj: Expr) -> Expr | tuple[Expr, ...] | None:
+    def _clause_from_expr(
+        cls, clause: _SelectClauseT, obj: Expr
+    ) -> Expr | tuple[Expr, ...] | None:
         """Normalize an already-built expression for one clause.
 
         A :class:`~.Select` is reduced to the clause it already holds -- this
@@ -73,13 +74,15 @@ class _ParseQueryInput:
             boxed :class:`~.Where`, or ``obj`` itself.
         """
         if isinstance(obj, Select):
-            obj = getattr(obj, clause.value)
-        if isinstance(obj, ValueExpression):
+            obj = getattr(obj, clause)
+        if clause == _SelectClauseT.WHERE and isinstance(obj, ValueExpression):
             return Where(column=obj)
         return obj
 
     @classmethod
-    def _walk_sequence(cls, clause: _ClauseT, obj: Any) -> Predicate | tuple[Predicate, ...]:
+    def _walk_sequence(
+        cls, clause: _SelectClauseT, obj: Any
+    ) -> Predicate | tuple[Predicate, ...]:
         """Normalize a sequence of raw entries into the nodes one clause type accepts.
 
         Every item is walked on its own. A WHERE clause OR-joins the results
@@ -97,19 +100,19 @@ class _ParseQueryInput:
             the walked items.
 
         Raises:
-            SidusTypeError: If a non-WHERE clause is given a sequence
+            SidusValueError: If a non-WHERE clause is given a sequence
                 containing another sequence.
         """
-        if any(_is_seq(item) for item in obj) and clause != _ClauseT.WHERE:
-            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, obj, "Sequence[Sequence, ...]")
+        if any(_is_seq(item) for item in obj) and clause != _SelectClauseT.WHERE:
+            raise SidusValueError(cls.NESTED_SEQUENCE_ERROR, clause)
         walked = tuple(cls._walk(clause, item) for item in obj)
-        if clause == _ClauseT.WHERE:
+        if clause == _SelectClauseT.WHERE:
             return Join.safe_join(walked, LogicalOperator.OR)
         return walked
 
     @classmethod
     def _walk_mapping(
-        cls, clause: _ClauseT, key: str, content: Any
+        cls, clause: _SelectClauseT, key: str, content: Any
     ) -> Predicate | tuple[Predicate, ...]:
         """Normalize one ``key``/``content`` pair from a mapping into a clause node.
 
@@ -142,7 +145,7 @@ class _ParseQueryInput:
 
     @classmethod
     def _parse_mapping(
-        cls, clause: _ClauseT, obj: Mapping[str, Any]
+        cls, clause: _SelectClauseT, obj: Mapping[str, Any]
     ) -> Predicate | tuple[Predicate, ...]:
         """Parse a mapping into the :class:`~.Predicate` nodes one clause accepts.
 
@@ -172,10 +175,10 @@ class _ParseQueryInput:
         #
         walked = tuple(cls._walk_mapping(clause, field, value) for field, value in obj.items())
         walked = walked[0] if len(walked) == 1 else walked
-        return Join.safe_join(walked) if clause == _ClauseT.WHERE else walked
+        return Join.safe_join(walked) if clause == _SelectClauseT.WHERE else walked
 
     @classmethod
-    def _walk(cls, clause: _ClauseT, obj: Any) -> Predicate | tuple[Predicate, ...]:
+    def _walk(cls, clause: _SelectClauseT, obj: Any) -> Predicate | tuple[Predicate, ...]:
         """Normalize raw input into the nodes one clause type accepts.
 
         Dispatches on the shape of ``obj``: an empty or ``None`` input drops
@@ -243,11 +246,11 @@ class _ParseQueryInput:
         #
         for input_, clause in zip(
             (where, groupby, column, column_fields),
-            (_ClauseT.WHERE, _ClauseT.GROUPBY, _ClauseT.COLUMN, None),
+            (_SelectClauseT.WHERE, _SelectClauseT.GROUPBY, _SelectClauseT.COLUMN, None),
             strict=True,
         ):
             #
-            clause_ = _ClauseT.COLUMN if clause is None else clause
+            clause_ = _SelectClauseT.COLUMN if clause is None else clause
             out = cls._walk(clause_, input_)
             #
             if out is None or (isinstance(out, tuple | list) and not out):

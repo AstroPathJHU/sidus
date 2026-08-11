@@ -16,6 +16,7 @@ Test classes follow the source order of ``_parser.py``, ending with
 
 import pytest
 
+from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Join
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._query import Query
@@ -235,7 +236,7 @@ class TestParseColumn:
 
     def test_a_sequence_of_sequences_in_a_column_is_not_allowed(self):
         """A sequence of sequences in a column is not allowed."""
-        with pytest.raises(TypeError, match="a string, mapping, or list/tuple"):
+        with pytest.raises(SidusValueError, match="nested sequence is not allowed in a"):
             select(column=[["a"], ["b", "c"]])
 
 

@@ -28,6 +28,7 @@ from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operato
 def col(
     field: str | None = None,
     var_column: str | None = None,
+    obs_column: str | None = None,
     layer_name: str | None = None,
     table_key: str | None = None,
     table_name: str | None = None,
@@ -45,6 +46,8 @@ def col(
             only by its other fields, such as a whole layer.
         var_column: The ``var`` column that identifies ``field``, when the
             feature is named by something other than its index.
+        obs_column: The ``obs`` column that identifies ``field``, when the
+            observation is named by something other than its index.
         layer_name: The layer to read values from instead of the primary matrix.
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
@@ -68,7 +71,7 @@ def col(
     return Column(
         field=field,
         layer_name=layer_name,
-        var_column=var_column,
+        id_column=var_column or obs_column,
         table_key=table_key,
         table_name=table_name,
         dtype=dtype,

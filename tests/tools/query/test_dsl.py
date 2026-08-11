@@ -29,7 +29,7 @@ class TestColumnConstruction:
         )
         assert column.field == "gene"
         assert column.layer_name == "raw"
-        assert column.var_column == "gene_id"
+        assert column.id_column == "gene_id"
         assert column.table_name == "cells"
         assert column.table_key == "var"
         assert column.dtype == "rna"

@@ -36,7 +36,7 @@ from sidus.tools.query._expr import (
     Select,
     ValueExpression,
     Where,
-    _ClauseT,
+    _SelectClauseT,
 )
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query.backends._anndata import AnnDataEngine
@@ -108,9 +108,9 @@ class Query(RootModel[Select]):
                 raise TypeError(cls.MIXED_INPUT_ERROR)
             return root
         column, where, groupby = (
-            config.pop(_ClauseT.COLUMN, None),
-            config.pop(_ClauseT.WHERE, None),
-            config.pop(_ClauseT.GROUPBY, None),
+            config.pop(_SelectClauseT.COLUMN, None),
+            config.pop(_SelectClauseT.WHERE, None),
+            config.pop(_SelectClauseT.GROUPBY, None),
         )
         return _ParseQueryInput.parse_inputs(
             column=column, where=where, groupby=groupby, column_fields=config
@@ -309,11 +309,16 @@ class Query(RootModel[Select]):
         if query_kwargs or where is not None:
             query_kwargs.update(name=where)
         #
-        new = Where.model_validate(query_kwargs) if query_kwargs else None
-        updates = Join.safe_join((self.root.where, new))
-        out_query = self.root.model_copy(update={"where": updates})
+        updates = Join.safe_join(
+            (
+                self.root.where,
+                Where.model_validate(query_kwargs) if query_kwargs else None,
+            )
+        )
         #
-        input_query = _engine.on_sampleid(out_query, sampleid)
+        input_query = _engine.on_sampleid(
+            self.root.model_copy(update={"where": updates}), sampleid
+        )
         return _engine.select_masks(input_query)
 
     def data_from_query(
