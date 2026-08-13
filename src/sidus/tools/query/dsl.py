@@ -259,7 +259,7 @@ def select(
         >>> select("phenotype", value="CD8").where.value
         'CD8'
     """
-    if field is not None or reduction or value or operator or column_fields:
+    if field is not None or reduction or value is not None or operator or column_fields:
         column_fields = ValueExpression.as_projection(field, reduction, **column_fields)
         column_fields = Where(column=column_fields, operator=operator, value=value)
     return _ParseQueryInput.parse_inputs(
