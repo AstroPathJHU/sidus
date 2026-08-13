@@ -14,7 +14,6 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
-    Expression,
     Join,
     Predicate,
     Projection,
@@ -60,7 +59,7 @@ def col(
         namespace: A backend specific namespace for the column to resolve against.
         **kwargs: Accepts the aliases ``var_column`` and ``obs_column`` for the
             ``id_column``. Only one of these three should be provided. If more
-            than one is provided, a validation error will be raised.
+            than one is provided and they don't match a validation error is raised.
 
     Returns:
         The :class:`~.Column`.
@@ -98,7 +97,7 @@ def alias(expression: Expr, label: str) -> Alias:
 
 
 def agg(
-    field: str | Expression | None = None,
+    field: str | Projection | None = None,
     reduction: str | AggregateOperator = AggregateOperator.ALL,
     **column_fields,
 ) -> Agg:

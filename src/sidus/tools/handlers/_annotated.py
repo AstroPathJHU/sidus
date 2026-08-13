@@ -109,9 +109,9 @@ class AnnotatedHandler(DataHandlerBase):
         if isinstance(instances, (pd.Series, pd.DataFrame)):
             instances = instances.to_numpy()
         #
-        anno.loc[table.obs.loc[common_mask, instance_key], element.query.fields] = instances
+        anno.loc[table.obs.loc[common_mask, instance_key], element.query.labels] = instances
         #
-        return anno.dropna(subset=element.query.fields)
+        return anno.dropna(subset=element.query.labels)
 
     def get_annotated_table(
         self,

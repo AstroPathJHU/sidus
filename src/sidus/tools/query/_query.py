@@ -182,7 +182,7 @@ class Query(RootModel[Select]):
         Examples:
             >>> Query(column=["a", "b"]).fields
             ('a', 'b')
-            >>> Query(column=Alias(expression=Column(field="a"), label="x")).fields
+            >>> Query(column=Alias(expression=Column(field="a"), label="x")).labels
             ('x',)
         """
         labels = []
@@ -200,15 +200,15 @@ class Query(RootModel[Select]):
         Examples:
             >>> Query(column=["a", "b"]).fields
             ('a', 'b')
-            >>> Query(column=Alias(expression=Column(field="a"), name="x")).fields
+            >>> Query(column=Alias(expression=Column(field="a"), label="x")).fields
             ('a',)
         """
         return tuple(c.field for c in self.walk_query(_SelectClauseT.COLUMN, expr_type=Column))
 
     def walk_query(
         self,
-        clause_type: type | None = None,
-        expr_type: _SelectClauseT | None = None,
+        clause_type: _SelectClauseT | None = None,
+        expr_type: type | None = None,
         attr: str | None = None,
     ) -> Iterator[Column | Alias | Agg | Where | Join]:
         """Yield every column this query references.

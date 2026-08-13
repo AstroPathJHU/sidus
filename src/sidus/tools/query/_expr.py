@@ -207,17 +207,19 @@ class ValueExpression(Expr):
         if reduction is None:
             reduction = column_fields.pop(QueryCONST.AGG, None)
         #
-        if isinstance(column, Expr | Mapping):
+        if isinstance(column, Mapping) or (isinstance(column, Expr) and column_fields):
             fields_conflict = sorted(column_fields)
-            raise SidusValueError(cls._PREBUILT_CONFLICT, (column.kind, fields_conflict))
+            column_conflict = column.kind if isinstance(column, Expr) else column
+            raise SidusValueError(cls._PREBUILT_CONFLICT, (column_conflict, fields_conflict))
         #
-        column = {QueryCONST.NAME: column}
-        merged = {**column, **column_fields}
-        merged.setdefault(QueryCONST.KIND, _ClauseT.COLUMN)
-        projection = Column.model_validate(merged)
+        if not isinstance(column, Expr):
+            column = {QueryCONST.NAME: column}
+            merged = {**column, **column_fields}
+            merged.setdefault(QueryCONST.KIND, _ClauseT.COLUMN)
+            projection = Column.model_validate(merged)
         if reduction is None:
             return projection
-        return Agg(column=projection, operator=AggregateOperator(reduction))
+        return Agg(column=projection, operator=reduction)
 
 
 class Alias(ValueExpression):
@@ -834,7 +836,7 @@ class Select(Expr):
         if isinstance(col, Where):
             return col.column
         if isinstance(col, Alias) and isinstance(col.expression, Where):
-            return Alias(col.expression.column, label=col.label)
+            return Alias(expression=col.expression.column, label=col.label)
         return col
 
     @classmethod
