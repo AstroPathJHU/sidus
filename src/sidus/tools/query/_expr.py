@@ -97,7 +97,7 @@ class Expr(BaseModel):
     )
 
     def alias(self, label: str) -> Alias:
-        """Return this expression bound to an output ``name``.
+        """Return this expression bound to an output ``label``.
 
         Args:
             label: The name the expression is projected under.
@@ -129,10 +129,12 @@ class Expr(BaseModel):
     def walk_filtered(
         self, expr_type: type | None = None, attr: str | None = None
     ) -> Iterator[Column | Alias | Agg | Where | Join]:
-        """Yeild every Expression in the tree, depth-first.
+        """Yield every Expression in the tree, depth-first.
 
-        If ``clause_type`` is given, only yield expressions of that type. If ``attr``
+        If ``expr_type`` is given, only yield expressions of that type. If ``attr``
         is given, only yield expressions that have a non-None value for that attribute.
+        The node itself is yielded first -- a :class:`~.Select` root included -- before
+        its descendants.
 
         Args:
             expr_type: The type of expression to yield, or None to yield all.
@@ -164,7 +166,8 @@ class ValueExpression(Expr):
         "Cannot combine a prebuilt '%s' projection with column configuration keys: %s "
         "and reduction: %s."
     )
-    """Message raised when coordinates compete with an already-built projection."""
+    """Message raised when field inputs or a reduction compete with an already-built
+    projection."""
 
     @classmethod
     def as_projection(
@@ -176,7 +179,7 @@ class ValueExpression(Expr):
         """Build the projection one raw ``field -> config`` entry describes.
 
         Input column may be a field name, with or without additional field input,
-        or a built :data:`~.Projection`. If the input is not an :class:`~.Agg` already
+        or a built :data:`~.Projection`. If the input is not an :class:`~.Agg` already,
         a reduction can be passed to wrap the column.
 
         Args:
@@ -190,6 +193,11 @@ class ValueExpression(Expr):
         Returns:
             An :class:`~.Agg` when a reduction was given, otherwise a
             :class:`~.Column`, or the value expression that was passed in.
+
+        Raises:
+            SidusValueError: If field inputs or a reduction compete with a prebuilt
+                projection, or the input is a mapping (build the node, or pass raw
+                fields).
 
         Examples:
             >>> ValueExpression.as_projection("gene").field
@@ -256,10 +264,10 @@ class Column(ValueExpression):
     Args:
         field: The name the column addresses, or ``None`` for a column named
             only by its other fields, such as a whole layer.
-        var_column: The ``var`` column that identifies ``field``, when the
-            feature is named by something other than its index.
-        obs_column: The ``obs`` column that identifies ``field``, when the
-            feature is named by something other than its index.
+        id_column: The column on the opposite axis that identifies ``field``,
+            when the feature is named by something other than its index.
+            Validates from the aliases ``var_column`` and ``obs_column``;
+            giving more than one is accepted while the values agree.
         layer_name: The layer to read values from instead of the primary matrix.
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
@@ -269,6 +277,7 @@ class Column(ValueExpression):
             a table if given.
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
+        namespace: A backend-specific namespace for the column to resolve against.
         kind: The node discriminator, ``"column"``.
     """
 
@@ -276,14 +285,15 @@ class Column(ValueExpression):
         "Received non-matching assignment for the input parameter:'%s' and alias:'%s'. "
         "Inputs should either match or one input should be passed: got :'%s' and '%s'."
     )
-    """Message raised when the ``name`` alias and ``field`` disagree."""
+    """Message raised when a field and its alias disagree -- ``name``/``field`` or an
+    ``id_column`` alias."""
 
     MISSING_KEY_MSG: ClassVar[str] = (
         "Malformed lookup for: field: '%s', id_column: '%s', layer_name: '%s', "
         "table_key: '%s'. Setting all 'None' is only valid as a reference to the "
         "raw data representation, which should be specified as a 'layers' table_key."
     )
-    """Message raised when the coordinates address nothing resolvable."""
+    """Message raised when the field inputs address nothing resolvable."""
 
     field: str | None = Field(default=None, validation_alias=QueryCONST.NAME)
     id_column: str | None = Field(
@@ -303,7 +313,7 @@ class Column(ValueExpression):
     def _validate_aliases(
         cls, data: dict[str, Any], field_name: str, field_alias: str
     ) -> None:
-        """Update the data and validate a given alias and it's name to not disagree.
+        """Update the data and validate a given alias and its name to not disagree.
 
         Helps ensure the field and alias are consistent but also allows passing both
         if one or both is ``None``.
@@ -324,14 +334,13 @@ class Column(ValueExpression):
     def _validate_mapping(cls, data: Any) -> Any:
         """Fold the ``name`` alias into ``field`` before validation.
 
-        ``field`` can validates from the alias ``name``, which is the designation
-        recorded from the raw grammar when an entry raw grammar is keyed by the
+        ``field`` validates from the alias ``name``, which is the designation
+        recorded from the raw grammar when a raw-grammar entry is keyed by the
         field it addresses. Giving both is accepted while they agree. Prefer
         using ``field`` for the user facing identifier to avoid ambiguity or overlap.
 
-        Also drops ``None`` var_column and obs_column and performs a validation
-        that they are different from id_column and each other.
-
+        Also folds ``var_column`` and ``obs_column`` into ``id_column``, validating
+        that they agree with it and with each other rather than differ.
 
         Mappings only; anything else -- an already-built column, for instance --
         passes through.
@@ -363,19 +372,19 @@ class Column(ValueExpression):
         query always represents the same underlying data, regardless of the
         backend used to resolve it.
 
-        The coordinates are read in order. A ``id_column`` wins while the
-        column is addressed at ``var`` or at no container, because it renames
-        what ``field`` addresses. A column holding only a ``layer_name`` is a
-        whole layer and names itself by that layer, while the primary matrix
-        resolves to ``None`` so a backend reads ``A.X``. Everything else
-        resolves to ``field``.
+        The field inputs are read in order. An ``id_column`` wins while the
+        column is addressed at an axis-bearing container or at no container,
+        because it renames what ``field`` addresses. A column holding only a
+        ``layer_name`` is a whole layer and names itself by that layer, while
+        the primary matrix resolves to ``None`` so a backend reads ``A.X``.
+        Everything else resolves to ``field``.
 
         Returns:
-            The ``var`` column, the layer name, or the field, whichever the
-            coordinates elect, and ``None`` for the primary matrix.
+            The identifying column, the layer name, or the field, whichever
+            the field inputs elect, and ``None`` for the primary matrix.
 
         Raises:
-            SidusValueError: If the coordinates address nothing, naming
+            SidusValueError: If the field inputs address nothing, naming
                 ``field``, ``id_column``, ``layer_name`` and ``table_key`` in
                 the message.
 
@@ -451,7 +460,9 @@ class _ColumnClause(Expr):
     fields, and both accept that column nested (``{"column": {...}}``) or
     flattened alongside them (``{"field": "gene", "table_key": "var"}``).
     Folding the flat form into a nested :class:`~.Column` happens once, here, so
-    both clauses read it the same way.
+    both clauses read it the same way. A nested ``column`` mapping is the
+    serialized IR and must carry its ``kind`` discriminator; flattened field
+    inputs are the raw form and carry none.
     """
 
     column: Expression | None = None
@@ -469,9 +480,8 @@ class Where(_ColumnClause, PredicateExpression):
     """A comparison between a column and a literal value.
 
     The left side is a value-producing expression, a column, an aggregation
-    of one, or an alias. The right side is always a literal. Column-to-column
-    comparisons remain an additive change: a :class:`~.Join` node can join
-    :data:`~.Predicate` later without altering this class.
+    of one, or an alias. The right side is a literal; expression right sides
+    validate and gain backend support in the expression-operands stage.
 
     The operator and value are canonicalized on construction, so one comparison
     written three ways validates to one node: a bare sequence implies ``isin``,
@@ -482,8 +492,9 @@ class Where(_ColumnClause, PredicateExpression):
 
     Args:
         column: The value expression being compared.
-        value: The literal to compare against. ``None`` and the ``"*"``
-            wildcard both mean "do not filter on this".
+        value: The literal to compare against. An expression right side validates
+            and gains backend support in the expression-operands stage. ``None`` and
+            the ``"*"`` wildcard both mean "do not filter on this".
         operator: The comparison to apply, defaulting to ``eq`` -- or to
             ``isin`` when ``value`` is a sequence and no operator was given.
         kind: The node discriminator, ``"where"``.
@@ -509,7 +520,7 @@ class Where(_ColumnClause, PredicateExpression):
     }
     """Operators whose value must be a single number.
 
-    ``between`` takes a sequence of exactly two numbers.
+    Equality operators could work on strings, so they are not included in this set.
     """
     SINGULAR_OPS: ClassVar[set[Operator]] = {Operator.EQ, Operator.NE} | NUMERICAL_OPS
     """Operators that require a single value.
@@ -588,23 +599,21 @@ class Where(_ColumnClause, PredicateExpression):
             return out
         return cls._resolve_column(out)
 
-    @staticmethod
-    def _is_between_invalid(operator: Operator, value: Any) -> bool:
-        """Return whether the value is invalid for a BETWEEN operator.
-
-        Args:
-            operator: The comparison being applied.
-            value: The literal it was given.
-
-        Returns:
-            ``True`` if the operator is ``between`` and the value is not a
-            sequence of exactly two numbers.
-        """
-        return operator == Operator.BETWEEN and (
-            not _is_seq(value)
-            or len(value) != QueryCONST.N_BETWEEN
-            or not all(isinstance(v, Number | Expr) for v in value)
-        )
+    def _is_value_invalid(self) -> bool:
+        """Return whether the value is invalid for the operator."""
+        if isinstance(self.value, Alias) or (
+            self.operator in Where.SINGULAR_OPS and _is_seq(self.value)
+        ):
+            return True
+        if self.operator in Where.NUMERICAL_OPS:
+            return not isinstance(self.value, Number | Expr)
+        if self.operator == Operator.BETWEEN:
+            return (
+                not _is_seq(self.value)
+                or len(self.value) != QueryCONST.N_BETWEEN
+                or not all(isinstance(v, Number | Expr) for v in self.value)
+            )
+        return False
 
     @model_validator(mode="after")
     def _validate_value(self) -> Self:
@@ -621,17 +630,8 @@ class Where(_ColumnClause, PredicateExpression):
         """
         if self.is_noop():
             return self
-        #
-        if (
-            (self.operator in Where.SINGULAR_OPS and _is_seq(self.value))
-            or (
-                self.operator in Where.NUMERICAL_OPS
-                and not isinstance(self.value, Number | Expr)
-            )
-            or (self._is_between_invalid(self.operator, self.value))
-        ):
+        if self._is_value_invalid():
             raise OperationInputError(self.operator, self.value)
-        #
         return self
 
 
@@ -831,6 +831,7 @@ class Select(Expr):
     @field_validator("column", "groupby", mode="before")
     @classmethod
     def _ensure_tuple(cls, value: Any) -> Any:
+        """Coerce None and empty inputs to an empty tuple before field validation."""
         if value is None or (not isinstance(value, Expr) and not value):
             return ()
         return value
@@ -859,7 +860,11 @@ class Select(Expr):
         if expr is None or (not isinstance(expr, Expr) and not expr):
             return
         expr_seq = expr if _is_seq(expr) else (expr,)
-        not_noop = tuple(col for col in expr_seq if cls._not_is_noop_expression(col))
+        not_noop = tuple(
+            col.expression if isinstance(col, Alias) else col
+            for col in expr_seq
+            if cls._not_is_noop_expression(col)
+        )
         if not_noop and _clause == _SelectClauseT.GROUPBY:
             base = (_SelectClauseT.WHERE, _SelectClauseT.GROUPBY, not_noop)
             raise SidusValueError(cls.NODE_INPUT_ERROR, base)
@@ -879,8 +884,8 @@ class Select(Expr):
 
         A projection or a grouping may arrive as :class:`~.Where` nodes, because
         one entry -- ``{"phenotype": "CD8"}`` -- both names a column and
-        constrains it. columns stay in columns, the projection moves to the
-        where clause.
+        constrains it. The column stays in its clause and the condition moves
+        into ``where``.
 
         Args:
             obj: The plan's raw input. A mapping is normalized; pydantic's

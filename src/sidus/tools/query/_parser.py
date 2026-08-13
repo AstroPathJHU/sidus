@@ -7,8 +7,7 @@ mapping compares a field against a value, or -- keyed by a
 :class:`~.LogicalOperator` member -- groups its contents into a
 :class:`~.Join`. A sequence OR-joins its items into one filter for a WHERE
 clause, and is kept as a tuple of items for any other clause. An
-already-built node passes through as-is, or boxed in an unconstrained
-:class:`~.Where` when it names a value rather than a predicate.
+already-built node passes through as-is.
 
 :meth:`~._ParseQueryInput.parse_inputs` is the entry point: it walks each of
 a plan's raw clause inputs and assembles the :class:`~.Select` they
@@ -65,8 +64,8 @@ class _ParseQueryInput:
             obj: The already-built expression.
 
         Returns:
-            The named clause's value when ``obj`` is a :class:`~.Select`, the
-            boxed :class:`~.Where`, or ``obj`` itself.
+            The named clause's value when ``obj`` is a :class:`~.Select`,
+            otherwise ``obj`` itself.
         """
         if isinstance(obj, Select):
             return getattr(obj, clause)
@@ -218,19 +217,17 @@ class _ParseQueryInput:
     ) -> Select:
         """Build a whole plan from raw input.
 
-        ``where``, ``groupby``, and ``column`` are each walked into their own
-        clause. ``column_fields`` is walked as one more COLUMN entry and
-        appended to whatever ``column`` produced -- :func:`~.select` and
-        :class:`~.Query`'s keyword form both accept one column as flattened
-        coordinates alongside an explicit ``column=``, and this is where the
-        two rejoin into one tuple.
+        ``where``, ``groupby``, and ``column`` are each walked into their own clause.
+        ``column_fields`` is walked as one more COLUMN entry and appended to whatever
+        ``column`` produced -- :func:`~.select` and :class:`~.Query`'s keyword form both
+        accept one column as flattened field inputs alongside an explicit ``column=``, and
+        this is where the two rejoin into one tuple.
 
         Args:
             column: The column(s) to select.
             where: The filter(s) to apply.
             groupby: The column(s) to group by.
-            column_fields: Additional column coordinates, merged into
-                ``column``.
+            column_fields: Additional column field inputs, merged into ``column``.
 
         Returns:
             The assembled plan.

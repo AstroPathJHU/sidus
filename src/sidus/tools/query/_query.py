@@ -195,7 +195,11 @@ class Query(RootModel[Select]):
 
     @property
     def fields(self) -> tuple[str, ...]:
-        """The input field names of each of the projected columns.
+        """The input field name of every column referenced in the column clause.
+
+        Aliased and reduced projections contribute their inner columns, so an
+        alias or a reduction still surfaces the field it reads. See
+        :attr:`~.Query.labels` for the output names instead.
 
         Examples:
             >>> Query(column=["a", "b"]).fields
@@ -211,11 +215,14 @@ class Query(RootModel[Select]):
         expr_type: type | None = None,
         attr: str | None = None,
     ) -> Iterator[Column | Alias | Agg | Where | Join]:
-        """Yield every column this query references.
+        """Yield expressions this query references.
 
-        Covers all clauses reached through predicates and grouping as well as the
+        Optionally narrowed to one clause, node type, or attribute. Covers all
+        clauses reached through predicates and grouping as well as the
         projection, so a table is judged against every field the query touches
-        rather than only the ones it projects.
+        rather than only the ones it projects. Filtering applies within the
+        walk, so a column nested inside an :class:`~.Alias` or :class:`~.Agg`
+        is yielded too.
 
         Args:
             clause_type: The type of clause to filter by, or None to yield
@@ -332,8 +339,8 @@ class Query(RootModel[Select]):
                 filtering by one field without building a predicate by hand.
             axis: The axis the resulting mask aligns to.
             **kwargs: Further fields for the added predicate -- ``value``,
-                ``operator``, an ``agg`` reduction, or column coordinates such
-                as ``table_key`` locating ``where`` in the table.
+                ``operator``, an ``agg`` reduction, or column field inputs
+                such as ``table_key`` locating ``where`` in the table.
 
         Returns:
             The boolean mask aligned to ``axis`` -- a NumPy array, a pandas

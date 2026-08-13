@@ -399,11 +399,11 @@ class TestColumnSelection:
         with pytest.raises(NotImplementedError, match="not supported for selection"):
             AnnDataEngine(mock_adata).compile(col(field, table_key=table_key))
 
-    def test_a_column_named_only_by_its_coordinates(self, mock_adata):
-        """``field=None`` names the column its other coordinates point at.
+    def test_a_column_named_only_by_its_field_inputs(self, mock_adata):
+        """``field=None`` names the column its other field inputs point at.
 
         On the var axis ``var_column`` is the whole address. Off it there is
-        no feature for the coordinates to select, which is an error.
+        no feature for the field inputs to select, which is an error.
         """
         expr = col(field=None, var_column="gene_id", table_key="var")
 
@@ -413,11 +413,11 @@ class TestColumnSelection:
         with pytest.raises(CompileError, match="not found in table key"):
             AnnDataEngine(mock_adata, axis="obs").compile(expr)
 
-    def test_a_column_named_only_by_its_coordinates_on_obs(self, mock_adata):
-        """``field=None`` names the column its other coordinates point at.
+    def test_a_column_named_only_by_its_field_inputs_on_obs(self, mock_adata):
+        """``field=None`` names the column its other field inputs point at.
 
         On the obs axis ``obs_column`` is the whole address. Off it there is
-        no feature for the coordinates to select, which is an error.
+        no feature for the field inputs to select, which is an error.
         """
         expr = col(field=None, obs_column="group", table_key="obs")
 
@@ -1176,6 +1176,26 @@ class TestRaggedSemantics:
         assert ak.to_list(out[positions]) == ak.to_list(
             ak.zeros_like(out[positions], dtype=bool)
         )
+
+    def test_all_over_an_empty_ragged_row_is_false(self, mock_adata_awkward):
+        """Row 4 of the fixture is empty; a reduced all-filter must not select it."""
+        out = AnnDataEngine(mock_adata_awkward).execute(
+            agg(where("awk:a", value=0, operator="ge"), "all")
+        )
+        assert not np.asarray(out)[3]
+
+    def test_all_skips_missing_elements_in_a_row(self, mock_adata_awkward):
+        """A row of [value, None] reduces over the present values only."""
+        out = AnnDataEngine(mock_adata_awkward).execute(
+            agg(where("awk:b", value=0, operator="ge"), "all")
+        )
+        np.testing.assert_array_equal(np.asarray(out), [False, True, True, False])
+
+    def test_a_direct_ragged_mask_keeps_missing_elements(self, mock_adata_awkward):
+        """An unaggregated ragged mask carries None where the data is missing."""
+        out = AnnDataEngine(mock_adata_awkward).execute(where("awk:a", value=0, operator="ge"))
+        data_positions = ak.is_none(mock_adata_awkward.obsm["awk"]["a"], axis=1)
+        assert ak.to_list(ak.is_none(out, axis=1)) == ak.to_list(data_positions)
 
 
 class TestRaggedReduction:

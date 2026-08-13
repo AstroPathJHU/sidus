@@ -51,11 +51,11 @@ def get_query_keys(
 ) -> ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None:
     """Resolve the AnnData location holding ``column``'s field.
 
-    Two coordinates gate the lookup before it happens, and both must pass:
+    Two column fields gate the lookup before it happens, and both must pass:
     ``element_id`` against the column's ``table_name``, and the table's
     :term:`datatype_key` (``get_sidus_keys(table)[0]``) against the column's
     ``dtype``. Each gate is satisfied when either side is unset or the two
-    match, so a column carrying neither coordinate resolves against any table.
+    match, so a column carrying neither field resolves against any table.
     A gate that fails means the column addresses a different table.
 
     Args:
@@ -109,7 +109,7 @@ class _AnnDataExpr(CompiledExpr):
 
         Performs additional validation to check if the key is resolved to the table
         and the correct axis before returning. Errors raised are described in the
-        calling :meth:`~.AnnDataExpr.from_table` docstring.
+        calling :meth:`~._AnnDataExpr.from_table` docstring.
 
         Returns:
             A tuple of the resolved index and table key.
@@ -320,7 +320,7 @@ class _OperatorEvaluator:
     }
     """Element-wise callables for pandas containers.
 
-    ``BETWEEN`` comparisons must be handled in the compiler backend.
+    ``BETWEEN`` reuses the numpy implementation.
     """
 
     @staticmethod
@@ -366,7 +366,10 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
-        """Apply the operator to a ragged array, treating missing as False."""
+        """Apply the operator to a ragged array.
+
+        Missing elements stay missing until aggregation resolves them.
+        """
         if op == Operator.IN:
             return _OperatorEvaluator._awk_is_in(array, value)
         if op == Operator.NOT_IN:
@@ -385,9 +388,9 @@ class _OperatorEvaluator:
         """Apply ``op`` to ``data``, dispatching on the container type.
 
         Returns:
-            The comparison result in the container family ``data`` arrived in
-            a boolean array for a pandas extension array container container, an
+            A boolean numpy array for a pandas extension-array read, an
             ``ak.Array`` for a ragged read, and a numpy array otherwise.
+            ``is_noop`` short-circuits to an all-True mask shaped like ``data``.
         """
         if is_noop:
             return _OperatorEvaluator._all_true(data)
@@ -480,7 +483,7 @@ class _AggEvaluator:
         """Return the type of result an aggregation produces, and its axis.
 
         What the result aligns to depends on the operand, see
-        :meth:`~.AnnDataCompiler.compiled_agg`  for details.
+        :meth:`~.AnnDataCompiler.compile_agg` for details.
         """
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
         return_type = QueryCONST.VALUES if reduces_to_mask else QueryCONST.COMPUTED
@@ -557,8 +560,8 @@ class _SelectEvaluator:
 
         Args:
             plan: The selection being compiled or executed.
-            columns: A tuple of compiled columns, or ``None`` if no columns are projected.
-            mask: The mask expression, or ``None`` if no mask is applied.
+            columns: A tuple of compiled columns.
+            mask: The mask expression.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``.
@@ -580,7 +583,7 @@ class _SelectEvaluator:
     @staticmethod
     def _instance_index(
         data: AnnData, keys: str | tuple[str, str] | None, query_axis: Literal["obs", "var"]
-    ) -> pd.Index | pd.MultiIndex:
+    ) -> pd.Index | pd.MultiIndex | None:
         """Label the projection by the key joining this table to its element."""
         if keys is None:
             return None
@@ -723,8 +726,8 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         ``"computed"``, which :meth:`~.AnnDataCompiler.compile_select` then
         refuses as a mask.
 
-        Clears the ``instance_key`` for ``numpy`` and ``Pandas`` data, ragged data is
-        reduced flat and it's ``instance key`` is kept.
+        A flat or 2-D reduction clears the operand's ``instance_key``; a ragged
+        reduction stays row-aligned, so it keeps it.
 
         Raises:
             CompileError: If the aggregation operator has no reducer.
@@ -804,7 +807,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         """Return ``expr`` constrained to ``sampleid``, when that is wanted.
 
         If a sampleid was passed along with the query to execute, then it is
-        added as a where clause filter to the queries existing where clauses.
+        added as a where clause filter to the query's existing filter.
         """
         selectable = self._as_select(expr)
         sample_key = get_sidus_keys(self.data)[2]
@@ -838,9 +841,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         Args:
             expr: The selection to evaluate. If nothing is projected the query
-                fallsback to the primary data matrix.
-            mask: A mask aligned to the join axis restricting the selection. Pending
-                removal (see code comment below).
+                falls back to the primary data matrix.
+            mask: A mask aligned to the join axis restricting the selection.
+                Scheduled for removal once shapes/points joins route through
+                the engine.
 
         Returns:
             The projected values. One projection returns whatever it read -- a

@@ -11,6 +11,7 @@ Test classes follow the source order of ``_expr.py``.
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from pydantic_core import PydanticUndefined
 
 from sidus.logging.exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, ValueExpression, Where
@@ -59,51 +60,57 @@ class TestExprTraversal:
         assert predicate.alias("x") == Alias(expression=predicate, label="x")
 
 
-class TestValueExpressionFromEntry:
-    """One raw entry resolves to the projection it describes."""
+class TestAsProjection:
+    """``as_projection`` builds the projection a raw or prebuilt shape describes."""
 
     def test_builds_a_column_when_no_reduction_is_given(self):
         """A bare name builds a column."""
         assert ValueExpression.as_projection("gene") == Column(field="gene")
 
-    def test_projection_shapes_are_handled_correctly(self):
-        """All projection shapes are accepted correctly."""
-        #
-        column = Column(field="gene", table_key="obs")
-        # A simple field name and key
-        built = ValueExpression.as_projection("gene", table_key="obs")
-        assert built == column
-        # A pre-built column
-        built = ValueExpression.as_projection(column)
-        assert built == column
-        # with a reduction and field keys
-        built = ValueExpression.as_projection("gene", agg="mean", table_key="obs")
-        reduction = Agg(column=column, operator=AggregateOperator.MEAN)
-        assert built == reduction
-        # from a pre-built column and a reduction
-        built = ValueExpression.as_projection(column, reduction="mean")
-        assert built == reduction
-        # from a pre-built reduction
-        built = ValueExpression.as_projection(reduction)
-        assert built == reduction
+    @pytest.mark.parametrize(
+        ("column", "reduction", "fields", "expected"),
+        [
+            pytest.param("gene", None, {"table_key": "obs"}, "column"),
+            pytest.param("prebuilt-column", None, {}, "column"),
+            pytest.param("gene", None, {"agg": "mean", "table_key": "obs"}, "agg"),
+            pytest.param("prebuilt-column", "mean", {}, "agg"),
+            pytest.param("prebuilt-agg", None, {}, "agg"),
+        ],
+        ids=[
+            "name-and-key",
+            "prebuilt-column",
+            "agg-keyword",
+            "prebuilt-plus-reduction",
+            "prebuilt-agg",
+        ],
+    )
+    def test_every_accepted_projection_shape_builds(self, column, reduction, fields, expected):
+        """Each accepted raw or prebuilt shape builds the same projection node."""
+        built_column = Column(field="gene", table_key="obs")
+        built_agg = Agg(column=built_column, operator=AggregateOperator.MEAN)
+        inputs = {"prebuilt-column": built_column, "prebuilt-agg": built_agg}
+        expecteds = {"column": built_column, "agg": built_agg}
+        result = ValueExpression.as_projection(inputs.get(column, column), reduction, **fields)
+        assert result == expecteds[expected]
 
-    def test_raises_when_keywords_beside_a_prebuilt_column(self):
-        """A built column is taken as given, so beside it raises as invalide."""
+    @pytest.mark.parametrize(
+        ("prebuilt", "reduction", "fields"),
+        [
+            pytest.param(lambda: Column(field="a"), None, {"table_key": "obs"}),
+            pytest.param(lambda: Agg(field="a", operator="all"), "mean", {}),
+            pytest.param(lambda: Agg(field="a", operator="all"), None, {"table_key": "obs"}),
+            pytest.param(lambda: {"field": "a"}, None, {"table_key": "obs"}),
+        ],
+        ids=["column-plus-field", "agg-plus-reduction", "agg-plus-field", "mapping-input"],
+    )
+    def test_raises_when_keywords_beside_a_prebuilt_column(self, prebuilt, reduction, fields):
+        """A built column is taken as given: competing keys and mapping inputs raise."""
         with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection(Column(field="a"), None, table_key="obs")
-
-        with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection(Agg(field="a", operator="all"), reduction="mean")
-
-        with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection(Agg(field="a", operator="all"), table_key="obs")
-
-        with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection({"field": "a"}, table_key="obs")
+            ValueExpression.as_projection(prebuilt(), reduction, **fields)
 
 
 class TestColumnConstruction:
-    """A column names a field and the coordinates that locate it."""
+    """A column names a field and the field inputs that locate it."""
 
     def test_name_resolves_to_field(self):
         """``name`` is the grammar's spelling of ``field``, and must agree with it."""
@@ -125,10 +132,10 @@ class TestColumnConstruction:
     def test_column_key_resolves_the_lookup(
         self, field, id_column, layer_name, table_key, expected
     ):
-        """The key identifying a column is derived from its coordinates.
+        """The key identifying a column is derived from its field inputs.
 
-        A ``var_column`` wins while the column is addressed at ``var`` or at no
-        container, and the primary layer resolves to ``None``.
+        An ``id_column`` wins while the column is addressed at an axis-bearing
+        container or at no container, and the primary layer resolves to ``None``.
         """
         column = Column(
             field=field, id_column=id_column, layer_name=layer_name, table_key=table_key
@@ -136,7 +143,7 @@ class TestColumnConstruction:
         assert column.column_key == expected
 
     def test_column_key_reports_a_malformed_lookup(self):
-        """Coordinates that address nothing name themselves in the error."""
+        """Field inputs that address nothing name themselves in the error."""
         column = Column(id_column=None, table_key="A.obs")
         with pytest.raises(ValueError, match="Malformed lookup"):
             _ = column.column_key
@@ -150,10 +157,19 @@ class TestColumnConstruction:
             Column.model_validate({"field": "Y", "obs_column": "shared"}).id_column == "shared"
         )
 
-    def test_both_identifier_aliases_in_one_mapping_are_rejected(self):
-        """``AliasChoices`` consumes one spelling; ``extra="forbid"`` rejects the other."""
-        with pytest.raises(ValidationError):
+    def test_disagreeing_identifier_aliases_are_rejected(self):
+        """Disagreeing identifier spellings raise the key conflict."""
+        with pytest.raises(ValidationError, match="non-matching assignment"):
             Column.model_validate({"field": "x", "var_column": "a", "obs_column": "b"})
+
+    def test_agreeing_identifier_aliases_are_accepted(self):
+        """Agreeing ``var_column``/``obs_column`` values collapse into ``id_column``."""
+        assert Column.model_validate({"var_column": "g", "obs_column": "g"}).id_column == "g"
+
+    def test_id_column_and_a_disagreeing_alias_raise(self):
+        """``id_column`` given beside a disagreeing alias raises the key conflict."""
+        with pytest.raises(ValidationError, match="non-matching assignment"):
+            Column.model_validate({"id_column": "a", "obs_column": "b"})
 
 
 class TestPredicateOperators:
@@ -169,7 +185,7 @@ class TestColumnClauseConfiguration:
     """A clause takes its column nested or flattened beside its own fields."""
 
     def test_flattened_fields_configure_the_column(self):
-        """Coordinates given beside the clause's keys reach the column."""
+        """Field inputs given beside the clause's keys reach the column."""
         assert Where(field="gene", table_key="var", value=1).column == Column(
             field="gene", table_key="var"
         )
@@ -196,7 +212,7 @@ class TestColumnClauseConfiguration:
         ],
     )
     def test_raises_when_a_field_is_given_both_nested_and_flattened(self, clause, build):
-        """A coordinate supplied both inside ``column`` and beside it is ambiguous."""
+        """A field input supplied both inside ``column`` and beside it is ambiguous."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             clause(column={"field": "a"}, field="b", **build)
 
@@ -431,6 +447,13 @@ class TestSelectClauseSplit:
         assert plan.column == (Column(field="c"),)
         assert plan.where is None
 
+    def test_an_aliased_noop_condition_keeps_only_the_labeled_column(self):
+        """A no-op condition adds no filter; the labeled column survives."""
+        aliased = Alias(expression=Where(column=Column(field="score")), label="s")
+        plan = Select(column=(aliased,))
+        assert plan.column == (Alias(expression=Column(field="score"), label="s"),)
+        assert plan.where is None
+
     def test_an_unconstrained_grouping_keeps_its_column(self):
         """A grouping given as a bare comparison reduces to the column it names."""
         plan = Select(groupby=(Where(column=Column(field="g")),))
@@ -446,6 +469,24 @@ class TestSelectClauseSplit:
             ValidationError, match="'where' expression cannot be used as a 'groupby'"
         ):
             Select(groupby=(Where(column=Column(field="g"), value=1),))
+
+
+class TestValidatorPassThroughGuards:
+    """Bad-typed input passes through the before-validators to pydantic's own error."""
+
+    @pytest.mark.parametrize(
+        ("model", "bad_input"),
+        [pytest.param(Column, 1), pytest.param(Select, "x")],
+        ids=["column-int", "select-str"],
+    )
+    def test_non_mapping_input_raises_a_clean_validation_error(self, model, bad_input):
+        """A non-mapping is handed through untouched so pydantic raises its own error."""
+        with pytest.raises(ValidationError):
+            model.model_validate(bad_input)
+
+    def test_the_undefined_sentinel_builds_an_empty_plan(self):
+        """Pydantic's undefined sentinel is read as an empty plan, not an error."""
+        assert Select.model_validate(PydanticUndefined) == Select()
 
 
 class TestNodeSerialization:

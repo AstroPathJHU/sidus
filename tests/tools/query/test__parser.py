@@ -15,6 +15,7 @@ Test classes follow the source order of ``_parser.py``, ending with
 # pylint: disable=protected-access
 
 import pytest
+from pydantic import ValidationError
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Join
@@ -41,6 +42,11 @@ class TestParseSelectWhere:
         """Already-built predicates are returned as-is."""
         raw = where("score", agg("a", AggregateOperator.ANY))
         assert select(where=raw).where == raw
+
+    def test_a_bare_value_expression_is_not_rescued_into_the_where_clause(self):
+        """Built non-predicate nodes are judged by Select's unions, not boxed."""
+        with pytest.raises(ValidationError, match="does not match"):
+            Query(where=col("a"))
 
     @pytest.mark.parametrize(
         ("raw", "operator", "value", "expected_column"),

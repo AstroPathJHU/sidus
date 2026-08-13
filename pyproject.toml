@@ -45,13 +45,13 @@ test = [
     "flake8",
     "pre-commit",
     "pylint",
-    "pytest",
+    "pylint-pydantic",
     "pylint-pytest",
+    "pytest",
+    "pytest-cov",
     "pytest-datafiles",
     "pytest-mock",
-    "pylint-pydantic>=0.4.1",
     "ruff",
-    "pytest-cov>=7.1.0",
 ]
 docs = [
     "ipykernel",
@@ -151,7 +151,7 @@ include = ["src/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.format]
 docstring-code-format = true
-docstring-code-line-length = 70
+docstring-code-line-length = 80
 
 [tool.ruff.lint]
 ignore = [

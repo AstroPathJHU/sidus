@@ -5,13 +5,13 @@ from pydantic import ValidationError
 
 from sidus.tools.query._expr import Agg, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
-from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, select, where
+from sidus.tools.query.dsl import agg, alias, and_, col, join, not_, or_, select, where
 
 
 class TestColumnConstruction:
     """The ``col`` factory is a shorthand for the column model.
 
-    What a column's coordinates then resolve to is the model's own behavior,
+    What a column's field inputs then resolve to is the model's own behavior,
     and is covered by ``test__expr.py``.
     """
 
@@ -42,6 +42,14 @@ class TestColumnConstruction:
             ValidationError, match="input parameter:'id_column' and alias:'obs_column'"
         ):
             col("Y", id_column="gene_id", obs_column="shared")
+
+
+class TestAliasConstruction:
+    """The ``alias`` factory is a shorthand for the ``Alias`` model."""
+
+    def test_alias_wraps_an_expression_with_a_label(self):
+        """The alias factory builds the Alias node the method form builds."""
+        assert alias(col("score"), "avg") == col("score").alias("avg")
 
 
 class TestJoinConstruction:
@@ -105,7 +113,7 @@ class TestAggConstruction:
     ):
         """The operator normalizes, and ``Agg.column`` is a full expression.
 
-        A ``None`` field is legal: it reduces whatever the other coordinates
+        A ``None`` field is legal: it reduces whatever the other field inputs
         address, such as a whole layer. The aliased is checked in the following
         test. A reduction is a predicate as well as a
         value, so every one of these composes with ``&``.

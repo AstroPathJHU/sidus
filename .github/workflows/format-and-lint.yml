@@ -28,7 +28,7 @@ jobs:
     - name: Install dependencies
       run: uv sync --locked --no-default-groups --group test
     - name: Format code with Black
-      run: uv run --no-sync black src/sidus --check --line-length 80
+      run: uv run --no-sync black src/sidus --check --line-length 95
     - name: Check code with flake8
       run: uv run --no-sync flake8 .
     - name: Lint code with pylint

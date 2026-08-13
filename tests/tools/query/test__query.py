@@ -5,13 +5,15 @@ resolver depends on; ``QueryNormalizer`` splits a flat request into its query
 and its other settings.
 """
 
+# pylint: disable=protected-access
+
 import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Column, Join, Select
+from sidus.tools.query._expr import Column, Join, Select, _SelectClauseT
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -142,7 +144,7 @@ class TestQueryIntrospection:
         assert len(out) == 3
         assert out.fields == ("a",)
 
-    def test_fields_yields_columns_labels_yiels_the_alias_name_for_aliased_projections(self):
+    def test_fields_yields_columns_labels_yields_the_alias_name_for_aliased_projections(self):
         """The Query surface names outputs the way projection does: alias > field."""
         q = Query(column=[Column(field="gene").alias("g"), Column(field="other")])
         assert q.fields == ("gene", "other")
@@ -152,6 +154,10 @@ class TestQueryIntrospection:
         """Only columns carrying an attribute are yielded when asked."""
         out = Query(column=[{"field": "a", "table_name": "t"}, "b"])
         assert [c.field for c in out.walk_query(expr_type=Column, attr="table_name")] == ["a"]
+
+    def test_walk_query_over_an_absent_where_clause_is_empty(self):
+        """Asking for the where clause of an unfiltered query yields nothing."""
+        assert not list(Query(column="a").walk_query(_SelectClauseT.WHERE))
 
     def test_as_string_summarizes_referenced_columns(self):
         """The summary names the fields and leaves IR internals out.

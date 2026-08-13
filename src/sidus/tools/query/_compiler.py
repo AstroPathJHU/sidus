@@ -42,11 +42,13 @@ class CompiledExpr:
         return_type: How the result may be used downstream. ``"values"`` is the
             default output type. An element-wise shape with one entry per position along
             ``axis``. ``"computed"`` marks a non-boolean reduction (``mean``) along an axis.
-            Last ``"scalar"`` a is a value reduced down to a single value.
-        label: The output label from either the input :class:`~.Column` field name or
-            an ``alias`` if it was provided for the expression.
+            ``"scalar"`` is a reduction down to a single value.
+        field: The input :class:`~.Column` ``field`` this artifact read, carried for
+            output naming.
+        label: The output label from an :class:`~.Alias`, ``None`` otherwise -- see
+            :attr:`~.CompiledExpr.name` for the naming precedence.
         instance_key: A column along the observation axis which gives a unique value for
-            each obeservation and can be used to join it to other SpatialData elements.
+            each observation and can be used to join it to other SpatialData elements.
 
     .. note::
 
@@ -58,7 +60,7 @@ class CompiledExpr:
     .. note::
 
         The combination of ``axis`` and ``query_axis`` specify how the data should be
-        retrieved for the correct output data alignment.``axis=var, query_axis=obs`` returns
+        retrieved for the correct output data alignment. ``axis=var, query_axis=obs`` returns
         a var-identified feature read on an obs query. In this case the ``index`` pins its
         position along var, the feature's value is returned for every obs row.
         ``axis=var, query_axis=var`` returns a column from a variable metadata table and no
@@ -92,7 +94,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Set up so that subclass backends can support as many or as few methods
-    as they want. The basic methods are setup to model the ``sidus`` IR.
+    as they want. The basic methods are set up to model the ``sidus`` IR.
     For example, a SQL backend may not support ``agg``.
 
     Generic over the metadata artifact CompiledExprT, so a fully supported
@@ -100,7 +102,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
 
     Raises:
         NotImplementedError: If a subclass does not implement a required method.
-            labels the error by the backend name for clarity.
+            Labels the error by the backend name for clarity.
     """
 
     UNSUPPORTED: ClassVar[str] = "%s does not support '%s' expressions."

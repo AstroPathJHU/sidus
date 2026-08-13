@@ -92,6 +92,10 @@ def alias(expression: Expr, label: str) -> Alias:
 
     Returns:
         The :class:`~.Alias`.
+
+    Examples:
+        >>> alias(col("score"), "avg_score").label
+        'avg_score'
     """
     return Alias(expression=expression, label=label)
 
@@ -106,7 +110,9 @@ def agg(
     Args:
         field: The field being reduced, as a name or an already-built value
             expression. ``None`` reduces whatever ``**column_fields``
-            addresses on its own, such as a whole layer.
+            addresses on its own, such as a whole layer. A prebuilt
+            :class:`~.Agg` cannot be re-reduced here; the factory always
+            carries a reduction, so passing one raises.
         reduction: The reduction -- ``all``, ``any`` or ``mean``.
         **column_fields: Column field data to locate the field in
             an abstract store.
@@ -133,7 +139,8 @@ def where(
     """Create a comparison expression.
 
     Args:
-        field: The name of the field to compare against.
+        field: The name of the field to compare against, or a built
+            projection to compare as given.
         value: The literal to compare against. ``None`` and ``"*"`` leave the
             comparison unconstrained.
         operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
