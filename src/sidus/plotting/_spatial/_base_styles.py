@@ -461,7 +461,7 @@ class LegendStyle(SpatialStyleBase):
 class PlotContext:
     """Context for spatial plotting, coordinate system and bounding box."""
 
-    context: SpatialContext
+    context: SpatialContext | None = None
     """
     Resolved spatial context for elements selected.
     Includes coordinate system, bounding box, and total bounds.
