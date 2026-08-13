@@ -161,7 +161,8 @@ class ValueExpression(Expr):
     """
 
     _PREBUILT_CONFLICT: ClassVar[str] = (
-        "Cannot combine a prebuilt '%s' projection with column configuration keys: %s."
+        "Cannot combine a prebuilt '%s' projection with column configuration keys: %s "
+        "and reduction: %s."
     )
     """Message raised when coordinates compete with an already-built projection."""
 
@@ -169,25 +170,21 @@ class ValueExpression(Expr):
     def as_projection(
         cls,
         column: str | Projection | None = None,
-        reduction: str | AggregateOperator | Agg | None = None,
+        reduction: str | AggregateOperator | None = None,
         **column_fields,
     ) -> Projection:
         """Build the projection one raw ``field -> config`` entry describes.
 
-        One entry may name a bare column, a column plus the fields that
-        locate it, or a reduction over either. The rules, in order: a reduction
-        given as a built :class:`~.Agg` is returned unchanged; an already-built
-        value expression given as ``column`` is used as-is, additional fields
-        raise an error; otherwise the keywords become the column's fields and
-        ``column`` supplies its name.
+        Input column may be a field name, with or without additional field input,
+        or a built :data:`~.Projection`. If the input is not an :class:`~.Agg` already
+        a reduction can be passed to wrap the column.
 
         Args:
             column: The column's name, or an already-built value expression --
                 a :class:`~.Column`, an :class:`~.Agg`, or an :class:`~.Alias`.
-            reduction: The reduction to apply, as an
-                :class:`~.AggregateOperator`, one of its values, or an
-                already-built :class:`~.Agg`. Falls back to the ``agg`` keyword
-                when not given, which is the spelling the raw grammar uses.
+            reduction: The reduction to apply, as an :class:`~.AggregateOperator` or
+                one of its values. Falls back to the ``agg`` keyword when not given,
+                which is the spelling the raw grammar uses.
             **column_fields: The remaining column fields (i.e., :class:`~.Column`'s fields).
 
         Returns:
@@ -207,19 +204,27 @@ class ValueExpression(Expr):
         if reduction is None:
             reduction = column_fields.pop(QueryCONST.AGG, None)
         #
-        if isinstance(column, Mapping) or (isinstance(column, Expr) and column_fields):
+        if (
+            isinstance(column, Mapping)
+            or (isinstance(column, Expr) and column_fields)
+            or (isinstance(column, Agg) and reduction is not None)
+        ):
             fields_conflict = sorted(column_fields)
             column_conflict = column.kind if isinstance(column, Expr) else column
-            raise SidusValueError(cls._PREBUILT_CONFLICT, (column_conflict, fields_conflict))
+            raise SidusValueError(
+                cls._PREBUILT_CONFLICT, (column_conflict, fields_conflict, reduction)
+            )
+        #
+        if isinstance(column, Agg):
+            return column
         #
         if not isinstance(column, Expr):
             column = {QueryCONST.NAME: column}
             merged = {**column, **column_fields}
             merged.setdefault(QueryCONST.KIND, _ClauseT.COLUMN)
-            projection = Column.model_validate(merged)
-        if reduction is None:
-            return projection
-        return Agg(column=projection, operator=reduction)
+            column = Column.model_validate(merged)
+        #
+        return column if reduction is None else Agg(column=column, operator=reduction)
 
 
 class Alias(ValueExpression):

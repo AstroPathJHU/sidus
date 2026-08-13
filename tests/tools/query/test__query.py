@@ -145,7 +145,7 @@ class TestQueryIntrospection:
     def test_fields_yields_columns_labels_yiels_the_alias_name_for_aliased_projections(self):
         """The Query surface names outputs the way projection does: alias > field."""
         q = Query(column=[Column(field="gene").alias("g"), Column(field="other")])
-        assert q.fields == ("other",)
+        assert q.fields == ("gene", "other")
         assert q.labels == ("g", "other")
 
     def test_walk_query_can_filter_by_attribute(self):

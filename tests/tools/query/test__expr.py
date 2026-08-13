@@ -66,22 +66,40 @@ class TestValueExpressionFromEntry:
         """A bare name builds a column."""
         assert ValueExpression.as_projection("gene") == Column(field="gene")
 
-    def test_keywords_become_the_columns_coordinates(self):
-        """Leftover keywords locate the field."""
-        built = ValueExpression.as_projection("gene", table_key="var")
-        assert built == Column(field="gene", table_key="var")
-
-    def test_reduction_falls_back_to_the_agg_keyword(self):
-        """``agg`` is the grammar's spelling of a reduction."""
+    def test_projection_shapes_are_handled_correctly(self):
+        """All projection shapes are accepted correctly."""
+        #
+        column = Column(field="gene", table_key="obs")
+        # A simple field name and key
+        built = ValueExpression.as_projection("gene", table_key="obs")
+        assert built == column
+        # A pre-built column
+        built = ValueExpression.as_projection(column)
+        assert built == column
+        # with a reduction and field keys
         built = ValueExpression.as_projection("gene", agg="mean", table_key="obs")
-        assert built == Agg(
-            column=Column(field="gene", table_key="obs"), operator=AggregateOperator.MEAN
-        )
+        reduction = Agg(column=column, operator=AggregateOperator.MEAN)
+        assert built == reduction
+        # from a pre-built column and a reduction
+        built = ValueExpression.as_projection(column, reduction="mean")
+        assert built == reduction
+        # from a pre-built reduction
+        built = ValueExpression.as_projection(reduction)
+        assert built == reduction
 
     def test_raises_when_keywords_beside_a_prebuilt_column(self):
         """A built column is taken as given, so beside it raises as invalide."""
         with pytest.raises(SidusValueError, match="Cannot combine"):
             ValueExpression.as_projection(Column(field="a"), None, table_key="obs")
+
+        with pytest.raises(SidusValueError, match="Cannot combine"):
+            ValueExpression.as_projection(Agg(field="a", operator="all"), reduction="mean")
+
+        with pytest.raises(SidusValueError, match="Cannot combine"):
+            ValueExpression.as_projection(Agg(field="a", operator="all"), table_key="obs")
+
+        with pytest.raises(SidusValueError, match="Cannot combine"):
+            ValueExpression.as_projection({"field": "a"}, table_key="obs")
 
 
 class TestColumnConstruction:

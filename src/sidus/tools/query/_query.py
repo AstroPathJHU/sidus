@@ -180,7 +180,7 @@ class Query(RootModel[Select]):
         whole layer, a bare reduction -- are omitted.
 
         Examples:
-            >>> Query(column=["a", "b"]).fields
+            >>> Query(column=["a", "b"]).labels
             ('a', 'b')
             >>> Query(column=Alias(expression=Column(field="a"), label="x")).labels
             ('x',)
@@ -234,10 +234,7 @@ class Query(RootModel[Select]):
             yield from iterator.walk_filtered(expr_type=expr_type, attr=attr)
         elif isinstance(iterator, tuple):
             for element in iterator:
-                if (expr_type is None or isinstance(element, expr_type)) and (
-                    attr is None or getattr(element, attr, None) is not None
-                ):
-                    yield from element.walk()
+                yield from element.walk_filtered(expr_type=expr_type, attr=attr)
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]

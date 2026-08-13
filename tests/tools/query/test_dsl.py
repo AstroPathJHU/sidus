@@ -148,6 +148,10 @@ class TestSelectConstruction:
         plan = select(field="group", value=["A", "B"])
         expected = Where(column=col("group"), value=["A", "B"], operator="in")
         assert plan.where == expected
+        #
+        plan = select(agg(field="group"), value=["A", "B"])
+        expected = Where(column=agg("group"), value=["A", "B"], operator="in")
+        assert plan.where == expected
 
     def test_value_supplies_the_filter(self):
         """A literal becomes a comparison; a built predicate is the filter itself.
