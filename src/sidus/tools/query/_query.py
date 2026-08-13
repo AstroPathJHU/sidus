@@ -29,6 +29,8 @@ from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from sidus.shared._constants import DCONST, AnnDataCONST, QueryCONST
 from sidus.tools.query._expr import (
+    Agg,
+    Alias,
     Column,
     Expr,
     Join,
@@ -153,7 +155,7 @@ class Query(RootModel[Select]):
 
     def __len__(self) -> int:
         """Return the number of columns this query references."""
-        return len(tuple(self.iter_query()))
+        return len(tuple(self.walk_query(expr_type=Column)))
 
     def __bool__(self) -> bool:
         """Whether this query constrains or projects anything.
@@ -170,40 +172,77 @@ class Query(RootModel[Select]):
         return self._source_token
 
     @property
-    def fields(self) -> tuple[str, ...]:
-        """Field names of the projected columns, in order.
+    def labels(self) -> tuple[str, ...]:
+        """Output label of the projected columns, in order.
+
+        An :class:`~.Alias` projects under its ``label``; every other
+        projection under its ``field``. Projections carrying neither -- a
+        whole layer, a bare reduction -- are omitted.
 
         Examples:
             >>> Query(column=["a", "b"]).fields
             ('a', 'b')
+            >>> Query(column=Alias(expression=Column(field="a"), label="x")).fields
+            ('x',)
         """
-        return tuple(
-            field
-            for column in self.root.column
-            for field in (getattr(column, QueryCONST.FIELD, None),)
-            if field
-        )
+        labels = []
+        for col in self.root.column:
+            if isinstance(col, Alias):
+                labels.append(col.label)
+            elif (label := getattr(col, QueryCONST.FIELD, None)) is not None:
+                labels.append(label)
+        return tuple(labels)
 
-    def iter_query(self, attr: str | None = None) -> Iterator[Column]:
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """The input field names of each of the projected columns.
+
+        Examples:
+            >>> Query(column=["a", "b"]).fields
+            ('a', 'b')
+            >>> Query(column=Alias(expression=Column(field="a"), name="x")).fields
+            ('a',)
+        """
+        return tuple(c.field for c in self.walk_query(_SelectClauseT.COLUMN, expr_type=Column))
+
+    def walk_query(
+        self,
+        clause_type: type | None = None,
+        expr_type: _SelectClauseT | None = None,
+        attr: str | None = None,
+    ) -> Iterator[Column | Alias | Agg | Where | Join]:
         """Yield every column this query references.
 
-        Covers columns reached through predicates and grouping as well as the
+        Covers all clauses reached through predicates and grouping as well as the
         projection, so a table is judged against every field the query touches
         rather than only the ones it projects.
 
         Args:
-            attr: When given, yield only columns carrying that attribute.
+            clause_type: The type of clause to filter by, or None to yield
+                all clauses (column, where, groupby, etc.).
+            expr_type: The type of expression to filter by, or None to yield
+                all expressions.
+            attr: When given, yield only elements carrying that attribute.
 
         Yields:
-            Each referenced :class:`~.Column`, in
-            depth-first order. A column referenced twice is yielded twice.
+            Each referenced clause or expression, in depth-first order.
         """
-        yield from self.root.iter_clauses(attr=attr)
+        iterator = self.root if clause_type is None else getattr(self.root, clause_type, None)
+        if iterator is None:
+            return
+        if clause_type is None or clause_type == _SelectClauseT.WHERE:
+            yield from iterator.walk_filtered(expr_type=expr_type, attr=attr)
+        elif isinstance(iterator, tuple):
+            for element in iterator:
+                if (expr_type is None or isinstance(element, expr_type)) and (
+                    attr is None or getattr(element, attr, None) is not None
+                ):
+                    yield from element.walk()
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]
     ) -> Any:
-        """Rebuild ``node`` with every column swapped for its replacement.
+        """Rebuild the input ``node`` with columns swapped for their replacements.
 
         Args:
             node: Any expression, tuple of them, or leaf value. Non-expression
@@ -255,7 +294,7 @@ class Query(RootModel[Select]):
             >>> out.map.column[0].table_name
             't'
         """
-        targets = self.root.iter_columns() if columns is None else columns
+        targets = self.walk_query(expr_type=Column) if columns is None else columns
         replacements = {column: column.model_copy(update=changes) for column in targets}
         #
         out = Query(self._replace_columns(self.root, replacements))
@@ -272,7 +311,7 @@ class Query(RootModel[Select]):
         """
         return ", ".join(
             str(column.model_dump(exclude_none=True, exclude={QueryCONST.KIND}))
-            for column in self.iter_query()
+            for column in self.walk_query(expr_type=Column)
             if column.field
         )
 
@@ -350,7 +389,7 @@ class Query(RootModel[Select]):
             expects.
         """
         if column is not None or kwargs:
-            column_query = ValueExpression.from_entry(column, **kwargs)
+            column_query = ValueExpression.as_projection(column, **kwargs)
             out_select = self.root.model_copy(
                 update={"column": (column_query, *self.root.column)}
             )

@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Join, Select
+from sidus.tools.query._expr import Column, Join, Select
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -138,14 +138,20 @@ class TestQueryIntrospection:
         """
         out = Query(column="a", where={"b": 1}, groupby="c")
 
-        assert {column.field for column in out.iter_query()} == {"a", "b", "c"}
+        assert {column.field for column in out.walk_query(expr_type=Column)} == {"a", "b", "c"}
         assert len(out) == 3
         assert out.fields == ("a",)
 
-    def test_iter_query_can_filter_by_attribute(self):
+    def test_fields_yields_columns_labels_yiels_the_alias_name_for_aliased_projections(self):
+        """The Query surface names outputs the way projection does: alias > field."""
+        q = Query(column=[Column(field="gene").alias("g"), Column(field="other")])
+        assert q.fields == ("other",)
+        assert q.labels == ("g", "other")
+
+    def test_walk_query_can_filter_by_attribute(self):
         """Only columns carrying an attribute are yielded when asked."""
         out = Query(column=[{"field": "a", "table_name": "t"}, "b"])
-        assert [c.field for c in out.iter_query("table_name")] == ["a"]
+        assert [c.field for c in out.walk_query(expr_type=Column, attr="table_name")] == ["a"]
 
     def test_as_string_summarizes_referenced_columns(self):
         """The summary names the fields and leaves IR internals out.
@@ -168,7 +174,7 @@ class TestQueryIntrospection:
         out = original.with_columns(dtype="rna")
 
         assert isinstance(out.map.where, Join)
-        assert {column.dtype for column in out.iter_query()} == {"rna"}
+        assert {column.dtype for column in out.walk_query(expr_type=Column)} == {"rna"}
         assert out.source_token == original.source_token
 
     def test_a_built_select_contributes_the_clause_it_is_read_as(self):
@@ -424,6 +430,18 @@ class TestMasksFromQueryReduction:
         with pytest.raises(IndexError, match="1-dimensional"):
             query.execute(mock_adata, axis="obs")
 
+    def test_returns_from_a_non_categorical_string_field(self, mock_adata: AnnData):
+        """Metadata is read from whichever axis the selection runs along.
+
+        A supplied mask narrows the table before projecting.
+        """
+        mock_adata.obs["new_group"] = ["A", "B", "C", "D"]
+        out = Query(
+            column={"field": "new_group"},
+            where={"field": "new_group", "operator": "eq", "value": "A"},
+        ).data_from_query(mock_adata, axis="obs")
+        assert np.asarray(out).tolist() == ["A"]
+
 
 class TestMaskApplicationOrder:
     """The ragged and flat masks answer different questions, in a fixed order.
@@ -472,17 +490,11 @@ class TestMasksFromQueryRagged:
     """Ragged predicates keep their element detail alongside the flat mask."""
 
     def test_ragged_detail_survives_combination(self, mock_adata_awkward: AnnData):
-        """Two ragged predicates combine element-wise before reduction.
-
-        Row 2 holds ``a=5`` and ``c=9`` on different elements, so no single
-        element satisfies both and the reduced mask is empty. The element-wise
-        semantics themselves are asserted at the backend; this is the one case
-        proving the front end returns both halves of that result.
-        """
+        """Two ragged predicates combine element-wise before reduction."""
         where = {"awk:a": 5, "awk:c": 9}
         mask = Query(where=where).masks_from_query(mock_adata_awkward)
 
-        assert ak.to_list(mask) == [[False], [False, False], [False, False, False], []]
+        assert ak.to_list(mask) == [[None], [None, None], [False, None, None], []]
 
 
 class TestMasksFromQuerySample:

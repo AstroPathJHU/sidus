@@ -27,16 +27,6 @@ from sidus.tools.query.dsl import agg, and_, col, select, where
 class TestParseSelectWhere:
     """Single-entry inputs."""
 
-    def test_field_name_is_an_unconstrained_predicate(self):
-        """A bare field name names a column without filtering it."""
-        out = select(where="phenotype")
-        assert out.where.column == col("phenotype")
-        assert out.where.is_noop() is True
-        #
-        out = select(where=col("phenotype", table_key="obs"))
-        assert out.where.column.table_key == "obs"
-        assert out.where.is_noop() is True
-
     def test_built_predicates_where_pass_through_untouched(self):
         """Already-built predicates are returned as-is."""
         raw = where(field="a", value=1)
@@ -176,10 +166,6 @@ class TestParseWhereLogicalGroups:
         out = selected.where
         assert not isinstance(out, Join)
         assert out.column == col("a")
-        #
-        out = select(where=col("a")).where
-        assert not isinstance(out, Join)
-        assert out.column == col("a")
 
     def test_a_field_named_like_an_operator_still_groups(self):
         """A single logical key is always read as a grouping.
@@ -309,3 +295,8 @@ class TestParseInputs:
         assert plan.column == (col("a"), col("b"))
         #
         assert Query(column="a", field="b").map.column == (col("a"), col("b"))
+
+    def test_a_built_agg_predicate_survives_the_where_clause(self):
+        """An aggregate predicate is already a predicate; boxing it would discard the filter."""
+        predicate = agg("score", "any")
+        assert Query(where=predicate).map.where == predicate

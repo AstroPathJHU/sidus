@@ -96,7 +96,7 @@ class AnnotatedHandler(DataHandlerBase):
             common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
             return anno.loc[common_mask]
         #
-        fields_in_anno = [f for f in element.query.fields if f in anno.columns]
+        fields_in_anno = [f for f in element.query.labels if f in anno.columns]
         if fields_in_anno:
             anno = anno.drop(columns=fields_in_anno)
         #

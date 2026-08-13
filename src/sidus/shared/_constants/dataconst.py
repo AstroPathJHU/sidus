@@ -134,14 +134,6 @@ class DCONST:
 class QueryCONST:
     """Constants for query operations."""
 
-    KIND: ClassVar[str] = "kind"
-    FIELD: ClassVar[str] = "field"
-    VALUE: ClassVar[str] = "value"
-    VALUES: ClassVar[str] = "values"
-    OPERATOR: ClassVar[str] = "operator"
-    ANY: ClassVar[str] = "*"
-    N_BETWEEN: ClassVar[int] = 2
-    #
     QUERY: ClassVar[str] = "query"
     MAP: ClassVar[str] = "map"
     SELECT: ClassVar[str] = "select"
@@ -154,16 +146,29 @@ class QueryCONST:
     GROUPBY: ClassVar[str] = "groupby"
     #
     CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY)
-    """Clause names the loose keyword form accepts.
-    Two are spellings rather than fields: ``column`` for ``columns``, and ``groups``
-    for a second filter. Stated here so callers splitting a flat configuration ask this
-    node what belongs to it instead of re-listing the vocabulary.
+    """Clause names for the select clause keys.
+
+    These will be replaced by the enums in ``expr`` when they are all implemented.
     """
     BASE_CONFIG: ClassVar[str] = "base_config"
     #
     AXIS: ClassVar[str] = "axis"
     RAGGED: ClassVar[str] = "ragged"
     SOURCE: ClassVar[str] = "source"
+    #
+    KIND: ClassVar[str] = "kind"
+    FIELD: ClassVar[str] = "field"
+    VALUE: ClassVar[str] = "value"
+    VALUES: ClassVar[str] = "values"
+    COMPUTED: ClassVar[str] = "computed"
+    SCALAR: ClassVar[str] = "scalar"
+    OPERATOR: ClassVar[str] = "operator"
+    ANY: ClassVar[str] = "*"
+    N_BETWEEN: ClassVar[int] = 2
+    NAME: ClassVar[str] = "name"
+    ID_COLUMN: ClassVar[str] = "id_column"
+    VAR_COLUMN: ClassVar[str] = "var_column"
+    OBS_COLUMN: ClassVar[str] = "obs_column"
 
 
 @dataclass(frozen=True)

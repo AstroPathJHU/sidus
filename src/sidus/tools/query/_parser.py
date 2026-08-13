@@ -29,7 +29,6 @@ from sidus.tools.query._expr import (
     Predicate,
     Projection,
     Select,
-    ValueExpression,
     Where,
     _SelectClauseT,
 )
@@ -59,11 +58,7 @@ class _ParseQueryInput:
         """Normalize an already-built expression for one clause.
 
         A :class:`~.Select` is reduced to the clause it already holds -- this
-        is how one query is embedded inside another, as in
-        ``column=Query(...)``. Any other value-producing expression (a bare
-        :class:`~.Column`, :class:`~.Agg`, or :class:`~.Alias`) is boxed in an
-        unconstrained :class:`~.Where`, so it reads the same as a comparison;
-        anything else -- a predicate already -- passes through unchanged.
+        is how one query is embedded inside another, as in ``column=Query(...)``.
 
         Args:
             clause: The clause type being filled.
@@ -74,9 +69,7 @@ class _ParseQueryInput:
             boxed :class:`~.Where`, or ``obj`` itself.
         """
         if isinstance(obj, Select):
-            obj = getattr(obj, clause)
-        if clause == _SelectClauseT.WHERE and isinstance(obj, ValueExpression):
-            return Where(column=obj)
+            return getattr(obj, clause)
         return obj
 
     @classmethod

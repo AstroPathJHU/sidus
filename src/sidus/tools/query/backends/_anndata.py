@@ -13,7 +13,7 @@ compile-time checks that make ragged combination safe.
 
 import operator
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import reduce
 from numbers import Number
 from typing import Any, ClassVar, Literal, Self
@@ -27,9 +27,9 @@ from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
-from sidus.shared._constants import AnnDataCONST, QueryCONST, SpatialCONST
+from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Projection, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.backends._base import QueryEngine
 from sidus.utils._tables import (
@@ -144,10 +144,8 @@ class _AnnDataExpr(CompiledExpr):
             table: The table to resolve against.
             expr: The column being read.
             query_axis: The axis the result aligns to, which determines the output
-                shape of the query. The column's own ``axis`` -- the axis its data
-                comes from -- is resolved from the storage location, so a
-                ``var``-identified feature read on an obs query keeps ``axis="var"``
-                and gains an ``index``. See :class:`~.CompiledExpr` for details.
+                shape of the query. See :class:`~.CompiledExpr` for details on how
+                the axes affect the data resolution.
 
         Returns:
             An artifact carrying the resolved ``table_key``, ``column_key``,
@@ -190,10 +188,12 @@ class _AnnDataExpr(CompiledExpr):
             axis=axis,
             query_axis=query_axis,
             index=index,
+            instance_key=expr.instance_key,
+            field=expr.field,
         )
 
     @property
-    def is_awkfield(self) -> bool:
+    def is_ragged(self) -> bool:
         """Is the expression for a ragged field (obsm and has ``':'`` in the field name)."""
         return (
             self.still_awkward
@@ -253,7 +253,7 @@ class _AnnDataSelector:
             The values, not copied: a pandas extension array for metadata, an
             array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
         """
-        if self.expr.is_awkfield:
+        if self.expr.is_ragged:
             keys = self.expr.column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP)
             return _get_awkward_field_from_iter(
                 keys[1:], array=table[self.expr.table_key[keys[0]]]
@@ -278,7 +278,9 @@ class _OperatorEvaluator:
     Dispatch is by container type: pandas, awkward, and numpy.
     """
 
-    NUMPY_OPERATORS: ClassVar[dict[Operator, Callable[..., Any]]] = {
+    NUMPY_OPERATORS: ClassVar[
+        dict[Operator, Callable[[np.ndarray | ak.Array, Any], np.ndarray | ak.Array]]
+    ] = {
         Operator.EQ: np.equal,
         Operator.NE: np.not_equal,
         Operator.GT: np.greater,
@@ -295,58 +297,50 @@ class _OperatorEvaluator:
     }
     """Element-wise callables for numpy arrays, also used for ragged reads."""
 
-    PANDAS_OPERATORS: ClassVar[dict[Operator, Callable[..., Any]]] = {
+    PANDAS_OPERATORS: ClassVar[
+        dict[
+            Operator,
+            Callable[
+                [pd.api.extensions.ExtensionArray | pd.Categorical, Any],
+                pd.api.extensions.ExtensionArray | np.ndarray,
+            ],
+        ]
+    ] = {
         Operator.EQ: operator.eq,
         Operator.NE: operator.ne,
         Operator.GT: operator.gt,
         Operator.LT: operator.lt,
         Operator.GE: operator.ge,
         Operator.LE: operator.le,
-        Operator.BITWISE_AND: operator.and_,
-        Operator.BITWISE_OR: operator.or_,
+        Operator.BITWISE_AND: np.bitwise_and,
+        Operator.BITWISE_OR: np.bitwise_or,
+        Operator.IN: lambda x, y: x.isin(y),
+        Operator.NOT_IN: lambda x, y: ~x.isin(y),
+        Operator.BETWEEN: NUMPY_OPERATORS[Operator.BETWEEN],
     }
     """Element-wise callables for pandas containers.
 
-    ``IN``, ``NOT_IN`` and ``BETWEEN`` are handled through the pandas methods
-    in :meth:`_eval_pandas`.
+    ``BETWEEN`` comparisons must be handled in the compiler backend.
     """
 
     @staticmethod
     def _eval_numpy(array: np.ndarray, op: Operator, value: Any) -> np.ndarray:
         """Apply the operator with NumPy semantics."""
+        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
+            return np.not_equal(_OperatorEvaluator.NUMPY_OPERATORS[op](array, value), 0)
         return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
 
     @staticmethod
-    def _as_bool(result: Any) -> np.ndarray:
-        """Return a plain boolean array, reading missing as False."""
-        return (
-            result.to_numpy(dtype=bool, na_value=False)
-            if isinstance(result, pd.api.extensions.ExtensionArray)
-            else np.asarray(result, dtype=bool)
-        )
-
-    @staticmethod
     def _eval_pandas(
-        array: pd.Series | pd.api.extensions.ExtensionArray, op: Operator, value: Any
-    ) -> pd.Series | np.ndarray:
-        """Apply the operator with pandas semantics."""
-        if op == Operator.IN:
-            result = array.isin(value)
-        elif op == Operator.NOT_IN:
-            result = ~array.isin(value)
-        elif op == Operator.BETWEEN:
-            lower, upper = value
-            if not isinstance(array, pd.Series):
-                return _OperatorEvaluator._as_bool(
-                    array >= lower
-                ) & _OperatorEvaluator._as_bool(array <= upper)
-            result = array.between(lower, upper, inclusive="both")
-        else:
-            result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
-        #
-        if isinstance(array, pd.Series):
-            return result
-        return _OperatorEvaluator._as_bool(result)
+        array: pd.api.extensions.ExtensionArray, op: Operator, value: Any
+    ) -> np.ndarray:
+        """Apply the operator with Pandas semantics."""
+        result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
+        if isinstance(result, np.ndarray):
+            return np.asarray(result, dtype=bool)
+        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
+            return np.not_equal(result, 0, dtype=bool)
+        return result.to_numpy(dtype=bool, na_value=False)
 
     @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
@@ -358,7 +352,10 @@ class _OperatorEvaluator:
         equality against each filter value.
         """
         if isinstance(value[0], str):
-            return ak.str.is_in(values, value)  # pylint: disable=no-member
+            return ak.mask(
+                ak.str.is_in(values, value),  # pylint: disable=no-member
+                ~ak.is_none(values, axis=1),
+            )
         # A regular array can go through numpy directly.
         if isinstance(value[0], Number) and len(np.unique_values(ak.num(values))) == 1:
             return ak.from_regular(np.isin(values, value))
@@ -371,37 +368,34 @@ class _OperatorEvaluator:
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
         """Apply the operator to a ragged array, treating missing as False."""
         if op == Operator.IN:
-            awk = _OperatorEvaluator._awk_is_in(array, value)
-        elif op == Operator.NOT_IN:
-            awk = ~_OperatorEvaluator._awk_is_in(array, value)
-        else:
-            awk = _OperatorEvaluator._eval_numpy(array, op, value)
-        return ak.fill_none(awk, value=False)
+            return _OperatorEvaluator._awk_is_in(array, value)
+        if op == Operator.NOT_IN:
+            return ~_OperatorEvaluator._awk_is_in(array, value)
+        return _OperatorEvaluator._eval_numpy(array, op, value)
 
     @staticmethod
-    def evaluate(data: Any, op: Operator, value: Any) -> Any:
+    def _all_true(data: Any) -> Any:
+        """Return an all-True mask shaped like ``data``."""
+        if isinstance(data, ak.Array):
+            return ak.ones_like(data, dtype=bool)
+        return np.ones(np.shape(data), dtype=bool)
+
+    @staticmethod
+    def evaluate(data: Any, op: Operator, value: Any, *, is_noop: bool) -> Any:
         """Apply ``op`` to ``data``, dispatching on the container type.
 
         Returns:
-            The comparison result in the container family ``data`` arrived in:
-            a ``Series`` for a ``Series``, a boolean array for any other pandas
-            container, an ``ak.Array`` for a ragged read, and a numpy array
-            otherwise.
+            The comparison result in the container family ``data`` arrived in
+            a boolean array for a pandas extension array container container, an
+            ``ak.Array`` for a ragged read, and a numpy array otherwise.
         """
-        if isinstance(data, (pd.Series, pd.api.extensions.ExtensionArray)):
+        if is_noop:
+            return _OperatorEvaluator._all_true(data)
+        if isinstance(data, pd.api.extensions.ExtensionArray):
             return _OperatorEvaluator._eval_pandas(data, op, value)
         if isinstance(data, ak.Array):
             return _OperatorEvaluator._eval_awkward(data, op, value)
         return _OperatorEvaluator._eval_numpy(data, op, value)
-
-    @staticmethod
-    def all_true(data: Any) -> Any:
-        """Return an all-True mask shaped like ``data``."""
-        if isinstance(data, ak.Array):
-            return ak.ones_like(data, dtype=bool)
-        if isinstance(data, pd.Series):
-            return pd.Series(data=True, index=data.index)
-        return np.ones(np.shape(data), dtype=bool)
 
 
 class _LogicalEvaluator:
@@ -432,7 +426,7 @@ class _LogicalEvaluator:
     @staticmethod
     def get_keys(operands: tuple[_AnnDataExpr, ...]) -> str | None:
         """Return the key of the first ragged operand, or of the first operand."""
-        keys = [operand.column_key for operand in operands if operand.is_awkfield]
+        keys = [operand.column_key for operand in operands if operand.is_ragged]
         return next(iter(keys or [operand.column_key for operand in operands]), None)
 
     @staticmethod
@@ -480,38 +474,30 @@ class _AggEvaluator:
     }
 
     @staticmethod
-    def return_kind(
+    def return_type(
         op: AggregateOperator, operand: _AnnDataExpr
-    ) -> tuple[Literal["mask", "values", "scalar"], Literal["obs", "var"] | None]:
-        """Return the kind of result an aggregation produces, and its axis.
+    ) -> tuple[Literal["values", "computed", "scalar"], Literal["obs", "var"] | None]:
+        """Return the type of result an aggregation produces, and its axis.
 
-        ``ANY``/``ALL`` keep the result usable as a filter (``"mask"``);
-        ``MEAN`` marks it ``"values"``. What the result aligns to depends on
-        the operand:
-
-        - **ragged** -- the ragged dimension collapses, leaving the operand's
-          own axis.
-        - **unaligned mask** (``axis`` is ``None``) -- the axis that is not
-          being selected on collapses, leaving the operand's ``query_axis``.
-        - **flat** -- already one value per entity, so the result is
-          ``("scalar", None)``.
+        What the result aligns to depends on the operand, see
+        :meth:`~.AnnDataCompiler.compiled_agg`  for details.
         """
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
-        kind = SpatialCONST.MASK if reduces_to_mask else QueryCONST.VALUES
-        if operand.is_awkfield:
-            return kind, operand.axis
-        if operand.axis is None and operand.kind == SpatialCONST.MASK:
-            return kind, operand.query_axis
-        return "scalar", None
+        return_type = QueryCONST.VALUES if reduces_to_mask else QueryCONST.COMPUTED
+        if operand.is_ragged:
+            return return_type, operand.axis
+        if operand.axis is None and operand.return_type == QueryCONST.VALUES:
+            return return_type, operand.query_axis
+        return QueryCONST.SCALAR, None
 
     @staticmethod
     def evaluate(
         data: Any,
         op: AggregateOperator,
         operand_axis: int | None,
-        operand_kind: Literal["mask", "values", "scalar"],
+        operand_return_type: Literal["values", "computed", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-    ) -> ak.Array | np.ndarray | np.generic:
+    ) -> np.ndarray | np.ma.MaskedArray | np.generic:
         """Reduce ``data`` with ``op``, dispatching on the operand's alignment.
 
         Args:
@@ -519,19 +505,22 @@ class _AggEvaluator:
             op: The reduction to apply.
             operand_axis: The axis the operand's data comes from, ``None`` for
                 a layer or other two-dimensional read.
-            operand_kind: How the operand's result may be used downstream.
+            operand_return_type: How the operand's result may be used downstream.
             query_axis: The axis the result aligns to.
 
         Returns:
-            The reduced result: an ``ak.Array`` with one value per row for a
-            ragged operand, an array along ``query_axis`` for an unaligned
-            mask, and a scalar for an operand that is already flat.
+            The reduced result: a numpy array with one value per row for a
+            ragged operand, an array along ``query_axis`` for an unaligned mask,
+            and a scalar for an operand that is already flat.
         """
         if isinstance(data, ak.Array):
-            return _AggEvaluator.AWK_AGG[op](data, axis=1)
-        #
-        if operand_axis is None and operand_kind == SpatialCONST.MASK:
-            # A representation spans both axes; reduce away the one we are not selecting on.
+            # aggregation to flat is the best time to drop option types.
+            return ak.to_numpy(
+                ak.fill_none(
+                    _AggEvaluator.AWK_AGG[op](data, axis=1, mask_identity=True), value=False
+                )
+            )
+        if operand_axis is None and operand_return_type == QueryCONST.VALUES:
             over = 1 if query_axis == AnnDataCONST.OBS else 0
             return _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         return _AggEvaluator.NUMPY_AGG[op](data)
@@ -541,7 +530,7 @@ class _SelectEvaluator:
     """Evaluate select expressions in the context of an AnnData object."""
 
     @staticmethod
-    def _refuse_groupby(plan: Select | None) -> None:
+    def refuse_groupby(plan: Select | None) -> None:
         """Reject a plan that groups, which no AnnData lowering implements.
 
         Args:
@@ -555,40 +544,20 @@ class _SelectEvaluator:
             return
         fields = tuple(column.field for column in plan.groupby)
         msg = (
-            f"'groupby' expressions are not yet supported "
-            f"(grouping on {fields}). Reduce with an aggregation instead, or group "
-            "the projected result yourself."
+            f"'groupby' expressions are not yet supported (grouping on {fields}). "
+            "Reduce with an aggregation instead, or group the projected before hand."
         )
         raise NotImplementedError(msg)
 
     @staticmethod
-    def _validate_mask(
-        expr: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
-    ) -> None:
-        """Raise if ``mask`` is not a boolean array."""
-        if mask.kind != SpatialCONST.MASK:
-            raise CompileError(CompileError.NOT_A_MASK, (expr.where.kind, mask.kind))
-        #
-        for node, column in zip(expr.column, columns, strict=True):
-            if not mask.is_awkfield or column.is_awkfield:
-                continue
-            name = getattr(node, QueryCONST.FIELD, None) or node.kind
-            raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
-
-    @staticmethod
-    def validate_query(
-        plan: Select | None,
-        columns: tuple[_AnnDataExpr, ...] | None,
-        _query_axis: str,
-        mask: _AnnDataExpr | None = None,
+    def validate_mask_query(
+        plan: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
     ) -> None:
         """Raise if the plan is not executable against AnnData.
 
         Args:
             plan: The selection being compiled or executed.
             columns: A tuple of compiled columns, or ``None`` if no columns are projected.
-            _query_axis: Accepted and unused, reserved for alignment checks
-                between the columns and the axis being selected along.
             mask: The mask expression, or ``None`` if no mask is applied.
 
         Raises:
@@ -598,16 +567,23 @@ class _SelectEvaluator:
                 projected column is flat
                 (:attr:`~.CompileError.RAGGED_FILTER`).
         """
-        _SelectEvaluator._refuse_groupby(plan)
+        _SelectEvaluator.refuse_groupby(plan)
+        if mask.return_type != QueryCONST.VALUES:
+            raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
         #
-        if mask is not None:
-            _SelectEvaluator._validate_mask(plan, columns, mask)
+        for node, column in zip(plan.column, columns, strict=True):
+            if not mask.is_ragged or column.is_ragged:
+                continue
+            name = getattr(node, QueryCONST.FIELD, None) or node.kind
+            raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
 
     @staticmethod
     def _instance_index(
-        data: AnnData, keys: str | tuple[str, str], query_axis: Literal["obs", "var"]
+        data: AnnData, keys: str | tuple[str, str] | None, query_axis: Literal["obs", "var"]
     ) -> pd.Index | pd.MultiIndex:
         """Label the projection by the key joining this table to its element."""
+        if keys is None:
+            return None
         df = data.obs if query_axis == AnnDataCONST.OBS else data.var
         if isinstance(keys, str):
             return pd.Index(df[keys], name=keys)
@@ -615,51 +591,54 @@ class _SelectEvaluator:
 
     @staticmethod
     def _project_single_column(
-        expr: _AnnDataExpr, keys: str | tuple[str, str] | None
+        column: _AnnDataExpr,
+        keys: str | tuple[str, str] | None,
+        query_axis: Literal["obs", "var"],
     ) -> _AnnDataExpr:
         """Return a single column as its own projection."""
-        if keys is None:
-            return expr
-        return expr.replace(
+        if column.is_ragged or (keys is None and column.label is None):
+            return column
+        return replace(
+            column,
             fn=lambda data: pd.Series(
-                expr(data), index=_SelectEvaluator._instance_index(data, keys, expr.query_axis)
-            )
+                column(data),
+                index=_SelectEvaluator._instance_index(data, keys, query_axis),
+                name=column.name,
+            ),
         )
 
     @staticmethod
     def project(
-        nodes: tuple[Projection, ...],
-        columns: tuple[_AnnDataExpr, ...],
-        query_axis: Literal["obs", "var"],
+        columns: tuple[_AnnDataExpr, ...], query_axis: Literal["obs", "var"]
     ) -> _AnnDataExpr:
         """Return one artifact producing the whole projection.
 
-        A lone column is its own projection and is returned as-is, so a single
-        read still comes back in whatever container it was read from. Several
-        become one frame of ``(n_entities, n_fields)`` *at execution time* --
-        this always returns a single :class:`~.CompiledExpr`.
+        A single column is returned as-is, unless it carries an alias or an ``instance_key``,
+        in which case it is wrapped in a labeled ``pd.Series``. Several columns are compiled
+        to one ``(n_entities, n_fields)`` frame built at execution time -- a frame because
+        projections routinely mix dtypes, with an explicit one-row index when every column
+        reduces to a scalar. Frame columns are named by precedence: alias column, then
+        ``field``, then ``column_key``.
 
-        A frame rather than a stacked array because projections routinely mix
-        dtypes -- a numeric layer column beside a categorical obs column.
-
-        When a column names an ``instance_key``, the result is labelled by it,
-        so a caller assigning into the element this table annotates aligns on
-        the join key rather than on position.
+        An ``instance_key`` adds an index to the result by the join key it names.
         """
-        node_keys = (
-            node.instance_key
-            for node in nodes
-            if getattr(node, "instance_key", None) is not None
+        column_keys = (
+            column.instance_key for column in columns if column.instance_key is not None
         )
-        keys = next(node_keys, None)
+        keys = next(column_keys, None)
         #
         if len(columns) == 1:
-            return _SelectEvaluator._project_single_column(columns[0], keys)
+            return _SelectEvaluator._project_single_column(columns[0], keys, query_axis)
         #
-        names = [getattr(node, QueryCONST.FIELD, None) or node.kind for node in nodes]
+        names = [column.name for column in columns]
 
         def _frame(data: AnnData) -> pd.DataFrame:
-            frame = pd.DataFrame({at: column(data) for at, column in enumerate(columns)})
+            read = {at: column(data) for at, column in enumerate(columns)}
+            frame = (
+                pd.DataFrame(read, index=[0])
+                if all(np.ndim(values) == 0 for values in read.values())
+                else pd.DataFrame(read)
+            )
             frame.columns = names
             if keys is not None:
                 frame.index = _SelectEvaluator._instance_index(data, keys, query_axis)
@@ -688,24 +667,24 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Read the data a column addresses, resolving it against the table."""
         #
         ad_expr = _AnnDataExpr.from_table(table=self.table, expr=expr, query_axis=self.axis)
-        return ad_expr.replace(fn=lambda data: _AnnDataSelector(ad_expr).data_from_table(data))
+        return replace(
+            ad_expr, fn=lambda data: _AnnDataSelector(ad_expr).data_from_table(data)
+        )
 
     def compile_alias(self, expr: Alias) -> _AnnDataExpr:
-        """Names are metadata in memory, so this is the aliased expression."""
-        return self.compile(expr.expression)
+        """Compile the aliased expression, keeping the output name on the artifact."""
+        return replace(self.compile(expr.expression), label=expr.label)
 
     def compile_where(self, expr: Where) -> _AnnDataExpr:
         """Apply a comparison, or an all-True mask when the value is a no-op."""
         column = self.compile(expr.column)
-        if expr.is_noop():
-            return column.replace(
-                fn=lambda data: _OperatorEvaluator.all_true(column(data)),
-                kind=SpatialCONST.MASK,
-            )
-        op, value = expr.operator, expr.value
-        return column.replace(
-            fn=lambda data: _OperatorEvaluator.evaluate(column(data), op, value),
-            kind=SpatialCONST.MASK,
+        op, value, is_noop = expr.operator, expr.value, expr.is_noop()
+        return replace(
+            column,
+            fn=lambda data: _OperatorEvaluator.evaluate(
+                column(data), op, value, is_noop=is_noop
+            ),
+            return_type=QueryCONST.VALUES,
         )
 
     def compile_join(self, expr: Join) -> _AnnDataExpr:
@@ -723,9 +702,9 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             fn=lambda data: _LogicalEvaluator.evaluate(data, op, operands=operands),
             column_key=_LogicalEvaluator.get_keys(operands),
             axis=_LogicalEvaluator.axes(operands),
-            kind=SpatialCONST.MASK,
+            return_type=QueryCONST.VALUES,
             query_axis=self.axis,
-            still_awkward=any(op.is_awkfield for op in operands),
+            still_awkward=any(_op.is_ragged for _op in operands),
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
@@ -733,32 +712,36 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
         Three cases, distinguished by what the operand is aligned to:
 
-        - **ragged** -- collapse the ragged dimension, leaving a flat result on
-          the same axis. This is the explicit ragged-to-flat boundary.
+        - **ragged** -- collapse the ragged dimension. This is the explicit
+          ragged-to-flat boundary.
         - **unaligned** (``axis=None``, a layer or other 2-D representation) --
           collapse the *other* axis, leaving one value per entity on this
           compiler's join axis.
         - **flat** -- already one value per entity, so reduce to a scalar.
 
         ``ANY``/``ALL`` keep the result usable as a filter; ``MEAN`` marks it
-        ``"values"``, which :meth:`compile_select` then refuses as a mask.
+        ``"computed"``, which :meth:`~.AnnDataCompiler.compile_select` then
+        refuses as a mask.
+
+        Clears the ``instance_key`` for ``numpy`` and ``Pandas`` data, ragged data is
+        reduced flat and it's ``instance key`` is kept.
 
         Raises:
             CompileError: If the aggregation operator has no reducer.
         """
         subexpr = self.compile(expr.column)
         #
+        args = subexpr.axis, subexpr.return_type, subexpr.query_axis
+        return_type, return_axis = _AggEvaluator.return_type(expr.operator, subexpr)
         op = expr.operator
-        operand_axis, operand_kind, query_axis = subexpr.axis, subexpr.kind, subexpr.query_axis
-        return_kind, return_axis = _AggEvaluator.return_kind(op, subexpr)
         #
-        return subexpr.replace(
-            fn=lambda data: _AggEvaluator.evaluate(
-                subexpr(data), op, operand_axis, operand_kind, query_axis
-            ),
+        return replace(
+            subexpr,
+            fn=lambda data: _AggEvaluator.evaluate(subexpr(data), op, *args),
             still_awkward=False,
             axis=return_axis,
-            kind=return_kind,
+            return_type=return_type,
+            instance_key=subexpr.instance_key if subexpr.is_ragged else None,
         )
 
     def compile_select(self, expr: Select) -> _AnnDataExpr:
@@ -773,23 +756,23 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """
         #
         columns = tuple(self.compile(column) for column in expr.column)
-        _SelectEvaluator.validate_query(expr, columns, self.axis)
+        _SelectEvaluator.refuse_groupby(expr)
         #
         if expr.where is None and not columns:
             expr = Select(column=(Column(),))
             columns = tuple(self.compile(column) for column in expr.column)
-            return _SelectEvaluator.project(expr.column, columns, self.axis)
+            return _SelectEvaluator.project(columns, self.axis)
         #
         if expr.where is None:
-            return _SelectEvaluator.project(expr.column, columns, self.axis)
+            return _SelectEvaluator.project(columns, self.axis)
         #
         mask = self.compile(expr.where)
-        _SelectEvaluator.validate_query(expr, columns, self.axis, mask)
+        _SelectEvaluator.validate_mask_query(expr, columns, mask)
         if not columns:
             return mask
         #
-        projected = _SelectEvaluator.project(expr.column, columns, self.axis)
-        return projected.replace(fn=lambda data: projected(data)[mask(data)])
+        projected = _SelectEvaluator.project(columns, self.axis)
+        return replace(projected, fn=lambda data: projected(data)[mask(data)])
 
 
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
@@ -820,18 +803,14 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid``, when that is wanted.
 
-        Returns the query untouched unless a ``sampleid`` was given, the table
-        carries it, and the query does not already constrain the sample key. A
-        table with no sample column at all reads as not carrying it.
-
-        When it does apply, the result is a copy whose ``where`` is the
-        incoming filter AND-joined with a comparison on the table's sample key.
-        :meth:`~.Query.masks_from_query` is the caller this is written for; it
-        reads the filter off the returned selection.
+        If a sampleid was passed along with the query to execute, then it is
+        added as a where clause filter to the queries existing where clauses.
         """
         selectable = self._as_select(expr)
         sample_key = get_sidus_keys(self.data)[2]
-        constrained = any(column.field == sample_key for column in selectable.iter_clauses())
+        constrained = any(
+            column.field == sample_key for column in selectable.walk_filtered(Column)
+        )
         carried = get_sampleid(self.data) or ()
         if sampleid is None or constrained or sampleid not in carried:
             return selectable
@@ -849,7 +828,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         column = tuple(self.compile(column) for column in selectable.column)
         #
         mask = self.compile(selectable.where)
-        _SelectEvaluator.validate_query(selectable, column, self.axis, mask)
+        _SelectEvaluator.validate_mask_query(selectable, column, mask)
         return mask(self.data)
 
     def select_data(
@@ -858,10 +837,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         """Return the data ``plan`` projects, restricted by the masks.
 
         Args:
-            expr: The selection to evaluate. With nothing projected this falls
-                back to the primary matrix, which is what a caller asking only
-                for a layer expects.
-            mask: A mask aligned to the join axis restricting the selection.
+            expr: The selection to evaluate. If nothing is projected the query
+                fallsback to the primary data matrix.
+            mask: A mask aligned to the join axis restricting the selection. Pending
+                removal (see code comment below).
 
         Returns:
             The projected values. One projection returns whatever it read -- a
@@ -879,7 +858,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         values = compiled(self.data)
         #
         spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_awkfield
+            compiled.axis is None and not compiled.is_ragged
         )
         if mask is None:
             return values

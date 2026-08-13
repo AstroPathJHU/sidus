@@ -14,10 +14,10 @@ so ``compile`` keeps its return type through the dispatch.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from typing import Any, ClassVar, Literal, NoReturn, Protocol, Self
+from dataclasses import dataclass
+from typing import Any, ClassVar, Literal, NoReturn, Protocol
 
-from sidus.shared._constants.dataconst import QueryCONST, SpatialCONST
+from sidus.shared._constants.dataconst import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
 
@@ -28,25 +28,25 @@ class CompiledExpr:
 
     Args:
         fn: The executable. Takes the runtime data and returns the result.
-        sampleid: The sample ID associated with the result, this is helpful
+        sampleid: The sampleid associated with the result, if given, this is helpful
             for naming downstream and useful in the case of a multi-sample query.
-            ``None`` if the result is not sample-specific.
-        table_key: The table key that produced the result.
-        column_key: The key for the column to get the result from. This
-            is normalized from a combination of the :class:`~.Column` ``field``,
-            ``id_column``, ``layer_name`` and ``table_key``. ``None`` corresponds
-            to a raw data read (``A.X``).
+        table_key: The container holding the field. Resolved from the table when omitted.
+        column_key: The resolved key that was used to access the data from the
+            table_key source location. This is normalized from a combination of
+            the :class:`~.Column` ``field``, ``id_column``, ``layer_name`` and
+            ``table_key``. ``None`` corresponds to a raw data read.
         axis: Which table axis the data comes from. ``None`` for a layer or expression
-            matrix read, which is not aligned to either axis.
+            matrix read, which is not aligned to either axis. See the note below for details.
         query_axis: The full axis the total query is aligned to. This is always ``obs`` or
             ``var`` and indicates the output axis or shape of the query.
-        kind: How the result may be used downstream. ``"mask"`` is the default
-            element-wise shape: one entry per position along ``axis``, usable
-            as a filter. Column reads carry it too, because a raw read is
-            element-wise even though its entries are not boolean.
-            ``"values"`` marks a non-boolean reduction (``mean``), which is
-            therefore *not* usable as a filter, and ``"scalar"`` a reduction
-            all the way down to a single value.
+        return_type: How the result may be used downstream. ``"values"`` is the
+            default output type. An element-wise shape with one entry per position along
+            ``axis``. ``"computed"`` marks a non-boolean reduction (``mean``) along an axis.
+            Last ``"scalar"`` a is a value reduced down to a single value.
+        label: The output label from either the input :class:`~.Column` field name or
+            an ``alias`` if it was provided for the expression.
+        instance_key: A column along the observation axis which gives a unique value for
+            each obeservation and can be used to join it to other SpatialData elements.
 
     .. note::
 
@@ -55,58 +55,52 @@ class CompiledExpr:
         to the observation axis, while a query with ``query_axis=var`` will return
         a result aligned to the variable axis.
 
-        As discrete examples:
-            - ``axis=var, query_axis=obs`` -> a ``var``-identified feature read
-              on an obs query: ``index`` pins its position along ``var``, and
-              the read returns that one feature's value for every obs row.
-            - ``axis=var, query_axis=var`` -> a native ``var`` column read: no
-              ``index`` is needed, and the read returns one value per var row.
+    .. note::
+
+        The combination of ``axis`` and ``query_axis`` specify how the data should be
+        retrieved for the correct output data alignment.``axis=var, query_axis=obs`` returns
+        a var-identified feature read on an obs query. In this case the ``index`` pins its
+        position along var, the feature's value is returned for every obs row.
+        ``axis=var, query_axis=var`` returns a column from a variable metadata table and no
+        extra ``index`` is needed. The read returns one value per row along the variable
+        metadata table.
 
     """
 
-    fn: Callable[[Any], Any]
+    fn: Callable[[Any], Any] | None = None
     sampleid: str | None = None
     table_key: str | None = None
     column_key: str | None = None
     axis: Literal["obs", "var"] | None = None
     query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
-    kind: Literal["mask", "values", "scalar"] = SpatialCONST.MASK
+    return_type: Literal["values", "computed", "scalar"] = QueryCONST.VALUES
+    field: str | None = None
+    label: str | None = None
+    instance_key: str | tuple[str, str] | None = None
 
     def __call__(self, data: Any) -> Any:
         """Execute against ``data``."""
         return self.fn(data)
 
-    def replace(self, fn: Callable[[Any], Any], **changes: Any) -> Self:
-        """Return a copy carrying a new executable and optional metadata.
-
-        Args:
-            fn: The executable for the copy. Unlike the other fields this is
-                required, because a copy that runs the same function is the
-                original.
-            **changes: Any other field to override -- ``sampleid``,
-                ``table_key``, ``column_key``, ``axis``, ``query_axis`` or
-                ``kind``; the rest carry over. Keys are passed straight to the
-                constructor, so a misspelled one raises ``TypeError`` rather
-                than being ignored.
-
-        Returns:
-            A new artifact; the original is unchanged.
-        """
-        return replace(self, fn=fn, **changes)
+    @property
+    def name(self) -> str | None:
+        """Return the name for the expression, preferring the alias if it exists."""
+        return self.label or self.field or self.column_key
 
 
 class BaseQueryCompiler[CompiledExprT](Protocol):
     """A compiler that rejects every node with a clear message.
 
-    Subclasses override only what they support, so a partial backend fails
-    with "SQLCompiler does not support 'agg' expressions." rather than an
-    ``AttributeError`` from somewhere inside the traversal. Deliberately not an
-    ABC: every method has a working default, and the point is that a subclass
-    may implement as few of them as it likes.
+    Set up so that subclass backends can support as many or as few methods
+    as they want. The basic methods are setup to model the ``sidus`` IR.
+    For example, a SQL backend may not support ``agg``.
 
-    Generic over the artifact type ``CompiledExprT`` a subclass produces, so a fully typed
-    backend subclasses ``BaseQueryCompiler[ItsArtifact]`` and ``compile`` returns
-    that artifact rather than ``Any``.
+    Generic over the metadata artifact CompiledExprT, so a fully supported
+    backend should subclass the artifact and return it vs returning ``Any``.
+
+    Raises:
+        NotImplementedError: If a subclass does not implement a required method.
+            labels the error by the backend name for clarity.
     """
 
     UNSUPPORTED: ClassVar[str] = "%s does not support '%s' expressions."

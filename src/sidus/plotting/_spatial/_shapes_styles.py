@@ -136,7 +136,8 @@ class SpatialObjectStyle(SpatialStyleBase):
             if where is not None:
                 ganno_label += "; filtered on: "
                 filter_labels = [
-                    self._get_filter_label(group_set) for group_set in where.iter_columns()
+                    self._get_filter_label(group_set)
+                    for group_set in where.walk_filtered(Column)
                 ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #

@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from sidus.logging.exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, ValueExpression, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
@@ -41,21 +42,21 @@ class TestExprTraversal:
         leaf = Column(field="a", table_key="obs")
         assert list(leaf.walk()) == [leaf]
 
-    def test_iter_columns_yields_each_reference(self):
+    def test_walk_filtered_yields_each_reference(self):
         """Every reference to a column is yielded, repeats included."""
         column = Column(field="dup")
-        found = Select(column=(column, column)).iter_columns()
+        found = Select(column=(column, column)).walk_filtered(Column)
         assert [item.field for item in found] == ["dup", "dup"]
 
     def test_alias_binds_the_expression_to_the_output_name(self):
         """``alias`` wraps the expression it was called on under a name."""
         column = Column(field="score")
-        assert column.alias("s") == Alias(expression=column, name="s")
+        assert column.alias("s") == Alias(expression=column, label="s")
 
     def test_a_predicate_can_be_aliased(self):
         """``alias`` is defined on the base, so a predicate is nameable too."""
         predicate = Where(column=Column(field="a"), value=1)
-        assert predicate.alias("x") == Alias(expression=predicate, name="x")
+        assert predicate.alias("x") == Alias(expression=predicate, label="x")
 
 
 class TestValueExpressionFromEntry:
@@ -63,43 +64,24 @@ class TestValueExpressionFromEntry:
 
     def test_builds_a_column_when_no_reduction_is_given(self):
         """A bare name builds a column."""
-        assert ValueExpression.from_entry("gene") == Column(field="gene")
+        assert ValueExpression.as_projection("gene") == Column(field="gene")
 
     def test_keywords_become_the_columns_coordinates(self):
         """Leftover keywords locate the field."""
-        built = ValueExpression.from_entry("gene", table_key="var")
+        built = ValueExpression.as_projection("gene", table_key="var")
         assert built == Column(field="gene", table_key="var")
 
     def test_reduction_falls_back_to_the_agg_keyword(self):
         """``agg`` is the grammar's spelling of a reduction."""
-        built = ValueExpression.from_entry("gene", agg="mean")
-        assert built == Agg(column=Column(field="gene"), operator=AggregateOperator.MEAN)
+        built = ValueExpression.as_projection("gene", agg="mean", table_key="obs")
+        assert built == Agg(
+            column=Column(field="gene", table_key="obs"), operator=AggregateOperator.MEAN
+        )
 
-    def test_a_prebuilt_reduction_passes_through(self):
-        """A built reduction is returned as given."""
-        reduction = Agg(column=Column(field="gene"), operator=AggregateOperator.ANY)
-        assert ValueExpression.from_entry("gene", reduction) is reduction
-
-    def test_a_prebuilt_column_is_used_as_the_entry(self):
-        """A built column is the entry itself."""
-        built = Column(field="a", table_key="obs")
-        assert ValueExpression.from_entry(built) is built
-
-    def test_a_prebuilt_alias_is_used_as_the_entry(self):
-        """A built alias is the entry itself."""
-        built = Alias(expression=Column(field="a"), name="s")
-        assert ValueExpression.from_entry(built) is built
-
-    def test_wraps_a_prebuilt_column_when_a_reduction_is_given(self):
-        """A reduction keeps the column it was given as its operand."""
-        column = Column(field="a", table_key="obs")
-        built = ValueExpression.from_entry(column, "mean")
-        assert built == Agg(column=column, operator=AggregateOperator.MEAN)
-
-    def test_keywords_are_dropped_beside_a_prebuilt_column(self):
-        """A built column is taken as given, so coordinates beside it are dropped."""
-        built = ValueExpression.from_entry(Column(field="a"), None, table_key="obs")
-        assert built.table_key is None
+    def test_raises_when_keywords_beside_a_prebuilt_column(self):
+        """A built column is taken as given, so beside it raises as invalide."""
+        with pytest.raises(SidusValueError, match="Cannot combine"):
+            ValueExpression.as_projection(Column(field="a"), None, table_key="obs")
 
 
 class TestColumnConstruction:
@@ -108,7 +90,7 @@ class TestColumnConstruction:
     def test_name_resolves_to_field(self):
         """``name`` is the grammar's spelling of ``field``, and must agree with it."""
         assert Column(name="gene") == Column(field="gene")
-        with pytest.raises(ValidationError, match="both a named 'field'"):
+        with pytest.raises(ValidationError, match="input parameter:'field' and alias:'name'"):
             Column(name="a", field="b")
 
     @pytest.mark.parametrize(
@@ -178,10 +160,10 @@ class TestColumnClauseConfiguration:
         """A column given as a bare string is read as its field name."""
         assert Where(column="gene", value=1).column == Column(field="gene")
 
-    def test_a_prebuilt_reduction_replaces_the_column(self):
+    def test_a_prebuilt_reduction_can_be_used_as_the_column(self):
         """``agg`` given as a built node becomes the clause's left side."""
         reduction = Agg(column=Column(field="a"), operator=AggregateOperator.MEAN)
-        assert Where(agg=reduction, value=1).column == reduction
+        assert Where(column=reduction, value=1).column == reduction
 
     def test_an_unrecognized_key_reaches_the_column(self):
         """Keys outside the clause's own are routed to the column, which judges them."""
@@ -197,7 +179,7 @@ class TestColumnClauseConfiguration:
     )
     def test_raises_when_a_field_is_given_both_nested_and_flattened(self, clause, build):
         """A coordinate supplied both inside ``column`` and beside it is ambiguous."""
-        with pytest.raises(ValidationError, match="Cannot specify a field in both"):
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             clause(column={"field": "a"}, field="b", **build)
 
 
@@ -255,6 +237,19 @@ class TestWhereConstruction:
         assert clause.value == value
         assert clause.is_noop() is True
 
+    def test_a_list_grouping_with_a_condition_raises_the_clause_error(self):
+        """Lists get the same clause processing as tuples."""
+        condition = Where(column=Column(field="g"), value=1)
+        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
+            Select(groupby=[condition])
+
+    def test_a_list_column_condition_moves_into_the_filter(self):
+        """A one-element list splits exactly like a one-element tuple."""
+        condition = Where(column=Column(field="a"), value=1)
+        plan = Select(column=[condition])
+        assert plan.column == (Column(field="a"),)
+        assert plan.where == condition
+
     @pytest.mark.parametrize(
         ("value", "operator", "expected"),
         [
@@ -291,7 +286,7 @@ class TestAggConstruction:
         """The operator normalizes, the column stays a full expression, and ``&`` joins."""
         reduction = Agg(column=Column(field="score").alias("s"), operator="mean")
         assert reduction.operator == AggregateOperator("mean")
-        assert reduction.column == Alias(expression=Column(field="score"), name="s")
+        assert reduction.column == Alias(expression=Column(field="score"), label="s")
         #
         combined = reduction & Where(column=Column(field="score"), value=1)
         assert isinstance(combined, Join)
@@ -435,22 +430,6 @@ class TestSelectClauseSplit:
             Select(groupby=(Where(column=Column(field="g"), value=1),))
 
 
-class TestSelectTraversal:
-    """A plan reaches every column it references."""
-
-    def test_iter_clauses_yields_every_referenced_column(self):
-        """Columns reached through grouping count alongside projected ones."""
-        plan = Select(column=(Column(field="a"),), groupby=(Column(field="g"),))
-        assert [column.field for column in plan.iter_clauses()] == ["a", "g"]
-
-    def test_iter_clauses_filters_by_attribute(self):
-        """Naming an attribute yields only the columns carrying it."""
-        plan = Select(
-            column=(Column(field="a"),), groupby=(Column(field="g", table_key="obs"),)
-        )
-        assert [column.field for column in plan.iter_clauses("table_key")] == ["g"]
-
-
 class TestNodeSerialization:
     """A plan survives a round trip through JSON."""
 
@@ -460,7 +439,7 @@ class TestNodeSerialization:
         right = Where(column=Column(field="b"), value=2)
         nodes = {
             "column": Column(field="a", table_key="obs"),
-            "alias": Alias(expression=Column(field="a"), name="s"),
+            "alias": Alias(expression=Column(field="a"), label="s"),
             "where": left,
             "agg": Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
             "join": Join(operator="or", operands=(left, right)),

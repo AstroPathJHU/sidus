@@ -22,7 +22,7 @@ from sidus.tools.query._expr import (
     Where,
 )
 from sidus.tools.query._query import Query
-from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, query, select, where
+from sidus.tools.query.dsl import agg, alias, and_, col, join, not_, or_, query, select, where
 
 __all__ = [
     "Agg",
@@ -37,6 +37,7 @@ __all__ = [
     "Select",
     "Where",
     "agg",
+    "alias",
     "and_",
     "col",
     "join",

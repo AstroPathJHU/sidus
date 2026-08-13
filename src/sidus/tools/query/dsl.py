@@ -9,10 +9,11 @@ grammar -- strings, mappings, lists -- is a separate concern, owned by
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import (
     Agg,
+    Alias,
     Column,
+    Expr,
     Expression,
     Join,
     Predicate,
@@ -25,23 +26,17 @@ from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._query import Query
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
-BOTH_ID_COLUMNS_ERROR = (
-    "Received both 'var_column' (%r) and 'obs_column' (%r). A column has "
-    "one identifying column; pass exactly one."
-)
-"""Message raised when ``col`` is given identifying columns on both axes."""
-
 
 def col(
     field: str | None = None,
-    var_column: str | None = None,
-    obs_column: str | None = None,
+    id_column: str | None = None,
     layer_name: str | None = None,
     table_key: str | None = None,
     table_name: str | None = None,
     dtype: str | None = None,
     instance_key: str | tuple[str, str] | None = None,
     namespace: str | None = None,
+    **kwargs,
 ) -> Column:
     """Create a column expression.
 
@@ -51,12 +46,8 @@ def col(
     Args:
         field: The name the column addresses, or ``None`` for a column named
             only by its other fields, such as a whole layer.
-        var_column: The ``var`` column that identifies ``field``, when the
-            feature is named by something other than its index. A column has
-            one identifying column; pass at most one of ``var_column``/``obs_column``.
-        obs_column: The ``obs`` column that identifies ``field``, when the
-            observation is named by something other than its index. A column has
-            one identifying column; pass at most one of ``var_column``/``obs_column``.
+        id_column: The ``var`` or ``obs`` column that identifies ``field``, when the
+            feature is named by something other than its index.
         layer_name: The layer to read values from instead of the primary matrix.
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
@@ -67,12 +58,12 @@ def col(
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend specific namespace for the column to resolve against.
+        **kwargs: Accepts the aliases ``var_column`` and ``obs_column`` for the
+            ``id_column``. Only one of these three should be provided. If more
+            than one is provided, a validation error will be raised.
 
     Returns:
         The :class:`~.Column`.
-
-    Raises:
-        SidusValueError: If both ``var_column`` and ``obs_column`` are given.
 
     Examples:
         >>> col("phenotype").field
@@ -80,18 +71,30 @@ def col(
         >>> col("gene", table_key="var").table_key
         'var'
     """
-    if var_column is not None and obs_column is not None:
-        raise SidusValueError(BOTH_ID_COLUMNS_ERROR, (var_column, obs_column))
     return Column(
         field=field,
+        id_column=id_column,
         layer_name=layer_name,
-        id_column=var_column or obs_column,
         table_key=table_key,
         table_name=table_name,
         dtype=dtype,
         instance_key=instance_key,
         namespace=namespace,
+        **kwargs,
     )
+
+
+def alias(expression: Expr, label: str) -> Alias:
+    """Create an alias for an expression.
+
+    Args:
+        expression: The expression to alias.
+        label: The label to use for the alias.
+
+    Returns:
+        The :class:`~.Alias`.
+    """
+    return Alias(expression=expression, label=label)
 
 
 def agg(
@@ -118,14 +121,14 @@ def agg(
         >>> agg("score", "mean").column.field
         'score'
     """
-    return ValueExpression.from_entry(column=field, reduction=reduction, **column_fields)
+    return ValueExpression.as_projection(field, reduction, **column_fields)
 
 
 def where(
     field: str | Projection | None = None,
     value: Any = None,
     operator: str | Operator | None = None,
-    reduction: str | AggregateOperator | Agg | None = None,
+    reduction: str | AggregateOperator | None = None,
     **column_fields,
 ) -> Where:
     """Create a comparison expression.
@@ -149,7 +152,7 @@ def where(
         >>> where("phenotype", ["CD8", "Treg"]).operator
         <Operator.IN: 'isin'>
     """
-    column = ValueExpression.from_entry(field, reduction, **column_fields)
+    column = ValueExpression.as_projection(field, reduction, **column_fields)
     return Where(column=column, operator=operator, value=value)
 
 
@@ -227,7 +230,7 @@ def select(
     field: str | Projection | None = None,
     value: Any = None,
     operator: str | Operator | None = None,
-    reduction: str | AggregateOperator | Agg | None = None,
+    reduction: str | AggregateOperator | None = None,
     column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
     where: (  # pylint: disable=redefined-outer-name
         str | Predicate | Mapping[str, Any] | list | tuple | None
@@ -258,7 +261,7 @@ def select(
         'CD8'
     """
     if field or reduction or value or operator or column_fields:
-        column_fields = ValueExpression.from_entry(field, reduction, **column_fields)
+        column_fields = ValueExpression.as_projection(field, reduction, **column_fields)
         column_fields = Where(column=column_fields, operator=operator, value=value)
     return _ParseQueryInput.parse_inputs(
         column=column, where=where, groupby=groupby, column_fields=column_fields

@@ -47,11 +47,15 @@ def _validate_table_name_consistency(
         ValueError: If requested targets reference multiple table names.
     """
     table_names = sorted(
-        {t.table_name for t in queries.iter_query() if t.table_name is not None}
+        {
+            t.table_name
+            for t in queries.walk_query(expr_type=Column)
+            if t.table_name is not None
+        }
     )
     #
     if len(table_names) > 1:
-        raise InvalidTableNameConsistencyError(table_names, queries.fields)
+        raise InvalidTableNameConsistencyError(table_names, queries.as_string())
     #
     return next(iter(table_names), None)
 
@@ -425,7 +429,7 @@ class _AnnotationParser:
         }
         return tuple(
             column
-            for column in query.iter_query()
+            for column in query.walk_query(expr_type=Column)
             if column.field is not None and column.field not in element_columns
         )
 
@@ -447,7 +451,7 @@ class _AnnotationParser:
         #
         # A query that names no field addresses nothing on a shapes or points
         # element -- there is no column to match and nothing to bind a table to.
-        if not any(column.field for column in query.iter_query()):
+        if not any(column.field for column in query.walk_query(expr_type=Column)):
             return element
         #
         not_in_element = self._split_direct_element_matches(element, query)

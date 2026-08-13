@@ -182,17 +182,8 @@ class TestCompilerContract:
 class TestCompiledExpr:
     """The in-memory artifact carries the metadata callers need."""
 
-    def test_defaults_describe_a_flat_mask_that_replace_carries_over(self):
-        """A plain compiled predicate is a flat, unsourced, callable mask.
-
-        ``replace`` is how a backend wraps a child without losing its shape, so
-        the metadata it carries over is the same metadata asserted here.
-        """
+    def test_defaults_describe_a_flat_mask(self):
+        """A plain compiled predicate is a flat, unsourced, callable mask."""
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
-        assert (compiled.column_key, compiled.kind) == (None, "mask")
+        assert (compiled.column_key, compiled.return_type) == (None, "values")
         assert compiled(1) == 1
-
-        child = CompiledExpr(fn=lambda data: data, axis="obs", column_key="obsm")
-        wrapped = child.replace(fn=lambda data: data * 2)
-        assert (wrapped.axis, wrapped.column_key, wrapped.kind) == ("obs", "obsm", "mask")
-        assert wrapped(3) == 6

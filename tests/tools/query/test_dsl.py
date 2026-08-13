@@ -3,7 +3,6 @@
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Join, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, join, not_, or_, select, where
@@ -21,7 +20,7 @@ class TestColumnConstruction:
         column = col(
             field="gene",
             layer_name="raw",
-            var_column="gene_id",
+            id_column="gene_id",
             table_name="cells",
             table_key="var",
             dtype="rna",
@@ -39,8 +38,10 @@ class TestColumnConstruction:
 
     def test_col_rejects_both_identifying_columns(self):
         """A column has one identifying column; silently preferring one hides a bug."""
-        with pytest.raises(SidusValueError, match="one identifying column"):
-            col("Y", var_column="gene_id", obs_column="shared")
+        with pytest.raises(
+            ValidationError, match="input parameter:'id_column' and alias:'obs_column'"
+        ):
+            col("Y", id_column="gene_id", obs_column="shared")
 
 
 class TestJoinConstruction:
@@ -126,9 +127,6 @@ class TestSelectConstruction:
         [
             pytest.param(None, id="no-agg-projects-the-column"),
             pytest.param(AggregateOperator.MEAN, id="agg-replaces-the-column"),
-            pytest.param(
-                ("score", AggregateOperator.MEAN), id="a-prebuilt-agg-passes-through"
-            ),
         ],
     )
     def test_agg_is_projected_rather_than_flagged(self, reduction):
@@ -142,10 +140,7 @@ class TestSelectConstruction:
         else:
             expected = Agg(column=col("score"), operator=AggregateOperator.MEAN)
         #
-        if isinstance(reduction, tuple):
-            reduction = agg(*reduction)
-        #
-        plan = select(field="score", agg=reduction)
+        plan = select(field="score", reduction=reduction)
         assert plan.column == (expected,)
 
     def test_value_builds_the_filter(self):
@@ -192,7 +187,7 @@ class TestWhereConstruction:
         input arguments, or supplies a flat key.
         """
         # a nested field with a flat alias is ambiguous
-        with pytest.raises(ValidationError, match="received both a named"):
+        with pytest.raises(ValidationError, match="input parameter:'field' and alias:'name'"):
             select(where={"score": {"field": "other", "value": 1}})
         # a flat alias cannot be used alongside column fields
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):

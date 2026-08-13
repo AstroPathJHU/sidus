@@ -124,6 +124,54 @@ class TestWhereEvaluation:
         np.testing.assert_array_equal(np.asarray(out), expected)
 
 
+class TestBitwiseOperators:
+    """Bitwise ops read flags out of integer data and produce boolean masks."""
+
+    @pytest.mark.parametrize(
+        ("build", "expected"),
+        [
+            pytest.param(
+                lambda: where(field="score", value=1, operator="&"),
+                [True, False, True, False],
+                id="int-obs-column",
+            ),
+            pytest.param(
+                lambda: where(field="var2", value=1, operator="&"),
+                [True, False, True, False],
+                id="int-feature-read",
+            ),
+            pytest.param(
+                lambda: where(
+                    field="ENSG1",
+                    var_column="gene_id",
+                    layer_name="normalized",
+                    value=1,
+                    operator="&",
+                ),
+                [False, True, False, True],
+                id="int-layer-read",
+            ),
+        ],
+    )
+    def test_bitwise_and_reads_the_flag_bit(self, mock_adata, build, expected):
+        """The low bit selects odd values whatever container the read used."""
+        out = AnnDataEngine(mock_adata).execute(build())
+        assert np.asarray(out).dtype == bool
+        np.testing.assert_array_equal(np.asarray(out), expected)
+
+    def test_bitwise_or_is_boolean_not_int(self, mock_adata):
+        """``x | 1`` is nonzero everywhere, so the mask is all-True — and bool."""
+        out = AnnDataEngine(mock_adata).execute(where(field="score", value=1, operator="|"))
+        assert np.asarray(out).dtype == bool
+        np.testing.assert_array_equal(np.asarray(out), [True, True, True, True])
+
+    def test_bitwise_on_float_data_raises(self, mock_adata):
+        """Floats have no bits to test; numpy's own TypeError surfaces."""
+        mock_adata.obs["frac"] = [0.1, 0.2, 0.3, 0.4]
+        with pytest.raises(TypeError, match="not supported"):
+            AnnDataEngine(mock_adata).execute(where(field="frac", value=1, operator="&"))
+
+
 class TestJoinEvaluation:
     """Boolean combination of flat predicates."""
 
@@ -253,17 +301,17 @@ class TestCompileOnceExecuteMany:
     def test_compiled_metadata_describes_the_result(
         self, mock_adata, field, value, expected_axis
     ):
-        """The artifact carries the axis, raggedness and kind callers need.
+        """The artifact carries the axis, raggedness and return_type callers need.
 
         The axis comes from the resolved storage location, not from the query.
         """
         compiled = AnnDataEngine(mock_adata, axis=expected_axis).compile(
             where(field=field, value=value)
         )
-        assert (compiled.axis, compiled.is_awkfield, compiled.kind) == (
+        assert (compiled.axis, compiled.is_ragged, compiled.return_type) == (
             expected_axis,
             False,
-            "mask",
+            "values",
         )
 
 
@@ -321,11 +369,16 @@ class TestColumnSelection:
         out = AnnDataEngine(mock_adata, axis=axis).execute(build())
         np.testing.assert_array_equal(np.asarray(out), expected)
 
-    def test_aliases_are_transparent_in_memory(self, mock_adata):
-        """An alias compiles to its underlying expression."""
+    def test_an_alias_reads_the_same_values_as_its_underlying_expression(self, mock_adata):
+        """An alias's compiled ``fn`` is still the underlying read; only its name differs."""
         expr = col("group").alias("g")
         out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
+
+    def test_an_alias_sets_the_compiled_name(self, mock_adata):
+        """``compile_alias`` keeps the output name on the artifact."""
+        compiled = AnnDataEngine(mock_adata).compile(col("group").alias("g"))
+        assert compiled.label == "g"
 
     def test_a_column_that_does_not_apply_to_the_table_is_rejected(self, mock_adata):
         """A column addressed at another datatype names nothing here."""
@@ -378,6 +431,18 @@ class TestColumnSelection:
         """``var2`` identifies a feature from obs; on the var axis it is only a name."""
         with pytest.raises(CompileError, match="not a column of"):
             AnnDataEngine(mock_adata, axis="var").compile(col("var2"))
+
+    def test_a_lone_aliased_read_is_labeled(self, mock_adata):
+        """A single aliased column comes back as a Series named by the alias."""
+        out = AnnDataEngine(mock_adata).execute(select(column=col("group").alias("g")))
+        assert isinstance(out, pd.Series)
+        assert out.name == "g"
+        np.testing.assert_array_equal(out.to_numpy(), ["A", "B", "A", "C"])
+
+    def test_a_lone_unaliased_read_keeps_its_container(self, mock_adata):
+        """No alias, no instance key: the raw read container passes through untouched."""
+        out = AnnDataEngine(mock_adata).execute(select(column=col("group")))
+        assert not isinstance(out, pd.Series)
 
 
 class TestReadsAreNotCopied:
@@ -606,6 +671,38 @@ class TestInstanceKeyIndex:
         assert isinstance(out.index, pd.MultiIndex)
         assert list(out.index.names) == ["regions", "cell_id"]
 
+    def test_an_aliased_column_keeps_its_instance_key_label(self, mock_adata):
+        """An ``Alias`` has no ``instance_key`` field, but its column still labels.
+
+        The key travels on the compiled artifact, not the IR node, so wrapping
+        the column in an alias does not drop the join-key index -- the result
+        is named by the alias *and* indexed by the instance key.
+        """
+        expr = Select(column=(col("score", instance_key="cell_id").alias("s"),))
+        out = AnnDataEngine(mock_adata).execute(expr)
+
+        assert isinstance(out, pd.Series)
+        assert out.name == "s"
+        np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"])
+
+    def test_an_aggregations_instance_key_does_not_leak_into_the_frame(self, mock_adata):
+        """A reduction's ``instance_key`` is cleared, so it never labels a projection.
+
+        The aggregation is listed first, so a leaked key would win the
+        "first non-``None`` key" precedence in ``project``; the frame is
+        labeled by the column's key instead, unaffected by the agg beside it.
+        """
+        plan = select(
+            column=[
+                agg("score", "mean", instance_key="regions").alias("m"),
+                col("score", instance_key="cell_id").alias("s"),
+            ]
+        )
+        out = AnnDataEngine(mock_adata).execute(plan)
+
+        assert list(out.columns) == ["m", "s"]
+        np.testing.assert_array_equal(out.index, mock_adata.obs["cell_id"])
+
 
 class TestSelectEvaluation:
     """Projection with an optional filter."""
@@ -732,6 +829,25 @@ class TestSelectEvaluation:
         assert out["score"].dtype.kind in "iuf"
         assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 
+    def test_alias_names_the_projected_frame_column(self, mock_adata):
+        """An aliased column projects under its alias, not the literal 'alias'."""
+        plan = select(column=[col("group").alias("phenotype"), col("score")])
+        out = AnnDataEngine(mock_adata).execute(plan)
+        assert list(out.columns) == ["phenotype", "score"]
+
+    def test_two_aliased_scalar_aggs_sit_side_by_side(self, mock_adata):
+        """Scalar reductions project as one labeled row instead of crashing."""
+        plan = select(
+            column=[
+                agg("score", "mean").alias("mean_score"),
+                agg("score", "any").alias("any_score"),
+            ]
+        )
+        out = AnnDataEngine(mock_adata).execute(plan)
+        assert list(out.columns) == ["mean_score", "any_score"]
+        assert len(out) == 1
+        assert out["mean_score"].iloc[0] == 2.5
+
 
 class TestAggEvaluation:
     """Reductions over flat columns.
@@ -757,7 +873,19 @@ class TestAggEvaluation:
         """
         compiled = AnnDataEngine(mock_adata).compile(agg("score", operator))
         assert compiled(mock_adata) == expected
-        assert (compiled.kind, compiled.axis) == ("scalar", None)
+        assert (compiled.return_type, compiled.axis) == ("scalar", None)
+
+    def test_a_reduction_does_not_leak_the_operands_instance_key(self, mock_adata):
+        """A reduction is never instance-key labeled, even when its operand is.
+
+        Regression: ``compile_agg`` carried the operand's ``instance_key``
+        into the reduced result, so projecting a lone instance-keyed
+        aggregation crashed trying to label a one-value scalar with the
+        full-length join-key index.
+        """
+        plan = select(column=agg("score", "mean", instance_key="cell_id"))
+        out = AnnDataEngine(mock_adata).execute(plan)
+        assert out == 2.5
 
 
 class TestRaggedSemantics:
@@ -775,7 +903,7 @@ class TestRaggedSemantics:
         """
         engine = AnnDataEngine(mock_adata_awkward)
         compiled = engine.compile(col("awk:a"))
-        assert (compiled.axis, compiled.is_awkfield, compiled.column_key) == (
+        assert (compiled.axis, compiled.is_ragged, compiled.column_key) == (
             "obs",
             True,
             "awk:a",
@@ -783,11 +911,22 @@ class TestRaggedSemantics:
         #
         out = engine.compile(where(field="awk:a", value=5, operator="eq"))
         assert ak.to_list(out(mock_adata_awkward)) == [
-            [False],
-            [False, False],
-            [False, True, False],
+            [None],
+            [None, None],
+            [False, True, None],
             [],
         ]
+
+    def test_an_aliased_ragged_read_stays_unlabeled(self, mock_adata_awkward):
+        """A ragged read has no labeled container, alias name notwithstanding.
+
+        ``_SelectEvaluator._project_single_column`` branches on
+        ``expr.is_ragged`` at compile time, so an aliased ragged column
+        still comes back as a bare ``ak.Array`` rather than a named
+        ``pd.Series`` -- the alias name is inert for a field this raw.
+        """
+        out = AnnDataEngine(mock_adata_awkward).execute(select(column=col("awk:a").alias("a")))
+        assert isinstance(out, ak.Array)
 
     @pytest.mark.parametrize(
         ("field", "operator", "value", "expected"),
@@ -796,21 +935,21 @@ class TestRaggedSemantics:
                 "awk:y",
                 "in",
                 ["i", "g"],
-                [[True], [False, True], [False, False, False], []],
+                [[True], [None, True], [False, None, None], []],
                 id="strings-go-through-the-arrow-kernel",
             ),
             pytest.param(
                 "awk:c",
                 "in",
                 [8, 9],
-                [[False], [False, False], [True, False, True], []],
+                [[None], [None, False], [True, None, True], []],
                 id="numbers-or-together-element-wise-equality",
             ),
             pytest.param(
                 "awk:c",
                 "not_in",
                 [8, 9],
-                [[False], [False, True], [False, False, False], []],
+                [[None], [None, True], [False, None, False], []],
                 id="not-in-inverts-the-membership-mask",
             ),
         ],
@@ -875,13 +1014,13 @@ class TestRaggedSemantics:
             pytest.param(
                 5,
                 9,
-                [[False], [False, False], [False, False, False], []],
+                [[None], [None, None], [False, None, None], []],
                 id="different-elements-satisfy-each-side",
             ),
             pytest.param(
                 4,
                 8,
-                [[False], [False, False], [True, False, False], []],
+                [[None], [None, None], [True, None, None], []],
                 id="one-element-satisfies-both",
             ),
         ],
@@ -911,14 +1050,14 @@ class TestRaggedSemantics:
                 "awk:a",
                 5,
                 "awk:a",
-                [[False], [False, False], [False, True, False], []],
+                [[None], [None, None], [False, True, None], []],
                 id="row-2-is-group-A-so-the-element-is-kept",
             ),
             pytest.param(
                 "awk:b",
                 2,
                 "awk:b",
-                [[False], [False, False], [False, False, False], []],
+                [[None], [False, None], [None, None, False], []],
                 id="row-1-has-b-2-but-is-group-B-so-it-is-masked-out",
             ),
         ],
@@ -938,7 +1077,7 @@ class TestRaggedSemantics:
         )
         compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
 
-        assert (compiled.is_awkfield, compiled.column_key, compiled.axis) == (
+        assert (compiled.is_ragged, compiled.column_key, compiled.axis) == (
             True,
             expected_key,
             "obs",
@@ -967,12 +1106,7 @@ class TestRaggedSemantics:
             AnnDataEngine(mock_adata_awkward).execute(plan)
 
     def test_combines_ragged_predicates_across_matching_layouts(self, mock_adata_awkward):
-        """Two obsm names sharing a layout combine element-wise.
-
-        Per-element annotations of one underlying list are stored separately
-        but line up row for row, so the name they are stored under says nothing
-        about whether they can be combined -- only the layout does.
-        """
+        """Two obsm names sharing a layout combine element-wise."""
         source = mock_adata_awkward.obsm["awk"]
         mock_adata_awkward.obsm["other"] = ak.Array(
             [[{"a": 5} for _ in row] for row in ak.to_list(source["a"])]
@@ -983,10 +1117,7 @@ class TestRaggedSemantics:
         )
         compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
         out = compiled(mock_adata_awkward)
-
-        # Both operands match wherever ``awk:a == 5`` does, since ``other`` is
-        # 5 throughout. Missing reads as False, as everywhere else.
-        assert ak.to_list(out) == ak.to_list(ak.fill_none(source["a"] == 5, value=False))
+        assert ak.to_list(out) == ak.to_list(source["a"] == 5)
 
     @pytest.mark.parametrize(
         ("fields", "expected_key"),
@@ -1012,10 +1143,7 @@ class TestRaggedSemantics:
     def test_every_ragged_operand_is_offered_to_the_layout_check(
         self, mock_adata_awkward, monkeypatch
     ):
-        """Operands are told apart by their data, not by the name they carry.
-
-        Two reads of one name are still two sources, so both are offered.
-        """
+        """Operands are told apart by their data, not by the name they carry."""
         seen = []
         monkeypatch.setattr(
             backend,
@@ -1030,6 +1158,25 @@ class TestRaggedSemantics:
 
         assert seen == [2]
 
+    @pytest.mark.parametrize(
+        ("field", "values"),
+        [
+            pytest.param("awk:y", ["j"], id="string-not-in"),
+            pytest.param("awk:a", [1.0], id="numeric-not-in"),
+        ],
+    )
+    def test_not_in_treats_missing_the_same_on_both_paths(
+        self, mock_adata_awkward, field, values
+    ):
+        """A missing element is never selected by not_in, string or numeric alike."""
+        out = AnnDataEngine(mock_adata_awkward).execute(
+            where(field=field, value=values, operator="not_in")
+        )
+        positions = ak.is_none(mock_adata_awkward.obsm["awk"][field.split(":")[1]], axis=1)
+        assert ak.to_list(out[positions]) == ak.to_list(
+            ak.zeros_like(out[positions], dtype=bool)
+        )
+
 
 class TestRaggedReduction:
     """``any``/``all`` are the explicit ragged-to-flat boundary."""
@@ -1038,7 +1185,9 @@ class TestRaggedReduction:
         ("operator", "reducer", "expected"),
         [
             pytest.param(AggregateOperator.ANY, ak.any, [False, False, True, False], id="any"),
-            pytest.param(AggregateOperator.ALL, ak.all, [False, False, False, True], id="all"),
+            pytest.param(
+                AggregateOperator.ALL, ak.all, [False, False, False, False], id="all"
+            ),
         ],
     )
     def test_reduction_flattens_the_ragged_dimension_and_keeps_the_axis(
@@ -1046,32 +1195,33 @@ class TestRaggedReduction:
     ):
         """Reducing at the end agrees with reducing eagerly, given one predicate.
 
-        Combining element-wise and reducing at the end is the general rule, but
-        with a *single* ragged predicate there is nothing to combine, so it has
-        to match a plain ``ak.any``/``ak.all`` over the raw ragged mask -- the
-        simplest available reference. The trailing empty row is the reason both
-        operators are asserted: it reduces to ``False`` under ``any`` and
-        ``True`` under ``all``.
+        The trailing empty row is the reason both operators are asserted: it
+        should reduce to ``False`` under both. Missing values are not ``True``.
         """
         engine = AnnDataEngine(mock_adata_awkward)
         predicate = where(field="awk:a", value=5, operator="eq")
         ragged = engine.execute(predicate)
 
         compiled = engine.compile(Agg(column=predicate, operator=operator))
-        out = np.asarray(compiled(mock_adata_awkward))
+        raw = compiled(mock_adata_awkward)
 
-        assert (compiled.is_awkfield, compiled.axis, compiled.kind) == (False, "obs", "mask")
-        np.testing.assert_array_equal(out, np.asarray(reducer(ragged, axis=1)))
-        np.testing.assert_array_equal(out, expected)
+        assert (compiled.is_ragged, compiled.axis, compiled.return_type) == (
+            False,
+            "obs",
+            "values",
+        )
+        assert isinstance(raw, np.ndarray)
+        assert raw.dtype == bool
+        np.testing.assert_array_equal(
+            raw,
+            np.asarray(ak.fill_none(reducer(ragged, axis=1, mask_identity=True), value=False)),
+        )
+        np.testing.assert_array_equal(raw, expected)
 
     def test_raggedness_comes_from_the_operands_not_from_a_chosen_key(
         self, mock_adata_awkward
     ):
-        """A join is ragged when an operand still is, whatever key it carries.
-
-        The key a join reports varies between processes, so raggedness read
-        off it would too; ``still_awkward`` over the operands does not.
-        """
+        """A join is ragged when an operand still is, whatever key it carries."""
         engine = AnnDataEngine(mock_adata_awkward)
         ragged = where(field="awk:a", value=5, operator="eq")
 
@@ -1081,12 +1231,28 @@ class TestRaggedReduction:
                 where(field="group", value="A"),
             )
         )
-        assert engine.compile(reduced).is_awkfield is False
+        assert engine.compile(reduced).is_ragged is False
         mask = engine.select_masks(reduced)
         np.testing.assert_array_equal(mask, [False, False, True, False])
 
         both_ragged = and_(ragged, where(field="awk:c", value=9, operator="eq"))
-        assert engine.compile(both_ragged).is_awkfield is True
+        assert engine.compile(both_ragged).is_ragged is True
+
+    def test_a_reduced_ragged_mask_broadcasts_against_a_still_ragged_one(
+        self, mock_adata_awkward
+    ):
+        """Joining a reduced ragged mask with a still-ragged one broadcasts, not crashes."""
+        engine = AnnDataEngine(mock_adata_awkward)
+        reduced = Agg(
+            column=where(field="awk:a", value=5, operator="eq"), operator=AggregateOperator.ANY
+        )
+        still_ragged = where(field="awk:c", value=9, operator="eq")
+
+        compiled = engine.compile(and_(reduced, still_ragged))
+        out = compiled(mock_adata_awkward)
+
+        assert compiled.is_ragged is True
+        assert ak.to_list(out) == [[None], [None, False], [False, None, True], []]
 
     def test_reduced_ragged_predicate_can_filter_a_flat_column(self, mock_adata_awkward):
         """Once reduced, a ragged predicate is a normal obs mask."""

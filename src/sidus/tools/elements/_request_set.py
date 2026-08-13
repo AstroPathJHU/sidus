@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_valida
 
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.query._expr import Column
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.backends._anndata import get_query_keys
 from sidus.utils._utils import _merge_dicts
@@ -94,7 +95,7 @@ class ElementCandidate(BaseModel):
             return True
         return all(
             get_query_keys(column, table=table, element_id=element_id) is not None
-            for column in query.iter_query()
+            for column in query.walk_query(expr_type=Column)
         )
 
     def get_query_config_with_source(self) -> tuple[Query, ConfigurationSource] | None:
