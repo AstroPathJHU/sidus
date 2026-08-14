@@ -12,8 +12,6 @@ Test classes follow the source order of ``_parser.py``, ending with
 ``TestParseInputs`` for :meth:`~._ParseQueryInput.parse_inputs` itself.
 """
 
-# pylint: disable=protected-access
-
 import pytest
 from pydantic import ValidationError
 

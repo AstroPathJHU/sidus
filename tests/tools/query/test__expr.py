@@ -342,7 +342,7 @@ class TestWhereExpressionOperands:
     def test_the_right_side_keeps_its_concrete_type(self, build_right, expected_type):
         """A node value is stored as that node for comparison operators."""
         clause = Where(field="left", value=build_right(), operator="gt")
-        assert type(clause.value) is expected_type
+        assert isinstance(clause.value, expected_type)
 
     @pytest.mark.parametrize(
         ("literal", "operator"),

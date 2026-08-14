@@ -119,7 +119,7 @@ class Expr(BaseModel):
             This expression first, then each descendant.
         """
         yield self
-        for name in list(type(self).model_fields):  # pylint: disable=not-an-iterable
+        for name in list(type(self).model_fields):
             value = getattr(self, name, None)
             children = value if isinstance(value, tuple) else (value,)
             for child in children:
@@ -602,8 +602,10 @@ class Where(_ColumnClause, PredicateExpression):
             case Operator.BITWISE_AND | Operator.BITWISE_OR:
                 return isinstance(self.value, int | Expr)
             case Operator.IN | Operator.NOT_IN:
+                # pylint: disable=not-an-iterable
                 return _is_seq(self.value) and all(not isinstance(v, Expr) for v in self.value)
             case Operator.BETWEEN:
+                # pylint: disable=not-an-iterable
                 return _is_seq(self.value) and (
                     len(self.value) == QueryCONST.N_BETWEEN
                     and all(isinstance(v, Number) for v in self.value)

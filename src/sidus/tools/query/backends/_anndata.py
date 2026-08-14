@@ -381,7 +381,7 @@ class _OperatorEvaluator:
         equality against each filter value.
         """
         if isinstance(value[0], str):
-            # pylint: disable=no-member
+            # pylint: disable=no-member, invalid-unary-operand-type
             return ak.mask(ak.str.is_in(values, value), ~ak.is_none(values, axis=1))
         # A regular array can go through numpy directly.
         if isinstance(value[0], Number) and len(np.unique_values(ak.num(values))) == 1:
@@ -480,6 +480,7 @@ class _OperatorEvaluator:
         [ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical, Any],
         ak.Array | np.ndarray,
     ]:
+        """Choose the appropriate evaluator for the given operands."""
         if isinstance(value, _AnnDataExpr):
             return lambda data: _OperatorEvaluator.evaluate_pairwise(
                 column(data), op, value(data)

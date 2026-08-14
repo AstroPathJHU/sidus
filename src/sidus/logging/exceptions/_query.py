@@ -85,5 +85,7 @@ class CompileLookUpError(CompileError):
             msg = self.COULD_NOT_RESOLVE
         elif not is_unique:
             msg = self.NON_UNIQUE_ID
+        else:
+            msg = self.COULD_NOT_RESOLVE
         #
         super().__init__(self.INVALID_FIELD + msg, (column_key, table_key, query_axis, axis))

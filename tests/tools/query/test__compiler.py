@@ -110,6 +110,8 @@ class TestCompilerContract:
         """
 
         class PartialCompiler(BaseQueryCompiler):
+            """A backend that overrides only one method."""
+
             def compile_column(self, expr):  # noqa: ARG002
                 """Support only column references."""
                 return "ok"
@@ -150,6 +152,8 @@ class TestCompilerContract:
         """
 
         class Rogue(Expr):
+            """A node that is not registered with the compiler."""
+
             kind: Literal["rogue"] = "rogue"
 
         with pytest.raises(NotImplementedError, match="does not support 'rogue'"):

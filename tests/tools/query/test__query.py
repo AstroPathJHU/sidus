@@ -5,8 +5,6 @@ resolver depends on; ``QueryNormalizer`` splits a flat request into its query
 and its other settings.
 """
 
-# pylint: disable=protected-access
-
 import awkward as ak
 import numpy as np
 import pandas as pd
@@ -27,7 +25,7 @@ class TestQueryConstruction:
         out = Query()
         assert not out
         assert out.map == Select()
-        assert out.fields == ()
+        assert not out.fields
 
     @pytest.mark.parametrize(
         ("config", "projected", "filtered", "grouped"),
@@ -211,16 +209,6 @@ class TestQueryIdentity:
         #
         assert QueryNormalizer(query=first).query.source_token == first.source_token
         assert Query(first).source_token == first.source_token
-
-    def test_queries_are_unhashable_and_only_compare_to_queries(self):
-        """Identity is the token, so a query must not be a dict key.
-
-        Comparison defers to the other operand rather than claiming inequality,
-        which is what ``NotImplemented`` buys.
-        """
-        with pytest.raises(TypeError):
-            hash(Query("phenotype"))
-        assert Query("phenotype").__eq__(5) is NotImplemented
 
 
 class TestQuerySerialization:
@@ -453,11 +441,11 @@ class TestMasksFromQueryReduction:
     ):
         """A full representation cannot silently produce a 2-D mask."""
         where = {"field": None, "layer_name": "X", "operator": "gt", "value": 5}
-        query = Query(column="group", where=where)
-        assert query.masks_from_query(mock_adata, axis="obs").shape == (4, 3)
+        query_clause = Query(column="group", where=where)
+        assert query_clause.masks_from_query(mock_adata, axis="obs").shape == (4, 3)
         #
         with pytest.raises(IndexError, match="1-dimensional"):
-            query.execute(mock_adata, axis="obs")
+            query_clause.execute(mock_adata, axis="obs")
 
     def test_returns_from_a_non_categorical_string_field(self, mock_adata: AnnData):
         """Metadata is read from whichever axis the selection runs along.

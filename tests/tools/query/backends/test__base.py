@@ -53,6 +53,7 @@ class TestQueryEngineSeam:
                 self.compiled: list[Expr] = []
 
             def compile(self, expr):
+                """Compile the given expression."""
                 self.compiled.append(expr)
                 return _RecordingArtifact()
 
