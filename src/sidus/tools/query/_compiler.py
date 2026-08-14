@@ -149,7 +149,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         return self._unsupported(expr)
 
     def compile_where(self, expr: Where) -> CompiledExprT:
-        """Compile a column-vs-literal comparison.
+        """Compile a comparison, value may be a literal or an expression.
 
         Raises:
             NotImplementedError: Always, unless a subclass overrides this.

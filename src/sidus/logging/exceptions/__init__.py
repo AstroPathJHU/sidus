@@ -12,7 +12,6 @@ from sidus.logging.exceptions._element_lookup import (
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
-    CompileError,
     CoordinateSystemError,
 )
 from sidus.logging.exceptions._paths import (
@@ -21,17 +20,20 @@ from sidus.logging.exceptions._paths import (
     MissingHighResImageError,
     MissingLowResImageError,
 )
+from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
 
 __all__ = [
     "AnnotationTableLookupError",
     "ColumnInputError",
     "CompileError",
+    "CompileLookUpError",
     "CoordinateSystemError",
     "DirectElementAssignmentError",
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementTypeError",
     "InvalidAstroPathSampleIDError",
+    "InvalidDtypeError",
     "InvalidInputPathError",
     "MissingHighResImageError",
     "MissingLowResImageError",

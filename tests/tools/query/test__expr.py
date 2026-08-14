@@ -14,8 +14,18 @@ from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
 from sidus.logging.exceptions import SidusValueError
-from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, ValueExpression, Where
+from sidus.tools.query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    Join,
+    Select,
+    ValueExpression,
+    Where,
+)
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query.dsl import alias, col, where
 
 
 class TestExprTraversal:
@@ -313,6 +323,79 @@ class TestWhereConstruction:
             Where(value=value, operator=operator)
 
 
+class TestWhereExpressionOperands:
+    """Comparison right sides accept expressions; the arity rules stay for literals."""
+
+    @pytest.mark.parametrize(
+        ("build_right", "expected_type"),
+        [
+            pytest.param(lambda: Column(field="b"), Column),
+            pytest.param(lambda: Agg(field="b", operator="mean"), Agg),
+            pytest.param(lambda: Where(field="b", value=1), Where),
+            pytest.param(
+                lambda: Join(operands=(Where(field="b", value=1), Where(field="c", value=2))),
+                Join,
+            ),
+        ],
+        ids=["column", "agg", "where", "join"],
+    )
+    def test_the_right_side_keeps_its_concrete_type(self, build_right, expected_type):
+        """A node value is stored as that node for comparison operators."""
+        clause = Where(field="left", value=build_right(), operator="gt")
+        assert type(clause.value) is expected_type
+
+    @pytest.mark.parametrize(
+        ("literal", "operator"),
+        [
+            pytest.param(1, "eq"),
+            pytest.param("CR", "eq"),
+            pytest.param(["tumor", "stroma"], None),
+            pytest.param({"a": 1}, "eq"),
+            pytest.param({"kind": "bogus", "value": 1}, "eq"),
+        ],
+        ids=["int", "str", "list", "plain-dict", "unrecognized-kind-dict"],
+    )
+    def test_literals_stay_literal(self, literal, operator):
+        """Values that are not serialized nodes are carried verbatim."""
+        clause = Where(field="left", value=literal, operator=operator)
+        assert clause.value == literal
+        assert not isinstance(clause.value, Expr)
+
+    @pytest.mark.parametrize(
+        ("operator", "value"),
+        [
+            pytest.param("in", "expr"),
+            pytest.param("not_in", "expr"),
+            pytest.param("between", "pair-with-expr"),
+            pytest.param("eq", "alias"),
+            pytest.param("in", "list-with-expr"),
+            pytest.param("in", "kind-dict"),
+            pytest.param("eq", "select-value"),
+        ],
+        ids=[
+            "isin-expr",
+            "not-in-expr",
+            "between-expr-bound",
+            "alias-value",
+            "isin-list-with-expr",
+            "isin-kind-dict",
+            "select-value",
+        ],
+    )
+    def test_unsupported_expression_values_are_rejected(self, operator, value):
+        """Membership and between take literals; an alias labels nothing here."""
+        values = {
+            "expr": Column(field="b"),
+            "pair-with-expr": [1, Column(field="b")],
+            "alias": Alias(expression=Column(field="b"), label="x"),
+            "list-with-expr": ["CD8", Column(field="b")],
+            "kind-dict": {"kind": "column", "field": "b"},
+            "select-value": Select(column=(Column(field="b"),)),
+        }
+        with pytest.raises(ValidationError, match="value"):
+            Where(field="left", value=values[value], operator=operator)
+
+
 class TestAggConstruction:
     """Reductions carry an operator and the expression they reduce."""
 
@@ -453,6 +536,13 @@ class TestSelectClauseSplit:
         plan = Select(column=(aliased,))
         assert plan.column == (Alias(expression=Column(field="score"), label="s"),)
         assert plan.where is None
+
+    def test_an_aliased_condition_in_the_column_clause_splits(self):
+        """The alias keeps the column under its label; the condition moves to where."""
+        condition = where("score", value=1, operator="gt")
+        plan = Select(column=(alias(condition, "hits"),))
+        assert plan.column == (Alias(expression=col("score"), label="hits"),)
+        assert plan.where == condition
 
     def test_an_unconstrained_grouping_keeps_its_column(self):
         """A grouping given as a bare comparison reduces to the column it names."""

@@ -480,8 +480,8 @@ class Where(_ColumnClause, PredicateExpression):
     """A comparison between a column and a literal value.
 
     The left side is a value-producing expression, a column, an aggregation
-    of one, or an alias. The right side is a literal; expression right sides
-    validate and gain backend support in the expression-operands stage.
+    of one, or an alias. The right side is a literal, or an expression compared
+    element-wise by the backend; membership and ``between`` take literals only.
 
     The operator and value are canonicalized on construction, so one comparison
     written three ways validates to one node: a bare sequence implies ``isin``,
@@ -492,9 +492,9 @@ class Where(_ColumnClause, PredicateExpression):
 
     Args:
         column: The value expression being compared.
-        value: The literal to compare against. An expression right side validates
-            and gains backend support in the expression-operands stage. ``None`` and
-            the ``"*"`` wildcard both mean "do not filter on this".
+        value: The literal to compare against, or an expression compared
+            element-wise by the backend; membership and ``between`` take literals
+            only. ``None`` and the ``"*"`` wildcard both mean "do not filter on this".
         operator: The comparison to apply, defaulting to ``eq`` -- or to
             ``isin`` when ``value`` is a sequence and no operator was given.
         kind: The node discriminator, ``"where"``.
@@ -510,7 +510,9 @@ class Where(_ColumnClause, PredicateExpression):
         '*'
     """
 
-    NUMERICAL_OPS: ClassVar[set[Operator]] = {
+    PAIRWISE_OPS: ClassVar[set[Operator]] = {
+        Operator.EQ,
+        Operator.NE,
         Operator.GT,
         Operator.LT,
         Operator.GE,
@@ -518,19 +520,12 @@ class Where(_ColumnClause, PredicateExpression):
         Operator.BITWISE_AND,
         Operator.BITWISE_OR,
     }
-    """Operators whose value must be a single number.
-
-    Equality operators could work on strings, so they are not included in this set.
-    """
-    SINGULAR_OPS: ClassVar[set[Operator]] = {Operator.EQ, Operator.NE} | NUMERICAL_OPS
-    """Operators that require a single value.
-
-    This includes equality and inequality operators, as well as numerical operators.
-    """
+    """These take either a scalar or expression."""
     SEQUENCE_OPS: ClassVar[set[Operator]] = {Operator.IN, Operator.NOT_IN}
+    """These take an unbounded sequence of values (between requires 2)."""
 
     column: Projection | None = None
-    value: Any = None
+    value: Expression | Any = Field(default=None, union_mode="left_to_right")
     operator: Operator = Operator.EQ
     kind: Literal[_ClauseT.WHERE] = _ClauseT.WHERE
 
@@ -567,17 +562,15 @@ class Where(_ColumnClause, PredicateExpression):
         """
         operator = out.pop(QueryCONST.OPERATOR, None)
         value = out.pop(QueryCONST.VALUE, None)
-        #
         if operator is None and _is_seq(value):
             return Operator.IN, value
-        #
         operator = Operator.EQ if operator is None else Operator(operator)
-        if isinstance(value, Expr):
+        if isinstance(value, Expr | Mapping):
             return operator, value
         is_noop = value is None or (isinstance(value, str) and value == QueryCONST.ANY)
-        if operator in cls.SEQUENCE_OPS and not is_noop and not _is_seq(value):
+        if operator in Where.SEQUENCE_OPS and not is_noop and not _is_seq(value):
             return operator, [value]
-        if operator in cls.SINGULAR_OPS and _is_seq(value) and len(value) == 1:
+        if operator in Where.PAIRWISE_OPS and _is_seq(value) and len(value) == 1:
             return operator, value[0]
         return operator, value
 
@@ -599,21 +592,24 @@ class Where(_ColumnClause, PredicateExpression):
             return out
         return cls._resolve_column(out)
 
-    def _is_value_invalid(self) -> bool:
-        """Return whether the value is invalid for the operator."""
-        if isinstance(self.value, Alias) or (
-            self.operator in Where.SINGULAR_OPS and _is_seq(self.value)
-        ):
-            return True
-        if self.operator in Where.NUMERICAL_OPS:
-            return not isinstance(self.value, Number | Expr)
-        if self.operator == Operator.BETWEEN:
-            return (
-                not _is_seq(self.value)
-                or len(self.value) != QueryCONST.N_BETWEEN
-                or not all(isinstance(v, Number | Expr) for v in self.value)
-            )
-        return False
+    def _is_operator_value_valid(self) -> bool:
+        """Return whether the value is valid for the operator."""
+        match self.operator:
+            case Operator.EQ | Operator.NE:
+                return not _is_seq(self.value)
+            case Operator.GT | Operator.LT | Operator.GE | Operator.LE:
+                return isinstance(self.value, Number | Expr)
+            case Operator.BITWISE_AND | Operator.BITWISE_OR:
+                return isinstance(self.value, int | Expr)
+            case Operator.IN | Operator.NOT_IN:
+                return _is_seq(self.value) and all(not isinstance(v, Expr) for v in self.value)
+            case Operator.BETWEEN:
+                return _is_seq(self.value) and (
+                    len(self.value) == QueryCONST.N_BETWEEN
+                    and all(isinstance(v, Number) for v in self.value)
+                )
+            case _:
+                return False
 
     @model_validator(mode="after")
     def _validate_value(self) -> Self:
@@ -628,11 +624,11 @@ class Where(_ColumnClause, PredicateExpression):
                 The underlying raise is an ``OperationInputError``, which
                 pydantic wraps because it derives from ``ValueError``.
         """
-        if self.is_noop():
+        if not isinstance(self.value, Alias | Select) and (
+            self.is_noop() or self._is_operator_value_valid()
+        ):
             return self
-        if self._is_value_invalid():
-            raise OperationInputError(self.operator, self.value)
-        return self
+        raise OperationInputError(self.operator, self.value)
 
 
 class Agg(ValueExpression, PredicateExpression, _ColumnClause):

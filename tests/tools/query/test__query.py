@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Column, Join, Select, _SelectClauseT
+from sidus.tools.query._expr import Agg, Column, Join, Select, Where, _SelectClauseT
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -239,6 +239,29 @@ class TestQuerySerialization:
         assert Query(column="phenotype").model_dump()["root"]["column"][0]["field"] == (
             "phenotype"
         )
+
+    @pytest.mark.parametrize(
+        "build_right",
+        [
+            pytest.param(lambda: Column(field="b")),
+            pytest.param(lambda: Agg(field="b", operator="mean")),
+            pytest.param(lambda: Where(field="b", value=1)),
+            pytest.param(
+                lambda: Join(operands=(Where(field="b", value=1), Where(field="c", value=2)))
+            ),
+        ],
+        ids=["column", "agg", "where", "join"],
+    )
+    def test_expression_operands_round_trip(self, build_right):
+        """A query whose where-value is a node rebuilds with the same concrete node."""
+        right = build_right()
+        original = Query(where=Where(field="left", value=right, operator="gt"))
+        for rebuilt in (
+            Query.model_validate(original.model_dump()),
+            Query.model_validate_json(original.model_dump_json()),
+        ):
+            assert rebuilt == original
+            assert type(rebuilt.map.where.value) is type(right)
 
 
 class TestDataFromQuery:

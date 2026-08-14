@@ -141,8 +141,9 @@ def where(
     Args:
         field: The name of the field to compare against, or a built
             projection to compare as given.
-        value: The literal to compare against. ``None`` and ``"*"`` leave the
-            comparison unconstrained.
+        value: The literal to compare against, or an expression compared
+            element-wise by the backend; membership and ``between`` take literals
+            only. ``None`` and ``"*"`` leave the comparison unconstrained.
         operator: The comparison, defaulting to ``eq`` -- or to ``isin`` when
             ``value`` is a sequence.
         reduction: The reduction to apply to the field.
@@ -157,6 +158,8 @@ def where(
         <Operator.GT: 'gt'>
         >>> where("phenotype", ["CD8", "Treg"]).operator
         <Operator.IN: 'isin'>
+        >>> where("a", value=col("b"), operator=">").value.field
+        'b'
     """
     column = ValueExpression.as_projection(field, reduction, **column_fields)
     return Where(column=column, operator=operator, value=value)

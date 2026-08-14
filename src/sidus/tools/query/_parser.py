@@ -125,8 +125,6 @@ class _ParseQueryInput:
             naming ``key`` as its field.
         """
         if LogicalOperator.islogical(key) is None:
-            if key in Select.CONFIG_KEYS:
-                return Where(**{key: content})
             value = content if isinstance(content, Mapping) else {QueryCONST.VALUE: content}
             return Where(name=key, **(value or {}))
         #

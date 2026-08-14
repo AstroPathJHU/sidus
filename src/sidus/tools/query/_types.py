@@ -32,10 +32,6 @@ class Operator(BaseStrEnumWithAlias):
     punctuation: ``IN`` is spelled ``"isin"`` and aliased ``"in"``, and
     ``NOT_IN`` is spelled ``"not_in"`` and aliased ``"not_isin"``.
 
-    Arity and value type are validated by :class:`~.Where`: ``isin`` and
-    ``not_in`` take a sequence, ``between`` takes exactly two numbers, and the
-    members collected in :attr:`~.Where.NUMERICAL_OPS` take a single number.
-
     Raises:
         ValueError: If the value names neither a member nor an alias. The
             message lists both spellings of every member.
@@ -55,11 +51,11 @@ class Operator(BaseStrEnumWithAlias):
     LT = "lt", "<"
     GE = "ge", ">="
     LE = "le", "<="
+    BITWISE_AND = "bitwise_and", "&"
+    BITWISE_OR = "bitwise_or", "|"
     IN = "isin", "in"
     NOT_IN = "not_in", "not_isin"
     BETWEEN = "between", "btwn"
-    BITWISE_AND = "bitwise_and", "&"
-    BITWISE_OR = "bitwise_or", "|"
 
 
 class LogicalOperator(BaseStrEnumWithAlias):
