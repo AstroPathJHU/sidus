@@ -979,6 +979,24 @@ class TestSelectEvaluation:
         assert len(out) == 1
         assert out["mean_score"].iloc[0] == 2.5
 
+    def test_a_mask_spanning_both_axes_cannot_filter_a_flat_column(self, mock_adata):
+        """A whole-layer predicate has no per-row shape to filter a flat column with."""
+        plan = select(column="score", where={"layer_name": "X", "operator": "gt", "value": 5})
+        with pytest.raises(CompileError, match="spans both table axes"):
+            AnnDataEngine(mock_adata).compile(plan)
+
+    def test_a_mask_spanning_both_axes_applies_as_a_masked_array(self, mock_adata):
+        """A whole-layer predicate filtering a whole-layer projection masks it shape-preserving."""
+        plan = select(
+            column={"layer_name": "normalized"},
+            where={"layer_name": "X", "operator": "gt", "value": 5},
+        )
+        out = AnnDataEngine(mock_adata).execute(plan)
+        assert np.ma.isMaskedArray(out)
+        assert out.shape == (4, 3)
+        assert np.asarray(out.mask).tolist() == (~(np.asarray(mock_adata.X) > 5)).tolist()
+        assert out.compressed().tolist() == [106, 107, 108, 109, 110, 111]
+
 
 class TestAggEvaluation:
     """Reductions over flat columns.
@@ -1017,6 +1035,21 @@ class TestAggEvaluation:
         plan = select(column=agg("score", "mean", instance_key="cell_id"))
         out = AnnDataEngine(mock_adata).execute(plan)
         assert out == 2.5
+
+    def test_a_scalar_comparison_and_its_join_carry_the_scalar_return_type(self, mock_adata):
+        """Comparing two scalar reductions returns a scalar, not a mask."""
+        predicate = where(agg("score", "mean"), value=2, operator="gt")
+        assert AnnDataEngine(mock_adata).compile(predicate).return_type == "scalar"
+        joined = and_(predicate, predicate)
+        assert AnnDataEngine(mock_adata).compile(joined).return_type == "scalar"
+
+    def test_a_scalar_predicate_is_refused_as_a_mask(self, mock_adata):
+        """A scalar comparison cannot filter a projection or be returned as a mask."""
+        predicate = where(agg("score", "mean"), value=2, operator="gt")
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            AnnDataEngine(mock_adata).compile(select(column="score", where=predicate))
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            Query(where=predicate).masks_from_query(mock_adata)
 
 
 class TestRaggedSemantics:

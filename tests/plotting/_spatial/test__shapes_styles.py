@@ -17,7 +17,8 @@ from sidus.plotting._spatial._shapes_styles import (
 )
 from sidus.shared._constants import plotconst
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query.dsl import query
+from sidus.tools.query.dsl import alias, col, query
+from sidus.tools.query.dsl import where as dsl_where
 
 
 class TestSpatialObjectStyle:
@@ -43,6 +44,16 @@ class TestSpatialObjectStyle:
         style = SpatialObjectStyle()
         title = style.plot_title([], samples=["pt15"])
         assert "Sample ID" in str(title)
+
+    def test_aliased_filter_column_renders_its_label_once(self):
+        """An aliased where-column names the filter once, not doubled with its field."""
+        style = SpatialObjectStyle()
+        element = ShapesElement(
+            element_id="sampleid_test_shapes",
+            query=query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
+        )
+        title = style.plot_title([element])
+        assert title.count("Region") == 1
 
 
 class TestShapeStyle:

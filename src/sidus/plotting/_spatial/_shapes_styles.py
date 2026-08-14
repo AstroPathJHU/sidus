@@ -16,7 +16,7 @@ from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query._expr import Alias, Column, Predicate, Projection, Where
+from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
@@ -92,11 +92,7 @@ class SpatialObjectStyle(SpatialStyleBase):
 
     def _get_filter_label(self, where: Where) -> str:
         """Get a label for a filter based on its column."""
-        columns = [
-            col.label if isinstance(col, Alias) else col.field
-            for col in where.walk_filtered((Column, Alias))
-        ]
-        column = ", ".join(columns) if columns else None
+        column = ", ".join(Query(where=where).get_labels("where")) or None
         sub_values = where.value
         #
         if sub_values is None:

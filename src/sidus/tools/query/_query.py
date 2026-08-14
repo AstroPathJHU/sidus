@@ -175,9 +175,8 @@ class Query(RootModel[Select]):
     def labels(self) -> tuple[str, ...]:
         """Output label of the projected columns, in order.
 
-        An :class:`~.Alias` projects under its ``label``; every other
-        projection under its ``field``. Projections carrying neither -- a
-        whole layer, a bare reduction -- are omitted.
+        The column-clause case of :meth:`~.Query.get_labels`. Projections
+        naming nothing -- a whole layer -- are omitted.
 
         Examples:
             >>> Query(column=["a", "b"]).labels
@@ -185,13 +184,57 @@ class Query(RootModel[Select]):
             >>> Query(column=Alias(expression=Column(field="a"), label="x")).labels
             ('x',)
         """
-        labels = []
-        for col in self.root.column:
-            if isinstance(col, Alias):
-                labels.append(col.label)
-            elif (label := getattr(col, QueryCONST.FIELD, None)) is not None:
-                labels.append(label)
-        return tuple(labels)
+        return self.get_labels(_SelectClauseT.COLUMN)
+
+    @classmethod
+    def _clause_labels(cls, expr: Expr | None) -> Iterator[str]:
+        """Yield the output label of each expression under ``expr``, in order.
+
+        A join flattens into its operands; a where or a reduction defers to
+        the column it wraps.
+        """
+        if expr is None:
+            return
+        if isinstance(expr, Join):
+            for operand in expr.operands:
+                yield from cls._clause_labels(operand)
+        elif isinstance(expr, Alias):
+            yield expr.label
+        elif isinstance(expr, (Where, Agg)):
+            yield from cls._clause_labels(expr.column)
+        elif (label := getattr(expr, QueryCONST.FIELD, None)) is not None:
+            yield label
+
+    def get_labels(
+        self, clause_type: _SelectClauseT | str = _SelectClauseT.COLUMN
+    ) -> tuple[str, ...]:
+        """Output label of each expression in one clause, in order.
+
+        An :class:`~.Alias` projects under its ``label``; a reduction or a
+        comparison contributes the field of the column beneath it, so a bare
+        aggregation or a where-predicate still surfaces something to display.
+        An expression naming nothing -- a whole-layer read -- is omitted. A
+        where clause is flattened across its joins, in declaration order,
+        and the right side of a comparison never contributes, since that is
+        what is compared against, not what is named.
+
+        Args:
+            clause_type: Which :class:`~.Select` clause to read -- ``"column"``,
+                ``"where"``, or ``"groupby"``.
+
+        Returns:
+            The output label of each expression in the clause, in order.
+
+        Examples:
+            >>> Query(column="a", where={"b": 1}).get_labels("where")
+            ('b',)
+            >>> Query(column=Alias(expression=Column(field="a"), label="x")).get_labels()
+            ('x',)
+        """
+        clause_type = _SelectClauseT(clause_type)
+        clause = getattr(self.root, clause_type, None)
+        entries = clause if isinstance(clause, tuple) else (clause,)
+        return tuple(label for entry in entries for label in self._clause_labels(entry))
 
     @property
     def fields(self) -> tuple[str, ...]:

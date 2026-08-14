@@ -11,7 +11,8 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Agg, Column, Join, Select, Where, _SelectClauseT
+from sidus.logging.exceptions import CompileError
+from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, Where, _SelectClauseT
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -147,6 +148,43 @@ class TestQueryIntrospection:
         q = Query(column=[Column(field="gene").alias("g"), Column(field="other")])
         assert q.fields == ("gene", "other")
         assert q.labels == ("g", "other")
+
+    @pytest.mark.parametrize(
+        ("where", "expected"),
+        [
+            pytest.param(
+                {"and": [{"a": 1}, {"b": 2}]}, ("a", "b"), id="flattens-joins-in-order"
+            ),
+            pytest.param(
+                {"field": "score", "agg": "all", "value": 1},
+                ("score",),
+                id="digs-through-a-reduction",
+            ),
+        ],
+    )
+    def test_get_labels_over_where_flattens_joins_and_digs_through_reductions(
+        self, where, expected
+    ):
+        """A where clause reads out its column labels across joins and reductions, in order."""
+        assert Query(where=where).get_labels("where") == expected
+
+    def test_get_labels_over_an_aliased_where_column_uses_the_alias(self):
+        """An aliased predicate column labels by the alias, not the field beneath it."""
+        predicate = Where(column=Alias(expression=Column(field="score"), label="s"), value=1)
+        assert Query(where=predicate).get_labels("where") == ("s",)
+
+    def test_get_labels_over_where_ignores_the_comparisons_right_side(self):
+        """The right side of a comparison never contributes a label."""
+        predicate = Where(column=Column(field="a"), value=Column(field="b"), operator="gt")
+        assert Query(where=predicate).get_labels("where") == ("a",)
+
+    def test_labels_over_a_bare_reduction_surfaces_its_inner_column(self):
+        """An unaliased reduction now labels by the column it reduces, matching the frame."""
+        assert Query(column={"score": {"agg": "mean"}}).labels == ("score",)
+
+    def test_get_labels_over_groupby_reads_through_the_same_method(self):
+        """Groupby entries resolve through the shared label rule too."""
+        assert Query(groupby="g").get_labels("groupby") == ("g",)
 
     def test_walk_query_can_filter_by_attribute(self):
         """Only columns carrying an attribute are yielded when asked."""
@@ -439,12 +477,12 @@ class TestMasksFromQueryReduction:
     def test_a_mask_predicate_with_no_aggregator_returns_for_mask_and_raises_when_applied(
         self, mock_adata: AnnData
     ):
-        """A full representation cannot silently produce a 2-D mask."""
+        """A raw 2-D mask returns whole, but refuses to filter an axis-aligned column."""
         where = {"field": None, "layer_name": "X", "operator": "gt", "value": 5}
         query_clause = Query(column="group", where=where)
         assert query_clause.masks_from_query(mock_adata, axis="obs").shape == (4, 3)
         #
-        with pytest.raises(IndexError, match="1-dimensional"):
+        with pytest.raises(CompileError, match="spans both table axes"):
             query_clause.execute(mock_adata, axis="obs")
 
     def test_returns_from_a_non_categorical_string_field(self, mock_adata: AnnData):

@@ -23,6 +23,11 @@ class CompileError(SidusValueError):
     )
     NOT_A_MASK: ClassVar[str] = "A %r expression produced %r, not a boolean mask."
 
+    SPANNING_FILTER: ClassVar[str] = (
+        "Cannot filter the column %r with a mask that spans both table axes. "
+        "Reduce the mask with an 'any' or 'all' aggregation onto the query axis first."
+    )
+
     INCOMPATIBLE_COMPARISON: ClassVar[str] = (
         "Cannot compare expressions with incompatible outputs: left is %s; right is "
         "%s. Align the outputs, or reduce one side first."

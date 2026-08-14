@@ -627,7 +627,11 @@ class _SelectEvaluator:
 
     @staticmethod
     def validate_mask_query(
-        plan: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
+        plan: Select,
+        columns: tuple[_AnnDataExpr, ...],
+        mask: _AnnDataExpr,
+        *,
+        applying: bool = False,
     ) -> None:
         """Raise if the plan is not executable against AnnData.
 
@@ -635,19 +639,31 @@ class _SelectEvaluator:
             plan: The selection being compiled or executed.
             columns: A tuple of compiled columns.
             mask: The mask expression.
+            applying: Whether the mask is being applied to ``columns``, rather
+                than returned on its own. A mask that spans both table axes
+                is only a problem once it is applied to a column that does not.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``.
             CompileError: If ``mask`` is not a boolean mask
-                (:attr:`~.CompileError.NOT_A_MASK`), or if it is ragged while a
-                projected column is flat
-                (:attr:`~.CompileError.RAGGED_FILTER`).
+                (:attr:`~.CompileError.NOT_A_MASK`); if it is ragged while a
+                projected column is flat (:attr:`~.CompileError.RAGGED_FILTER`);
+                or, when ``applying``, if it spans both axes while a projected
+                column does not (:attr:`~.CompileError.SPANNING_FILTER`).
         """
         _SelectEvaluator.refuse_groupby(plan)
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
         #
         for node, column in zip(plan.column, columns, strict=True):
+            if (
+                applying
+                and mask.axis is None
+                and not mask.is_ragged
+                and (column.axis is not None or column.is_ragged)
+            ):
+                name = getattr(node, QueryCONST.FIELD, None) or node.kind
+                raise CompileError(CompileError.SPANNING_FILTER, (name,))
             if not mask.is_ragged or column.is_ragged:
                 continue
             name = getattr(node, QueryCONST.FIELD, None) or node.kind
@@ -761,11 +777,18 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         op, value, is_noop = expr.operator, expr.value, expr.is_noop()
         right = self.compile(value) if isinstance(value, Expr) else value
         right_is_ragged = right.is_ragged if isinstance(right, _AnnDataExpr) else False
+        right_is_scalar = (
+            not isinstance(right, _AnnDataExpr) or right.return_type == QueryCONST.SCALAR
+        )
         #
         return replace(
             column,
             fn=_OperatorEvaluator.choose_evaluator(column, op, right, is_noop=is_noop),
-            return_type=QueryCONST.VALUES,
+            return_type=(
+                QueryCONST.SCALAR
+                if right_is_scalar and column.return_type == QueryCONST.SCALAR
+                else QueryCONST.VALUES
+            ),
             is_ragged=column.is_ragged or right_is_ragged,
         )
 
@@ -785,7 +808,11 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             fn=lambda data: _LogicalEvaluator.evaluate(data, op, operands=operands),
             column_key=column_key,
             axis=axes,
-            return_type=QueryCONST.VALUES,
+            return_type=(
+                QueryCONST.SCALAR
+                if all(_op.return_type == QueryCONST.SCALAR for _op in operands)
+                else QueryCONST.VALUES
+            ),
             query_axis=self.axis,
             is_ragged=any(_op.is_ragged for _op in operands),
         )
@@ -834,8 +861,10 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             NotImplementedError: If the plan carries a ``groupby``. The IR
                 accepts the clause but this backend has no reduction for it.
             CompileError: If the filter does not produce a mask -- a ``mean``
-                reduction, say -- or if a ragged filter is applied to a flat
-                column, whose rows it has no per-element shape for.
+                reduction, say; if a ragged filter is applied to a flat
+                column, whose rows it has no per-element shape for; or if a
+                mask spanning both table axes is applied to a column that
+                does not, which has no per-axis shape to index with it.
         """
         #
         columns = tuple(self.compile(column) for column in expr.column)
@@ -850,11 +879,18 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return _SelectEvaluator.project(columns, self.axis)
         #
         mask = self.compile(expr.where)
-        _SelectEvaluator.validate_mask_query(expr, columns, mask)
+        _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=True)
         if not columns:
             return mask
         #
         projected = _SelectEvaluator.project(columns, self.axis)
+        if mask.axis is None and not mask.is_ragged:
+            return replace(
+                projected,
+                fn=lambda data: np.ma.masked_array(
+                    projected(data), mask=~np.asarray(mask(data), dtype=bool)
+                ),
+            )
         return replace(projected, fn=lambda data: projected(data)[mask(data)])
 
 

@@ -387,9 +387,7 @@ class _AnnotationParser:
         """
         table_id = _validate_table_name_consistency(query)
         request = ElementRequest(
-            element_type=DataElementType.TABLES,
-            element_id=table_id,
-            sampleid=element.sampleid,
+            element_type=DataElementType.TABLES, element_id=table_id, sampleid=element.sampleid
         )
         table_candidate = ElementCandidate(request=request, sample=request)
         tables = [
