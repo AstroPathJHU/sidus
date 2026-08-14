@@ -610,7 +610,7 @@ class Where(_ColumnClause, PredicateExpression):
                     len(self.value) == QueryCONST.N_BETWEEN
                     and all(isinstance(v, Number) for v in self.value)
                 )
-            case _:
+            case _:  # if a new operator is added, without a rule raise.
                 return False
 
     @model_validator(mode="after")

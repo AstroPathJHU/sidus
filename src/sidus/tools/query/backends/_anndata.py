@@ -426,7 +426,7 @@ class _OperatorEvaluator:
         left_type: type,
         right: ak.Array | np.ndarray,
         right_type: type,
-    ) -> None:
+    ) -> bool:
         """Raise unless the two evaluated outputs can broadcast together."""
         if left_type is np.ndarray and right_type is np.ndarray:
             return (
@@ -440,7 +440,7 @@ class _OperatorEvaluator:
         #
         ragged_side, flat = (left, right) if left_type is ak.Array else (right, left)
         return (np.ndim(flat) == 1 and len(flat) == len(ragged_side)) or (
-            np.isscalar(flat) and flat.ndim == 0
+            np.isscalar(flat) or flat.ndim == 0
         )
 
     @staticmethod

@@ -16,7 +16,7 @@ from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query._expr import Column, Predicate, Projection
+from sidus.tools.query._expr import Alias, Column, Predicate, Projection, Where
 from sidus.tools.query._query import Query
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
@@ -90,19 +90,24 @@ class SpatialObjectStyle(SpatialStyleBase):
             self.query = Query(column=self.column, where=self.where)
         self.resolve_column()
 
-    def _get_filter_label(self, column: Column) -> str:
-        #
-        sub_values = column.column_key
+    def _get_filter_label(self, where: Where) -> str:
+        """Get a label for a filter based on its column."""
+        columns = [
+            col.label if isinstance(col, Alias) else col.field
+            for col in where.walk_filtered((Column, Alias))
+        ]
+        column = ", ".join(columns) if columns else None
+        sub_values = where.value
         #
         if sub_values is None:
-            return column.field
+            return column
         #
         if isinstance(sub_values, (list, tuple)):
             values_str = ", ".join(map(str, sub_values))
         else:
             values_str = str(sub_values)
         #
-        return f"{column.field}: {values_str}"
+        return f"{column}: {values_str}"
 
     def plot_title(
         self, elements: list[ShapesElement], samples: list[str] | None = None
@@ -124,20 +129,20 @@ class SpatialObjectStyle(SpatialStyleBase):
         #
         for element in elements:
             #
-            column = element.query.map.column
+            column = element.query.labels
             where = element.query.map.where
             #
             ganno_label = _get_std_title(element.element_id)
             #
             if column and column is not None:
-                column_label = _get_std_title(self._get_filter_label(*column))
+                column_label = _get_std_title(", ".join(map(str, column)))
                 ganno_label += f" -\n color by: {column_label}"
             #
             if where is not None:
                 ganno_label += "; filtered on: "
                 filter_labels = [
                     self._get_filter_label(group_set)
-                    for group_set in where.walk_filtered(Column)
+                    for group_set in where.walk_filtered(Where)
                 ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
@@ -161,8 +166,8 @@ class SpatialObjectStyle(SpatialStyleBase):
     def resolve_column(self) -> None:
         """Resolve the column name for coloring shape elements."""
         # parsed initially by style._merge_dicts in style.from_element
-        column_filter = self.query.map.column
-        self.resolved_column = column_filter[0].field if column_filter else None
+        column_filter = self.query.labels
+        self.resolved_column = column_filter[0] if column_filter else None
 
 
 @dataclass(repr=False)

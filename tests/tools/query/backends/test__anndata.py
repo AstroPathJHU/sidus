@@ -1215,6 +1215,24 @@ class TestRaggedSemantics:
         )
         assert ak.to_list(compiled(mock_adata_awkward)) == expected
 
+    def test_ragged_predicate_broadcasts_into_a_flat_one(self, mock_adata_awkward):
+        """A flat obs mask is broadcast across each ragged row, not reduced."""
+        compiled = AnnDataEngine(mock_adata_awkward).compile(
+            where("awk:a", value=agg("score", "mean"), operator="gt")
+        )
+
+        assert (compiled.is_ragged, compiled.column_key, compiled.axis) == (
+            True,
+            "awk:a",
+            "obs",
+        )
+        assert ak.to_list(compiled(mock_adata_awkward)) == [
+            [None],
+            [None, None],
+            [True, True, None],
+            [],
+        ]
+
     def test_rejects_ragged_predicates_whose_layouts_differ(self, mock_adata_awkward):
         """Ragged sources shaped differently have no element-wise correspondence.
 

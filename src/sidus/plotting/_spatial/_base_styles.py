@@ -161,7 +161,7 @@ class SpatialStyleBase:
             for key, value in config.items():
                 if key in ("where", "column", "query"):
                     if (
-                        (isinstance(value, Query) and value.fields)
+                        (isinstance(value, Query) and value.labels)
                         or (isinstance(value, list | tuple) and value)
                         or (isinstance(value, Expr) and value is not None)
                     ):

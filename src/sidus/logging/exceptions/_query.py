@@ -49,24 +49,24 @@ class CompileLookUpError(CompileError):
     )
 
     CROSS_AXIS_COLUMN: ClassVar[str] = (
-        "The key is a metadata column for the axis %r. When querying across axes, use an"
-        "id_column (accepted as 'var_column' or 'obs_column') and the field name in "
+        "The key is a metadata column for the axis %r. When querying across axes, use "
+        "an 'id_column' (accepted as 'var_column' or 'obs_column') and the field name "
         "as the index. To read the column itself, query along the input axis "
         "or reduce it with an aggregation onto the query axis."
     )
     OWN_AXIS_NAME: ClassVar[str] = (
         "The key is an index for the axis %r. When querying along the same axes, specify "
-        "a column. To read along the index itself, query along the opposite axis."
-        "When querying across axes, use an id_column (accepted as 'var_column' or "
-        "'obs_column') and the field name in as the index."
+        "a column. To read along the index itself, query along the opposite axis. "
+        "When querying across axes, use an 'id_column' (accepted as 'var_column' or "
+        "'obs_column') and the field name as the index."
     )
     NON_UNIQUE_ID: ClassVar[str] = (
         "The key contains duplicate values on the axis %r, and cannot resolve to a "
         "single position. The key must resolve to unique values to extract the feature data."
     )
     COULD_NOT_RESOLVE: ClassVar[str] = (
-        "The key could not be found to a single position on the axis %r. "
-        "This may be due to a missing or invalid field, or a non-unique identifier."
+        "The key could not be found on the axis %r. This may be due to a "
+        "missing or invalid field."
     )
 
     def __init__(
