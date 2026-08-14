@@ -1215,8 +1215,8 @@ class TestRaggedSemantics:
         )
         assert ak.to_list(compiled(mock_adata_awkward)) == expected
 
-    def test_ragged_predicate_broadcasts_into_a_flat_one(self, mock_adata_awkward):
-        """A flat obs mask is broadcast across each ragged row, not reduced."""
+    def test_a_scalar_reduction_broadcasts_across_a_ragged_field(self, mock_adata_awkward):
+        """A 0-d right side compares against every ragged element; missing stays missing."""
         compiled = AnnDataEngine(mock_adata_awkward).compile(
             where("awk:a", value=agg("score", "mean"), operator="gt")
         )

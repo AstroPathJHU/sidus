@@ -55,7 +55,7 @@ class CompileLookUpError(CompileError):
         "or reduce it with an aggregation onto the query axis."
     )
     OWN_AXIS_NAME: ClassVar[str] = (
-        "The key is an index for the axis %r. When querying along the same axes, specify "
+        "The key is an index for the axis %r. When querying along the same axis, specify "
         "a column. To read along the index itself, query along the opposite axis. "
         "When querying across axes, use an 'id_column' (accepted as 'var_column' or "
         "'obs_column') and the field name as the index."

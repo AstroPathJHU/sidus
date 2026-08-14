@@ -9,6 +9,7 @@ from typing import Any, Literal
 import pytest
 from pydantic_core import PydanticUndefinedType
 
+from sidus.logging.exceptions import CompileError
 from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
@@ -191,3 +192,8 @@ class TestCompiledExpr:
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
         assert (compiled.column_key, compiled.return_type) == (None, "values")
         assert compiled(1) == 1
+
+    def test_an_artifact_without_an_executable_refuses_to_run(self):
+        """Calling an artifact that was never given an ``fn`` raises cleanly."""
+        with pytest.raises(CompileError, match="has no executable"):
+            CompiledExpr(field="score")(1)

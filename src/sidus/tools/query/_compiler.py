@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, NoReturn, Protocol
 
+from sidus.logging.exceptions import CompileError
 from sidus.shared._constants.dataconst import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
@@ -69,6 +70,12 @@ class CompiledExpr:
 
     """
 
+    UNSET_FN: ClassVar[str] = (
+        "Compiled expression %r has no executable 'fn'; compile the expression "
+        "through a backend before calling it."
+    )
+    """Message raised when an artifact without an executable is called."""
+
     fn: Callable[[Any], Any] | None = None
     sampleid: str | None = None
     table_key: str | None = None
@@ -81,7 +88,13 @@ class CompiledExpr:
     instance_key: str | tuple[str, str] | None = None
 
     def __call__(self, data: Any) -> Any:
-        """Execute against ``data``."""
+        """Execute against ``data``.
+
+        Raises:
+            CompileError: If the artifact carries no executable ``fn``.
+        """
+        if self.fn is None:
+            raise CompileError(self.UNSET_FN, (self.name,))
         return self.fn(data)
 
     @property

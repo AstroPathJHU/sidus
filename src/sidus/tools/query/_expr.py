@@ -283,7 +283,7 @@ class Column(ValueExpression):
 
     KEY_CONFLICT: ClassVar[str] = (
         "Received non-matching assignment for the input parameter:'%s' and alias:'%s'. "
-        "Inputs should either match or one input should be passed: got :'%s' and '%s'."
+        "Inputs should either match or one input should be passed: got: '%s' and '%s'."
     )
     """Message raised when a field and its alias disagree -- ``name``/``field`` or an
     ``id_column`` alias."""

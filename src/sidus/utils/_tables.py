@@ -514,7 +514,8 @@ def _verify_table_key(
         "ambiguous references. Valid inputs for column are "
         f"keys in {acc.A.ATTRS}. For awkward arrays, use the format 'column:subcolumn'. "
         "If the column is in a layer, specify the layer name as the column or layer_name. "
-        "To specify a var column, use var_column."
+        "To identify a feature by a column on the opposite axis, use 'id_column' "
+        "(accepted as 'var_column' or 'obs_column')."
     )
     raise KeyError(msg)
 

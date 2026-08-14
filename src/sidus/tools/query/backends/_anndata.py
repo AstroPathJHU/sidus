@@ -365,10 +365,10 @@ class _OperatorEvaluator:
     ) -> np.ndarray:
         """Apply the operator with Pandas semantics."""
         result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
+        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
+            result = np.not_equal(result, 0, dtype=bool)
         if isinstance(result, np.ndarray):
             return np.asarray(result, dtype=bool)
-        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
-            return np.not_equal(result, 0, dtype=bool)
         return result.to_numpy(dtype=bool, na_value=False)
 
     @staticmethod
@@ -427,7 +427,7 @@ class _OperatorEvaluator:
         right: ak.Array | np.ndarray,
         right_type: type,
     ) -> bool:
-        """Raise unless the two evaluated outputs can broadcast together."""
+        """Return whether the two evaluated outputs can broadcast together."""
         if left_type is np.ndarray and right_type is np.ndarray:
             return (
                 (np.isscalar(left) or left.ndim == 0)
@@ -621,7 +621,7 @@ class _SelectEvaluator:
         fields = tuple(column.field for column in plan.groupby)
         msg = (
             f"'groupby' expressions are not yet supported (grouping on {fields}). "
-            "Reduce with an aggregation instead, or group the projected before hand."
+            "Reduce with an aggregation instead, or group the projected data beforehand."
         )
         raise NotImplementedError(msg)
 
