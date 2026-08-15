@@ -98,7 +98,7 @@ class TestParseWhereLogicalGroups:
             ({"or": [{"a": 1}, {"b": 2}]}, "or", (None, None)),
             (
                 {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
-                "or",
+                "and",
                 (None, LogicalOperator.OR),
             ),
             ({"immune": True, "phenotype": "CD8"}, "and", (None, None)),
