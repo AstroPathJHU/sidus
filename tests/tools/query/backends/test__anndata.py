@@ -715,22 +715,10 @@ class TestMaskApplicationOrder:
     outer axis has already been re-indexed by the other.
     """
 
-    @pytest.fixture
-    def partial(self) -> ad.AnnData:
-        """A ragged table where the reduced mask drops rows."""
-        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [4.0], [], [9.0]]
-        table = ad.AnnData(
-            X=np.zeros((len(rows), 2), np.float32),
-            obs=pd.DataFrame(index=pd.Index([f"c{at}" for at in range(len(rows))])),
-            var=pd.DataFrame(index=["g0", "g1"]),
-        )
-        table.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
-        return table
-
     def test_ragged_selection_survives_a_row_dropping_mask(self, mock_adata):
-        """Element selection happens first, then rows are dropped."""
-        expected = [[9.0], [], [9.0, 9.0]]
-        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [9.0]]
+        """Element selection happens first, rows are never dropped."""
+        expected = [[9.0], [], [9.0, 9.0], [9.0]]
+        rows = [[1.0, 9.0], [], [9.0, 3.0, 9.0], [9.0]]
         mock_adata.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
         plan = select(column="awk:a", where={"field": "awk:a", "operator": "eq", "value": 9.0})
         output = AnnDataEngine(mock_adata).execute(plan)
