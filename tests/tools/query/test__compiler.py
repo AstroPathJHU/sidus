@@ -1,6 +1,7 @@
 """Structural compiler tests for the query package.
 
-Checks if a node was added without a matching compiler method is added.
+Verifies every IR node kind has a matching compiler method, and that dispatch
+reaches it.
 """
 
 import inspect

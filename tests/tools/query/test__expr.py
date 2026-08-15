@@ -25,7 +25,6 @@ from sidus.tools.query._expr import (
     Where,
 )
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
-from sidus.tools.query.dsl import alias, col, where
 
 
 class TestExprTraversal:
@@ -106,17 +105,21 @@ class TestAsProjection:
     @pytest.mark.parametrize(
         ("prebuilt", "reduction", "fields"),
         [
-            pytest.param(lambda: Column(field="a"), None, {"table_key": "obs"}),
-            pytest.param(lambda: Agg(field="a", operator="all"), "mean", {}),
-            pytest.param(lambda: Agg(field="a", operator="all"), None, {"table_key": "obs"}),
-            pytest.param(lambda: {"field": "a"}, None, {"table_key": "obs"}),
+            pytest.param("column", None, {"table_key": "obs"}, id="column-plus-field"),
+            pytest.param("agg", "mean", {}, id="agg-plus-reduction"),
+            pytest.param("agg", None, {"table_key": "obs"}, id="agg-plus-field"),
+            pytest.param("mapping", None, {"table_key": "obs"}, id="mapping-input"),
         ],
-        ids=["column-plus-field", "agg-plus-reduction", "agg-plus-field", "mapping-input"],
     )
     def test_raises_when_keywords_beside_a_prebuilt_column(self, prebuilt, reduction, fields):
         """A built column is taken as given: competing keys and mapping inputs raise."""
+        prebuilts = {
+            "column": Column(field="a"),
+            "agg": Agg(field="a", operator="all"),
+            "mapping": {"field": "a"},
+        }
         with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection(prebuilt(), reduction, **fields)
+            ValueExpression.as_projection(prebuilts[prebuilt], reduction, **fields)
 
 
 class TestColumnConstruction:
@@ -311,37 +314,56 @@ class TestWhereConstruction:
                 [1, 2, 3], "between", "sequence of two", id="between-wants-exactly-two"
             ),
             pytest.param(["a", "b"], "between", "sequence of two", id="between-wants-numbers"),
+            pytest.param("expr", "in", "value", id="isin-expr"),
+            pytest.param("expr", "not_in", "value", id="not-in-expr"),
+            pytest.param("pair-with-expr", "between", "value", id="between-expr-bound"),
+            pytest.param("alias", "eq", "value", id="alias-value"),
+            pytest.param("list-with-expr", "in", "value", id="isin-list-with-expr"),
+            pytest.param("kind-dict", "in", "value", id="isin-kind-dict"),
+            pytest.param("select-value", "eq", "value", id="select-value"),
         ],
     )
     def test_rejects_an_invalid_operator_or_value_shape(self, value, operator, expected):
-        """Unknown operators and values of the wrong shape are rejected.
+        """Unknown operators and mis-shaped or unsupported-expression values are rejected.
 
-        ``eq``/``ne`` want a scalar, the numerical operators want a number, and
-        ``between`` wants exactly two numbers.
+        ``eq``/``ne`` want a scalar, the numerical operators want a number,
+        ``between`` wants exactly two numbers, and membership/between/eq take
+        literals only -- an expression, alias, or nested-expr value is rejected too.
         """
+        values = {
+            "expr": Column(field="b"),
+            "pair-with-expr": [1, Column(field="b")],
+            "alias": Alias(expression=Column(field="b"), label="x"),
+            "list-with-expr": ["CD8", Column(field="b")],
+            "kind-dict": {"kind": "column", "field": "b"},
+            "select-value": Select(column=(Column(field="b"),)),
+        }
+        resolved_value = values[value] if isinstance(value, str) and value in values else value
         with pytest.raises(ValidationError, match=expected):
-            Where(value=value, operator=operator)
+            Where(value=resolved_value, operator=operator)
 
 
 class TestWhereExpressionOperands:
     """Comparison right sides accept expressions; the arity rules stay for literals."""
 
     @pytest.mark.parametrize(
-        ("build_right", "expected_type"),
+        ("right", "expected_type"),
         [
-            pytest.param(lambda: Column(field="b"), Column),
-            pytest.param(lambda: Agg(field="b", operator="mean"), Agg),
-            pytest.param(lambda: Where(field="b", value=1), Where),
-            pytest.param(
-                lambda: Join(operands=(Where(field="b", value=1), Where(field="c", value=2))),
-                Join,
-            ),
+            pytest.param("column", Column, id="column"),
+            pytest.param("agg", Agg, id="agg"),
+            pytest.param("where", Where, id="where"),
+            pytest.param("join", Join, id="join"),
         ],
-        ids=["column", "agg", "where", "join"],
     )
-    def test_the_right_side_keeps_its_concrete_type(self, build_right, expected_type):
+    def test_the_right_side_keeps_its_concrete_type(self, right, expected_type):
         """A node value is stored as that node for comparison operators."""
-        clause = Where(field="left", value=build_right(), operator="gt")
+        rights = {
+            "column": Column(field="b"),
+            "agg": Agg(field="b", operator="mean"),
+            "where": Where(field="b", value=1),
+            "join": Join(operands=(Where(field="b", value=1), Where(field="c", value=2))),
+        }
+        clause = Where(field="left", value=rights[right], operator="gt")
         assert isinstance(clause.value, expected_type)
 
     @pytest.mark.parametrize(
@@ -360,40 +382,6 @@ class TestWhereExpressionOperands:
         clause = Where(field="left", value=literal, operator=operator)
         assert clause.value == literal
         assert not isinstance(clause.value, Expr)
-
-    @pytest.mark.parametrize(
-        ("operator", "value"),
-        [
-            pytest.param("in", "expr"),
-            pytest.param("not_in", "expr"),
-            pytest.param("between", "pair-with-expr"),
-            pytest.param("eq", "alias"),
-            pytest.param("in", "list-with-expr"),
-            pytest.param("in", "kind-dict"),
-            pytest.param("eq", "select-value"),
-        ],
-        ids=[
-            "isin-expr",
-            "not-in-expr",
-            "between-expr-bound",
-            "alias-value",
-            "isin-list-with-expr",
-            "isin-kind-dict",
-            "select-value",
-        ],
-    )
-    def test_unsupported_expression_values_are_rejected(self, operator, value):
-        """Membership and between take literals; an alias labels nothing here."""
-        values = {
-            "expr": Column(field="b"),
-            "pair-with-expr": [1, Column(field="b")],
-            "alias": Alias(expression=Column(field="b"), label="x"),
-            "list-with-expr": ["CD8", Column(field="b")],
-            "kind-dict": {"kind": "column", "field": "b"},
-            "select-value": Select(column=(Column(field="b"),)),
-        }
-        with pytest.raises(ValidationError, match="value"):
-            Where(field="left", value=values[value], operator=operator)
 
 
 class TestAggConstruction:
@@ -510,12 +498,25 @@ class TestSelectProjection:
 class TestSelectClauseSplit:
     """One entry may name a column and constrain it; the plan separates the two."""
 
-    def test_a_column_condition_moves_into_the_filter(self):
-        """The projection keeps the column, and the constraint becomes the filter."""
-        clause = Where(column=Column(field="c"), value=3)
-        plan = Select(column=(clause,))
-        assert plan.column == (Column(field="c"),)
-        assert plan.where == clause
+    @pytest.mark.parametrize(
+        ("aliased", "value", "operator", "filtered"),
+        [
+            pytest.param(False, 3, "eq", True, id="plain-constrained"),
+            pytest.param(False, None, "eq", False, id="plain-noop"),
+            pytest.param(True, None, "eq", False, id="aliased-noop"),
+            pytest.param(True, 1, "gt", True, id="aliased-constrained"),
+        ],
+    )
+    def test_a_column_condition_splits_by_shape_and_constraint(
+        self, aliased, value, operator, filtered
+    ):
+        """A plain or aliased column condition splits the same way; a no-op adds no filter."""
+        condition = Where(column=Column(field="c"), value=value, operator=operator)
+        entry = condition.alias("hits") if aliased else condition
+        plan = Select(column=(entry,))
+        expected_column = Column(field="c").alias("hits") if aliased else Column(field="c")
+        assert plan.column == (expected_column,)
+        assert plan.where == (condition if filtered else None)
 
     def test_a_column_condition_is_merged_with_an_existing_filter(self):
         """A lifted constraint joins the filter already there, after it."""
@@ -523,26 +524,6 @@ class TestSelectClauseSplit:
         clause = Where(column=Column(field="c"), value=3)
         plan = Select(column=(clause,), where=existing)
         assert plan.where == Join(operator="and", operands=(existing, clause))
-
-    def test_an_unconstrained_column_condition_leaves_the_filter_empty(self):
-        """A comparison that constrains nothing contributes only its column."""
-        plan = Select(column=(Where(column=Column(field="c")),))
-        assert plan.column == (Column(field="c"),)
-        assert plan.where is None
-
-    def test_an_aliased_noop_condition_keeps_only_the_labeled_column(self):
-        """A no-op condition adds no filter; the labeled column survives."""
-        aliased = Alias(expression=Where(column=Column(field="score")), label="s")
-        plan = Select(column=(aliased,))
-        assert plan.column == (Alias(expression=Column(field="score"), label="s"),)
-        assert plan.where is None
-
-    def test_an_aliased_condition_in_the_column_clause_splits(self):
-        """The alias keeps the column under its label; the condition moves to where."""
-        condition = where("score", value=1, operator="gt")
-        plan = Select(column=(alias(condition, "hits"),))
-        assert plan.column == (Alias(expression=col("score"), label="hits"),)
-        assert plan.where == condition
 
     def test_an_unconstrained_grouping_keeps_its_column(self):
         """A grouping given as a bare comparison reduces to the column it names."""

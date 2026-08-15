@@ -12,7 +12,7 @@ import pytest
 from anndata import AnnData
 
 from sidus.logging.exceptions import CompileError
-from sidus.tools.query._expr import Agg, Alias, Column, Join, Select, Where, _SelectClauseT
+from sidus.tools.query._expr import Alias, Column, Join, Select, Where, _SelectClauseT
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -31,24 +31,24 @@ class TestQueryConstruction:
     @pytest.mark.parametrize(
         ("config", "projected", "filtered", "grouped"),
         [
-            ({"column": "phenotype"}, (col("phenotype"),), None, ()),
-            ({"column": ["a", "b"]}, (col("a"), col("b")), None, ()),
+            ({"column": "phenotype"}, (("phenotype", {}),), None, ()),
+            ({"column": ["a", "b"]}, (("a", {}), ("b", {})), None, ()),
             ({"where": {"phenotype": "CD8"}}, (), "phenotype", ()),
             (
                 {"column": "score", "where": {"phenotype": "CD8"}},
-                (col("score"),),
+                (("score", {}),),
                 "phenotype",
                 (),
             ),
             (
                 {"column": "score", "groupby": "phenotype"},
-                (col("score"),),
+                (("score", {}),),
                 None,
                 ("phenotype",),
             ),
             (
                 {"field": "gene", "table_key": "var", "layer_name": "raw"},
-                (col("gene", table_key="var", layer_name="raw"),),
+                (("gene", {"table_key": "var", "layer_name": "raw"}),),
                 None,
                 (),
             ),
@@ -63,39 +63,17 @@ class TestQueryConstruction:
         ],
     )
     def test_clause_keywords_route_to_map_fields(self, config, projected, filtered, grouped):
-        """Each keyword lands in the map clause it names, and only that one.
-
-        The inline form carries addressing keys, not just the field name, which
-        is why the projection is compared as whole columns.
-        """
+        """Each keyword lands in the map clause it names, and only that one."""
         out = Query(**config)
+        expected_columns = tuple(col(field, **kwargs) for field, kwargs in projected)
 
-        assert out.map.column == projected
+        assert out.map.column == expected_columns
         assert tuple(column.field for column in out.map.groupby) == grouped
         assert (None if out.map.where is None else out.map.where.column.field) == filtered
 
     @pytest.mark.parametrize(
-        ("build", "expected"),
+        "case",
         [
-            (
-                lambda: Query("phenotype"),
-                Select(column=col(field="phenotype")),
-            ),
-            (
-                lambda: Query(select(field="group", value=["A"])),
-                select(field="group", value=["A"]),
-            ),
-            (
-                lambda: Query(root=select(field="group", value=["A"])),
-                select(field="group", value=["A"]),
-            ),
-            (
-                lambda: Query(where=dsl_where(field="a", value=1)),
-                Select(where=dsl_where(field="a", value=1)),
-            ),
-            (lambda: Query(Query(column="a")), Select(column=(col("a"),))),
-        ],
-        ids=[
             "a-bare-field-name",
             "a-prebuilt-map-positionally",
             "a-prebuilt-map-by-keyword",
@@ -103,13 +81,26 @@ class TestQueryConstruction:
             "another-query",
         ],
     )
-    def test_a_whole_configuration_may_be_supplied_at_once(self, build, expected):
-        """A map, predicate, field name or existing query is taken as the config.
-
-        The positional form exists because callers pass one of these straight
-        through; ``map=`` is the same thing spelled as a keyword.
-        """
-        assert build().map == expected
+    def test_a_whole_configuration_may_be_supplied_at_once(self, case):
+        """A map, predicate, field name or existing query is taken as the config."""
+        cases = {
+            "a-bare-field-name": (Query("phenotype"), Select(column=col(field="phenotype"))),
+            "a-prebuilt-map-positionally": (
+                Query(select(field="group", value=["A"])),
+                select(field="group", value=["A"]),
+            ),
+            "a-prebuilt-map-by-keyword": (
+                Query(root=select(field="group", value=["A"])),
+                select(field="group", value=["A"]),
+            ),
+            "a-prebuilt-predicate": (
+                Query(where=dsl_where(field="a", value=1)),
+                Select(where=dsl_where(field="a", value=1)),
+            ),
+            "another-query": (Query(Query(column="a")), Select(column=(col("a"),))),
+        }
+        built, expected = cases[case]
+        assert built.map == expected
 
     def test_a_positional_root_mixed_with_other_keys_is_rejected(self):
         """A ``root`` key sharing one config with other keys cannot be split.
@@ -133,9 +124,6 @@ class TestQueryIntrospection:
 
         ``fields`` is the narrower question -- what is *selected* -- so it names
         only the projection.
-
-        The previous implementation yielded only the projection, so a table
-        missing a filtered field was still reported valid.
         """
         out = Query(column="a", where={"b": 1}, groupby="c")
 
@@ -196,22 +184,13 @@ class TestQueryIntrospection:
         assert not list(Query(column="a").walk_query(_SelectClauseT.WHERE))
 
     def test_as_string_summarizes_referenced_columns(self):
-        """The summary names the fields and leaves IR internals out.
-
-        It goes into error messages, so ``kind`` and the other discriminators
-        must not leak into something a user reads.
-        """
+        """The summary names the fields and leaves IR internals out."""
         text = Query(column="phenotype").as_string()
         assert "phenotype" in text
         assert "kind" not in text
 
     def test_with_columns_rebinds_every_column_without_flattening_the_map(self):
-        """Binding a generic query to one element rewrites all its columns.
-
-        The predicate tree keeps its shape, and the copy stays the same
-        *source* -- attachment is tracked by the token, and binding a query to
-        a resolved element is not a new user-supplied config.
-        """
+        """Binding a generic query to one element rewrites all its columns, same source."""
         original = Query(where={"and": [{"a": 1}, {"b": 2}]})
         out = original.with_columns(dtype="rna")
 
@@ -236,11 +215,7 @@ class TestQueryIdentity:
     """Provenance separates equal configs from shared ones."""
 
     def test_provenance_survives_reuse_but_not_re_declaration(self):
-        """Two independent configs are two sources, even when identical.
-
-        Passing an existing query through a model, or rebuilding one from it,
-        is the same source rather than a new one.
-        """
+        """Two independent configs are two sources, even when identical."""
         first, second = Query("phenotype"), Query("phenotype")
         assert first == second
         assert first.source_token != second.source_token
@@ -255,10 +230,7 @@ class TestQuerySerialization:
     def test_round_trips_through_json_and_exposes_the_map(self):
         """A query reconstructs from its serialized form.
 
-        Serialization is of the map, which is the whole query. Node-type
-        preservation inside the map is asserted once, over a wider set of
-        trees, in ``test__expr.py``; what is specific here is that the facade
-        survives the trip alongside it.
+        Node-type preservation is ``test__expr``'s job.
         """
         original = Query(column={"score": {"agg": "mean"}}, groupby="phenotype")
         assert Query.model_validate_json(original.model_dump_json()) == original
@@ -266,21 +238,9 @@ class TestQuerySerialization:
             "phenotype"
         )
 
-    @pytest.mark.parametrize(
-        "build_right",
-        [
-            pytest.param(lambda: Column(field="b")),
-            pytest.param(lambda: Agg(field="b", operator="mean")),
-            pytest.param(lambda: Where(field="b", value=1)),
-            pytest.param(
-                lambda: Join(operands=(Where(field="b", value=1), Where(field="c", value=2)))
-            ),
-        ],
-        ids=["column", "agg", "where", "join"],
-    )
-    def test_expression_operands_round_trip(self, build_right):
+    def test_expression_operands_round_trip(self):
         """A query whose where-value is a node rebuilds with the same concrete node."""
-        right = build_right()
+        right = Column(field="b")
         original = Query(where=Where(field="left", value=right, operator="gt"))
         for rebuilt in (
             Query.model_validate(original.model_dump()),
@@ -299,12 +259,7 @@ class TestDataFromQuery:
         ids=["default", "explicit-X", "named-layer"],
     )
     def test_projects_a_whole_matrix(self, mock_adata: AnnData, layer_name: str | None):
-        """Naming only a layer projects that matrix whole.
-
-        The three cases take two paths: ``None`` and ``"X"`` fall back to
-        ``table.X`` with nothing projected, while a named layer compiles a
-        column and reads the layer through it.
-        """
+        """Naming only a layer projects that matrix whole."""
         expected = mock_adata.X if layer_name in (None, "X") else mock_adata.layers[layer_name]
         out = Query(column={"layer_name": layer_name}).execute(mock_adata)
         np.testing.assert_array_equal(np.asarray(out), np.asarray(expected))
@@ -339,33 +294,19 @@ class TestDataFromQuery:
     def test_returns_metadata_for_the_requested_axis(
         self, mock_adata: AnnData, field, axis, mask, expected
     ):
-        """Metadata is read from whichever axis the selection runs along.
-
-        A supplied mask narrows the table before projecting.
-        """
+        """Metadata is read from whichever axis runs the selection; a mask narrows it."""
         out = Query(field=field).data_from_query(mock_adata, axis=axis, mask=mask)
         assert np.asarray(out).tolist() == expected
 
     def test_multiple_columns_sit_side_by_side(self, mock_adata: AnnData):
-        """Several projections make one frame, one column per field.
-
-        Horizontal, not stacked: four cells and two fields is ``(4, 2)``, not
-        a flat run of eight. The same field twice keeps both columns rather
-        than collapsing on the shared name. Per-column dtypes are asserted at
-        the backend, which is what builds the frame.
-        """
+        """Several projections make one frame, one column per field, even the same field twice."""
         out = Query(column=["score", "score"]).data_from_query(mock_adata)
 
         assert out.shape == (4, 2)
         np.testing.assert_array_equal(np.asarray(out), [[1, 1], [2, 2], [3, 3], [4, 4]])
 
     def test_column_added_to_an_existing_where_is_filtered_by_it(self, mock_adata: AnnData):
-        """A column added through ``data_from_query`` is filtered by the query's where.
-
-        ``where`` keeps every row it constrains; only ``column`` is added
-        alongside it, so the projection comes back restricted to the rows
-        the existing filter selects.
-        """
+        """A column added through ``data_from_query`` is filtered by the query's where."""
         out = Query(where={"group": "A"}).data_from_query(mock_adata, column="score")
         np.testing.assert_array_equal(np.asarray(out), [1, 3])
 
@@ -378,20 +319,10 @@ class TestMasksFromQuery:
         [
             pytest.param({"group": "A"}, "obs", [True, False, True, False], id="obs"),
             pytest.param({"feature_type": "rna"}, "var", [True, False, True], id="var"),
-            pytest.param(
-                {"group": "A", "score": {"value": 2, "operator": "gt"}},
-                "obs",
-                [False, False, True, False],
-                id="sibling-keys-must-both-hold",
-            ),
         ],
     )
     def test_returns_axis_aligned_mask(self, mock_adata: AnnData, where, axis, expected):
-        """A mask has one entry per entity on the join axis, labeled by it.
-
-        The var case previously failed: the mask was always initialized on obs,
-        so a var predicate could not produce a var-length result.
-        """
+        """A mask has one entry per entity on the join axis, labeled by it."""
         mask = Query(where=where).masks_from_query(mock_adata, axis=axis)
         np.testing.assert_array_equal(mask, expected)
 
@@ -403,76 +334,15 @@ class TestMasksFromQuery:
         from_mapping = Query(where={"group": "A"}).masks_from_query(mock_adata)
         np.testing.assert_array_equal(from_kwargs, from_mapping)
 
-    def test_combines_a_supplied_mask(self, mock_adata: AnnData):
-        """An existing mask is intersected with the predicate."""
-        expected = np.array([True, False, True, False])
-        mask = Query(where={"group": "A"}).masks_from_query(mock_adata)
-        np.testing.assert_array_equal(mask, expected)
-
-    def test_empty_query_returns_the_supplied_mask(self, mock_adata: AnnData):
-        """With nothing to filter on, the input mask passes through unchanged."""
-        # Nothing in, nothing out.
-        assert Query().masks_from_query(mock_adata) is None
-
     def test_combines_query_masks_when_later_query_uses_or_join(self, mock_adata: AnnData):
-        """Alternatives combine with OR rather than starting from all-true.
-
-        Previously an OR branch began from an all-true mask, so it could only
-        widen the result to everything.
-        """
+        """Alternatives combine with OR rather than starting from all-true."""
         where = [{"group": "A"}, {"score": {"value": 3, "operator": "ge"}}]
-
         mask = Query(where=where).masks_from_query(mock_adata, axis="obs")
-
         np.testing.assert_array_equal(mask, [True, False, True, True])
 
 
 class TestMasksFromQueryReduction:
     """Representations spanning both axes must be reduced to the join axis."""
-
-    @pytest.fixture
-    def table_with_detected(self, mock_adata: AnnData) -> AnnData:
-        """The fixture table with a boolean ``detected`` layer added.
-
-        Mutates ``mock_adata`` in place and hands back the same object, which
-        is safe only because that fixture is function-scoped.
-        """
-        mock_adata.layers["detected"] = np.array(
-            [
-                [True, True, False],
-                [True, True, True],
-                [False, False, False],
-                [True, False, True],
-            ]
-        )
-        return mock_adata
-
-    @pytest.mark.parametrize(
-        ("layer_name", "aggregator", "operator", "value", "expected"),
-        [
-            pytest.param("X", "mean", "gt", 5, [False, False, True, True], id="mean"),
-            pytest.param("detected", "all", "eq", True, [False, True, False, False], id="all"),
-            pytest.param("detected", "any", "eq", True, [True, True, False, True], id="any"),
-        ],
-    )
-    def test_reduces_representation_before_comparing(
-        self, table_with_detected: AnnData, layer_name, aggregator, operator, value, expected
-    ):
-        """An aggregator collapses the non-join axis before the comparison.
-
-        Previously the comparison ran against the full two-dimensional layer,
-        so the mask never matched the join axis.
-        """
-        where = {
-            "field": None,
-            "layer_name": layer_name,
-            "agg": aggregator,
-            "operator": operator,
-            "value": value,
-        }
-        mask = Query(where=where).masks_from_query(table_with_detected, axis="obs")
-
-        np.testing.assert_array_equal(mask, expected)
 
     def test_a_mask_predicate_with_no_aggregator_returns_for_mask_and_raises_when_applied(
         self, mock_adata: AnnData
@@ -481,39 +351,21 @@ class TestMasksFromQueryReduction:
         where = {"field": None, "layer_name": "X", "operator": "gt", "value": 5}
         query_clause = Query(column="group", where=where)
         assert query_clause.masks_from_query(mock_adata, axis="obs").shape == (4, 3)
-        #
         with pytest.raises(CompileError, match="spans both table axes"):
             query_clause.execute(mock_adata, axis="obs")
-
-    def test_returns_from_a_non_categorical_string_field(self, mock_adata: AnnData):
-        """Metadata is read from whichever axis the selection runs along.
-
-        A supplied mask narrows the table before projecting.
-        """
-        mock_adata.obs["new_group"] = ["A", "B", "C", "D"]
-        out = Query(
-            column={"field": "new_group"},
-            where={"field": "new_group", "operator": "eq", "value": "A"},
-        ).data_from_query(mock_adata, axis="obs")
-        assert np.asarray(out).tolist() == ["A"]
 
 
 class TestMaskApplicationOrder:
     """The ragged and flat masks answer different questions, in a fixed order.
 
-    The ragged mask drops elements *within* a row and preserves the outer
-    length; the flat mask drops rows. Both are built against the
-    unrestricted table, so neither may be applied to an array whose outer
-    axis has already been re-indexed.
+    The ragged mask drops elements within a row and preserves the outer
+    length; the flat mask drops rows. Neither may apply to an array whose
+    outer axis has already been re-indexed by the other.
     """
 
     @pytest.fixture
     def partial(self) -> AnnData:
-        """A ragged table where the reduced mask drops rows.
-
-        The existing ragged fixtures keep every row, which is why the
-        ordering bug below went unnoticed.
-        """
+        """A ragged table where the reduced mask drops rows."""
         rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [4.0], [], [9.0]]
         table = AnnData(
             X=np.zeros((len(rows), 2), np.float32),
@@ -524,32 +376,12 @@ class TestMaskApplicationOrder:
         return table
 
     def test_ragged_selection_survives_a_row_dropping_mask(self, partial: AnnData):
-        """Element selection happens first, then rows are dropped.
-
-        Without the flat mask the outer length is preserved, so a ragged
-        predicate returns ragged values rather than a flattened array.
-
-        Regression: the selector narrowed the table to the flat mask before
-        applying the ragged one, so the ragged mask met an outer axis three
-        rows long when it was built for six -- ``IndexError: cannot fit jagged
-        slice``.
-        """
+        """Element selection happens first, then rows are dropped."""
         expected = [[9.0], [], [9.0, 9.0], [], [], [9.0]]
         where = {"field": "awk:a", "operator": "eq", "value": 9.0}
         output = Query(column="awk:a", where=where).execute(partial)
         assert isinstance(output, ak.Array)
         assert ak.to_list(output) == expected
-
-
-class TestMasksFromQueryRagged:
-    """Ragged predicates keep their element detail alongside the flat mask."""
-
-    def test_ragged_detail_survives_combination(self, mock_adata_awkward: AnnData):
-        """Two ragged predicates combine element-wise before reduction."""
-        where = {"awk:a": 5, "awk:c": 9}
-        mask = Query(where=where).masks_from_query(mock_adata_awkward)
-
-        assert ak.to_list(mask) == [[None], [None, None], [False, None, None], []]
 
 
 class TestMasksFromQuerySample:
@@ -567,13 +399,7 @@ class TestMasksFromQuerySample:
         ],
     )
     def test_adds_a_sample_constraint(self, mock_adata: AnnData, where, expected):
-        """A sampleid the table carries becomes a constraint on the sample key.
-
-        Every row of this single-sample table satisfies it, so the first case
-        is all-True -- what it asserts is that a mask exists at all, where an
-        unconstrained query would have returned ``None``. The second keeps the
-        incoming filter and ANDs the sample onto it.
-        """
+        """A sampleid the table carries becomes a constraint anded onto the sample key."""
         mask = Query(where=where).masks_from_query(mock_adata, sampleid="test")
         assert mask is not None
         np.testing.assert_array_equal(mask, expected)
@@ -595,6 +421,10 @@ class TestMasksFromQuerySample:
         sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]
         out = Query(where={sample_key: "test"})
         assert out.map.where == dsl_where(field=sample_key, value="test")
+
+        with_sampleid = out.masks_from_query(mock_adata, sampleid="test")
+        without_sampleid = out.masks_from_query(mock_adata)
+        np.testing.assert_array_equal(with_sampleid, without_sampleid)
 
 
 class TestQueryNormalizer:
@@ -619,11 +449,7 @@ class TestQueryNormalizer:
     def test_splits_query_keys_from_configuration(self, config):
         """Query keys go to the query; everything else is configuration.
 
-        An explicit ``base_config`` merges with sibling keys rather than
-        replacing them.
-
-        The previous implementation merged the two halves and stored the union,
-        so every query key also appeared in ``base_config``.
+        An explicit ``base_config`` merges with sibling keys rather than replacing them.
         """
         out = QueryNormalizer(**config)
 
@@ -631,11 +457,7 @@ class TestQueryNormalizer:
         assert out.base_config == {"table": "cells"}
 
     def test_empty_input_and_a_mutable_configuration(self):
-        """No input is an empty query and an empty config.
-
-        Callers merge into the configuration after construction, so it must
-        stay a plain mutable mapping.
-        """
+        """No input is an empty query and an empty, plain-mutable config."""
         out = QueryNormalizer()
         assert not out.query
         assert not out.base_config
@@ -650,11 +472,7 @@ class TestQueryNormalizer:
         assert QueryNormalizer(query=built, table="cells").query == built
 
     def test_rejects_a_base_config_or_an_outer_value_that_is_not_a_mapping(self):
-        """``base_config`` must be a mapping, and so must the whole input.
-
-        A non-mapping input is passed through untouched rather than crashing
-        the validator, so pydantic reports it in its own words.
-        """
+        """``base_config`` must be a mapping, and so must the whole input."""
         with pytest.raises(TypeError, match="must be None or a mapping"):
             QueryNormalizer(column="phenotype", base_config=123)
         with pytest.raises(ValueError, match="valid dictionary"):

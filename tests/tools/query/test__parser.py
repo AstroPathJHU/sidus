@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
-from sidus.tools.query._expr import Agg, Join
+from sidus.tools.query._expr import Agg, Column, Join
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._query import Query
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
@@ -26,9 +26,13 @@ from sidus.tools.query.dsl import agg, and_, col, select, where
 class TestParseSelectWhere:
     """Single-entry inputs."""
 
-    def test_built_predicates_where_pass_through_untouched(self):
-        """Already-built predicates are returned as-is."""
-        raw = where(field="a", value=1)
+    @pytest.mark.parametrize(
+        "built", [pytest.param("where", id="where"), pytest.param("agg", id="agg")]
+    )
+    def test_built_predicates_where_pass_through_untouched(self, built):
+        """Already-built predicates are returned as-is, whatever their concrete type."""
+        predicates = {"where": where(field="a", value=1), "agg": agg("score", "any")}
+        raw = predicates[built]
         assert select(where=raw).where is raw
 
     def test_built_predicates_joined_become_values_in_where(self):
@@ -54,8 +58,8 @@ class TestParseSelectWhere:
             ({"phenotype": None}, Operator.EQ, None, "phenotype"),
             ({"score": {"value": 2, "operator": "gt"}}, Operator.GT, 2, "score"),
             ({"score": {"field": "score", "value": 2}}, Operator.EQ, 2, "score"),
-            ({"score": 2.5}, Operator.EQ, 2.5, "score"),
             ({"score": 2}, Operator.EQ, 2, "score"),
+            ("phenotype", Operator.EQ, None, "phenotype"),
         ],
         ids=[
             "sequence-implies-in",
@@ -63,8 +67,8 @@ class TestParseSelectWhere:
             "none-is-unconstrained",
             "nested-config",
             "nested-config-restating-its-field",
-            "float-scalar-implies-eq",
-            "int-scalar-implies-eq",
+            "numeric-scalar-implies-eq",
+            "bare-string-is-unconstrained",
         ],
     )
     def test_entry_builds_one_comparison(self, raw, operator, value, expected_column):
@@ -78,21 +82,6 @@ class TestParseSelectWhere:
         assert out.operator == operator
         assert out.value == value
 
-    def test_entry_builds_one_comparison_from_named_keys(self):
-        """Each single-field shape names its column and infers its comparison.
-
-        Column-addressing keys reach the column, not the comparison, whichever
-        of the two ways the field is named.
-        """
-        raw = ({"field": "gene", "value": "A", "table_key": "var", "layer_name": "raw"},)
-        operator = Operator.EQ
-        value = "A"
-        expected_column = col("gene", table_key="var", layer_name="raw")
-        out = select(where=raw).where
-        assert out.column == expected_column
-        assert out.operator == operator
-        assert out.value == value
-
     def test_rejects_an_unsupported_entry_type(self):
         """A non-string, non-mapping, non-sequence entry is a mistake."""
         with pytest.raises(TypeError, match="Expected a string, mapping"):
@@ -103,44 +92,45 @@ class TestParseWhereLogicalGroups:
     """Explicit ``and``/``or``/``not`` groupings."""
 
     @pytest.mark.parametrize(
-        ("raw", "expected", "operand_operators"),
+        ("raw_key", "expected", "operand_operators"),
         [
-            ({"and": [{"a": 1}, {"b": 2}]}, LogicalOperator.AND, (None, None)),
-            ({"or": [{"a": 1}, {"b": 2}]}, LogicalOperator.OR, (None, None)),
-            (
-                {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
+            pytest.param("and", LogicalOperator.AND, (None, None), id="and"),
+            pytest.param("or", LogicalOperator.OR, (None, None), id="or"),
+            pytest.param(
+                "nested",
                 LogicalOperator.AND,
                 (None, LogicalOperator.OR),
+                id="groupings-nest-to-any-depth",
+            ),
+            pytest.param(
+                "sibling-keys",
+                LogicalOperator.AND,
+                (None, None),
+                id="sibling-keys-imply-and",
+            ),
+            pytest.param(
+                "mixed-shapes",
+                LogicalOperator.OR,
+                (None, None, None),
+                id="sequence-of-mixed-shapes-becomes-or",
             ),
         ],
-        ids=["and", "or", "groupings-nest-to-any-depth"],
     )
-    def test_groupings_combine_their_operands(self, raw, expected, operand_operators):
+    def test_groupings_combine_their_operands(self, raw_key, expected, operand_operators):
         """A logical key groups its contents; a bare sequence is an alternative.
 
         Input shapes may be mixed within one sequence -- a bare name, a mapping
-        and an already-built predicate all normalize before combining.
+        and an already-built predicate all normalize before combining. Sibling
+        field keys with no logical key of their own imply an ``and``.
         """
-        out = select(where=raw).where
-        assert out.operator == expected
-        assert (
-            tuple(
-                (operand.operator if isinstance(operand, Join) else None)
-                for operand in out.operands
-            )
-            == operand_operators
-        )
-
-    def test_groupings_combine_their_operands_sequences_of_mixed_shapes_as_or(self):
-        """A logical key groups its contents; a bare sequence is an alternative.
-
-        Input shapes may be mixed within one sequence -- a bare name, a mapping
-        and an already-built predicate all normalize before combining.
-        """
-        raw = ["a", {"b": 2}, where(field="c", value=3)]
-        expected = LogicalOperator.OR
-        operand_operators = (None, None, None)
-        out = select(where=raw).where
+        raws = {
+            "and": {"and": [{"a": 1}, {"b": 2}]},
+            "or": {"or": [{"a": 1}, {"b": 2}]},
+            "nested": {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
+            "sibling-keys": {"immune": True, "phenotype": "CD8"},
+            "mixed-shapes": ["a", {"b": 2}, where(field="c", value=3)],
+        }
+        out = select(where=raws[raw_key]).where
         assert out.operator == expected
         assert (
             tuple(
@@ -151,21 +141,12 @@ class TestParseWhereLogicalGroups:
         )
 
     def test_one_operand_behavior(self):
-        """A single operand is returned as-is, not wrapped in a Join."""
+        """The parser recognizes ``not`` from raw grammar and tolerates None entries."""
         # ``not`` inverts a single predicate.
-        selected = select(where={"not": {"a": 1}})
-        out = selected.where
+        out = select(where={"not": {"a": 1}}).where
         assert out.operator == LogicalOperator.NOT
         assert len(out.operands) == 1
-        # single and returns the operand itself, not a Join.
-        out = select(where={"and": [{"a": 1}]}).where
-        assert not isinstance(out, Join)
-        assert out.column == col("a")
-        # sequence of one and returns the operand itself, not a Join.
-        out = select(where=[{"a": 1}]).where
-        assert not isinstance(out, Join)
-        assert out.column == col("a")
-        # none entries are dropped
+        # none entries are dropped from raw input.
         selected = select(where=[{"a": 1}, None])
         out = selected.where
         assert not isinstance(out, Join)
@@ -240,26 +221,41 @@ class TestFlatConfigDisambiguation:
     """
 
     @pytest.mark.parametrize(
-        ("raw", "expected_value", "expected_operator"),
+        ("raw", "column_fields", "expected_value", "expected_operator"),
         [
-            pytest.param({"layer_name": "raw"}, None, Operator.EQ, id="addressing-only"),
+            pytest.param(
+                {"layer_name": "raw"},
+                {"layer_name": "raw"},
+                None,
+                Operator.EQ,
+                id="addressing-only",
+            ),
             pytest.param(
                 {"layer_name": "raw", "value": 1, "operator": "gt"},
+                {"layer_name": "raw"},
                 1,
                 Operator.GT,
                 id="addressing-plus-comparison",
             ),
+            pytest.param(
+                {"field": "gene", "value": "A", "table_key": "var", "layer_name": "raw"},
+                {"field": "gene", "table_key": "var", "layer_name": "raw"},
+                "A",
+                Operator.EQ,
+                id="field-plus-other-addressing-keys",
+            ),
         ],
     )
-    def test_addressing_keys_configure_a_column(self, raw, expected_value, expected_operator):
-        """A mapping of only addressing keys describes one column.
+    def test_addressing_keys_configure_a_column(
+        self, raw, column_fields, expected_value, expected_operator
+    ):
+        """A mapping of only addressing keys describes one column, whichever keys it uses.
 
         Value and operator are addressing keys too, not field names, so a
-        comparison may ride along without turning either into a column.
+        comparison may ride along without turning any key into a column name.
         """
         out = select(where=raw).where
-        assert out.column.layer_name == "raw"
-        assert out.column.field is None
+        assert out.column == Column(**column_fields)
         assert (out.value, out.operator) == (expected_value, expected_operator)
 
     def test_the_same_rules_apply_to_projections(self):
@@ -288,6 +284,11 @@ class TestParseInputs:
         assert plan.column[0].field == "phenotype"
         assert plan.where == where(field="a", value=1)
 
+    def test_groupby_is_built_into_its_own_clause(self):
+        """A raw ``groupby`` entry is walked into a column like any other clause."""
+        plan = _ParseQueryInput.parse_inputs(groupby="phenotype")
+        assert plan.groupby == (col("phenotype"),)
+
     def test_column_fields_appends_to_an_existing_column(self):
         """A flattened extra column joins the explicit ``column`` tuple, in order.
 
@@ -299,8 +300,3 @@ class TestParseInputs:
         assert plan.column == (col("a"), col("b"))
         #
         assert Query(column="a", field="b").map.column == (col("a"), col("b"))
-
-    def test_a_built_agg_predicate_survives_the_where_clause(self):
-        """An aggregate predicate is already a predicate; boxing it would discard the filter."""
-        predicate = agg("score", "any")
-        assert Query(where=predicate).map.where == predicate

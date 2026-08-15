@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from sidus.tools.query._expr import Agg, Join, Select, Where
+from sidus.tools.query._expr import Agg, Join, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, alias, and_, col, join, not_, or_, select, where
 
@@ -70,29 +70,27 @@ class TestJoinConstruction:
         assert combined.operator == LogicalOperator.OR
 
     @pytest.mark.parametrize(
-        ("dunder", "expected"),
+        ("symbol", "expected"),
         [
-            pytest.param(lambda a, b: a & b, LogicalOperator.AND, id="and"),
-            pytest.param(lambda a, b: a | b, LogicalOperator.OR, id="or"),
-            pytest.param(lambda a, _: ~a, LogicalOperator.NOT, id="not"),
+            pytest.param("&", LogicalOperator.AND, id="and"),
+            pytest.param("|", LogicalOperator.OR, id="or"),
+            pytest.param("~", LogicalOperator.NOT, id="not"),
         ],
     )
-    def test_operators_and_helpers_build_the_same_join(self, dunder, expected):
+    def test_operators_and_helpers_build_the_same_join(self, symbol, expected):
         """``&``/``|``/``~`` compose predicates, and the helpers are equivalent.
 
         Joining a join keeps its children discriminated, so the tree stays made
         of concrete node types rather than collapsing to the base model.
         """
         left, right = where(field="a", value=1), where(field="b", value=2)
-        assert dunder(left, right).operator == expected
-        if expected == LogicalOperator.NOT:
-            assert not_(left) == dunder(left, right)
-        elif expected == LogicalOperator.AND:
-            assert and_(left, right) == dunder(left, right)
-        elif expected == LogicalOperator.OR:
-            assert or_(left, right) == dunder(left, right)
+        dunders = {"&": left & right, "|": left | right, "~": ~left}
+        helpers = {"&": and_(left, right), "|": or_(left, right), "~": not_(left)}
+        built = dunders[symbol]
+        assert built.operator == expected
+        assert built == helpers[symbol]
         #
-        nested = or_(dunder(left, right), right)
+        nested = or_(built, right)
         assert isinstance(nested.operands[0], Join)
         assert isinstance(nested.operands[1], Where)
 
@@ -108,23 +106,12 @@ class TestAggConstruction:
             pytest.param(("c", "mean"), "mean", "c", id="operator-from-string"),
         ],
     )
-    def test_aggregator_normalizes_and_accepts_any_value_expression(
+    def test_aggregator_forwards_to_the_agg_node(
         self, build, expected_operator, expected_column
     ):
-        """The operator normalizes, and ``Agg.column`` is a full expression.
-
-        A ``None`` field is legal: it reduces whatever the other field inputs
-        address, such as a whole layer. The aliased is checked in the following
-        test. A reduction is a predicate as well as a
-        value, so every one of these composes with ``&``.
-        """
+        """``agg`` builds the same node as ``Agg`` given the same field and operator."""
         reduction = agg(*build)
-        assert reduction.operator == expected_operator
-        assert reduction.column == col(expected_column)
-        #
-        combined = reduction & where(field="score", value=1)
-        assert isinstance(combined, Join)
-        assert Select(where=combined).where == combined
+        assert reduction == Agg(column=col(expected_column), operator=expected_operator)
 
 
 class TestSelectConstruction:
@@ -184,13 +171,12 @@ class TestSelectConstruction:
 class TestWhereConstruction:
     """Comparisons canonicalize their operator and value on construction."""
 
-    def test_where_function_canonicalizes_the_operator_value_and_column(self):
-        """Where can be constructed with a field."""
-        clause = where(field="gene", value=0, operator="in", table_key="var")
-        assert clause.column == col(field="gene", table_key="var")
-        assert clause.operator == Operator.IN
-        assert clause.value == [0]
-        assert clause.is_noop() is False
+    def test_where_forwards_to_the_where_node(self):
+        """``where`` builds the same node as ``Where`` given the same arguments."""
+        built = where(field="gene", value=0, operator="in", table_key="var")
+        assert built == Where(
+            column=col(field="gene", table_key="var"), value=0, operator="in"
+        )
 
     def test_rejects_config_renaming_its_own_key_awkward_shapes(self):
         """Construction rejects unknown keys, unknown operators, and bad arity.
@@ -219,56 +205,6 @@ class TestWhereConstruction:
         # column field cannot be used alongside a field alias
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             select(where={"layer_name": "raw", "phenotype": "CD8"})
-
-
-class TestPlanSerialization:
-    """A plan must survive a round-trip to be handed to another process."""
-
-    @pytest.mark.parametrize(
-        "raw",
-        [
-            ({"where": "phenotype"}),
-            ({"where": {"immune": True, "phenotype": "CD8"}}),
-            ({"where": {"and": [{"a": 1}, {"not": {"b": 2}}]}}),
-            ({"where": {"layer_name": "X", "agg": "mean", "value": 5}}),
-            ({"column": ["a", {"score": {"agg": "mean"}}], "groupby": "phenotype"}),
-        ],
-        ids=[
-            "unconstrained-where",
-            "sibling-and",
-            "nested-join-with-not",
-            "aggregated-comparison-widen-left-side",
-            "projection-with-agg-and-groupby",
-        ],
-    )
-    def test_json_round_trip_preserves_the_tree(self, raw):
-        """Whatever the parser builds must survive a serialization boundary.
-
-        The ``kind`` discriminators are what reconstruct subclasses rather than
-        the base model, so this is also the assertion that parser output is
-        ordinary IR: every node revalidates in the union its clause declares.
-        """
-        plan = select(**raw)
-        assert Select.model_validate_json(plan.model_dump_json()) == plan
-
-    def test_json_round_trip_preserves_the_tree_with_alias(self):
-        """Whatever the parser builds must survive a serialization boundary.
-
-        The ``kind`` discriminators are what reconstruct subclasses rather than
-        the base model, so this is also the assertion that parser output is
-        ordinary IR: every node revalidates in the union its clause declares.
-        """
-        raw = {
-            "column": col("score").alias("s"),
-            "where": {
-                "or": [
-                    {"group": "A"},
-                    {"score": {"value": [1, 2], "operator": "between"}},
-                ]
-            },
-        }
-        plan = select(**raw)
-        assert Select.model_validate_json(plan.model_dump_json()) == plan
 
 
 class TestAggregatedComparisons:

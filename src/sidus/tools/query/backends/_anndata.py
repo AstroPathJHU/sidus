@@ -98,7 +98,7 @@ def _is_ragged(
         | None
     ) = None,
 ) -> bool:
-    """Check if the the expression for a ragged field.
+    """Return whether the resolved key addresses a ragged ``obsm`` field.
 
     This is defined as being an obsm field, having a ``':'`` in the field
     name.
@@ -507,7 +507,7 @@ class _LogicalEvaluator:
         Returns:
             The axis shared by every aligned operand, or ``None`` when every
             operand is unaligned -- a layer or other two-dimensional read.
-            The first none None key, or None if no such key exists.
+            The first non-``None`` key, or None when no operand carries one.
 
         Raises:
             CompileError: If the operands resolve on more than one axis.
@@ -968,9 +968,8 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             than stacking.
 
         Raises:
-            NotImplementedError: If the plan carries a ``groupby``. Checked
-                here as well as at compile time, because the fallback below
-                returns before anything is compiled.
+            NotImplementedError: If the plan carries a ``groupby``, raised
+                while compiling ``expr``.
         """
         compiled = self.compile(self._as_select(expr))
         values = compiled(self.data)

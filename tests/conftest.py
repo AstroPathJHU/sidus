@@ -8,6 +8,7 @@ mpl.use("Agg")
 import shutil
 from pathlib import Path
 
+import awkward as ak
 import dask
 import dask.dataframe as dd
 import geopandas as gpd
@@ -314,6 +315,9 @@ def mock_adata() -> AnnData:
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],
                 "shared": ["X", "Y", "Z", "W"],
+                "score2": [0, 5, 0, 5],
+                "flag": [True, False, True, False],
+                "frac": [0.1, 0.2, 0.3, 0.4],
             },
             var_cols={
                 "feature_type": ["rna", "protein", "rna"],
@@ -338,14 +342,33 @@ def mock_adata_awkward() -> AnnData:
     changing the seed invalidates both this description and the assertions in
     ``test__query.py`` and ``test__compiler.py`` that spell the numbers out.
     """
-    return create_anndata(
+    data = create_anndata(
         AnnDataConfig(
             n_cells=4,
             include_awkward=True,
             obs_cols={
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],
+                "score2": [1.0, 2.0, 3.0, 4.0],
             },
             var_cols={"gene_id": ["ENSG1", "AB1", "ENSG2"]},
         )
     )
+    data.obsm["regular"] = ak.Array(
+        [
+            [{"a": 1}, {"a": 2}],
+            [{"a": 5}, {"a": 6}],
+            [{"a": 4}, {"a": 0}],
+            [{"a": 3}, {"a": 9}],
+        ]
+    )
+
+    data.obsm["full"] = ak.Array(
+        [
+            [{"a": 1}],
+            [{"a": 2}, {"a": 3}],
+            [{"a": 4}, {"a": 5}, {"a": 6}],
+            [],
+        ]
+    )
+    return data

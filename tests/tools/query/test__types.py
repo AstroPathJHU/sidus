@@ -1,17 +1,7 @@
 """Tests for the operator vocabularies in ``sidus.tools.query._types``.
 
-Two seams: how the operator enums resolve raw input, and ``islogical``, the only
-behavior this module adds on top of the shared enum bases in
-``sidus.shared._enums``. Those bases have no test module of their own, so their
-rules -- case-insensitive values, symbolic aliases, and the two different
-``_missing_`` failure modes -- are pinned here.
-
-``Operator`` and ``LogicalOperator`` share ``BaseStrEnumWithAlias``, so the
-resolution rules are asserted across both, including the ``"&"`` and ``"|"``
-spellings the two vocabularies share and resolve differently.
-``AggregateOperator`` is a plain ``BaseStrEnum`` with a different ``_missing_``,
-so it rides along in the same parametrizations and carries its own rejection
-case. Grouping is therefore by behavior rather than by source order.
+Covers value/alias resolution (shared with ``sidus.shared._enums``) and
+``islogical``, the only behavior this module adds on top of that base.
 """
 
 import pytest
@@ -132,13 +122,7 @@ class TestIsLogical:
     def test_islogical_resolves_or_declines(self, value, expected):
         """Unlike calling the enum, an unrecognized value is ``None``, not a raise.
 
-        That is what lets ``_ParseQueryInput._walk_mapping`` in
-        ``sidus.tools.query._parser`` test a mapping key without catching
-        ``ValueError``. The recognized values are exercised end to end by the
-        logical-grouping tests in ``test_dsl.py``.
-
-        ``Operator.BITWISE_AND`` declines despite sharing the ``&`` alias: the
-        test is equality against these values, and its own value is
-        ``bitwise_and``.
+        ``Operator.BITWISE_AND`` declines despite sharing the ``&`` alias: this
+        checks equality against ``LogicalOperator`` members, not aliases.
         """
         assert LogicalOperator.islogical(value) is expected

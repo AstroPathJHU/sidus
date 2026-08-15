@@ -161,8 +161,7 @@ class Query(RootModel[Select]):
         """Whether this query constrains or projects anything.
 
         Each clause is tested on its own rather than chained through ``or``:
-        a filter is a predicate, and predicates raise on truth-testing, so the
-        chained form failed for every query that filters without projecting.
+        a filter is a predicate, and predicates raise on truth-testing.
         """
         return bool(self.root.column) or self.root.where is not None or bool(self.map.groupby)
 
