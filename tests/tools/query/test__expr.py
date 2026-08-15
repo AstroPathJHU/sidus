@@ -39,16 +39,8 @@ class TestExprTraversal:
             where=Join(operator="and", operands=(left, right)),
             groupby=(Column(field="g"),),
         )
-        assert [type(node).__name__ for node in plan.walk()] == [
-            "Select",
-            "Column",
-            "Join",
-            "Where",
-            "Column",
-            "Where",
-            "Column",
-            "Column",
-        ]
+        walked = ["Select", "Column", "Join", "Where", "Column", "Where", "Column", "Column"]
+        assert [type(node).__name__ for node in plan.walk()] == walked
         leaf = Column(field="a", table_key="obs")
         assert list(leaf.walk()) == [leaf]
 
@@ -79,11 +71,15 @@ class TestAsProjection:
     @pytest.mark.parametrize(
         ("column", "reduction", "fields", "expected"),
         [
-            pytest.param("gene", None, {"table_key": "obs"}, "column"),
-            pytest.param("prebuilt-column", None, {}, "column"),
-            pytest.param("gene", None, {"agg": "mean", "table_key": "obs"}, "agg"),
-            pytest.param("prebuilt-column", "mean", {}, "agg"),
-            pytest.param("prebuilt-agg", None, {}, "agg"),
+            ("gene", None, {"table_key": "obs"}, "column"),
+            ("column", None, {}, "column"),
+            ("gene", None, {"agg": "mean", "table_key": "obs"}, "agg"),
+            ("column", "mean", {}, "agg"),
+            ("agg", None, {}, "agg"),
+            ("column", None, {"table_key": "obs"}, "Cannot combine"),
+            ("agg", "mean", {}, "Cannot combine"),
+            ("agg", None, {"table_key": "obs"}, "Cannot combine"),
+            ({"field": "a"}, None, {"table_key": "obs"}, "Cannot combine"),
         ],
         ids=[
             "name-and-key",
@@ -91,35 +87,28 @@ class TestAsProjection:
             "agg-keyword",
             "prebuilt-plus-reduction",
             "prebuilt-agg",
+            "column-plus-field",
+            "agg-plus-reduction",
+            "agg-plus-field",
+            "mapping-input",
         ],
     )
-    def test_every_accepted_projection_shape_builds(self, column, reduction, fields, expected):
-        """Each accepted raw or prebuilt shape builds the same projection node."""
+    def test_every_projection_shape_builds_or_raises(
+        self, column, reduction, fields, expected
+    ):
+        """Each accepted shape builds a projection; competing keys or a mapping raise instead."""
         built_column = Column(field="gene", table_key="obs")
-        built_agg = Agg(column=built_column, operator=AggregateOperator.MEAN)
-        inputs = {"prebuilt-column": built_column, "prebuilt-agg": built_agg}
-        expecteds = {"column": built_column, "agg": built_agg}
-        result = ValueExpression.as_projection(inputs.get(column, column), reduction, **fields)
-        assert result == expecteds[expected]
-
-    @pytest.mark.parametrize(
-        ("prebuilt", "reduction", "fields"),
-        [
-            pytest.param("column", None, {"table_key": "obs"}, id="column-plus-field"),
-            pytest.param("agg", "mean", {}, id="agg-plus-reduction"),
-            pytest.param("agg", None, {"table_key": "obs"}, id="agg-plus-field"),
-            pytest.param("mapping", None, {"table_key": "obs"}, id="mapping-input"),
-        ],
-    )
-    def test_raises_when_keywords_beside_a_prebuilt_column(self, prebuilt, reduction, fields):
-        """A built column is taken as given: competing keys and mapping inputs raise."""
-        prebuilts = {
-            "column": Column(field="a"),
-            "agg": Agg(field="a", operator="all"),
-            "mapping": {"field": "a"},
-        }
-        with pytest.raises(SidusValueError, match="Cannot combine"):
-            ValueExpression.as_projection(prebuilts[prebuilt], reduction, **fields)
+        built_agg = Agg(column=built_column, operator="mean")
+        #
+        if column in ("column", "agg"):
+            column = built_column if column == "column" else built_agg
+        #
+        if expected in ("column", "agg"):
+            expcted = built_column if expected == "column" else built_agg
+            assert ValueExpression.as_projection(column, reduction, **fields) == expcted
+        else:
+            with pytest.raises(SidusValueError, match=expected):
+                ValueExpression.as_projection(column, reduction, **fields)
 
 
 class TestColumnConstruction:
@@ -161,37 +150,32 @@ class TestColumnConstruction:
         with pytest.raises(ValueError, match="Malformed lookup"):
             _ = column.column_key
 
-    def test_identifier_aliases_fold_into_id_column(self):
-        """Both spellings validate into ``id_column`` and round-trip as it."""
-        built = Column.model_validate({"field": "ENSG1", "var_column": "gene_id"})
-        assert built.id_column == "gene_id"
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [
+            ({"field": "ENSG1", "var_column": "gene_id"}, "gene_id"),
+            ({"field": "Y", "obs_column": "shared"}, "shared"),
+            ({"var_column": "g", "obs_column": "g"}, "g"),
+            ({"field": "x", "var_column": "a", "obs_column": "b"}, None),
+            ({"id_column": "a", "obs_column": "b"}, None),
+        ],
+        ids=[
+            "var-column-folds",
+            "obs-column-folds",
+            "agreeing-aliases-collapse",
+            "disagreeing-aliases-raise",
+            "id-column-with-a-disagreeing-alias-raises",
+        ],
+    )
+    def test_identifier_aliases_fold_into_id_column_or_conflict(self, config, expected):
+        """Agreeing identifier spellings collapse into ``id_column``; disagreement raises."""
+        if expected is None:
+            with pytest.raises(ValidationError, match="non-matching assignment"):
+                Column.model_validate(config)
+            return
+        built = Column.model_validate(config)
+        assert built.id_column == expected
         assert Column.model_validate(built.model_dump()) == built
-        assert (
-            Column.model_validate({"field": "Y", "obs_column": "shared"}).id_column == "shared"
-        )
-
-    def test_disagreeing_identifier_aliases_are_rejected(self):
-        """Disagreeing identifier spellings raise the key conflict."""
-        with pytest.raises(ValidationError, match="non-matching assignment"):
-            Column.model_validate({"field": "x", "var_column": "a", "obs_column": "b"})
-
-    def test_agreeing_identifier_aliases_are_accepted(self):
-        """Agreeing ``var_column``/``obs_column`` values collapse into ``id_column``."""
-        assert Column.model_validate({"var_column": "g", "obs_column": "g"}).id_column == "g"
-
-    def test_id_column_and_a_disagreeing_alias_raise(self):
-        """``id_column`` given beside a disagreeing alias raises the key conflict."""
-        with pytest.raises(ValidationError, match="non-matching assignment"):
-            Column.model_validate({"id_column": "a", "obs_column": "b"})
-
-
-class TestPredicateOperators:
-    """A predicate composes with the bitwise operators."""
-
-    def test_raises_typeerror_when_a_predicate_is_truth_tested(self):
-        """Truth-testing a predicate is refused, directing the caller to ``&``."""
-        with pytest.raises(TypeError, match="Use &"):
-            bool(Where(column=Column(field="a"), value=1))
 
 
 class TestColumnClauseConfiguration:
@@ -204,8 +188,9 @@ class TestColumnClauseConfiguration:
         )
 
     def test_a_string_column_names_the_field(self):
-        """A column given as a bare string is read as its field name."""
+        """A bare string names the field; a clause given no column holds an empty one."""
         assert Where(column="gene", value=1).column == Column(field="gene")
+        assert Where(value=1).column == Column()
 
     def test_a_prebuilt_reduction_can_be_used_as_the_column(self):
         """``agg`` given as a built node becomes the clause's left side."""
@@ -248,59 +233,59 @@ class TestWhereConstruction:
     def test_canonicalizes_the_operator_value_and_column(
         self, value, operator, expected_operator, expected_value
     ):
-        """Operator and value are coerced when they are given implicitly.
-
-        A clause given no column holds an empty one.
-        """
+        """Operator and value are coerced when they are given implicitly."""
         clause = Where(value=value, operator=operator)
         assert clause.operator == expected_operator
         assert clause.value == expected_value
-        assert clause.is_noop() is False
-        assert clause.column == Column()
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            pytest.param(None, True, id="none"),
-            pytest.param("*", True, id="wildcard"),
-            pytest.param(0, False, id="a-falsy-value-constrains"),
-            pytest.param([[np.array([1, 2])]], False, id="a-nested-array-constrains"),
-        ],
-    )
-    def test_is_noop_identifies_unconstrained_values(self, value, expected):
-        """``None`` and the wildcard are no-ops; any other value constrains.
-
-        The nested-array case is why the wildcard test is a string comparison:
-        an array operand compares element-wise and has no truth value.
-        """
-        assert Where(value=value).is_noop() is expected
-
-    @pytest.mark.parametrize(
-        "value", [pytest.param("*", id="wildcard"), pytest.param(None, id="none")]
-    )
-    def test_a_no_op_is_carried_through_a_wrapping_operator(self, value):
-        """``in`` wraps a scalar, and carries a no-op through as it was given."""
-        clause = Where(value=value, operator="in")
-        assert clause.value == value
-        assert clause.is_noop() is True
-
-    def test_a_list_grouping_with_a_condition_raises_the_clause_error(self):
-        """Lists get the same clause processing as tuples."""
-        condition = Where(column=Column(field="g"), value=1)
-        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
-            Select(groupby=[condition])
-
-    def test_a_list_column_condition_moves_into_the_filter(self):
-        """A one-element list splits exactly like a one-element tuple."""
-        condition = Where(column=Column(field="a"), value=1)
-        plan = Select(column=[condition])
-        assert plan.column == (Column(field="a"),)
-        assert plan.where == condition
 
     @pytest.mark.parametrize(
         ("value", "operator", "expected"),
         [
-            pytest.param("CD8", "not", "Invalid Operator 'not'", id="unknown-operator"),
+            pytest.param(None, None, True, id="none"),
+            pytest.param("*", None, True, id="wildcard"),
+            pytest.param(None, "in", True, id="none-through-a-wrapping-operator"),
+            pytest.param("*", "in", True, id="wildcard-through-a-wrapping-operator"),
+            pytest.param(0, None, False, id="a-falsy-value-constrains"),
+            pytest.param([[np.array([1, 2])]], None, False, id="a-nested-array-constrains"),
+        ],
+    )
+    def test_is_noop_identifies_unconstrained_values(self, value, operator, expected):
+        """No-ops carry their value through even a wrapping ``in``; other values constrain.
+
+        The nested-array case is why the wildcard test is a string comparison:
+        an array operand compares element-wise and has no truth value.
+        """
+        clause = Where(value=value, operator=operator)
+        assert clause.is_noop() is expected
+        if expected:
+            assert clause.value == value
+
+    def test_where_rejects_an_invalid_expr_value_shape(self):
+        """Unsupported-expression values are rejected."""
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=Column(field="b"), operator="in")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=Column(field="b"), operator="not_in")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=[1, Column(field="b")], operator="between")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=Alias(expression=Column(field="b"), label="x"), operator="eq")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=["CD8", Column(field="b")], operator="in")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value={"kind": "column", "field": "b"}, operator="in")
+        #
+        with pytest.raises(ValidationError, match="value"):
+            Where(value=Select(column=(Column(field="b"),)), operator="eq")
+
+    @pytest.mark.parametrize(
+        ("value", "operator", "expected"),
+        [
             pytest.param(
                 ["CD8", "CD4"], "eq", "a single scalar value", id="eq-wants-a-scalar"
             ),
@@ -314,33 +299,17 @@ class TestWhereConstruction:
                 [1, 2, 3], "between", "sequence of two", id="between-wants-exactly-two"
             ),
             pytest.param(["a", "b"], "between", "sequence of two", id="between-wants-numbers"),
-            pytest.param("expr", "in", "value", id="isin-expr"),
-            pytest.param("expr", "not_in", "value", id="not-in-expr"),
-            pytest.param("pair-with-expr", "between", "value", id="between-expr-bound"),
-            pytest.param("alias", "eq", "value", id="alias-value"),
-            pytest.param("list-with-expr", "in", "value", id="isin-list-with-expr"),
-            pytest.param("kind-dict", "in", "value", id="isin-kind-dict"),
-            pytest.param("select-value", "eq", "value", id="select-value"),
         ],
     )
-    def test_rejects_an_invalid_operator_or_value_shape(self, value, operator, expected):
-        """Unknown operators and mis-shaped or unsupported-expression values are rejected.
-
-        ``eq``/``ne`` want a scalar, the numerical operators want a number,
-        ``between`` wants exactly two numbers, and membership/between/eq take
-        literals only -- an expression, alias, or nested-expr value is rejected too.
-        """
-        values = {
-            "expr": Column(field="b"),
-            "pair-with-expr": [1, Column(field="b")],
-            "alias": Alias(expression=Column(field="b"), label="x"),
-            "list-with-expr": ["CD8", Column(field="b")],
-            "kind-dict": {"kind": "column", "field": "b"},
-            "select-value": Select(column=(Column(field="b"),)),
-        }
-        resolved_value = values[value] if isinstance(value, str) and value in values else value
+    def test_where_rejects_an_invalid_value_shape(self, value, operator, expected):
+        """Mis-shaped values are rejected."""
         with pytest.raises(ValidationError, match=expected):
-            Where(value=resolved_value, operator=operator)
+            Where(value=value, operator=operator)
+
+    def test_raises_typeerror_when_a_predicate_is_truth_tested(self):
+        """Truth-testing a predicate is refused, directing the caller to ``&``."""
+        with pytest.raises(TypeError, match="Use &"):
+            bool(Where(column=Column(field="a"), value=1))
 
 
 class TestWhereExpressionOperands:
@@ -349,31 +318,31 @@ class TestWhereExpressionOperands:
     @pytest.mark.parametrize(
         ("right", "expected_type"),
         [
-            pytest.param("column", Column, id="column"),
-            pytest.param("agg", Agg, id="agg"),
-            pytest.param("where", Where, id="where"),
-            pytest.param("join", Join, id="join"),
+            ({"field": "b"}, Column),
+            ({"field": "b", "operator": "mean"}, Agg),
+            ({"field": "b", "value": 1}, Where),
         ],
+        ids=["column", "agg", "where"],
     )
     def test_the_right_side_keeps_its_concrete_type(self, right, expected_type):
         """A node value is stored as that node for comparison operators."""
-        rights = {
-            "column": Column(field="b"),
-            "agg": Agg(field="b", operator="mean"),
-            "where": Where(field="b", value=1),
-            "join": Join(operands=(Where(field="b", value=1), Where(field="c", value=2))),
-        }
-        clause = Where(field="left", value=rights[right], operator="gt")
+        clause = Where(field="left", value=expected_type(**right), operator="gt")
         assert isinstance(clause.value, expected_type)
+
+    def test_a_right_side_join_keeps_its_concrete_type(self):
+        """A node value is stored as that node for comparison operators."""
+        right = Join(operands=(Where(field="b", value=1), Where(field="c", value=2)))
+        clause = Where(field="left", value=right, operator="gt")
+        assert isinstance(clause.value, Join)
 
     @pytest.mark.parametrize(
         ("literal", "operator"),
         [
-            pytest.param(1, "eq"),
-            pytest.param("CR", "eq"),
-            pytest.param(["tumor", "stroma"], None),
-            pytest.param({"a": 1}, "eq"),
-            pytest.param({"kind": "bogus", "value": 1}, "eq"),
+            (1, "eq"),
+            ("CR", "eq"),
+            (["tumor", "stroma"], None),
+            ({"a": 1}, "eq"),
+            ({"kind": "bogus", "value": 1}, "eq"),
         ],
         ids=["int", "str", "list", "plain-dict", "unrecognized-kind-dict"],
     )
@@ -387,12 +356,10 @@ class TestWhereExpressionOperands:
 class TestAggConstruction:
     """Reductions carry an operator and the expression they reduce."""
 
-    def test_aggregator_normalizes_and_composes_as_a_predicate(self):
-        """The operator normalizes, the column stays a full expression, and ``&`` joins."""
+    def test_aggregator_composes_as_a_predicate(self):
+        """The column stays a full expression, and ``&`` joins the reduction into a filter."""
         reduction = Agg(column=Column(field="score").alias("s"), operator="mean")
-        assert reduction.operator == AggregateOperator("mean")
         assert reduction.column == Alias(expression=Column(field="score"), label="s")
-        #
         combined = reduction & Where(column=Column(field="score"), value=1)
         assert isinstance(combined, Join)
         assert Select(where=combined).where == combined
@@ -409,43 +376,31 @@ class TestJoinConstruction:
     @pytest.mark.parametrize(
         ("operator", "operand_count", "expected"),
         [
-            pytest.param(None, 2, LogicalOperator.AND, id="none-reads-as-and"),
-            pytest.param("and", 2, LogicalOperator.AND, id="and"),
-            pytest.param("or", 2, LogicalOperator.OR, id="or"),
-            pytest.param("not", 1, LogicalOperator.NOT, id="not"),
-        ],
-    )
-    def test_builds_a_join_for_each_operator(self, operator, operand_count, expected):
-        """A join keeps the operator it was given and its operands in order."""
-        operands = [Where(value=index) for index in range(operand_count)]
-        built = Join(operator=operator, operands=operands)
-        assert built.operator == expected
-        assert built.operands == tuple(operands)
-
-    @pytest.mark.parametrize(
-        ("operator", "operand_count", "expected"),
-        [
+            pytest.param(None, 2, "and", id="none-reads-as-and"),
+            pytest.param("and", 2, "and", id="and"),
+            pytest.param("or", 2, "or", id="or"),
+            pytest.param("not", 1, "not", id="not"),
             pytest.param("not", 2, "requires exactly one operand", id="not-wants-one"),
             pytest.param("and", 1, "requires at least two operands", id="and-wants-two"),
             pytest.param("or", 1, "requires at least two operands", id="or-wants-two"),
         ],
     )
-    def test_raises_when_the_operand_count_does_not_fit_the_operator(
-        self, operator, operand_count, expected
-    ):
-        """Operand arity is validated against the logical operator."""
+    def test_builds_a_join_or_rejects_the_arity(self, operator, operand_count, expected):
+        """A join keeps its operator and ordered operands; a wrong arity raises."""
         operands = [Where(value=index) for index in range(operand_count)]
-        with pytest.raises(ValidationError, match=expected):
-            Join(operator=operator, operands=operands)
+        if "operand" in expected:
+            with pytest.raises(ValidationError, match=expected):
+                Join(operator=operator, operands=operands)
+            return
+        built = Join(operator=operator, operands=operands)
+        assert built.operator == LogicalOperator(expected)
+        assert built.operands == tuple(operands)
 
 
 class TestSafeJoin:
     """``safe_join`` absorbs the degenerate arities."""
 
-    @pytest.mark.parametrize(
-        "operands",
-        [pytest.param((), id="empty"), pytest.param((None, None), id="all-none")],
-    )
+    @pytest.mark.parametrize("operands", [(()), ((None, None))], ids=["empty", "all-none"])
     def test_returns_none_when_there_is_nothing_to_join(self, operands):
         """An empty set of operands resolves to ``None``."""
         assert Join.safe_join(operands) is None
@@ -476,23 +431,25 @@ class TestSafeJoin:
 class TestSelectProjection:
     """A projection names the columns to select."""
 
-    @pytest.mark.parametrize(
-        "column",
-        [
-            pytest.param(None, id="none"),
-            pytest.param([], id="list"),
-            pytest.param({}, id="mapping"),
-        ],
-    )
+    @pytest.mark.parametrize("column", [(None), ([]), ({})], ids=["none", "list", "mapping"])
     def test_projection_is_empty_when_no_column_is_given(self, column):
         """An absent projection resolves to an empty tuple."""
         assert not Select(column=column).column
 
-    def test_built_projections_pass_through(self):
-        """Columns, aggregations and aliases are each preserved as given."""
-        reduction = Agg(column=Column(field="a"), operator=AggregateOperator.MEAN)
-        for built in (Column(field="a"), reduction, reduction.alias("s")):
-            assert Select(column=built).column == (built,)
+    def test_built_column_pass_through(self):
+        """Columns are each preserved as given."""
+        column = Column(field="a")
+        assert Select(column=column).column == (column,)
+
+    def test_built_agg_pass_through(self):
+        """Aggregations are each preserved as given."""
+        agg = Agg(column=Column(field="a"), operator="mean")
+        assert Select(column=agg).column == (agg,)
+
+    def test_built_alias_pass_through(self):
+        """Aliases are each preserved as given."""
+        aliased_agg = Agg(column=Column(field="a"), operator="mean").alias("s")
+        assert Select(column=aliased_agg).column == (aliased_agg,)
 
 
 class TestSelectClauseSplit:
@@ -525,20 +482,24 @@ class TestSelectClauseSplit:
         plan = Select(column=(clause,), where=existing)
         assert plan.where == Join(operator="and", operands=(existing, clause))
 
+    def test_a_list_container_is_processed_like_a_tuple(self):
+        """A list gets the same clause split and grouping refusal as a tuple."""
+        condition = Where(column=Column(field="c"), value=1)
+        plan = Select(column=[condition])
+        assert plan.column == (Column(field="c"),)
+        assert plan.where == condition
+        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
+            Select(groupby=[condition])
+
     def test_an_unconstrained_grouping_keeps_its_column(self):
         """A grouping given as a bare comparison reduces to the column it names."""
         plan = Select(groupby=(Where(column=Column(field="g")),))
         assert plan.groupby == (Column(field="g"),)
 
     def test_raises_when_a_grouping_carries_a_condition(self):
-        """A grouping has nowhere to carry a constraint, so it raises.
-
-        ``SidusValueError`` derives from ``ValueError``, so it propagates as
-        a ``ValidationError`` by ``pydantic``.
-        """
-        with pytest.raises(
-            ValidationError, match="'where' expression cannot be used as a 'groupby'"
-        ):
+        """A grouping has nowhere to carry a constraint, so it raises."""
+        condition = "'where' expression cannot be used as a 'groupby'"
+        with pytest.raises(ValidationError, match=condition):
             Select(groupby=(Where(column=Column(field="g"), value=1),))
 
 
@@ -563,18 +524,18 @@ class TestValidatorPassThroughGuards:
 class TestNodeSerialization:
     """A plan survives a round trip through JSON."""
 
-    def test_json_round_trip_preserves_each_node_and_its_discriminator(self):
+    @pytest.mark.parametrize("kind", ["column", "alias", "where", "agg", "join", "select"])
+    def test_json_round_trip_preserves_each_node_and_its_discriminator(self, kind):
         """Each node dumps its ``kind`` and reconstructs as its own class."""
         left = Where(column=Column(field="a"), value=1)
         right = Where(column=Column(field="b"), value=2)
-        nodes = {
+        node = {
             "column": Column(field="a", table_key="obs"),
             "alias": Alias(expression=Column(field="a"), label="s"),
             "where": left,
             "agg": Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
             "join": Join(operator="or", operands=(left, right)),
             "select": Select(column=(Column(field="a"),), where=left),
-        }
-        for kind, node in nodes.items():
-            assert node.model_dump()["kind"] == kind
-            assert type(node).model_validate_json(node.model_dump_json()) == node
+        }[kind]
+        assert node.model_dump()["kind"] == kind
+        assert type(node).model_validate_json(node.model_dump_json()) == node

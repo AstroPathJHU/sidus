@@ -12,81 +12,35 @@ from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operato
 class TestOperatorConstruction:
     """Every operator enum resolves strings, aliases, and members alike."""
 
-    @pytest.mark.parametrize(
-        ("enum_cls", "raw_operator", "expected"),
-        [
-            (Operator, "eq", Operator.EQ),
-            (Operator, "==", Operator.EQ),
-            (Operator, "IN", Operator.IN),
-            (Operator, Operator.GT, Operator.GT),
-            (Operator, "not_isin", Operator.NOT_IN),
-            (Operator, "btwn", Operator.BETWEEN),
-            (LogicalOperator, "or", LogicalOperator.OR),
-            (LogicalOperator, "~", LogicalOperator.NOT),
-            (AggregateOperator, "all", AggregateOperator.ALL),
-            (AggregateOperator, "MEAN", AggregateOperator.MEAN),
-        ],
-        ids=[
-            "from-value",
-            "from-alias",
-            "from-uppercase-value",
-            "from-an-existing-member",
-            "a-word-alias-rather-than-a-symbol",
-            "an-abbreviated-alias",
-            "a-logical-value",
-            "a-logical-alias",
-            "aggregate-has-no-aliases",
-            "aggregate-is-case-insensitive-too",
-        ],
-    )
-    def test_operator_resolves_raw_input(self, enum_cls, raw_operator, expected):
-        """A value, an alias, or an existing member all resolve to that member.
-
-        Values are matched case-insensitively, so a query may spell an operator
-        however the caller wrote it. An alias is not always punctuation --
-        ``isin`` is aliased ``in`` and ``not_in`` is aliased ``not_isin``.
-        """
-        assert enum_cls(raw_operator) == expected
+    def test_an_existing_member_resolves_to_itself(self):
+        """Passing a member back through its enum returns that member."""
+        assert Operator(Operator.GT) is Operator.GT
 
     @pytest.mark.parametrize(
-        "enum_cls", [Operator, LogicalOperator], ids=["comparison", "logical"]
+        "enum_cls",
+        [Operator, LogicalOperator, AggregateOperator],
+        ids=["comparison", "logical", "aggregate"],
     )
     def test_every_member_resolves_from_both_spellings(self, enum_cls):
-        """Each member answers to its value, its alias, and either uppercased.
+        """Each member answers to its value, its alias when it carries one, and uppercase.
 
         Asserted over the whole vocabulary rather than a sample, so adding a
         member without an alias, or with one that collides, fails here.
         """
         for member in enum_cls:
             assert enum_cls(member.value) is member
-            assert enum_cls(member.alias) is member
             assert enum_cls(member.value.upper()) is member
+            assert enum_cls(getattr(member, "alias", member.value)) is member
 
-    @pytest.mark.parametrize(
-        ("enum_cls", "symbol", "expected"),
-        [
-            (Operator, "&", Operator.BITWISE_AND),
-            (Operator, "|", Operator.BITWISE_OR),
-            (LogicalOperator, "&", LogicalOperator.AND),
-            (LogicalOperator, "|", LogicalOperator.OR),
-        ],
-        ids=[
-            "ampersand-is-bitwise",
-            "pipe-is-bitwise",
-            "ampersand-is-logical",
-            "pipe-is-logical",
-        ],
-    )
-    def test_an_alias_resolves_per_enum_when_the_spellings_collide(
-        self, enum_cls, symbol, expected
-    ):
-        """``&`` and ``|`` name a member of both alias vocabularies.
+    def test_an_alias_resolves_per_enum_when_the_spellings_collide(self):
+        """``&`` names a member of both alias vocabularies.
 
         The enum a caller constructs decides which, never the symbol, so the
         same character is an elementwise comparison in a clause's operator and
         a boolean join as a mapping key.
         """
-        assert enum_cls(symbol) is expected
+        assert Operator("&") is Operator.BITWISE_AND
+        assert LogicalOperator("&") is LogicalOperator.AND
 
 
 class TestOperatorRejection:

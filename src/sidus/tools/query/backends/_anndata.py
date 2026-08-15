@@ -3,12 +3,10 @@
 Everything that knows about AnnData's storage layout lives here, so the IR in
 :mod:`sidus.tools.query._expr` stays neutral.
 
-Columns are resolved against a *schema* when the plan is compiled, and the
-resulting :class:`~.CompiledExpr` is executed against
-data afterwards -- the same split a SQL compiler makes between catalog lookup
-and query execution. Resolution is what determines a column's axis and whether
-it is ragged, so it cannot be deferred to execution without losing the
-compile-time checks that make ragged combination safe.
+Columns are resolved against a *schema* when the plan is compiled, and the resulting
+:class:`~.CompiledExpr` is executed against data afterwards. Resolution is what determines
+a column's axis and whether it is ragged, so it cannot be deferred to execution without
+losing the compile-time checks that make ragged combination safe.
 """
 
 import operator
@@ -51,28 +49,25 @@ def get_query_keys(
 ) -> ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None:
     """Resolve the AnnData location holding ``column``'s field.
 
-    Two column fields gate the lookup before it happens, and both must pass:
-    ``element_id`` against the column's ``table_name``, and the table's
-    :term:`datatype_key` (``get_sidus_keys(table)[0]``) against the column's
-    ``dtype``. Each gate is satisfied when either side is unset or the two
-    match, so a column carrying neither field resolves against any table.
-    A gate that fails means the column addresses a different table.
+    Two fields gate the lookup before it happens, and both must pass, first ``element_id``
+    against the column's ``table_name``, and the table's :term:`datatype_key`
+    (``get_sidus_keys(table)[0]``) against the column's ``dtype``. Each gate is satisfied
+    when either side is unset or the two match, so a column carrying neither field resolves
+    against any table. A gate that fails means the column addresses a different table.
 
     Args:
         column: The column to resolve.
         table: Table to search for the column's ``field``.
-        element_id: Table element key being evaluated, matched against the
-            column's ``table_name``.
-        strict: Whether a column that does not apply, or a missing field,
-            raises instead of returning ``None``.
+        element_id: Table element key evaluated, matched to the column's ``table_name``.
+        strict: Raise or return ``None`` if the table does not match the keys.
 
     Returns:
-        The resolved table value location, such as ``A.obs`` or ``A.var``, or
-        ``None`` when this column does not apply to the table.
+        Resolved table value location (e.g., ``A.obs``, ``A.var``) or ``None`` when the
+        column does not apply to the table.
 
     Raises:
-        CompileError: If ``strict`` and either gate fails, naming the column
-            key, table key, ``table_name`` and ``dtype`` that were asked for.
+        CompileError: If ``strict`` and either fails, names the ``column``, ``table``,
+        ``table_name`` and ``dtype`` that were asked for.
     """
     if (None in (element_id, column.table_name) or element_id == column.table_name) and (
         None in (get_sidus_keys(table)[0], column.dtype)
@@ -98,17 +93,16 @@ def _is_ragged(
         | None
     ) = None,
 ) -> bool:
-    """Return whether the resolved key addresses a ragged ``obsm`` field.
+    """Is the resolved key addressing a ragged ``obsm`` field.
 
-    This is defined as being an obsm field, having a ``':'`` in the field
-    name.
+    Defined as being an obsm field with a ``':'`` in the field name.
 
     Args:
         column_key: The column to get the ragged status for.
         table_key: The table key to check against.
 
     Returns:
-        True if the column has a ragged specification, False otherwise.
+        ``True`` if the column has a ragged specification, ``False`` otherwise.
     """
     return (
         column_key is not None
@@ -123,10 +117,8 @@ class _AnnDataExpr(CompiledExpr):
 
     Args:
         *args: Passed to :class:`~.CompiledExpr`.
-        index: The feature position along the column's axis, or ``None`` when the
-            column is ragged, aligned to the query axis, or is a layer expression.
-            This is resolved at compile time, so the resulting callable does not
-            need to look up the feature position at runtime.
+        index: The position along the column's axis, or ``None`` when ragged, a layer
+            expression, or aligned to the query axis.
         **kwargs: Passed to :class:`~.CompiledExpr`.
     """
 
@@ -144,9 +136,8 @@ class _AnnDataExpr(CompiledExpr):
     ) -> tuple[int | None, ad.LayerMapAcc]:
         """Get the axis index when the column is resolved through ``id_column``.
 
-        Performs additional validation to check if the key is resolved to the table
-        and the correct axis before returning. Errors raised are described in the
-        calling :meth:`~._AnnDataExpr.from_table` docstring.
+        Ensures a key resolves to the table and the correct axis before returning. Errors
+        raised are described in the calling :meth:`~._AnnDataExpr.from_table` docstring.
 
         Returns:
             A tuple of the resolved index and table key.
@@ -175,25 +166,20 @@ class _AnnDataExpr(CompiledExpr):
         Args:
             table: The table to resolve against.
             expr: The column being read.
-            query_axis: The axis the result aligns to, which determines the output
-                shape of the query. See :class:`~.CompiledExpr` for details on how
-                the axes affect the data resolution.
+            query_axis: The axis the result aligns to, which determines the output shape of
+            the query. See :class:`~.CompiledExpr` for details on axes resolution.
 
         Returns:
-            An artifact carrying the resolved ``table_key``, ``column_key``,
-            ``axis``, ``query_axis`` and ``index``, and an identity ``fn`` for
+            A resolved instance with keys defined and an identity ``fn`` for
             the caller to replace with the read.
 
         Raises:
-            NotImplementedError: If the column resolves to ``obsp`` or ``varp``.
-                These are pairwise matrices over one axis and could be implemented in
-                the future, but are not currently supported.
-            CompileError: If an axis name is read as a column on its own axis; if
-                a cross-axis identifier names a metadata column of the other axis
-                instead of one of its values; if a cross-axis identifier is absent
-                from both the id lookup and the frame columns; or if the identifying
-                column holds duplicate values, so no single feature position can
-                be resolved.
+            NotImplementedError: If the column resolves to ``obsp`` or ``varp``. Pairwise matrices
+                over one axis which could be implemented in the future.
+            CompileError: Multiple conditions raise. If the key is missing from the axis or
+                returns a duplicate index for lookup (two row in the id column have the key);
+                the key is a metadata column on its axis, but the query axis is the other;
+                the key is an index on its axis and the query is on the same axis.
         """
         table_key = get_query_keys(expr, table, strict=True)
         #
@@ -227,13 +213,6 @@ class _AnnDataExpr(CompiledExpr):
             field=expr.field,
             is_ragged=is_ragged,
         )
-
-    @property
-    def table_access_keys(
-        self,
-    ) -> tuple[ad.MetaAcc | ad.LayerAcc | ad.GraphAcc, Literal["obs", "var"], int | None]:
-        """Return the keys needed to access the table data."""
-        return (self.column_key, self.axis, self.index)
 
 
 class _AnnDataSelector:
@@ -605,6 +584,11 @@ class _AggEvaluator:
 class _SelectEvaluator:
     """Evaluate select expressions in the context of an AnnData object."""
 
+    REFUSE_GROUPBY: ClassVar[str] = (
+        "'groupby' expressions are not yet supported (grouping on %s). "
+        "Reduce with an aggregation instead, or group the projected data beforehand."
+    )
+
     @staticmethod
     def refuse_groupby(plan: Select | None) -> None:
         """Reject a plan that groups, which no AnnData lowering implements.
@@ -619,11 +603,7 @@ class _SelectEvaluator:
         if plan is None or not plan.groupby:
             return
         fields = tuple(column.field for column in plan.groupby)
-        msg = (
-            f"'groupby' expressions are not yet supported (grouping on {fields}). "
-            "Reduce with an aggregation instead, or group the projected data beforehand."
-        )
-        raise NotImplementedError(msg)
+        raise NotImplementedError(_SelectEvaluator.REFUSE_GROUPBY % fields)
 
     @staticmethod
     def validate_mask_query(
@@ -670,7 +650,7 @@ class _SelectEvaluator:
             raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
 
     @staticmethod
-    def _instance_index(
+    def _index(
         data: AnnData, keys: str | tuple[str, str] | None, query_axis: Literal["obs", "var"]
     ) -> pd.Index | pd.MultiIndex | None:
         """Label the projection by the key joining this table to its element."""
@@ -694,7 +674,7 @@ class _SelectEvaluator:
             column,
             fn=lambda data: pd.Series(
                 column(data),
-                index=_SelectEvaluator._instance_index(data, keys, query_axis),
+                index=_SelectEvaluator._index(data, keys, query_axis),
                 name=column.name,
             ),
         )
@@ -718,22 +698,22 @@ class _SelectEvaluator:
             column.instance_key for column in columns if column.instance_key is not None
         )
         keys = next(column_keys, None)
-        #
         if len(columns) == 1:
             return _SelectEvaluator._project_single_column(columns[0], keys, query_axis)
-        #
         names = [column.name for column in columns]
 
         def _frame(data: AnnData) -> pd.DataFrame:
             read = {at: column(data) for at, column in enumerate(columns)}
-            frame = (
-                pd.DataFrame(read, index=[0])
-                if all(np.ndim(values) == 0 for values in read.values())
-                else pd.DataFrame(read)
+            frame = pd.DataFrame(
+                read,
+                index=(
+                    [0]
+                    if all(np.ndim(v) == 0 for v in read.values())
+                    else _SelectEvaluator._index(data, keys, query_axis)
+                ),
             )
+
             frame.columns = names
-            if keys is not None:
-                frame.index = _SelectEvaluator._instance_index(data, keys, query_axis)
             return frame
 
         return _AnnDataExpr(fn=_frame, axis=next((c.axis for c in columns if c.axis), None))
@@ -742,9 +722,8 @@ class _SelectEvaluator:
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
 
-    Columns are resolved against ``table`` at compile time, which is what
-    determines each node's axis and raggedness. The resulting artifact is then
-    reusable against any table sharing that schema.
+    Columns are compiled with ``table``. That determines which determines a node's axis and
+    raggedness. The compiled objects are reusable with schema's sharing the sharing schema.
 
     Args:
         table: A representative table used to resolve columns.
@@ -758,7 +737,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     def compile_column(self, expr: Column) -> _AnnDataExpr:
         """Read the data a column addresses, resolving it against the table."""
         ad_expr = _AnnDataExpr.from_table(table=self.table, expr=expr, query_axis=self.axis)
-        args, is_ragged = ad_expr.table_access_keys, ad_expr.is_ragged
+        args, is_ragged = (ad_expr.column_key, ad_expr.axis, ad_expr.index), ad_expr.is_ragged
         return replace(
             ad_expr,
             fn=lambda data: _AnnDataSelector.data_from_table(data, *args, is_ragged=is_ragged),
@@ -769,14 +748,10 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return replace(self.compile(expr.expression), label=expr.label)
 
     def compile_where(self, expr: Where) -> _AnnDataExpr:
-        """Apply a comparison, or an all-True mask when the value is a no-op.
-
-        The comparison value may be a literal or a compiled expression.
-        """
+        """Apply a comparison, or an all-True mask when the value is a no-op."""
         column = self.compile(expr.column)
         op, value, is_noop = expr.operator, expr.value, expr.is_noop()
         right = self.compile(value) if isinstance(value, Expr) else value
-        right_is_ragged = right.is_ragged if isinstance(right, _AnnDataExpr) else False
         right_is_scalar = (
             not isinstance(right, _AnnDataExpr) or right.return_type == QueryCONST.SCALAR
         )
@@ -789,20 +764,20 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
                 if right_is_scalar and column.return_type == QueryCONST.SCALAR
                 else QueryCONST.VALUES
             ),
-            is_ragged=column.is_ragged or right_is_ragged,
+            is_ragged=column.is_ragged
+            or (right.is_ragged if isinstance(right, _AnnDataExpr) else False),
         )
 
     def compile_join(self, expr: Join) -> _AnnDataExpr:
         """Combine predicates, broadcasting flat operands into ragged ones.
 
         Raises:
-            CompileError: If the operands resolve on different axes, or are
-                ragged with layouts that cannot be combined element-wise, or the logical
-                operator has no implementation here.
+            CompileError: If operands resolve on different axes, or are incompatible
+                ragged arrays.
         """
         operands = tuple(self.compile(operand) for operand in expr.operands)
-        op = expr.operator
         axes, column_key = _LogicalEvaluator.get_keys(operands)
+        op = expr.operator
         #
         return _AnnDataExpr(
             fn=lambda data: _LogicalEvaluator.evaluate(data, op, operands=operands),
@@ -820,27 +795,21 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
         """Reduce an expression by one dimension.
 
-        Three cases, distinguished by what the operand is aligned to:
-
-        - **ragged** -- collapse the ragged dimension. This is the explicit
-          ragged-to-flat boundary.
-        - **unaligned** (``axis=None``, a layer or other 2-D representation) --
-          collapse the *other* axis, leaving one value per entity on this
-          compiler's join axis.
-        - **flat** -- already one value per entity, so reduce to a scalar.
-
-        ``ANY``/``ALL`` keep the result usable as a filter; ``MEAN`` marks it
-        ``"computed"``, which :meth:`~.AnnDataCompiler.compile_select` then
+        Three cases axes distinguish the shapes, one of ragged, unaligned, or flat.
+        Ragged shapes collapse the ragged dimension. The explicit ragged-to-flat boundary.
+        Unaligned (``axis=None``, a 2-D repr) collapse the *other* axis, leaving one value
+        per entity on this compiler's join axis. Finally, flat; an already one value per
+        entity, so reduce to a scalar. ``ANY``/``ALL`` keep the result usable as a filter;
+        ``MEAN`` sets it ``"computed"``, which :meth:`~.AnnDataCompiler.compile_select`
         refuses as a mask.
 
-        A flat or 2-D reduction clears the operand's ``instance_key``; a ragged
-        reduction stays row-aligned, so it keeps it.
+        A flat or 2-D reduction clears operand ``instance_key``; a ragged reduction stays
+        row-aligned, so it keeps it.
 
         Raises:
             CompileError: If the aggregation operator has no reducer.
         """
         subexpr = self.compile(expr.column)
-        #
         args = subexpr.axis, subexpr.return_type, subexpr.query_axis
         return_type, return_axis = _AggEvaluator.return_type(expr.operator, subexpr)
         op = expr.operator
@@ -858,13 +827,12 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Project columns, applying the filter when one is present.
 
         Raises:
-            NotImplementedError: If the plan carries a ``groupby``. The IR
-                accepts the clause but this backend has no reduction for it.
-            CompileError: If the filter does not produce a mask -- a ``mean``
-                reduction, say; if a ragged filter is applied to a flat
-                column, whose rows it has no per-element shape for; or if a
-                mask spanning both table axes is applied to a column that
-                does not, which has no per-axis shape to index with it.
+            NotImplementedError: If the plan carries a ``groupby``. The IR accepts the
+                clause but this backend has no reduction for it.
+            CompileError: If the filter does not produce a mask -- a ``mean`` reduction;
+                if a ragged filter is applied to a flat column, whose rows it has no
+                per-element shape for; or if a mask spanning both table axes is applied
+                to a column that does not, which has no per-axis shape to index with it.
         """
         #
         columns = tuple(self.compile(column) for column in expr.column)
@@ -897,11 +865,10 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     """Executes query plans against one :class:`~anndata.AnnData` table.
 
-    Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution
-    -- the split a SQL backend makes between statement compilation and the
-    connection that runs statements. :meth:`compile` and :meth:`execute` are
-    the general-purpose entry points; :meth:`select_masks` and :meth:`select_data`
-    implement the :class:`~.QueryEngine` seam the front end is written against.
+    Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution.
+    :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`
+    and :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end is
+    written against.
 
     Args:
         data: The table queries run against, needed to resolve columns at compile time.
@@ -954,18 +921,16 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         """Return the data ``plan`` projects, restricted by the masks.
 
         Args:
-            expr: The selection to evaluate. If nothing is projected the query
-                falls back to the primary data matrix.
-            mask: A mask aligned to the join axis restricting the selection.
-                Scheduled for removal once shapes/points joins route through
-                the engine.
+            expr: The selection to evaluate. If nothing is projected the query falls
+                back to the primary data matrix.
+            mask: A mask aligned to the join axis restricting the selection. Scheduled
+                for removal once shapes/points joins route through the engine.
 
         Returns:
-            The projected values. One projection returns whatever it read -- a
-            pandas extension array for metadata, an array for a matrix column,
-            an ``ak.Array`` for a ragged field. Several return a
-            ``(n_entities, n_fields)`` frame, so they sit side by side rather
-            than stacking.
+            The projected values. One projection returns whatever it read; a pandas
+            extension array for metadata, an array for a matrix column, an ``ak.Array`` for
+            a ragged field. Several return a ``(n_entities, n_fields)`` frame, so they sit
+            side by side rather than stacking.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``, raised
@@ -979,15 +944,12 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         )
         if mask is None:
             return values
-        # this separate mask logic is a hold over from the old implementation which
-        # used a data mask and a selection mask. Might get rid of this soon since
-        # the logic is now encapsulated in the selection itself. Pending final
-        # join with the shapes and points queries.
-        #
-        # Do not add additional tests the input physical masks separately unless explicitly
-        # requested or verified with the development team. Use a where clause or a conditioned
-        # column clause instead and let the query engine handle the filtering.
-        #
+        # this separate mask logic is a hold over from the old implementation which used a
+        # data mask and a selection mask. Might get rid of this soon since the logic is now
+        # encapsulated in the selection itself. Pending final join with the shapes and points
+        # queries. Do not add additional tests the input physical masks separately unless
+        # explicitly requested or verified with the development team. Use a where clause or
+        # a conditioned column clause instead and let the query engine handle the filtering.
         selector = np.asarray(mask)
         #
         if spans_both_axes and np.ndim(values) > 1:

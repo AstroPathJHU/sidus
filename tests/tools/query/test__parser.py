@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Column, Join
 from sidus.tools.query._parser import _ParseQueryInput
-from sidus.tools.query._query import Query
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, select, where
 
@@ -26,29 +25,30 @@ from sidus.tools.query.dsl import agg, and_, col, select, where
 class TestParseSelectWhere:
     """Single-entry inputs."""
 
-    @pytest.mark.parametrize(
-        "built", [pytest.param("where", id="where"), pytest.param("agg", id="agg")]
-    )
-    def test_built_predicates_where_pass_through_untouched(self, built):
-        """Already-built predicates are returned as-is, whatever their concrete type."""
-        predicates = {"where": where(field="a", value=1), "agg": agg("score", "any")}
-        raw = predicates[built]
-        assert select(where=raw).where is raw
+    def test_built_where_pass_through_untouched(self):
+        """Already-built where is returned as-is."""
+        where_out = where(field="a", value=1)
+        assert select(where=where_out).where is where_out
 
-    def test_built_predicates_joined_become_values_in_where(self):
-        """Already-built predicates are added as value fields in the where clause."""
-        raw = and_(where(field="a", value=1), where(field="b", value=2))
-        assert select(where={"score:": raw}).where.value is raw
+    def test_built_agg_pass_through_untouched(self):
+        """Already-built agg is returned as-is."""
+        agg_out = agg("score", "any")
+        assert select(where=agg_out).where is agg_out
 
-    def test_built_predicates_aggregated_pass_through_untouched(self):
-        """Already-built predicates are returned as-is."""
-        raw = where("score", agg("a", AggregateOperator.ANY))
-        assert select(where=raw).where == raw
+    def test_built_where_with_agg_right_pass_through_untouched(self):
+        """Already-built where with agg right is returned as-is."""
+        where_agg_right = where("score", agg("a", "any"))
+        assert select(where=where_agg_right).where is where_agg_right
+
+    def test_for_joined_where_left_and_right_pass_through_(self):
+        """A joined predicate landas as the ``value`` of a ``Where``."""
+        where_joined = and_(where(field="a", value=1), where(field="b", value=2))
+        assert select(where={"score:": where_joined}).where.value is where_joined
 
     def test_a_bare_value_expression_is_not_rescued_into_the_where_clause(self):
         """Built non-predicate nodes are judged by Select's unions, not boxed."""
         with pytest.raises(ValidationError, match="does not match"):
-            Query(where=col("a"))
+            select(where=col("a"))
 
     @pytest.mark.parametrize(
         ("raw", "operator", "value", "expected_column"),
@@ -251,14 +251,8 @@ class TestFlatConfigDisambiguation:
         assert (configured.field, configured.layer_name) == (None, "raw")
         assert named.field == "phenotype"
         #
-        out = select(
-            column={
-                "gene_id": {"table_key": "var"},
-                "feature_type": {"table_key": "var"},
-            }
-        ).column
-        assert {column.field for column in out} == {"gene_id", "feature_type"}
-        assert {column.table_key for column in out} == {"var"}
+        out = select(column={"gene_id": {"table_key": "var"}}).column[0]
+        assert (out.field, out.table_key) == ("gene_id", "var")
 
 
 class TestParseInputs:
@@ -276,13 +270,6 @@ class TestParseInputs:
         assert plan.groupby == (col("phenotype"),)
 
     def test_column_fields_appends_to_an_existing_column(self):
-        """A flattened extra column joins the explicit ``column`` tuple, in order.
-
-        ``Query``'s flat keyword form routes through the same merge: any
-        keyword that is not ``column``/``where``/``groupby`` becomes
-        ``column_fields``.
-        """
+        """A flattened extra column joins the explicit ``column`` tuple, in order."""
         plan = _ParseQueryInput.parse_inputs(column="a", column_fields={"field": "b"})
         assert plan.column == (col("a"), col("b"))
-        #
-        assert Query(column="a", field="b").map.column == (col("a"), col("b"))

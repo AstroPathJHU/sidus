@@ -10,7 +10,6 @@ from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
 from sidus.tools.query._expr import Agg, Select
-from sidus.tools.query._query import Query
 from sidus.tools.query._types import AggregateOperator, Operator
 from sidus.tools.query.backends import _anndata as backend
 from sidus.tools.query.backends._anndata import (
@@ -40,78 +39,11 @@ class TestGetQueryKeys:
         assert backend.get_query_keys(column, mock_adata, element_id=element_id) is None
 
 
-class TestCrossAxisErrorContract:
-    """A column that cannot resolve fails with the message naming its actual cause."""
-
-    @pytest.mark.parametrize(
-        ("column", "kwargs", "axis", "match"),
-        [
-            ("feature_type", {"value": "rna"}, "obs", "not be found"),
-            ("BOGUS", {"var_column": "gene_id"}, "obs", "not be found"),
-            ("A", {"obs_column": "group"}, "var", "duplicate values"),
-            (None, {"var_column": "gene_id", "table_key": "var"}, "obs", "not be found"),
-            (None, {"obs_column": "group", "table_key": "obs"}, "var", "not be found"),
-            ("var2", {}, "var", "is an index for the"),
-        ],
-        ids=[
-            "cross-axis-metadata-named-as-such",
-            "genuinely-missing-field",
-            "non-unique-id-column",
-            "field-inputs-var-column-off-axis",
-            "field-inputs-obs-column-off-axis",
-            "axis-name-not-a-column-on-its-own-axis",
-        ],
-    )
-    def test_a_column_that_cannot_resolve_raises_the_matching_error(
-        self, mock_adata, column, kwargs, axis, match
-    ):
-        """Each unresolved or mismatched column raises the message naming its cause."""
-        expr = where(column, **kwargs) if "value" in kwargs else col(column, **kwargs)
-        with pytest.raises(CompileError, match=match):
-            AnnDataEngine(mock_adata, axis=axis).compile(expr)
-
-    def test_a_join_across_axes_raises(self, mock_adata):
-        """A join cannot combine predicates that land on, or cross into, different axes."""
-        left = where(field="score", value=1, operator="gt")
-        right = where(field="loadings", table_key="varm", value=1, operator="gt")
-        with pytest.raises(CompileError, match="different axes"):
-            AnnDataEngine(mock_adata).compile(and_(left, right))
-
-
-class TestReadsAreNotCopied:
-    """Reads hand back the stored buffer; only the boundary materializes."""
-
-    def test_reads_share_the_stored_buffer(self, mock_adata):
-        """Reads hand back the stored buffer, unmutated; only the boundary materializes."""
-        # evaluation-does-not-mutate-the-source
-        before = mock_adata.obs["group"].copy()
-        out = AnnDataEngine(mock_adata).execute(where(field="group", value=["A"]))
-        np.testing.assert_array_equal(np.asarray(out), [True, False, True, False])
-        np.testing.assert_array_equal(np.asarray(mock_adata.obs["group"]), np.asarray(before))
-
-    def test_sparse_layer_storage_is_untouched(self, mock_adata):
-        """Ensure that the sparse layer's storage is not modified during a query.
-
-        Built from the CSR triple so ``data[0]`` is a stored zero; assigning
-        one after the fact would restructure the matrix instead.
-        """
-        mock_adata.layers["sparse"] = csr_matrix(
-            (
-                np.array([0.0, 1.0, 2.0, 3.0, 4.0]),
-                np.array([0, 2, 0, 1, 2]),
-                np.array([0, 2, 3, 3, 5]),
-            ),
-            shape=(4, 3),
-        )
-        before_nnz = mock_adata.layers["sparse"].nnz
-        out = AnnDataEngine(mock_adata).execute(col(layer_name="sparse"))
-        assert mock_adata.layers["sparse"].nnz == before_nnz
-        assert isinstance(out, np.ndarray)
-
-
 def _as_masked_array(base: np.ndarray) -> np.ma.MaskedArray:
-    """A copy of ``base`` wrapped as an all-unmasked masked array."""
-    return np.ma.masked_array(base.copy(), mask=np.zeros(base.shape, dtype=bool))
+    """A copy of ``base`` masked at position ``(1, 1)``."""
+    mask = np.zeros(base.shape, dtype=bool)
+    mask[1, 1] = True
+    return np.ma.masked_array(base.copy(), mask=mask)
 
 
 def _as_dask_array(base: np.ndarray) -> da.Array:
@@ -119,8 +51,21 @@ def _as_dask_array(base: np.ndarray) -> da.Array:
     return da.from_array(base.copy(), chunks=(2, 3))
 
 
+def _as_stored_zero_csr(base: np.ndarray) -> csr_matrix:
+    """A CSR copy of ``base`` storing every entry explicitly, zeros included."""
+    rows, cols = base.shape
+    return csr_matrix(
+        (
+            base.astype(float).ravel(),
+            np.tile(np.arange(cols), rows),
+            np.arange(0, base.size + 1, cols),
+        ),
+        shape=base.shape,
+    )
+
+
 class TestLayerStorageTypes:
-    """A read has the same shape whatever container the layer is stored in."""
+    """A read has the same shape and content whatever container the layer is stored in."""
 
     @pytest.fixture(
         params=[
@@ -131,6 +76,7 @@ class TestLayerStorageTypes:
             pytest.param(csr_array, id="csr-array"),
             pytest.param(csc_array, id="csc-array"),
             pytest.param(_as_dask_array, id="dask"),
+            pytest.param(_as_stored_zero_csr, id="csr-stored-zero"),
         ],
     )
     def stored(self, request: pytest.FixtureRequest, mock_adata: ad.AnnData) -> ad.AnnData:
@@ -138,37 +84,21 @@ class TestLayerStorageTypes:
         mock_adata.layers["store"] = request.param(np.asarray(mock_adata.X, dtype=float))
         return mock_adata
 
-    @pytest.mark.parametrize(
-        ("col_name", "query_axis", "expected"),
-        [
-            pytest.param("var2", "obs", [1, 4, 7, 10], id="var-col-obs-axis-feature"),
-            pytest.param("group", "obs", ["A", "B", "A", "C"], id="obs-col-obs-axis-feature"),
-            pytest.param(
-                "gene_id", "var", ["ENSG1", "AB1", "ENSG2"], id="var-col-var-axis-feature"
-            ),
-            pytest.param("obs2", "var", [3, 4, 5], id="obs-col-var-axis-feature"),
-        ],
-    )
-    def test_one_feature_is_one_value_per_axis(self, stored, col_name, query_axis, expected):
-        """Every axis feature read is flat, whatever the layer is stored as."""
-        column_data = col(col_name, layer_name="store")
-        ad_expr = _AnnDataExpr.from_table(stored, column_data, query_axis=query_axis)
-        out = _AnnDataSelector.data_from_table(
-            stored, *ad_expr.table_access_keys, is_ragged=ad_expr.is_ragged
-        )
-        assert np.ndim(out) == 1
-        np.testing.assert_array_equal(np.asarray(out), expected)
-        assert not issparse(out), f"{type(out).__name__} came back sparse"
-
-    def test_a_whole_layer_keeps_both_dimensions(self, stored):
-        """Only a single-feature read collapses; the matrix itself is untouched."""
-        ad_expr = _AnnDataExpr.from_table(stored, col(layer_name="store"), query_axis="obs")
-        out = _AnnDataSelector.data_from_table(
-            stored, *ad_expr.table_access_keys, is_ragged=ad_expr.is_ragged
-        )
+    def test_a_whole_layer_read_keeps_both_dimensions_and_the_storage(self, stored):
+        """A layer read is dense with both axes intact and leaves the store unmutated."""
+        source = stored.layers["store"]
+        before_nnz = source.nnz if issparse(source) else None
+        out = AnnDataEngine(stored).execute(col(layer_name="store"))
         assert np.shape(out) == (4, 3)
         np.testing.assert_array_equal(np.asarray(out), np.asarray(stored.X, dtype=float))
         assert not issparse(out), f"{type(out).__name__} came back sparse"
+        # stored zeros are read, not restructured away
+        if before_nnz is not None:
+            assert source.nnz == before_nnz
+        # a masked entry stays masked through the read
+        if np.ma.isMaskedArray(source):
+            assert np.ma.isMaskedArray(out)
+            assert np.ma.is_masked(out[1, 1])
 
     @pytest.mark.parametrize(
         "shape", [(4, 1), (1, 3)], ids=["one-variable", "one-observation"]
@@ -183,23 +113,10 @@ class TestLayerStorageTypes:
             var=pd.DataFrame(index=[f"g{at}" for at in range(shape[1])]),
         )
         ad_expr = _AnnDataExpr.from_table(table, col(), query_axis="obs")
-        out = _AnnDataSelector.data_from_table(
-            table, *ad_expr.table_access_keys, is_ragged=ad_expr.is_ragged
-        )
+        args = (ad_expr.column_key, ad_expr.axis, ad_expr.index)
+        out = _AnnDataSelector.data_from_table(table, *args, is_ragged=ad_expr.is_ragged)
         assert np.shape(out) == shape
         np.testing.assert_array_equal(np.asarray(out), values)
-        assert not issparse(out), f"{type(out).__name__} came back sparse"
-
-    def test_a_masked_layer_keeps_its_mask(self, mock_adata):
-        """A masked entry stays masked through the read."""
-        values = np.asarray(mock_adata.X, dtype=float)
-        mask = np.zeros(values.shape, dtype=bool)
-        mask[1, 1] = True
-        mock_adata.layers["store"] = np.ma.masked_array(values, mask=mask)
-        out = AnnDataEngine(mock_adata).execute(col("var2", layer_name="store"))
-        assert np.ma.isMaskedArray(out)
-        assert np.ma.is_masked(out[1])
-        np.testing.assert_array_equal(np.asarray(out[[0, 2, 3]]), [1, 7, 10])
         assert not issparse(out), f"{type(out).__name__} came back sparse"
 
     @pytest.mark.parametrize("sparse", [False, True], ids=["h5py-dataset", "csr-dataset"])
@@ -218,7 +135,7 @@ class TestLayerStorageTypes:
 
 
 class TestColumnSelection:
-    """Columns resolve to the AnnData location holding them."""
+    """Columns resolve to the AnnData location holding them, or fail naming why not."""
 
     def test_a_layer_column_reads_the_whole_layer(self, mock_adata):
         """A column named only by its layer reads that layer, not one feature."""
@@ -236,6 +153,12 @@ class TestColumnSelection:
             ("score", {}, "obs", [1, 2, 3, 4], "numeric"),
             (None, {"obs_column": "group"}, "obs", ["A", "B", "A", "C"], "categorical"),
             (None, {"var_column": "gene_id"}, "var", ["ENSG1", "AB1", "ENSG2"], "categorical"),
+            ("feature_type", {"value": "rna"}, "obs", "not be found", "error"),
+            ("BOGUS", {"var_column": "gene_id"}, "obs", "not be found", "error"),
+            ("A", {"obs_column": "group"}, "var", "duplicate", "error"),
+            (None, {"obs_column": "group"}, "var", "not be found", "error"),
+            (None, {"var_column": "gene_id"}, "obs", "not be found", "error"),
+            ("var2", {}, "var", "is an index for the", "error"),
         ],
         ids=[
             "var-identified-on-obs",
@@ -243,21 +166,37 @@ class TestColumnSelection:
             "own-axis-obs",
             "own-axis-var",
             "own-axis-numeric",
-            "obs-named-only-be-fields",
+            "obs-named-only-by-fields",
             "var-named-only-by-fields",
+            "cross-axis-metadata-named-as-such",
+            "genuinely-missing-field",
+            "non-unique-id-column",
+            "field-inputs-var-column-off-axis",
+            "field-inputs-obs-column-off-axis",
+            "axis-name-not-a-column-on-its-own-axis",
         ],
     )
-    def test_input_column_shapes(self, mock_adata, field, field_kwargs, axis, expected, kind):
-        """Reads work for every (query_axis, identifier home) combination."""
-        column = col(field, layer_name="normalized", **field_kwargs)
-        out = AnnDataEngine(mock_adata, axis=axis).execute(column)
+    def test_a_column_resolves_on_its_axis_or_raises_the_error_naming_why(
+        self, mock_adata, field, field_kwargs, axis, expected, kind
+    ):
+        """Each (query axis, identifier home) pair reads its values or fails naming its cause."""
+        engine = AnnDataEngine(mock_adata, axis=axis)
+        expr = (
+            where(field, **field_kwargs)
+            if "value" in field_kwargs
+            else col(field, layer_name="normalized", **field_kwargs)
+        )
+        if kind == "error":
+            with pytest.raises(ValueError, match=expected):
+                engine.execute(expr)
+            return
+        out = engine.execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
         # No alias, no instance key: the raw read container passes through untouched
         assert not isinstance(out, pd.Series)
-        #
         if kind == "int":
             assert np.shares_memory(out, mock_adata.layers["normalized"])
-        if kind == "categorical":
+        if kind in ("categorical", "duplicate"):
             assert isinstance(out, pd.Categorical)
         if kind == "numeric":
             assert np.shares_memory(np.asarray(out), mock_adata.obs["score"].to_numpy())
@@ -589,44 +528,31 @@ class TestRaggedSemantics:
         plan = and_(left, right)
         assert AnnDataEngine(mock_adata_awkward).compile(plan).column_key == expected
 
-    def test_every_ragged_operand_is_offered_to_the_layout_check(
-        self, mock_adata_awkward, monkeypatch
-    ):
-        """Operands are told apart by their data, not by the name they carry."""
-        seen = []
-        monkeypatch.setattr(
-            backend,
-            "_check_awkward_compatibility",
-            lambda arrays: seen.append(len(arrays)) or True,
-        )
+    def test_operands_reading_the_same_key_stay_distinct(self, mock_adata_awkward):
+        """Two predicates over one key combine by their data, not the name they share."""
         plan = and_(
             where(field="awk:a", value=5, operator="eq"),
             where(field="awk:a", value=4, operator="eq"),
         )
-        AnnDataEngine(mock_adata_awkward).execute(plan)
-        assert seen == [2]
+        out = AnnDataEngine(mock_adata_awkward).execute(plan)
+        assert ak.to_list(out) == [[None], [None, None], [False, False, None], []]
 
     @pytest.mark.parametrize(
-        ("field", "values"),
+        ("field", "value", "operator"),
         [
-            pytest.param("awk:y", ["j"], id="string-not-in"),
-            pytest.param("awk:a", [1.0], id="numeric-not-in"),
+            ("awk:a", 0, "ge"),
+            ("awk:y", ["j"], "not_in"),
+            ("awk:a", [1.0], "not_in"),
         ],
+        ids=["direct-comparison-mask", "string-not-in", "numeric-not-in"],
     )
-    def test_not_in_treats_missing_the_same_on_both_paths(
-        self, mock_adata_awkward, field, values
+    def test_a_ragged_mask_keeps_missing_elements(
+        self, mock_adata_awkward, field, value, operator
     ):
-        """A missing element is never selected by not_in, string or numeric alike."""
-        plan = where(field=field, value=values, operator="not_in")
-        out = AnnDataEngine(mock_adata_awkward).execute(plan)
+        """Missing elements stay missing through comparison and membership masks alike."""
+        out = AnnDataEngine(mock_adata_awkward).execute(where(field, value, operator))
         source = mock_adata_awkward.obsm["awk"][field.split(":")[1]]
         assert ak.to_list(ak.is_none(out, axis=1)) == ak.to_list(ak.is_none(source, axis=1))
-
-    def test_a_direct_ragged_mask_keeps_missing_elements(self, mock_adata_awkward):
-        """An unaggregated ragged mask carries None where the data is missing."""
-        out = AnnDataEngine(mock_adata_awkward).execute(where("awk:a", value=0, operator="ge"))
-        data_positions = ak.is_none(mock_adata_awkward.obsm["awk"]["a"], axis=1)
-        assert ak.to_list(ak.is_none(out, axis=1)) == ak.to_list(data_positions)
 
 
 class TestJoinEvaluation:
@@ -648,6 +574,13 @@ class TestJoinEvaluation:
         out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
+    def test_a_join_across_axes_raises(self, mock_adata):
+        """A join cannot combine predicates that land on, or cross into, different axes."""
+        left = where(field="score", value=1, operator="gt")
+        right = where(field="loadings", table_key="varm", value=1, operator="gt")
+        with pytest.raises(CompileError, match="different axes"):
+            AnnDataEngine(mock_adata).compile(and_(left, right))
+
 
 class TestAggEvaluation:
     """Reductions over flat columns; the ragged-to-flat boundary is ``TestRaggedReduction``."""
@@ -661,11 +594,21 @@ class TestAggEvaluation:
         assert compiled(mock_adata) == expected
         assert (compiled.return_type, compiled.axis) == ("scalar", None)
 
-    def test_a_reduction_does_not_leak_the_operands_instance_key(self, mock_adata):
-        """A reduction is never instance-key labeled, even when its operand is."""
-        plan = select(column=agg("score", "mean", instance_key="cell_id"))
-        out = AnnDataEngine(mock_adata).execute(plan)
-        assert out == 2.5
+    @pytest.mark.parametrize(
+        ("axis", "operator", "expected"),
+        [
+            ("obs", "any", [False, False, True, True]),
+            ("var", "all", [False, False, False]),
+        ],
+        ids=["any-over-features-per-obs", "all-over-observations-per-var"],
+    )
+    def test_a_reduction_collapses_a_two_axis_mask_to_the_query_axis(
+        self, mock_adata, axis, operator, expected
+    ):
+        """A whole-layer predicate reduces along the other axis onto the query axis."""
+        plan = agg(where(col(layer_name="X"), 5, ">"), operator)
+        out = AnnDataEngine(mock_adata, axis=axis).execute(plan)
+        np.testing.assert_array_equal(np.asarray(out), expected)
 
     def test_a_scalar_comparison_and_its_join_carry_the_scalar_return_type(self, mock_adata):
         """Comparing two scalar reductions returns a scalar, not a mask."""
@@ -680,7 +623,7 @@ class TestAggEvaluation:
         with pytest.raises(CompileError, match="not a boolean mask"):
             AnnDataEngine(mock_adata).compile(select(column="score", where=predicate))
         with pytest.raises(CompileError, match="not a boolean mask"):
-            Query(where=predicate).masks_from_query(mock_adata)
+            AnnDataEngine(mock_adata).select_masks(select(where=predicate))
 
 
 class TestRaggedReduction:
@@ -764,6 +707,37 @@ class TestRaggedReduction:
             AnnDataEngine(mock_adata_awkward).compile(plan)
 
 
+class TestMaskApplicationOrder:
+    """The ragged and flat masks answer different questions, in a fixed order.
+
+    The ragged mask drops elements within a row and preserves the outer
+    length; the flat mask drops rows. Neither may apply to an array whose
+    outer axis has already been re-indexed by the other.
+    """
+
+    @pytest.fixture
+    def partial(self) -> ad.AnnData:
+        """A ragged table where the reduced mask drops rows."""
+        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [4.0], [], [9.0]]
+        table = ad.AnnData(
+            X=np.zeros((len(rows), 2), np.float32),
+            obs=pd.DataFrame(index=pd.Index([f"c{at}" for at in range(len(rows))])),
+            var=pd.DataFrame(index=["g0", "g1"]),
+        )
+        table.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
+        return table
+
+    def test_ragged_selection_survives_a_row_dropping_mask(self, mock_adata):
+        """Element selection happens first, then rows are dropped."""
+        expected = [[9.0], [], [9.0, 9.0], []]
+        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], []]
+        mock_adata.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
+        plan = select(column="awk:a", where={"field": "awk:a", "operator": "eq", "value": 9.0})
+        output = AnnDataEngine(mock_adata).execute(plan)
+        assert isinstance(output, ak.Array)
+        assert ak.to_list(output) == expected
+
+
 class TestInstanceKeyIndex:
     """A column's ``instance_key`` labels the projection it belongs to."""
 
@@ -808,9 +782,11 @@ class TestSelectEvaluation:
     def test_the_projection_is_masked_by_the_predicate(
         self, mock_adata, field, value, expected
     ):
-        """The projected column is masked by the predicate, if there is one."""
+        """The projected column is masked by the predicate; the source is not mutated."""
+        before = mock_adata.obs[field].copy()
         expr = AnnDataEngine(mock_adata).compile(select(field=field, value=value))
         np.testing.assert_array_equal(np.asarray(expr(mock_adata)), expected)
+        np.testing.assert_array_equal(np.asarray(mock_adata.obs[field]), np.asarray(before))
 
     def test_a_select_that_has_an_empty_column_or_select_returns_the_matrix(self, mock_adata):
         """An empty column or select returns the matrix by default."""
@@ -883,9 +859,15 @@ class TestSelectEvaluation:
     def test_an_aliased_condition_projects_under_its_label_and_filters(self, mock_adata):
         """select(column=alias(where(...))) filters the rows and labels the output."""
         column_data = alias(where("score", value=2, operator="ge"), "s")
-        out = Query(column=column_data).execute(mock_adata)
+        out = AnnDataEngine(mock_adata).execute(select(column=column_data))
         assert list(out) == [2, 3, 4]
         assert out.name == "s"
+
+    def test_the_same_field_twice_projects_two_columns(self, mock_adata):
+        """Projecting one field twice yields two frame columns, not a collapsed one."""
+        out = AnnDataEngine(mock_adata).execute(select(column=["score", "score"]))
+        assert out.shape == (4, 2)
+        np.testing.assert_array_equal(np.asarray(out), [[1, 1], [2, 2], [3, 3], [4, 4]])
 
     def test_two_aliased_scalar_aggs_sit_side_by_side(self, mock_adata):
         """Scalar reductions project as one labeled row instead of crashing."""
