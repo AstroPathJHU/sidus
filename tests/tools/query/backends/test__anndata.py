@@ -247,7 +247,7 @@ class TestColumnSelection:
             "var-named-only-by-fields",
         ],
     )
-    def test_input_column_shapes(self, mock_adata, field, field_kwargs, axis, expected):
+    def test_input_column_shapes(self, mock_adata, field, field_kwargs, axis, expected, kind):
         """Reads work for every (query_axis, identifier home) combination."""
         column = col(field, layer_name="normalized", **field_kwargs)
         out = AnnDataEngine(mock_adata, axis=axis).execute(column)
@@ -255,11 +255,11 @@ class TestColumnSelection:
         # No alias, no instance key: the raw read container passes through untouched
         assert not isinstance(out, pd.Series)
         #
-        if field == "int":
+        if kind == "int":
             assert np.shares_memory(out, mock_adata.layers["normalized"])
-        if field == "categorical":
+        if kind == "categorical":
             assert isinstance(out, pd.Categorical)
-        if field == "numeric":
+        if kind == "numeric":
             assert np.shares_memory(np.asarray(out), mock_adata.obs["score"].to_numpy())
 
     def test_an_alias_labels_the_output_without_changing_its_values(self, mock_adata):

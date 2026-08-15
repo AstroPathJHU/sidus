@@ -92,46 +92,35 @@ class TestParseWhereLogicalGroups:
     """Explicit ``and``/``or``/``not`` groupings."""
 
     @pytest.mark.parametrize(
-        ("raw_key", "expected", "operand_operators"),
+        ("raws", "expected", "operand_operators"),
         [
-            pytest.param("and", LogicalOperator.AND, (None, None), id="and"),
-            pytest.param("or", LogicalOperator.OR, (None, None), id="or"),
-            pytest.param(
-                "nested",
-                LogicalOperator.AND,
+            ({"and": [{"a": 1}, {"b": 2}]}, "and", (None, None)),
+            ({"or": [{"a": 1}, {"b": 2}]}, "or", (None, None)),
+            (
+                {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
+                "or",
                 (None, LogicalOperator.OR),
-                id="groupings-nest-to-any-depth",
             ),
-            pytest.param(
-                "sibling-keys",
-                LogicalOperator.AND,
-                (None, None),
-                id="sibling-keys-imply-and",
-            ),
-            pytest.param(
-                "mixed-shapes",
-                LogicalOperator.OR,
-                (None, None, None),
-                id="sequence-of-mixed-shapes-becomes-or",
-            ),
+            ({"immune": True, "phenotype": "CD8"}, "and", (None, None)),
+            (["a", {"b": 2}, where(field="c", value=3)], "or", (None, None, None)),
+        ],
+        ids=[
+            "and",
+            "or",
+            "groupings-nest-to-any-depth",
+            "sibling-keys-imply-and",
+            "sequence-of-mixed-shapes-becomes-or",
         ],
     )
-    def test_groupings_combine_their_operands(self, raw_key, expected, operand_operators):
+    def test_groupings_combine_their_operands(self, raws, expected, operand_operators):
         """A logical key groups its contents; a bare sequence is an alternative.
 
         Input shapes may be mixed within one sequence -- a bare name, a mapping
         and an already-built predicate all normalize before combining. Sibling
         field keys with no logical key of their own imply an ``and``.
         """
-        raws = {
-            "and": {"and": [{"a": 1}, {"b": 2}]},
-            "or": {"or": [{"a": 1}, {"b": 2}]},
-            "nested": {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
-            "sibling-keys": {"immune": True, "phenotype": "CD8"},
-            "mixed-shapes": ["a", {"b": 2}, where(field="c", value=3)],
-        }
-        out = select(where=raws[raw_key]).where
-        assert out.operator == expected
+        out = select(where=raws).where
+        assert out.operator == LogicalOperator(expected)
         assert (
             tuple(
                 (operand.operator if isinstance(operand, Join) else None)
@@ -223,27 +212,24 @@ class TestFlatConfigDisambiguation:
     @pytest.mark.parametrize(
         ("raw", "column_fields", "expected_value", "expected_operator"),
         [
-            pytest.param(
-                {"layer_name": "raw"},
-                {"layer_name": "raw"},
-                None,
-                Operator.EQ,
-                id="addressing-only",
-            ),
-            pytest.param(
+            ({"layer_name": "raw"}, {"layer_name": "raw"}, None, Operator.EQ),
+            (
                 {"layer_name": "raw", "value": 1, "operator": "gt"},
                 {"layer_name": "raw"},
                 1,
                 Operator.GT,
-                id="addressing-plus-comparison",
             ),
-            pytest.param(
+            (
                 {"field": "gene", "value": "A", "table_key": "var", "layer_name": "raw"},
                 {"field": "gene", "table_key": "var", "layer_name": "raw"},
                 "A",
                 Operator.EQ,
-                id="field-plus-other-addressing-keys",
             ),
+        ],
+        ids=[
+            "addressing-only",
+            "addressing-plus-comparison",
+            "field-plus-other-addressing-keys",
         ],
     )
     def test_addressing_keys_configure_a_column(
