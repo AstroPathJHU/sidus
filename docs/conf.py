@@ -66,13 +66,14 @@ intersphinx_mapping = {
     "dask": ("https://docs.dask.org/en/stable", None),
     "datashader": ("https://datashader.org", None),
     "geopandas": ("https://geopandas.org/en/stable", None),
+    "holoviews": ("https://holoviews.org/", None),
     "matplotlib": ("https://matplotlib.org/stable", None),
     "nibabel": ("https://nipy.org/nibabel/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
     "packaging": ("https://packaging.pypa.io/en/stable", None),
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
-    "pydantic": ("https://pydantic.dev/docs/validation/latest/objects.inv", None),
+    "pydantic": ("https://pydantic.dev/docs/validation/latest", None),
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),
@@ -107,13 +108,19 @@ html_theme_options = {
     "footer_start": ["copyright"],
     "footer_end": ["version", "last-updated"],
     "icon_links": [
-        {"name": "GitHub", "url": github_url, "icon": "fa-brands fa-github", "type": "fontawesome"},
+        {
+            "name": "GitHub",
+            "url": github_url,
+            "icon": "fa-brands fa-github",
+            "type": "fontawesome",
+        },
     ],
 }
 #
 autosummary_generate = False  # sphinx.ext.autosummary
 #
 myst_enable_extensions = ["colon_fence", "deflist"]
+nb_execution_mode = "off"
 suppress_warnings = ["mystnb.unknown_mime_type", "mystnb.exec"]
 #
 # -- Options for autosectionlabel --------------------------------------------

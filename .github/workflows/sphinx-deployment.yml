@@ -51,3 +51,4 @@ jobs:
       uses: sphinx-notes/pages@v3
       with:
         checkout: false
+        pyproject_group: docs

@@ -16,7 +16,7 @@ users to write queries using the programmatic constructors in :mod:`~.dsl` or as
 strings, mappings, or lists. The nodes themselves only contain the
 normalization each node owes itself. For example, :class:`~.Where` canonicalizes its
 operator and value, then folds a flattened configuration
-into a :class:`~.Column`, and :meth:`~.Select` moves a column-level
+into a :class:`~.Column`, and :class:`~.Select` moves a column-level
 condition out of the projection and into the filter.
 
 Every node is frozen and forbids unknown keys, so a validated tree is a value:

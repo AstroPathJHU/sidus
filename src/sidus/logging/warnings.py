@@ -4,7 +4,7 @@ import functools
 import io
 import logging
 import warnings
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from sidus.logging._log_constants import LOGDEFS, WARN
@@ -35,11 +35,11 @@ def sidus_warning(_logger: logging.Logger = sidus_logger) -> Generator[None, Non
 
 
 def deprecated_function(
-    new_function: callable, _logger: logging.Logger = sidus_logger
-) -> callable:
+    new_function: Callable, _logger: logging.Logger = sidus_logger
+) -> Callable:
     """Decorator to mark a function as deprecated."""
 
-    def decorator(func: callable) -> callable:
+    def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> None:
             with sidus_warning(_logger=_logger):
@@ -57,10 +57,10 @@ def deprecated_function(
 
 def deprecated_arg_name(
     aliases: dict[str, str], _logger: logging.Logger = sidus_logger
-) -> callable:
+) -> Callable:
     """Decorator to mark a argument as deprecated."""
 
-    def decorator(func: callable) -> callable:
+    def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> None:
             for name, alia in aliases.items():

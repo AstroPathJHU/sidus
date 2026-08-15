@@ -129,8 +129,8 @@ def update_sidus_attrs(
     :attr:`~anndata.AnnData.uns`.
 
     :term:`sidus_attributes` keys:
-        - :term:`datatype`
-        - :term:`modality`
+        - :term:`datatype_key`
+        - :term:`modality_key`
         - :term:`merged_key` (defaults to "merged")
         - :term:`sampleid_key`
 
@@ -141,7 +141,7 @@ def update_sidus_attrs(
     Args:
         sdata: A :class:`~spatialdata.SpatialData` to update.
         table_name: The table key to work on.
-        sampleid: If added will be appended with " _  ``datatypey``" and
+        sampleid: If added will be appended with " _  ``datatype``" and
             prepended with "sampleid _ ". The table will be renamed to this
             if not already set to this or the name without "sampleid _ ".
         datatype: A value specifying the ``datatype``. This will be added

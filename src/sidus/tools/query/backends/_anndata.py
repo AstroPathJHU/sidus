@@ -67,7 +67,7 @@ def get_query_keys(
 
     Raises:
         CompileError: If ``strict`` and either fails, names the ``column``, ``table``,
-        ``table_name`` and ``dtype`` that were asked for.
+            ``table_name`` and ``dtype`` that were asked for.
     """
     if (None in (element_id, column.table_name) or element_id == column.table_name) and (
         None in (get_sidus_keys(table)[0], column.dtype)
@@ -265,8 +265,8 @@ class _AnnDataSelector:
             is_ragged: Whether the data is ragged.
 
         Returns:
-            The values, not copied: a pandas extension array for metadata, an
-            array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
+            The uncopied values selected returned as a pandas extension array for
+            metadata, a array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
         """
         if is_ragged:
             return _get_awkward_field_from_iter(column_key, table=table)
@@ -568,8 +568,8 @@ class _AggEvaluator:
             query_axis: The axis the result aligns to.
 
         Returns:
-            The reduced result: a numpy array with one value per row for a ragged operand, an
-            array along ``query_axis`` for an unaligned mask, and a scalar for an operand
+            The reduced result as a numpy array with one value per row for a ragged operand,
+            an array along ``query_axis`` for an unaligned mask, and a scalar for an operand
             that is already flat.
         """
         if isinstance(data, ak.Array):

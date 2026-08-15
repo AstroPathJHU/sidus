@@ -48,3 +48,4 @@ jobs:
       with:
         checkout: false
         publish: false
+        pyproject_group: docs
