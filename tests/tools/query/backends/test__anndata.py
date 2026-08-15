@@ -729,8 +729,8 @@ class TestMaskApplicationOrder:
 
     def test_ragged_selection_survives_a_row_dropping_mask(self, mock_adata):
         """Element selection happens first, then rows are dropped."""
-        expected = [[9.0], [], [9.0, 9.0], []]
-        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], []]
+        expected = [[9.0], [], [9.0, 9.0]]
+        rows = [[1.0, 9.0], [2.0], [9.0, 3.0, 9.0], [9.0]]
         mock_adata.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
         plan = select(column="awk:a", where={"field": "awk:a", "operator": "eq", "value": 9.0})
         output = AnnDataEngine(mock_adata).execute(plan)
