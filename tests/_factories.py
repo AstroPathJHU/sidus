@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 from multiscale_spatial_image import to_multiscale
+from scipy.sparse import csr_matrix
 from shapely.geometry import Polygon
 from spatial_image import to_spatial_image
 from spatialdata.models import PointsModel
@@ -511,7 +512,8 @@ class AnnDataConfig:
     instance_prefix: str = f"{sampleid}_cell_"
     #
     x: np.ndarray | None = None
-    layers: Mapping[str, np.ndarray] | None = None
+    layers: str | Mapping[str, np.ndarray] | None = "normalized"
+    as_csr_matrix: bool = False
     #
     obs_cols: str | tuple | list | dict[str, list] = "total_counts"
     obs_names: list[str] | None = None
@@ -532,32 +534,91 @@ class AnnDataConfig:
 
     def __post_init__(self):
         #
+        if self.x is None:
+            values = np.arange(self.n_cells * self.n_vars).reshape(self.n_cells, self.n_vars)
+            self.x = csr_matrix(values) if self.as_csr_matrix else values
+        self.layers = self.get_layers(self.layers, self.n_cells, self.n_vars)
+        #
         if self.obs_names is None:
             self.obs_names = [f"obs{i + 1}" for i in range(self.n_cells)]
-        if self.var_names is None:
-            self.var_names = [f"var{i + 1}" for i in range(self.n_vars)]
-        if self.x is None:
-            self.x = np.arange(self.n_cells * self.n_vars).reshape(self.n_cells, self.n_vars)
-        if self.layers is None:
-            self.layers = {
-                "normalized": np.arange(100, 100 + self.n_cells * self.n_vars).reshape(
-                    self.n_cells, self.n_vars
-                )
-            }
         if self.obsm is None:
             self.obsm = {"embedding": np.arange(2 * self.n_cells).reshape(self.n_cells, 2)}
-        if self.varm is None:
-            self.varm = {"loadings": np.arange(2 * self.n_vars).reshape(self.n_vars, 2)}
         if self.obsp is None:
             self.obsp = {
                 "obsp_matrix": np.arange(self.n_cells**2).reshape(self.n_cells, self.n_cells)
             }
+        #
+        if self.var_names is None:
+            self.var_names = [f"var{i + 1}" for i in range(self.n_vars)]
+        if self.varm is None:
+            self.varm = {"loadings": np.arange(2 * self.n_vars).reshape(self.n_vars, 2)}
         if self.varp is None:
             self.varp = {
                 "varp_matrix": np.arange(self.n_vars**2).reshape(self.n_vars, self.n_vars)
             }
         if self.uns is None:
             self.uns = {"uns_data": np.arange(10).reshape(2, 5)}
+
+    @staticmethod
+    def get_layers(
+        layers: str | Mapping[str, np.ndarray] | None, n_cells: int, n_vars: int
+    ) -> dict:
+        """Get the layers configuration for the AnnData object."""
+        if layers is None:
+            return {}
+        if isinstance(layers, str):
+            return {layers: np.arange(100, 100 + n_cells * n_vars).reshape(n_cells, n_vars)}
+        #
+        return {
+            k: np.arange(
+                100 + i * n_cells * n_vars,
+                100 + (i + 1) * n_cells * n_vars,
+            ).reshape()
+            for i, (k, v) in enumerate(layers.items())
+        }
+
+    def _get_col_values(self, n_cells, cols) -> dict[str, list]:
+        """Generate values for obs columns based on configuration."""
+        if isinstance(cols, str):
+            return {cols: [i * 5 for i in range(1, n_cells + 1)]}
+        if isinstance(cols, (list, tuple)):
+            return {col: [i * 5 for i in range(1, n_cells + 1)] for col in cols}
+        if isinstance(cols, dict):
+            return cols
+        msg = "invalid type for obs_cols"
+        raise ValueError(msg)
+
+    def get_col_values(self, table: AnnData, element: str) -> None:
+        """Generate values for obs or var columns based on configuration."""
+        if element == "obs":
+            cols, n_cells = self.obs_cols, self.n_cells
+        elif element == "var":
+            cols, n_cells = self.var_cols, self.n_vars
+        #
+        if cols is None:
+            return
+        #
+        col_values = self._get_col_values(n_cells, cols)
+        for col, vals in col_values.items():
+            if element == "var":
+                table.var[col] = (
+                    pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
+                )
+            else:
+                table.obs[col] = (
+                    pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
+                )
+
+    def get_instance_keys(self, table: AnnData) -> None:
+        """Generate instance keys for obs based on configuration."""
+        if self.instance_key is None:
+            return
+        if self.instance_ids is not None:
+            table.obs[self.instance_key] = pd.Categorical(self.instance_ids)
+        else:
+            table.obs[self.instance_key] = pd.Categorical(
+                [f"{self.instance_prefix}{i + 1}" for i in range(self.n_cells)]
+            )
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData:
@@ -581,33 +642,9 @@ def create_anndata(config: AnnDataConfig) -> AnnData:
         uns=config.uns,
     )
     #
-    var_cols = [config.var_cols] if isinstance(config.var_cols, str) else config.var_cols
-    var_vals = (
-        {col: [i * 5 for i in range(1, config.n_vars + 1)] for col in var_cols}
-        if isinstance(var_cols, list | tuple)
-        else var_cols
-    )
-    for col, vals in var_vals.items():
-        table.var[col] = (
-            pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
-        )
-    #
-    obs_cols = [config.obs_cols] if isinstance(config.obs_cols, str) else config.obs_cols
-    obs_vals = (
-        {col: [i * 5 for i in range(1, config.n_cells + 1)] for col in obs_cols}
-        if isinstance(obs_cols, list | tuple)
-        else obs_cols
-    )
-    for col, vals in obs_vals.items():
-        table.obs[col] = (
-            pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
-        )
-    #
-    table.obs[config.instance_key] = (
-        pd.Categorical([f"{config.instance_prefix}_{i + 1}" for i in range(config.n_cells)])
-        if config.instance_ids is None
-        else pd.Categorical(config.instance_ids)
-    )
+    config.get_col_values(table, "var")
+    config.get_col_values(table, "obs")
+    config.get_instance_keys(table)
     #
     if config.include_awkward:
         if config.awkward_config is None:

@@ -100,23 +100,17 @@ class TestLayerStorageTypes:
             assert np.ma.isMaskedArray(out)
             assert np.ma.is_masked(out[1, 1])
 
-    @pytest.mark.parametrize(
-        "shape", [(4, 1), (1, 3)], ids=["one-variable", "one-observation"]
-    )
-    @pytest.mark.parametrize("sparse", [False, True], ids=["dense", "sparse"])
-    def test_a_degenerate_table_still_reads_as_a_matrix(self, shape, sparse):
+    def test_a_degenerate_table_still_reads_as_a_matrix(self, degenerate_adata):
         """A whole-layer read keeps both axes even when one is length one."""
-        values = np.arange(shape[0] * shape[1]).reshape(shape).astype(float)
-        table = ad.AnnData(
-            X=csr_matrix(values) if sparse else values,
-            obs=pd.DataFrame(index=[f"o{at}" for at in range(shape[0])]),
-            var=pd.DataFrame(index=[f"g{at}" for at in range(shape[1])]),
-        )
-        ad_expr = _AnnDataExpr.from_table(table, col(), query_axis="obs")
+        ad_expr = _AnnDataExpr.from_table(degenerate_adata, col(), query_axis="obs")
         args = (ad_expr.column_key, ad_expr.axis, ad_expr.index)
-        out = _AnnDataSelector.data_from_table(table, *args, is_ragged=ad_expr.is_ragged)
-        assert np.shape(out) == shape
-        np.testing.assert_array_equal(np.asarray(out), values)
+        out = _AnnDataSelector.data_from_table(
+            degenerate_adata, *args, is_ragged=ad_expr.is_ragged
+        )
+        assert np.shape(out) == degenerate_adata.X.shape
+        _x = degenerate_adata.X
+        _x = np.asarray(_x.toarray()) if issparse(_x) else _x
+        np.testing.assert_array_equal(np.asarray(out), np.asarray(_x))
         assert not issparse(out), f"{type(out).__name__} came back sparse"
 
     @pytest.mark.parametrize("sparse", [False, True], ids=["h5py-dataset", "csr-dataset"])
@@ -554,6 +548,16 @@ class TestRaggedSemantics:
         source = mock_adata_awkward.obsm["awk"][field.split(":")[1]]
         assert ak.to_list(ak.is_none(out, axis=1)) == ak.to_list(ak.is_none(source, axis=1))
 
+    def test_ragged_selection_never_drops_where_ever_an_empty_field_is(self, mock_adata):
+        """Element selection happens first, and rows are never dropped."""
+        expected = [[9.0], [], [9.0, 9.0], [9.0]]
+        rows = [[1.0, 9.0], [], [9.0, 3.0, 9.0], [9.0]]
+        mock_adata.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
+        plan = select(column="awk:a", where={"field": "awk:a", "operator": "eq", "value": 9.0})
+        output = AnnDataEngine(mock_adata).execute(plan)
+        assert isinstance(output, ak.Array)
+        assert ak.to_list(output) == expected
+
 
 class TestJoinEvaluation:
     """Boolean combination of flat predicates."""
@@ -705,25 +709,6 @@ class TestRaggedReduction:
         plan = Select(column=(col("group"),), where=predicate)
         with pytest.raises(CompileError, match="Wrap the array input"):
             AnnDataEngine(mock_adata_awkward).compile(plan)
-
-
-class TestMaskApplicationOrder:
-    """The ragged and flat masks answer different questions, in a fixed order.
-
-    The ragged mask drops elements within a row and preserves the outer
-    length; the flat mask drops rows. Neither may apply to an array whose
-    outer axis has already been re-indexed by the other.
-    """
-
-    def test_ragged_selection_survives_a_row_dropping_mask(self, mock_adata):
-        """Element selection happens first, rows are never dropped."""
-        expected = [[9.0], [], [9.0, 9.0], [9.0]]
-        rows = [[1.0, 9.0], [], [9.0, 3.0, 9.0], [9.0]]
-        mock_adata.obsm["awk"] = ak.Array([[{"a": value} for value in row] for row in rows])
-        plan = select(column="awk:a", where={"field": "awk:a", "operator": "eq", "value": 9.0})
-        output = AnnDataEngine(mock_adata).execute(plan)
-        assert isinstance(output, ak.Array)
-        assert ak.to_list(output) == expected
 
 
 class TestInstanceKeyIndex:
