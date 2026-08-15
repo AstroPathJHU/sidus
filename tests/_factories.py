@@ -590,10 +590,8 @@ class AnnDataConfig:
 
     def get_col_values(self, table: AnnData, element: str) -> None:
         """Generate values for obs or var columns based on configuration."""
-        if element == "obs":
-            cols, n_cells = self.obs_cols, self.n_cells
-        elif element == "var":
-            cols, n_cells = self.var_cols, self.n_vars
+        cols = self.obs_cols if element == "obs" else self.var_cols
+        n_cells = self.n_cells if element == "obs" else self.n_vars
         #
         if cols is None:
             return
