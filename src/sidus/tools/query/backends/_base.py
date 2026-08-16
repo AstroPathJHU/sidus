@@ -25,11 +25,14 @@ from sidus.shared._constants import AnnDataCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Expr, Select
 
-type DataT = type
-type EngineExprT = CompiledExpr | type
+type DataGeneric = type
+"""The input data from the query engine"""
+
+type EngineExprGeneric = CompiledExpr | type
+"""THe compiled expression owned by the engine vs. the compiler."""
 
 
-class QueryEngine[DataT, EngineExprT](Protocol):
+class QueryEngine[DataGeneric, EngineExprGeneric](Protocol):
     """The operations the query front end needs from a backend.
 
     An engine owns the table in ``data`` and the join ``axis`` queries align
@@ -41,11 +44,13 @@ class QueryEngine[DataT, EngineExprT](Protocol):
     how each one stores data.
     """
 
-    data: DataT
+    data: DataGeneric
     axis: Literal["obs", "var"]
-    _compiler: BaseQueryCompiler[EngineExprT]
+    _compiler: BaseQueryCompiler[EngineExprGeneric]
 
-    def __init__(self, data: DataT, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
+    def __init__(
+        self, data: DataGeneric, axis: Literal["obs", "var"] = AnnDataCONST.OBS
+    ) -> None:
         """Initialize the query engine with the given data and axis."""
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
@@ -59,12 +64,12 @@ class QueryEngine[DataT, EngineExprT](Protocol):
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` as a :class:`~.Select` restricted to ``sampleid``, when given."""
 
-    def compile(self, expr: Expr) -> EngineExprT:
+    def compile(self, expr: Expr) -> EngineExprGeneric:
         """Lower ``expr`` against this engine's table into a reusable artifact."""
         return self._compiler.compile(expr)
 
     def execute(
-        self, expr: Expr | EngineExprT, data: DataT | None = None
+        self, expr: Expr | EngineExprGeneric, data: DataGeneric | None = None
     ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Compile ``expr`` and run it against ``data``, defaulting to this table."""
         compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr

@@ -103,17 +103,18 @@ class CompiledExpr:
         return self.label or self.field or self.column_key
 
 
-type CompiledExprT = CompiledExpr | type
+type CompiledExprGeneric = CompiledExpr | type
+"""A compiled expression generic passed over the compiler."""
 
 
-class BaseQueryCompiler[CompiledExprT](Protocol):
+class BaseQueryCompiler[CompiledExprGeneric](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Set up so that subclass backends can support as many or as few methods
     as they want. The basic methods are set up to model the ``sidus`` IR.
     For example, a SQL backend may not support ``agg``.
 
-    Generic over the metadata artifact CompiledExprT, so a fully supported
+    Generic over the metadata artifact CompiledExprGeneric, so a fully supported
     backend should subclass the artifact and return it vs returning ``Any``.
 
     Raises:
@@ -131,7 +132,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
 
-    def compile(self, expr: Expr) -> CompiledExprT:
+    def compile(self, expr: Expr) -> CompiledExprGeneric:
         """Lower ``expr`` by dispatching on its ``kind`` discriminator.
 
         The single entry point for a whole tree: ``compile_*`` methods recurse
@@ -148,7 +149,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
             return self._unsupported(expr)
         return method(expr)
 
-    def compile_column(self, expr: Column) -> CompiledExprT:
+    def compile_column(self, expr: Column) -> CompiledExprGeneric:
         """Compile a column reference.
 
         Raises:
@@ -156,7 +157,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_alias(self, expr: Alias) -> CompiledExprT:
+    def compile_alias(self, expr: Alias) -> CompiledExprGeneric:
         """Compile a named expression.
 
         Raises:
@@ -164,7 +165,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_where(self, expr: Where) -> CompiledExprT:
+    def compile_where(self, expr: Where) -> CompiledExprGeneric:
         """Compile a comparison, value may be a literal or an expression.
 
         Raises:
@@ -172,7 +173,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_join(self, expr: Join) -> CompiledExprT:
+    def compile_join(self, expr: Join) -> CompiledExprGeneric:
         """Compile a boolean combination of predicates.
 
         Raises:
@@ -180,7 +181,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_agg(self, expr: Agg) -> CompiledExprT:
+    def compile_agg(self, expr: Agg) -> CompiledExprGeneric:
         """Compile a reduction.
 
         Raises:
@@ -188,7 +189,7 @@ class BaseQueryCompiler[CompiledExprT](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_select(self, expr: Select) -> CompiledExprT:
+    def compile_select(self, expr: Select) -> CompiledExprGeneric:
         """Compile a projection with optional filter and grouping.
 
         Raises:
