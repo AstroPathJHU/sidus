@@ -103,6 +103,9 @@ class CompiledExpr:
         return self.label or self.field or self.column_key
 
 
+type CompiledExprT = CompiledExpr | type
+
+
 class BaseQueryCompiler[CompiledExprT](Protocol):
     """A compiler that rejects every node with a clear message.
 

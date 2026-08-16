@@ -79,7 +79,7 @@ class BaseStrEnumWithAlias(BaseStrEnum):
     of an alias attribute. For example, an enum member might have a value of "eq"
     and an alias of "==" which would both resolve to the same enum member.
 
-    The query operators (:class:`Operator` and :class:`LogicalOperator`), are
+    The query operators (:class:`~.Operator` and :class:`~.LogicalOperator`), are
     examples of usage.
 
     Raises:

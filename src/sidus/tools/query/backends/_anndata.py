@@ -167,7 +167,7 @@ class _AnnDataExpr(CompiledExpr):
             table: The table to resolve against.
             expr: The column being read.
             query_axis: The axis the result aligns to, which determines the output shape of
-            the query. See :class:`~.CompiledExpr` for details on axes resolution.
+                the query. See :class:`~.CompiledExpr` for details on axes resolution.
 
         Returns:
             A resolved instance with keys defined and an identity ``fn`` for

@@ -52,7 +52,7 @@ jobs:
       run: uv run --locked pytest -W ignore::DeprecationWarning
     - name: Install minimal dependencies
       run: |
-        uv lock --resolution lowest-direct --upgrade --group test
+        uv lock --resolution lowest-direct
         uv sync --frozen --no-default-groups --group test
     - name: Run pytest with minimal dependencies
       run: uv run  --frozen pytest

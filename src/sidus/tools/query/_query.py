@@ -20,12 +20,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ModelWrapValidatorHandler,
     PrivateAttr,
     RootModel,
     model_serializer,
     model_validator,
 )
-from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from sidus.shared._constants import DCONST, AnnDataCONST, QueryCONST
 from sidus.tools.query._expr import (
@@ -120,7 +120,7 @@ class Query(RootModel[Select]):
 
     @model_validator(mode="wrap")
     @classmethod
-    def _retain_source_token(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Self:
+    def _retain_source_token(cls, data: Any, handler: ModelWrapValidatorHandler) -> Self:
         """Carry provenance through revalidation of an existing query."""
         query_config: Self = handler(data)
         if isinstance(data, cls):

@@ -37,8 +37,12 @@ classes_to_ignore = [
     "matplotlib.typing.ColorType",
     "numpy.typing.NDArray",
     "Parameters",
+    "bokeh.models.formatters.CustomJSTickFormatter",
 ]
 nitpick_ignore = [("py:class", name) for name in classes_to_ignore]
+nitpick_ignore_regex = [
+    (r"py:.*", r".*\[.*\]"),
+]
 #
 extensions = [
     "sphinx.ext.napoleon",
@@ -72,6 +76,7 @@ intersphinx_mapping = {
     "numpy": ("https://numpy.org/doc/stable/", None),
     "packaging": ("https://packaging.pypa.io/en/stable", None),
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
+    "panel": ("https://panel.holoviz.org/", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest", None),
     "python": ("https://docs.python.org/3", None),

@@ -346,9 +346,8 @@ class Column(ValueExpression):
         passes through.
 
         Raises:
-            ValidationError: If the ``name`` and ``field`` keys disagree. The
-                underlying raise is a ``SidusValueError``, which pydantic wraps
-                because it derives from ``ValueError``.
+            SidusValueError: If the ``name`` and ``field`` keys disagree.
+                ``pydantic`` validators wrap this as a ``ValidationError``.
         """
         if not isinstance(data, dict):
             return data
@@ -620,11 +619,11 @@ class Where(_ColumnClause, PredicateExpression):
         A no-op is exempt: it constrains nothing, so there is no shape to check.
 
         Raises:
-            ValidationError: If the value does not fit the operator -- a
+            OperationInputError: If the value does not fit the operator -- a
                 sequence for ``eq``/``ne``, a non-number for a numerical
                 operator, or anything but a two-number sequence for ``between``.
-                The underlying raise is an ``OperationInputError``, which
-                pydantic wraps because it derives from ``ValueError``.
+                The underlying raise is an ``OperationInputError``.
+                ``pydantic`` validators wrap this as a ``ValidationError``.
         """
         if not isinstance(self.value, Alias | Select) and (
             self.is_noop() or self._is_operator_value_valid()
@@ -895,7 +894,7 @@ class Select(Expr):
             ``where`` carrying any constraint they held.
 
         Raises:
-            ValidationError: If a grouping entry carries a real constraint and
+            SidusValueError: If a grouping entry carries a real constraint and
                 evaluates to a where clause. Raises a ``SidusValueError`` which
                 is propagated as a ``ValidationError`` by ``pydantic``.
         """
