@@ -1,7 +1,7 @@
 """Image Style classes and related utilities for spatial plotting."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -58,26 +58,14 @@ class ImageStyle(SpatialStyleBase):
     """
     Gamma correction factor applied to the image after scaling.
     """
-    linear_width: InitVar[float] = 255.0
+    linear_width: float = 255.0
     """
     Effective width of the linear region around zero for asinh transformation.
     """
-    scaling: InitVar[float] = 1.0
-    """
-    Overall scaling factor applied to the image after asinh transformation.
-    """
-    clip: InitVar[bool] = True
+    clip: bool = True
     """
     Whether to clip the output of the color transformation to [0, 255].
     """
-
-    def __post_init__(self, linear_width: float, scaling: float, clip: bool) -> None:
-        self.ctransform_kwargs = {
-            "linear_width": linear_width,
-            "scaling": scaling,
-            "clip": clip,
-            **self.ctransform_kwargs,
-        }
 
     def scale_from_bbox_and_axes(self, scales: list[str], plot_context: PlotContext) -> str:
         """Get the best resolution provided a bounding box and viewport size.
@@ -199,7 +187,9 @@ class ImageRenderer:
             cmap=self.style.cmap,
             ctransform=self.style.ctransform,
             gamma=self.style.gamma,
-            ctransform_kwargs=self.style.ctransform_kwargs,
+            linear_width=self.style.linear_width,
+            clip=self.style.clip,
+            **self.style.ctransform_kwargs,
         )
         rgb_image = ctransform.get_display_image()
         #

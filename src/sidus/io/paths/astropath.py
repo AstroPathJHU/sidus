@@ -75,7 +75,10 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     ) -> None:
         super().__init__(*args, **kwargs)
         if slideid:
-            self.sample = self.sample.with_name(str(slideid))
+            if self.sampleid in str(self.sample):
+                self.sample = self.sample.with_name(str(slideid))
+            elif slideid not in str(self.sample):
+                self.sample = self.sample / str(slideid)
         #
         if not self.sampleid.isdigit():
             raise InvalidAstroPathSampleIDError(self.sampleid)

@@ -514,7 +514,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         ):
             return None
         #
-        discrete = self._is_discrete(panno).compute()
+        discrete = self._is_discrete(panno)
         self._resolve_cmap(panno, "datashader", discrete=discrete)
         #
         style_cls = self._resolve_datashader_style(discrete=discrete)

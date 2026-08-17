@@ -649,7 +649,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     The transform is approximately::
 
-        f(x) = arcsinh(x / linear_width)
+        f(x) = scaling * arcsinh(x / linear_width)
 
     followed by linear normalization in transformed space::
 
@@ -668,7 +668,6 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     def __init__(
         self,
-        scaling: float = 1.0,
         linear_width: float = 1.0,
         vmin: float | None = None,
         vmax: float | None = None,
@@ -676,26 +675,23 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         channel_axis: int = -1,
         clip: bool = False,
     ) -> None:
-        if scaling <= 0 or linear_width <= 0:
-            msg = (
-                "'scaling' and 'linear_width' must be positive, got "
-                f"{scaling=!r}, {linear_width=!r}. "
-            )
+        if linear_width <= 0:
+            msg = f"'scaling' and 'linear_width' must be positive, got {linear_width=!r}."
             raise ValueError(msg)
 
         super().__init__(vmin=vmin, vmax=vmax, clip=clip)
 
-        self.scaling = float(scaling)
         self.linear_width = float(linear_width)
         self.channel_axis = int(channel_axis)
 
     def _transform(self, x: np.ndarray | da.Array) -> np.ndarray | da.Array:
         arcsinh = da.arcsinh if isinstance(x, da.Array) else np.arcsinh
-        return self.scaling * arcsinh(x / self.linear_width)
+        return arcsinh(x * self.linear_width) / arcsinh(self.linear_width)
 
     def _inverse_transform(self, y: np.ndarray | da.Array) -> np.ndarray | da.Array:
         sinh = da.sinh if isinstance(y, da.Array) else np.sinh
-        return self.linear_width * sinh(y / self.scaling)
+        arcsinh = da.arcsinh if isinstance(y, da.Array) else np.arcsinh
+        return sinh(y * arcsinh(self.linear_width)) / self.linear_width
 
     def _reshape_param(self, value: np.ndarray | da.Array, ndim: int) -> np.ndarray | da.Array:
         """Reshape param to be broadcastable with the input data."""
@@ -713,17 +709,14 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         if clip:
             data = mod.clip(data, vmin, vmax)
 
-        t_data = self._transform(data)
-        t_min = self._transform(vmin)
-        t_max = self._transform(vmax)
-        denom = t_max - t_min
+        denom = vmax - vmin
 
         # Match Normalize-like behavior: if vmin == vmax, map to zero.
         if mod is da:
-            return da.where(denom != 0, (t_data - t_min) / denom, 0).astype(np.float32)
+            return da.where(denom != 0, (data - vmin) / denom, 0).astype(np.float32)
 
-        out = np.zeros_like(t_data, dtype=np.float32)
-        np.divide(t_data - t_min, denom, out=out, where=denom != 0)
+        out = np.zeros_like(data, dtype=np.float32)
+        np.divide(data - vmin, denom, out=out, where=denom != 0)
         return out
 
     def autoscale_None(self, A: np.ndarray | da.Array) -> None:
@@ -760,7 +753,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         #
         if isinstance(value, da.Array):
             data = value.astype(np.float32)
-            return self._normalize_data(data, clip=clip, mod=da)
+            return self._transform(self._normalize_data(data, clip=clip, mod=da))
         #
         if self.vmin is not None and isinstance(self.vmin, da.Array):
             self._vmin = self.vmin.compute()
@@ -773,7 +766,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         out = self._normalize_data(data, clip=clip, mod=np)
         out = np.ma.array(out, mask=result.mask, copy=False)
         #
-        return out[0] if is_scalar else out
+        return self._transform(out[0] if is_scalar else out)
 
     def inverse(self, value: np.ndarray | da.Array) -> np.ndarray | da.Array:
         if not self.scaled():
@@ -782,16 +775,12 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
         array_module = da if isinstance(value, da.Array) else np
         value = array_module.asarray(value).astype(np.float32)
+        inverted = self._inverse_transform(value)
 
         vmin = self._reshape_param(self.vmin, value.ndim)
         vmax = self._reshape_param(self.vmax, value.ndim)
 
-        t_min = self._transform(vmin)
-        t_max = self._transform(vmax)
-
-        transformed = t_min + value * (t_max - t_min)
-
-        return self._inverse_transform(transformed)
+        return vmin + inverted * (vmax - vmin)
 
 
 class ColorTransform:
@@ -803,7 +792,7 @@ class ColorTransform:
         cmap: ColorInputType | None = None,
         ctransform: str = ColorCONST.ASINH,
         gamma: float | Sequence = ColorCONST.GAMMA,
-        ctransform_kwargs: dict[str, Any] | None = None,
+        **ctransform_kwargs,
     ) -> None:
         self.image = image
         self.cmap = cmap
@@ -819,7 +808,6 @@ class ColorTransform:
         #
         if ctransform == ColorCONST.ASINH:
             ctransform_kwargs = dict(ctransform_kwargs)
-            ctransform_kwargs.setdefault(ColorCONST.SCALING, ColorCONST.SCALING_DEFAULT)
             # handle old args
             contrast = ctransform_kwargs.pop(ColorCONST.CONTRAST, None)
             ctransform_kwargs.pop(ColorCONST.EPSILON, None)

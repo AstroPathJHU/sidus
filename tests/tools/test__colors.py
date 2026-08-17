@@ -419,14 +419,11 @@ class TestMultiChannelAsinhNorm:
             ],
             dtype=np.float32,
         )
-        norm = MultiChannelAsinhNorm(scaling=2.0, linear_width=2.0)
+        norm = MultiChannelAsinhNorm(linear_width=2.0)
 
         out = norm(values)
-
-        transformed = 2.0 * np.arcsinh(values / 2.0)
-        t_min = 2.0 * np.arcsinh(np.asarray([0.0, 0.0]) / 2.0)
-        t_max = 2.0 * np.arcsinh(np.asarray([4.0, 40.0]) / 2.0)
-        expected = (transformed - t_min) / (t_max - t_min)
+        normalized = (values) / np.asarray([4.0, 40.0])
+        expected = np.arcsinh(normalized * 2.0) / np.arcsinh(2.0)
         np.testing.assert_allclose(out, expected, rtol=1e-6)
         np.testing.assert_allclose(norm.vmin, [0.0, 0.0])
         np.testing.assert_allclose(norm.vmax, [4.0, 40.0])
@@ -441,7 +438,7 @@ class TestMultiChannelAsinhNorm:
             dtype=np.float32,
         )
         darr = da.from_array(values, chunks=(1, 2, 2))
-        norm = MultiChannelAsinhNorm(scaling=2.0, linear_width=2.0)
+        norm = MultiChannelAsinhNorm(linear_width=2.0)
 
         out = norm(darr)
 
@@ -458,7 +455,7 @@ class TestMultiChannelAsinhNorm:
             [[[0.0, 0.0], [2.0, 20.0]], [[4.0, 40.0], [8.0, 80.0]]],
             dtype=np.float32,
         )
-        norm = MultiChannelAsinhNorm(scaling=2.0, linear_width=2.0)
+        norm = MultiChannelAsinhNorm(linear_width=2.0)
 
         normalized = norm(values)
         out = norm.inverse(normalized)
@@ -472,7 +469,7 @@ class TestMultiChannelAsinhNorm:
             dtype=np.float32,
         )
         darr = da.from_array(values, chunks=(1, 2, 2))
-        norm = MultiChannelAsinhNorm(scaling=2.0, linear_width=2.0)
+        norm = MultiChannelAsinhNorm(linear_width=2.0)
 
         normalized = norm(darr)
         out = norm.inverse(normalized)
@@ -627,17 +624,17 @@ class TestColorTransformValues:
             image=image,
             cmap=cmap,
             ctransform="asinh",
-            ctransform_kwargs={"scaling": 10, "contrast": 2, "epsilon": 1e-6},
+            ctransform_kwargs={"contrast": 2, "epsilon": 1e-6},
         ).get_display_image()
 
-        transformed = 10 * np.arcsinh(image.values / 0.5)
-        t_min = 10 * np.arcsinh(np.asarray([0.0, 1.0]) / 0.5)
-        t_max = 10 * np.arcsinh(np.asarray([4.0, 6.0]) / 0.5)
-        scaled = (transformed - t_min[:, None, None]) / (
-            t_max[:, None, None] - t_min[:, None, None]
+        vmin = np.asarray([0.0, 1.0])
+        vmax = np.asarray([4.0, 6.0])
+        scaled = (image.values - vmin[:, None, None]) / (
+            vmax[:, None, None] - vmin[:, None, None]
         )
+        transformed = np.arcsinh(scaled * 0.5) / np.arcsinh(0.5)
         expected = np.asarray(
-            np.moveaxis(scaled, 0, -1)[..., [0, 1, 1]],
+            np.moveaxis(transformed, 0, -1)[..., [0, 1, 1]],
             dtype=np.float32,
         )
         expected[..., 2] = 0

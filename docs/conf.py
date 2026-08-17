@@ -53,6 +53,7 @@ extensions = [
     "sphinx_design",
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.extlinks",
+    "sphinx_copybutton",
     "_extens.force_interpd",
 ]
 source_suffix = {".rst": "restructuredtext", ".ipynb": "myst-nb", ".myst": "myst-nb"}

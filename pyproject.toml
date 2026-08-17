@@ -63,6 +63,7 @@ docs = [
     "sphinx",
     "sphinx-autoapi>=3.2",
     "sphinx-autodoc-typehints",
+    "sphinx-copybutton>=0.5.2",
     "sphinx-design",
 ]
 dev = [

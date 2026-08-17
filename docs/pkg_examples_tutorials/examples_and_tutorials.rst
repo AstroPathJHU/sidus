@@ -42,7 +42,7 @@ Core Functionality of ``sidus``
 
 .. toctree::
    :hidden:
-   :caption: Core Functionality of ``sidus``
+   :caption: Core Functionality of sidus
 
    core/loading_data
    core/plotting_elements
