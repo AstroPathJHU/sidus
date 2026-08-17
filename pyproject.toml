@@ -13,66 +13,70 @@ requires-python = ">=3.12, <3.14"
 license = { file = "LICENSE" }
 readme = "README.md"
 dependencies = [
-    "awkward",
-    "bokeh",
-    "opencv-python",
-    "geoviews",
-    "holoviews",
-    "igraph",
-    "imantics",
-    "ipython>=8.6.0",
-    "nibabel",
-    "orjson",
-    "pyarrow<21.0.0",
-    "pydantic>=2.12.5",
-    "scanpy",
-    "scikit-misc",
-    "shapely>=2.0",
-    "spatialdata>0.2.5",
-    "spatialdata_io>0.1.7",
-    "torch",
+    "awkward >= 2.9.1",
+    "bokeh >= 3.5.0",
+    "opencv-python >= 4.10.0.84",
+    "geoviews >= 1.13.0",
+    "holoviews >= 1.23.0",
+    "igraph >= 0.11.2",
+    "imantics >= 0.1.12",
+    "ipython >= 8.6.0",
+    "nibabel >= 5.2.0",
+    "orjson >= 3.10.7",
+    "pyarrow >= 18.0.0, != 21.0.0",
+    "pydantic >= 2.12.5",
+    "scanpy >= 1.12.0",
+    "scikit-misc >= 0.5.1",
+    "shapely >= 2.0.6",
+    "spatialdata >= 0.8.0",
+    "spatialdata_io >= 0.7.0",
+    "torch >= 2.6.0",
 ]
 
 [project.optional-dependencies]
-r = ["anndata2ri"]
+r = ["anndata2ri >= 1.3.1"]
 
-jupyter = ["ipykernel", "jupyter", "jupyter_bokeh"]
+jupyter = [
+    "ipykernel >= 6.29.0",
+    "jupyter >= 1.1.1",
+    "jupyter_bokeh >= 4.0.5"
+]
 
 [dependency-groups]
 test = [
-    "anndata2ri",
-    "black",
-    "flake8",
-    "pre-commit",
-    "pylint",
-    "pylint-pydantic",
-    "pylint-pytest",
-    "pytest",
-    "pytest-cov",
-    "pytest-datafiles",
-    "pytest-mock",
-    "ruff",
+    "anndata2ri >= 1.3.1",
+    "black >= 24.2.0",
+    "flake8 >= 7.1.0",
+    "pre-commit >= 4.0.0",
+    "pylint >= 4.0.6",
+    "pylint-pydantic >= 0.4.0",
+    "pylint-pytest >= 1.1.8",
+    "pytest >= 8.2.0",
+    "pytest-cov >= 6.0.0",
+    "pytest-datafiles >= 3.0.0",
+    "pytest-mock >= 3.14.0",
+    "ruff >= 0.15.8",
 ]
 docs = [
-    "ipykernel",
-    "myst-nb>=1.4.0",
-    "nbsphinx",
-    "pandoc",
-    "py2puml",
-    "pydata-sphinx-theme",
-    "sphinx",
-    "sphinx-autoapi>=3.2",
-    "sphinx-autodoc-typehints",
-    "sphinx-copybutton>=0.5.2",
-    "sphinx-design",
+    "ipykernel >= 6.29.0",
+    "myst-nb >= 1.4.0",
+    "nbsphinx >= 0.9.5",
+    "pandoc >= 2.4",
+    "py2puml >= 0.9.1",
+    "pydata-sphinx-theme >= 0.16.0",
+    "sphinx >= 7.4.7",
+    "sphinx-autoapi >= 3.2",
+    "sphinx-autodoc-typehints >= 2.3.0",
+    "sphinx-copybutton >= 0.5.2",
+    "sphinx-design >= 0.6.1",
 ]
 dev = [
     { include-group = "test" },
     { include-group = "docs" },
-    "ipykernel",
-    "jupyter",
-    "jupyter-bokeh",
-    "selenium",
+    "ipykernel >= 6.29.0",
+    "jupyter >= 1.1.1",
+    "jupyter-bokeh >= 4.0.5",
+    "selenium >= 4.9.1",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -90,10 +94,6 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 filterwarnings = [
     "error",
-    'ignore:pkg_resources is deprecated as an API.',                  # xarray_schema
-    'ignore:Deprecated call to `pkg_resources.:DeprecationWarning',   # xarray_schema
-    'ignore:The legacy Dask DataFrame implementation is deprecated',  # spatialdata
-    'ignore:functools.partial will be a method descriptor in future', # spatialdata
     'ignore:Call to deprecated class Scaler.', # ome_zarr
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
@@ -106,6 +106,7 @@ log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(linen
 log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 markers =["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
 addopts = "--doctest-modules"
+testpaths = ["src", "tests"]
 
 [tool.coverage.run]
 # omit anything in the _docs documenter directory
