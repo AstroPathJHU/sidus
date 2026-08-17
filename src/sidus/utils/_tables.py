@@ -618,7 +618,8 @@ def concat_tables(  # noqa: RET503
             the value of the "merged_key" sidus attribute.
         vars_to_keep: A list of columns in ``var`` that should be kept. Values
             are joined onto the merged table's ``var`` by var_names; columns
-            that collide across tables are suffixed with the source sampleid.
+            that collide across tables are suffixed with the resolved table
+            key (e.g. ``var_col_pt14_rna``), not the source sampleid.
         inplace: Whether to perform the merge in place or return a new
             :class:`~anndata.AnnData` with the merged table.
         **concat_kwargs: Keyword arguments for :func:`~anndata.concat`.

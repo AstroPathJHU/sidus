@@ -97,7 +97,6 @@ filterwarnings = [
     'ignore:Call to deprecated class Scaler.', # ome_zarr
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
-    'ignore:In a future version, the keys of `groups`', # pandas
     'ignore:Support for Awkward Arrays is currently experimental', # anndata, obsm ragged fields
 ]
 log_cli = true

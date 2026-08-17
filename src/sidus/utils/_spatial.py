@@ -144,6 +144,8 @@ def _validate_coordinate_system_consistency(
     Raises:
         CoordinateSystemError: If the coordinate system is not consistent
             across the elements.
+        ValueError: If no common coordinate system is found across all
+            elements (only possible when `coordinate_system` is not given).
 
     Returns:
         ``None`` if there are no elements to validate or
@@ -215,11 +217,6 @@ def _validate_transforms(
     validation behavior and deviations from
     :func:`~spatialdata.transformations.get_transformation`.
 
-    If ``coordinate_system`` is ``None`` and no explicit ``transforms`` is
-    given, this raises ``ValueError``; unlike :func:`_validate_transform_attrs`
-    and :func:`_validate_coordinate_system`, there is no "global" fallback
-    here.
-
     Args:
         element: The element to validate the transformation for.
         coordinate_system: The coordinate system to validate the transformation
@@ -228,6 +225,16 @@ def _validate_transforms(
 
     Returns:
         The valid BaseTransformation.
+
+    Raises:
+        ValueError: If ``coordinate_system`` is ``None`` and no explicit
+            ``transforms`` is given, or if no transformation could be found
+            for the resolved coordinate system. Unlike
+            :func:`_validate_transform_attrs` and
+            :func:`_validate_coordinate_system`, there is no "global"
+            fallback here.
+        TypeError: If the resolved `transforms` is not a `BaseTransformation`
+            instance.
     """
     if transforms is None and coordinate_system is not None:
         coordinate_system = _validate_coordinate_system(element, coordinate_system)

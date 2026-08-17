@@ -648,6 +648,13 @@ def get_image_mask(
     first eroding before filtering and dilating back after filtering to
     preserve object shapes.
 
+    `image_like` values are expected in the 0-255 (``uint8``) range: the
+    grayscale conversion result is cast to `uint8` before thresholding and
+    polarity detection ("closer to 0 or 255" above). This function does not
+    normalize its input, so a float image already scaled to ``[0, 1]`` is
+    truncated by the ``uint8`` cast (almost every value truncates to ``0``);
+    a caller with a ``[0, 1]`` float image must scale it by 255 first.
+
     Args:
         image_like: The input image.
         threshold: The threshold value for binarization.
