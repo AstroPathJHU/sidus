@@ -113,6 +113,14 @@ class TestGetHistogram:
         assert counts.sum() == len(d)
         assert not np.allclose(counts, density)
 
+    def test_constant_data_collapses_to_a_single_bin(self):
+        """Zero-span constant data still yields one bin via the `max(1, ...)` guard."""
+        d = np.full(20, 3.0)
+        edges, density, counts = get_histogram(d)
+        assert len(edges) == 1
+        assert density == [1.0]
+        assert counts == [20]
+
 
 class TestEstimatePointsPerBin:
     """Tests for `_estimate_points_per_bin`."""
@@ -145,11 +153,22 @@ class TestEstimatePointsPerBin:
 class TestEstimate2dGridSize:
     """Tests for `estimate_2d_grid_size`."""
 
-    def test_offset_bounds_match_zero_origin_bounds(self):
-        """A translated bounding box yields the same grid size as its zero-origin form."""
+    @pytest.mark.parametrize(
+        "total_bounds",
+        [(1000, 1000, 1010, 1010), (-1010, -1010, -1000, -1000)],
+        ids=["positive_offset", "negative_origin"],
+    )
+    def test_translated_bounds_match_zero_origin_bounds(self, total_bounds):
+        """A translated bounding box yields the same grid size as its zero-origin form.
+
+        The negative-origin case discriminates the fixed clip bound: the old code
+        clipped bin width/height to the raw coordinate (`total_bounds[2]`/`[3]`)
+        instead of the span, so a negative-origin box made the clip upper bound
+        negative and raised `ValueError` instead of returning `(2, 2)`.
+        """
         zero_origin = estimate_2d_grid_size(50, (0, 0, 10, 10))
-        offset = estimate_2d_grid_size(50, (1000, 1000, 1010, 1010))
-        assert zero_origin == offset == (2, 2)
+        translated = estimate_2d_grid_size(50, total_bounds)
+        assert zero_origin == translated == (2, 2)
 
     def test_maintain_aspect_false_uses_span_ratio_for_a_2to1_span(self):
         """`maintain_aspect=False` scales bin width/height by the x:y span ratio."""
