@@ -226,6 +226,7 @@ class DatashaderRender:
     def _get_canvas(self) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
         """Create a Datashader canvas based on bounding box."""
         (width, height), bounds = self.style.compute_canvas_size()
+        bounds = self.plot_context.axes_style.bounds_to_extent(*bounds)
         return (
             ds.Canvas(
                 plot_width=width,
@@ -233,7 +234,7 @@ class DatashaderRender:
                 x_range=(bounds[0], bounds[1]),
                 y_range=(bounds[2], bounds[3]),
             ),
-            self.plot_context.axes_style.bounds_to_extent(*bounds),
+            bounds,
         )
 
     def _render_to_canvas(self, canvas: ds.Canvas, agg_function: Callable) -> Any:
