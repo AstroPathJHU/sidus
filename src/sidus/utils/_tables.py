@@ -2,7 +2,7 @@
 
 import warnings
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import awkward as ak
 import numpy as np
@@ -37,23 +37,38 @@ def _table_from_sdata(sdata: SpatialData | AnnData, table_name: str | None = Non
 
     Returns:
         An :class:`~anndata.AnnData` table from the :class:`~spatialdata.SpatialData` instance.
+
+    Raises:
+        KeyError: If `table_name` is given but not found among `sdata`'s tables.
+        SidusTypeError: If the resolved input is not an :class:`~anndata.AnnData` instance.
     """
-    table = (
-        sdata[table_name]
-        if table_name is not None and isinstance(sdata, SpatialData)
-        else sdata
-    )
+    if isinstance(sdata, SpatialData) and table_name is not None:
+        if table_name not in sdata.tables:
+            available = list(sdata.tables)
+            msg = (
+                f"Table {table_name!r} not found in SpatialData instance. "
+                f"Available tables: {available!r}."
+            )
+            raise KeyError(msg)
+        table = sdata[table_name]
+    else:
+        table = sdata
+    #
     if not isinstance(table, AnnData):
-        table = "sdata'" if table_name is None else "table_name'"
-        msg = f"{table} in 'update_sidus_attrs'"
-        expected = f"a SpatialData instance with a key '{table_name}' or an AnnData instance"
-        raise SidusTypeError(msg, expected, table_name or sdata)
+        argument_name = "table_name" if table_name is not None else "sdata"
+        expected = "a SpatialData instance with a valid table_name, or an AnnData instance"
+        input_value = table_name if table_name is not None else sdata
+        raise SidusTypeError(argument_name, expected, input_value)
     #
     return table
 
 
 def _normalize_sampleid_input(sampleid: list | int | str | None) -> str | None:
-    """Normalize the sampleid input to a string or None."""
+    """Normalize the sampleid input to a string or None.
+
+    A list with a single element is unwrapped to that element. A list with more
+    than one element is ambiguous for a single sampleid and normalizes to None.
+    """
     if isinstance(sampleid, list):
         if len(sampleid) == 1:
             sampleid = sampleid[0]
@@ -64,7 +79,7 @@ def _normalize_sampleid_input(sampleid: list | int | str | None) -> str | None:
     if not isinstance(sampleid, (int, str)):
         msg = f"sampleid must be a str or int, got {type(sampleid)}"
         raise TypeError(msg)
-    return str(sampleid) if isinstance(sampleid, (int, str)) else sampleid
+    return str(sampleid)
 
 
 def _add_sampleid_to_table(
@@ -135,15 +150,16 @@ def update_sidus_attrs(
         - :term:`sampleid_key`
 
 
-    If a `sampleid` is added, rename the :attr:`~spatialdata.SpatialData.tables`
-    `table_name` to ":term:`sampleid` _ `datatype`" if not already set.
+    This does not rename the table itself; use
+    :func:`~sidus.utils._tables.rename_table_with_sampleid` to rename
+    :attr:`~spatialdata.SpatialData.tables` entries to include the `sampleid`.
 
     Args:
         sdata: A :class:`~spatialdata.SpatialData` to update.
         table_name: The table key to work on.
-        sampleid: If added will be appended with " _  ``datatype``" and
-            prepended with "sampleid _ ". The table will be renamed to this
-            if not already set to this or the name without "sampleid _ ".
+        sampleid: If added, is written to the `sampleid_key` column of the
+            table's `obs`. Does not rename the table; see
+            :func:`~sidus.utils._tables.rename_table_with_sampleid` for that.
         datatype: A value specifying the ``datatype``. This will be added
             to a "datatype" in the :term:`sidus_attributes`.
         modality: A value specifying the ``modality``. This will be added
@@ -204,7 +220,9 @@ def get_sidus_keys(
 
     Returns:
         A tuple of the evaluated sidus keys found on the table as :term:`datatype_key`,
-        :term:`merged_key`, :term:`sampleid_key`, and :term:`modality_key`.
+        :term:`merged_key`, :term:`sampleid_key`, and :term:`modality_key`. Note this
+        order differs from :attr:`~sidus.shared._constants.SIDUSCONST.SIDUS_KEYS`, which
+        orders the keys as datatype, modality, merged, sampleid.
     """
     table = _table_from_sdata(table, table_name)
     #
@@ -258,15 +276,23 @@ def rename_table_with_sampleid(
     #
     dtype = datatype or get_sidus_keys(sdata, table_name)[0]
     sampleid = sampleid or get_sampleid(sdata, table_name)
-    sampleid = _normalize_sampleid_input(sampleid)
+    normalized_sampleid = _normalize_sampleid_input(sampleid)
     #
-    if dtype is None or sampleid is None:
-        msg = (
-            f"Cannot rename table {table_name} without both sampleid and datatype "
-            "keys, either provide a sampleid and datatype, or set the sampleid and "
-            "datatype in the table's sidus attributes using 'update_sidus_attrs'"
-        )
+    if dtype is None or normalized_sampleid is None:
+        if isinstance(sampleid, list) and len(sampleid) > 1:
+            msg = (
+                f"Cannot rename table {table_name}: sampleid resolved to the "
+                f"multi-element list {sampleid!r}, which is ambiguous for a single "
+                "table. Provide a single sampleid explicitly."
+            )
+        else:
+            msg = (
+                f"Cannot rename table {table_name} without both sampleid and datatype "
+                "keys, either provide a sampleid and datatype, or set the sampleid and "
+                "datatype in the table's sidus attributes using 'update_sidus_attrs'"
+            )
         raise ValueError(msg)
+    sampleid = normalized_sampleid
     #
     update_sidus_attrs(
         sdata,
@@ -327,12 +353,14 @@ def _get_table_groups(
         keys = get_sidus_keys(table)
         #
         table_groups[keys[1]].append(table_name)
+        # table is itself a merged table -- skip from datatype/sample groups
         if table_name in table_groups:
             continue
         #
         table_datatypes[keys[0]].append(table_name)
         #
         if keys[2] is not None and keys[2] in table.obs.columns:
+            _column_to_category(table.obs, keys[2])
             sampleids = list(table.obs[keys[2]].cat.categories)
             datatype_samples[keys[0]] += sampleids
     #
@@ -355,13 +383,14 @@ def __get_spatial_keys_from_dataframe(
             element (Defaults to "sampleid_X_mIF").
 
     Returns:
-        Updated dataframe and unique regions
+        The updated dataframe, the unique regions, the resolved label, and the
+        unique sample ids.
     """
     if not is_string_dtype(data[sample_id]):
         data[sample_id] = data[sample_id].astype(str)
     data[sample_id] = data[sample_id].astype("category")
     #
-    if "ptype" in data.columns and not isinstance(data["ptype"], pd.CategoricalDtype):
+    if "ptype" in data.columns and not isinstance(data["ptype"].dtype, pd.CategoricalDtype):
         data["ptype"] = data["ptype"].astype(int)
         data["ptype"] = data["ptype"].astype("category")
     # sample_keys
@@ -521,27 +550,44 @@ def _verify_table_key(
 
 
 def _merge_vars(
-    df1: pd.DataFrame,
-    df2: pd.DataFrame,
-    suffix: str | None = None,
+    merged: pd.DataFrame,
+    var: pd.DataFrame,
+    suffix: str,
     how: str = DCONST.OUTER_JOIN,
-    on: list[str] | None = None,
 ) -> pd.DataFrame:
-    """Merge list of data frames on clone name.
+    """Join a table's ``vars_to_keep`` columns onto the running merge, indexed by var_names.
 
     Args:
-        df1: a list of data frames to join
-        df2: a list of data frames to join
-        suffix: the suffix to add to columns in df2 that are not in df1
-        how: the join method
-        on: columns to join the tables on
-        index: the column to use as the index in the end
+        merged: The ``var`` columns merged so far, indexed by var_names.
+        var: The next table's requested ``var`` columns, indexed by var_names.
+        suffix: Suffix appended to columns in `var` that collide with `merged`.
+        how: The join method.
+
+    Returns:
+        The updated merged DataFrame.
     """
-    if len(df1) == 0:
-        df2 = df2.rename(
-            columns={c: f"{c}_{suffix}" for c in df2.columns if c not in df1.columns}
-        )
-    return df1.merge(df2, on=on, how=how, suffixes=(None, f"_{suffix}"))
+    return merged.join(var, how=how, rsuffix=f"_{suffix}")
+
+
+def _merge_var_columns(
+    vars_to_keep: list[str], sids: list[str], adatas: list[AnnData]
+) -> pd.DataFrame:
+    """Join each table's requested ``var`` columns, suffixed by `sids` on collision.
+
+    Args:
+        vars_to_keep: Columns in ``var`` that should be kept.
+        sids: The resolved table keys backing `adatas`, one per table.
+        adatas: The tables being merged, in the same order as `sids`.
+
+    Returns:
+        The columns in `vars_to_keep` present on each table, indexed by var_names.
+    """
+    cols = [c for c in vars_to_keep if c in adatas[0].var]
+    merged_vars = adatas[0].var[cols]
+    for sid, adata in zip(sids[1:], adatas[1:], strict=True):
+        cols = [c for c in vars_to_keep if c in adata.var]
+        merged_vars = _merge_vars(merged_vars, adata.var[cols], suffix=sid)
+    return merged_vars
 
 
 # pylint: disable = inconsistent-return-statements
@@ -554,7 +600,7 @@ def concat_tables(  # noqa: RET503
     *,
     inplace: bool = True,
     **concat_kwargs,
-) -> None:
+) -> AnnData | None:
     """Merge the :class:`~spatialdata.SpatialData` tables data from ``var``.
 
     This function enables merging :class:`~anndata.AnnData` tables from
@@ -570,13 +616,20 @@ def concat_tables(  # noqa: RET503
             tables with the specified ``datatype``.
         table_name: The name of the merged table. If None, will be set to
             the value of the "merged_key" sidus attribute.
-        vars_to_keep: A list of columns in ``var`` that should be kept.
+        vars_to_keep: A list of columns in ``var`` that should be kept. Values
+            are joined onto the merged table's ``var`` by var_names; columns
+            that collide across tables are suffixed with the source sampleid.
         inplace: Whether to perform the merge in place or return a new
             :class:`~anndata.AnnData` with the merged table.
         **concat_kwargs: Keyword arguments for :func:`~anndata.concat`.
+
+    Returns:
+        The merged :class:`~anndata.AnnData` when `inplace` is False, otherwise
+        None (the merged table is added to `sdata` under `table_name`).
     """
     _, table_datatypes, datatype_samples = _get_table_groups(sdata)
     adatas = []
+    sids = []
     #
     if sampleids is None:
         if datatype is None or datatype not in table_datatypes:
@@ -595,10 +648,12 @@ def concat_tables(  # noqa: RET503
         else:
             sid = sampleid
         #
+        sids.append(sid)
         adatas.append(sdata[sid])
-        #
-        if vars_to_keep is not None:
-            vars_to_keep = _merge_vars(vars_to_keep, sdata[sid].var.reset_index(), suffix=sid)
+    #
+    merged_vars = None
+    if vars_to_keep is not None:
+        merged_vars = _merge_var_columns(vars_to_keep, sids, adatas)
     #
     concat_kwargs.setdefault("uns_merge", AnnDataCONST.UNS_MERGE_TYPE)
     concat_kwargs.setdefault("merge", AnnDataCONST.MERGE_TYPE)
@@ -609,8 +664,8 @@ def concat_tables(  # noqa: RET503
         warnings.simplefilter(LOGDEFS.IGNORE)
         adata = anndata_concat(adatas, **concat_kwargs)
     #
-    if vars_to_keep is not None:
-        adata.var = vars_to_keep
+    if merged_vars is not None:
+        adata.var = adata.var.join(merged_vars.reindex(adata.var_names))
     #
     # update spatial data attributes in uns
     #
@@ -738,7 +793,7 @@ def _get_awkward_field_from_iter(
     return obsm_field
 
 
-def _check_awkward_compatibility(array_fields: set[ak.Array]) -> bool:
+def _check_awkward_compatibility(array_fields: Sequence[ak.Array]) -> bool:
     """Whether every ragged ``array`` has the same jagged layout.
 
     Two obsm arrays under different names combine element-wise whenever
@@ -751,12 +806,10 @@ def _check_awkward_compatibility(array_fields: set[ak.Array]) -> bool:
     of it. A table that diverges from the schema still fails at execution,
     where awkward reports it as "cannot broadcast nested list".
     """
-    if all(isinstance(layout, ak.contents.ListOffsetArray) for layout in array_fields):
-        first = np.asarray(next(iter(array_fields)).offsets)
-        return all(
-            np.array_equal(first, np.asarray(other.offsets))
-            for other in list(array_fields)[1:]
-        )
+    layouts = [ak.to_layout(array) for array in array_fields]
+    if all(isinstance(layout, ak.contents.ListOffsetArray) for layout in layouts):
+        first = np.asarray(layouts[0].offsets)
+        return all(np.array_equal(first, np.asarray(other.offsets)) for other in layouts[1:])
     #
-    counts = [ak.to_numpy(ak.num(ak.Array(layout))) for layout in array_fields]
+    counts = [ak.to_numpy(ak.num(array)) for array in array_fields]
     return all(np.array_equal(counts[0], other) for other in counts[1:])
