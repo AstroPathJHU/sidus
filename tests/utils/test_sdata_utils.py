@@ -83,8 +83,10 @@ class TestLookupElement:
         sdata["s.1_image"] = sdata["test_hires_image"].copy()
         sdata["sX1_image"] = sdata["test_hires_image"].copy()
 
-        elements = lookup_element(sdata.images, sampleid="s.1")
-
+        # sampleid-only lookup exercises the regex path.
+        assert lookup_element(sdata.images, sampleid="s.1") == ["s.1_image"]
+        # label + sampleid lookup exercises the literal-key fast path.
+        elements = lookup_element(sdata.images, label="image", sampleid="s.1")
         assert elements == ["s.1_image"]
 
     def test_label_dot_still_matches_any_character(self, mock_sdata_image):

@@ -11,8 +11,7 @@ from sidus.utils._utils import _as_list, _join_list
 def sidus_element_label(
     sampleid: str | int | None,
     element_label: str,
-    *,
-    sample_label: str | bool | None = None,
+    sample_label: str | bool | None = None,  # noqa: FBT001
 ) -> str:
     """Generalize element label creation.
 
