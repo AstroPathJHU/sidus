@@ -4,7 +4,6 @@ import os
 from collections.abc import Mapping, Sequence
 from itertools import product
 from pathlib import Path
-from random import uniform
 from typing import Any
 
 import dask.dataframe as dd
@@ -48,12 +47,16 @@ def _join_list(*args, sep: str = DCONST.LABEL_SPACER) -> str:
 
 
 def _as_list(value: Any, *, allow_none: bool = False) -> list:
-    """Normalize input to a list, preserving None as an empty list."""
-    if value is None or len(value) == 0:
-        if allow_none:
-            return [None]
-        return []
-    if isinstance(value, list | tuple):
+    """Normalize input to a list, preserving None as an empty list.
+
+    Note:
+        Numpy arrays are not :class:`~collections.abc.Sequence` instances, so
+        an array input is wrapped as a single-element list (``[array]``)
+        rather than being unpacked.
+    """
+    if value is None or (_is_seq(value) and len(value) == 0):
+        return [None] if allow_none else []
+    if _is_seq(value):
         return list(value)
     return [value]
 
@@ -128,7 +131,7 @@ def _series_to_category(series: pd.DataFrame | pd.Series, col: str | None = None
 
 
 def _column_to_category(df: pd.DataFrame, col: str | None = None) -> None:
-    """Convert a data frame columne to category if not already done."""
+    """Convert a data frame column to category if not already done."""
     if col in df.columns and not isinstance(df[col].dtype, pd.CategoricalDtype):
         df[col] = df[col].astype(str).astype("category")
 
@@ -180,29 +183,15 @@ def _categorical_col_to_df(
         df[col_name] = _series_to_category(series)
 
 
-def _update_dict_with_defaults(
-    input_dict: Mapping[str, Any], default_dict: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Update a dictionary with defaults from another dictionary.
-
-    Args:
-        input_dict: The dictionary to update.
-        default_dict: The dictionary containing default values.
-
-    Returns:
-        A new dictionary with updated values.
-    """
-    default_dict.update({k: input_dict[k] for k in input_dict.keys() & default_dict.keys()})
-    return default_dict
-
-
 def _as_2d(arr: float | list | tuple | np.ndarray, dtype: type | None = None) -> np.ndarray:
-    """Broadcast scalar/1D to 2D-length int array.
+    """Broadcast a scalar or 1-element input to a length-2 1-D array.
 
     Args:
-        arr: Input array to be converted to 2D-length integer array.
-        dtype: Desired data type of the output array. If None, the data type
-            will be inferred from the input array.
+        arr: Scalar, 1-element, or 2-element input to broadcast to a
+            length-2 1-D array. Inputs already length 2 (or longer) pass
+            through unchanged.
+        dtype: Desired data type of the output array. If None, the dtype
+            is inferred from the input array.
     """
     arr = np.asarray(arr, dtype=dtype)
     if arr.ndim == 0 or arr.size == 1:
@@ -264,7 +253,7 @@ def _parse_dataclass_fields(
             fld_kwargs["kwargs"] = kwargs
     elif kwargs:
         msg = (
-            f"Invalid filter keys {list(kwargs.keys())!r} for {cls.__name__}. "
+            f"Invalid keyword arguments {list(kwargs.keys())!r} for {cls.__name__}. "
             f"Expected keyword arguments for: {flds!r}."
         )
         raise ValueError(msg)
@@ -280,12 +269,13 @@ def zero_padded_dataframe(
     group_counts: pd.Series | None = None,
     jitter: float = 0.000001,
     groupby_groups: list[str] | None = None,
+    seed: int = 0,
 ) -> pd.DataFrame:
     """Ensure that each group in the dataframe has at least two rows."""
     if not groups:
         return df
     if value_cols is None:
-        value_cols = df.columns.difference(groups)
+        value_cols = list(df.columns.difference(groups))
     value_cols = value_cols if isinstance(value_cols, list) else [value_cols]
     #
     if group_counts is None:
@@ -295,15 +285,20 @@ def zero_padded_dataframe(
     #
     underfilled = group_counts[group_counts < n_rows]
     padding_rows = []
-    for key_tuple, count in underfilled.items():
+    rng = np.random.default_rng(seed)
+    for key, count in underfilled.items():
         to_add = n_rows - count
+        key_tuple = key if isinstance(key, tuple) else (key,)
         group_key = dict(zip(groups, key_tuple, strict=True))
         for _ in range(to_add):
             padding_row = {
                 **group_key,
-                **{col: uniform(0, jitter) for col in value_cols},
+                **{col: rng.uniform(0, jitter) for col in value_cols},
             }
             padding_rows.append(padding_row)
+
+    if not padding_rows:
+        return df
 
     # Combine with original
     df = pd.concat([df, pd.DataFrame(padding_rows)], ignore_index=True)
@@ -314,7 +309,7 @@ def zero_padded_dataframe(
     return df.reset_index(drop=True)
 
 
-def _get_index_name(data: dd.DataFrame | GeoDataFrame) -> list[str]:
+def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:
     """Get the index names for an element.
 
     Args:
@@ -335,11 +330,12 @@ class StratifiedSampler:
 
     Args:
         df: The dataframe object containing observations.
-        groupby: The column or columns to stratify by.
+        groups: The column or columns to stratify by.
         n_rows: The total number of observations to sample.
         rank_by: Column name to rank observations by.
         groupby_groups: Specific groups to sample from in the groupby column.
             By default, all unique values in the groupby column will be used.
+        seed: Seed for the random generator used when sampling.
     """
 
     def __init__(
@@ -349,6 +345,7 @@ class StratifiedSampler:
         n_rows: int = 1000,
         rank_by: str = "None",
         groupby_groups: Mapping[str, list] | list | None = None,
+        seed: int = 0,
     ) -> None:
 
         self.df = df
@@ -357,7 +354,7 @@ class StratifiedSampler:
         self.rank_by = rank_by
         self.groupby_groups = self.__validate_groupby_groups(groupby_groups)
         self.group_sizes = None
-        self._rng = np.random.default_rng()
+        self._rng = np.random.default_rng(seed)
 
     def __validate_groupby_groups(
         self, groupby_groups: Mapping[str, list] | list | None
@@ -372,7 +369,11 @@ class StratifiedSampler:
                 groupby_groups[group] = self.df[group].unique().tolist()
         #
         if isinstance(groupby_groups, Mapping):
-            groupby_groups = list(groupby_groups.values())
+            missing = [group for group in self.groups if group not in groupby_groups]
+            if missing:
+                msg = f"groupby_groups mapping is missing group(s): {missing!r}."
+                raise ValueError(msg)
+            groupby_groups = [groupby_groups[group] for group in self.groups]
         #
         if not isinstance(groupby_groups, list):
             msg = "groupby_groups must be a list, dict, or None."
@@ -381,29 +382,48 @@ class StratifiedSampler:
         if len(self.groups) == 1 and not isinstance(groupby_groups[0], list):
             groupby_groups = [groupby_groups]
         #
-        for i, group in enumerate(self.groups):
-            target_dtype = self.df[group].dtype
-            if isinstance(target_dtype, pd.CategoricalDtype):
-                target_dtype = self.df[group].cat.categories.dtype
-            groupby_groups[i] = (
-                pd.Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
-            )
-        #
         if len(groupby_groups) != len(self.groups):
             msg = "If groupby_groups is a list, it must match the number of groups."
             raise ValueError(msg)
         #
+        coerced_groups = []
+        for i, group in enumerate(self.groups):
+            target_dtype = self.df[group].dtype
+            if isinstance(target_dtype, pd.CategoricalDtype):
+                target_dtype = self.df[group].cat.categories.dtype
+            coerced_groups.append(
+                pd.Series(groupby_groups[i]).astype(dtype=target_dtype).tolist()
+            )
+        #
         if len(self.groups) == 1:
-            return groupby_groups[0]
-        return list(product(*groupby_groups))
+            return coerced_groups[0]
+        return list(product(*coerced_groups))
 
-    def _group_and_summarize_rows(self) -> tuple[dict, pd.Series, int]:
+    def _group_and_summarize_rows(self) -> tuple[pd.Series, pd.Series, int]:
         """Group the observations by groupby column and summarize the data."""
-        # Get the indices for each group
+        # Get the indices for each group. Compare keys as tuples so a
+        # single-column groupby (scalar keys) and a multi-column groupby
+        # (tuple keys) are handled consistently across pandas versions.
         grouping = self.df.groupby(self.groups, observed=False)[self.groups]
-        existing = [g for g in grouping.groups if g in self.groupby_groups]
-        self.group_sizes = grouping.size()[existing]
-        group_indices = grouping.apply(lambda g: g.index.to_numpy())[existing]
+        wanted = {key if isinstance(key, tuple) else (key,) for key in self.groupby_groups}
+        sizes = grouping.size()
+        existing = [
+            key for key in sizes.index if (key if isinstance(key, tuple) else (key,)) in wanted
+        ]
+        self.group_sizes = sizes[existing]
+        #
+        if not existing:
+            return pd.Series(dtype=object), pd.Series(dtype=int), 0
+        #
+        # `.indices` returns positions (not labels) and, unlike `.groups`,
+        # does not warn about future scalar/tuple key changes for
+        # single-column groupings; translate positions back to index labels.
+        positions = grouping.indices
+        idx_values = self.df.index.to_numpy()
+        group_indices = pd.Series(
+            {key: idx_values[positions[key]] for key in existing},
+            index=self.group_sizes.index,
+        )
         group_counts = group_indices.apply(len)
         #
         return group_indices, group_counts, group_counts.sum()
@@ -512,7 +532,7 @@ class StratifiedSampler:
 
     def select_indices(
         self, *, as_dict: bool = True, equal: bool = True
-    ) -> dict[str, np.ndarray] | list:
+    ) -> dict[Any, np.ndarray] | np.ndarray | list:
         """Select observations from each group in the groupby.
 
         Either selects randomly or ranked by rank_obs_by column.
