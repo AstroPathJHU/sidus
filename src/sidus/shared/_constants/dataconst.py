@@ -1,7 +1,7 @@
 """Data constants used throughout the package for data methods."""
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import IntEnum
 from typing import ClassVar
 
 import numpy as np
@@ -39,7 +39,7 @@ class SpatialCONST:
     MASK: ClassVar[str] = "mask"
 
 
-class ColorShapes(Enum):
+class ColorShapes(IntEnum):
     """Color shapes for plotting."""
 
     RGB = 3

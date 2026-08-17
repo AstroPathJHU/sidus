@@ -19,6 +19,9 @@ def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None)
         image: The image to compute coordinates for.
         reference_shape: An optional shape to use as a reference
             for computing coordinates.
+
+    Returns:
+        The image with `y`/`x` pixel-center coordinates assigned.
     """
     img_shape = image.shape[-2:]
     # default to 0.5 based coordinates
@@ -40,7 +43,7 @@ def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None)
 def _validate_image_dims(
     image: np.ndarray | da.Array | DataArray,
     input_dims: list | None = None,
-) -> DataArray:
+) -> DataArray | np.ndarray | da.Array:
     """Check for the correct number of and the channel dimension is first.
 
     If the channel dimension is not first, move it to the front.
@@ -98,23 +101,20 @@ def _validate_image_dims(
 def _validate_image_scale(
     image: DataTree | DataArray | list | tuple,
     scale: str | int | None = None,
-) -> str:
+) -> str | None:
     """Helper function to find a scale in multiscale image groups.
 
     Args:
         image: The image (DataArray or DataTree) to find the scale in.
             If DataArray, it will return None. Can also be a list of scales.
         scale: The scale to find. If None, it will return None.
+
+    Returns:
+        The resolved scale name, or None if `image` is not multiscale or
+        `scale` is None.
     """
     if scale is None or not isinstance(image, (DataTree, list, tuple)):
         return None
-    #
-    if scale is None:
-        msg = (
-            "Scale must be provided for multiscale images. "
-            f"image has scales: {list(image.groups)}"
-        )
-        raise ValueError(msg)
     #
     groups = image if isinstance(image, (list, tuple)) else image.groups
     #
@@ -141,6 +141,8 @@ class ImageProperties:
         origin: The origin of the image.
         direction: The direction of the image (2x2 matrix).
         ndim: The number of dimensions (default is 2).
+        shape: The pixel shape of the image, one entry per dimension.
+        channels: The number of channels, or the channel coordinate values.
     """
 
     AFFINE_SHAPES_ALLOW: ClassVar[tuple[tuple[int, int], ...]] = ((3, 3),)
@@ -201,7 +203,7 @@ class ImageProperties:
                     )
                     raise ValueError(msg)
         #
-        direction = _affine / np.array(spacing)[:, np.newaxis]
+        direction = _affine / np.array(spacing)[np.newaxis, :]
         #
         if origin is None:
             origin = np.zeros(3).tolist() if affine.shape == (3, 3) else affine[:3, 3].tolist()
@@ -229,8 +231,16 @@ class ImageProperties:
     def from_spatial_image(cls, image: DataArray | None) -> Self:
         """Create ImageProperties from spatial image.
 
-        order of properties is determined by the order of
+        Order of properties is determined by the order of
         dimensions in the image.
+
+        By SpatialData convention, pixel coordinates are centered
+        (e.g. the first pixel center is at 0.5, not 0.0). If the image's
+        spatial coordinates start at 0 (i.e. no transform has been applied
+        yet), the origin is re-centered to 0.5 per axis. Loaders are
+        responsible for carrying the original (pre-load) transform
+        separately; this re-centering only affects the default,
+        untransformed pixel-space origin.
 
         Args:
             image: The spatial image.
@@ -321,10 +331,10 @@ class ImageProperties:
     @property
     def affine(self) -> np.ndarray:
         """Get the affine matrix from the image properties."""
-        affine = np.eye(self.ndim + 1)
-        for i in range(self.ndim + 1):
-            for j in range(self.ndim + 1):
-                affine[i, j] = self.direction[i][j] * self.spacing[j]
+        ndim = self.ndim
+        affine = np.eye(ndim + 1)
+        affine[:ndim, :ndim] = self.direction * self.spacing[np.newaxis, :]
+        affine[:ndim, ndim] = self.origin
         return affine
 
     @property
@@ -346,11 +356,7 @@ class ImageProperties:
 
     @property
     def shape(self) -> tuple[int, int] | tuple[int, int, int] | None:
-        """Get the shape of the image based on the spacing and a default size.
-
-        This is a placeholder implementation and should be replaced with actual
-        logic to determine the shape based on the image properties.
-        """
+        """Get the pixel shape of the image, one entry per dimension."""
         return self.__shape
 
     @shape.setter
@@ -406,7 +412,7 @@ class ImageProperties:
     ) -> np.ndarray:
         """Parse input value to a list of length ndim."""
         if value is None:
-            return default
+            return np.asarray(default, dtype=dtype)
         #
         if not isinstance(value, (tuple, list, np.ndarray)) or len(value) < self.ndim:
             msg = (
@@ -432,32 +438,24 @@ def cache_display_limits(image: DataArray) -> DataArray:
     )
 
 
-def _parse_image_shape(image: np.ndarray | da.Array) -> tuple[int, int]:
+def _parse_image_shape(image: np.ndarray | da.Array | tuple | list) -> tuple[int, int]:
     """Parse image shape from input to allow either image array or (H,W)."""
     if isinstance(image, (list, tuple)) and len(image) == SpatialCONST.LABEL_NDIMS_2D:
         return tuple(image)
     return image.shape[:2]
 
 
-def _get_scale_from_shape(scales: list[str], shapes: list[tuple[int, int]], shape: int) -> str:
-    """Get the appropriate scale for a given shape."""
-    #
-    scale = scales[-1]
-    if len(scales) == 1:
-        return scale
-    #
-    for ind, s in enumerate(scales):
-        if max(shapes[ind]) < shape:
-            return s
-    #
-    return scale
-
-
 def _parse_bounds(bounds: tuple | list | np.ndarray) -> tuple[int, int, int, int]:
-    """Sometimes bounds are given as (y0, x0, y1, x1).
+    """Parse nested or flat bounds into (y0, y1, x0, x1).
 
-    This function parses bounds to ensure they are in the format
-    ((y0, x0), (y1, x1)). return as y0, y1, x0, x1
+    Bounds may be given nested as ((y0, x0), (y1, x1)), or flat as
+    (y0, y1, x0, x1).
+
+    Args:
+        bounds: The bounds, nested or flat.
+
+    Returns:
+        A tuple (y0, y1, x0, x1).
     """
     bounds = np.asarray(bounds)
     if bounds.ndim == SpatialCONST.LABEL_NDIMS_2D:
@@ -604,21 +602,14 @@ def imsize_filter(im: np.ndarray, size: int = 500) -> np.ndarray:
         im: the image
         size: the minimum size of objects allowed
     """
-    output = np.zeros(im.shape, "uint8")
-    #
-    total_labels, label_id, values, _ = cv2.connectedComponentsWithStats(
+    _, label_id, values, _ = cv2.connectedComponentsWithStats(
         im.astype(np.uint8), connectivity=4
     )
     #
-    if total_labels is None:
-        return output
+    keep = values[:, cv2.CC_STAT_AREA] >= size
+    keep[0] = False  # background label is never kept
     #
-    for i in range(1, total_labels):
-        area = values[i, cv2.CC_STAT_AREA]
-        if area >= size:
-            output[label_id == i] = 1
-    #
-    return output
+    return keep[label_id].astype(np.uint8)
 
 
 def _ostu_threshold(image: np.ndarray, image_polarity: str) -> np.ndarray:
@@ -683,9 +674,7 @@ def get_image_mask(
     def _ostu_fall_back(img_gray: np.ndarray, image_polarity: str) -> np.ndarray:
         if ostu_fall_back:
             return _ostu_threshold(img_gray, image_polarity)
-        if image_polarity == "bright":
-            return np.ones_like(image_like, dtype=np.uint8)
-        return np.zeros_like(image_like, dtype=np.uint8)
+        return np.zeros_like(img_gray, dtype=np.uint8)
 
     if isinstance(threshold, str) and threshold.lower() == "otsu":
         mask = _ostu_threshold(img_gray, image_polarity)
@@ -694,10 +683,10 @@ def get_image_mask(
             mask = _ostu_fall_back(img_gray, image_polarity)
         else:
             mask = img_gray < threshold
-    elif image_like.max() <= threshold:
+    elif img_gray.max() <= threshold:
         mask = _ostu_fall_back(img_gray, image_polarity)
     else:
-        mask = image_like > threshold
+        mask = img_gray > threshold
     #
     mask = mask.astype(np.uint8)
     #
@@ -723,7 +712,7 @@ def get_image_mask(
 
 
 def _get_image_mask_from_datatree(
-    image: DataTree,
+    image: DataTree | DataArray,
     mask: np.ndarray | None,
     scale: str | None = None,
     channel: int = 0,
@@ -837,14 +826,15 @@ def rescale_image(
 
 
 class ImageWeights:
-    """Class to generate 2D image weights based on specified method.
+    """Class to generate 2D image weights based on a specified method.
+
+    Call the instance to generate weights, e.g. ``ImageWeights(image)()``.
 
     Args:
         image: Input image array to determine shape.
         border: Border specification for weight tapering. Can be None, a float
-            (fraction of image size), or a list/tuple of two integers.
-        method: Method for weight calculation. Currently supports
-            'raised-cosine' and 'distance'.
+            (fraction of image size), or a list/tuple of two (y, x) or four
+            (top, bottom, left, right) integers.
     """
 
     BORDER_AS_XY = 2
@@ -884,7 +874,12 @@ class ImageWeights:
         raise ValueError(msg)
 
     def __call__(self, method: str = "raised-cosine") -> np.ndarray:
-        """Generate weights based on the specified method."""
+        """Generate weights based on the specified method.
+
+        Args:
+            method: Method for weight calculation. Either 'raised-cosine' or
+                'distance'.
+        """
         if method == "raised-cosine":
             return self.raised_cosine_weights()
         if method == "distance":
