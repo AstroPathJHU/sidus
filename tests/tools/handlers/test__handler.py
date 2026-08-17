@@ -30,10 +30,11 @@ class TestElementHandler:
         )
 
         handler = ElementHandler(sdata, elements, context)
-        assert len(handler.elements) == 3
+        assert len(handler.elements) == 4
 
         assert all(e.element_type == DataElementType.IMAGES for e in handler.images)
         assert all(e.element_type == DataElementType.SHAPES for e in handler.shapes)
+        assert all(e.element_type == DataElementType.POINTS for e in handler.points)
 
     def test_constructor_should_copy_element_sequence_to_list(self, mock_sdata_image):
         """Constructor should accept a sequence and store a list copy."""

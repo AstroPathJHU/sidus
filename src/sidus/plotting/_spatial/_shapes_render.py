@@ -163,7 +163,6 @@ class DatashaderRender:
         self.style = style
         self.shape_key = shape_key
         self.plot_context = plot_context
-        self._transformed_points = None
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
@@ -180,7 +179,7 @@ class DatashaderRender:
             p.pretty(self.style)
             #
             bbox = self.plot_context.context.bbox
-            canvas = self.style.compute_canvas_size(
+            canvas, _ = self.style.compute_canvas_size(
                 (
                     bbox.xmin,
                     bbox.ymin,
@@ -212,34 +211,29 @@ class DatashaderRender:
 
     def resolve_data_values(self) -> None:
         """Apply coordinate transformation to data values for datashader."""
-        if self.style.resolved_column:
-            self.style.data.dropna(subset=[self.style.resolved_column], inplace=True)
         if isinstance(self.style.data, GeoDataFrame):
-            self.style.data = _geom_to_point(self.style.data)
-            #
             self.style.data = apply_transforms_to_geodataframe(
-                self.style.data, self.plot_context.context.coordinate_system
+                _geom_to_point(self.style.data), self.plot_context.context.coordinate_system
             )
         else:
-            #
-            self._transformed_points = apply_transforms_to_dask_dataframe(
+            self.style.data = apply_transforms_to_dask_dataframe(
                 self.style.data, self.plot_context.context.coordinate_system
             )
+        #
+        if self.style.resolved_column:
+            self.style.data = self.style.data.dropna(subset=[self.style.resolved_column])
 
     def _get_canvas(self) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
         """Create a Datashader canvas based on bounding box."""
-        bbox = self.plot_context.context.bbox
-        extent = (bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin)
-        #
-        width, height = self.style.compute_canvas_size()
+        (width, height), bounds = self.style.compute_canvas_size()
         return (
             ds.Canvas(
                 plot_width=width,
                 plot_height=height,
-                x_range=(bbox.xmin, bbox.xmax),
-                y_range=(bbox.ymin, bbox.ymax),
+                x_range=(bounds[0], bounds[1]),
+                y_range=(bounds[2], bounds[3]),
             ),
-            extent,
+            self.plot_context.axes_style.bounds_to_extent(*bounds),
         )
 
     def _render_to_canvas(self, canvas: ds.Canvas, agg_function: Callable) -> Any:
@@ -267,7 +261,9 @@ class DatashaderRender:
         shaded = tf.shade(agg, **self.style.to_kwargs())
         rgba = uint32_to_uint8(shaded.data)
         #
-        self.plot_context.ax.imshow(rgba, alpha=1, extent=extent, origin="upper")
+        self.plot_context.ax.imshow(
+            rgba, alpha=1, extent=extent, origin=self.plot_context.axes_style.origin
+        )
         # handles = [plt.Line2D([0], [0], marker='o', color=color,
         #    linestyle='None', markersize=10)
         #    for color in color_list]
@@ -470,7 +466,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             msg = f"Unsupported backend '{self.style.backend}' for shapes plotting."
             raise ValueError(msg)
         #
-        style = style_cls.from_inputs(**asdict(self.style))
+        style = style_cls.from_inputs(**self.style.style_update_kwargs())
         return render_cls(style, shape_type, self.plot_context)
 
 
@@ -481,7 +477,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         self,
         points: PointsHandler | ElementRequest,
         plot_context: PlotContext,
-        style: ShapeStyle,
+        style: PointsStyle,
     ) -> None:
         super().__init__(points, plot_context, style)
 
@@ -518,5 +514,5 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         self._resolve_cmap(panno, "datashader", discrete=discrete)
         #
         style_cls = self._resolve_datashader_style(discrete=discrete)
-        style = style_cls.from_inputs(**asdict(self.style))
+        style = style_cls.from_inputs(**self.style.style_update_kwargs())
         return DatashaderRender(style, "points", self.plot_context)

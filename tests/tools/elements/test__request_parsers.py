@@ -93,7 +93,13 @@ class TestElementSelector:
                 None,
                 None,
                 "test",
-                ["test_hires_image", "test_lowres_image", "test_shapes", "test_rna"],
+                [
+                    "test_hires_image",
+                    "test_lowres_image",
+                    "test_shapes",
+                    "test_points",
+                    "test_rna",
+                ],
             ),
         ],
         ids=[

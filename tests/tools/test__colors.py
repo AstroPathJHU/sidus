@@ -621,10 +621,7 @@ class TestColorTransformValues:
         cmap = np.asarray([[1, 0, 0], [0, 1, 0]], dtype=float)
 
         out = ColorTransform(
-            image=image,
-            cmap=cmap,
-            ctransform="asinh",
-            ctransform_kwargs={"contrast": 2, "epsilon": 1e-6},
+            image=image, cmap=cmap, ctransform="asinh", contrast=2, epsilon=1e-6
         ).get_display_image()
 
         vmin = np.asarray([0.0, 1.0])
@@ -686,11 +683,7 @@ class TestColorTransformValues:
             coords={"c": ["marker_a", "marker_b"], "y": [0], "x": [0, 1]},
         )
 
-        ctransform = ColorTransform(
-            image=image,
-            ctransform="asinh",
-            ctransform_kwargs={"contrast": 4},
-        )
+        ctransform = ColorTransform(image=image, ctransform="asinh", contrast=4)
 
         assert ctransform.ctransform_kwargs["linear_width"] == pytest.approx(0.25)
         assert "contrast" not in ctransform.ctransform_kwargs
@@ -704,9 +697,7 @@ class TestColorTransformValues:
         )
 
         ctransform = ColorTransform(
-            image=image,
-            ctransform="asinh",
-            ctransform_kwargs={"linear_width": 2.0, "contrast": 4},
+            image=image, ctransform="asinh", linear_width=2.0, constrast=4
         )
 
         assert ctransform.ctransform_kwargs["linear_width"] == 2.0

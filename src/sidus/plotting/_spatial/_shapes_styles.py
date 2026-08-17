@@ -647,20 +647,15 @@ class DatashaderStyle(ShapeStyle):
 
     def compute_canvas_size(
         self, bounds: tuple[float, float, float, float] | None = None
-    ) -> tuple[int, int]:
+    ) -> tuple[tuple[int, int], tuple[float, float, float, float]]:
         """Dynamically compute the canvas size for Datashader plots.
 
         Based on the spatial bounds of the data and the scale factor.
 
         Returns:
-            tuple: Plot width and height.
+            tuple of plot width and height and the bounds as
+            (xmin, xmax, ymax, ymin)
         """
-        # width = int(bounds[2] - bounds[0]) noqa: ERA001
-        # height = int(bounds[3] - bounds[1]) noqa: ERA001
-        # limits = np.ceil( noqa: ERA001
-        #    np.array([width, height]) / self._style.canvas_scaling noqa: ERA001
-        # ).astype("int32") noqa: ERA001
-        #
         if isinstance(self.data, GeoDataFrame):
             if bounds is None:
                 bounds = self.data.total_bounds
@@ -680,7 +675,7 @@ class DatashaderStyle(ShapeStyle):
             exponent=self.canvas_exponent,
             max_count=self.max_points,
             maintain_aspect=self.maintain_aspect,
-        )
+        ), [bounds[0], bounds[2], bounds[1], bounds[3]]
 
     def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""

@@ -812,7 +812,7 @@ class ColorTransform:
             contrast = ctransform_kwargs.pop(ColorCONST.CONTRAST, None)
             ctransform_kwargs.pop(ColorCONST.EPSILON, None)
             ctransform_kwargs.setdefault(
-                ColorCONST.LINEAR_WIDTH, 255 if contrast is None else 1 / float(contrast)
+                ColorCONST.LINEAR_WIDTH, 1 if contrast is None else 1 / float(contrast)
             )
         #
         return ctransform_kwargs

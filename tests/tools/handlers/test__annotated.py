@@ -2,8 +2,9 @@
 
 import pytest
 from spatialdata import get_extent
+from spatialdata.transformations import Scale, get_transformation, set_transformation
 
-from sidus.tools.handlers._annotated import ShapesHandler
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from tests._helpers_tests import _test_polygons
 
 
@@ -118,3 +119,54 @@ class TestShapesHandler:
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox
+
+
+class TestPointsHandler:
+    """Tests for `PointsHandler`."""
+
+    def test_points_table_keeps_columns_and_transform_attrs(self, mock_sdata):
+        """`get_points_tables` returns the points model with attrs and columns intact."""
+        points_handler = PointsHandler.from_inputs(mock_sdata, points="test_points")
+        points = points_handler.get_points_tables()["test_points"]
+        #
+        assert set(points.columns) >= {"x", "y", "genes", "instance_id"}
+        assert "global" in get_transformation(points, get_all=True)
+        assert len(points.index) == 100
+
+    def test_filters_rows_by_bbox_when_bbox_is_provided(self, mock_sdata):
+        """Only points inside the ``(ymin, ymax, xmin, xmax)`` bbox are returned."""
+        points_handler = PointsHandler.from_inputs(
+            mock_sdata, points="test_points", bbox=(-1, 1, -1, 1)
+        )
+        points = points_handler.get_points_tables()["test_points"].compute()
+        #
+        assert 0 < len(points.index) < 100
+        assert points["x"].between(-1, 1).all()
+        assert points["y"].between(-1, 1).all()
+
+    def test_filters_rows_in_element_coordinates_when_transform_is_scaled(self, mock_sdata):
+        """A bbox given in a scaled coordinate system is inverted before filtering."""
+        set_transformation(
+            mock_sdata["test_points"], Scale([10, 10], axes=("x", "y")), "scaled"
+        )
+        points_handler = PointsHandler.from_inputs(
+            mock_sdata,
+            points="test_points",
+            coordinate_system="scaled",
+            bbox=(-10, 10, -10, 10),
+        )
+        points = points_handler.get_points_tables()["test_points"].compute()
+        #
+        assert 0 < len(points.index) < 100
+        assert points["x"].between(-1, 1).all()
+        assert points["y"].between(-1, 1).all()
+
+    def test_filters_rows_by_column_value_when_where_is_provided(self, mock_sdata):
+        """A ``where`` filter on a points column restricts the returned rows."""
+        points_handler = PointsHandler.from_inputs(
+            mock_sdata, points="test_points", where={"genes": "CD8"}
+        )
+        points = points_handler.get_points_tables()["test_points"].compute()
+        #
+        assert 0 < len(points.index) < 100
+        assert (points["genes"] == "CD8").all()

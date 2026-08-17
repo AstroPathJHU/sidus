@@ -21,9 +21,11 @@ from sidus.utils._tables import rename_table_with_sampleid
 from tests._data import ConfigSettings
 from tests._factories import (
     AnnDataConfig,
+    PointsConfig,
     PolygonConfig,
     copy_and_update_anndata,
     create_anndata,
+    create_points,
     create_polygons,
 )
 
@@ -101,12 +103,16 @@ def _mock_sdata(
     """Helper to create SpatialData with two tables, images, and one shape.
 
     This function creates a SpatialData object with the following structure:
-        - One table with n_cells rows, containing specified obs_cols (default is "total_counts").
+        - One table with n_cells rows, containing specified obs_cols (default is
+          "total_counts").
         - One mock table with the same number of rows and an additional column.
           "another_column" that is pointed to the "dummy_shapes" region.
         - One polygon shape GeoDataFrame with n_cells geometries.
           The default columns are "sampleid", "cell_id", "phenotype", "immune", "region",
           "geometry".
+        - A points Dask DataFrame with n_cells points, which can be used
+            for testing point-based analyses. Has the columns
+            "sampleid", "cell_id", "genes", "genes_anno", "instance_id", "x", "y".
         - Optional image data if provided.
 
     Args:
@@ -118,12 +124,13 @@ def _mock_sdata(
         with_attrs: If True, update the SpatialData with sidus attributes.
         n_cells: Number of cells (rows) in the table.
         n_extra_samples: Number of extra samples to create in the polygon
-            shape.
+            shape and the table.
         include_awkward: If True, include an awkward array in the table's obsm.
     """
     polygon_config = _test_polygons(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
     )
+    points_config = create_points(PointsConfig(sampleid=sampleid, count=100))
     #
     instance_ids = polygon_config.query("sampleid == @sampleid").index
     #
@@ -162,11 +169,13 @@ def _mock_sdata(
         "dummy": dummy,
         f"{sampleid}_shapes": polygon_config,
         "dummy_shapes": polygon_config.copy(),
+        f"{sampleid}_points": points_config,
     }
     if image is not None:
         elements[f"{sampleid}_hires_image"] = image
         elements[f"{sampleid}_lowres_image"] = image
-    #
+
+    _test_polygons(sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples)
     return SpatialData.init_from_elements(elements)
 
 

@@ -23,6 +23,7 @@ from sidus.tools.elements._input_parsers import ElementInputTypes
 from sidus.tools.elements._resolver import ElementResolver
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
+from sidus.utils._utils import _is_seq
 
 
 @_docstring.interpd
@@ -88,7 +89,7 @@ class SpatialPlot:
         points_kwargs: Mapping[str, Any] = MappingProxyType({}),
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        elements_to_plot: list[DataElementType | str] | None = None,
+        elements_to_plot: str | list[str] | None = None,
         **axes_kwargs,
     ) -> None:
         #
@@ -160,7 +161,7 @@ class SpatialPlot:
         labels: ElementInputTypes | None,
         shapes: ElementInputTypes | None,
         points: ElementInputTypes | None,
-        elements_to_plot: list[str] | None,
+        elements_to_plot: str | list[str] | None,
     ) -> list[DataElementType]:
         """Determine which element types to plot based on inputs.
 
@@ -171,6 +172,9 @@ class SpatialPlot:
         provided, all spatial element types will be plotted by default.
         """
         if elements_to_plot is not None:
+            elements_to_plot = (
+                elements_to_plot if _is_seq(elements_to_plot) else [elements_to_plot]
+            )
             return [DataElementType(et) for et in elements_to_plot]
         #
         if sampleid is not None:
@@ -413,6 +417,7 @@ class SpatialPlot:
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.handle_fontsizes()
         self.plot_context.toggle_axes_visibility()
+        self.plot_context.set_axes_extent()
         #
         return self.plot_context.figure, self.plot_context.ax
 

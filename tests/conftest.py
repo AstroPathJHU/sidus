@@ -25,6 +25,7 @@ from tests._data import ConfigSettings
 from tests._factories import (
     AnnDataConfig,
     ImageConfig,
+    PointsConfig,
     PolygonConfig,
     create_anndata,
     create_axes,
@@ -163,8 +164,8 @@ def polygon_large() -> gpd.GeoDataFrame:
 
 @pytest.fixture
 def mock_points() -> dd.DataFrame:
-    """Create a mock DaskDataFrame with point data for testing."""
-    config = ConfigSettings(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
+    """Create a mock DaskDataFrame with 100 points, ``genes`` and ``instance_id`` columns."""
+    config = PointsConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_points(config)
 
 

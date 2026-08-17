@@ -50,10 +50,6 @@ class ImageStyle(SpatialStyleBase):
     """
     Channel or channels to select from image elements before display.
     """
-    origin: str = "upper"
-    """
-    Origin for image display, passed to imshow. 'upper' or 'lower'.
-    """
     gamma: float | Sequence = 1.0
     """
     Gamma correction factor applied to the image after scaling.
@@ -173,12 +169,7 @@ class ImageRenderer:
         bottom = y[-1] + dy / 2
         top = y[0] - dy / 2
 
-        if self.style.origin == "upper":
-            return [left, right, bottom, top]
-        if self.style.origin == "lower":
-            return [left, right, top, bottom]
-        origin_error_msg = f"Invalid origin '{self.style.origin}'. Must be 'upper' or 'lower'."
-        raise ValueError(origin_error_msg)
+        return self.plot_context.axes_style.bounds_to_extent(left, right, bottom, top)
 
     def render(self) -> None:
         """Render the image using the current style and plot context."""
@@ -198,12 +189,9 @@ class ImageRenderer:
         self.plot_context.ax.imshow(
             rgb_image,
             extent=extent,
-            origin=self.style.origin,
+            origin=self.plot_context.axes_style.origin,
             **self.style.kwargs,
         )
-        # this ensures that the axes don't change when shapes are added later.
-        self.plot_context.ax.set_xlim(extent[0], extent[1])
-        self.plot_context.ax.set_ylim(extent[2], extent[3])
 
 
 class ImageRendererFactory:

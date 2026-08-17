@@ -1,11 +1,13 @@
 """Unit tests for spatial layer helper APIs and orchestration."""
 
+import dask.dataframe as dd
 import geopandas as gpd
+import pandas as pd
 import pytest
 from shapely.geometry import Point
 
 from sidus.logging.exceptions import ElementLookupError
-from sidus.plotting._spatial._spatial_layers import ImageLayer, ShapesLayer
+from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
 from sidus.tools.handlers._handler import get_element_handler
 
 
@@ -81,4 +83,36 @@ class TestShapesLayer:
         shape_layer.show(ehandler, mocker.Mock())
 
         factory.resolve_renderer.assert_called_once()
+        render_instance.render.assert_called_once()
+
+
+class TestPointsLayer:
+    """Coverage for points layer error/skip/delegate behavior."""
+
+    def test_should_raise_when_points_handler_elements_missing(self, mock_sdata, plot_context):
+        """PointsLayer.show should raise useful error when points are absent."""
+        points_layer = PointsLayer()
+        ehandler = get_element_handler(mock_sdata, shapes="test_shapes")
+        with pytest.raises(ElementLookupError, match="No 'points' found"):
+            points_layer.show(ehandler, plot_context)
+
+    def test_should_skip_empty_points_and_render_non_empty(self, mocker):
+        """Points layer should skip empty frames and render non-empty ones."""
+        points_layer = PointsLayer()
+        factory = mocker.Mock()
+        mocker.patch.object(points_layer, "get_renderer", return_value=factory)
+
+        empty = dd.from_pandas(pd.DataFrame({"x": [], "y": []}), npartitions=1)
+        non_empty = dd.from_pandas(pd.DataFrame({"x": [0.0], "y": [0.0]}), npartitions=1)
+
+        render_instance = mocker.Mock()
+        factory.resolve_renderer.return_value = render_instance
+
+        ehandler = mocker.Mock()
+        ehandler.points = mocker.Mock()
+        ehandler.points.get_points_tables.return_value = {"empty": empty, "filled": non_empty}
+
+        points_layer.show(ehandler, mocker.Mock())
+
+        factory.resolve_renderer.assert_called_once_with("filled", non_empty)
         render_instance.render.assert_called_once()

@@ -427,6 +427,10 @@ class SpatialAxes(SpatialStyleBase):
     """
     Stored FontSizeStyle for managing font sizes of plot elements.
     """
+    origin: str = "upper"
+    """
+    Origin for image display, passed to imshow. 'upper' or 'lower'.
+    """
 
     def __post_init__(self, fontsize: int | None) -> None:
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
@@ -436,6 +440,27 @@ class SpatialAxes(SpatialStyleBase):
         kwargs = super().style_update_kwargs()
         kwargs["fontsize"] = self.fontsize_style.fontsize
         return kwargs
+
+    def bounds_to_extent(
+        self, xmin: float, xmax: float, ymin: float, ymax: float
+    ) -> list[float]:
+        """Convert bounding box to extent for imshow.
+
+        Args:
+            xmin: Minimum x-coordinate of the bounding box.
+            xmax: Maximum x-coordinate of the bounding box.
+            ymin: Minimum y-coordinate of the bounding box.
+            ymax: Maximum y-coordinate of the bounding box.
+
+        Returns:
+            A list of [xmin, xmax, ymin, ymax] suitable for imshow extent.
+        """
+        if self.origin == "upper":
+            return [xmin, xmax, ymin, ymax]
+        if self.origin == "lower":
+            return [xmin, xmax, ymax, ymin]
+        origin_error_msg = f"Invalid origin '{self.origin}'. Must be 'upper' or 'lower'."
+        raise ValueError(origin_error_msg)
 
 
 @dataclass(repr=False)
@@ -577,3 +602,15 @@ class PlotContext:
         self.axes_style.fontsize_style.handle_fontsizes(
             self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
         )
+
+    def set_axes_extent(self) -> None:
+        """Set the extent of the current axes."""
+        self.create_axes()
+        extent = self.axes_style.bounds_to_extent(
+            self.context.bbox.xmin,
+            self.context.bbox.xmax,
+            self.context.bbox.ymin,
+            self.context.bbox.ymax,
+        )
+        self.ax.set_xlim(extent[0], extent[1])
+        self.ax.set_ylim(extent[2], extent[3])

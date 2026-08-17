@@ -1,21 +1,26 @@
 """Tests for datashader shapes rendering aggregation behavior."""
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
 from shapely.geometry import Point
+from spatialdata.models import PointsModel
+from spatialdata.transformations import Scale, get_transformation, set_transformation
 from spatialdata.transformations.transformations import Identity
 
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRender,
+    PointsRendererFactory,
     ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import (
     DatashaderStyle,
     DiscreteDatashaderStyle,
+    PointsStyle,
     ShapeStyle,
 )
-from sidus.tools.handlers._annotated import ShapesHandler
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 
 # pylint: disable=protected-access
 
@@ -206,3 +211,106 @@ class TestShapesRendererFactory:
         )
         out = factory.resolve_renderer("test_shapes", gdf)
         assert out is None
+
+
+def _with_column(sdata, name, series):
+    """Replace ``test_points`` with a copy carrying an extra column (dask drops attrs)."""
+    points = sdata["test_points"]
+    sdata["test_points"] = PointsModel.parse(
+        points.assign(**{name: series}),
+        transformations=get_transformation(points, get_all=True),
+    )
+
+
+def _points_renderer(mock_sdata, plot_context, **handler_kwargs):
+    """Resolve the points renderer for ``test_points`` through the handler."""
+    points_handler = PointsHandler.from_inputs(
+        mock_sdata, points="test_points", **handler_kwargs
+    )
+    panno = points_handler.get_points_tables()["test_points"]
+    factory = PointsRendererFactory(
+        points=points_handler, plot_context=plot_context, style=PointsStyle()
+    )
+    return factory.resolve_renderer("test_points", panno)
+
+
+class TestPointsRendererFactory:
+    """Validate style resolution for dask points elements."""
+
+    @pytest.mark.parametrize(
+        ("column", "expected_style"),
+        [
+            pytest.param(None, "DatashaderStyle", id="no-column"),
+            pytest.param("x", "DatashaderStyle", id="continuous-column"),
+            pytest.param("instance_id", "DiscreteDatashaderStyle", id="few-unique-int-column"),
+            pytest.param("genes", "DiscreteDatashaderStyle", id="string-column"),
+        ],
+    )
+    def test_resolves_datashader_style_when_column_varies(
+        self, mock_sdata, plot_context, column, expected_style
+    ):
+        """The style is discrete for string or few-unique columns and continuous otherwise."""
+        render = _points_renderer(mock_sdata, plot_context, column=column)
+        #
+        assert isinstance(render, DatashaderRender)
+        assert type(render.style).__name__ == expected_style
+        assert render.style.resolved_column == column
+        assert "global" in get_transformation(render.style.data, get_all=True)
+
+    def test_returns_none_when_selected_column_is_all_null(self, mock_sdata, plot_context):
+        """No renderer is created when the coloring column has no values."""
+        points = mock_sdata["test_points"]
+        _with_column(mock_sdata, "empty", points["x"] * np.nan)
+        #
+        render = _points_renderer(mock_sdata, plot_context, column="empty")
+        #
+        assert render is None
+
+
+class TestDatashaderRenderPoints:
+    """Validate rendering of dask points elements."""
+
+    @pytest.mark.parametrize("column", [None, "genes", "instance_id"])
+    def test_renders_image_when_column_varies(self, mock_sdata, plot_context, column):
+        """Rendering draws one image spanning the context bbox for any column type."""
+        render = _points_renderer(mock_sdata, plot_context, column=column)
+        raw_x = mock_sdata["test_points"]["x"].compute()
+        raw_y = mock_sdata["test_points"]["y"].compute()
+        bbox = (min(raw_x), max(raw_x), min(raw_y), max(raw_y))
+        plot_context.context.bbox = bbox
+        #
+        render.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        np.testing.assert_allclose(plot_context.ax.images[0].get_extent(), list(bbox))
+        assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
+
+    def test_renders_transformed_coordinates_when_coordinate_system_is_scaled(
+        self, mock_sdata, plot_context
+    ):
+        """Points are transformed into the plotting coordinate system before shading."""
+        set_transformation(
+            mock_sdata["test_points"], Scale([10, 10], axes=("x", "y")), "scaled"
+        )
+        raw_x = mock_sdata["test_points"]["x"].compute()
+        plot_context.context.coordinate_system = "scaled"
+        render = _points_renderer(mock_sdata, plot_context, coordinate_system="scaled")
+        #
+        render.render()
+        #
+        np.testing.assert_allclose(render.style.data["x"].compute(), raw_x * 10)
+        assert len(plot_context.ax.images) == 1
+
+    def test_drops_null_rows_when_column_has_missing_values(self, mock_sdata, plot_context):
+        """Rows with a null coloring value are removed before aggregation."""
+        points = mock_sdata["test_points"]
+        score = points["x"].where(points["instance_id"] > 0)
+        n_valid = int(score.notnull().sum().compute())
+        _with_column(mock_sdata, "score", score)
+        render = _points_renderer(mock_sdata, plot_context, column="score")
+        #
+        render.render()
+        #
+        assert 0 < n_valid < 100
+        assert len(render.style.data.index) == n_valid
+        assert not render.style.data["score"].isnull().any().compute()

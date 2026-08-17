@@ -3,10 +3,12 @@
 import re
 from dataclasses import dataclass
 
+import dask.dataframe as dd
+import pandas as pd
 import pytest
 from pydantic import BaseModel
 
-from sidus.utils._utils import _parse_dataclass_fields
+from sidus.utils._utils import _is_discrete, _parse_dataclass_fields
 
 
 @dataclass
@@ -84,3 +86,26 @@ class TestParseDataclassFields:
             match="Class object is not a dataclass or Pydantic model",
         ):
             _parse_dataclass_fields(object, {"name": "sample"})
+
+
+class TestIsDiscrete:
+    """Tests for `_is_discrete` on pandas and dask series."""
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(["a", "b", "a"], True, id="string"),
+            pytest.param([1, 2, 1, 2], True, id="few-unique-int"),
+            pytest.param(list(range(60)), False, id="many-unique-int"),
+        ],
+    )
+    @pytest.mark.parametrize("as_dask", [False, True], ids=["pandas", "dask"])
+    def test_returns_plain_bool_when_series_backend_varies(self, values, expected, as_dask):
+        """Categorical, string, or few-unique columns are discrete for pandas and dask."""
+        frame = pd.DataFrame({"col": values})
+        if as_dask:
+            frame = dd.from_pandas(frame, npartitions=2)
+        #
+        out = _is_discrete(frame["col"])
+        #
+        assert out is expected

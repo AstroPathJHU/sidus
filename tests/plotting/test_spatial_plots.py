@@ -328,3 +328,39 @@ class TestSpatialPlotShowAndContext:
         labels_show.assert_not_called()
         shapes_show.assert_not_called()
         points_show.assert_not_called()
+
+    def test_render_smoke_show_with_points_layer(self, mock_sdata):
+        """Show should shade dask points headlessly and draw one image."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points")
+        _, ax = viz.show()
+        assert len(ax.images) == 1
+        assert (ax.images[0].get_array()[..., 3] > 0).any()
+
+    @pytest.mark.parametrize(
+        "plot_kwargs",
+        [
+            pytest.param({"column": "genes"}, id="discrete-column"),
+            pytest.param({"column": "instance_id"}, id="numeric-column"),
+            pytest.param({"bbox": (-1, 1, -1, 1)}, id="bbox"),
+            pytest.param({"where": {"genes": "CD8"}}, id="where"),
+            pytest.param({"shapes": "test_shapes"}, id="with-shapes"),
+        ],
+    )
+    def test_show_points_when_selection_options_vary(self, mock_sdata, plot_kwargs):
+        """Points render alongside column, bbox, where, and shapes selections."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points", **plot_kwargs)
+        _, ax = viz.show()
+        assert len(ax.images) == 1
+        assert (ax.images[0].get_array()[..., 3] > 0).any()
+        assert "test_points" in viz._points.renderers
+
+    def test_call_points_layer_show_when_points_requested(self, mock_sdata, mocker):
+        """Show should call the points layer only when points are requested."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points")
+        shapes_show = mocker.patch.object(viz._shapes, "show")
+        points_show = mocker.patch.object(viz._points, "show")
+
+        viz.show()
+
+        points_show.assert_called_once()
+        shapes_show.assert_not_called()

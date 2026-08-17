@@ -10,6 +10,7 @@ from typing import Any
 import dask.dataframe as dd
 import numpy as np
 import pandas as pd
+from dask import is_dask_collection
 from geopandas import GeoDataFrame
 from numpy.random import MT19937, SeedSequence
 from numpy.random import RandomState as NumpyRand
@@ -133,26 +134,26 @@ def _column_to_category(df: pd.DataFrame, col: str | None = None) -> None:
 
 
 def _is_discrete(
-    series: pd.DataFrame | pd.Series, nunique: int = 50, col: str | None = None
+    series: pd.DataFrame | pd.Series | dd.DataFrame | dd.Series,
+    nunique: int = 50,
+    col: str | None = None,
 ) -> bool:
-    """Determine if a pandas series contains discrete values.
+    """Determine if a pandas or dask series contains discrete values.
 
-    From ChatGPT
+    A column is considered discrete if it is categorical, string, or has a
+    small number of unique values.
     """
-    # Check if the column is of integer type or has few unique values
-    # relative to the length
-
-    # A column is considered discrete if it's categorical, string,
-    # or has a small number of unique values
-    #
-    if isinstance(series, pd.DataFrame):
+    if isinstance(series, (pd.DataFrame, dd.DataFrame)):
         series = series.iloc[:, 0] if col is None else series[col]
     #
-    return (
-        isinstance(series.dtype, pd.CategoricalDtype)
-        or is_string_dtype(series)
-        or series.nunique() < nunique
-    )
+    if isinstance(series.dtype, pd.CategoricalDtype) or is_string_dtype(series):
+        return True
+    #
+    n_unique = series.nunique()
+    if is_dask_collection(n_unique):
+        n_unique = n_unique.compute()
+    #
+    return bool(n_unique < nunique)
 
 
 def _categorical_col_to_df(
@@ -271,99 +272,62 @@ def _parse_dataclass_fields(
     return fld_kwargs
 
 
-class RUtils:
-    """class for utilties in setting up an R environ in Python."""
+def zero_padded_dataframe(
+    df: pd.DataFrame,
+    groups: list[str],
+    value_cols: list[str] | None = None,
+    n_rows: int = 2,
+    group_counts: pd.Series | None = None,
+    jitter: float = 0.000001,
+    groupby_groups: list[str] | None = None,
+) -> pd.DataFrame:
+    """Ensure that each group in the dataframe has at least two rows."""
+    if not groups:
+        return df
+    if value_cols is None:
+        value_cols = df.columns.difference(groups)
+    value_cols = value_cols if isinstance(value_cols, list) else [value_cols]
+    #
+    if group_counts is None:
+        group_counts = df.groupby(groups, observed=False).size()
+        if groupby_groups is not None:
+            group_counts = group_counts[groupby_groups]
+    #
+    underfilled = group_counts[group_counts < n_rows]
+    padding_rows = []
+    for key_tuple, count in underfilled.items():
+        to_add = n_rows - count
+        group_key = dict(zip(groups, key_tuple, strict=True))
+        for _ in range(to_add):
+            padding_row = {
+                **group_key,
+                **{col: uniform(0, jitter) for col in value_cols},
+            }
+            padding_rows.append(padding_row)
 
-    @staticmethod
-    def setup_r_home(r_path: str | None = None, r_version: str | None = None) -> None:
-        """Set up the R_HOME in os enivron."""
-        #
-        if "R_HOME" in os.environ or os.name != "nt":
-            return
-        #
-        r_path = "C:/Program Files/R" if r_path is None else r_path
-        #
-        if r_version:
-            if Path(r_version).exists():
-                os.environ["R_HOME"] = str(r_version)
-                return
-            r_version = f"R-{r_version}" if not r_version.startswith("R-") else r_version
-            if Path(r_path, r_version).exists():
-                os.environ["R_HOME"] = str(r_version)
-                return
-            r_version_error_msg = (
-                f"R version {r_version} not found in {r_path}. "
-                "Please check the version and path, or set R_HOME manually."
-            )
-            raise ValueError(r_version_error_msg)
-        #
-        valid_versions = [
-            (file_path, Version(file_path.name.replace("R-", "")))
-            for file_path in Path(r_path).iterdir()
-            if file_path.is_dir() and file_path.name.startswith("R-")
-        ]
-        #
-        if not valid_versions:
-            r_valid_msg = (
-                f"No valid R installation found in {r_path}. "
-                "Please check the path or set R_HOME manually."
-            )
-            raise ValueError(r_valid_msg)
-        # Get the directory with the highest version
-        os.environ["R_HOME"] = str(max(valid_versions, key=lambda x: x[1])[0])
+    # Combine with original
+    df = pd.concat([df, pd.DataFrame(padding_rows)], ignore_index=True)
+    #
+    for group in groups:
+        df[group] = df[group].astype(str)
 
-    @staticmethod
-    def r_string_from_kwargs(**kwargs) -> str:
-        """Create an argument string from input arguments for R."""
-        kwargs_str = []
-        for k, v in kwargs.items():
-            if isinstance(v, list):
-                val = "','".join(v)
-                val = f"c('{val}')"
-            else:
-                val = v
-
-            kwargs_str.append(f"{k.replace('_', '.')}={val}")
-        return ", ".join(kwargs_str)
-
-    @staticmethod
-    def install_seurat() -> None:
-        """Install `Seurat` in an R environment.
-
-        Checks if the packages are already installed before installing.
-        Also installs `BiocManager` and `glmGamPoi`.
-        """
-        # pylint: disable=import-outside-toplevel
-        import rpy2.robjects.packages as rpackages  # noqa: PLC0415
-        from rpy2.robjects.vectors import StrVector  # noqa: PLC0415
-
-        utils = rpackages.importr("utils")
-        utils.chooseCRANmirror(ind=1)
-        packnames = ("BiocManager", "Seurat")
-        names_to_install = [x for x in packnames if not rpackages.isinstalled(x)]
-
-        #
-        if len(names_to_install) > 0:
-            utils.install_packages(StrVector(names_to_install))
-        #
-        if not rpackages.isinstalled("glmGamPoi"):
-            bioc = rpackages.importr("BiocManager")
-            bioc.install("glmGamPoi")
+    return df.reset_index(drop=True)
 
 
-class RandomState(NumpyRand):
-    """A subclass to avoid a igraph / scanpy bug."""
+def _get_index_name(data: dd.DataFrame | GeoDataFrame) -> list[str]:
+    """Get the index names for an element.
 
-    def getrandbits(self, k: int) -> int:
-        """Create a new bound and run super."""
-        return super().tomaxint() & ((1 << k) - 1)
+    Args:
+        data: The input data, which can be a Dask DataFrame or a GeoDataFrame.
 
-    def randint(self, lo: int, hi: int) -> int:
-        """Create a new bound and run super."""
-        return super().randint(lo, hi + 1)
-
-
-SIDUSRAND = RandomState(MT19937(SeedSequence(0)))
+    Returns:
+        A list of index names. If the input is a Dask DataFrame, it returns
+        a list containing the name of the index. If the input is a
+        GeoDataFrame, it returns a list of all index names.
+    """
+    idxs = data.index
+    names = [idxs.name] if isinstance(data, dd.DataFrame) else idxs.names
+    return [name for name in names if name is not None]
 
 
 class StratifiedSampler:
@@ -601,59 +565,96 @@ class StratifiedSampler:
         return self.df.loc[sampled_indices]
 
 
-def zero_padded_dataframe(
-    df: pd.DataFrame,
-    groups: list[str],
-    value_cols: list[str] | None = None,
-    n_rows: int = 2,
-    group_counts: pd.Series | None = None,
-    jitter: float = 0.000001,
-    groupby_groups: list[str] | None = None,
-) -> pd.DataFrame:
-    """Ensure that each group in the dataframe has at least two rows."""
-    if not groups:
-        return df
-    if value_cols is None:
-        value_cols = df.columns.difference(groups)
-    value_cols = value_cols if isinstance(value_cols, list) else [value_cols]
-    #
-    if group_counts is None:
-        group_counts = df.groupby(groups, observed=False).size()
-        if groupby_groups is not None:
-            group_counts = group_counts[groupby_groups]
-    #
-    underfilled = group_counts[group_counts < n_rows]
-    padding_rows = []
-    for key_tuple, count in underfilled.items():
-        to_add = n_rows - count
-        group_key = dict(zip(groups, key_tuple, strict=True))
-        for _ in range(to_add):
-            padding_row = {
-                **group_key,
-                **{col: uniform(0, jitter) for col in value_cols},
-            }
-            padding_rows.append(padding_row)
+class RUtils:
+    """class for utilties in setting up an R environ in Python."""
 
-    # Combine with original
-    df = pd.concat([df, pd.DataFrame(padding_rows)], ignore_index=True)
-    #
-    for group in groups:
-        df[group] = df[group].astype(str)
+    @staticmethod
+    def setup_r_home(r_path: str | None = None, r_version: str | None = None) -> None:
+        """Set up the R_HOME in os enivron."""
+        #
+        if "R_HOME" in os.environ or os.name != "nt":
+            return
+        #
+        r_path = "C:/Program Files/R" if r_path is None else r_path
+        #
+        if r_version:
+            if Path(r_version).exists():
+                os.environ["R_HOME"] = str(r_version)
+                return
+            r_version = f"R-{r_version}" if not r_version.startswith("R-") else r_version
+            if Path(r_path, r_version).exists():
+                os.environ["R_HOME"] = str(r_version)
+                return
+            r_version_error_msg = (
+                f"R version {r_version} not found in {r_path}. "
+                "Please check the version and path, or set R_HOME manually."
+            )
+            raise ValueError(r_version_error_msg)
+        #
+        valid_versions = [
+            (file_path, Version(file_path.name.replace("R-", "")))
+            for file_path in Path(r_path).iterdir()
+            if file_path.is_dir() and file_path.name.startswith("R-")
+        ]
+        #
+        if not valid_versions:
+            r_valid_msg = (
+                f"No valid R installation found in {r_path}. "
+                "Please check the path or set R_HOME manually."
+            )
+            raise ValueError(r_valid_msg)
+        # Get the directory with the highest version
+        os.environ["R_HOME"] = str(max(valid_versions, key=lambda x: x[1])[0])
 
-    return df.reset_index(drop=True)
+    @staticmethod
+    def r_string_from_kwargs(**kwargs) -> str:
+        """Create an argument string from input arguments for R."""
+        kwargs_str = []
+        for k, v in kwargs.items():
+            if isinstance(v, list):
+                val = "','".join(v)
+                val = f"c('{val}')"
+            else:
+                val = v
+
+            kwargs_str.append(f"{k.replace('_', '.')}={val}")
+        return ", ".join(kwargs_str)
+
+    @staticmethod
+    def install_seurat() -> None:
+        """Install `Seurat` in an R environment.
+
+        Checks if the packages are already installed before installing.
+        Also installs `BiocManager` and `glmGamPoi`.
+        """
+        # pylint: disable=import-outside-toplevel
+        import rpy2.robjects.packages as rpackages  # noqa: PLC0415
+        from rpy2.robjects.vectors import StrVector  # noqa: PLC0415
+
+        utils = rpackages.importr("utils")
+        utils.chooseCRANmirror(ind=1)
+        packnames = ("BiocManager", "Seurat")
+        names_to_install = [x for x in packnames if not rpackages.isinstalled(x)]
+
+        #
+        if len(names_to_install) > 0:
+            utils.install_packages(StrVector(names_to_install))
+        #
+        if not rpackages.isinstalled("glmGamPoi"):
+            bioc = rpackages.importr("BiocManager")
+            bioc.install("glmGamPoi")
 
 
-def _get_index_name(data: dd.DataFrame | GeoDataFrame) -> list[str]:
-    """Get the index names for an element.
+class RandomState(NumpyRand):
+    """A subclass to avoid a igraph / scanpy bug."""
 
-    Args:
-        data: The input data, which can be a Dask DataFrame or a GeoDataFrame.
+    def getrandbits(self, k: int) -> int:
+        """Create a new bound and run super."""
+        return super().tomaxint() & ((1 << k) - 1)
 
-    Returns:
-        A list of index names. If the input is a Dask DataFrame, it returns
-        a list containing the name of the index. If the input is a
-        GeoDataFrame, it returns a list of all index names.
-    """
-    idxs = data.index
-    names = [idxs.name] if isinstance(data, dd.DataFrame) else idxs.names
-    return [name for name in names if name is not None]
+    def randint(self, lo: int, hi: int) -> int:
+        """Create a new bound and run super."""
+        return super().randint(lo, hi + 1)
+
+
+SIDUSRAND = RandomState(MT19937(SeedSequence(0)))

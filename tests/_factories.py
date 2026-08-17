@@ -371,7 +371,11 @@ def create_ome_transforms(config: OMETransformConfig) -> dict:
 class PointsConfig:
     """Configuration for generating synthetic polygon geometries.
 
-    Attributes:
+    The points are generated as a Dask DataFrame with associated metadata.
+    The shape of the data is (count, 2) for x and y coordinates, and additional
+    columns are added for sample ID, phenotype, annotation, and instance ID.
+
+    Args:
         count: Number of polygons to generate. Defaults to 6.
         seed: Random seed for reproducible data generation. Defaults to 42.
         sampleid: Sample ID to assign to all polygons. Defaults to "test".
@@ -379,6 +383,8 @@ class PointsConfig:
             defaults. Defaults to None.
         regions: List of region labels to cycle through. If None, uses
             defaults. Defaults to None.
+        annos: Number of unique annotations to generate. Defaults to 300.
+        instance_key: Column name for instance IDs. Defaults to "instance_id".
     """
 
     count: int = 400
@@ -404,6 +410,7 @@ def create_points(config: PointsConfig) -> dd.DataFrame:
             config.feature_key: genes,
             config.second: annos,
             config.instance_key: points_assignment0,
+            config.sampleid: [config.sampleid] * arr.shape[0],
         },
     )
     return PointsModel.parse(

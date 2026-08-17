@@ -213,23 +213,18 @@ class PointsHandler(AnnotatedHandler):
             element_id, bbox=bbox, scope=scope, element_object=element_object
         )
         mask = None
-
+        #
         for ax in self.axes:
-            min_key = f"{ax}min"
-            max_key = f"{ax}max"
-
-            if min_key not in bbox or max_key not in bbox:
+            lower, upper = getattr(bbox, f"{ax}min"), getattr(bbox, f"{ax}max")
+            if lower is None or upper is None or ax not in element_object.columns:
                 continue
-
-            ax_mask = (element_object[ax] >= bbox[min_key]) & (
-                element_object[ax] <= bbox[max_key]
-            )
-
+            #
+            ax_mask = (element_object[ax] >= lower) & (element_object[ax] <= upper)
             mask = ax_mask if mask is None else mask & ax_mask
-
+        #
         if mask is None:
             return element_object
-
+        #
         return element_object.loc[mask]
 
     def get_points_table(self, element_id: str) -> dd.DataFrame:
