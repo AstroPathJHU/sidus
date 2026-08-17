@@ -665,7 +665,10 @@ def concat_tables(  # noqa: RET503
         adata = anndata_concat(adatas, **concat_kwargs)
     #
     if merged_vars is not None:
-        adata.var = adata.var.join(merged_vars.reindex(adata.var_names))
+        # requested columns are the source of truth: drop anything anndata's own
+        # merge="unique" already kept on adata.var so the join never collides.
+        overlap = adata.var.columns.intersection(merged_vars.columns)
+        adata.var = adata.var.drop(columns=overlap).join(merged_vars.reindex(adata.var_names))
     #
     # update spatial data attributes in uns
     #

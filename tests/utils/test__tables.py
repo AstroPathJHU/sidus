@@ -11,7 +11,13 @@ from shapely.geometry import Point
 from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
+from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.tools.query.dsl import col
+
+# Aliased on import: a bare `__`-prefixed name is mangled anywhere it is textually
+# referenced inside a class body (even a call in a test method), not just attribute
+# access, so calling the dunder name directly from inside a TestX class below would
+# raise NameError. The alias sidesteps mangling entirely.
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
 )
@@ -270,7 +276,7 @@ class TestGetTableGroups:
         tables = {"test_rna": mock_sdata["test_rna"]}
         table_groups, table_datatypes, datatype_samples = _get_table_groups(tables)
         assert "test_rna" in table_datatypes["rna"]
-        assert table_groups is not None
+        assert table_groups[MODALITYCONST.RNA_MERGED_KEY] == ["test_rna"]
         assert datatype_samples["rna"] == ["test"]
 
     def test_raises_for_invalid_input(self):
@@ -337,6 +343,30 @@ class TestConcatTables:
             mock_sdata["pt14_rna"].var["var_col"]
         )
         assert "merged" not in mock_sdata.tables
+
+    def test_vars_to_keep_handles_column_already_kept_by_concats_own_merge(self, mock_sdata):
+        """A `vars_to_keep` column with identical values across tables does not collide.
+
+        anndata's own `merge="unique"` var-merge already keeps a column when every
+        table agrees on its values, so the join must drop that copy rather than
+        raise "columns overlap but no suffix specified".
+        """
+        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
+        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        merged = concat_tables(
+            mock_sdata,
+            sampleids=["test", "pt14"],
+            vars_to_keep=["var_col"],
+            inplace=False,
+        )
+
+        assert isinstance(merged, AnnData)
+        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
+        assert list(merged.var["var_col_pt14_rna"]) == list(
+            mock_sdata["pt14_rna"].var["var_col"]
+        )
 
 
 class TestGetRegionsInTable:
