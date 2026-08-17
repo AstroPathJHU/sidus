@@ -1,6 +1,5 @@
 """basic class for graphing and visualizing things."""
 
-import warnings
 from collections.abc import Mapping
 from math import ceil
 from types import MappingProxyType
@@ -9,13 +8,15 @@ from typing import Any, Self
 import dask.dataframe as dd
 import matplotlib.pyplot as plt
 from geopandas import GeoDataFrame
+from IPython.lib.pretty import pretty
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from xarray import DataArray, DataTree
 
-from sidus.logging.warnings import WARN, deprecated_arg_name, sidus_warning
+from sidus.logging.warnings import deprecated_arg_name
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
+from sidus.plotting._spatial._utils import _check_imvisible_deprecation, _SpatialPlotPrettify
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import element_request
@@ -138,10 +139,28 @@ class SpatialPlot:
         elements_types_to_plot = self._resolve_elements_to_plot(
             sampleid, images, labels, shapes, points, elements_to_plot
         )
-        self._element_types_to_plot = self._check_imvisible_deprecation(
+        self._element_types_to_plot = _check_imvisible_deprecation(
             imvisible=imvisible, elements_to_plot=elements_types_to_plot
         )
         self._rendered = False
+
+    def __str__(self) -> str:
+        """Return a concise string representation of this element."""
+        return pretty(self)
+
+    def _repr_pretty_(self: type, p: Any, cycle: bool) -> None:
+        """Pretty print the plot object."""
+        if cycle:
+            p.text(f"{self.__class__.__name__}(...)")
+            return
+        self._resolve_renderers()
+        p.text(f"{self.__class__.__name__}(")
+        _SpatialPlotPrettify.repr_with_ref(p, ref="Elements", breakable=False)
+        for element_type in self._element_types_to_plot:
+            _SpatialPlotPrettify.repr_for_element_types(
+                p, self.ehandler, element_type, self._layer_for_element_type(element_type)
+            )
+        _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self.plot_context)
 
     @property
     def coordinate_system(self) -> str | None:
@@ -192,23 +211,6 @@ class SpatialPlot:
         #
         return elements_to_plot
 
-    def _check_imvisible_deprecation(
-        self, *, imvisible: bool | None, elements_to_plot: list[DataElementType]
-    ) -> list[DataElementType]:
-        if imvisible is None:
-            return elements_to_plot
-        with sidus_warning():
-            warnings.warn(
-                WARN.DEPRECATION % ("imvisible", "elements_to_plot"),
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            if not imvisible:
-                return [et for et in elements_to_plot if et != DataElementType.IMAGES]
-            if imvisible and DataElementType.IMAGES not in elements_to_plot:
-                elements_to_plot.append(DataElementType.IMAGES)
-        return elements_to_plot
-
     def _layer_for_element_type(
         self, element_type: DataElementType
     ) -> ImageLayer | ShapesLayer | PointsLayer:
@@ -224,8 +226,13 @@ class SpatialPlot:
         msg = f"Unsupported element type for rendering: {element_type}"
         raise ValueError(msg)
 
-    def resolve(self) -> None:
-        """Resolve requests to elements and return idempotent handler."""
+    def _resolve(self) -> None:
+        """Resolve requests to elements and return idempotent handler.
+
+        Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
+        It will return if already set. The handler is reset anytime a layer or setting
+        updates.
+        """
         if self.ehandler is not None:
             return
         #
@@ -237,104 +244,15 @@ class SpatialPlot:
             bbox = self.ehandler.get_global_bounds()
             self.plot_context.context.bbox = bbox
 
-    def resolve_renderers(self) -> None:
+    def _resolve_renderers(self) -> None:
         """Resolve renderers for all elements in the handler."""
-        self.resolve()
+        self._resolve()
         for element_type in self._element_types_to_plot:
             layer = self._layer_for_element_type(element_type)
-            layer.get_renderers(self.ehandler, self.plot_context)
+            if self.ehandler.has_elements(element_type):
+                layer.get_renderers(self.ehandler, self.plot_context)
 
-    def _repr_pretty_(self, p: Any, cycle: bool) -> None:
-        """Pretty print the plot object."""
-        if cycle:
-            p.text(f"{self.__class__.__name__}(...)")
-            return
-        #
-        self.resolve_renderers()
-        #
-        p.text(f"{self.__class__.__name__}(")
-        #
-        with p.indent(2):
-            p.breakable()
-            p.text("with Elements:")
-        #
-        selected_types = set(self.ehandler.element_types).intersection(
-            self._element_types_to_plot
-        )
-        #
-        for element_type in DataElementType.spatial():
-            if element_type not in selected_types:
-                continue
-            with p.indent(6):
-                for elem in self.ehandler.elements_for(element_type):
-                    p.breakable()
-                    p.pretty(elem)
-                    with p.indent(4):
-                        layer = self._layer_for_element_type(element_type)
-                        if elem.element_id in layer.renderers:
-                            p.breakable()
-                            p.pretty(layer.renderers[elem.element_id])
-        #
-        p.breakable()
-        with p.indent(2):
-            p.breakable()
-            p.text("with Spatial Context:")
-        #
-        with p.indent(6):
-            p.breakable()
-            p.text(f"|- Coordinate System: '{self.coordinate_system}'")
-            p.breakable()
-            p.text("|- BBox: ")
-            p.pretty(self.plot_context.context.bbox)
-        #
-        p.breakable()
-        with p.indent(2):
-            p.breakable()
-            p.text("with Settings:")
-        #
-        with p.indent(6):
-            for style in [
-                self.plot_context.fig_style,
-                self.plot_context.axes_style,
-                self.plot_context.legend_style,
-            ]:
-                p.breakable()
-                p.text("|- ")
-                p.pretty(style)
-        p.breakable()
-        p.text(")")
-
-    def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
-        """Add one request and reset resolved plotting state."""
-        request = element_request(element_type, *args, **kwargs)
-        self._resolver.add_request(request)
-        if self.ehandler is not None:
-            self.ehandler = None
-        #
-        layer = self._layer_for_element_type(element_type)
-        layer.clear_renderers()
-        #
-        if element_type not in self._element_types_to_plot:
-            self._element_types_to_plot.append(element_type)
-        return self
-
-    def add_image(self, *args, **kwargs) -> Self:
-        """Add an image request and reset resolved plotting state."""
-        return self._add_layer(DataElementType.IMAGES, *args, **kwargs)
-
-    def add_shapes(self, *args, **kwargs) -> Self:
-        """Add a shapes request and reset resolved plotting state."""
-        return self._add_layer(DataElementType.SHAPES, *args, **kwargs)
-
-    def add_points(self, *args, **kwargs) -> Self:
-        """Add a points request and reset resolved plotting state."""
-        return self._add_layer(DataElementType.POINTS, *args, **kwargs)
-
-    def add_labels(self, *args, **kwargs) -> Self:
-        """Add a labels request and reset resolved plotting state."""
-        return self._add_layer(DataElementType.LABELS, *args, **kwargs)
-
-    def _update_base_styles(
+    def _update_styles(
         self,
         ax: Axes | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -385,6 +303,72 @@ class SpatialPlot:
         self._shapes.update_style(**shapes_kwargs)
         self._points.update_style(**points_kwargs)
 
+    def update_images_style(self, **images_kwargs) -> Self:
+        """Update the images settings with additional keyword arguments.
+
+        Override the image arguments passed on constuction or add new arguments
+        to pass to :func:`matplotlib.imshow`.
+        """
+        self._images.update_style(**images_kwargs)
+        return self
+
+    def update_labels_style(self, **labels_kwargs) -> Self:
+        """Update the labels settings with additional keyword arguments.
+
+        Override the labels arguments passed on constuction or add new arguments
+        to pass to the image color transformation or to :func:`matplotlib.imshow`.
+        """
+        self._labels.update_style(**labels_kwargs)
+        return self
+
+    def update_shapes_style(self, **shapes_kwargs) -> Self:
+        """Update the shapes settings with additional keyword arguments.
+
+        Override the shapes arguments passed on constuction or add new arguments
+        to pass to plotting style used to render this instance.
+        """
+        self._shapes.update_style(**shapes_kwargs)
+        return self
+
+    def update_points_style(self, **points_kwargs) -> Self:
+        """Update the points settings with additional keyword arguments.
+
+        Override the points arguments passed on constuction or add new arguments
+        to pass to the plotting method or datashader for rendering.
+        """
+        self._points.update_style(**points_kwargs)
+        return self
+
+    def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
+        """Add one request and reset resolved plotting state."""
+        request = element_request(element_type, *args, **kwargs)
+        self._resolver.add_request(request)
+        if self.ehandler is not None:
+            self.ehandler = None
+        #
+        layer = self._layer_for_element_type(element_type)
+        layer.clear_renderers()
+        #
+        if element_type not in self._element_types_to_plot:
+            self._element_types_to_plot.append(element_type)
+        return self
+
+    def add_image(self, *args, **kwargs) -> Self:
+        """Add an image request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.IMAGES, *args, **kwargs)
+
+    def add_shapes(self, *args, **kwargs) -> Self:
+        """Add a shapes request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.SHAPES, *args, **kwargs)
+
+    def add_points(self, *args, **kwargs) -> Self:
+        """Add a points request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.POINTS, *args, **kwargs)
+
+    def add_labels(self, *args, **kwargs) -> Self:
+        """Add a labels request and reset resolved plotting state."""
+        return self._add_layer(DataElementType.LABELS, *args, **kwargs)
+
     def show(self, ax: Axes | None = None, **kwargs) -> tuple[Figure, Axes]:
         """Show the figure.
 
@@ -398,18 +382,15 @@ class SpatialPlot:
                 plot context and layers. See the class docstring for details
                 on the available keyword style arguments.
         """
-        self._update_base_styles(ax=ax, **kwargs)
+        self._update_styles(ax=ax, **kwargs)
         #
         self._rendered = True
         #
-        self.resolve()
+        self._resolve()
         self.plot_context.create_axes()
         #
-        selected_types = set(self.ehandler.element_types).intersection(
-            self._element_types_to_plot
-        )
-        for element_type in DataElementType.spatial():
-            if element_type not in selected_types:
+        for element_type in self._element_types_to_plot:
+            if not self.ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
             layer.show(self.ehandler, self.plot_context)

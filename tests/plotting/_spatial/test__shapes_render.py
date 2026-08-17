@@ -181,11 +181,11 @@ class TestShapesRendererFactory:
     @pytest.mark.parametrize(
         ("column_name", "expected"),
         [
-            ("lname", "annos"),
+            ("lname", "annotations"),
             ("cellid", "cells"),
             ("cell_id", "cells"),
             ("spot_id", "spots"),
-            (None, "shapes"),
+            (None, None),
         ],
     )
     def test_should_detect_shape_key_from_columns(
@@ -205,7 +205,9 @@ class TestShapesRendererFactory:
     ):
         """Annotation shapes should default plotting column to lname."""
         factory = _factory(mock_sdata, plot_context, style=ShapeStyle(column=None))
-        factory._resolve_column_for_shapes("annos")
+        data = {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}
+        gdf = gpd.GeoDataFrame(data, geometry="geometry")
+        factory._resolve_column_for_shapes(gdf, "annotations")
         assert factory.style.resolved_column == "lname"
 
     def test_should_choose_datashader_backend_when_over_threshold(

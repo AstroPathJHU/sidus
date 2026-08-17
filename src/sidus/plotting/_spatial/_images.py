@@ -54,7 +54,7 @@ class ImageStyle(SpatialStyleBase):
     """
     Gamma correction factor applied to the image after scaling.
     """
-    linear_width: float = 255.0
+    linear_width: float = 1.0
     """
     Effective width of the linear region around zero for asinh transformation.
     """

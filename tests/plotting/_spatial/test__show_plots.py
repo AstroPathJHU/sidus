@@ -15,7 +15,7 @@ class TestShowImageDeprecatedWrapper:
     def test_should_forward_legacy_images_selector(self, mock_sdata_image):
         """Forward legacy selector kwargs through ShowImage wrapper."""
         out = pl.ShowImage(data=mock_sdata_image, images_element_id="test_hires_image")
-        out.resolve()
+        out._resolve()
         assert out.ehandler.images.element_ids() == ["test_hires_image"]
 
 
@@ -31,5 +31,5 @@ class TestShowShapesDeprecatedWrapper:
     def test_should_forward_legacy_shapes_selector(self, mock_sdata_image):
         """Forward legacy selector kwargs through ShowShapes wrapper."""
         out = pl.ShowShapes(data=mock_sdata_image, shapes_element_id="test_shapes")
-        out.resolve()
+        out._resolve()
         assert out.ehandler.shapes.element_ids() == ["test_shapes"]

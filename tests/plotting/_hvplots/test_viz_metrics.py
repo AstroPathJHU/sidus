@@ -2,6 +2,7 @@
 """tests for plotting the metrics."""
 
 import holoviews as hv
+import pytest
 
 from sidus import plotting as pl
 from sidus.plotting._hvplots import MetricsPlot, ScatterPlot
@@ -11,6 +12,7 @@ from tests._helpers_tests import preprocessed_sample
 class TestMetricsPlotClass:
     """Tests for `pl.viz_metrics.MetricsPlot`."""
 
+    @pytest.mark.slow
     def test_basic_build(self, sampleid_pt15, datafiles):
         """Basic MetricsPlot initialization sets expected defaults."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -23,6 +25,7 @@ class TestMetricsPlotClass:
         assert len(plot_base.column.value) == 1
         assert plot_base.column.value[0] is not None
 
+    @pytest.mark.slow
     def test_obs_basis_input(self, sampleid_pt15, datafiles):
         """Obs basis exposes expected obs column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -42,6 +45,7 @@ class TestMetricsPlotClass:
             ]
         )
 
+    @pytest.mark.slow
     def test_var_basis_input(self, sampleid_pt15, datafiles):
         """Var basis exposes expected var index options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -56,6 +60,7 @@ class TestMetricsPlotClass:
             "AL627309.3",
         ]
 
+    @pytest.mark.slow
     def test_var_columns_basis_input(self, sampleid_pt15, datafiles):
         """var_columns basis exposes expected var-columns options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -74,6 +79,7 @@ class TestMetricsPlotClass:
             ]
         )
 
+    @pytest.mark.slow
     def test_var_column_input(self, sampleid_pt15, datafiles):
         """var_column affects var basis lookups and data shape."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -84,6 +90,7 @@ class TestMetricsPlotClass:
         assert plot_base.param.var_column.objects == ["None", "gene_ids"]
         assert plot_base._get_data_df().shape == (2112, 3)
 
+    @pytest.mark.slow
     def test_colorby_columns_revert(self, sampleid_pt15, datafiles):
         """colorby='columns' increases max_items and reverts correctly."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -102,6 +109,7 @@ class TestMetricsPlotClass:
         plot_base._on_colorby_change()
         assert plot_base.column.value == ["array_row"]
 
+    @pytest.mark.slow
     def test_basis_change(self, sampleid_pt15, datafiles):
         """Basis change updates column options."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -117,6 +125,7 @@ class TestMetricsPlotClass:
         assert "mean_counts" in plot_base.column.options
         assert len(plot_base.column.options) == 6
 
+    @pytest.mark.slow
     def test_basis_change_multiple_columns(self, sampleid_pt15, datafiles):
         """Basis change drops invalid selected columns."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -132,6 +141,7 @@ class TestMetricsPlotClass:
         plot_base._on_basis_change()
         assert plot_base.column_value == ["total_counts"]
 
+    @pytest.mark.slow
     def test_basis_change_colorby(self, sampleid_pt15, datafiles):
         """Basis change resets invalid colorby."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -142,6 +152,7 @@ class TestMetricsPlotClass:
         plot_base._on_basis_change()
         assert plot_base.colorby == "None"
 
+    @pytest.mark.slow
     def test_basis_change_groupby(self, sampleid_pt15, datafiles):
         """Basis change resets invalid groupby."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -153,6 +164,7 @@ class TestMetricsPlotClass:
         plot_base._on_basis_change()
         assert plot_base.groupby == "None"
 
+    @pytest.mark.slow
     def test_var_column_changes(self, sampleid_pt15, datafiles):
         """var_column changes update selected var columns."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -187,6 +199,7 @@ class TestMetricsPlotClass:
         plot_base._on_basis_change()
         assert plot_base.column_value == ["ENSG00000243485"]
 
+    @pytest.mark.slow
     def test_table_name_change_colorby(self, sampleid_pt15, datafiles):
         """Changing table_name updates colorby validity."""
         sample = preprocessed_sample(
@@ -204,12 +217,14 @@ class TestMetricsPlotClass:
 class TestMetricsPlot:
     """Tests for `pl.metrics_plot`."""
 
+    @pytest.mark.slow
     def test_dynamic_metrics_plot_no_input(self, sampleid_pt15, datafiles):
         """Load visium sample and plot the metrics."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
         plot = pl.metrics_plot(sample)
         assert plot is not None
 
+    @pytest.mark.slow
     def test_dynamic_metrics_plot_sampleid_column_input(self, sampleid_pt15, datafiles):
         """metrics_plot accepts sampleid/table/column inputs."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -220,6 +235,7 @@ class TestMetricsPlot:
         plot = pl.metrics_plot(sample, f"{sampleid_pt15}_rna", "CD3E", basis="var")
         assert plot is not None
 
+    @pytest.mark.slow
     def test_dynamic_metrics_plot_extra_options(self, sampleid_pt15, datafiles):
         """metrics_plot accepts display options like width/height."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -228,6 +244,7 @@ class TestMetricsPlot:
         )
         assert plot is not None
 
+    @pytest.mark.slow
     def test_dynamic_metrics_plot_bar_and_init_columns_colorby(self, sampleid_pt15, datafiles):
         """metrics_plot supports bar kind and multi-column colorby."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -242,6 +259,7 @@ class TestMetricsPlot:
         )
         assert plot is not None
 
+    @pytest.mark.slow
     def test_violin_layout_metrics_plot(self, sampleid_pt15, datafiles):
         """Violin metrics plot renders via bokeh."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -252,6 +270,7 @@ class TestMetricsPlot:
         plot = hv.renderer("bokeh").get_plot(violin)
         assert plot is not None
 
+    @pytest.mark.slow
     def test_hist_layout_metrics_plot(self, sampleid_pt15, datafiles):
         """Histogram metrics plot renders via bokeh."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -266,6 +285,7 @@ class TestMetricsPlot:
 class TestScatterPlot:
     """Tests for `pl.viz_metrics.ScatterPlot`."""
 
+    @pytest.mark.slow
     def test_scatter_class_basic_build(self, sampleid_pt15, datafiles):
         """Basic ScatterPlot defaults and output shape."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -278,6 +298,7 @@ class TestScatterPlot:
         assert df.shape == (2112, 2)
         assert spl._get_cmap_sp() == "magma"
 
+    @pytest.mark.slow
     def test_scatter_class_init_colorby_discrete_obs_column(self, sampleid_pt15, datafiles):
         """Discrete obs colorby yields a dict colormap."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -291,6 +312,7 @@ class TestScatterPlot:
         assert isinstance(spl._get_cmap_sp(df), dict)
         assert len(spl._get_cmap_sp(df)) == 4
 
+    @pytest.mark.slow
     def test_scatter_class_init_colorby_continuous_obs_column(self, sampleid_pt15, datafiles):
         """Continuous obs colorby yields a scalar colormap name."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -300,6 +322,7 @@ class TestScatterPlot:
         assert df.shape == (2112, 3)
         assert spl._get_cmap_sp(df) == "magma"
 
+    @pytest.mark.slow
     def test_scatter_class_init_var_columns(self, sampleid_pt15, datafiles):
         """var_columns basis is supported for scatter plots."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -309,6 +332,7 @@ class TestScatterPlot:
         assert df.shape[1] == 3
         assert spl._get_cmap_sp(df) == "magma"
 
+    @pytest.mark.slow
     def test_scatter_class_init_colorby_var_column(self, sampleid_pt15, datafiles):
         """var_column + var basis colorby works for gene ids."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)

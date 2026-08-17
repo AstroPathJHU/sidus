@@ -39,6 +39,7 @@ def check_indices_dict(indices, n_vals, expected_length, expected_categories):
 class TestVizMetricHeatmaps:
     """Tests for `pl.viz_metric_heatmaps` heatmap helpers."""
 
+    @pytest.mark.slow
     def test_heatmap_class_init_base(self, sampleid_pt15, datafiles):
         """HeatmapBase selects var/obs indices with default parameters."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -57,6 +58,7 @@ class TestVizMetricHeatmaps:
             obs_indices, n_vals=hpl.n_obs, expected_length=500, expected_subset=expected
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby(self, sampleid_pt15, datafiles):
         """CompositeHeatmap supports groupby selection."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -71,6 +73,7 @@ class TestVizMetricHeatmaps:
         obs_indices = hpl._select_obs_indices()
         check_indices_dict(obs_indices, hpl.n_obs, 500, cats)
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_groups(self, sampleid_pt15, datafiles):
         """CompositeHeatmap supports groupby_groups filtering."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -82,6 +85,7 @@ class TestVizMetricHeatmaps:
         obs_indices = hpl._select_obs_indices()
         check_indices_dict(obs_indices, hpl.n_obs, 500, ["Cat", "Dog"])
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_var_names(self, sampleid_pt15, datafiles):
         """var_names list is preserved at the start of indices."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -97,6 +101,7 @@ class TestVizMetricHeatmaps:
             obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_var_names_group(self, sampleid_pt15, datafiles):
         """var_names + groupby works with default groups."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -112,6 +117,7 @@ class TestVizMetricHeatmaps:
             obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_var_names_groups(self, sampleid_pt15, datafiles):
         """var_names groups are supported with var_groups labels."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -129,6 +135,7 @@ class TestVizMetricHeatmaps:
             obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_groups_var_groups(self, sampleid_pt15, datafiles):
         """groupby_groups and var_groups can be combined."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -143,6 +150,7 @@ class TestVizMetricHeatmaps:
         obs_indices = hpl._select_obs_indices()
         check_indices_dict(obs_indices, hpl.n_obs, 500, ["Cat", "Dog"])
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_var_names_var_group(self, sampleid_pt15, datafiles):
         """Single var group label is supported for a flat var_names list."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -160,6 +168,7 @@ class TestVizMetricHeatmaps:
             obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_var_names_errors(self, sampleid_pt15, datafiles):
         """Invalid var_names/var_groups combinations raise expected errors."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -173,6 +182,7 @@ class TestVizMetricHeatmaps:
         with pytest.raises(KeyError, match="Values"):
             CompositeHeatmap(sample, var_names=["a", "b"]).render_graph()
 
+    @pytest.mark.slow
     def test_heatmap_class_init_groupby_var_groups_errors(self, sampleid_pt15, datafiles):
         """Test heatmap init errors for groupby_groups and var_groups."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -188,6 +198,7 @@ class TestVizMetricHeatmaps:
 class TestVizMetricHeatmapsRanked:
     """Tests for `pl.viz_metric_heatmaps` heatmap helpers."""
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_var_by(self, sampleid_pt15, datafiles):
         """Test heatmap class initialization with rank_var_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -199,6 +210,7 @@ class TestVizMetricHeatmapsRanked:
             var_indices, n_vals=hpl.n_var, expected_length=50, expected_start=var_names
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_var_by_var_column(self, sampleid_pt15, datafiles):
         """Test heatmap init errors with rank_var_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -216,6 +228,7 @@ class TestVizMetricHeatmapsRanked:
             var_indices, n_vals=hpl.n_var, expected_length=50, expected_start=expected_start
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_var_by_groupby(self, sampleid_pt15, datafiles):
         """Test heatmap class initialization with rank_var_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -233,6 +246,7 @@ class TestVizMetricHeatmapsRanked:
             obs_indices, hpl.n_obs, 500, sample[sample_name].obs["cat_1"].unique()
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_var_by_errors(self, sampleid_pt15, datafiles):
         """Test heatmap init errors with rank_var_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
@@ -312,6 +326,7 @@ class TestVizMetricHeatmapsRanked:
                 sample, dendrogram_key="dendrogram_leiden", rank_var_by="total_counts"
             )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_obs_by(self, sampleid_pt15, datafiles):
         """Test heatmap class initialization with rank_obs_by parameter."""
         sample = preprocessed_sample(sampleid_pt15, datafiles)
@@ -330,6 +345,7 @@ class TestVizMetricHeatmapsRanked:
             obs_indices, n_vals=hpl.n_obs, expected_length=500, expected_start=expected_start
         )
 
+    @pytest.mark.slow
     def test_heatmap_class_init_rank_obs_by_groupby(self, sampleid_pt15, datafiles):
         """Test heatmap class initialization with rank_obs_by and groupby."""
         sample = preprocessed_sample(sampleid_pt15, datafiles, dummy_categories=True)
