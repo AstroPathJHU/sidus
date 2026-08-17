@@ -651,6 +651,20 @@ class TestWeights:
         with pytest.raises(ValueError, match="Border must be None"):
             _ = iu.distance_weights(s, 10)
 
+    def test_rc_asym_1d_should_taper_edges_to_zero_and_leave_core_untapered(self):
+        """`_rc_asym_1d` tapers each edge to 0 and leaves the untapered core at 1.0."""
+        weights = iu.ImageWeights(np.zeros((10, 10)))
+        w = weights._rc_asym_1d(10, left_w=3, right_w=4)
+        assert w[0] == 0.0  # start of the left taper
+        assert w[-1] == 0.0  # end of the right taper
+        assert np.all(w[3:6] == 1.0)  # untapered core between the two tapers
+
+    def test_rc_asym_1d_should_be_all_ones_when_untapered(self):
+        """`_rc_asym_1d` with `left_w=right_w=0` applies no tapering."""
+        weights = iu.ImageWeights(np.zeros((10, 10)))
+        w = weights._rc_asym_1d(10, left_w=0, right_w=0)
+        assert np.all(w == 1.0)
+
     def test_image_weights_should_accept_four_element_border(self):
         """A 4-element border is used directly as (top, bottom, left, right)."""
         s = (16, 32)
