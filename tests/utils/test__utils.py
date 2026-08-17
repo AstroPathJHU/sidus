@@ -664,6 +664,33 @@ class TestStratifiedSamplerSelectIndices:
             ("y", "q"): np.array([3]),
         }
 
+    def test_unobserved_categorical_combination_maps_to_empty_array(self):
+        """With `observed=False`, categorical combinations absent from the data don't raise.
+
+        The full categorical cross product (`("s1", "A")`, `("s1", "B")`,
+        `("s2", "A")`, `("s2", "B")`) is wanted, but only `("s1", "A")` and
+        `("s2", "B")` are actually present in `df`.
+        """
+        df = pd.DataFrame(
+            {
+                "sampleid": pd.Categorical(["s1"] * 5 + ["s2"] * 5),
+                "arm": pd.Categorical(["A"] * 5 + ["B"] * 5),
+            }
+        )
+        sampler = StratifiedSampler(
+            df,
+            groups=["sampleid", "arm"],
+            n_rows=100,
+            groupby_groups={"sampleid": ["s1", "s2"], "arm": ["A", "B"]},
+        )
+
+        result = sampler.select_indices()
+
+        assert result[("s1", "B")].tolist() == []
+        assert result[("s2", "A")].tolist() == []
+        assert sorted(result[("s1", "A")].tolist()) == [0, 1, 2, 3, 4]
+        assert sorted(result[("s2", "B")].tolist()) == [5, 6, 7, 8, 9]
+
 
 class TestStratifiedSamplerGetSampledDf:
     """Tests for `StratifiedSampler.get_sampled_df`."""

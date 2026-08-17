@@ -52,7 +52,11 @@ def _as_list(value: Any, *, allow_none: bool = False) -> list:
     Note:
         Numpy arrays are not :class:`~collections.abc.Sequence` instances, so
         an array input is wrapped as a single-element list (``[array]``)
-        rather than being unpacked.
+        rather than being unpacked. The same holds for other non-``Sequence``
+        containers such as mappings: since the emptiness check requires
+        :func:`_is_seq` to be ``True`` first, an *empty* mapping or ndarray
+        is still wrapped as a single item (e.g. ``[{}]``), not returned as
+        ``[]``.
     """
     if value is None or (_is_seq(value) and len(value) == 0):
         return [None] if allow_none else []
@@ -261,6 +265,16 @@ def _parse_dataclass_fields(
     return fld_kwargs
 
 
+def _as_group_key(key: Any) -> tuple:
+    """Normalize a pandas groupby key to a tuple.
+
+    A single-column groupby yields scalar keys while a multi-column groupby
+    yields tuple keys; normalizing both to a tuple lets callers compare or
+    look up keys consistently regardless of how many columns were grouped.
+    """
+    return key if isinstance(key, tuple) else (key,)
+
+
 def zero_padded_dataframe(
     df: pd.DataFrame,
     groups: list[str],
@@ -271,7 +285,34 @@ def zero_padded_dataframe(
     groupby_groups: list[str] | None = None,
     seed: int = 0,
 ) -> pd.DataFrame:
-    """Ensure that each group in the dataframe has at least two rows."""
+    """Ensure that each group in the dataframe has at least `n_rows` rows.
+
+    Groups with fewer than `n_rows` observations are padded with synthetic
+    rows whose `value_cols` are small random jitter values near zero, so
+    downstream group-wise statistics (e.g. those relying on a minimum group
+    size) remain well-defined.
+
+    Args:
+        df: The dataframe to pad.
+        groups: The column(s) defining the groups.
+        value_cols: The columns to fill with jitter values on padding rows.
+            If None, uses every column in `df` not in `groups`.
+        n_rows: The minimum number of rows required per group.
+        group_counts: Precomputed per-group row counts, indexed like
+            `df.groupby(groups).size()`. If None, computed from `df` (and
+            restricted to `groupby_groups`, if given).
+        jitter: Upper bound for the ``Uniform(0, jitter)`` values sampled
+            for each padding row's `value_cols`.
+        groupby_groups: The subset of groups to consider when computing
+            `group_counts` from `df`. Ignored when `group_counts` is given.
+        seed: Seed for the random generator used to sample jitter values.
+
+    Returns:
+        `df` unchanged if no group is underfilled. Otherwise, `df` with
+        padding rows appended: the index is reset and the `groups` columns
+        are cast to `str` (on both original and padding rows), unlike the
+        unchanged-`df` path where dtypes are left untouched.
+    """
     if not groups:
         return df
     if value_cols is None:
@@ -288,8 +329,7 @@ def zero_padded_dataframe(
     rng = np.random.default_rng(seed)
     for key, count in underfilled.items():
         to_add = n_rows - count
-        key_tuple = key if isinstance(key, tuple) else (key,)
-        group_key = dict(zip(groups, key_tuple, strict=True))
+        group_key = dict(zip(groups, _as_group_key(key), strict=True))
         for _ in range(to_add):
             padding_row = {
                 **group_key,
@@ -405,11 +445,9 @@ class StratifiedSampler:
         # single-column groupby (scalar keys) and a multi-column groupby
         # (tuple keys) are handled consistently across pandas versions.
         grouping = self.df.groupby(self.groups, observed=False)[self.groups]
-        wanted = {key if isinstance(key, tuple) else (key,) for key in self.groupby_groups}
+        wanted = {_as_group_key(key) for key in self.groupby_groups}
         sizes = grouping.size()
-        existing = [
-            key for key in sizes.index if (key if isinstance(key, tuple) else (key,)) in wanted
-        ]
+        existing = [key for key in sizes.index if _as_group_key(key) in wanted]
         self.group_sizes = sizes[existing]
         #
         if not existing:
@@ -418,10 +456,18 @@ class StratifiedSampler:
         # `.indices` returns positions (not labels) and, unlike `.groups`,
         # does not warn about future scalar/tuple key changes for
         # single-column groupings; translate positions back to index labels.
+        # With `observed=False`, `sizes.index` (and therefore `existing`) is
+        # the full categorical cross product, but `.indices` only has
+        # entries for combinations actually present in `self.df`; map
+        # unobserved combinations to an empty array instead of raising.
         positions = grouping.indices
         idx_values = self.df.index.to_numpy()
+        empty = idx_values[:0]
         group_indices = pd.Series(
-            {key: idx_values[positions[key]] for key in existing},
+            {
+                key: idx_values[positions[key]] if key in positions else empty
+                for key in existing
+            },
             index=self.group_sizes.index,
         )
         group_counts = group_indices.apply(len)

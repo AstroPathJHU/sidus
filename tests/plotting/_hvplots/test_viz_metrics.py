@@ -2,10 +2,13 @@
 """tests for plotting the metrics."""
 
 import holoviews as hv
+import numpy as np
+import pandas as pd
 import pytest
 
 from sidus import plotting as pl
 from sidus.plotting._hvplots import MetricsPlot, ScatterPlot
+from sidus.utils._math import get_histogram
 from tests._helpers_tests import preprocessed_sample
 
 
@@ -212,6 +215,45 @@ class TestMetricsPlotClass:
         plot_base.table_name = "dummy"
         plot_base._on_table_name_change()
         assert plot_base.colorby == "None"
+
+
+class TestHistogramRendering:
+    """Tests for `MetricsPlotBase._histogram_from_df` and `_render_histogram_overlay`."""
+
+    def test_render_histogram_overlay_skips_a_color_with_no_rows(
+        self, sampleid_pt15, datafiles
+    ):
+        """A colour absent from `df` (e.g. after sampling) is skipped, not a `ValueError`."""
+        pl.ensure_backend()
+        sample = preprocessed_sample(sampleid_pt15, datafiles)
+        plot_base = MetricsPlot(sample)
+        df = pd.DataFrame({"values": [1.0, 2.0, 3.0, 4.0], "color": ["a", "a", "b", "b"]})
+
+        overlay = plot_base._render_histogram_overlay(
+            df, unique_colors=["a", "b", "empty"], colorby_id="color", cmap="Set1"
+        )
+
+        overlay_keys = overlay.keys()
+        assert sorted(label for _, label in overlay_keys) == ["A", "B"]
+
+    def test_histogram_from_df_epsilon_applies_only_to_integer_dtype(
+        self, sampleid_pt15, datafiles
+    ):
+        """`epsilon=1` (inclusive last bin) is used only for integer data, not float data."""
+        sample = preprocessed_sample(sampleid_pt15, datafiles)
+        plot_base = MetricsPlot(sample)
+        int_values = np.array([1, 2, 3, 4, 5, 6])
+        float_values = np.array([1.5, 2.5, 3.5, 4.5, 5.5, 6.5])
+        int_df = pd.DataFrame({"values": int_values, "color": ["a"] * 6})
+        float_df = pd.DataFrame({"values": float_values, "color": ["a"] * 6})
+
+        int_area = plot_base._histogram_from_df(int_df, "a", 1.0, (1, 6))
+        float_area = plot_base._histogram_from_df(float_df, "a", 1.0, (1.5, 6.5))
+
+        expected_int = get_histogram(int_values, 1.0, (1, 6), epsilon=1)
+        expected_float = get_histogram(float_values, 1.0, (1.5, 6.5), epsilon=None)
+        np.testing.assert_array_equal(int_area.dimension_values("values"), expected_int[0])
+        np.testing.assert_array_equal(float_area.dimension_values("values"), expected_float[0])
 
 
 class TestMetricsPlot:

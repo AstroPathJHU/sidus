@@ -154,7 +154,11 @@ class MetricsPlotBase(HVSDataPlotBase):
         """Generate a histogram from the DataFrame."""
         vdim, pidx = ["Density", 1] if self.kde else ["Frequency", 2]
         color_df = df.loc[df["color"] == c_color, "values"]
-        hist_data = get_histogram(color_df.values, _step_size, bounds, epsilon=1)
+        values = color_df.values
+        # An inclusive last bin (`epsilon=1`) is only correct for integer
+        # count data; float data should bin with `step_size` exactly.
+        eps = 1 if np.issubdtype(values.dtype, np.integer) else None
+        hist_data = get_histogram(values, _step_size, bounds, epsilon=eps)
         return hv.Area(
             (hist_data[0], hist_data[pidx]),
             kdims=self._get_column_dim(bounds=bounds),
@@ -174,6 +178,9 @@ class MetricsPlotBase(HVSDataPlotBase):
             [
                 self._histogram_from_df(df, c_color, _step_size, bounds)
                 for c_color in unique_colors
+                # `get_histogram` raises on empty input; a color with no
+                # rows left after sampling has nothing to plot.
+                if not df.loc[df["color"] == c_color, "values"].empty
             ],
             group=self._column_name(),
             kdims=hv.Dimension("color", label=_get_std_title(colorby_id)),
