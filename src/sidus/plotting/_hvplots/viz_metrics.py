@@ -154,7 +154,7 @@ class MetricsPlotBase(HVSDataPlotBase):
         """Generate a histogram from the DataFrame."""
         vdim, pidx = ["Density", 1] if self.kde else ["Frequency", 2]
         color_df = df.loc[df["color"] == c_color, "values"]
-        hist_data = get_histogram(color_df.values, _step_size, bounds)
+        hist_data = get_histogram(color_df.values, _step_size, bounds, epsilon=1)
         return hv.Area(
             (hist_data[0], hist_data[pidx]),
             kdims=self._get_column_dim(bounds=bounds),
