@@ -153,23 +153,23 @@ class ImageRenderer:
             p.text(f"|- extent: {self.extent_from_center_coords()}")
 
     def extent_from_center_coords(self) -> list[float]:
-        """Calculate the extent for imshow from center coordinates."""
-        x = self.style.data.coords["x"].values
-        y = self.style.data.coords["y"].values
-        #
-        x = np.asarray(x)
-        y = np.asarray(y)
+        """Calculate the extent for imshow from center coordinates.
+
+        Image ``y`` coordinates ascend with row index, so row 0 sits at
+        ``ymin``; the axes style maps that onto the configured origin.
+        """
+        x = np.asarray(self.style.data.coords["x"].values)
+        y = np.asarray(self.style.data.coords["y"].values)
 
         dx = np.median(np.diff(x))
         dy = np.median(np.diff(y))
 
-        left = x[0] - dx / 2
-        right = x[-1] + dx / 2
+        xmin = x[0] - dx / 2
+        xmax = x[-1] + dx / 2
+        ymin = y[0] - dy / 2
+        ymax = y[-1] + dy / 2
 
-        bottom = y[-1] + dy / 2
-        top = y[0] - dy / 2
-
-        return self.plot_context.axes_style.bounds_to_extent(left, right, bottom, top)
+        return self.plot_context.axes_style.bounds_to_extent(xmin, xmax, ymin, ymax)
 
     def render(self) -> None:
         """Render the image using the current style and plot context."""

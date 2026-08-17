@@ -224,17 +224,22 @@ class DatashaderRender:
             self.style.data = self.style.data.dropna(subset=[self.style.resolved_column])
 
     def _get_canvas(self) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
-        """Create a Datashader canvas based on bounding box."""
-        (width, height), bounds = self.style.compute_canvas_size()
-        bounds = self.plot_context.axes_style.bounds_to_extent(*bounds)
+        """Create a Datashader canvas based on bounding box.
+
+        The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
+        the returned extent maps that raster onto the axes for the configured
+        origin.
+        """
+        (width, height), (xmin, xmax, ymin, ymax) = self.style.compute_canvas_size()
+        extent = self.plot_context.axes_style.bounds_to_extent(xmin, xmax, ymin, ymax)
         return (
             ds.Canvas(
                 plot_width=width,
                 plot_height=height,
-                x_range=(bounds[0], bounds[1]),
-                y_range=(bounds[2], bounds[3]),
+                x_range=(xmin, xmax),
+                y_range=(ymin, ymax),
             ),
-            bounds,
+            extent,
         )
 
     def _render_to_canvas(self, canvas: ds.Canvas, agg_function: Callable) -> Any:

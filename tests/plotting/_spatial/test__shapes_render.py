@@ -148,6 +148,32 @@ class TestDatashaderRenderEdgeCases:
 
         assert len(render.style.data) == 3
 
+    @pytest.mark.parametrize(
+        ("origin", "expected_extent"),
+        [
+            ("upper", (0.0, 256.0, 256.0, 0.0)),
+            ("lower", (0.0, 256.0, 0.0, 256.0)),
+        ],
+    )
+    def test_should_place_canvas_row_zero_at_ymin_for_origin(
+        self, points_gdf, plot_context, mock_sdata, origin, expected_extent
+    ):
+        """Datashader row 0 is ymin; imshow extent must honor the origin."""
+        plot_context.update_styles(origin=origin)
+        style = DatashaderStyle(data=points_gdf, column="value")
+        render = _datashader_factory(
+            mock_sdata, plot_context, points_gdf, style=style, categorical=False
+        )
+        canvas, extent = render._get_canvas()
+        # the canvas aggregates with an ascending y range regardless of origin
+        assert canvas.y_range == (0.0, 256.0)
+        assert extent == pytest.approx(expected_extent)
+        #
+        render.render()
+        image = plot_context.ax.images[0]
+        assert image.origin == origin
+        assert image.get_extent() == pytest.approx(expected_extent)
+
 
 class TestShapesRendererFactory:
     """Validate renderer selection and shape key resolution behavior."""
@@ -276,13 +302,14 @@ class TestDatashaderRenderPoints:
         render = _points_renderer(mock_sdata, plot_context, column=column)
         raw_x = mock_sdata["test_points"]["x"].compute()
         raw_y = mock_sdata["test_points"]["y"].compute()
-        bbox = (min(raw_x), max(raw_x), min(raw_y), max(raw_y))
-        plot_context.context.bbox = bbox
+        plot_context.context.bbox = (min(raw_x), max(raw_x), min(raw_y), max(raw_y))
+        # default origin is "upper": row 0 (ymin) is drawn at the top slot
+        expected_extent = (min(raw_x), max(raw_x), max(raw_y), min(raw_y))
         #
         render.render()
         #
         assert len(plot_context.ax.images) == 1
-        np.testing.assert_allclose(plot_context.ax.images[0].get_extent(), list(bbox))
+        np.testing.assert_allclose(plot_context.ax.images[0].get_extent(), expected_extent)
         assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
 
     def test_renders_transformed_coordinates_when_coordinate_system_is_scaled(

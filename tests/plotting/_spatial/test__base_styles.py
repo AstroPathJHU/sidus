@@ -62,6 +62,30 @@ class TestSpatialStyleBase:
         assert merged["column"] == [{"my_col": "1"}]
 
 
+class TestSpatialAxesExtent:
+    """Coverage for origin-aware extent conversion."""
+
+    @pytest.mark.parametrize(
+        ("origin", "expected"),
+        [
+            # matplotlib "upper": row 0 at top, so ymin goes in the top slot.
+            ("upper", [0.0, 10.0, 8.0, 2.0]),
+            # matplotlib "lower": row 0 at bottom, so ymin goes in the bottom slot.
+            ("lower", [0.0, 10.0, 2.0, 8.0]),
+        ],
+    )
+    def test_bounds_to_extent_follows_matplotlib_origin(self, origin, expected):
+        """Extent should place ymin where imshow draws row 0 for the origin."""
+        style = SpatialAxes(origin=origin)
+        assert style.bounds_to_extent(0.0, 10.0, 2.0, 8.0) == expected
+
+    def test_bounds_to_extent_raises_for_invalid_origin(self):
+        """Unknown origin values should fail fast."""
+        style = SpatialAxes(origin="middle")
+        with pytest.raises(ValueError, match="Invalid origin 'middle'"):
+            style.bounds_to_extent(0.0, 1.0, 0.0, 1.0)
+
+
 class TestFontSizeStyle:
     """Coverage for font-size derivation and application."""
 
@@ -123,3 +147,18 @@ class TestPlotContext:
         )
         plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
         assert plot_context.viewport_size == (100, 200)
+
+    @pytest.mark.parametrize(
+        ("origin", "expected_ylim"),
+        [("upper", (8.0, 2.0)), ("lower", (2.0, 8.0))],
+    )
+    def test_set_axes_extent_orients_y_axis_by_origin(self, origin, expected_ylim):
+        """Axis limits should run downward for 'upper' and upward for 'lower'."""
+        context = SpatialContext(
+            coordinate_system="global",
+            bbox=BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0),
+        )
+        plot_context = PlotContext(context=context, axes_kwargs={"origin": origin})
+        plot_context.set_axes_extent()
+        assert plot_context.ax.get_xlim() == pytest.approx((0.0, 10.0))
+        assert plot_context.ax.get_ylim() == pytest.approx(expected_ylim)

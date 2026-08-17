@@ -652,9 +652,13 @@ class DatashaderStyle(ShapeStyle):
 
         Based on the spatial bounds of the data and the scale factor.
 
+        Args:
+            bounds: Optional ``(xmin, ymin, xmax, ymax)`` total bounds. When
+                ``None`` the bounds are taken from the data.
+
         Returns:
             tuple of plot width and height and the bounds as
-            (xmin, xmax, ymax, ymin)
+            ``(xmin, xmax, ymin, ymax)``
         """
         if isinstance(self.data, GeoDataFrame):
             if bounds is None:
