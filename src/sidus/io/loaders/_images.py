@@ -23,7 +23,7 @@ from sidus.io.loaders._transforms import _transform_from_xarray, validate_transf
 from sidus.logging.exceptions import _image_io_errors
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._types import ImageInputTypes
-from sidus.utils.image_utils import (
+from sidus.utils._images import (
     ImageProperties,
     _compute_coordinates,
     _validate_image_dims,
@@ -47,8 +47,8 @@ class ImageReaderBase:
     """Base class for image reading operations.
 
     Args:
-        image_path: The path to the image, which can be a string, Path,
-            DataArray, or DataTree.
+        image_path: The path to the image, which can be a string, Path, DataArray, or
+            DataTree.
     """
 
     _type: ImageType = None
@@ -63,12 +63,7 @@ class ImageReaderBase:
         return self._type
 
     def _validate_transform_dict(self, *args, **kwargs) -> dict:
-        """Validate the transform dict for the image.
-
-        The wrapper is necessary to pass the ``reference_path``
-        argument to the validation function, which is needed
-        to resolve relative paths in transformations.
-        """
+        """Validate the transform dict for the image. Extracts the valid transforms."""
         return validate_transform_dict(*args, reference_path=self._image_path, **kwargs)
 
     @abstractmethod
@@ -108,8 +103,8 @@ class DataArrayImageReader(ImageReaderBase):
     """Image reader for zarr stores following xarray DataArray specification.
 
     Args:
-        image_path: The path to the image, which can be a string, Path,
-            DataArray, or Dataset.
+        image_path: The path to the image, which can be a string, Path, DataArray,
+            or Dataset.
     """
 
     _type = ImageType.DATAARRAY

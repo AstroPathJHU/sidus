@@ -15,7 +15,7 @@ from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import ElementRequest, ImagesElement
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._images import ImageHandler
-from sidus.utils.image_utils import ImageProperties
+from sidus.utils._images import ImageProperties
 
 
 @dataclass(repr=False)

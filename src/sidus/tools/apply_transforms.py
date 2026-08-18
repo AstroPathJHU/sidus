@@ -27,9 +27,10 @@ from sidus.shared._constants import DCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._spatialdata_patch import Bijection, Displacements
 from sidus.tools._image_grid import make_image_grid_2d
+from sidus.tools.images import _get_image_mask_xarray
+from sidus.utils._images import ImageProperties
 from sidus.utils._spatial import BBox, _get_bbox_edges, _validate_transforms
 from sidus.utils._utils import _as_2d
-from sidus.utils.image_utils import ImageProperties, _get_image_mask_from_datatree
 
 
 @dataclass
@@ -423,7 +424,7 @@ class ApplyTransformsToImages(ApplyTransforms):
 
         input_shape = self._image.shape[-2:] * self._properties.spacing
         #
-        mask = _get_image_mask_from_datatree(image, mask)
+        mask = _get_image_mask_xarray(image, mask=mask, channel=0)
         #
         block_corners = self._output_grid.overlaps
         original_corners = np.array_split(np.reshape(block_corners, (-1, 4)), 2, axis=1)

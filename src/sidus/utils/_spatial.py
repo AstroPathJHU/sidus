@@ -1,5 +1,6 @@
 """transformation, coordinate system and bounding box utilities."""
 
+from collections.abc import Mapping
 from typing import NamedTuple, Self
 
 import dask.dataframe as dd
@@ -15,8 +16,8 @@ from sidus.logging.exceptions import CoordinateSystemError
 from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
+from sidus.utils._images import ImageProperties
 from sidus.utils._utils import _as_2d
-from sidus.utils.image_utils import ImageProperties
 
 
 def _validate_transform_attrs(
@@ -64,6 +65,87 @@ def _validate_transform_attrs(
     transforms[name] = Identity()
     #
     _set_transformations(element, transforms)
+
+
+def _validate_coordinate_system_consistency(
+    sdata: SpatialData,
+    elements: list[str] | None = None,
+    *,
+    coordinate_system: str | bool | None = None,
+) -> str | list[str] | None:
+    """Validate that the coordinate system is consistent across the elements.
+
+    Args:
+        sdata: The SpatialData instance to validate.
+        elements: The list of elements to validate. If None, it will validate
+            all elements in the SpatialData instance.
+        coordinate_system: The coordinate system to validate. ``True`` is
+            treated the same as ``None``. If None, it will be set to
+            "global" if it exists in the SpatialData instance, or to the
+            first coordinate system in the list of coordinate systems.
+
+    Raises:
+        CoordinateSystemError: If the coordinate system is not consistent
+            across the elements.
+        ValueError: If no common coordinate system is found across all
+            elements (only possible when `coordinate_system` is not given).
+
+    Returns:
+        ``None`` if there are no elements to validate or
+        ``coordinate_system`` is ``False``; the requested coordinate
+        system if one was given; the single coordinate system common to
+        all elements ("global" preferred when common); or a list of
+        coordinate systems when more than one is common to all elements.
+    """
+    if coordinate_system is True:
+        coordinate_system = None
+    #
+    if sdata is None or coordinate_system is False:
+        return None
+    #
+    if elements is None:
+        elements = []
+        for element in ["images", "labels", "shapes", "points"]:
+            elements.extend(list(getattr(sdata, element).keys()))
+    #
+    if not elements:
+        return None
+    #
+    element_coordinate_systems = {}
+    #
+    for element_id in elements:
+        element = sdata[element_id]
+        element_coordinate_systems[element_id] = list(
+            get_transformation(element, get_all=True).keys()
+        )
+    #
+    if coordinate_system is not None:
+        for (
+            element_id,
+            coordinate_systems,
+        ) in element_coordinate_systems.items():
+            if coordinate_system not in coordinate_systems:
+                raise CoordinateSystemError(coordinate_system, element_id)
+        return coordinate_system
+    # find common coordinate systems across all elements
+    common_coordinate_systems = set.intersection(
+        *[
+            set(coordinate_systems)
+            for coordinate_systems in element_coordinate_systems.values()
+        ]
+    )
+    #
+    if len(common_coordinate_systems) == 0:
+        msg = (
+            "No common coordinate system found across elements; found the "
+            f"following coordinate systems: {element_coordinate_systems}"
+        )
+        raise ValueError(msg)
+    if SpatialDataCONST.GLOBAL_CS in common_coordinate_systems:
+        return SpatialDataCONST.GLOBAL_CS
+    common_cs = list(common_coordinate_systems)
+    #
+    return common_cs[0] if len(common_cs) == 1 else common_cs
 
 
 def _validate_coordinate_system(
@@ -123,74 +205,6 @@ def _validate_coordinate_system(
     return coordinate_systems[0]
 
 
-def _validate_coordinate_system_consistency(
-    sdata: SpatialData,
-    elements: list[str] | None = None,
-    *,
-    coordinate_system: str | bool | None = None,
-) -> str | None:
-    """Validate that the coordinate system is consistent across the elements.
-
-    Args:
-        sdata: The SpatialData instance to validate.
-        elements: The list of elements to validate. If None, it will validate
-            all elements in the SpatialData instance.
-        coordinate_system: The coordinate system to validate. If None, it will
-            be set to "global" if it exists in the SpatialData instance, or to
-            the first coordinate system in the list of coordinate systems.
-
-    Raises:
-        CoordinateSystemError: If the coordinate system is not consistent
-            across the elements.
-    """
-    if sdata is None or coordinate_system is False:
-        return None
-    #
-    if elements is None:
-        elements = []
-        for element in ["images", "labels", "shapes", "points"]:
-            elements.extend(list(getattr(sdata, element).keys()))
-    #
-    if not elements:
-        return None
-    #
-    element_coordinate_systems = {}
-    #
-    for element_id in elements:
-        element = sdata[element_id]
-        element_coordinate_systems[element_id] = list(
-            get_transformation(element, get_all=True).keys()
-        )
-    #
-    if coordinate_system is not None:
-        for (
-            element_id,
-            coordinate_systems,
-        ) in element_coordinate_systems.items():
-            if coordinate_system not in coordinate_systems:
-                raise CoordinateSystemError(coordinate_system, element_id)
-        return coordinate_system
-    # find common coordinate systems across all elements
-    common_coordinate_systems = set.intersection(
-        *[
-            set(coordinate_systems)
-            for coordinate_systems in element_coordinate_systems.values()
-        ]
-    )
-    #
-    if len(common_coordinate_systems) == 0:
-        msg = (
-            "No common coordinate system found across elements; found the "
-            f"following coordinate systems: {element_coordinate_systems}"
-        )
-        raise ValueError(msg)
-    if SpatialDataCONST.GLOBAL_CS in common_coordinate_systems:
-        return SpatialDataCONST.GLOBAL_CS
-    common_cs = list(common_coordinate_systems)
-    #
-    return common_cs[0] if len(common_cs) == 1 else common_cs
-
-
 def _validate_transforms(
     element: DataArray | DataTree | GeoDataFrame | dd.DataFrame,
     coordinate_system: str | None = None,
@@ -203,7 +217,6 @@ def _validate_transforms(
     validation behavior and deviations from
     :func:`~spatialdata.transformations.get_transformation`.
 
-
     Args:
         element: The element to validate the transformation for.
         coordinate_system: The coordinate system to validate the transformation
@@ -212,6 +225,16 @@ def _validate_transforms(
 
     Returns:
         The valid BaseTransformation.
+
+    Raises:
+        ValueError: If ``coordinate_system`` is ``None`` and no explicit
+            ``transforms`` is given, or if no transformation could be found
+            for the resolved coordinate system. Unlike
+            :func:`_validate_transform_attrs` and
+            :func:`_validate_coordinate_system`, there is no "global"
+            fallback here.
+        TypeError: If the resolved `transforms` is not a `BaseTransformation`
+            instance.
     """
     if transforms is None and coordinate_system is not None:
         coordinate_system = _validate_coordinate_system(element, coordinate_system)
@@ -245,7 +268,7 @@ class BBox(NamedTuple):
     zmax: float | None = None
 
     @classmethod
-    def from_dict(cls, bbox: float | dict[str, tuple[float, float]]) -> Self:
+    def from_dict(cls, bbox: Mapping[str, tuple[float, float] | float | None]) -> Self:
         """Create a BBox from a dictionary input.
 
         Args:
@@ -300,8 +323,10 @@ class BBox(NamedTuple):
             bbox: The bounding box input to normalize. This can be a dictionary
                 with keys "x" and "y" (optionally "z") containing tuples of
                 (min, max) or keys for "ymin", "ymax", "xmin", "xmax", "zmin",
-                and "zmax". Could also be a tuple of
-                (ymin, ymax, xmin, xmax, (zmin, zmax)).
+                and "zmax". Could also be a flat sequence of exactly 4 values
+                (ymin, ymax, xmin, xmax) or exactly 6 values
+                (ymin, ymax, xmin, xmax, zmin, zmax); nested sequence forms
+                are not supported.
 
         Returns:
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
@@ -330,10 +355,11 @@ class BBox(NamedTuple):
 
     @property
     def as_array(self) -> np.ndarray:
-        """Return the bounding box as a numpy array of shape (3, 2).
+        """Return the bounding box as a numpy array of shape (k, 2).
 
-        Rows corresponding to (ymin, ymax), (xmin, xmax), and (zmin, zmax).
-        Removes dimensions that are None.
+        Rows correspond to (ymin, ymax), (xmin, xmax), and (zmin, zmax), in
+        that order, for the ``k`` dims that are fully specified (both min
+        and max set). A dim with either bound set to None is dropped.
         """
         coords = []
         if self.ymin is not None and self.ymax is not None:
@@ -344,13 +370,26 @@ class BBox(NamedTuple):
             coords.append([self.zmin, self.zmax])
         return np.array(coords)
 
-    def to_output_domain(
-        self, spacing: np.ndarray
-    ) -> tuple[tuple[int, int], tuple[float, float]]:
-        """Return the bounding box in the output domain.
+    def to_output_domain(self, spacing: np.ndarray) -> tuple[tuple[int, int], np.ndarray]:
+        """Return the pixel shape and pixel-center origin for this bbox.
 
-        format of ((output_shape), (output_origin), (spacing)).
+        Args:
+            spacing: The pixel spacing to sample the bounding box at, as a
+                scalar or a 2-element array of (y, x) spacing.
+
+        Raises:
+            ValueError: If any of ``ymin``, ``ymax``, ``xmin``, or ``xmax``
+                is unset (``None``).
+
+        Returns:
+            A 2-tuple of ``(output_shape, output_origin)``: the ``(y, x)``
+            pixel shape of the output domain, and the physical ``(y, x)``
+            coordinate of the center of the first output pixel.
         """
+        for bound in ("ymin", "ymax", "xmin", "xmax"):
+            if getattr(self, bound) is None:
+                msg = f"BBox.{bound} must be set to compute an output domain."
+                raise ValueError(msg)
         #
         physical_min = np.array([self.ymin, self.xmin])
         physical_max = np.array([self.ymax, self.xmax])
@@ -366,13 +405,31 @@ def bbox_from_points_model(
     ddf: dd.DataFrame,
     axes: tuple[str, str, str] = (SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X),
 ) -> BBox:
-    """Calculate the bounding box from a Dask DataFrame of points."""
-    axes = [ax for ax in axes if ax in ddf.columns]
+    """Calculate the bounding box from a Dask DataFrame of points.
+
+    Args:
+        ddf: The Dask DataFrame of points to calculate the bounding box for.
+        axes: The axes to consider for the bounding box calculation. Axes
+            not present in ``ddf.columns`` are dropped.
+
+    Raises:
+        ValueError: If none of the requested axes are present in
+            ``ddf.columns``.
+
+    Returns:
+        The bounding box spanning the requested axes.
+    """
+    present_axes = [ax for ax in axes if ax in ddf.columns]
+    if not present_axes:
+        msg = (
+            f"None of the requested axes {axes} were found in the Dask "
+            f"DataFrame columns: {list(ddf.columns)}."
+        )
+        raise ValueError(msg)
     #
-    mins = dict(ddf[axes].min().compute())
-    mins = {f"{ax}min": mins[ax] for ax in axes}
-    maxs = dict(ddf[axes].max().compute())
-    maxs = {f"{ax}max": maxs[ax] for ax in axes}
+    mins, maxs = dd.compute(ddf[present_axes].min(), ddf[present_axes].max())
+    mins = {f"{ax}min": mins[ax] for ax in present_axes}
+    maxs = {f"{ax}max": maxs[ax] for ax in present_axes}
     #
     return BBox.from_dict({**mins, **maxs})
 
@@ -390,9 +447,6 @@ def _get_bbox_edges(
     n_samples = np.clip(
         int(np.sqrt(props.shape[0] * props.shape[1])), min_samples, max_samples
     )
-    #
-    y_edges = np.linspace(edge_min[0], edge_max[0], n_samples)
-    x_edges = np.linspace(edge_min[1], edge_max[1], n_samples)
     #
     yy = np.linspace(edge_min[0], edge_max[0], n_samples)
     xx = np.linspace(edge_min[1], edge_max[1], n_samples)

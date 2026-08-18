@@ -1,4 +1,4 @@
-"""common methods for doing math stuff."""
+"""Math helpers for histogram binning, spatial grid sizing, clustering, and error metrics."""
 
 import numpy as np
 
@@ -22,7 +22,16 @@ EMPTY_DATA_N = 2
 
 
 def _freedman_diaconis_step_size(data: np.ndarray, clip: float = 0.995) -> float:
-    """Calculate Freedman-Diaconis step size for histogram binning."""
+    """Calculate Freedman-Diaconis step size for histogram binning.
+
+    Args:
+        data: Input data for which to calculate the step size.
+        clip: Fraction of the data retained after clipping outliers at the
+            ``(1 - clip)`` and ``clip`` percentiles.
+
+    Returns:
+        The calculated step size.
+    """
     data = np.asarray(data)
     if len(data) < EMPTY_DATA_N:
         return 1.0  # fallback for tiny input
@@ -43,7 +52,27 @@ def get_histogram_parameters(
     step_size: float = 0,
     bounds: tuple | None = None,
 ) -> tuple[float, tuple[float, float]]:
-    """Get the histogram parameters based on Freedman-Diaconis rule."""
+    """Get the histogram parameters based on Freedman-Diaconis rule.
+
+    Args:
+        d: Input data for which to resolve histogram parameters. Must not
+            be empty.
+        step_size: Step size for the histogram bins. ``0`` (default)
+            triggers automatic selection: Scott's rule, falling back to
+            the Freedman-Diaconis rule, then ``1.0`` if both yield zero.
+        bounds: Tuple of ``(min, max)`` boundary for the histogram range.
+            Defaults to ``(np.min(d), np.max(d))``.
+
+    Returns:
+        Tuple of the resolved step size and bounds.
+
+    Raises:
+        ValueError: If ``d`` is empty.
+    """
+    d = np.asarray(d)
+    if d.size == 0:
+        msg = "Cannot compute histogram parameters: 'd' must not be empty."
+        raise ValueError(msg)
     #
     if bounds is None:
         bounds = (np.min(d), np.max(d))
@@ -65,25 +94,38 @@ def get_histogram_parameters(
 
 def get_histogram(
     d: np.ndarray,
-    step_size: float | None = None,
+    step_size: float = 0,
     bounds: tuple | None = None,
+    epsilon: float | None = None,
 ) -> tuple:
     """Calculate histogram data based on the input data.
 
     Args:
-        d: Input data for which the histogram is calculated.
-        step_size: Step size for the histogram bins. Default is 0.05.
-        bounds: tuple of minimum and maximum boundary for the histogram range.
-            Default is None.
+        d: Input data for which the histogram is calculated. Must not be
+            empty.
+        step_size: Step size for the histogram bins. ``0`` (default)
+            triggers automatic selection; see `get_histogram_parameters`.
+        bounds: Tuple of minimum and maximum boundary for the histogram
+            range. Default is None, which resolves to
+            ``(np.min(d), np.max(d))``.
+        epsilon: Padding added to the bin-count numerator before flooring:
+            ``bins = floor((max - min + epsilon) / step_size)``. Defaults
+            to ``0.0``, so bin width equals `step_size` exactly (appropriate
+            for continuous float data). Pass ``epsilon=1`` for integer
+            count data, which makes the last bin inclusive.
 
     Returns:
         A tuple containing midpoints of bins, normalized density values,
         and raw counts.
+
+    Raises:
+        ValueError: If ``d`` is empty.
     """
     step_size, bounds = get_histogram_parameters(d, step_size, bounds)
+    eps = 0.0 if epsilon is None else float(epsilon)
     #
     limits = np.array([bounds[0], bounds[1]])
-    bins = np.floor((limits[1] - limits[0] + 1) / step_size).astype("int32")
+    bins = max(1, int(np.floor((limits[1] - limits[0] + eps) / step_size)))
     #
     counts, edges = np.histogram(d, bins=bins, range=limits, density=False)
     ediff = abs(edges[1] - edges[0]) / 2
@@ -91,34 +133,17 @@ def get_histogram(
     return new_edges, counts / counts.sum(), counts
 
 
-def get_transformed_aabb(affine: np.ndarray, bbox: np.ndarray) -> tuple[int, int, int, int]:
-    """Calculate the transformed axis-aligned bounding box (AABB).
+def relative_error(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Compute the relative error between two arrays.
 
     Args:
-        affine: A 2D numpy array representing the affine transformation matrix.
-        bbox: A tuple of four integers representing the bounding box (x0, y0,
-            x1, y1).
+        x: Reference array.
+        y: Array to compare against `x`.
 
     Returns:
-        A tuple of four integers representing the transformed bounding box
-        (min_x, min_y, max_x, max_y).
+        Elementwise relative error, with the denominator floored at
+        ``1e-10`` to avoid division by zero near ``x == 0``.
     """
-    (x0, x1), (y0, y1) = bbox
-    corners = np.array(
-        [
-            [x0, y0, 1],
-            [x0, y1, 1],
-            [x1, y0, 1],
-            [x1, y1, 1],
-        ]
-    )
-    transformed = corners @ affine.T  # shape: (4, 2)
-    xs, ys = transformed[:, 0], transformed[:, 1]
-    return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
-
-
-def relative_error(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Compute the relative error between two arrays."""
     return np.abs(x - y) / np.maximum(np.abs(x), 1e-10)
 
 
@@ -126,7 +151,7 @@ def _average_degree(adj: np.ndarray, bandwidth: float) -> float:
     """Compute the average degree of the kernelized adjacency matrix.
 
     Args:
-        adj: Adjacency matrix.
+        adj: Pairwise distance matrix (zero diagonal).
         bandwidth: Bandwidth parameter for the kernel.
     """
     k = np.exp(-0.5 * (adj / bandwidth) ** 2)
@@ -144,7 +169,7 @@ def choose_bandwidth(
     """Choose bandwidth parameter b to achieve target average degree k_target.
 
     Args:
-        adj: Adjacency matrix.
+        adj: Pairwise distance matrix (zero diagonal).
         k_target: Target average degree.
         b_lo: Lower bound for b.
         b_hi: Upper bound for b. If None, set to (norm(adj) / n).
@@ -174,7 +199,7 @@ def choose_bandwidth(
 
     # If still not bracketed, give up
     if flo > k_target + tol or fhi < k_target - tol:
-        msg = "Could not bracket target value with given l_lo and l_hi."
+        msg = "Could not bracket target value with given b_lo and b_hi."
         raise ValueError(msg)
 
     # Endpoint hits
@@ -198,10 +223,16 @@ def choose_bandwidth(
 
 
 def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
-    """z: (N, D) features.
+    """Compute per-cluster feature means.
 
-    labels: (N,) ints (need not be contiguous)
-    returns: (K, D) means ordered by np.unique(labels)
+    Args:
+        z: Array of shape (N, D) with N samples and D features.
+        labels: Array of shape (N,) with integer cluster labels. Labels
+            need not be contiguous.
+
+    Returns:
+        Array of shape (K, D) with cluster means ordered by
+        `np.unique(labels)`, where K is the number of unique labels.
     """
     labels = np.asarray(labels)
     uniq, lab = np.unique(labels, return_inverse=True)
@@ -285,10 +316,14 @@ def estimate_2d_grid_size(
 
     Returns:
         Tuple of (nx, ny) representing the number of bins in the x and y
-        directions.
+        directions. Returns ``(1, 1)`` when `n_points` or either spatial
+        span is non-positive.
     """
     xspan = total_bounds[2] - total_bounds[0]
     yspan = total_bounds[3] - total_bounds[1]
+    #
+    if n_points <= 0 or xspan <= 0 or yspan <= 0:
+        return (1, 1)
     #
     target_count = _estimate_points_per_bin(
         n_points=n_points,
@@ -308,24 +343,71 @@ def estimate_2d_grid_size(
         y_width = np.sqrt(point_area / aspect)
         x_width = aspect * y_width
     #
-    width = np.clip(x_width, 1, total_bounds[2])
-    height = np.clip(y_width, 1, total_bounds[3])
-    if width <= 0 or height <= 0:
-        msg = (
-            f"Invalid bin width/height: width={width}, height={height}. "
-            f"Check {total_bounds=} and {resolution=} settings. You may "
-            "need to adjust the resolution or method for estimating points "
-            "per bin. Higher resolution will lead to smaller bins, while "
-            "lower resolution will lead to larger bins. This error can "
-            "also occur if the spatial extent is very small or if the "
-            "number of points is xx-large. Consider adjusting the "
-            "resolution or method to achieve a valid bin size. Use linear "
-            "scaling (method='constant') for very small datasets, and log "
-            "scaling (method='log') for very large datasets."
-        )
-        raise ValueError(msg)
+    width = np.clip(x_width, 1, max(xspan, 1))
+    height = np.clip(y_width, 1, max(yspan, 1))
     #
     nx = int(np.ceil(xspan / width))
     ny = int(np.ceil(yspan / height))
     #
     return nx, ny
+
+
+def _vector_angle(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Angle between vectors."""
+    u = np.array(u, float)
+    v = np.array(v, float)
+    nu = np.linalg.norm(u)
+    nv = np.linalg.norm(v)
+    if nu == 0 or nv == 0:
+        return 0.0
+    c = np.dot(u / nu, v / nv)
+    c = max(-1.0, min(1.0, c))
+    return float(np.degrees(np.arccos(c)))
+
+
+def _deshear_affine(a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
+    """Remove shear and scaling from an affine matrix.
+
+    Uses column-preserving Gram Schmidt.
+
+    Args:
+        a: 2x2 affine matrix to deshear.
+        eps: Small value to guard against near-zero scales.
+        max_angle: Angle to reject the affine.
+    """
+    # Perform QR decomposition
+    q, r = np.linalg.qr(a[:3, :3])
+    # Force positive scales on the diagonal of R
+    d = np.sign(np.diag(r))  # (avoid reflections / sign flips)
+    d[np.abs(np.diag(r)) < eps] = 1.0  # don't flip near-zero
+    d = np.diag(d)
+    q = q @ d
+    r = d @ r
+    scales = np.diag(r).copy()
+    scales[np.abs(scales) < eps] = 1.0
+    out = a.copy()
+    out[:3, :3] = q @ np.diag(scales)
+    return out
+
+
+def deshear_affine(a: np.ndarray, vector_angle: float = 0.5) -> np.ndarray:
+    """Remove shear and scaling from an affine matrix.
+
+    Args:
+        a: 2x2 affine matrix to deshear.
+        vector_angle: Maximum allowed angle between the original and desheared
+            axes. If the angle exceeds this threshold, a ValueError is raised.
+    """
+    _affine = _deshear_affine(a)
+    angle = max(
+        _vector_angle(a[:, 0], _affine[:, 0]),
+        _vector_angle(a[:, 1], _affine[:, 1]),
+        _vector_angle(a[:, 2], _affine[:, 2]),
+    )
+    if angle > vector_angle:
+        msg = (
+            f"High shear measured in affine matrix: {angle}. Rotated or sheared "
+            f"affines are not supported:\n{a!r}."
+        )
+        raise ValueError(msg)
+    return _affine
