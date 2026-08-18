@@ -50,3 +50,22 @@ jobs:
           uv sync --frozen --no-default-groups --group test
       - name: Run pytest with minimal dependencies
         run: uv run --frozen --no-default-groups --group test pytest
+  maximal-deps:
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup env - Python ${{ matrix.python-version }}
+        uses: ./.github/actions/setup-sidus
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install maximal dependencies
+        run: |
+          uv sync --upgrade 
+      - name: Run pytest with maximal dependencies
+        run: uv run pytest
