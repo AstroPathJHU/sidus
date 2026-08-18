@@ -1,4 +1,4 @@
-name: 'Shared Sphinx Setup and Build'
+name: 'Sphinx Setup and Build'
 description: 'Runs standard dependency installation and builds docs'
 
 inputs:

@@ -19,39 +19,17 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.12", "3.13"]
     steps:
-    - name: Free up disk space (Linux)
-      if: runner.os == 'Linux'
-      shell: bash
-      run: |
-        echo "Disk before cleanup:"
-        df -h
-    
-        sudo rm -rf /usr/share/dotnet
-        sudo rm -rf /usr/local/lib/android
-        sudo rm -rf /opt/ghc
-        sudo rm -rf /opt/hostedtoolcache/CodeQL || true
-        sudo rm -rf /usr/local/share/powershell
-        
-        echo "Disk after cleanup:"
-        df -h
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
-    - id: setup-r
-      uses: r-lib/actions/setup-r@v2
-    - name: Install uv and Python ${{ matrix.python-version }}
-      uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+    - name: Setup env - Python ${{ matrix.python-version }}
+      uses: ./.github/actions/setup-sidus
       with:
         python-version: ${{ matrix.python-version }}
-        enable-cache: true
-        version: "0.11.29"
+        os: ${{ matrix.os }}
     - name: Install dependencies
       run: uv sync --locked --no-default-groups --group test
     - name: run pytest
       run: uv run --locked pytest
-    - id: post-test-size
-      run: |
-        echo "Disk after running tests:"
-        df -h
   minimal-deps:
     runs-on: ubuntu-latest
     env:
@@ -62,21 +40,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: setup-r
-        uses: r-lib/actions/setup-r@v2
-      - name: Install uv and Python ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Setup env - Python ${{ matrix.python-version }}
+        uses: ./.github/actions/setup-sidus
         with:
           python-version: ${{ matrix.python-version }}
-          enable-cache: true
-          version: "0.11.29"
       - name: Install minimal dependencies
         run: |
           uv lock --resolution lowest-direct
           uv sync --frozen --no-default-groups --group test
       - name: Run pytest with minimal dependencies
         run: uv run --frozen --no-default-groups --group test pytest
-      - id: post-test-size
-        run: |
-          echo "Disk after running tests:"
-          df -h
