@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pytest:
+  update-deps-and-test:
     runs-on: ${{ matrix.os }}
     env:
       MPLBACKEND: Agg
