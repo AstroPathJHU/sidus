@@ -1,0 +1,31 @@
+name: Update Dependencies and Run Tests
+
+on:
+  workflow_dispatch:
+    
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup env - Python ${{ matrix.python-version }}
+        uses: ./.github/actions/setup-sidus
+        with:
+          python-version: ${{ matrix.python-version }}
+          os: ${{ matrix.os }}
+      - name: Install maximal dependencies
+        run: |
+          uv sync --upgrade 
+      - name: Run pytest with maximal dependencies
+        run: uv run pytest
