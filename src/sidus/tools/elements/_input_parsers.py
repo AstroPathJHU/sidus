@@ -383,10 +383,11 @@ def build_element_requests(
     """Normalize raw resolver inputs into request objects without resolving.
 
     Args:
-        data: ``None``, a :class:`~spatialdata.SpatialData` container, or a direct
-            element object such as an :class:`~xarray.DataArray`,
-            :class:`~xarray.DataTree`, :class:`~geopandas.GeoDataFrame`,
-            Dask dataframe, or :class:`~anndata.AnnData`.
+        data: The input data to normalize. This can be a :class:`~spatialdata.SpatialData`
+            instance or any direct element object such as an :class:`~xarray.DataArray`.
+            The input data is placed into a normalized :class:`~spatialdata.SpatialData`
+            container, and any direct element objects are registered into the container
+            with generated keys.
         sampleid: Sample selection/configuration input. See
             :class:`~.ElementRequestNormalizer` for details.
         images: Image selectors, configs, or direct raster elements.
