@@ -24,6 +24,8 @@ jobs:
       with:
         publish_docs: 'false'
     - id: check-build-size
+      if: runner.os == 'Linux'
+      shell: bash
       run: |
         echo "Disk after building docs:"
         df -h
