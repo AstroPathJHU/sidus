@@ -20,7 +20,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Run Sphinx Test Deployment
       id: sphinx-deployment-test
-      uses: ./.github/actions/sphinx-setup
+      uses: ./.github/actions/setup-sphinx
       with:
         publish_docs: 'false'
     - id: check-build-size
