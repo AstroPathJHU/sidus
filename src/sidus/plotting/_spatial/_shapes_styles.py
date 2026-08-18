@@ -15,6 +15,7 @@ from pandas import CategoricalDtype
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
+from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
@@ -213,6 +214,8 @@ class ContinuousGeomLegend(LegendStyle):
 class ShapeStyle(SpatialObjectStyle):
     """Style for shape display in spatial plots."""
 
+    TAG: ClassVar[type] = SpatialFeature
+
     as_datashader: InitVar[bool] = False
     """
     Deprecated use `backend` instead.
@@ -334,8 +337,34 @@ class GeomStyle(ShapeStyle):
 
 
 @dataclass(repr=False)
+class AnnoGeomsStyle(ShapeStyle):
+    """Style for annotation display in spatial plots.
+
+    See the :meth:`geopandas.GeoDataFrame.plot` documentation for
+    details on available keyword arguments for shape plotting.
+    """
+
+    TAG: ClassVar[type] = Annotation
+
+    alpha: float = 0.15
+    """
+    Alpha (transparency) for annotation polygon elements.
+    """
+    lw: float = 1.25
+    """
+    Line width for annotation polygon elements.
+    """
+    edgealpha: float = 0.75
+    """
+    Alpha (transparency) for edges of annotation polygon elements.
+    """
+
+
+@dataclass(repr=False)
 class CellsPolygonGeomStyle(GeomStyle):
     """Style for cell polygon display in spatial plots."""
+
+    TAG: ClassVar[SpatialFeature] = Cell
 
     alpha: float = 0.25
     """
@@ -354,6 +383,9 @@ class CellsPolygonGeomStyle(GeomStyle):
 @dataclass(repr=False)
 class PointsGeomStyle(GeomStyle):
     """Shared style for point-like geometry display in spatial plots."""
+
+    RADIUS: ClassVar[str] = "radius"
+    TAG: ClassVar[str] = "points"
 
     lw: float = 0.25
     """
@@ -407,6 +439,8 @@ class PointsGeomStyle(GeomStyle):
 @dataclass(repr=False)
 class CellsPointsGeomStyle(PointsGeomStyle):
     """Style for cell point display in spatial plots."""
+
+    TAG: ClassVar[type] = Cell
 
     edgecolor: ColorType = "none"
     """
@@ -464,6 +498,8 @@ class SpotsGeomStyle(PointsGeomStyle):
     options specific to spot geometries.
     """
 
+    TAG: ClassVar[type] = Spot
+
     edgecolor: ColorType = "none"
     """
     Edge color for spot elements.
@@ -472,6 +508,9 @@ class SpotsGeomStyle(PointsGeomStyle):
     """
     Scaling factor for marker size of spot elements.
     """
+
+
+DEFAULT_GEOM_STYLES = {}
 
 
 @dataclass
@@ -652,9 +691,13 @@ class DatashaderStyle(ShapeStyle):
 
         Based on the spatial bounds of the data and the scale factor.
 
+        Args:
+            bounds: Optional ``(xmin, ymin, xmax, ymax)`` total bounds. When ``None`` the
+                bounds are taken from the data. The bounds are passed during repr pretty
+                to avoid computing the bounds during print.
+
         Returns:
-            tuple of plot width and height and the bounds as
-            (xmin, xmax, ymax, ymin)
+            tuple of plot width and height and the bounds as ``(xmin, xmax, ymin, ymax)``.
         """
         if isinstance(self.data, GeoDataFrame):
             if bounds is None:
@@ -675,7 +718,7 @@ class DatashaderStyle(ShapeStyle):
             exponent=self.canvas_exponent,
             max_count=self.max_points,
             maintain_aspect=self.maintain_aspect,
-        ), [bounds[0], bounds[2], bounds[1], bounds[3]]
+        ), (bounds[0], bounds[2], bounds[1], bounds[3])
 
     def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""

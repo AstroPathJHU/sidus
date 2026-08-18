@@ -15,6 +15,7 @@ from matplotlib.colors import Colormap
 
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_styles import (
+    AnnoGeomsStyle,
     CellsPointsGeomStyle,
     CellsPolygonGeomStyle,
     ContinuousGeomLegend,
@@ -29,6 +30,7 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.shared._constants import plotconst
+from sidus.shared._features import Annotation, Cell, SpatialFeatureType, Spot
 from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
@@ -179,14 +181,8 @@ class DatashaderRender:
             p.pretty(self.style)
             #
             bbox = self.plot_context.context.bbox
-            canvas, _ = self.style.compute_canvas_size(
-                (
-                    bbox.xmin,
-                    bbox.ymin,
-                    bbox.xmax,
-                    bbox.ymax,
-                )
-            )
+            bounds = (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
+            canvas, _ = self.style.compute_canvas_size(bounds=bounds)
             #
             p.breakable()
             p.text("|- canvas_size: ")
@@ -224,17 +220,21 @@ class DatashaderRender:
             self.style.data = self.style.data.dropna(subset=[self.style.resolved_column])
 
     def _get_canvas(self) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
-        """Create a Datashader canvas based on bounding box."""
-        (width, height), bounds = self.style.compute_canvas_size()
-        bounds = self.plot_context.axes_style.bounds_to_extent(*bounds)
+        """Create a Datashader canvas based on bounding box.
+
+        The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
+        the extent maps that raster onto the axes for the configured origin.
+        """
+        (width, height), (xmin, xmax, ymin, ymax) = self.style.compute_canvas_size()
+        extent = self.plot_context.axes_style.bounds_to_extent(xmin, xmax, ymin, ymax)
         return (
             ds.Canvas(
                 plot_width=width,
                 plot_height=height,
-                x_range=(bounds[0], bounds[1]),
-                y_range=(bounds[2], bounds[3]),
+                x_range=(xmin, xmax),
+                y_range=(ymin, ymax),
             ),
-            bounds,
+            extent,
         )
 
     def _render_to_canvas(self, canvas: ds.Canvas, agg_function: Callable) -> Any:
@@ -316,7 +316,7 @@ class AnnotatedRendererFactory:
         #
         # either color or column can be used, color supercedes
         #
-        if backend == "geopandas" and self.style.color is not None:
+        if backend == plotconst.PlotBackend.GEOPANDAS and self.style.color is not None:
             return
         #
         self.style.cmap = validate_dataframe_cmap(
@@ -352,20 +352,19 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         super().__init__(shapes, plot_context, style)
 
     def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
-        """Separates cells and annotation geometries.
+        """Checks if geometries fall into a category which has default settings saved.
 
-        Cell geometeries are identified by having a "cellid" column and
-        annotations by having a "lname" column.
+        Cell geometeries are identified by having a "cellid" or "cell_id" column,
+        annotations by having a "lname" or "layer_name" column, or spots data by
+        having a "spotid" or "spot_id" column. All other shapes fallback to the
+        defualt settings. This is a case sensitive check.
         """
-        if "lname" in ganno.columns:
-            return ganno[ganno["lname"].notna()].copy(), "annos"
-        if "cellid" in ganno.columns:
-            return ganno[ganno["cellid"].notna()].copy(), "cells"
-        if "cell_id" in ganno.columns:
-            return ganno[ganno["cell_id"].notna()].copy(), "cells"
-        if "spot_id" in ganno.columns:
-            return ganno[ganno["spot_id"].notna()].copy(), "spots"
-        return ganno.copy(), "shapes"
+        gcols = ganno.columns
+        for default_type in (Annotation, Cell, Spot):
+            for key in default_type.instance_ids:
+                if key in gcols:
+                    return ganno[ganno[key].notna()].copy(), default_type.feature_type
+        return ganno.copy(), None
 
     def _update_shapes_style(
         self, element_id: str, ganno: GeoDataFrame, shape_type: str
@@ -374,7 +373,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         #
         if isinstance(self.handler, ElementRequest):
             shape_element = ShapesElement.from_inputs(
-                element_type=DataElementType.IMAGES,
+                element_type=DataElementType.SHAPES,
                 element_id=element_id,
                 sampleid=self.handler.sampleid,
                 name=self.handler.name,
@@ -386,13 +385,21 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             ganno, shape_element, self._init_style, f"{shape_type}_kwargs"
         )
 
-    def _resolve_column_for_shapes(self, shape_type: str) -> None:
+    def _resolve_column_for_shapes(
+        self, ganno: GeoDataFrame, shape_type: SpatialFeatureType
+    ) -> None:
         """Resolve column for shapes based on shape type."""
         self.style.resolve_column()
         column = self.style.resolved_column if self.style.color is None else None
         #
-        if shape_type == "annos" and self.style.color is None and column is None:
-            column = "lname"
+        if (
+            shape_type == Annotation.feature_type
+            and self.style.color is None
+            and column is None
+        ):
+            for key in Annotation.instance_ids:
+                if key in ganno.columns:
+                    column = key
         #
         self.style.resolved_column = column
 
@@ -406,15 +413,17 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         | SpotsGeomStyle
     ):
         """Resolve style for geopandas plotting."""
-        if shape_type == "cells" and (
+        if shape_type == Cell.feature_type and (
             _is_point(ganno)
             or len(ganno.index) > plotconst.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         ):
             return CellsPointsGeomStyle
-        if shape_type == "cells":
+        if shape_type == Cell.feature_type:
             return CellsPolygonGeomStyle
-        if shape_type == "spots":
+        if shape_type == Spot.feature_type:
             return SpotsGeomStyle
+        if shape_type == Annotation.feature_type:
+            return AnnoGeomsStyle
         if _is_point(ganno):
             return PointsGeomStyle
         return GeomStyle
@@ -432,7 +441,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         shape_clone, shape_type = self._get_shape_key(ganno)
         #
         self._update_shapes_style(element_id, shape_clone, shape_type)
-        self._resolve_column_for_shapes(shape_type)
+        self._resolve_column_for_shapes(ganno, shape_type)
         #
         if (
             self.style.resolved_column is not None
@@ -442,14 +451,14 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         #
         if self.style.backend == "auto":
             if len(ganno.index) >= self.style.datashader_threshold:
-                self.style.backend = "datashader"
+                self.style.backend = plotconst.PlotBackend.DATASHADER
             else:
-                self.style.backend = "geopandas"
+                self.style.backend = plotconst.PlotBackend.GEOPANDAS
         #
         discrete = self._is_discrete(ganno)
         self._resolve_cmap(ganno, self.style.backend, discrete=discrete)
         #
-        if self.style.backend == "geopandas":
+        if self.style.backend == plotconst.PlotBackend.GEOPANDAS:
             #
             style_cls = self._resolve_geopandas_style(ganno, shape_type)
             render_cls = ShapesGeomRender
@@ -458,7 +467,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             if discrete:
                 _column_to_category(ganno, self.style.resolved_column)
             #
-        elif self.style.backend == "datashader":
+        elif self.style.backend == plotconst.PlotBackend.DATASHADER:
             #
             style_cls = self._resolve_datashader_style(discrete=discrete)
             render_cls = DatashaderRender
@@ -468,6 +477,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             raise ValueError(msg)
         #
         style = style_cls.from_inputs(**self.style.style_update_kwargs())
+        style.resolved_column = self.style.resolved_column
         return render_cls(style, shape_type, self.plot_context)
 
 
@@ -512,7 +522,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
             return None
         #
         discrete = self._is_discrete(panno)
-        self._resolve_cmap(panno, "datashader", discrete=discrete)
+        self._resolve_cmap(panno, plotconst.PlotBackend.DATASHADER, discrete=discrete)
         #
         style_cls = self._resolve_datashader_style(discrete=discrete)
         style = style_cls.from_inputs(**self.style.style_update_kwargs())

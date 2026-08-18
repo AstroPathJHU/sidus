@@ -33,7 +33,7 @@ class ConfigurationSource(IntEnum):
     GLOBAL_BASE = 3
 
 
-MODEL_TO_ELEMENT_TYPE = {
+_MODEL_TO_ELEMENT_TYPE = {
     Image2DModel: "images",
     Labels2DModel: "labels",
     ShapesModel: "shapes",
@@ -111,7 +111,7 @@ class DataElementType(BaseStrEnum):
             if isinstance(coordinate_system, bool):
                 coordinate_system = None
             _validate_transform_attrs(data, coordinate_system=coordinate_system)
-            return cls(MODEL_TO_ELEMENT_TYPE[get_model(data)])
+            return cls(_MODEL_TO_ELEMENT_TYPE[get_model(data)])
         return None
 
     @staticmethod

@@ -444,7 +444,14 @@ class SpatialAxes(SpatialStyleBase):
     def bounds_to_extent(
         self, xmin: float, xmax: float, ymin: float, ymax: float
     ) -> list[float]:
-        """Convert bounding box to extent for imshow.
+        """Convert bounding box to an extent for the current origin.
+
+        Follows matplotlib ``imshow`` semantics: with ``origin="upper"`` row 0
+        of a raster is drawn at the top of the extent, so a raster whose row 0
+        sits at ``ymin`` (images and datashader aggregations) needs ``ymin`` in
+        the top slot and the y axis runs downward. With ``origin="lower"`` row 0
+        is drawn at the bottom and the y axis runs upward. The same extent is
+        used for ``ax.set_ylim`` so rasters and vector geometries agree.
 
         Args:
             xmin: Minimum x-coordinate of the bounding box.
@@ -453,12 +460,13 @@ class SpatialAxes(SpatialStyleBase):
             ymax: Maximum y-coordinate of the bounding box.
 
         Returns:
-            A list of [xmin, xmax, ymin, ymax] suitable for imshow extent.
+            A list of ``[left, right, bottom, top]`` suitable for imshow extent
+            and axis limits.
         """
         if self.origin == "upper":
-            return [xmin, xmax, ymin, ymax]
-        if self.origin == "lower":
             return [xmin, xmax, ymax, ymin]
+        if self.origin == "lower":
+            return [xmin, xmax, ymin, ymax]
         origin_error_msg = f"Invalid origin '{self.origin}'. Must be 'upper' or 'lower'."
         raise ValueError(origin_error_msg)
 

@@ -83,8 +83,18 @@ class TestImageRenderer:
         renderer = ImageRendererFactory(handler, plot_context, ImageStyle(data="plain-image"))
         assert renderer.get_scale() is None
 
-    def test_render_image_and_apply_limits(self, mocker, plot_context):
-        """Render should fetch image, transform colors, and draw with limits."""
+    @pytest.mark.parametrize(
+        ("origin", "expected_extent"),
+        [
+            ("upper", (-0.5, 1.5, 1.5, -0.5)),
+            ("lower", (-0.5, 1.5, -0.5, 1.5)),
+        ],
+    )
+    def test_render_image_and_apply_limits(
+        self, mocker, plot_context, origin, expected_extent
+    ):
+        """Render should draw row 0 at ymin for either origin and set limits."""
+        plot_context.update_styles(origin=origin)
         image_handler = mocker.Mock()
         image_data = DataArray(
             np.zeros((2, 2), dtype=float),
@@ -120,7 +130,10 @@ class TestImageRenderer:
         #
         image_handler.get_image.assert_called_once()
         assert len(plot_context.ax.images) == 1
-        xmin, xmax = plot_context.ax.get_xlim()
-        ymin, ymax = plot_context.ax.get_ylim()
-        assert (xmin, xmax) == pytest.approx((-0.5, 1.5))
-        assert (ymin, ymax) == pytest.approx((1.5, -0.5))
+        image = plot_context.ax.images[0]
+        # image row 0 sits at y coord 0 (ymin), which imshow places at the
+        # top slot for origin="upper" and the bottom slot for origin="lower".
+        assert image.origin == origin
+        assert image.get_extent() == pytest.approx(expected_extent)
+        assert plot_context.ax.get_xlim() == pytest.approx(expected_extent[:2])
+        assert plot_context.ax.get_ylim() == pytest.approx(expected_extent[2:])

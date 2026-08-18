@@ -522,10 +522,13 @@ class ApplyTransformsToImages(ApplyTransforms):
         #
         scale = dict(zip(["y", "x"], self._properties.spacing, strict=True))
         origin = dict(zip(["y", "x"], self.output_origin, strict=True))
+        channels = self._properties.channels
         #
         dims = ("y", "x") if out_image.ndim == SpatialCONST.LABEL_NDIMS_2D else ("c", "y", "x")
         #
-        image = to_spatial_image(out_image, dims=dims, scale=scale, translation=origin)
+        image = to_spatial_image(
+            out_image, dims=dims, scale=scale, translation=origin, c_coords=channels
+        )
         image.attrs["transform"] = {"global": Scale(self._properties.spacing[:2], ("y", "x"))}
         return image
 

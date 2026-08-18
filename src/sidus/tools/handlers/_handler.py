@@ -105,6 +105,19 @@ class ElementHandler:
             return self.tables
         return None
 
+    def has_elements(
+        self,
+        element_type: DataElementType | None = None,
+        *,
+        handler: ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None = None,
+    ) -> bool:
+        """Return True if the handler has elements of a given type."""
+        if handler is None and element_type is None:
+            return any(self.has_elements(element_type=etype) for etype in DataElementType)
+        if handler is None:
+            handler = self.handler_for_element_type(element_type)
+        return handler is not None and bool(handler.elements)
+
     def _get_element_bounds(self, element: ElementObjectType) -> BBox | None:
         """Return spatial extent for one selected spatial element."""
         handler = self.handler_for_element_type(element.element_type, spatial=True)

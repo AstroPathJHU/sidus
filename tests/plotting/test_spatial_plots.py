@@ -17,10 +17,10 @@ class TestSpatialPlotRequestLifecycle:
         """Resolve should reuse the same handler until requests change."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
 
-        viz.resolve()
+        viz._resolve()
         first = viz.ehandler
         #
-        viz.resolve()
+        viz._resolve()
         second = viz.ehandler
         #
         assert first is second
@@ -29,7 +29,7 @@ class TestSpatialPlotRequestLifecycle:
     def test_invalidate_resolved_state_when_adding_requests(self, mock_sdata_image):
         """Adding a request should clear cached handler and re-resolve later."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
-        viz.resolve()
+        viz._resolve()
         original = viz.ehandler
         assert "test_lowres_image" not in original.images.element_ids()
 
@@ -37,7 +37,7 @@ class TestSpatialPlotRequestLifecycle:
         assert out is viz
         assert viz.ehandler is None
 
-        viz.resolve()
+        viz._resolve()
         assert viz.ehandler is not original
         assert "test_lowres_image" in viz.ehandler.images.element_ids()
 
@@ -46,7 +46,7 @@ class TestSpatialPlotRequestLifecycle:
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
 
         viz.add_shapes("test_shapes")
-        viz.resolve()
+        viz._resolve()
 
         assert "test_shapes" in viz.ehandler.shapes.element_ids()
 
@@ -77,7 +77,7 @@ class TestSpatialPlotRequestLifecycle:
     def test_add_points_and_labels_requests_with_helper_methods(self, mock_sdata_image):
         """add_points/add_labels should append requests and invalidate state."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
-        viz.resolve()
+        viz._resolve()
         assert viz.ehandler is not None
 
         out_points = viz.add_points("test_points")
@@ -139,7 +139,7 @@ class TestSpatialPlotDeprecationHandling:
         assert "'shapes_element_id' is deprecated use 'shapes' instead." in caplog.text
         assert "'bb' is deprecated use 'bbox' instead." in caplog.text
 
-        viz.resolve()
+        viz._resolve()
         assert "test_hires_image" in viz.ehandler.images.element_ids()
         assert "test_shapes" in viz.ehandler.shapes.element_ids()
         #
@@ -224,7 +224,7 @@ class TestSpatialPlotShowAndContext:
     def test_return_coordinate_system_after_resolve(self, mock_sdata_image):
         """Coordinate system property should read from resolved handler."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
-        viz.resolve()
+        viz._resolve()
         assert viz.coordinate_system == "global"
 
     def test_render_smoke_show_with_image_layer(self, mock_sdata_image_param):
