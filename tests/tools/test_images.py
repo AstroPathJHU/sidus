@@ -108,18 +108,21 @@ class TestGetImageMaskFromDatatree:
     def test_should_return_none_for_boolean_false_mask(self):
         """A `mask=False` short-circuits to None regardless of the image."""
         image = np.zeros((5, 5))
+        # pylint: disable=protected-access
         assert iu._get_image_mask_xarray(image, mask=False) is None
 
     def test_should_passthrough_provided_mask_array(self):
         """A pre-computed mask array is returned unchanged."""
         image = np.zeros((5, 5))
         mask = np.ones((5, 5), dtype=np.uint8)
+        # pylint: disable=protected-access
         out = iu._get_image_mask_xarray(image, mask=mask)
         assert out is mask
 
     def test_should_auto_select_highest_resolution_scale_for_small_datatree(self):
         """Small multiscale DataTrees resolve to a scale under the size threshold."""
         image = create_image(ImageConfig(shape=(32, 32), n_channels=2, multiscale=True))
+        # pylint: disable=protected-access
         out = iu._get_image_mask_xarray(
             image, mask=None, image_polarity="dark", size_filter=None, kernel_size=0
         )
@@ -128,6 +131,7 @@ class TestGetImageMaskFromDatatree:
     def test_should_return_none_for_large_image_without_explicit_scale(self):
         """Images larger than the small-image threshold return None (no auto-mask)."""
         image = DataArray(np.zeros((1, 4001, 5)), dims=("c", "y", "x"))
+        # pylint: disable=protected-access
         assert iu._get_image_mask_xarray(image, mask=None) is None
 
 
@@ -179,6 +183,7 @@ class TestWeights:
     def test_rc_asym_1d_should_taper_edges_to_zero_and_leave_core_untapered(self):
         """`_rc_asym_1d` tapers each edge to 0 and leaves the untapered core at 1.0."""
         weights = iu.ImageWeights(np.zeros((10, 10)))
+        # pylint: disable=protected-access
         w = weights._rc_asym_1d(10, left_w=3, right_w=4)
         assert w[0] == 0.0  # start of the left taper
         assert w[-1] == 0.0  # end of the right taper
@@ -186,6 +191,7 @@ class TestWeights:
 
     def test_rc_asym_1d_should_be_all_ones_when_untapered(self):
         """`_rc_asym_1d` with `left_w=right_w=0` applies no tapering."""
+        # pylint: disable=protected-access
         weights = iu.ImageWeights(np.zeros((10, 10)))
         w = weights._rc_asym_1d(10, left_w=0, right_w=0)
         assert np.all(w == 1.0)

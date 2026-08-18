@@ -374,13 +374,11 @@ def _deshear_affine(a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
         a: 2x2 affine matrix to deshear.
         eps: Small value to guard against near-zero scales.
         max_angle: Angle to reject the affine.
-
     """
     # Perform QR decomposition
     q, r = np.linalg.qr(a[:3, :3])
     # Force positive scales on the diagonal of R
-    # (avoid reflections / sign flips)
-    d = np.sign(np.diag(r))
+    d = np.sign(np.diag(r))  # (avoid reflections / sign flips)
     d[np.abs(np.diag(r)) < eps] = 1.0  # don't flip near-zero
     d = np.diag(d)
     q = q @ d
@@ -393,6 +391,13 @@ def _deshear_affine(a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
 
 
 def deshear_affine(a: np.ndarray, vector_angle: float = 0.5) -> np.ndarray:
+    """Remove shear and scaling from an affine matrix.
+
+    Args:
+        a: 2x2 affine matrix to deshear.
+        vector_angle: Maximum allowed angle between the original and desheared
+            axes. If the angle exceeds this threshold, a ValueError is raised.
+    """
     _affine = _deshear_affine(a)
     angle = max(
         _vector_angle(a[:, 0], _affine[:, 0]),
