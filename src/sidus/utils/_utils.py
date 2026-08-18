@@ -20,82 +20,6 @@ from xarray import DataTree
 from sidus.shared._constants import DCONST
 
 
-def _is_mapping(value: Any) -> bool:
-    """Return True if the input is a mapping, excludes DataTree."""
-    return isinstance(value, Mapping) and not isinstance(value, DataTree)
-
-
-def _is_seq(value: Any) -> bool:
-    """Return ``True`` for list-like values with some exceptions.
-
-    Excludes strings, bytes, DataTree and mappings.
-
-    Args:
-        value: The value to check.
-
-    Returns:
-        bool: ``True`` if the value is a sequence, ``False`` otherwise.
-    """
-    return isinstance(value, Sequence) and not isinstance(
-        value, str | bytes | bytearray | Mapping | DataTree
-    )
-
-
-def _join_list(*args, sep: str = DCONST.LABEL_SPACER) -> str:
-    """Join a list of strings with a separator."""
-    return sep.join(str(arg) for arg in args if arg is not None)
-
-
-def _as_list(value: Any, *, allow_none: bool = False) -> list:
-    """Normalize input to a list, preserving None as an empty list.
-
-    Note:
-        Numpy arrays are not :class:`~collections.abc.Sequence` instances, so
-        an array input is wrapped as a single-element list (``[array]``)
-        rather than being unpacked. The same holds for other non-``Sequence``
-        containers such as mappings: since the emptiness check requires
-        :func:`_is_seq` to be ``True`` first, an *empty* mapping or ndarray
-        is still wrapped as a single item (e.g. ``[{}]``), not returned as
-        ``[]``.
-    """
-    if value is None or (_is_seq(value) and len(value) == 0):
-        return [None] if allow_none else []
-    if _is_seq(value):
-        return list(value)
-    return [value]
-
-
-def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
-    """Merge multiple dictionaries, gives precedence to later ones.
-
-    Used to merge dictionaries which may contain empty or None values
-    and should be ignored in the merge. Later dictionaries take precedence
-    over earlier ones.
-
-    Args:
-        *dicts: A variable number of dictionaries to merge.
-
-    Returns:
-        A single dictionary containing the merged key-value pairs from all
-        input dictionaries, with precedence given to later dictionaries.
-
-    Examples:
-        >>> dict1 = {"a": 1, "b": None}
-        >>> dict2 = {"b": 2, "c": 3}
-        >>> _merge_dicts(dict1, dict2)
-        {'a': 1, 'b': 2, 'c': 3}
-    """
-    out = {}
-    #
-    for config in dicts:
-        if not config:
-            continue
-        for key, value in config.items():
-            if value is not None:
-                out[key] = value  # noqa: PERF403
-    return out
-
-
 def _get_std_label(label_id: str, label_exten: str) -> str:
     """Return a convenient formatted label that is used for naming new fields.
 
@@ -123,6 +47,56 @@ def _get_std_title(s: str) -> str:
         for word in words
     )
     return title.strip()
+
+
+def _as_2d(arr: float | list | tuple | np.ndarray, dtype: type | None = None) -> np.ndarray:
+    """Broadcast a scalar or 1-element input to a length-2 1-D array.
+
+    Args:
+        arr: Scalar, 1-element, or 2-element input to broadcast to a
+            length-2 1-D array. Inputs already length 2 (or longer) pass
+            through unchanged.
+        dtype: Desired data type of the output array. If None, the dtype
+            is inferred from the input array.
+    """
+    arr = np.asarray(arr, dtype=dtype)
+    if arr.ndim == 0 or arr.size == 1:
+        return np.repeat(arr, 2)
+    return arr
+
+
+def _is_seq(value: Any) -> bool:
+    """Return ``True`` for list-like values with some exceptions.
+
+    Excludes strings, bytes, DataTree and mappings.
+
+    Args:
+        value: The value to check.
+
+    Returns:
+        bool: ``True`` if the value is a sequence, ``False`` otherwise.
+    """
+    return isinstance(value, Sequence) and not isinstance(
+        value, str | bytes | bytearray | Mapping | DataTree
+    )
+
+
+def _as_list(value: Any, *, allow_none: bool = False) -> list:
+    """Normalize input to a list, preserving None as an empty list.
+
+    .. note::
+
+        Numpy arrays are not :class:`~collections.abc.Sequence` instances, so
+        an array input is wrapped as a single-element list (``[array]``)
+        rather than being unpacked. The same holds for other non-``Sequence``
+        containers such as mappings: since the emptiness check requires
+        :func:`_is_seq` to be ``True`` first, an *empty* mapping or ndarray
+        is still wrapped as a single item (e.g. ``[{}]``), not returned as
+        ``[]``.
+    """
+    if value is None or (_is_seq(value) and len(value) == 0):
+        return [None] if allow_none else []
+    return list(value) if _is_seq(value) else [value]
 
 
 def _series_to_category(series: pd.DataFrame | pd.Series, col: str | None = None) -> pd.Series:
@@ -187,20 +161,20 @@ def _categorical_col_to_df(
         df[col_name] = _series_to_category(series)
 
 
-def _as_2d(arr: float | list | tuple | np.ndarray, dtype: type | None = None) -> np.ndarray:
-    """Broadcast a scalar or 1-element input to a length-2 1-D array.
+def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:
+    """Get the index names for an element.
 
     Args:
-        arr: Scalar, 1-element, or 2-element input to broadcast to a
-            length-2 1-D array. Inputs already length 2 (or longer) pass
-            through unchanged.
-        dtype: Desired data type of the output array. If None, the dtype
-            is inferred from the input array.
+        data: The input data, which can be a Dask DataFrame or a GeoDataFrame.
+
+    Returns:
+        A list of index names. If the input is a Dask DataFrame, it returns
+        a list containing the name of the index. If the input is a
+        GeoDataFrame, it returns a list of all index names.
     """
-    arr = np.asarray(arr, dtype=dtype)
-    if arr.ndim == 0 or arr.size == 1:
-        return np.repeat(arr, 2)
-    return arr
+    idxs = data.index
+    names = [idxs.name] if isinstance(data, dd.DataFrame) else idxs.names
+    return [name for name in names if name is not None]
 
 
 def _parse_dataclass_fields(
@@ -265,16 +239,6 @@ def _parse_dataclass_fields(
     return fld_kwargs
 
 
-def _as_group_key(key: Any) -> tuple:
-    """Normalize a pandas groupby key to a tuple.
-
-    A single-column groupby yields scalar keys while a multi-column groupby
-    yields tuple keys; normalizing both to a tuple lets callers compare or
-    look up keys consistently regardless of how many columns were grouped.
-    """
-    return key if isinstance(key, tuple) else (key,)
-
-
 def zero_padded_dataframe(
     df: pd.DataFrame,
     groups: list[str],
@@ -329,7 +293,8 @@ def zero_padded_dataframe(
     rng = np.random.default_rng(seed)
     for key, count in underfilled.items():
         to_add = n_rows - count
-        group_key = dict(zip(groups, _as_group_key(key), strict=True))
+        group_key_id = key if isinstance(key, tuple) else (key,)
+        group_key = dict(zip(groups, group_key_id, strict=True))
         for _ in range(to_add):
             padding_row = {
                 **group_key,
@@ -347,22 +312,6 @@ def zero_padded_dataframe(
         df[group] = df[group].astype(str)
 
     return df.reset_index(drop=True)
-
-
-def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:
-    """Get the index names for an element.
-
-    Args:
-        data: The input data, which can be a Dask DataFrame or a GeoDataFrame.
-
-    Returns:
-        A list of index names. If the input is a Dask DataFrame, it returns
-        a list containing the name of the index. If the input is a
-        GeoDataFrame, it returns a list of all index names.
-    """
-    idxs = data.index
-    names = [idxs.name] if isinstance(data, dd.DataFrame) else idxs.names
-    return [name for name in names if name is not None]
 
 
 class StratifiedSampler:
@@ -445,9 +394,11 @@ class StratifiedSampler:
         # single-column groupby (scalar keys) and a multi-column groupby
         # (tuple keys) are handled consistently across pandas versions.
         grouping = self.df.groupby(self.groups, observed=False)[self.groups]
-        wanted = {_as_group_key(key) for key in self.groupby_groups}
+        wanted = {key if isinstance(key, tuple) else (key,) for key in self.groupby_groups}
         sizes = grouping.size()
-        existing = [key for key in sizes.index if _as_group_key(key) in wanted]
+        existing = [
+            key for key in sizes.index if (key if isinstance(key, tuple) else (key,)) in wanted
+        ]
         self.group_sizes = sizes[existing]
         #
         if not existing:

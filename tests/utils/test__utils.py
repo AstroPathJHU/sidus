@@ -12,7 +12,6 @@ from pydantic import BaseModel
 from shapely.geometry import Point
 from xarray import DataTree
 
-from sidus.shared._constants import DCONST
 from sidus.utils._utils import (
     StratifiedSampler,
     _as_2d,
@@ -23,65 +22,27 @@ from sidus.utils._utils import (
     _get_std_label,
     _get_std_title,
     _is_discrete,
-    _is_mapping,
     _is_seq,
-    _join_list,
-    _merge_dicts,
     _parse_dataclass_fields,
     _series_to_category,
     zero_padded_dataframe,
 )
 
 
-@dataclass
-class _DataclassFields:
-    """Small dataclass used to exercise field parsing."""
+class TestGetStdTitle:
+    """Tests for `_get_std_title`."""
 
-    name: str
-    count: int = 0
-
-
-class _PydanticFields(BaseModel):
-    """Small Pydantic model used to exercise field parsing."""
-
-    name: str
-    enabled: bool = False
+    def test_formats_title_from_underscored_string(self):
+        """Underscores become spaces and lowercase words are capitalized."""
+        assert _get_std_title("my_title") == "My Title"
+        assert _get_std_title("myTitle_ABC") == "myTitle ABC"
+        assert _get_std_title(123) == "123"
+        # The label id is normalized then joined with the extension.
+        assert _get_std_label(" My Label ", "score") == "my_label_score"
 
 
-@dataclass
-class _DataclassWithKwargsField:
-    """Small dataclass whose own field is literally named `kwargs`."""
-
-    name: str
-    kwargs: dict | None = None
-
-
-class TestIsMapping:
-    """Tests for `_is_mapping`."""
-
-    def test_returns_true_for_dict(self):
-        """A plain dict is a mapping."""
-        assert _is_mapping({"a": 1}) is True
-
-    def test_excludes_datatree(self, image_multiscale: DataTree):
-        """A DataTree is a Mapping but is explicitly excluded."""
-        assert _is_mapping(image_multiscale) is False
-
-    @pytest.mark.parametrize(
-        "value",
-        [
-            pytest.param([1, 2], id="list"),
-            pytest.param("abc", id="str"),
-            pytest.param(1, id="int"),
-        ],
-    )
-    def test_returns_false_for_non_mapping(self, value):
-        """Non-mapping values are rejected."""
-        assert _is_mapping(value) is False
-
-
-class TestIsSeq:
-    """Tests for `_is_seq`."""
+class TestPythonUtils:
+    """Tests for internal python helper functions."""
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -99,25 +60,9 @@ class TestIsSeq:
         """Lists and tuples are sequences; strings, bytes, mappings, and arrays are not."""
         assert _is_seq(value) is expected
 
-    def test_excludes_datatree(self, image_multiscale: DataTree):
+    def test_is_seq_excludes_datatree(self, image_multiscale: DataTree):
         """A DataTree is excluded from the sequence classification."""
         assert _is_seq(image_multiscale) is False
-
-
-class TestJoinList:
-    """Tests for `_join_list`."""
-
-    def test_joins_non_none_args_with_default_separator(self):
-        """Args are joined with the shared label spacer, skipping None."""
-        assert _join_list("a", None, "b") == f"a{DCONST.LABEL_SPACER}b"
-
-    def test_joins_with_custom_separator(self):
-        """A custom separator overrides the default label spacer."""
-        assert _join_list("a", "b", sep="-") == "a-b"
-
-
-class TestAsList:
-    """Tests for `_as_list`."""
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -146,97 +91,59 @@ class TestAsList:
         """`allow_none` substitutes `[None]` for None or empty-sequence input."""
         assert _as_list(value, allow_none=allow_none) == expected
 
-
-class TestMergeDicts:
-    """Tests for `_merge_dicts`."""
-
-    def test_skips_none_values_and_precedence_given_to_later_dicts(self):
-        """None values are dropped and later dicts override earlier ones."""
-        merged = _merge_dicts({"a": 1, "b": None}, {"b": 2, "c": 3})
-
-        assert merged == {"a": 1, "b": 2, "c": 3}
-
-    def test_skips_falsy_dicts_in_args(self):
-        """Empty or None dict arguments are skipped without error."""
-        assert _merge_dicts({}, None, {"a": 1}) == {"a": 1}
-
-
-class TestGetStdLabel:
-    """Tests for `_get_std_label`."""
-
-    def test_lowercases_and_replaces_spaces_before_appending_extension(self):
-        """The label id is normalized then joined with the extension."""
-        assert _get_std_label(" My Label ", "score") == "my_label_score"
-
-
-class TestGetStdTitle:
-    """Tests for `_get_std_title`."""
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            pytest.param("my_title", "My Title", id="lowercase-words-capitalized"),
-            pytest.param("myTitle_ABC", "myTitle ABC", id="already-uppercase-words-kept"),
-            pytest.param(123, "123", id="non-str-coerced"),
-        ],
-    )
-    def test_formats_title_from_underscored_string(self, value, expected):
-        """Underscores become spaces and lowercase words are capitalized."""
-        assert _get_std_title(value) == expected
-
-
-class TestSeriesToCategory:
-    """Tests for `_series_to_category`."""
-
     def test_converts_series_to_category(self):
         """A non-categorical Series is converted to category dtype."""
         out = _series_to_category(pd.Series(["a", "b", "a"]))
-
         assert isinstance(out.dtype, pd.CategoricalDtype)
 
-    def test_leaves_existing_category_series_unchanged(self):
-        """An already-categorical Series is returned as-is."""
+        # An already-categorical Series is returned as-is.
         series = pd.Series(["a", "b"]).astype("category")
-
         assert _series_to_category(series) is series
 
-    def test_converts_dataframe_column_to_category(self):
-        """A DataFrame column selected by `col` is converted to category dtype."""
+        # A DataFrame column selected by `col` is converted to category dtype.
         df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
-
         out = _series_to_category(df, col="y")
-
         assert isinstance(out.dtype, pd.CategoricalDtype)
         assert list(out) == ["c", "d"]
 
-    def test_defaults_to_first_column_when_col_is_none(self):
-        """Without `col`, the first DataFrame column is converted."""
+        # Without `col`, the first DataFrame column is converted.
         df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
-
         out = _series_to_category(df)
-
         assert list(out) == ["a", "b"]
 
-
-class TestColumnToCategory:
-    """Tests for `_column_to_category`."""
-
-    def test_converts_column_in_place(self):
-        """The named column is cast to category dtype in place."""
+        # The named column is cast to category dtype in place.
         df = pd.DataFrame({"g": ["a", "b", "a"]})
-
         _column_to_category(df, "g")
-
         assert isinstance(df["g"].dtype, pd.CategoricalDtype)
 
-    def test_is_a_no_op_when_column_missing(self):
-        """A missing column name leaves the DataFrame unchanged."""
+        # A missing column name leaves the DataFrame unchanged.
         df = pd.DataFrame({"g": ["a", "b"]})
-
         _column_to_category(df, "missing")
-
         assert list(df.columns) == ["g"]
         assert not isinstance(df["g"].dtype, pd.CategoricalDtype)
+
+
+@dataclass
+class _DataclassFields:
+    """Small dataclass used to exercise field parsing."""
+
+    name: str
+    count: int = 0
+
+
+class _PydanticFields(BaseModel):
+    """Small Pydantic model used to exercise field parsing."""
+
+    name: str
+    enabled: bool = False
+
+
+@dataclass
+class _DataclassWithKwargsField:
+    """Small dataclass whose own field is literally named `kwargs`."""
+
+    name: str
+    kwargs: dict | None = None
 
 
 class TestParseDataclassFields:
@@ -450,7 +357,10 @@ class TestZeroPaddedDataframe:
     def test_returns_df_unchanged_when_nothing_to_pad(self):
         """Categorical group dtypes are preserved when no group needs padding."""
         df = pd.DataFrame(
-            {"group": pd.Categorical(["a", "a", "b", "b"]), "x": [1.0, 2.0, 3.0, 4.0]}
+            {
+                "group": pd.Categorical(["a", "a", "b", "b"]),
+                "x": [1.0, 2.0, 3.0, 4.0],
+            }
         )
 
         out = zero_padded_dataframe(df, groups=["group"], n_rows=2)
@@ -605,7 +515,11 @@ class TestStratifiedSamplerSelectIndices:
     def test_multi_group_uses_tuple_dict_keys(self):
         """Passing multiple `groups` yields tuple dict keys, one per combination present."""
         df = pd.DataFrame(
-            {"g1": ["x", "x", "y", "y"], "g2": ["p", "q", "p", "q"], "v": range(4)}
+            {
+                "g1": ["x", "x", "y", "y"],
+                "g2": ["p", "q", "p", "q"],
+                "v": range(4),
+            }
         )
         sampler = StratifiedSampler(df, groups=["g1", "g2"], n_rows=100)
 
@@ -617,7 +531,11 @@ class TestStratifiedSamplerSelectIndices:
     def test_as_dict_false_returns_flat_array_of_all_indices(self):
         """`as_dict=False` concatenates every group's indices into one flat array."""
         df = pd.DataFrame(
-            {"g1": ["x", "x", "y", "y"], "g2": ["p", "q", "p", "q"], "v": range(4)}
+            {
+                "g1": ["x", "x", "y", "y"],
+                "g2": ["p", "q", "p", "q"],
+                "v": range(4),
+            }
         )
         sampler = StratifiedSampler(df, groups=["g1", "g2"], n_rows=100)
 
@@ -651,7 +569,11 @@ class TestStratifiedSamplerSelectIndices:
     def test_n_rows_at_least_total_returns_every_observation(self):
         """When `n_rows` covers every observation, all indices are returned per group."""
         df = pd.DataFrame(
-            {"g1": ["x", "x", "y", "y"], "g2": ["p", "q", "p", "q"], "v": range(4)}
+            {
+                "g1": ["x", "x", "y", "y"],
+                "g2": ["p", "q", "p", "q"],
+                "v": range(4),
+            }
         )
         sampler = StratifiedSampler(df, groups=["g1", "g2"], n_rows=100)
 
@@ -698,7 +620,11 @@ class TestStratifiedSamplerGetSampledDf:
     def test_returns_dataframe_of_selected_rows(self):
         """The sampled DataFrame contains exactly the rows selected by `select_indices`."""
         df = pd.DataFrame(
-            {"g1": ["x", "x", "y", "y"], "g2": ["p", "q", "p", "q"], "v": range(4)}
+            {
+                "g1": ["x", "x", "y", "y"],
+                "g2": ["p", "q", "p", "q"],
+                "v": range(4),
+            }
         )
         sampler = StratifiedSampler(df, groups=["g1", "g2"], n_rows=100)
 

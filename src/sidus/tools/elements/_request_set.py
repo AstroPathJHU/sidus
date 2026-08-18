@@ -13,7 +13,6 @@ from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._expr import Column
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.backends._anndata import get_query_keys
-from sidus.utils._utils import _merge_dicts
 
 
 class ElementCandidate(BaseModel):
@@ -58,11 +57,16 @@ class ElementCandidate(BaseModel):
 
         Configuration precedence from highest to lowest is
         sample-element request, sample-base config, element-wise request, then
-        global base config. In :func:`~._merge_dicts`, later dictionaries
-        override earlier ones for the same keys and empty or ``None``
-        values are ignored.
+        global base config. Merge later dictionaries overriding earlier ones
+        for the same keys and empty or ``None`` values are ignored.
         """
-        return _merge_dicts(*[c.base_config for c in self.candidate_configs[::-1]])
+        out = {}
+        for c in self.candidate_configs[::-1]:
+            if not c.base_config:
+                continue
+            update = {k: v for k, v in c.base_config.items() if v is not None and v}
+            out.update(update)
+        return out
 
     @property
     def candidate_query_index(self) -> dict[tuple[ConfigurationSource, UUID], Query]:

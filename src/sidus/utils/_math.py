@@ -350,3 +350,59 @@ def estimate_2d_grid_size(
     ny = int(np.ceil(yspan / height))
     #
     return nx, ny
+
+
+def _vector_angle(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Angle between vectors."""
+    u = np.array(u, float)
+    v = np.array(v, float)
+    nu = np.linalg.norm(u)
+    nv = np.linalg.norm(v)
+    if nu == 0 or nv == 0:
+        return 0.0
+    c = np.dot(u / nu, v / nv)
+    c = max(-1.0, min(1.0, c))
+    return float(np.degrees(np.arccos(c)))
+
+
+def _deshear_affine(a: np.ndarray, eps: float = 1e-12) -> np.ndarray:
+    """Remove shear and scaling from an affine matrix.
+
+    Uses column-preserving Gram Schmidt.
+
+    Args:
+        a: 2x2 affine matrix to deshear.
+        eps: Small value to guard against near-zero scales.
+        max_angle: Angle to reject the affine.
+
+    """
+    # Perform QR decomposition
+    q, r = np.linalg.qr(a[:3, :3])
+    # Force positive scales on the diagonal of R
+    # (avoid reflections / sign flips)
+    d = np.sign(np.diag(r))
+    d[np.abs(np.diag(r)) < eps] = 1.0  # don't flip near-zero
+    d = np.diag(d)
+    q = q @ d
+    r = d @ r
+    scales = np.diag(r).copy()
+    scales[np.abs(scales) < eps] = 1.0
+    out = a.copy()
+    out[:3, :3] = q @ np.diag(scales)
+    return out
+
+
+def deshear_affine(a: np.ndarray, vector_angle: float = 0.5) -> np.ndarray:
+    _affine = _deshear_affine(a)
+    angle = max(
+        _vector_angle(a[:, 0], _affine[:, 0]),
+        _vector_angle(a[:, 1], _affine[:, 1]),
+        _vector_angle(a[:, 2], _affine[:, 2]),
+    )
+    if angle > vector_angle:
+        msg = (
+            f"High shear measured in affine matrix: {angle}. Rotated or sheared "
+            f"affines are not supported:\n{a!r}."
+        )
+        raise ValueError(msg)
+    return _affine

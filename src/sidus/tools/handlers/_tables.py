@@ -18,7 +18,6 @@ from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.query._query import Query
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
-from sidus.utils._utils import SIDUSRAND
 from sidus.utils.sdata_utils import lookup_element
 
 
@@ -438,32 +437,6 @@ class TablesHandler(DataHandlerBase):
                 combined_kwargs[key] = getattr(self, value[1:-1])
         #
         method(self.table(table_name), **combined_kwargs)
-
-    def set_valid_random_state(self, table_name: str | AnnData | None = None) -> None:
-        """Set the random state for all keys in use of anndata.
-
-        Args:
-            table_name: The table name to set the random state for.
-        """
-        table = self.table(table_name)
-        #
-        for key1 in table.uns:
-            for key2 in table.uns[key1]:
-                if key2 != "params":
-                    continue
-                if (
-                    "random_state" in table.uns[key1][key2]
-                    and table.uns[key1][key2]["random_state"] == SIDUSRAND
-                ):
-                    state = table.uns[key1][key2]["random_state"].get_state()
-                    table.uns[key1][key2]["random_state"] = {
-                        "type": "numpy.random.RandomState",
-                        "algorithm": state[0],
-                        "integer_keys": state[1],
-                        "pos": state[2],
-                        "has_gauss": state[3],
-                        "cached_gauss": state[4],
-                    }
 
 
 def _validate_tables_query_input(

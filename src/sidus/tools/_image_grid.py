@@ -7,8 +7,9 @@ import cv2
 import dask.array as da
 import numpy as np
 
+from sidus.shared._constants import SpatialCONST
+from sidus.utils._images import compute_coverage
 from sidus.utils._utils import _as_2d
-from sidus.utils.image_utils import _parse_bounds, compute_coverage
 
 
 @dataclass(init=False)
@@ -27,10 +28,10 @@ class Tile:
     ) -> None:
         self.iy = iy
         self.ix = ix
-        self.cy0, self.cy1, self.cx0, self.cx1 = _parse_bounds(core_bounds)
+        self.cy0, self.cy1, self.cx0, self.cx1 = self._parse_bounds(core_bounds)
         if overlap_bounds is None:
             overlap_bounds = core_bounds
-        self.y0, self.y1, self.x0, self.x1 = _parse_bounds(overlap_bounds)
+        self.y0, self.y1, self.x0, self.x1 = self._parse_bounds(overlap_bounds)
         #
         self.core_coverage = core_coverage
         #
@@ -101,6 +102,26 @@ class Tile:
         o += f"\n core_win: {self.core_win}"
         o += f"\n keep: {self.keep}"
         return o
+
+    @staticmethod
+    def _parse_bounds(bounds: tuple | list | np.ndarray) -> tuple[int, int, int, int]:
+        """Parse nested or flat bounds into (y0, y1, x0, x1).
+
+        Bounds may be given nested as ((y0, x0), (y1, x1)), or flat as
+        (y0, y1, x0, x1).
+
+        Args:
+            bounds: The bounds, nested or flat.
+
+        Returns:
+            A tuple (y0, y1, x0, x1).
+        """
+        bounds = np.asarray(bounds)
+        if bounds.ndim == SpatialCONST.LABEL_NDIMS_2D:
+            (y0, x0), (y1, x1) = bounds
+        else:
+            y0, y1, x0, x1 = bounds
+        return y0, y1, x0, x1
 
     def get_slice(
         self,

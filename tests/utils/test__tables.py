@@ -13,11 +13,6 @@ from spatialdata import SpatialData
 from sidus.shared._constants import SIDUSCONST
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.tools.query.dsl import col
-
-# Aliased on import: a bare `__`-prefixed name is mangled anywhere it is textually
-# referenced inside a class body (even a call in a test method), not just attribute
-# access, so calling the dunder name directly from inside a TestX class below would
-# raise NameError. The alias sidesteps mangling entirely.
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
 )
@@ -39,22 +34,8 @@ from sidus.utils._tables import (
 )
 
 
-class TestTableFromSdata:
+class TestTableFromSData:
     """Tests for `_table_from_sdata` (exercised through public entry points)."""
-
-    def test_raises_key_error_naming_missing_table_and_available_tables(self, mock_sdata):
-        """A missing `table_name` on a SpatialData names the table and what is available."""
-        with pytest.raises(KeyError) as exc_info:
-            get_sidus_keys(mock_sdata, table_name="does_not_exist")
-        message = str(exc_info.value)
-        assert "does_not_exist" in message
-        assert "test_rna" in message
-
-    def test_type_error_message_is_generic_across_entry_points(self):
-        """The type error text does not hardcode a single caller's function name."""
-        with pytest.raises(TypeError) as exc_info:
-            get_sidus_keys(SpatialData())
-        assert "update_sidus_attrs" not in str(exc_info.value)
 
 
 class TestNormalizeSampleidInput:
@@ -112,8 +93,8 @@ class TestAddSampleidToTable:
         assert "sampleid" not in table.obs.columns
 
 
-class TestUpdateSidusAttrs:
-    """Tests for `update_sidus_attrs`."""
+class TestSidusAttrsTools:
+    """date_sidus_attrs`."""
 
     def test_update_sidus_attrs_raises_for_spatialdata_without_table_name(self):
         """Passing a SpatialData without a table_name should raise."""
@@ -163,10 +144,6 @@ class TestUpdateSidusAttrs:
         assert isinstance(returned_table.obs[sample_col].dtype, CategoricalDtype)
         assert set(returned_table.obs[sample_col].astype(str).unique()) == {"pt1"}
 
-
-class TestGetSidusKeys:
-    """Tests for `get_sidus_keys`."""
-
     def test_get_sidus_keys_initializes_missing_attrs(self):
         """When attrs are missing, get_sidus_keys should initialize them."""
         df = pd.DataFrame({"cell_id": range(10)})
@@ -199,10 +176,6 @@ class TestGetSidusKeys:
         assert result[2] == "sampleid"  # sampleid_key
         assert result[3] == "imaging"  # modality_key
 
-
-class TestGetSampleid:
-    """Tests for `get_sampleid`."""
-
     def test_returns_none_when_no_sampleid_key(self):
         """A table without a sampleid_key attr returns None."""
         df = pd.DataFrame({"cell_id": range(3)})
@@ -220,10 +193,6 @@ class TestGetSampleid:
 
         result = get_sampleid(table)
         assert set(result) == {"pt1", "pt2"}
-
-
-class TestRenameTableWithSampleid:
-    """Tests for `rename_table_with_sampleid`."""
 
     def test_raises_when_table_name_missing(self, mock_sdata):
         """A `table_name` absent from the SpatialData raises ValueError."""
@@ -255,10 +224,6 @@ class TestRenameTableWithSampleid:
         )
         assert "test_rna" in mock_sdata
 
-
-class TestGetTableGroups:
-    """Tests for `_get_table_groups`."""
-
     def test_string_sampleid_column_is_converted_to_category(self, mock_sdata):
         """A non-categorical sampleid column on a table does not raise."""
         sampleid_key = get_sidus_keys(mock_sdata, "test_rna")[2]
@@ -284,147 +249,19 @@ class TestGetTableGroups:
         with pytest.raises(TypeError, match="SpatialData instance or a mapping"):
             _get_table_groups([1, 2, 3])
 
+    def test_raises_key_error_naming_missing_table_and_available_tables(self, mock_sdata):
+        """A missing `table_name` on a SpatialData names the table and what is available."""
+        with pytest.raises(KeyError) as exc_info:
+            get_sidus_keys(mock_sdata, table_name="does_not_exist")
+        message = str(exc_info.value)
+        assert "does_not_exist" in message
+        assert "test_rna" in message
 
-class TestGetSpatialKeysFromDataframe:
-    """Tests for `__get_spatial_keys_from_dataframe`."""
-
-    def test_categorical_ptype_is_not_re_cast(self):
-        """A `ptype` column that is already categorical is left untouched."""
-        data = pd.DataFrame(
-            {
-                "sampleid": ["s1", "s1"],
-                "region": ["r1", "r1"],
-                "ptype": pd.Categorical(["tumor", "immune"]),
-            }
-        )
-        result, *_ = _get_spatial_keys_from_dataframe(data)
-        assert list(result["ptype"]) == ["tumor", "immune"]
-
-    def test_integer_ptype_becomes_category(self):
-        """An integer `ptype` column is cast to category."""
-        data = pd.DataFrame(
-            {"sampleid": ["s1", "s1"], "region": ["r1", "r1"], "ptype": [1, 2]}
-        )
-        result, *_ = _get_spatial_keys_from_dataframe(data)
-        assert isinstance(result["ptype"].dtype, CategoricalDtype)
-        assert list(result["ptype"]) == [1, 2]
-
-
-class TestConcatTables:
-    """Tests for `concat_tables`."""
-
-    def test_concat_samples(self, mock_sdata):
-        """Test concat_tables method works."""
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-        concat_tables(mock_sdata, datatype="rna")
-        assert len(mock_sdata.tables) == 4
-
-    def test_vars_to_keep_joins_columns_and_suffixes_collisions(self, mock_sdata):
-        """`vars_to_keep` columns are joined onto merged `var`, suffixed on collision."""
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        # give pt14 distinct var_col values so anndata's own "unique" var merge drops the
-        # column, exercising the vars_to_keep join adding it back rather than a no-op.
-        mock_sdata["pt14_rna"].var["var_col"] = mock_sdata["pt14_rna"].var["var_col"] + 100
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        merged = concat_tables(
-            mock_sdata,
-            sampleids=["test", "pt14"],
-            vars_to_keep=["var_col"],
-            inplace=False,
-        )
-
-        assert isinstance(merged, AnnData)
-        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
-        assert list(merged.var["var_col_pt14_rna"]) == list(
-            mock_sdata["pt14_rna"].var["var_col"]
-        )
-        assert "merged" not in mock_sdata.tables
-
-    def test_vars_to_keep_handles_column_already_kept_by_concats_own_merge(self, mock_sdata):
-        """A `vars_to_keep` column with identical values across tables does not collide.
-
-        anndata's own `merge="unique"` var-merge already keeps a column when every
-        table agrees on its values, so the join must drop that copy rather than
-        raise "columns overlap but no suffix specified".
-        """
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        merged = concat_tables(
-            mock_sdata,
-            sampleids=["test", "pt14"],
-            vars_to_keep=["var_col"],
-            inplace=False,
-        )
-
-        assert isinstance(merged, AnnData)
-        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
-        assert list(merged.var["var_col_pt14_rna"]) == list(
-            mock_sdata["pt14_rna"].var["var_col"]
-        )
-
-
-class TestGetRegionsInTable:
-    """Tests for `_get_regions_in_table`."""
-
-    def test_filters_by_index_when_instance_key_matches_index_name(self):
-        """When `instance_key` names the GeoDataFrame's index, filter by index."""
-        table = AnnData(
-            obs=pd.DataFrame({"cell_id": ["a", "b", "c"]}, index=["o1", "o2", "o3"])
-        )
-        ganno = GeoDataFrame(
-            {"geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]},
-            index=pd.Index(["a", "b", "x"], name="cell_id"),
-        )
-        result = _get_regions_in_table(table, ganno, instance_key="cell_id")
-        assert list(result.index) == ["a", "b"]
-
-    def test_filters_by_column_and_resolves_instance_key_from_table(self, mock_adata):
-        """With no `instance_key`, it is resolved from the table and used as a column."""
-        cell_ids = list(mock_adata.obs["cell_id"])
-        ganno = GeoDataFrame(
-            {
-                "cell_id": [*cell_ids[:2], "not_in_table"],
-                "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)],
-            }
-        )
-        result = _get_regions_in_table(mock_adata, ganno)
-        assert set(result["cell_id"]) == set(cell_ids[:2])
-
-
-class TestAwkwardMaskLike:
-    """Tests for `_awkward_mask_like`."""
-
-    @pytest.mark.parametrize(
-        ("include", "expected"),
-        [
-            pytest.param(True, [[True, True], [True]], id="whole-array-include"),
-            pytest.param(False, [[False, False], [False]], id="whole-array-exclude"),
-        ],
-    )
-    def test_mask_without_field_matches_ragged_shape(self, include, expected):
-        """Without a `field`, the mask matches the ragged shape of the whole array."""
-        array = ak.Array([[1, 2], [3]])
-        result = _awkward_mask_like(array, include=include)
-        assert result.to_list() == expected
-
-    @pytest.mark.parametrize(
-        ("include", "expected"),
-        [
-            pytest.param(True, [[True], [True, True]], id="field-include"),
-            pytest.param(False, [[False], [False, False]], id="field-exclude"),
-        ],
-    )
-    def test_mask_with_field_matches_field_ragged_shape(self, include, expected):
-        """With a `field`, the mask matches the ragged shape of that field only."""
-        array = ak.Array([[{"a": 1}], [{"a": 2}, {"a": 3}]])
-        result = _awkward_mask_like(array, field="a", include=include)
-        assert result.to_list() == expected
+    def test_type_error_message_is_generic_across_entry_points(self):
+        """The type error text does not hardcode a single caller's function name."""
+        with pytest.raises(TypeError) as exc_info:
+            get_sidus_keys(SpatialData())
+        assert "update_sidus_attrs" not in str(exc_info.value)
 
 
 class TestGetOneTableValueKey:
@@ -502,8 +339,152 @@ class TestGetOneTableValueKey:
             _verify_table_key(mock_adata, column_key="group", table_key=123)
 
 
-class TestAwkwardFieldValidation:
-    """Tests for `_validate_awkward_field`."""
+class TestConcatTables:
+    """Tests for `concat_tables`."""
+
+    def test_concat_samples(self, mock_sdata):
+        """Test concat_tables method works."""
+        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
+        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
+        concat_tables(mock_sdata, datatype="rna")
+        assert len(mock_sdata.tables) == 4
+
+    def test_vars_to_keep_joins_columns_and_suffixes_collisions(self, mock_sdata):
+        """`vars_to_keep` columns are joined onto merged `var`, suffixed on collision."""
+        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
+        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        # give pt14 distinct var_col values so anndata's own "unique" var merge drops the
+        # column, exercising the vars_to_keep join adding it back rather than a no-op.
+        mock_sdata["pt14_rna"].var["var_col"] = mock_sdata["pt14_rna"].var["var_col"] + 100
+        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        merged = concat_tables(
+            mock_sdata,
+            sampleids=["test", "pt14"],
+            vars_to_keep=["var_col"],
+            inplace=False,
+        )
+
+        assert isinstance(merged, AnnData)
+        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
+        assert list(merged.var["var_col_pt14_rna"]) == list(
+            mock_sdata["pt14_rna"].var["var_col"]
+        )
+        assert "merged" not in mock_sdata.tables
+
+    def test_vars_to_keep_handles_column_already_kept_by_concats_own_merge(self, mock_sdata):
+        """A `vars_to_keep` column with identical values across tables does not collide.
+
+        anndata's own `merge="unique"` var-merge already keeps a column when every
+        table agrees on its values, so the join must drop that copy rather than
+        raise "columns overlap but no suffix specified".
+        """
+        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
+        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        merged = concat_tables(
+            mock_sdata,
+            sampleids=["test", "pt14"],
+            vars_to_keep=["var_col"],
+            inplace=False,
+        )
+
+        assert isinstance(merged, AnnData)
+        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
+        assert list(merged.var["var_col_pt14_rna"]) == list(
+            mock_sdata["pt14_rna"].var["var_col"]
+        )
+
+
+class TestGetSpatialKeysFromDataframe:
+    """Tests for `__get_spatial_keys_from_dataframe`."""
+
+    def test_categorical_ptype_is_not_re_cast(self):
+        """A `ptype` column that is already categorical is left untouched."""
+        data = pd.DataFrame(
+            {
+                "sampleid": ["s1", "s1"],
+                "region": ["r1", "r1"],
+                "ptype": pd.Categorical(["tumor", "immune"]),
+            }
+        )
+        result, *_ = _get_spatial_keys_from_dataframe(data)
+        assert list(result["ptype"]) == ["tumor", "immune"]
+
+    def test_integer_ptype_becomes_category(self):
+        """An integer `ptype` column is cast to category."""
+        data = pd.DataFrame(
+            {
+                "sampleid": ["s1", "s1"],
+                "region": ["r1", "r1"],
+                "ptype": [1, 2],
+            }
+        )
+        result, *_ = _get_spatial_keys_from_dataframe(data)
+        assert isinstance(result["ptype"].dtype, CategoricalDtype)
+        assert list(result["ptype"]) == [1, 2]
+
+    def test_filters_by_index_when_instance_key_matches_index_name(self):
+        """When `instance_key` names the GeoDataFrame's index, filter by index."""
+        table = AnnData(
+            obs=pd.DataFrame({"cell_id": ["a", "b", "c"]}, index=["o1", "o2", "o3"])
+        )
+        ganno = GeoDataFrame(
+            {"geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]},
+            index=pd.Index(["a", "b", "x"], name="cell_id"),
+        )
+        result = _get_regions_in_table(table, ganno, instance_key="cell_id")
+        assert list(result.index) == ["a", "b"]
+
+    def test_filters_by_column_and_resolves_instance_key_from_table(self, mock_adata):
+        """With no `instance_key`, it is resolved from the table and used as a column."""
+        cell_ids = list(mock_adata.obs["cell_id"])
+        ganno = GeoDataFrame(
+            {
+                "cell_id": [*cell_ids[:2], "not_in_table"],
+                "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)],
+            }
+        )
+        result = _get_regions_in_table(mock_adata, ganno)
+        assert set(result["cell_id"]) == set(cell_ids[:2])
+
+
+class TestAwkwardUtilities:
+    """Tests for the awkward utilities defined in the module.
+
+    Includes tests for `_awkward_mask_like`, `_get_awkward_field_from_iter`,
+    and `_check_awkward_compatibility`
+    """
+
+    @pytest.mark.parametrize(
+        ("include", "expected"),
+        [
+            pytest.param(True, [[True, True], [True]], id="whole-array-include"),
+            pytest.param(False, [[False, False], [False]], id="whole-array-exclude"),
+        ],
+    )
+    def test_mask_without_field_matches_ragged_shape(self, include, expected):
+        """Without a `field`, the mask matches the ragged shape of the whole array."""
+        array = ak.Array([[1, 2], [3]])
+        result = _awkward_mask_like(array, include=include)
+        # pylint: disable=no-member
+        assert result.to_list() == expected
+
+    @pytest.mark.parametrize(
+        ("include", "expected"),
+        [
+            pytest.param(True, [[True], [True, True]], id="field-include"),
+            pytest.param(False, [[False], [False, False]], id="field-exclude"),
+        ],
+    )
+    def test_mask_with_field_matches_field_ragged_shape(self, include, expected):
+        """With a `field`, the mask matches the ragged shape of that field only."""
+        array = ak.Array([[{"a": 1}], [{"a": 2}, {"a": 3}]])
+        result = _awkward_mask_like(array, field="a", include=include)
+        # pylint: disable=no-member
+        assert result.to_list() == expected
 
     @pytest.mark.parametrize(
         ("field", "expected"),
@@ -570,10 +551,6 @@ class TestAwkwardFieldValidation:
         """Validating a field absent from the Awkward array raises KeyError directly."""
         with pytest.raises(KeyError, match="Invalid Awkward field"):
             _validate_awkward_field(mock_adata_awkward.obsm["awk"], "missing")
-
-
-class TestCheckAwkwardCompatibility:
-    """Tests for `_check_awkward_compatibility`."""
 
     def test_equal_offsets_returns_true(self):
         """Two ragged arrays with identical row lengths are compatible."""

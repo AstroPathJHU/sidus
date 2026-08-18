@@ -16,7 +16,7 @@ from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
 from sidus.shared._types import TransformInputTypes
-from sidus.utils.image_utils import ImageProperties
+from sidus.utils._images import ImageProperties
 
 
 class TransformFromPathType(StrEnum):

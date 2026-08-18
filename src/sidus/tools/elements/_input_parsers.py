@@ -15,7 +15,7 @@ from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import QueryNormalizer
-from sidus.utils._utils import _is_mapping, _is_seq
+from sidus.utils._utils import _is_seq
 
 type ElementInputTypes = (
     str | int | Sequence[str | int | Mapping[str, Any] | ElementRequest] | Mapping[str, Any]
@@ -197,6 +197,11 @@ class ElementRequestNormalizer:
         context = SpatialContext() if context is None else context
         self._coordinate_system = context.coordinate_system
 
+    @staticmethod
+    def _is_mapping(value: Any) -> bool:
+        """Return True if the input is a mapping, excludes DataTree."""
+        return isinstance(value, Mapping) and not isinstance(value, DataTree)
+
     def normalize(
         self,
         value: AllElementInputTypes | None,
@@ -227,7 +232,7 @@ class ElementRequestNormalizer:
         """
         use_keys = not _is_seq(value)
         configs = dict(enumerate(value)) if _is_seq(value) else value
-        configs = dict(configs) if _is_mapping(configs) else {None: configs}
+        configs = dict(configs) if self._is_mapping(configs) else {None: configs}
         #
         element_type = self.element_type if element_type is None else element_type
         return [
@@ -272,7 +277,7 @@ class ElementRequestNormalizer:
         if _is_seq(value):
             sample_mappings = []
             for entry in value:
-                if not _is_mapping(entry):
+                if not self._is_mapping(entry):
                     continue
                 config = dict(entry)
                 sample = config.pop("sampleid", None)
@@ -283,7 +288,9 @@ class ElementRequestNormalizer:
             #
             # a list of ElementRequest objects or ElementTypes
             #
-            other = [v for v in value if not isinstance(v, str | int) and not _is_mapping(v)]
+            other = [
+                v for v in value if not isinstance(v, str | int) and not self._is_mapping(v)
+            ]
             sample_elements = self.normalize(other)
             s = {r.sampleid for r in sample_elements if r.sampleid is not None}
             sample_configs = {sid: QueryNormalizer() for sid in s}
@@ -296,7 +303,7 @@ class ElementRequestNormalizer:
         if not value:
             return {}, sample_elements
         # normalized to dict at this point, but check for mapping to be safe
-        if not _is_mapping(value):
+        if not self._is_mapping(value):
             base = (value, type(value).__name__)
             raise ValueError(self.UNSUPPORTED_SAMPLE_REQUEST % base)
         #
@@ -304,8 +311,8 @@ class ElementRequestNormalizer:
         #
         for sample, config in value.items():
             pconf = {} if config is None else config
-            conf = dict(pconf) if _is_mapping(pconf) else pconf
-            e = conf.pop("elements", None) if _is_mapping(pconf) else conf
+            conf = dict(pconf) if self._is_mapping(pconf) else pconf
+            e = conf.pop("elements", None) if self._is_mapping(pconf) else conf
             sample_configs[sample] = QueryNormalizer.model_validate(conf)
             sample_elements.extend(self.normalize(e, sampleid=sample))
         #

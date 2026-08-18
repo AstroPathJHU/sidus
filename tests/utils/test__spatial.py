@@ -12,6 +12,7 @@ from spatialdata.transformations import Identity, Scale, get_transformation
 
 from sidus.logging.exceptions import CoordinateSystemError
 from sidus.utils import _spatial as sp
+from sidus.utils._images import ImageProperties
 from sidus.utils._spatial import (
     BBox,
     _get_bbox_edges,
@@ -21,7 +22,6 @@ from sidus.utils._spatial import (
     _validate_transforms,
     bbox_from_points_model,
 )
-from sidus.utils.image_utils import ImageProperties
 
 
 def _shapes(transforms: dict | None = None) -> gpd.GeoDataFrame:
@@ -220,7 +220,14 @@ class TestBBoxFromDict:
     def test_should_build_from_min_max_form(self):
         """The explicit ymin/ymax/xmin/xmax/zmin/zmax form is used directly."""
         bbox = BBox.from_dict(
-            {"ymin": 0.0, "ymax": 20.0, "xmin": 0.0, "xmax": 10.0, "zmin": 1.0, "zmax": 2.0}
+            {
+                "ymin": 0.0,
+                "ymax": 20.0,
+                "xmin": 0.0,
+                "xmax": 10.0,
+                "zmin": 1.0,
+                "zmax": 2.0,
+            }
         )
         assert bbox == BBox(ymin=0.0, ymax=20.0, xmin=0.0, xmax=10.0, zmin=1.0, zmax=2.0)
 
@@ -260,13 +267,21 @@ class TestBBoxFromInput:
     def test_should_build_from_dict(self):
         """A dict input delegates to `from_dict`."""
         assert BBox.from_input({"x": (0.0, 10.0), "y": (0.0, 20.0)}) == BBox.from_dict(
-            {"x": (0.0, 10.0), "y": (0.0, 20.0)}
+            {
+                "x": (0.0, 10.0),
+                "y": (0.0, 20.0),
+            }
         )
 
     def test_should_build_from_list(self):
         """A list input delegates to `from_sequence`."""
         assert BBox.from_input([0.0, 20.0, 0.0, 10.0]) == BBox.from_sequence(
-            (0.0, 20.0, 0.0, 10.0)
+            (
+                0.0,
+                20.0,
+                0.0,
+                10.0,
+            )
         )
 
     def test_should_return_none_for_none_input(self):

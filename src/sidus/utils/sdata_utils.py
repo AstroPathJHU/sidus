@@ -5,7 +5,7 @@ from re import compile as re_compile
 from re import escape as re_escape
 
 from sidus.shared._constants import DCONST, SIDUSCONST
-from sidus.utils._utils import _as_list, _join_list
+from sidus.utils._utils import _as_list
 
 
 def sidus_element_label(
@@ -28,10 +28,36 @@ def sidus_element_label(
     """
     sampleid = str(sampleid) if sampleid is not None else None
     if sample_label is None or sample_label is False:
-        return _join_list(sampleid, element_label)
+        return f"{sampleid}{DCONST.LABEL_SPACER}{element_label}"
     if sample_label is True:
-        return _join_list(SIDUSCONST.SAMPLE_LABEL, sampleid, element_label)
-    return _join_list(sample_label, sampleid, element_label)
+        return DCONST.LABEL_SPACER.join((SIDUSCONST.SAMPLE_LABEL, sampleid, element_label))
+    return DCONST.LABEL_SPACER.join((sample_label, sampleid, element_label))
+
+
+def _validate_lookup_element_input(
+    element_name: str, label: str | None = None, sampleid: str | int | None = None
+) -> None:
+    """Validates the input to lookup element."""
+    if label is None and sampleid is None:
+        msg = (
+            "Either element 'label' or 'sampleid' must "
+            f"be provided for lookup in '{element_name}'."
+        )
+        raise ValueError(msg)
+    #
+    if label is not None and not isinstance(label, str):
+        msg = (
+            "Lookup element 'label' must be a string, got "
+            f"expected 'label' of '{label}' with type '{type(label)}'"
+        )
+        raise TypeError(msg)
+    #
+    if sampleid is not None and not isinstance(sampleid, (str, int)):
+        msg = (
+            "Lookup element 'sampleid' must be a string or int, got "
+            f"expected 'sampleid' of '{sampleid}' with type '{type(sampleid)}'"
+        )
+        raise TypeError(msg)
 
 
 def _validate_lookup_elements(
@@ -158,27 +184,7 @@ def lookup_element(
     #
     keys = list(element.keys()) if not isinstance(element, list) else element
     #
-    if label is None and sampleid is None:
-        msg = (
-            "Either element 'label' or 'sampleid' must "
-            f"be provided for lookup in '{element_name}'."
-        )
-        raise ValueError(msg)
-    #
-    if label is not None and not isinstance(label, str):
-        msg = (
-            "Lookup element 'label' must be a string, got "
-            f"expected 'label' of '{label}' with type '{type(label)}'"
-        )
-        raise TypeError(msg)
-    #
-    if sampleid is not None and not isinstance(sampleid, (str, int)):
-        msg = (
-            "Lookup element 'sampleid' must be a string or int, got "
-            f"expected 'sampleid' of '{sampleid}' with type '{type(sampleid)}'"
-        )
-        raise TypeError(msg)
-
+    _validate_lookup_element_input(element_name, label, sampleid)
     sampleid = str(sampleid) if sampleid is not None else None
     #
     if label is not None and label in keys:
@@ -186,25 +192,27 @@ def lookup_element(
     #
     if label and sampleid and f"{sampleid}_" not in label:
         #
-        preferred = _join_list(sampleid, label)
+        preferred = f"{sampleid}{DCONST.LABEL_SPACER}{label}"
         if preferred in keys:
             return _validate_lookup_elements(preferred, *validation_args, expected=expected)
         #
-        preferred = _join_list(SIDUSCONST.SAMPLE_LABEL, sampleid, label)
+        preferred = DCONST.LABEL_SPACER.join((SIDUSCONST.SAMPLE_LABEL, sampleid, label))
         if preferred in keys:
             return _validate_lookup_elements(preferred, *validation_args, expected=expected)
     #
     sample_pattern = ""
     if sampleid is not None:
-        sample_pattern = _join_list(
-            f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
-            f")?{re_escape(sampleid)}{DCONST.LABEL_SPACER}",
+        sample_pattern = DCONST.LABEL_SPACER.join(
+            (
+                f"^(?:{SIDUSCONST.SAMPLE_LABEL}",
+                f")?{re_escape(sampleid)}{DCONST.LABEL_SPACER}",
+            )
         )
     #
     search_str = sample_pattern
     #
     if label is not None:
-        search_str = _join_list(sample_pattern, f"{label}$", sep=f".*{DCONST.LABEL_SPACER}")
+        search_str = f"{sample_pattern}.*{DCONST.LABEL_SPACER}{label}$"
     #
     matched_elements = list(filter(re_compile(search_str).match, keys))
     #

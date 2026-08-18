@@ -16,8 +16,8 @@ from sidus.logging.exceptions import CoordinateSystemError
 from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
+from sidus.utils._images import ImageProperties
 from sidus.utils._utils import _as_2d
-from sidus.utils.image_utils import ImageProperties
 
 
 def _validate_transform_attrs(
@@ -65,63 +65,6 @@ def _validate_transform_attrs(
     transforms[name] = Identity()
     #
     _set_transformations(element, transforms)
-
-
-def _validate_coordinate_system(
-    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
-    coordinate_system: str | None = None,
-) -> str | None:
-    """Validate the coordinate system for a given element.
-
-    Similar behavior to get_transformation, if coordinate system is None,
-    it will return "global" if it exists in the element. Deviates in that
-    it will still return a coordinate system vs throwing an error.
-
-    If only one coordinate system exists, it will return that one. If multiple
-    coordinate systems exist, it will return the first one that has an
-    Identity transform, or the first one in the list if none have an Identity
-    transform.
-
-    May pass a warning in the future.
-
-    Args:
-        element: The element to validate the coordinate system for.
-        coordinate_system: The coordinate system to validate. If None, it will
-            be set to "global" if it exists in the element, or to the first
-            coordinate system in the list of coordinate systems.
-
-    Raises:
-        CoordinateSystemError: If the coordinate system is not found in the
-            element.
-
-    Returns:
-        The validated coordinate system.
-    """
-    if element is None:
-        return None
-    #
-    transforms = get_transformation(element, get_all=True)
-    coordinate_systems = list(transforms.keys())
-    #
-    if coordinate_system is not None:
-        if coordinate_system not in coordinate_systems:
-            raise CoordinateSystemError(coordinate_system, element)
-        return coordinate_system
-    #
-    if len(coordinate_systems) == 0:
-        return None
-    #
-    if len(coordinate_systems) == 1:
-        return coordinate_systems[0]
-    #
-    if SpatialDataCONST.GLOBAL_CS in coordinate_systems:
-        return SpatialDataCONST.GLOBAL_CS
-    #
-    for cs, transform in transforms.items():
-        if isinstance(transform, Identity):
-            return cs
-    #
-    return coordinate_systems[0]
 
 
 def _validate_coordinate_system_consistency(
@@ -203,6 +146,63 @@ def _validate_coordinate_system_consistency(
     common_cs = list(common_coordinate_systems)
     #
     return common_cs[0] if len(common_cs) == 1 else common_cs
+
+
+def _validate_coordinate_system(
+    element: DataArray | DataTree | GeoDataFrame | dd.DataFrame | None = None,
+    coordinate_system: str | None = None,
+) -> str | None:
+    """Validate the coordinate system for a given element.
+
+    Similar behavior to get_transformation, if coordinate system is None,
+    it will return "global" if it exists in the element. Deviates in that
+    it will still return a coordinate system vs throwing an error.
+
+    If only one coordinate system exists, it will return that one. If multiple
+    coordinate systems exist, it will return the first one that has an
+    Identity transform, or the first one in the list if none have an Identity
+    transform.
+
+    May pass a warning in the future.
+
+    Args:
+        element: The element to validate the coordinate system for.
+        coordinate_system: The coordinate system to validate. If None, it will
+            be set to "global" if it exists in the element, or to the first
+            coordinate system in the list of coordinate systems.
+
+    Raises:
+        CoordinateSystemError: If the coordinate system is not found in the
+            element.
+
+    Returns:
+        The validated coordinate system.
+    """
+    if element is None:
+        return None
+    #
+    transforms = get_transformation(element, get_all=True)
+    coordinate_systems = list(transforms.keys())
+    #
+    if coordinate_system is not None:
+        if coordinate_system not in coordinate_systems:
+            raise CoordinateSystemError(coordinate_system, element)
+        return coordinate_system
+    #
+    if len(coordinate_systems) == 0:
+        return None
+    #
+    if len(coordinate_systems) == 1:
+        return coordinate_systems[0]
+    #
+    if SpatialDataCONST.GLOBAL_CS in coordinate_systems:
+        return SpatialDataCONST.GLOBAL_CS
+    #
+    for cs, transform in transforms.items():
+        if isinstance(transform, Identity):
+            return cs
+    #
+    return coordinate_systems[0]
 
 
 def _validate_transforms(

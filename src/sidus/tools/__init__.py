@@ -6,14 +6,26 @@ from sidus.tools.handlers._annotated import ShapesHandler
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
+from sidus.tools.images import (
+    ImageMask,
+    ImageWeights,
+    distance_weights,
+    get_image_mask,
+    raised_cosine_weights,
+)
 
 __all__ = (
     "ElementHandler",
     "ImageHandler",
+    "ImageMask",
+    "ImageWeights",
     "ShapesHandler",
     "TablesAnalyzer",
     "TablesHandler",
     "cluster",
+    "distance_weights",
+    "get_image_mask",
+    "raised_cosine_weights",
     "spagcn",
     "spatial",
 )

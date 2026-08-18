@@ -10,7 +10,6 @@ from pandas import read_csv as pd_read_csv
 
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import TablesAnalyzer
-from sidus.utils._utils import SIDUSRAND
 
 
 @_docstring.interpd
@@ -36,7 +35,6 @@ class ClusterExprScanpy(TablesAnalyzer):
             "flavor": "igraph",
             "directed": False,
             "n_iterations": 2,
-            "random_state": SIDUSRAND,
         },
     }
 
@@ -83,7 +81,6 @@ class ClusterExprScanpy(TablesAnalyzer):
             self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("leiden"), leiden, c_table_name
             )
-            self.tables.set_valid_random_state(c_table_name)
 
     def import_clusters(self, table_name: str, clusters_filename: str | Path) -> None:
         """Imports the cluster file and appends it to the provided table."""
