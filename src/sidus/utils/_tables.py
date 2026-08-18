@@ -220,7 +220,7 @@ def get_sidus_keys(
     Returns:
         A tuple of the evaluated sidus keys found on the table as :term:`datatype_key`,
         :term:`merged_key`, :term:`sampleid_key`, and :term:`modality_key`. Note this
-        order differs from :attr:`~sidus.shared._constants.SIDUSCONST.SIDUS_KEYS`, which
+        order differs from :term:`sidus_attributes`, which
         orders the keys as datatype, modality, merged, sampleid.
     """
     table = _table_from_sdata(table, table_name)
