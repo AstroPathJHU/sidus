@@ -19,9 +19,7 @@ def sidus_element_label(
         sampleid: The sample identifier to prefix the element label with, if any.
         element_label: The base element label (EX: 'image', 'shapes').
         sample_label: Controls the optional prefix placed before ``sampleid``.
-            ``None`` or ``False`` omits the prefix. ``True`` uses
-            :attr:`SIDUSCONST.SAMPLE_LABEL`. A string uses that value as the
-            prefix.
+            ``None`` or ``False`` omits the prefix. ``True`` uses 'sampleid' as the prefix.
 
     Returns:
         The joined element label, e.g. ``sampleid_1_image``.
