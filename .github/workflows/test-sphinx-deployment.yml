@@ -51,5 +51,5 @@ jobs:
       run: |
         echo "Disk after building docs:"
         df -h
-        echo "Size of docs/_build/html:"
-        du -sh docs/_build/html
+        echo "Size of /tmp/sphinxnotes-pages:"
+        du -sh /tmp/sphinxnotes-pages
