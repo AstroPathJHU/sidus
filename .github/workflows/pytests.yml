@@ -2,11 +2,9 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
     
-# Cancel any in-progress job or run
-# https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#concurrency
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,38 +19,35 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.12", "3.13"]
     steps:
-    - name: Free up disk space (Linux only)
-      if: runner.os == 'Linux'
-      shell: bash
-      run: |
-        echo "Disk before cleanup:"
-        df -h
-    
-        sudo rm -rf /usr/share/dotnet
-        sudo rm -rf /usr/local/lib/android
-        sudo rm -rf /opt/ghc
-        sudo rm -rf /opt/hostedtoolcache/CodeQL || true
-        sudo rm -rf /usr/local/share/powershell
-        
-        echo "Disk after cleanup:"
-        df -h
     - name: Checkout code
-      uses: actions/checkout@v7
-    - id: setup-r
-      uses: r-lib/actions/setup-r@v2
-    - name: Install uv and Python ${{ matrix.python-version }}
-      uses: astral-sh/setup-uv@v10.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+    - name: Setup env - Python ${{ matrix.python-version }}
+      uses: ./.github/actions/setup-sidus
       with:
-        version: "0.11.29"
         python-version: ${{ matrix.python-version }}
-        enable-cache: true
+        os: ${{ matrix.os }}
     - name: Install dependencies
       run: uv sync --locked --no-default-groups --group test
     - name: run pytest
-      run: uv run --locked pytest -W ignore::DeprecationWarning
-    - name: Install minimal dependencies
-      run: |
-        uv lock --resolution lowest-direct
-        uv sync --frozen --no-default-groups --group test
-    - name: Run pytest with minimal dependencies
-      run: uv run  --frozen pytest
+      run: uv run --locked pytest
+  minimal-deps:
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup env - Python ${{ matrix.python-version }}
+        uses: ./.github/actions/setup-sidus
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install minimal dependencies
+        run: |
+          uv lock --resolution lowest-direct
+          uv sync --frozen --no-default-groups --group test
+      - name: Run pytest with minimal dependencies
+        run: uv run --frozen --no-default-groups --group test pytest
+

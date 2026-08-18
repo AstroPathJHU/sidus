@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
 
-# Cancel any in-progress job or run
-# https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#concurrency
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,33 +20,10 @@ jobs:
       contents: read
       packages: read
     steps:
-    - name: Free up disk space (Linux only)
-      if: runner.os == 'Linux'
-      shell: bash
-      run: |
-        echo "Disk before cleanup:"
-        df -h
-    
-        sudo rm -rf /usr/share/dotnet
-        sudo rm -rf /usr/local/lib/android
-        sudo rm -rf /opt/ghc
-        sudo rm -rf /opt/hostedtoolcache/CodeQL || true
-        sudo rm -rf /usr/local/share/powershell
-        
-        echo "Disk after cleanup:"
-        df -h
-    - name: install pandoc
-      uses: pandoc/actions/setup@main
-    - name: sudo update
-      run: sudo apt-get update
-    - name: install graphviz
-      run: sudo apt-get install -y default-jre graphviz
-    - id: setup-r
-      uses: r-lib/actions/setup-r@v2
     - name: checkout code
-      uses: actions/checkout@v7
-    - id: deployment
-      uses: sphinx-notes/pages@v3
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Run Sphinx Deployment
+      id: deployment
+      uses: ./.github/actions/setup-sphinx
       with:
-        checkout: false
-        pyproject_group: docs
+        publish_docs: 'true'

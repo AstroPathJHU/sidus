@@ -307,7 +307,7 @@ class SpatialPlot:
         """Update the images settings with additional keyword arguments.
 
         Override the image arguments passed on constuction or add new arguments
-        to pass to :func:`matplotlib.imshow`.
+        to pass to :func:`~matplotlib.pyplot.imshow`.
         """
         self._images.update_style(**images_kwargs)
         return self
@@ -316,7 +316,7 @@ class SpatialPlot:
         """Update the labels settings with additional keyword arguments.
 
         Override the labels arguments passed on constuction or add new arguments
-        to pass to the image color transformation or to :func:`matplotlib.imshow`.
+        to pass to the image color transformation or to :func:`~matplotlib.pyplot.imshow`.
         """
         self._labels.update_style(**labels_kwargs)
         return self
