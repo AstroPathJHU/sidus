@@ -47,3 +47,9 @@ jobs:
         checkout: false
         publish: false
         pyproject_group: docs
+    - id: check-build-size
+      run: |
+        echo "Disk after building docs:"
+        df -h
+        echo "Size of docs/_build/html:"
+        du -sh docs/_build/html

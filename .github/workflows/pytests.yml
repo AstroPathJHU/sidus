@@ -48,6 +48,10 @@ jobs:
       run: uv sync --locked --no-default-groups --group test
     - name: run pytest
       run: uv run --locked pytest
+    - id: post-test-size
+      run: |
+        echo "Disk after running tests:"
+        df -h
   minimal-deps:
     runs-on: ubuntu-latest
     env:
@@ -72,3 +76,7 @@ jobs:
           uv sync --frozen --no-default-groups --group test
       - name: Run pytest with minimal dependencies
         run: uv run --frozen --no-default-groups --group test pytest
+      - id: post-test-size
+        run: |
+          echo "Disk after running tests:"
+          df -h
