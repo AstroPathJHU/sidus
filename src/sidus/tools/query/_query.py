@@ -33,7 +33,7 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
-    Join,
+    Logical,
     Projection,
     Select,
     ValueExpression,
@@ -189,12 +189,12 @@ class Query(RootModel[Select]):
     def _clause_labels(cls, expr: Expr | None) -> Iterator[str]:
         """Yield the output label of each expression under ``expr``, in order.
 
-        A join flattens into its operands; a where or a reduction defers to
-        the column it wraps.
+        A logical node flattens into its operands; a where or a reduction
+        defers to the column it wraps.
         """
         if expr is None:
             return
-        if isinstance(expr, Join):
+        if isinstance(expr, Logical):
             for operand in expr.operands:
                 yield from cls._clause_labels(operand)
         elif isinstance(expr, Alias):
@@ -213,7 +213,7 @@ class Query(RootModel[Select]):
         comparison contributes the field of the column beneath it, so a bare
         aggregation or a where-predicate still surfaces something to display.
         An expression naming nothing -- a whole-layer read -- is omitted. A
-        where clause is flattened across its joins, in declaration order,
+        where clause is flattened across its logical nodes, in declaration order,
         and the right side of a comparison never contributes, since that is
         what is compared against, not what is named.
 
@@ -256,7 +256,7 @@ class Query(RootModel[Select]):
         clause_type: _SelectClauseT | None = None,
         expr_type: type | None = None,
         attr: str | None = None,
-    ) -> Iterator[Column | Alias | Agg | Where | Join]:
+    ) -> Iterator[Column | Alias | Agg | Where | Logical]:
         """Yield expressions this query references.
 
         Optionally narrowed to one clause, node type, or attribute. Covers all
@@ -394,7 +394,7 @@ class Query(RootModel[Select]):
         if query_kwargs or where is not None:
             query_kwargs.update(name=where)
         #
-        updates = Join.safe_join(
+        updates = Logical.safe_join(
             (
                 self.root.where,
                 Where.model_validate(query_kwargs) if query_kwargs else None,

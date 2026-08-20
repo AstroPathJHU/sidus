@@ -49,11 +49,10 @@ from sidus.utils._utils import _is_seq
 
 
 class _ClauseT(BaseStrEnum):
-    """The types of clauses in a query.
+    """The node discriminator values every concrete :class:`~.Expr` carries.
 
-    These are the different 'kinds' of clauses that can appear in a query.
-    The :class:`~._SelectClauseT` enum is used to represent the different
-    types of clauses as they appear in a select statement.
+    Each member is the ``kind`` a node validates to and serializes under, and
+    what a compiler dispatches on.
     """
 
     SELECT = "select"
@@ -61,7 +60,7 @@ class _ClauseT(BaseStrEnum):
     COLUMN = "column"
     ALIAS = "alias"
     AGG = "agg"
-    JOIN = "join"
+    LOGICAL = "logical"
 
 
 class _SelectClauseT(BaseStrEnum):
@@ -128,7 +127,7 @@ class Expr(BaseModel):
 
     def walk_filtered(
         self, expr_type: type | None = None, attr: str | None = None
-    ) -> Iterator[Column | Alias | Agg | Where | Join]:
+    ) -> Iterator[Column | Alias | Agg | Where | Logical]:
         """Yield every Expression in the tree, depth-first.
 
         If ``expr_type`` is given, only yield expressions of that type. If ``attr``
@@ -429,17 +428,17 @@ class PredicateExpression(Expr):
     INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
     """Message raised when a predicate is truth-tested."""
 
-    def __and__(self, other: PredicateExpression) -> Join:
+    def __and__(self, other: PredicateExpression) -> Logical:
         """Return an AND of this predicate and ``other``."""
-        return Join(operator=LogicalOperator.AND, operands=(self, other))
+        return Logical(operator=LogicalOperator.AND, operands=(self, other))
 
-    def __or__(self, other: PredicateExpression) -> Join:
+    def __or__(self, other: PredicateExpression) -> Logical:
         """Return an OR of this predicate and ``other``."""
-        return Join(operator=LogicalOperator.OR, operands=(self, other))
+        return Logical(operator=LogicalOperator.OR, operands=(self, other))
 
-    def __invert__(self) -> Join:
+    def __invert__(self) -> Logical:
         """Return the negation of this predicate."""
-        return Join(operator=LogicalOperator.NOT, operands=(self,))
+        return Logical(operator=LogicalOperator.NOT, operands=(self,))
 
     def __bool__(self) -> bool:
         """Reject truth-testing, which would silently discard the predicate.
@@ -668,22 +667,22 @@ class Agg(ValueExpression, PredicateExpression, _ColumnClause):
         return cls._resolve_column(dict(data))
 
 
-class Join(PredicateExpression):
+class Logical(PredicateExpression):
     """A boolean combination of predicates.
 
-    The tree is explicit, so ``a & b & c`` nests joins and a backend is free to
-    fold them. Arity belongs to the operator and is checked at construction, so
-    a malformed grouping fails while the plan is built: ``not`` takes exactly
-    one operand, and ``and``/``or`` take at least two.
+    The tree is explicit, so ``a & b & c`` nests these nodes and a backend is
+    free to fold them. Arity belongs to the operator and is checked at
+    construction, so a malformed grouping fails while the plan is built:
+    ``not`` takes exactly one operand, and ``and``/``or`` take at least two.
 
     A caller assembling a clause from an unknown number of predicates should use
-    :meth:`~.Join.safe_join`, which absorbs the arities this class refuses.
+    :meth:`~.Logical.safe_join`, which absorbs the arities this class refuses.
 
     Args:
         operands: The predicates being combined, in order.
         operator: The connective, defaulting to ``and``. ``None`` is read as
             ``and`` as well.
-        kind: The node discriminator, ``"join"``.
+        kind: The node discriminator, ``"logical"``.
     """
 
     MIN_OR: ClassVar[int] = 2
@@ -694,12 +693,12 @@ class Join(PredicateExpression):
 
     operands: tuple[Predicate, ...]
     operator: LogicalOperator = LogicalOperator.AND
-    kind: Literal[_ClauseT.JOIN] = _ClauseT.JOIN
+    kind: Literal[_ClauseT.LOGICAL] = _ClauseT.LOGICAL
 
     @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
-    def _normalize_join(cls, operator: Any) -> LogicalOperator:
-        """Normalize the logical join operator.
+    def _normalize_operator(cls, operator: Any) -> LogicalOperator:
+        """Normalize the logical connective.
 
         Args:
             operator: A member, one of its values or aliases, or ``None``.
@@ -734,13 +733,13 @@ class Join(PredicateExpression):
         operands: Predicate | Sequence[Predicate | None] | None,
         operator: LogicalOperator | str = LogicalOperator.AND,
     ) -> Predicate | None:
-        """Join the operands, collapsing the arities a :class:`~.Join` refuses.
+        """Combine the operands, collapsing the arities a :class:`~.Logical` refuses.
 
         A caller assembling a filter learns how many predicates survive only as
         it goes -- a no-op branch may drop out, or a mapping may turn out to
         hold a single entry. This absorbs those cases: an empty set of operands
         gives ``None``, and a single operand is returned as itself. ``not`` is
-        unary, so it always yields a join.
+        unary, so it always yields a logical node.
 
         Args:
             operands: The predicates to combine. A bare predicate is accepted as
@@ -749,18 +748,18 @@ class Join(PredicateExpression):
                 aliases.
 
         Returns:
-            The join, the single surviving operand, or ``None`` when none
+            The logical node, the single surviving operand, or ``None`` when none
             survive.
 
         Examples:
-            >>> Join.safe_join(()) is None
+            >>> Logical.safe_join(()) is None
             True
             >>> only = Where(field="a", value=1)
-            >>> Join.safe_join((only,)) is only
+            >>> Logical.safe_join((only,)) is only
             True
-            >>> Join.safe_join((only, None)) is only
+            >>> Logical.safe_join((only, None)) is only
             True
-            >>> Join.safe_join((only,), "not").operator
+            >>> Logical.safe_join((only,), "not").operator
             <LogicalOperator.NOT: 'not'>
         """
         operands = operands if isinstance(operands, tuple | list) else (operands,)
@@ -866,8 +865,8 @@ class Select(Expr):
             base = (_SelectClauseT.WHERE, _SelectClauseT.GROUPBY, not_noop)
             raise SidusValueError(cls.NODE_INPUT_ERROR, base)
         data[_clause] = tuple(cls._get_column_expressions(col) for col in expr_seq)
-        select_where = (data.get(_SelectClauseT.WHERE), Join.safe_join(not_noop))
-        data.update(where=Join.safe_join(select_where))
+        select_where = (data.get(_SelectClauseT.WHERE), Logical.safe_join(not_noop))
+        data.update(where=Logical.safe_join(select_where))
 
     @model_validator(mode="before")
     @classmethod
@@ -909,16 +908,16 @@ class Select(Expr):
         return data
 
 
-Predicate = Annotated[Where | Join | Agg, Field(discriminator=QueryCONST.KIND)]
+Predicate = Annotated[Where | Logical | Agg, Field(discriminator=QueryCONST.KIND)]
 """Evaluates to a bool mask, can be used as a filter or the left side of a comparison."""
 
 Projection = Annotated[Column | Agg | Alias, Field(discriminator=QueryCONST.KIND)]
 """Evaluates to a value or a projection of the data."""
 
 Expression = Annotated[
-    Column | Alias | Where | Join | Agg, Field(discriminator=QueryCONST.KIND)
+    Column | Alias | Where | Logical | Agg, Field(discriminator=QueryCONST.KIND)
 ]
 """Any expression a clause can own, whether it produces a value or a mask."""
 
-for _model in (Alias, Join, Where, Agg, Select):
+for _model in (Alias, Logical, Where, Agg, Select):
     _model.model_rebuild()

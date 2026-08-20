@@ -16,7 +16,7 @@ The two alias vocabularies overlap: ``"&"`` and ``"|"`` name ``BITWISE_AND``
 and ``BITWISE_OR`` on :class:`~.Operator`, and ``AND`` and ``OR`` on
 :class:`~.LogicalOperator`. The enum a caller constructs decides which member a
 symbol resolves to, so ``"&"`` written as a clause's operator is an elementwise
-comparison, while ``"&"`` used as a mapping key is a boolean join.
+comparison, while ``"&"`` used as a mapping key is a boolean logical operation.
 """
 
 from typing import Self
@@ -59,12 +59,12 @@ class Operator(BaseStrEnumWithAlias):
 
 
 class LogicalOperator(BaseStrEnumWithAlias):
-    """Boolean connectives a :class:`~.Join` can carry.
+    """Boolean connectives a :class:`~.Logical` can carry.
 
     Each member declares a canonical value and a symbolic alias, and either
     spelling constructs it case-insensitively.
 
-    Operand arity is validated by :class:`~.Join`: ``not`` is unary, and ``and``
+    Operand arity is validated by :class:`~.Logical`: ``not`` is unary, and ``and``
     and ``or`` need at least two operands. These members are also the keys the
     raw grammar groups by, so :meth:`~.LogicalOperator.islogical` resolves a
     mapping key to a connective when it names one.

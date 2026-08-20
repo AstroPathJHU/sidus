@@ -584,4 +584,16 @@ aggregations); composite/pair keys; `outer`/`right`; join chaining (`Select.join
 17. `mask=` removal is an API decision, not feature plumbing: **Stage 6 is optional/compatibility-gated.**
 
 ## 13. Hand-off log (append per stage: date, agent, commit, what changed, surprises, next)
-_(empty)_
+
+**Stage 0 — 2026-08-20, Claude (subagent-driven: Sonnet implementer + Sonnet task review + Haiku
+scoped re-review). Uncommitted, awaiting Ben's diff review on `annotations-update`.** Renamed the
+logical combinator `Join` → `Logical` per §3: `_ClauseT.LOGICAL="logical"`, `_normalize_operator`,
+`compile_logical` (base + AnnData), `dsl.logical`, exports swapped, unions/`model_rebuild` updated,
+`safe_join` kept (doctests call `Logical.safe_join`), "boolean logical operation" wording at
+`_types.py`/`test__types.py`, `_ClauseT` docstring copy-paste fixed, `query-module-map.md` renamed
+references updated. 16 files, +163/−143. Verified: 334 query tests, 24 doctests, 294 downstream
+(elements/handlers/plotting, 3 skipped), ruff clean, pylint 10.00, both sweep passes clean (benign
+`str.join` at `_query.py:358` only). Surprises: four query files are CRLF, not LF (§0 corrected,
+commit 6963928); sweep regex misses method names with underscore-joined "join" — review caught four
+stale test method names, all renamed. Next: Stage 1 after Ben reviews/commits this diff; names
+`Join`/`join`/`compile_join` are free.

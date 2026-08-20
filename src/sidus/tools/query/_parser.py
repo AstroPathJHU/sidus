@@ -5,7 +5,7 @@ Users write queries as plain strings, mappings, sequences, or already-built
 what reads that grammar. A bare string names an unconstrained field. A
 mapping compares a field against a value, or -- keyed by a
 :class:`~.LogicalOperator` member -- groups its contents into a
-:class:`~.Join`. A sequence OR-joins its items into one filter for a WHERE
+:class:`~.Logical`. A sequence OR-joins its items into one filter for a WHERE
 clause, and is kept as a tuple of items for any other clause. An
 already-built node passes through as-is.
 
@@ -24,7 +24,7 @@ from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValue
 from sidus.shared._constants import QueryCONST
 from sidus.tools.query._expr import (
     Expr,
-    Join,
+    Logical,
     Predicate,
     Projection,
     Select,
@@ -99,7 +99,7 @@ class _ParseQueryInput:
             raise SidusValueError(cls.NESTED_SEQUENCE_ERROR, clause)
         walked = tuple(cls._walk(clause, item) for item in obj)
         if clause == _SelectClauseT.WHERE:
-            return Join.safe_join(walked, LogicalOperator.OR)
+            return Logical.safe_join(walked, LogicalOperator.OR)
         return walked
 
     @classmethod
@@ -121,7 +121,7 @@ class _ParseQueryInput:
             content: The value paired with ``key``.
 
         Returns:
-            A :class:`~.Join` for a logical key, otherwise a :class:`~.Where`
+            A :class:`~.Logical` for a logical key, otherwise a :class:`~.Where`
             naming ``key`` as its field.
         """
         if LogicalOperator.islogical(key) is None:
@@ -129,9 +129,9 @@ class _ParseQueryInput:
             return Where(name=key, **(value or {}))
         #
         if LogicalOperator.islogical(key) == LogicalOperator.NOT:
-            return Join.safe_join(cls._walk(clause, content), key)
+            return Logical.safe_join(cls._walk(clause, content), key)
         #
-        return Join.safe_join(tuple(cls._walk(clause, item) for item in content), key)
+        return Logical.safe_join(tuple(cls._walk(clause, item) for item in content), key)
 
     @classmethod
     def _parse_mapping(
@@ -165,7 +165,7 @@ class _ParseQueryInput:
         #
         walked = tuple(cls._walk_mapping(clause, field, value) for field, value in obj.items())
         walked = walked[0] if len(walked) == 1 else walked
-        return Join.safe_join(walked) if clause == _SelectClauseT.WHERE else walked
+        return Logical.safe_join(walked) if clause == _SelectClauseT.WHERE else walked
 
     @classmethod
     def _walk(cls, clause: _SelectClauseT, obj: Any) -> Predicate | tuple[Predicate, ...]:

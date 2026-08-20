@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Alias, Column, Join, Select, Where, _SelectClauseT
+from sidus.tools.query._expr import Alias, Column, Logical, Select, Where, _SelectClauseT
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
@@ -134,12 +134,12 @@ class TestQueryIntrospection:
             ({"and": [{"a": 1}, {"b": 2}]}, ("a", "b")),
             ({"field": "score", "agg": "all", "value": 1}, ("score",)),
         ],
-        ids=["flattens-joins-in-order", "digs-through-a-reduction"],
+        ids=["flattens-logical-nodes-in-order", "digs-through-a-reduction"],
     )
-    def test_get_labels_over_where_flattens_joins_and_digs_through_reductions(
+    def test_get_labels_over_where_flattens_logical_nodes_and_digs_through_reductions(
         self, where, expected
     ):
-        """A where clause reads out its column labels across joins and reductions, in order."""
+        """A where clause reads its labels across logical nodes and reductions, in order."""
         assert Query(where=where).get_labels("where") == expected
 
     def test_get_labels_over_an_aliased_where_column_uses_the_alias(self):
@@ -181,7 +181,7 @@ class TestQueryIntrospection:
         original = Query(where={"and": [{"a": 1}, {"b": 2}]})
         out = original.with_columns(dtype="rna")
 
-        assert isinstance(out.map.where, Join)
+        assert isinstance(out.map.where, Logical)
         assert {column.dtype for column in out.walk_query(expr_type=Column)} == {"rna"}
         assert out.source_token == original.source_token
 

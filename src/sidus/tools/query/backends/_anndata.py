@@ -27,7 +27,7 @@ from scipy.sparse import csr_matrix, issparse
 from sidus.logging.exceptions import CompileError, CompileLookUpError, InvalidDtypeError
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.backends._base import QueryEngine
 from sidus.utils._tables import (
@@ -768,7 +768,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             or (right.is_ragged if isinstance(right, _AnnDataExpr) else False),
         )
 
-    def compile_join(self, expr: Join) -> _AnnDataExpr:
+    def compile_logical(self, expr: Logical) -> _AnnDataExpr:
         """Combine predicates, broadcasting flat operands into ragged ones.
 
         Raises:
