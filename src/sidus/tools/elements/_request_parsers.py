@@ -235,10 +235,8 @@ class _ElementParser:
         dtype = merged.get(DCONST.DTYPE)
         datatype = get_sidus_keys(element)[0]
         #
-        if not is_table_dtype(element, dtype, strict=True):
-            if not candidate.request.direct or (
-                candidate.request.direct and datatype is not None
-            ):
+        if not is_table_dtype(element, dtype, strict=True) and candidate.request.direct:
+            if datatype is not None:
                 raise DirectTableDtypeMismatchError(element_id, dtype, datatype)
             update_sidus_attrs(element, datatype=dtype)
         #

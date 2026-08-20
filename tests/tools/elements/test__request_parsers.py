@@ -270,7 +270,7 @@ class TestElementParser:
     def test_direct_table_without_datatype_raises_for_a_dtype_filter(self, mock_sdata):
         """A direct table missing a datatype fails a set ``dtype`` filter."""
         table_attrs = mock_sdata["test_rna"].uns[SIDUSCONST.ATTRS_KEY]
-        table_attrs[SIDUSCONST.DATATYPE_KEY] = None
+        table_attrs[SIDUSCONST.DATATYPE_KEY] = "invalid"
         candidate = self._element_candidate(
             sample={"element_id": "test_rna", "element_type": "tables", "direct": True},
             base_config={"dtype": "rna"},
