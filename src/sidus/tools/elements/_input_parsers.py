@@ -1,6 +1,6 @@
 """Helper classes for normalizing element inputs during element resolution."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 import dask.dataframe as dd
@@ -19,8 +19,8 @@ from sidus.tools.elements._elements import (
     is_direct_element_input,
 )
 from sidus.tools.elements._request_set import ElementRequestSet
-from sidus.tools.elements._types import DataElementType, validate_element_properties
-from sidus.tools.query._query import QueryNormalizer
+from sidus.tools.elements._types import ELEMENT_PROPERTY_REGISTRY, DataElementType
+from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._utils import _as_list, _is_seq
 
 type ElementInputTypes = (
@@ -34,6 +34,46 @@ type AllElementInputTypes = (
     | Sequence[str | int | Mapping[str, Any] | ElementRequest | ElementType | None]
     | Mapping[str, Any]
 )
+
+
+def validate_element_properties(
+    config: ElementRequest | Mapping[str, Any] | None,
+    element_type: DataElementType | str | None = None,
+    *,
+    allow_extras: bool | Collection[str] = False,
+) -> None:
+    """Validate that config keys are supported element properties or query keys.
+
+    Args:
+        config: ElementRequest, raw, or normalized configuration mapping to validate.
+            Keys must be in :data:`~.ELEMENT_PROPERTY_REGISTRY` or
+            :attr:`~.Query.QUERY_KEYS`. ``None`` is treated as empty.
+        element_type: Optional element type used for error context.
+        allow_extras: Permit keys outside the supported set. ``False`` raises
+            for unknown keys, ``True`` skips the check entirely, and a
+            collection of names allows those keys in addition to the
+            supported set.
+
+    Raises:
+        ValueError: If any key is not a supported element property, query key,
+            or allowed extra.
+    """
+    if isinstance(config, ElementRequest):
+        element_type, config = config.element_type, config.kwargs.base_config
+    if allow_extras is True:
+        return
+    extras = frozenset() if allow_extras is False else frozenset(allow_extras)
+    invalid = sorted(
+        key
+        for key in (config or {})
+        if key not in ELEMENT_PROPERTY_REGISTRY
+        and key not in Query.QUERY_KEYS
+        and key not in extras
+    )
+    if invalid:
+        context = "" if element_type is None else f" for element type '{element_type}'"
+        msg = f"Invalid element properties: {', '.join(invalid)}{context}."
+        raise ValueError(msg)
 
 
 class _InputParser:
@@ -177,11 +217,14 @@ class ElementRequestNormalizer:
         sdata: SpatialData | None = None,
         element_type: DataElementType | str | list[DataElementType | str] | None = None,
         context: SpatialContext | None = None,
+        *,
+        allow_extras: bool | Collection[str] = False,
     ) -> None:
         self.sdata = SpatialData() if sdata is None else sdata
         self.element_type = DataElementType.parse(element_type)
         context = SpatialContext() if context is None else context
         self._coordinate_system = context.coordinate_system
+        self._allow_extras = allow_extras
 
     def _normalize_request(
         self,
@@ -240,6 +283,10 @@ class ElementRequestNormalizer:
             - Direct-element input are registered into ``sdata`` and
               returned as direct requests with a serialized name based
               on their element type, sampleid and name fields if provided.
+
+        Raises:
+            ValueError: If built request configs contain unsupported element
+                properties (see ``allow_extras`` on this normalizer).
         """
         use_keys = not _is_seq(value)
         configs = dict(enumerate(value)) if not use_keys else value
@@ -249,8 +296,10 @@ class ElementRequestNormalizer:
             self._normalize_request(val, element_type, sampleid, key, use_keys=use_keys)
             for key, val in configs.items()
         ]
+        out = [r.request if isinstance(r, DirectElementRequest) else r for r in e]
+        _ = [validate_element_properties(r, allow_extras=self._allow_extras) for r in out]
         _ = [r.register(self.sdata) for r in e if isinstance(r, DirectElementRequest)]
-        return [r.request if isinstance(r, DirectElementRequest) else r for r in e]
+        return out
 
     def _normalize_samples_mapping(
         self, value: Mapping[str, Any]
@@ -282,7 +331,7 @@ class ElementRequestNormalizer:
                 else self.normalize(sampleid=sample)
             )
             if _InputParser.is_mapping(configuration):
-                validate_element_properties(configuration)
+                validate_element_properties(configuration, allow_extras=self._allow_extras)
             sample_configs[sample] = QueryNormalizer.model_validate(configuration)
         return sample_configs, sample_elements
 
@@ -307,7 +356,7 @@ class ElementRequestNormalizer:
         if _InputParser.is_mapping(value):
             return self._normalize_samples_mapping(value)
         value = [value] if isinstance(value, str | int | ElementRequest) else value
-        sample_elements = [
+        out = [
             (
                 ElementRequest(sampleid=sample, element_type=self.element_type)
                 if isinstance(sample, str | int)
@@ -315,11 +364,12 @@ class ElementRequestNormalizer:
             )
             for sample in value
         ]
-        if any(r.sampleid is None for r in sample_elements):
+        _ = [validate_element_properties(r, allow_extras=self._allow_extras) for r in out]
+        if any(r.sampleid is None for r in out):
             argname = "sampleid"
             raise SidusTypeError(argname, self.UNSUPPORTED_SAMPLE_REQUEST, value)
-        value = {sample.sampleid: QueryNormalizer() for sample in sample_elements}
-        return value, sample_elements
+        value = {sample.sampleid: QueryNormalizer() for sample in out}
+        return value, out
 
     def _normalize_elements(
         self, value: Mapping[DataElementType, Any]
@@ -364,7 +414,7 @@ class ElementRequestNormalizer:
             argname = "sampleid"
             raise SidusTypeError(argname, self.UNSUPPORTED_SAMPLE_REQUEST, sampleid)
         e = [] if element_ids is None else self._normalize_elements(element_ids)
-        validate_element_properties(kwargs)
+        validate_element_properties(kwargs, allow_extras=self._allow_extras)
         base = QueryNormalizer.model_validate(kwargs)
         #
         return ElementRequestSet(
@@ -391,6 +441,7 @@ def build_element_requests(
     element_type: DataElementType | str | None = None,
     coordinate_system: str | bool | None = None,
     bbox: tuple | None = None,
+    allow_extras: bool | Collection[str] = False,
     **kwargs,
 ) -> tuple[SpatialData, ElementRequestSet, SpatialContext]:
     """Normalize raw resolver inputs into request objects without resolving.
@@ -410,6 +461,10 @@ def build_element_requests(
         element_type: Optional element type from the surrounding context.
         coordinate_system: Optional coordinate system for the requests.
         bbox: Optional bounding box for the requests.
+        allow_extras: Permit configuration keys outside the supported element
+            properties and query keys. ``False`` raises for unknown keys,
+            ``True`` skips the check entirely, and a collection of names allows
+            those keys in addition to the supported set.
         column: Optional column selection for the requests.
         where: Optional where clause for the requests.
         **kwargs: Additional keyword arguments for the requests.
@@ -425,7 +480,9 @@ def build_element_requests(
         data, context_request, images, labels, shapes, points, tables
     )
     #
-    normalizer = ElementRequestNormalizer(sdata, element_type, context_request)
+    normalizer = ElementRequestNormalizer(
+        sdata, element_type, context_request, allow_extras=allow_extras
+    )
     request_set = normalizer.normalize_inputs(sampleid, element_ids, **kwargs)
     #
     return normalizer.sdata, request_set, context_request

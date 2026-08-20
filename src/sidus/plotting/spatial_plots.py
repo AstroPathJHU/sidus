@@ -107,6 +107,7 @@ class SpatialPlot:
             bbox=bbox,
             scale=scale,
             strict=False,
+            allow_extras=True,
         )
         #
         self.sdata = self._resolver.sdata

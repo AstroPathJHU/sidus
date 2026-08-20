@@ -125,13 +125,6 @@ class TestElementRequestParser:
         with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             ElementRequest(element_type="tables", element_id=object(), name="cells")
 
-    def test_should_raise_for_unsupported_element_property(self):
-        """Kwargs outside the element property registry and query keys raise."""
-        with pytest.raises(
-            ValueError, match="Invalid element properties: foo for element type 'shapes'"
-        ):
-            ElementRequest(element_type="shapes", element_id="cells", foo=1)
-
 
 class TestElementRequestDirectInput:
     """Coverage for direct ElementRequest parsing."""
@@ -259,12 +252,6 @@ class TestElementRequestDirectInput:
         assert filled.element_id == "ctx_2_images"
         assert filled.coordinate_system == "ctx_cs"
         assert filled.kwargs == {"scale": 1}
-
-    def test_should_raise_for_unsupported_direct_element_property(self):
-        """Unsupported direct-request kwargs raise at construction."""
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        with pytest.raises(ValueError, match="Invalid element properties: foo"):
-            DirectElementRequest(element_type="images", element=image, kwargs={"foo": 1})
 
 
 class TestLayerHelpers:

@@ -12,11 +12,40 @@ from sidus.tools.elements._input_parsers import (
     ElementRequestSet,
     _InputParser,
     build_element_requests,
+    validate_element_properties,
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import Query
 
 # pylint: disable=protected-access
+
+
+class TestValidateElementProperties:
+    """Tests for element-property config validation."""
+
+    @pytest.mark.parametrize(
+        ("config", "allow_extras"),
+        [
+            pytest.param({"scale": 1, "column": "phenotype"}, False, id="supported-keys"),
+            pytest.param({"foo": 1, "bar": 2}, True, id="true-skips-check"),
+            pytest.param({"scale": 1, "foo": 1}, ["foo"], id="collection-allows-names"),
+            pytest.param(None, False, id="none-config"),
+        ],
+    )
+    def test_passes_when_keys_are_supported_or_allowed(self, config, allow_extras):
+        """Supported keys, allowed extras, and empty configs validate silently."""
+        validate_element_properties(config, allow_extras=allow_extras)
+
+    @pytest.mark.parametrize(
+        "allow_extras",
+        [pytest.param(False, id="default"), pytest.param(["bar"], id="other-extras")],
+    )
+    def test_raises_when_key_is_unknown(self, allow_extras):
+        """Unknown keys raise with element-type context regardless of other extras."""
+        with pytest.raises(
+            ValueError, match="Invalid element properties: foo for element type 'shapes'"
+        ):
+            validate_element_properties({"foo": 1}, "shapes", allow_extras=allow_extras)
 
 
 class TestElementInputParser:
@@ -378,6 +407,46 @@ class TestElementRequestNormalizerConfigValidation:
         nrm = ElementRequestNormalizer()
         with pytest.raises(ValueError, match="Invalid element properties: foo"):
             nrm.normalize_inputs(sampleid, {}, **kwargs)
+
+    def test_normalize_rejects_unsupported_request_properties(self):
+        """Unsupported kwargs raise when the built requests are validated."""
+        nrm = ElementRequestNormalizer()
+        with pytest.raises(
+            ValueError, match="Invalid element properties: foo for element type 'shapes'"
+        ):
+            nrm.normalize({"cells": {"foo": 1}}, element_type="shapes")
+
+    def test_normalize_rejects_direct_request_kwargs_before_registration(self):
+        """Invalid direct-request kwargs raise before the element is registered."""
+        nrm = ElementRequestNormalizer()
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            nrm.normalize(image(element_id=data, foo=1), "images")
+        assert not dict(nrm.sdata.images)
+
+    def test_normalize_inputs_rejects_prebuilt_request_properties(self):
+        """Prebuilt sample requests are validated above the sampleid guard."""
+        request = ElementRequest(element_type="shapes", sampleid="test", foo=1)
+        nrm = ElementRequestNormalizer()
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            nrm.normalize_inputs([request], {})
+
+    @pytest.mark.parametrize(
+        "allow_extras",
+        [pytest.param(True, id="true"), pytest.param(["foo"], id="collection")],
+    )
+    def test_normalize_inputs_accepts_extras_when_allowed(self, allow_extras):
+        """Allowed extras pass validation and stay in the built configs."""
+        nrm = ElementRequestNormalizer(allow_extras=allow_extras)
+        sample_input = {
+            "test": {"elements": {"cells": {"element_type": "shapes", "foo": 1}}, "foo": 2}
+        }
+
+        request_set = nrm.normalize_inputs(sample_input, {}, foo=3)
+
+        assert request_set.sample[0].kwargs.base_config == {"foo": 1}
+        assert request_set.sample_base["test"].base_config == {"foo": 2}
+        assert request_set.base_config.base_config == {"foo": 3}
 
 
 class TestElementRequestNormalizerInputs:

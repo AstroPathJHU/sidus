@@ -147,6 +147,34 @@ class TestElementResolver:
         assert len(first) == len(second) == 3
         assert [e.element_id for e in first] == [e.element_id for e in second]
 
+    def test_add_request_rejects_unsupported_properties(self, mock_sdata_image):
+        """add_request validates built request configs with the resolver setting."""
+        resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
+        with pytest.raises(
+            ValueError, match="Invalid element properties: foo for element type 'images'"
+        ):
+            resolver.add_request(image(element_id="hires_image", sampleid="test", foo=1))
+
+    def test_add_request_rejects_direct_request_before_registration(self):
+        """Invalid direct-request kwargs raise before the element is registered."""
+        resolver = ElementResolver()
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            resolver.add_request(image(element_id=data, foo=1))
+        assert not dict(resolver.sdata.images)
+
+    def test_add_request_accepts_extras_when_allowed(self, mock_sdata_image):
+        """A resolver built with allow_extras reuses the setting for added requests."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type=None, allow_extras=True
+        )
+        resolver.add_request(image(element_id="hires_image", sampleid="test", foo=1))
+
+        elements, _ = resolver.resolve()
+
+        assert [e.element_id for e in elements] == ["test_hires_image"]
+        assert elements[0].kwargs == {"foo": 1}
+
 
 class TestResolverRequestWorkflow:
     """Tests for request-first resolver workflow functions."""
@@ -165,6 +193,18 @@ class TestResolverRequestWorkflow:
 
         assert [element.element_id for element in elements] == ["input_0_images"]
         assert context.coordinate_system == "mycs"
+
+    def test_resolve_elements_accepts_extras_when_allowed(self, mock_sdata_image):
+        """allow_extras threads through the functional wrapper to validation."""
+        _, elements, _ = resolve_elements(
+            mock_sdata_image,
+            images="hires_image",
+            element_type="images",
+            allow_extras=True,
+            foo=1,
+        )
+
+        assert elements[0].kwargs == {"foo": 1}
 
     def test_resolve_elements_should_return_resolved_tuple(self, mock_sdata_image):
         """Public wrapper should return sdata, elements, and context."""

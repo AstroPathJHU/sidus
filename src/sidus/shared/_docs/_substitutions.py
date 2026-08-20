@@ -180,6 +180,13 @@ PARAM_SUBSTITUTIONS = {
     "bbox": (
         "bbox: A bounding box to use as a spatial filter on selected elements."
     ),
+    "allow_extras": (
+        "allow_extras: Permit configuration keys outside the supported element "
+        "properties and query keys. ``False`` raises for unknown keys, ``True`` skips "
+        "the check entirely, and a collection of names allows those keys in addition "
+        "to the supported set. Allowed extras are stored on the built requests and "
+        "surface in the resolved element ``kwargs``."
+    ),
     "set_table_annotation_target": (
         "set_table_annotation_target: If ``True``, update table annotation metadata using "
         ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` when a "

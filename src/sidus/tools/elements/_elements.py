@@ -18,7 +18,7 @@ from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
-from sidus.tools.elements._types import DataElementType, validate_element_properties
+from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._spatial import (
     BBox,
@@ -127,12 +127,6 @@ class ElementRequest(BaseModel):
             return ElementRequest._parse(element_id=data)
         return data
 
-    @model_validator(mode="after")
-    def validate_kwargs_as_element_properties(self) -> Self:
-        """Validate that the kwargs are supported element properties."""
-        validate_element_properties(self.kwargs.base_config, self.element_type)
-        return self
-
 
 class DirectElementRequest:
     """Request wrapping a direct element object for element resolution.
@@ -175,7 +169,6 @@ class DirectElementRequest:
         self._name = name
         self.coordinate_system = coordinate_system
         self.element_type = DataElementType.from_data(element, element_type, validate=True)
-        validate_element_properties(element_kwargs, self.element_type)
         self.kwargs = element_kwargs
 
     @property
@@ -335,7 +328,10 @@ def element_request(
             :class:`~.SpatialContext` value for this element.
         **kwargs: Additional configuration for the request, restricted to the supported
             element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
-            (``column``, ``where``, etc.).
+            (``column``, ``where``, etc.). The restriction is enforced when the request
+            enters a resolver (input normalization or
+            :meth:`~.ElementResolver.add_request`), where ``allow_extras`` may permit
+            additional names.
 
     Returns:
         A normalized :class:`~.ElementRequest`, or a :class:`~.DirectElementRequest` for
