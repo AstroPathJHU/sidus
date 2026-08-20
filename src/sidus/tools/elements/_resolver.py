@@ -16,10 +16,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._request_parsers import _AnnotationParser, _ElementParser
-from sidus.tools.elements._request_set import (
-    ElementRequestSet,
-    ResolvedValidator,
-)
+from sidus.tools.elements._request_set import ElementRequestSet, ResolvedValidator
 from sidus.tools.elements._types import DataElementType
 
 

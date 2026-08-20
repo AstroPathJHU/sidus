@@ -239,14 +239,14 @@ class TestElementRequestNormalizerDirectInput:
         assert list(sample_base) == ["sampleA"]
         assert sample_elements == [
             ElementRequest(
-                name="img_images",
-                element_id="sampleA_img_images",
+                name="img",
+                element_id="sampleA_img",
                 element_type="images",
                 sampleid="sampleA",
                 direct=True,
             )
         ]
-        assert "sampleA_img_images" in sdata
+        assert "sampleA_img" in sdata
 
     def test_should_register_sequence_of_direct_elements_with_index_keys(self):
         """A sequence of direct elements registers each under its own index."""
@@ -335,7 +335,7 @@ class TestElementRequestNormalizerSamplesElements:
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
         with pytest.raises(TypeError, match="mappings, strings, ints, a list/tuple, or None"):
-            self.nrm.normalize_inputs([{"elements": "cells"}], {})
+            self.nrm.normalize_inputs([{"column": "cells"}], {})
 
 
 class TestElementRequestNormalizerInputs:
@@ -401,7 +401,7 @@ class TestElementRequestNormalizerInputs:
             data=mock_sdata_image,
             element_type="images",
             sampleid="test",
-            images={"main": {"element_id": "hires_image", "alpha": 0.5}},
+            images={"main": {"element_id": "hires_image", "scale": 0.5}},
         )
 
         assert request_set.element == [
@@ -409,6 +409,6 @@ class TestElementRequestNormalizerInputs:
                 name="main",
                 element_id="hires_image",
                 element_type="images",
-                kwargs={"alpha": 0.5},
+                kwargs={"scale": 0.5},
             )
         ]

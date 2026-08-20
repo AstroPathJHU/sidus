@@ -331,10 +331,8 @@ class ElementRequestSet(BaseModel):
         sets = [e for e in elements if self._elements_match(e, sample, 1)]
         if not sets:
             sets = [e for e in elements if self._elements_match(e, sample, 2)]
-        #
         if len(sets) > 1:
             raise ValueError(MULTIPLE_ELEMENT_MATCH % (sampleid, sets))
-        #
         base = sets[0] if sets else ElementRequest()
         merged = self.merge(base, sample, sampleid=sampleid)
         self._add_candidate(merged, sample, base)
@@ -387,7 +385,6 @@ class ElementRequestSet(BaseModel):
             if not any(c.request.element_type == e for c in self.candidates.get(sampleid, []))
         ]
         sample_defaults = self._sample_defaults.get(sampleid, self._sample_defaults[None])
-        #
         for etype in elements:
             element = ElementRequest(element_type=etype)
             merged = self.merge(sample_defaults, element, sampleid=sampleid)

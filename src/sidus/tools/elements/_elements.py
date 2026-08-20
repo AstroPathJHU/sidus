@@ -18,7 +18,7 @@ from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import ELEMENT_PROPERTY_REGISTRY, DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._spatial import (
     BBox,
@@ -129,6 +129,20 @@ class ElementRequest(BaseModel):
             return ElementRequest._parse(element_id=data)
         return data
 
+    @model_validator(mode="after")
+    def validate_kwargs_as_element_properties(self) -> Self:
+        """Validate that the kwargs are valid element properties."""
+        invalid = sorted(
+            {key for key in self.kwargs.base_config if key not in ELEMENT_PROPERTY_REGISTRY}
+        )
+        if invalid:
+            msg = (
+                f"Invalid element properties: {', '.join(invalid)} "
+                f"for element type '{self.element_type}'."
+            )
+            raise ValueError(msg)
+        return self
+
 
 class DirectElementRequest:
     """Context manager to register a direct element in a SpatialData instance."""
@@ -169,10 +183,26 @@ class DirectElementRequest:
 
     @property
     def name(self) -> str | None:
-        """Return the name for this direct element."""
-        element_type = f"_{self.element_type}"
-        name = "0" if self._name is None else str(self._name)
-        return name if name.endswith(element_type) else f"{name}{element_type}"
+        """Return the name for this direct element.
+
+        If the name is a string, it is used as the suffix for the element ID. Otherwise,
+        the element type is appended for whatever is provided (replacing ``None``
+        with '0'), with the assumption that an integer is an index for the element.
+
+        Raises:
+            TypeError: If the name is not a ``None``, a string or an integer.
+        """
+        if self._name is not None and not isinstance(self._name, str | int):
+            msg = f"Direct element name must be a string or integer. Got {self._name}."
+            raise TypeError(msg)
+        if self._name is not None and isinstance(self._name, str):
+            return self._name
+        etypeid = (
+            f"0_{self.element_type}"
+            if self._name is None
+            else f"{self._name}_{self.element_type}"
+        )
+        return etypeid if self.element_type != "tables" else etypeid.replace("s", "")
 
     @property
     def sampleid(self) -> str | None:
@@ -209,9 +239,22 @@ class DirectElementRequest:
         Args:
             sdata: The SpatialData instance to register the element in.
         """
-        if self.element_id in sdata:
+        if self.element_id in sdata and sdata[self.element_id] is not self.element:
             raise DirectElementAssignmentError(self.element_type, self.element_id)
         sdata[self.element_id] = self.element
+
+    def with_context(
+        self, sampleid: str | None = None, name: str | None = None, **kwargs: Mapping[str, Any]
+    ) -> Self:
+        """Return a new DirectElementRequest with updated kwargs."""
+        element_kwargs = dict(kwargs)
+        return DirectElementRequest(
+            element_type=self.element_type,
+            element=self.element,
+            sampleid=sampleid or self._sampleid,
+            name=name or self._name,
+            kwargs={**self.kwargs, **element_kwargs},
+        )
 
 
 def is_direct_element_input(
@@ -296,7 +339,7 @@ def element_request(
     return request
 
 
-def images(
+def image(
     element_id: (
         ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
@@ -308,7 +351,7 @@ def images(
     return element_request(DataElementType.IMAGES, element_id, sampleid, name, **kwargs)
 
 
-def shapes(
+def shape(
     element_id: (
         ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
@@ -320,7 +363,7 @@ def shapes(
     return element_request(DataElementType.SHAPES, element_id, sampleid, name, **kwargs)
 
 
-def points(
+def point(
     element_id: (
         ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
@@ -332,7 +375,7 @@ def points(
     return element_request(DataElementType.POINTS, element_id, sampleid, name, **kwargs)
 
 
-def labels(
+def label(
     element_id: (
         ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,
@@ -344,7 +387,7 @@ def labels(
     return element_request(DataElementType.LABELS, element_id, sampleid, name, **kwargs)
 
 
-def tables(
+def table(
     element_id: (
         ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
     ) = None,

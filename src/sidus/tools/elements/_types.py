@@ -1,6 +1,7 @@
 """Common base types for the elements module."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, Self
 
@@ -16,6 +17,8 @@ from spatialdata.models import (
 from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._enums import BaseStrEnum
 from sidus.shared._types import ElementType
+from sidus.tools.query._query import Query
+from sidus.utils._spatial import BBox
 
 
 class ConfigurationSource(IntEnum):
@@ -150,3 +153,50 @@ class DataElementType(BaseStrEnum):
         if validate:
             cls.validate_type(element_type, data)
         return None
+
+
+class UpdateScope(BaseStrEnum):
+    """Default source for a property to be updated or returned from."""
+
+    ELEMENT = "element"
+    CONTEXT = "context"
+    BOTH = "both"
+
+
+@dataclass(frozen=True)
+class ElementProperty:
+    """Resolution, validation, update, and caching rule for a property."""
+
+    name: str
+    update_scope: UpdateScope
+    parser: Callable[[Any], Any] = field(default=lambda x: x)
+
+    def parse_scope(self, update_scope: UpdateScope) -> UpdateScope:
+        """Return the effective scope for this property."""
+        return self.update_scope if update_scope is None else UpdateScope(update_scope)
+
+    def in_scope(
+        self, update_scope: UpdateScope | None = None, test_scope: UpdateScope | None = None
+    ) -> bool:
+        """Check if this property is in scope for the current update."""
+        return self.parse_scope(update_scope) in (UpdateScope.BOTH, test_scope)
+
+
+ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
+    "bbox": ElementProperty(
+        name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input
+    ),
+    "bounds": ElementProperty(
+        name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input
+    ),
+    "coordinate_system": ElementProperty(
+        name="coordinate_system", update_scope=UpdateScope.CONTEXT
+    ),
+    "scale": ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT),
+    "query": ElementProperty(name="query", update_scope=UpdateScope.ELEMENT, parser=Query),
+    "channels": ElementProperty(name="channels", update_scope=UpdateScope.ELEMENT),
+    "use_autofluorescence": ElementProperty(
+        name="use_autofluorescence", update_scope=UpdateScope.ELEMENT
+    ),
+    "dtype": ElementProperty(name="dtype", update_scope=UpdateScope.ELEMENT),
+}

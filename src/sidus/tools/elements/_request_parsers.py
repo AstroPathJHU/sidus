@@ -53,10 +53,8 @@ def _validate_table_name_consistency(queries: Query) -> str | None:
             if table.table_name is not None
         }
     )
-    #
     if len(table_names) > 1:
         raise InvalidTableNameConsistencyError(table_names, queries.as_string())
-    #
     return next(iter(table_names), None)
 
 
@@ -205,9 +203,8 @@ class _ElementParser:
     ) -> dict[str, Any]:
         """Merge configs with later sample/element precedence.
 
-        Configs follow selection precedence: sample-element,
-        sample-base, element-wise, then global. Spatial context is applied
-        only to non-table elements.
+        Configs follow selection precedence: sample-element, sample-base, element-wise,
+        then global. Spatial context is applied only to non-table elements.
         """
         if DataElementType.is_type(element_type, DataElementType.TABLES):
             return candidate.merged_config
@@ -330,8 +327,8 @@ class _AnnotationParser:
         """Return the table match type, or ``None`` when there is no match.
 
         Args:
-            element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
-                to match against the table.
+            element: A :class:`~.ShapesElement` or :class:`~.PointsElement` to match
+                against the table.
             table: The table element to check for matches.
 
         Returns:

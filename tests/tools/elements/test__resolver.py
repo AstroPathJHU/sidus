@@ -7,7 +7,9 @@ from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
     TablesElement,
-    element_request,
+    image,
+    shape,
+    table,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._resolver import (
@@ -118,31 +120,29 @@ class TestElementResolver:
     def test_should_resolve_requests_added_after_init(self, mock_sdata_image):
         """Incremental request additions should resolve across element types."""
         resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
+        resolver.add_request(image(element_id="hires_image", sampleid="test"))
+        resolver.add_request(shape(element_id="shapes", sampleid="test"))
+        # test with a direct input
         resolver.add_request(
-            element_request(
-                element_type=DataElementType.IMAGES, element_id="hires_image", sampleid="test"
+            table(
+                element_id=mock_sdata_image["test_rna"],
+                sampleid="test",
+                name="new",
             )
         )
-        resolver.add_request(
-            element_request(
-                element_type=DataElementType.SHAPES, element_id="shapes", sampleid="test"
-            )
-        )
-
         first, _ = resolver.resolve()
-
         assert {
             (e.element_type, e.element_id)
             for e in first
-            if e.element_type in (DataElementType.IMAGES, DataElementType.SHAPES)
+            if e.element_type
+            in (DataElementType.IMAGES, DataElementType.SHAPES, DataElementType.TABLES)
         } == {
             (DataElementType.IMAGES, "test_hires_image"),
             (DataElementType.SHAPES, "test_shapes"),
+            (DataElementType.TABLES, "test_new"),
         }
-
         second, _ = resolver.resolve()
-
-        assert len(first) == len(second) == 2
+        assert len(first) == len(second) == 3
         assert [e.element_id for e in first] == [e.element_id for e in second]
 
 

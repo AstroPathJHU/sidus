@@ -160,23 +160,15 @@ class TestElementSelector:
 
         ``mock_sdata`` has no labels. With ``strict=False`` the missing type
         is reported as an empty list; with ``strict=True`` it raises with a
-        message naming the missing type once (not the garbled duplicate seen
-        before the fix).
+        message naming the missing type.
         """
         selector = _ElementSelector(mock_sdata, element_type="labels", strict=strict)
 
         if strict:
             with pytest.raises(ValueError, match="Could not find any 'labels' elements"):
-                selector.safe_lookup_element(
-                    ElementRequest(element_type="labels", strict=True)
-                )
+                selector.safe_lookup_element(ElementRequest(element_type="labels"))
         else:
-            assert (
-                selector.safe_lookup_element(
-                    ElementRequest(element_type="labels", strict=False)
-                )
-                == []
-            )
+            assert selector.safe_lookup_element(ElementRequest(element_type="labels")) == []
 
 
 class TestElementParser:

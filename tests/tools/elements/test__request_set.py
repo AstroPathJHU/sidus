@@ -25,11 +25,11 @@ class TestElementRequestSet:
         first = ElementRequestSet(
             sample=[ElementRequest(sampleid="sampleA")],
             element=[ElementRequest(element_type="images")],
-            sample_base={"sampleA": {"foo": "one"}},
+            sample_base={"sampleA": {"channels": 1}},
             base_config={"scale": 1},
         )
         assert isinstance(first.sample_base["sampleA"], QueryNormalizer)
-        assert first.sample_base["sampleA"].base_config == {"foo": "one"}
+        assert first.sample_base["sampleA"].base_config == {"channels": 1}
         assert len(first.sample) == 1
         assert len(first.element) == 1
         assert first.base_config.base_config["scale"] == 1
@@ -45,7 +45,7 @@ class TestElementRequestSet:
 
         # Sample-base configs must correspond to requested samples.
         with pytest.raises(ValueError, match="must also correspond to a requested sample"):
-            ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
+            ElementRequestSet(sample_base={"sampleA": {"channels": 1}})
 
         # A mismatch when sample or element carries a ``None`` sampleid alongside the miss.
         with pytest.raises(ValueError, match="must also correspond to a requested sample"):
@@ -74,17 +74,16 @@ class TestElementRequestSet:
         sample = ElementRequest(
             name="cells",
             sampleid="sampleA",
-            kwargs={"shared": "sample_element", "sample_element": True},
+            kwargs={"channels": "sample_element", "use_autofluorescence": True},
         )
         element = ElementRequest(
             name="cells",
             element_id="cells",
             element_type="shapes",
-            kwargs={"shared": "element", "element": True},
+            kwargs={"channels": "element", "scale": 0},
         )
-        #
-        sample_base = {"shared": "sample_base", "sample_base": True}
-        base_config = {"shared": "global", "global": True}
+        sample_base = {"channels": "sample_base", "dtype": "protein"}
+        base_config = {"channels": "global", "coordinate_system": "global"}
         #
         candidate = ElementCandidate(
             request=request,
@@ -95,11 +94,11 @@ class TestElementRequestSet:
         )
 
         assert candidate.merged_config == {
-            "shared": "sample_element",
-            "global": True,
-            "element": True,
-            "sample_base": True,
-            "sample_element": True,
+            "channels": "sample_element",
+            "dtype": "protein",
+            "coordinate_system": "global",
+            "scale": 0,
+            "use_autofluorescence": True,
         }
 
     @pytest.mark.parametrize(
@@ -276,9 +275,9 @@ class TestElementRequestSetCandidates:
                 id="explicit types retain missing type defaults",
             ),
             pytest.param(
-                [[None, None, None, "sampleA", {"foo": "sample"}]],
+                [[None, None, None, "sampleA", {"channels": "sample"}]],
                 [],
-                [[None, None, "shapes", "sampleA", {"foo": "sample"}]],
+                [[None, None, "shapes", "sampleA", {"channels": "sample"}]],
                 DataElementType.SHAPES,
                 id="sample config applies to a generated type default",
             ),
@@ -293,9 +292,9 @@ class TestElementRequestSetCandidates:
                 id="active type excludes other element requests",
             ),
             pytest.param(
-                [["cells", "nuclei", "shapes", "sampleA", {"bar": "sample_element"}]],
-                [["cells", "cells", "shapes", None, {"bar": "element"}]],
-                [["cells", "nuclei", "shapes", "sampleA", {"bar": "sample_element"}]],
+                [["cells", "nuclei", "shapes", "sampleA", {"channels": "sample_element"}]],
+                [["cells", "cells", "shapes", None, {"channels": "element"}]],
+                [["cells", "nuclei", "shapes", "sampleA", {"channels": "sample_element"}]],
                 DataElementType.SHAPES,
                 id="sample element overrides matching global element",
             ),
@@ -309,12 +308,12 @@ class TestElementRequestSetCandidates:
             pytest.param(
                 [[None, None, None, "sampleA", {}]],
                 [
-                    ["alias_a", "cells", "shapes", None, {"bar": "a"}],
-                    ["alias_b", "cells", "shapes", None, {"bar": "b"}],
+                    ["alias_a", "cells", "shapes", None, {"channels": "a"}],
+                    ["alias_b", "cells", "shapes", None, {"channels": "b"}],
                 ],
                 [
-                    ["alias_a", "cells", "shapes", "sampleA", {"bar": "a"}],
-                    ["alias_b", "cells", "shapes", "sampleA", {"bar": "b"}],
+                    ["alias_a", "cells", "shapes", "sampleA", {"channels": "a"}],
+                    ["alias_b", "cells", "shapes", "sampleA", {"channels": "b"}],
                 ],
                 DataElementType.SHAPES,
                 id="aliases targeting one element remain separate",
@@ -329,7 +328,8 @@ class TestElementRequestSetCandidates:
         request_set._requests_for_sample(  # pylint: disable=protected-access
             "sampleA", element_type
         )
-        assert self._candidate_results(request_set) == self._to_requests(expected)
+        out = self._candidate_results(request_set)
+        assert out == self._to_requests(expected)
 
     @pytest.mark.parametrize(
         ("sample", "element", "expected", "element_type"),
@@ -373,8 +373,8 @@ class TestElementRequestSetCandidates:
             pytest.param(
                 # name, element_id, element_type, sampleid, kwargs
                 [
-                    [None, None, None, "sampleA", {"foo": 1}],
-                    [None, None, None, "sampleA", {"bar": 2}],
+                    [None, None, None, "sampleA", {"channels": 1}],
+                    [None, None, None, "sampleA", {"channels": 2}],
                 ],
                 [],
                 "Multiple sample",

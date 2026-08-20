@@ -193,6 +193,8 @@ class ElementRequestNormalizer:
         use_keys: bool = False,
     ) -> ElementRequest | DirectElementRequest:
         """Normalize a single element input into an element request."""
+        if isinstance(element, DirectElementRequest):
+            return element.with_context(sampleid=sampleid, name=name)
         if is_direct_element_input(element):
             return DirectElementRequest(
                 element_type=element_type,
