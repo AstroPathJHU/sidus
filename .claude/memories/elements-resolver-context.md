@@ -1,7 +1,9 @@
 # `sidus.tools.elements` — module understanding (handoff notes)
 
 Current as of 2026-08-20 (branch `elements-review`). Review cycle complete: post-build
-`allow_extras` element-property validation is implemented and committed. No active plan.
+`allow_extras` element-property validation is implemented and committed. Active plan
+(not started — do not implement without the user):
+`.claude/plans/registry-units-and-docstring-check.md`.
 
 ## Purpose
 
