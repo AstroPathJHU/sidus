@@ -22,7 +22,10 @@ spatial element held as a frame) — never AnnData `obs`/`var`. Everything "spat
 
 **Repo facts.** `uv run ...` for all Python. CRLF files (keep CRLF!): `handlers/_annotated.py`,
 `elements/_request_parsers.py`, `tests/_helpers_tests.py`, `tests/tools/handlers/test__annotated.py`;
-`tools/query/**` and `tests/tools/query/**` are LF. Invoke `sidus-python-conventions` (src),
+`tools/query/**` and `tests/tools/query/**` are mostly LF, BUT `query/__init__.py`, `query/_parser.py`,
+`query/dsl.py`, and `tests/tools/query/test_dsl.py` are CRLF (verified at HEAD 2026-08-20) — preserve
+each file's existing endings and check `git diff --stat` for whole-file blowups after edits.
+Invoke `sidus-python-conventions` (src),
 `sidus-pytest-conventions` (tests), `sidus-documentation` (docstrings) before editing. Ben's test rulings
 (`.claude/memories/query-docs-tests-conventions.md`): no IR-node construction/lambdas inside `pytest.param`
 (raw grammar dicts/lists fine); one-line test docstrings; each behavior asserted once at the layer that owns
