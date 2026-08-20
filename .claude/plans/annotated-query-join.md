@@ -149,7 +149,8 @@ fix the `_ClauseT` docstring (`:51-57`), which wrongly names `_SelectClauseT` (p
 `Logical`/`logical` (drop `Join`/`join`), module docstring (`:4`); `.claude/memories/query-module-map.md`.
 Sweep (two passes; the grep is a completion check, not the work list):
 (1) `grep -rn -E "\bJoin\b|compile_join|\bjoin\(|['\"]join['\"]" src/sidus/tools/query tests/tools/query`
-→ zero hits — also catches the `"join"` string literals the old regex missed (kind params at
+→ zero hits apart from Python `str.join` method calls (`.` is a word boundary, so `", ".join(` matches;
+known benign hit: `_query.py:358`) — also catches the `"join"` string literals the old regex missed (kind params at
 `test__expr.py:527,537`, `test__compiler.py:176`, the `test_dsl.py:109` sentinel, `__all__` entries) and
 bare `join` imports fail collection anyway; `safe_join` deliberately does not match.
 (2) `grep -rn -E "\bjoin\b" src/sidus/tools/query tests/tools/query` → remaining hits reviewed by eye:
