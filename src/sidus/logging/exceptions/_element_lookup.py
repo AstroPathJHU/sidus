@@ -4,9 +4,10 @@ from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValue
 
 
 class ElementTypeError(SidusTypeError):
-    """Raised when an invalid column type is passed in ShapesHandler.
+    """Raised when an element type is unsupported or does not match the expected types.
 
-    ShapesHandler is primarily used in plotting functions.
+    Accepted inputs are a string, a :class:`~.DataElementType`, or a list of
+    either.
     """
 
     ARGUMENT_NAME = "element_type"
@@ -72,9 +73,9 @@ class DirectElementAssignmentError(SidusValueError):
 
 
 class InvalidTableNameConsistencyError(SidusValueError):
-    """Raised when an invalid column type is passed in ShapesHandler.
+    """Raised when requested columns resolve against more than one table.
 
-    ShapesHandler is primarily used in plotting functions.
+    All columns in a query must resolve against the same ``table_name``.
     """
 
     INVALID_TABLE_NAME_CONSISTENCY = (
@@ -88,9 +89,10 @@ class InvalidTableNameConsistencyError(SidusValueError):
 
 
 class AnnotationTableLookupError(SidusValueError):
-    """Raised when an invalid column type is passed in ShapesHandler.
+    """Raised when an annotation query matches more than one candidate table.
 
-    ShapesHandler is primarily used in plotting functions.
+    The region was not defined in any region keys, and multiple tables
+    matched by instance key or index instead.
     """
 
     ANNOTATION_TABLE_LOOKUP_AMBIGUOUS = (
@@ -110,9 +112,11 @@ class AnnotationTableLookupError(SidusValueError):
 
 
 class TableRegionKeyMismatchError(SidusValueError):
-    """Raised when an invalid column type is passed in ShapesHandler.
+    """Raised when a selected annotation table cannot be joined unambiguously.
 
-    ShapesHandler is primarily used in plotting functions.
+    The table's ``element_id`` is in its ``regions`` field, but neither the
+    region contains the instance key nor does the table hold a matching
+    region column.
     """
 
     TABLE_REGION_KEY_MISMATCH = (
@@ -131,11 +135,20 @@ class TableRegionKeyMismatchError(SidusValueError):
         super().__init__(self.TABLE_REGION_KEY_MISMATCH, base)
 
 
-class ElementLookupError(SidusValueError):
-    """Raised when an invalid column type is passed in ShapesHandler.
+class DirectTableDtypeMismatchError(SidusValueError):
+    """Raised when a direct table input does not match a requested ``dtype`` filter."""
 
-    ShapesHandler is primarily used in plotting functions.
-    """
+    DIRECT_TABLE_DTYPE_MISMATCH = (
+        "Direct table input '%s' was requested with dtype '%s' but carries datatype '%s'. "
+        "Set the table's datatype with `update_sidus_attrs` or drop the `dtype` filter."
+    )
+
+    def __init__(self, element_id: str, dtype: str, datatype_key: str | None) -> None:
+        super().__init__(self.DIRECT_TABLE_DTYPE_MISMATCH, (element_id, dtype, datatype_key))
+
+
+class ElementLookupError(SidusValueError):
+    """Raised when no element matches the requested lookup parameters."""
 
     ELEMENT_LOOKUP_MISSING = (
         "No '%s' found for requested ids: '%s', sampleid: '%s', and coordinate system: '%s'."

@@ -16,15 +16,14 @@ from spatialdata.models import (
 from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._enums import BaseStrEnum
 from sidus.shared._types import ElementType
-from sidus.utils._spatial import _validate_transform_attrs
 
 
 class ConfigurationSource(IntEnum):
     """Configuration level specifications for requests.
 
     These are used to determine how requests are merged and resolved.
-    The precedence from highest to lowest is sample-element request,
-    sample-base config, element-wise request, then global base config.
+    The precedence from highest to lowest is sample-element query,
+    sample-base config, element-wise query, then global base config.
     """
 
     SAMPLE_ELEMENT = 0
@@ -90,30 +89,6 @@ class DataElementType(BaseStrEnum):
             return _types if as_list or len(_types) > 1 else _types[0]
         raise ElementTypeError(element_type)
 
-    @classmethod
-    def from_data(
-        cls, data: Any, *, coordinate_system: str | bool | None = None
-    ) -> Self | None:
-        """Return the element type for a direct spatial element object.
-
-        The element is first validated for a coordinate system. In brief
-        the a string or ``None`` can be passed to validate either having
-        a specific coordinate system or having one at all. In either case,
-        if not present a coodinate system is added and set to ``Identity``
-        ("global" is used as the fallback key for ``None``).
-
-        A coordinate system of ``bool`` type is passed here as ``None`` so
-        that the element is still validated for a transform attribute and
-        spatial data compatibility. Later it encoded whether or not to
-        validate the coordinate system across selected elements.
-        """
-        if isinstance(data, ElementType):
-            if isinstance(coordinate_system, bool):
-                coordinate_system = None
-            _validate_transform_attrs(data, coordinate_system=coordinate_system)
-            return cls(_MODEL_TO_ELEMENT_TYPE[get_model(data)])
-        return None
-
     @staticmethod
     def is_type(
         value: str | Self | None,
@@ -147,42 +122,31 @@ class DataElementType(BaseStrEnum):
 
         Args:
             value: The element type to check, which may be a string or enum.
-            element_type: The element type or list of element types to check
-                against, which may be a string, enum, or list of either.
-            none_as_all: Whether ``None`` should be interpreted as all
-                element types, in this case either ``value`` or
-                ``element_type`` being ``None`` will pass.
+            element_type: The element type or list of element types to check against,
+                which may be a string, enum, or list of either.
+            none_as_all: Whether ``None`` should be interpreted as all element types, in
+                this case either ``value`` or ``element_type`` being ``None`` will pass.
 
         Raises:
-            ElementTypeError: If the element type does not match the
-                expected type(s).
+            ElementTypeError: If the element type does not match the expected type(s).
         """
         if not DataElementType.is_type(value, element_type, none_as_all=none_as_all):
             raise ElementTypeError(element_type, element=value)
 
-    @staticmethod
-    def is_data_element_type(
-        data: Any,
-        element_type: str | Self | list[str | Self] | None = None,
-        *,
-        coordinate_system: str | bool | None = None,
-        validate: bool = False,
-    ) -> bool:
-        """Check if this direct data object matches a given element type.
-
-        Args:
-            data: The direct data object to check, which may be a spatial
-                element or table.
-            element_type: The element type or list of element types to check
-                against, which may be a string, enum, or list of either.
-            coordinate_system: An optional coordinate system to validate
-                against.
-            validate: Whether to raise an exception if they do not match
-                or return ``False``.
-        """
-        _type = DataElementType.from_data(data, coordinate_system=coordinate_system)
-        if _type is None:
-            return False
+    @classmethod
+    def from_data(
+        cls, data: Any, element_type: Self | None = None, *, validate: bool = False
+    ) -> Self | None:
+        """Return the element type for a direct spatial element object."""
+        if isinstance(data, ElementType):
+            data_element_type = cls(_MODEL_TO_ELEMENT_TYPE[get_model(data, validate=False)])
+            if validate and not cls.is_type(data_element_type, element_type):
+                msg = (
+                    "Direct element input does not match the provided element type "
+                    f"expected: '{element_type}', got: '{data_element_type}'."
+                )
+                raise TypeError(msg)
+            return data_element_type
         if validate:
-            DataElementType.validate_type(_type, element_type)
-        return DataElementType.is_type(_type, element_type)
+            cls.validate_type(element_type, data)
+        return None

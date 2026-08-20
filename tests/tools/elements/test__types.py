@@ -64,13 +64,19 @@ class TestDataElementType:
             (123, None),
         ],
     )
-    def test_is_data_element_type_identifies_supported_values(self, value, expected):
-        """is_data_element_type detects direct elements by element type."""
-        out = DataElementType.is_data_element_type(value, expected)
+    def test_from_data_identifies_supported_values(self, value, expected):
+        """from_data detects direct elements by element type."""
+        out = DataElementType.from_data(value, expected)
+        if expected is not None:
+            assert out == DataElementType(expected)
+        else:
+            assert out is None
 
-        assert out == (expected is not None)
-
-    def test_is_data_element_type_rejects_conflicting_element_type(self):
+    def test_from_data_rejects_conflicting_element_type(self):
         """Direct elements must match method-level type constraints."""
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        assert not DataElementType.is_data_element_type(image, "labels")
+        with pytest.raises(
+            TypeError,
+            match="Direct element input does not match the provided element type",
+        ):
+            DataElementType.from_data(image, "labels", validate=True)

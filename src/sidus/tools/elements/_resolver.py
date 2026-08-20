@@ -8,11 +8,15 @@ from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
-from sidus.tools.elements._elements import ElementObjectType, ElementRequest, SpatialContext
+from sidus.tools.elements._elements import (
+    DirectElementRequest,
+    ElementObjectType,
+    ElementRequest,
+    SpatialContext,
+)
 from sidus.tools.elements._input_parsers import build_element_requests
-from sidus.tools.elements._request_parsers import _AnnotationParser, _parse_candidate_request
+from sidus.tools.elements._request_parsers import _AnnotationParser, _ElementParser
 from sidus.tools.elements._request_set import (
-    ElementCandidate,
     ElementRequestSet,
     ResolvedValidator,
 )
@@ -41,7 +45,7 @@ class ElementResolver:
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
 
-    %{sample_elements_support)s
+    %{sample_elements_support}s
 
     Examples:
         Use suffix matching with ``sampleid`` for one element type
@@ -140,37 +144,21 @@ class ElementResolver:
             strict=strict,
         )
 
-    def add_request(self, request: ElementRequest) -> Self:
+    def add_request(self, request: ElementRequest | DirectElementRequest) -> Self:
         """Add one explicit request to this resolver.
 
-        See :func:`~.element_request` for supported grammar and arguments.
-        Briefly, requests can be specified by sampleid, element type, and
-        element identifier, with optional additional element-specific
-        configuration. Requests passed here must indicate their
-        intended element type, either by the ``element_type`` argument, by
-        including the element type in the request, or by passing a direct
-        element.
+        Add an element request to the resolver's request set. Requests are merged
+        using sample-element, sample-base, element-wise, then global precedence.
+        Use :func:`~.element_request` to create an element request.
 
         Args:
             request: The element request to add.
         """
+        if isinstance(request, DirectElementRequest):
+            request.register(self.sdata)
+            request = request.request
         self.request_set.element.append(request)
-        #
         return self
-
-    def _resolve_candidate(
-        self, parser: _AnnotationParser, sampleid: str | None, candidate: ElementCandidate
-    ) -> list[ElementObjectType]:
-        """Resolve one request to typed elements."""
-        parsed_elements = [
-            parser.parse_annotations(element, candidate)
-            for element in _parse_candidate_request(
-                self.sdata, candidate, self.context, self.element_type, strict=self._strict
-            )
-        ]
-        if parsed_elements:
-            self._resolved_keys[sampleid].add(candidate.request.resolution_key)
-        return parsed_elements
 
     def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples.
@@ -178,20 +166,27 @@ class ElementResolver:
         Validate coordinate-system consistency during resolution.
         """
         self._resolved_keys = defaultdict(set)
-        #
         self.request_set.requests_across_samples(self.element_type)
         #
+        request_parser = _ElementParser(
+            self.sdata, self.element_type, self.context, strict=self._strict
+        )
+        annotation_parser = _AnnotationParser(self.sdata)
+        #
         elements = []
-        parser = _AnnotationParser(self.sdata)
         for sampleid, candidate in self.request_set.iter_candidates():
-            elements.extend(self._resolve_candidate(parser, sampleid, candidate))
+            parsed_elements = [
+                annotation_parser.parse_annotations(element, candidate)
+                for element in request_parser.parse_candidate(candidate)
+            ]
+            if parsed_elements:
+                self._resolved_keys[sampleid].add(candidate.request.resolution_key)
+            elements.extend(parsed_elements)
         #
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
-        #
         resolved_context = SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context
         )
-        #
         return elements, resolved_context
 
 
@@ -270,7 +265,7 @@ def resolve_elements(
         The normalized :class:`~spatialdata.SpatialData`, resolved element
         configs, and final :class:`~.SpatialContext`.
 
-    %{sample_elements_support)s
+    %{sample_elements_support}s
     """
     sdata, requests, context = build_element_requests(
         data, sampleid, element_type=element_type, **kwargs

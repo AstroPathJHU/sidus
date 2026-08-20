@@ -236,6 +236,19 @@ def get_sidus_keys(
     return datatype_key, merged_key, sampleid_key, modality_key
 
 
+def is_table_dtype(table: AnnData, dtype: str | None, *, strict: bool = False) -> bool:
+    """Return whether the table is a sidus annotation table.
+
+    Args:
+        table: The table to check.
+        dtype: The dtype to check against.
+        strict: Whether to enforce strict matching.
+    """
+    if strict:
+        return get_sidus_keys(table)[0] is None or get_sidus_keys(table)[0] == dtype
+    return None in (get_sidus_keys(table)[0], dtype) or get_sidus_keys(table)[0] == dtype
+
+
 def get_sampleid(
     table: SpatialData | AnnData, table_name: str | None = None
 ) -> list[str] | None:

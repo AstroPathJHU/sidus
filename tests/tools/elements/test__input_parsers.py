@@ -9,7 +9,7 @@ from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     ElementRequestSet,
-    _ElementInputParser,
+    _InputParser,
     build_element_requests,
 )
 from sidus.tools.elements._types import DataElementType
@@ -19,7 +19,7 @@ from sidus.tools.query._query import Query
 
 
 class TestElementInputParser:
-    """Tests for `_ElementInputParser` data input normalization."""
+    """Tests for `_InputParser` data input normalization."""
 
     @pytest.mark.parametrize(
         ("sdata", "expected_type", "expected_element_types", "expected_element_ids"),
@@ -44,7 +44,7 @@ class TestElementInputParser:
         self, sdata, expected_type, expected_element_types, expected_element_ids
     ):
         """None data becomes an empty SpatialData with explicit ids kept."""
-        data, element_ids = _ElementInputParser.parse_input_data(
+        data, element_ids = _InputParser.parse_input_data(
             sdata, SpatialContext(), **expected_element_ids
         )
 
@@ -53,48 +53,96 @@ class TestElementInputParser:
             assert element_ids[element_type] == expected_id
 
     @pytest.mark.parametrize(
-        ("coordinate_system", "expected"), [(None, True), (False, True), ("test", False)]
+        ("coordinate_system", "expected"),
+        [(None, True), (False, True), ("test", False), (True, True)],
     )
     def test_parse_input_data_skips_filter_when_no_coordinate_system(
         self, mock_sdata, coordinate_system, expected
     ):
         """SpatialData input is not filtered without a coordinate system."""
-        data, _ = _ElementInputParser.parse_input_data(
+        data, _ = _InputParser.parse_input_data(
             mock_sdata, SpatialContext(coordinate_system=coordinate_system)
         )
-        #
         if expected:
             assert data is mock_sdata
         else:
             assert not list(data.images)
             assert not list(data.shapes)
-        #
         assert set(data.tables) == {"test_rna", "dummy"}
 
-    @pytest.mark.parametrize("element_ids", [None, dict.fromkeys(DataElementType)])
-    def test_parse_input_data_registers_direct_data(self, mock_image, element_ids):
-        """Direct data through public parsing fills its element slot."""
-        data, element_ids = _ElementInputParser.parse_input_data(
-            mock_image, SpatialContext(), **(element_ids or {})
-        )
-
+    @pytest.mark.parametrize(
+        ("fixture_name", "expected_type"),
+        [
+            pytest.param("mock_image", DataElementType.IMAGES, id="DataArray -> images"),
+            pytest.param("image_multiscale", DataElementType.IMAGES, id="DataTree -> images"),
+            pytest.param("polygon_small", DataElementType.SHAPES, id="GeoDataFrame -> shapes"),
+            pytest.param("mock_points", DataElementType.POINTS, id="dask DataFrame -> points"),
+            pytest.param("mock_adata", DataElementType.TABLES, id="AnnData -> tables"),
+        ],
+    )
+    def test_parse_input_data_registers_direct_data(
+        self, request: pytest.FixtureRequest, fixture_name: str, expected_type: DataElementType
+    ):
+        """Direct data through public parsing fills its matching element slot."""
+        obj = request.getfixturevalue(fixture_name)
+        data, element_ids = _InputParser.parse_input_data(obj, SpatialContext())
         assert isinstance(data, SpatialData)
-        assert element_ids[DataElementType.IMAGES] is mock_image
+        assert element_ids[expected_type] is obj
 
-    def test_parse_input_data_rejects_direct_data_with_duplicate_id(self, mock_image):
-        """Direct elements cannot also receive an id of type for if mapping."""
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        cs = SpatialContext()
-        with pytest.raises(ValueError, match="Direct element input of type"):
-            _ElementInputParser.parse_input_data(image, cs, {"existing": mock_image})
+    @pytest.mark.parametrize(
+        ("existing", "expected"),
+        [
+            pytest.param("hires", ["hires", "data"], id="string_selector"),
+            pytest.param(["a", "b"], ["a", "b", "data"], id="list_selector"),
+        ],
+    )
+    def test_parse_input_data_combines_direct_data_with_existing_selector(
+        self, existing, expected
+    ):
+        """Direct ``data`` combines with, rather than drops, an existing selector."""
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        _, element_ids = _InputParser.parse_input_data(data, SpatialContext(), images=existing)
+        for item, exp in zip(element_ids[DataElementType.IMAGES], expected, strict=True):
+            to_test = data if exp == "data" else exp
+            assert item == to_test if isinstance(to_test, str) else item is to_test
+
+    @pytest.mark.parametrize(
+        ("existing", "expected"),
+        [
+            pytest.param("mock_image", ["mock_image", "data"], id="direct_array_selector"),
+            pytest.param(
+                "image_multiscale", ["image_multiscale", "data"], id="direct_tree_selector"
+            ),
+        ],
+    )
+    def test_parse_input_data_combines_direct_data_with_existing_direct_selector(
+        self, request: pytest.FixtureRequest, existing, expected
+    ):
+        """Direct ``data`` combines with, rather than drops, an existing selector."""
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        existing = request.getfixturevalue(existing)
+        _, element_ids = _InputParser.parse_input_data(data, SpatialContext(), images=existing)
+        for item, exp in zip(element_ids[DataElementType.IMAGES], expected, strict=True):
+            to_test = data if exp == "data" else request.getfixturevalue(exp)
+            assert item is to_test
+
+    def test_parse_input_data_direct_data_conflicts_with_mapping_selector(
+        self, image_multiscale
+    ):
+        """A ``Mapping`` selector (excluding a ``DataTree`` - above) still conflicts and raises."""
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        with pytest.raises(
+            ValueError, match="Direct element input of type 'DataArray' passed"
+        ):
+            _InputParser.parse_input_data(
+                data, SpatialContext(), images={"existing": image_multiscale}
+            )
 
     def test_parse_direct_element_input_rejects_unsupported_type(self):
         """Unsupported direct element objects raise TypeError."""
         element_ids = dict.fromkeys(DataElementType, None)
-        with pytest.raises(TypeError, match="Expected data to be a SpatialData"):
-            _ElementInputParser._parse_direct_element_input(
-                object(), SpatialContext(), element_ids
-            )
+        with pytest.raises(TypeError, match="Expected SpatialData, AnnData, DataArray"):
+            _InputParser._parse_direct_element_input(object(), element_ids)
 
 
 class TestElementRequestNormalizerNormalize:
@@ -200,6 +248,18 @@ class TestElementRequestNormalizerDirectInput:
         ]
         assert "sampleA_img_images" in sdata
 
+    def test_should_register_sequence_of_direct_elements_with_index_keys(self):
+        """A sequence of direct elements registers each under its own index."""
+        nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        image2 = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        out = nrm.normalize([image, image2], "images")
+
+        assert [r.element_id for r in out] == ["input_0_images", "input_1_images"]
+        assert "input_0_images" in nrm.sdata
+        assert "input_1_images" in nrm.sdata
+
 
 class TestElementRequestNormalizerSamplesElements:
     """Tests for sample/element normalization in request normalizer."""
@@ -213,14 +273,13 @@ class TestElementRequestNormalizerSamplesElements:
 
     def test_normalize_samples_splits_base_and_nested_elements(self):
         """normalize_samples separates sample kwargs from element requests."""
-        sample_base, sample_elements = self.nrm._normalize_samples(
-            {
-                "sampleA": {
-                    "column": "phenotype",
-                    "elements": {"cells": {"element_type": "shapes"}},
-                }
+        sample_input = {
+            "sampleA": {
+                "column": "phenotype",
+                "elements": {"cells": {"element_type": "shapes"}},
             }
-        )
+        }
+        sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
 
         assert list(sample_base) == ["sampleA"]
         assert sample_base["sampleA"].query == Query(column="phenotype")
@@ -229,32 +288,12 @@ class TestElementRequestNormalizerSamplesElements:
                 name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
             )
         ]
-
-    def test_normalize_samples_expands_list_style_sample_mapping(self):
-        """List-style sample mappings use their sampleid as request scope."""
-        sample_input = [
-            {
-                "sampleid": "sampleA",
+        assert sample_input == {
+            "sampleA": {
                 "column": "phenotype",
                 "elements": {"cells": {"element_type": "shapes"}},
             }
-        ]
-
-        sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
-
-        assert sample_base["sampleA"].query == Query(column="phenotype")
-        assert sample_elements == [
-            ElementRequest(
-                name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
-            )
-        ]
-        assert sample_input == [
-            {
-                "sampleid": "sampleA",
-                "column": "phenotype",
-                "elements": {"cells": {"element_type": "shapes"}},
-            }
-        ]
+        }
 
     @pytest.mark.parametrize(
         ("sampleid", "expected", "column"),
@@ -295,7 +334,7 @@ class TestElementRequestNormalizerSamplesElements:
 
     def test_normalize_samples_rejects_mappings_without_sampleid(self):
         """List-style sample mapping configs must include sampleid values."""
-        with pytest.raises(ValueError, match="Unsupported sample request input:"):
+        with pytest.raises(TypeError, match="mappings, strings, ints, a list/tuple, or None"):
             self.nrm.normalize_inputs([{"elements": "cells"}], {})
 
 

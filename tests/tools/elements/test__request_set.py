@@ -47,6 +47,25 @@ class TestElementRequestSet:
         with pytest.raises(ValueError, match="must also correspond to a requested sample"):
             ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
 
+        # A mismatch when sample or element carries a ``None`` sampleid alongside the miss.
+        with pytest.raises(ValueError, match="must also correspond to a requested sample"):
+            ElementRequestSet(
+                sample=[ElementRequest()],
+                element=[ElementRequest(element_type="images")],
+                sample_base={"sampleA": {}},
+            )
+
+    def test_samples_property_does_not_mutate_private_sampleid_cache(self):
+        """Reading `samples` repeatedly must not mutate the private sampleid cache."""
+        request_set = ElementRequestSet(
+            sample=[ElementRequest(sampleid="a")],
+            element=[ElementRequest(element_type="images", sampleid="b")],
+        )
+
+        assert request_set.samples == ("a", "b")
+        assert request_set.samples == ("a", "b")
+        assert request_set._samples_sampleids == {"a"}
+
     def test_candidate_merged_config_uses_documented_precedence(self):
         """Sample-element, sample-base, element, and global configs merge in order."""
         request = ElementRequest(
@@ -82,6 +101,33 @@ class TestElementRequestSet:
             "sample_base": True,
             "sample_element": True,
         }
+
+    @pytest.mark.parametrize(
+        ("key", "value", "kept"),
+        [
+            pytest.param("channels", 0, True, id="channels-zero-kept"),
+            pytest.param("scale", 0, True, id="scale-zero-kept"),
+            pytest.param(
+                "use_autofluorescence", False, True, id="use-autofluorescence-false-kept"
+            ),
+            pytest.param("channels", "", False, id="empty-string-dropped"),
+            pytest.param("channels", {}, False, id="empty-dict-dropped"),
+            pytest.param("channels", [], False, id="empty-list-dropped"),
+            pytest.param("channels", None, False, id="none-dropped"),
+        ],
+    )
+    def test_candidate_merged_config_keeps_falsy_non_empty_values(self, key, value, kept):
+        """Falsy-but-meaningful values (``0``, ``False``) survive the merge."""
+        request = ElementRequest(name="cells", element_type="shapes")
+        candidate = ElementCandidate(
+            request=request,
+            base_config=QueryNormalizer(**{key: value}),
+        )
+
+        if kept:
+            assert candidate.merged_config == {key: value}
+        else:
+            assert key not in candidate.merged_config
 
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
@@ -386,8 +432,14 @@ class TestResolvedValidatorQueries:
         first_candidate.mark_query_attached(
             token[0], first_candidate.candidate_query_index[token]
         )
+        resolved = {None: {first_candidate.request.resolution_key}}
+        with pytest.raises(
+            ValueError, match="Could not find any matching elements for requested element"
+        ):
+            ResolvedValidator.validate(request_set, resolved)
 
-        ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+        resolved = {None: {c.request.resolution_key for _, c in request_set.iter_candidates()}}
+        ResolvedValidator.validate(request_set, resolved)
 
     def test_reports_missing_effective_sources_in_candidate_index_order(self):
         """Diagnostics retain source levels and stable order for missing queries."""
@@ -411,16 +463,13 @@ class TestResolvedValidatorQueries:
         missing = {ConfigurationSource.ELEMENT, ConfigurationSource.SAMPLE_BASE}
 
         self._mark_all_queries_except(request_set, missing)
-
-        # The global ``where`` is shadowed everywhere: each candidate takes
-        # only its highest-precedence level, and every candidate here has one.
         assert {source for source, _ in request_set.candidate_query_index} == {
             ConfigurationSource.SAMPLE_ELEMENT,
             ConfigurationSource.ELEMENT,
             ConfigurationSource.SAMPLE_BASE,
         }
         with pytest.raises(ValueError, match="source input level:'2'"):
-            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+            ResolvedValidator(request_set, defaultdict(set))._validate_queries()
 
     def test_requests_across_samples_resets_query_index_for_new_type_filter(self):
         """A second candidate expansion discards queries for the prior type filter."""
@@ -458,12 +507,12 @@ class TestResolvedValidatorQueries:
         candidate = next(candidate for _, candidate in request_set.iter_candidates())
         (token,) = candidate.candidate_query_index
 
-        with pytest.raises(ValueError, match="were not resolved"):
-            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+        with pytest.raises(ValueError, match="No elements were selected"):
+            ResolvedValidator.validate(request_set, defaultdict(set))
 
         candidate.mark_query_attached(token[0], candidate.candidate_query_index[token])
-
-        assert ResolvedValidator(request_set, defaultdict(set)).validate_queries() is None
+        resolved = {None: candidate.request.resolution_key}
+        assert ResolvedValidator(request_set, resolved)._validate_queries() is None
 
     def test_iter_effective_queries_yields_one_entry_per_level(self):
         """Effective query iteration keeps candidate and level order."""

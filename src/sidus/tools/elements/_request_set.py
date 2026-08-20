@@ -1,7 +1,7 @@
 """Containers for normalized element/sample resolution requests."""
 
 from collections import defaultdict
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Sequence, Sized
 from typing import Any, Self
 from uuid import UUID
 
@@ -64,7 +64,11 @@ class ElementCandidate(BaseModel):
         for c in self.candidate_configs[::-1]:
             if not c.base_config:
                 continue
-            update = {k: v for k, v in c.base_config.items() if v is not None and v}
+            update = {
+                k: v
+                for k, v in c.base_config.items()
+                if v is not None and (not isinstance(v, Sized) or len(v) != 0)
+            }
             out.update(update)
         return out
 
@@ -186,8 +190,10 @@ class ElementRequestSet(BaseModel):
         for sampleid in self.sample_base:
             if any(r.sampleid == sampleid for r in samples):
                 continue
-            sample_string = ", ".join(sorted({s.sampleid for s in self.sample}))
-            element_string = ", ".join(sorted({e.sampleid for e in self.element}))
+            sample_ids = {s.sampleid for s in self.sample}
+            element_ids = {e.sampleid for e in self.element}
+            sample_string = ", ".join(sorted(str(sid) for sid in sample_ids))
+            element_string = ", ".join(sorted(str(eid) for eid in element_ids))
             base = (sampleid, sample_string, element_string)
             raise ValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE % base)
         #
@@ -216,19 +222,18 @@ class ElementRequestSet(BaseModel):
         return self
 
     @property
-    def samples(self) -> tuple[str | None]:
+    def samples(self) -> tuple[str | None, ...]:
         """Return deterministic samples implied by sample/element requests.
 
-        Per-sample base configs do not create requests for samples by
-        themselves; they are validated during initialization and attached
-        to candidates with matching sampleids after the respective
-        sampleid candidates are identified.
+        Per-sample base configs do not create requests for samples by themselves;
+        they are validated during initialization and attached to candidates with
+        matching sampleids after the respective sampleid candidates are identified.
         """
-        samples = self._samples_sampleids
-        samples.update({r.sampleid for r in self.element if r.sampleid is not None})
-        if not samples:
-            return (None,)
-        return tuple(sorted(samples))
+        samples = {
+            *self._samples_sampleids,
+            *(r.sampleid for r in self.element if r.sampleid is not None),
+        }
+        return tuple(sorted(samples)) if samples else (None,)
 
     @property
     def candidates(self) -> dict[str | None, list[ElementCandidate]]:
@@ -275,7 +280,6 @@ class ElementRequestSet(BaseModel):
         neither request has a sample ID.
         """
         right = ElementRequest() if right is None else right
-        #
         return ElementRequest(
             name=name or right.name or left.name,
             element_id=right.element_id or left.element_id,
@@ -313,17 +317,18 @@ class ElementRequestSet(BaseModel):
         for token, _id in candidate.candidate_query_index.items():
             self._candidate_query_index.setdefault(token, (merged.resolution_key, _id))
 
-    def _find_matching_element_request(
+    def _find_matched_element_request(
         self, sampleid: str | None, sample: ElementRequest, elements: list[ElementRequest]
     ) -> ElementRequest | None:
         """Find a compatible element request by name, then element id.
 
-        This allows users to specify element requests that apply to samples by
-        name without needing to know element ids, while still supporting
-        element id-based matching for cases where names are not unique.
+        This allows users to specify element requests that apply to samples by name
+        without needing to know element ids, while still supporting element id-based
+        matching for cases where names are not unique. The match is merged with
+        ``sample`` into one lookup request, so the the keys in the element request
+        fill in any missing values in the sample request if they exist.
         """
         sets = [e for e in elements if self._elements_match(e, sample, 1)]
-        #
         if not sets:
             sets = [e for e in elements if self._elements_match(e, sample, 2)]
         #
@@ -345,7 +350,7 @@ class ElementRequestSet(BaseModel):
                 sample.name is sample.element_id is None
             ):
                 continue
-            matches = self._find_matching_element_request(sampleid, sample, elements)
+            matches = self._find_matched_element_request(sampleid, sample, elements)
             if matches:
                 matched.add((matches.name, matches.element_type))
         return matched
@@ -444,10 +449,27 @@ class ElementRequestSet(BaseModel):
 class ResolvedValidator:
     """A small class to encapsulate the valiation logic for resolved elements."""
 
+    QUERIES_NO_ELEMENTS = "No elements were selected, but queries were requested: %s."
+
+    MISSING_ELEMENTS = (
+        "Could not find any matching elements for requested element "
+        "selectors: %s. The following requested selectors resolved "
+        "to at least one element: %s."
+    )
+    MISSING_QUERIES = "Some queries for requested elements were not resolved: %s."
+
     def __init__(self, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
         """Initialize the validator with a request set."""
         self.request_set = request_set
         self._resolved_keys = resolved_keys
+
+    def _format_missing_queries(self, missing: Sequence) -> str:
+        """Format a list of missing queries into a human-readable string."""
+        return "; ".join(
+            f"source input level:'{idx}' - resolution key:'{resolution_key!r}' "
+            f"- query keys:'{queries}'."
+            for (idx, _), (resolution_key, queries) in missing
+        )
 
     def _validate_requested_elements(
         self,
@@ -457,16 +479,17 @@ class ResolvedValidator:
         ),
     ) -> None:
         """Validate that explicit requested selectors resolved at least once."""
-        #
+        if any(self.request_set.candidate_query_index) and not any(
+            self._resolved_keys.values()
+        ):
+            missing = self._format_missing_queries(
+                self.request_set.candidate_query_index.items()
+            )
+            raise ValueError(self.QUERIES_NO_ELEMENTS % missing)
         missing = tuple(key for key in requested if key not in self._resolved_keys[sampleid])
         if not missing:
             return
-        msg = (
-            "Could not find any matching elements for requested element "
-            f"selectors: {missing}. The following requested selectors resolved "
-            f"to at least one element: {self._resolved_keys[sampleid]}."
-        )
-        raise ValueError(msg)
+        raise ValueError(self.MISSING_ELEMENTS % (missing, self._resolved_keys[sampleid]))
 
     def _iter_resolution_keys(
         self,
@@ -489,17 +512,12 @@ class ResolvedValidator:
                 ),
             )
 
-    def validate_requested_elements(self) -> None:
-        """Validate that explicit requested selectors resolved at least once."""
-        for sampleid, requested in self._iter_resolution_keys():
-            self._validate_requested_elements(sampleid, requested)
+    def _validate_queries(self) -> None:
+        """Validate that attached field queries resolved to a final element.
 
-    def validate_queries(self) -> tuple:
-        """Return attached field queries across candidates in resolution order.
-
-        Returns:
-            A set correspnding to the keys in ``candidate_query_index`` dictionary
-            for the queries that were attached and resolved to an element.
+        Raises:
+            ValueError: If any requested column/where query did not attach to
+                a resolved element.
         """
         resolved_queries = {
             token
@@ -517,16 +535,13 @@ class ResolvedValidator:
         if not missing:
             return
         #
-        details = "; ".join(
-            f"source input level:'{idx}' - resolution key:'{resolution_key!r}' "
-            f"- query keys:'{queries}'."
-            for (idx, _), (resolution_key, queries) in missing
-        )
-        msg = f"Some queries for requested elements were not resolved: {details}."
-        raise ValueError(msg)
+        details = self._format_missing_queries(missing)
+        raise ValueError(self.MISSING_QUERIES % details)
 
     @classmethod
     def validate(cls, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
         """Validate that all requested elements and queries resolved at least once."""
-        cls(request_set, resolved_keys).validate_requested_elements()
-        cls(request_set, resolved_keys).validate_queries()
+        validator = cls(request_set, resolved_keys)
+        for sampleid, requested in validator._iter_resolution_keys():
+            validator._validate_requested_elements(sampleid, requested)
+        validator._validate_queries()

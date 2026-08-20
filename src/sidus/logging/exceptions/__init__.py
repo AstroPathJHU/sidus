@@ -5,10 +5,10 @@ from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValue
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
     DirectElementAssignmentError,
+    DirectTableDtypeMismatchError,
     ElementInputTypeError,
     ElementLookupError,
     ElementTypeError,
-    TableRegionKeyMismatchError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
@@ -29,6 +29,7 @@ __all__ = [
     "CompileLookUpError",
     "CoordinateSystemError",
     "DirectElementAssignmentError",
+    "DirectTableDtypeMismatchError",
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementTypeError",
@@ -40,5 +41,4 @@ __all__ = [
     "RNAAnalysisInputError",
     "SidusTypeError",
     "SidusValueError",
-    "TableRegionKeyMismatchError",
 ]

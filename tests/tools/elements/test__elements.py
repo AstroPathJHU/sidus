@@ -7,6 +7,7 @@ from xarray import DataArray
 
 from sidus.tools.elements._elements import (
     BaseElement,
+    DirectElementRequest,
     ElementRequest,
     ImagesElement,
     ShapesElement,
@@ -132,19 +133,21 @@ class TestElementRequestDirectInput:
             ("images", "sampleA", "0_images", "sampleA_0_images"),
             ("images", None, "0_images", "input_0_images"),
             (None, None, "0_images", "input_0_images"),
+            ("images", 7, 1, "7_1_images"),
+            ("images", None, 1, "input_1_images"),
         ],
     )
     def test_direct_element_key_formats_keys(self, element_type, sampleid, key, expected):
         """Direct element keys depend on sampleid and registration mode."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        out = ElementRequest(
+        out = DirectElementRequest(
             element_type=element_type,
-            element_id=image,
+            element=image,
             name=key,
             sampleid=sampleid,
-            sdata=sdata,
         )
+        out.register(sdata)
         assert out.element_id == expected
         assert expected in sdata
 
@@ -152,25 +155,24 @@ class TestElementRequestDirectInput:
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        with pytest.raises(TypeError, match="a string, mapping"):
-            ElementRequest(
-                element_type="images",
-                element_id=image,
+        with pytest.raises(TypeError, match="Direct element input "):
+            DirectElementRequest(
+                element_type="labels",
+                element=image,
                 name="invalid",
-                sdata=sdata,
-                column=1.5,
-            )
+                kwargs={"column": 1.5},
+            ).register(sdata)
 
         assert "input_invalid_images" not in sdata
 
-        _ = ElementRequest(
-            element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-        )
+        _ = DirectElementRequest(
+            element_type="images", element=image, sampleid="sampleA"
+        ).register(sdata)
 
         with pytest.raises(ValueError, match="The key already exists in the SpatialData"):
-            ElementRequest(
-                element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-            )
+            DirectElementRequest(
+                element_type="images", element=image, sampleid="sampleA"
+            ).register(sdata)
 
 
 class TestLayerHelpers:
