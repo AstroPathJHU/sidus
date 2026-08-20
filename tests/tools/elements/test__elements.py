@@ -285,6 +285,11 @@ class TestLayerHelpers:
         assert req.name == "main"
         assert req.kwargs.base_config["scale"] == pytest.approx(0.5)
 
+    def test_coordinate_system_is_stored_as_element_config(self):
+        """The coordinate_system keyword lands in a non-direct request's config."""
+        req = shape("cells", coordinate_system="cells_cs")
+        assert req.kwargs.base_config == {"coordinate_system": "cells_cs"}
+
     @pytest.mark.parametrize(
         ("helper", "expected_type"),
         [

@@ -40,9 +40,7 @@ class ElementRequest(BaseModel):
     name: str | None = None
     direct: bool = False
     kwargs: QueryNormalizer = Field(default_factory=QueryNormalizer)
-    model_config = ConfigDict(
-        extra="allow", revalidate_instances="always", coerce_numbers_to_str=True
-    )
+    model_config = ConfigDict(extra="allow", coerce_numbers_to_str=True)
 
     @property
     def resolution_key(
@@ -329,11 +327,12 @@ def element_request(
             the SpatialData instance. Requests without a sample ID apply to all samples.
         name: Alias used for downstream processing and labeling. In processing the mapping
             key or sequence index associated with the ``element`` is used.
-        coordinate_system: Coordinate system used to validate direct element objects. If
-            provided, direct elements are validated to ensure they are in the queried
-            coordinate system, if they do have the queried coordinate system an ``Identity``
-            transformation is set. If no coordinate system was provided and the element does
-            not have a transformation, a 'global' transformation is set.
+        coordinate_system: Coordinate system for the request. For direct element objects
+            it drives transform validation at registration: an element that does not
+            carry the coordinate system gets an ``Identity`` transformation for it
+            ("global" when no coordinate system is set). For other requests it is stored
+            as element-level configuration that overrides the shared
+            :class:`~.SpatialContext` value for this element.
         **kwargs: Additional configuration for the request, restricted to the supported
             element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
             (``column``, ``where``, etc.).
@@ -353,6 +352,8 @@ def element_request(
             kwargs=kwargs,
         )
     else:
+        if coordinate_system is not None:
+            kwargs["coordinate_system"] = coordinate_system
         request = ElementRequest(
             element_type=element_type,
             element_id=element_id,

@@ -223,14 +223,15 @@ class _ElementParser:
     ) -> bool:
         """Return whether the table's datatype matches a requested ``dtype`` filter.
 
-        Used to drop a looked-up table when the request's ``dtype`` filter does not
-        match the table's datatype, but raises for a direct table input since silently
-        discarding a user-supplied table would hide the mismatch rather than surface it.
+        Non-direct tables that miss a set ``dtype`` filter are dropped. A direct
+        table without a datatype has the requested ``dtype`` stamped onto it via
+        :func:`~.update_sidus_attrs`, so user-supplied tables need no prior setup;
+        a direct table with a different pre-set datatype raises instead of being
+        silently discarded.
 
         Raises:
             DirectTableDtypeMismatchError: If ``request.direct`` is ``True``, a
-                ``dtype`` filter is set, and the table's datatype is missing or
-                does not match the filter.
+                ``dtype`` filter is set, and the table carries a different datatype.
         """
         dtype = merged.get(DCONST.DTYPE)
         datatype = get_sidus_keys(element)[0]
