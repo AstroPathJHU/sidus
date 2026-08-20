@@ -62,6 +62,7 @@ class TestElementRequestSet:
             element=[ElementRequest(element_type="images", sampleid="b")],
         )
 
+        # pylint: disable=protected-access
         assert request_set.samples == ("a", "b")
         assert request_set.samples == ("a", "b")
         assert request_set._samples_sampleids == {"a"}
@@ -469,6 +470,7 @@ class TestResolvedValidatorQueries:
             ConfigurationSource.SAMPLE_BASE,
         }
         with pytest.raises(ValueError, match="source input level:'2'"):
+            # pylint: disable=protected-access
             ResolvedValidator(request_set, defaultdict(set))._validate_queries()
 
     def test_requests_across_samples_resets_query_index_for_new_type_filter(self):
@@ -512,6 +514,7 @@ class TestResolvedValidatorQueries:
 
         candidate.mark_query_attached(token[0], candidate.candidate_query_index[token])
         resolved = {None: candidate.request.resolution_key}
+        # pylint: disable=protected-access
         assert ResolvedValidator(request_set, resolved)._validate_queries() is None
 
     def test_iter_effective_queries_yields_one_entry_per_level(self):

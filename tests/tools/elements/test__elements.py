@@ -14,11 +14,13 @@ from sidus.tools.elements._elements import (
     SpatialContext,
     TablesElement,
     element_request,
-    image,
     label,
     point,
     shape,
     table,
+)
+from sidus.tools.elements._elements import (
+    image as image_element,
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import QueryNormalizer
@@ -155,8 +157,8 @@ class TestElementRequestDirectInput:
     @pytest.mark.parametrize(
         ("fixture_name", "helper"),
         [
-            ("mock_image", image),
-            ("image_multiscale", image),
+            ("mock_image", image_element),
+            ("image_multiscale", image_element),
             ("polygon_small", shape),
             ("mock_points", point),
             ("mock_adata", table),
@@ -192,11 +194,11 @@ class TestElementRequestDirectInput:
         #
         assert "input_invalid_images" not in sdata
         #
-        _ = DirectElementRequest(
+        DirectElementRequest(
             element_type="images", element=image, sampleid="sampleA"
         ).register(sdata)
         # the same element should not raise, but a new element with the same key should
-        _ = DirectElementRequest(
+        DirectElementRequest(
             element_type="images", element=image, sampleid="sampleA"
         ).register(sdata)
         #
@@ -228,7 +230,7 @@ class TestLayerHelpers:
     @pytest.mark.parametrize(
         ("helper", "expected_type"),
         [
-            (image, DataElementType.IMAGES),
+            (image_element, DataElementType.IMAGES),
             (shape, DataElementType.SHAPES),
             (point, DataElementType.POINTS),
             (label, DataElementType.LABELS),
@@ -243,7 +245,7 @@ class TestLayerHelpers:
     def test_direct_element_with_a_layer_request(self):
         """Duplicate generated direct element keys raise ValueError."""
         image_data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        request = image(element_id=image_data, sampleid="sampleA", name="main")
+        request = image_element(element_id=image_data, sampleid="sampleA", name="main")
         assert request.element_type == "images"
         assert request.name == "main"
         assert request.sampleid == "sampleA"

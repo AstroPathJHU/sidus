@@ -669,7 +669,7 @@ class SpatialContext:
         element_ids = [
             e.element_id for e in elements if e.element_type != DataElementType.TABLES
         ]
-        #
+        # pylint: disable=protected-access
         context_coordinate_system = (
             context._coordinate_system if context else coordinate_system  # noqa: SLF001
         )
