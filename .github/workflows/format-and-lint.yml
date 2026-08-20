@@ -28,3 +28,5 @@ jobs:
       run: uv run --locked flake8 .
     - name: Lint code with pylint
       run: uv run --locked pylint src/
+    - name: Check with ruff
+      run: uv run --locked ruff check src tests

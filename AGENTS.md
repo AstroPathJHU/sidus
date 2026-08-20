@@ -26,7 +26,9 @@ The project is `uv` managed; always run tools with `uv run ...`.
   - Skip slow tests: `uv run pytest tests -m "not slow"`.
   - Warnings are errors (`filterwarnings = error`); add a targeted `ignore:` entry in `pyproject.toml` rather than suppressing in code.
   - Coverage: `uv run pytest tests --cov=src/sidus`.
-- Format/lint (what CI runs on PRs to `main`): `uv run black src/sidus --check`, `uv run flake8 .`, `uv run pylint src/`; pre-commit also runs `ruff check` / `ruff format` on `src/` and `tests/`. Line length is 95 (black/ruff), 100 (pylint/flake8).
+- Format/lint: 
+  - what CI runs on PRs to `main`: `uv run black src/sidus --check`, `uv run flake8 .`, `uv run pylint src/`, `uv run ruff check src tests`
+  - pre-commit also runs `ruff check` / `ruff format` on `src/` and `tests/`. Line length is 95 (black/ruff), 100 (pylint/flake8).
 - Run the smallest suite of tests for code affected by the change. Only run the full suite unless changes impact multiple sources across the package.
 - Do not try to build the documentation unless specifically requested (10-20 minute build time). Docs are auto-api & sphinx - use Google docstrings.
 
