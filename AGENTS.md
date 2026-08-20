@@ -8,10 +8,10 @@ Use these rules for work in this repository.
 
 ## Skills to invoke
 
-- `sidus-python-conventions`: Python conventions and best practices. Use if additional formatting changes are required.
+- `sidus-python-conventions`: preferred Python conventions and best practices.
 - `sidus-documentation`: documentation conventions and best practices. Includes type hint guidelines.
 - `sidus-pytest-conventions`: test documentation, pytest fixtures, data factories, synchronous Dask tests, mocking boundaries, and test docstrings (precedence over `sidus-documentation` for test docstrings).
-- `create-example-notebook`: Use when creating example notebooks for the package documentation.
+- `create-example-notebook`: use when creating example notebooks for the package documentation.
 - `sidus-deprecation-decorator`: deprecation decorators and warning transport.
 - `spatial-coordinate-systems`: spatial extents, coordinate systems, raster grids, transforms, pixel-center conventions, and resampling domains.
 - Loader work (`src/sidus/io/`): repo skill `.agents/skills/sidus-loader-modality`.
@@ -42,7 +42,7 @@ The project is `uv` managed; always run tools with `uv run ...`.
   - `src/sidus/preprocessing`
   - `src/sidus/shared`
   - `src/sidus/logging`
-- Package import intentionally imports `sidus.shared._spatialdata_patch` from `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove, delay, or make this import optional unless the package design changes.
+- Package import intentionally imports `sidus.shared._spatialdata_patch` from `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove, delay, or make this import optional unless the package design changes. Enables support for non-linear spatial transformations.
 
 ## Data flow across subpackages
 
@@ -72,3 +72,7 @@ The project is `uv` managed; always run tools with `uv run ...`.
 ## Finish criteria
 
 Before completing a code change, verify that naming conventions, sidus table attrs, public wrappers, tests, and related documentation still agree.
+
+## Memory
+
+Context for active work is in `.claude/memories/` and plans in `.claude/plans/`. When anything in the memories state changes the main agent should update memories and/or plans before completing the task.
