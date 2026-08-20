@@ -65,8 +65,9 @@ invariant, not the count.
 
 ## Commands (repo root, always via uv)
 
-- Tests: `uv run pytest tests/tools/query -q` — baseline **340 passed** (after
-  the §6 entry-point ownership pass, uncommitted on top of 882620e).
+- Tests: `uv run pytest tests/tools/query -q` — baseline **334 passed**
+  (re-verified 2026-08-20; the §6 entry-point ownership pass is committed, and
+  the older 340 count is stale).
 - Doctests: `uv run pytest src/sidus/tools/query -q` — all pass is the invariant.
 - Coverage: `uv run pytest tests/tools/query --cov=src/sidus/tools/query
   --cov-report=term-missing -q` — MUST use the path form; the module form imports

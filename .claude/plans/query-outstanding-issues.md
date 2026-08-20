@@ -201,13 +201,14 @@ fine; trim the long docstrings (`TestIsLogical`, module intros) only.
 After the pass: re-run pylint (`useless-suppression` is enabled — re-check
 `# pylint: disable` headers still apply), coverage, and doctests.
 
-## 6. Entry-point ownership pass — EXECUTED (2026-08-14, uncommitted)
+## 6. Entry-point ownership pass — EXECUTED AND COMMITTED
 
-Applied and verified on top of 882620e: suite 390 → **340 tests**, test files
-2,962 → 2,655 lines, all green; 24 doctests; ruff clean; pylint 10.00; coverage
-99% with only the intentional misses (`_anndata.py` back to 100% — the §5-lost
-lines 571/600-601 and the join `MIXED_AXIS` raise were re-pinned at the backend,
-`_query.py:196` at the facade). Awaiting Ben's diff review; original spec below.
+Applied and verified on top of 882620e, since committed (in history at baeaf74;
+re-verified 2026-08-20): suite 390 → **334 tests** (340 at hand-off, six more
+consolidated before commit), all green; 24 doctests; ruff clean; pylint 10.00;
+coverage 99% with only the intentional misses (`_anndata.py` back to 100% — the
+§5-lost lines 571/600-601 and the join `MIXED_AXIS` raise were re-pinned at the
+backend, `_query.py:196` at the facade). Original spec below.
 
 Full spec: `~/.claude/plans/i-want-you-to-vast-dijkstra.md`. Root cause of the
 remaining bloat: every entry point into the execution layer re-tests the full

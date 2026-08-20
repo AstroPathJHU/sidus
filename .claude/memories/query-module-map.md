@@ -7,12 +7,14 @@ metadata:
 
 # Query module map (`src/sidus/tools/query/`)
 
-Backend-neutral query engine for tables. Baseline: 882620e + the uncommitted §6
-entry-point ownership pass (2026-08-14): **340 tests + 24 doctests green**, ruff
-clean, pylint 10.00, 99% coverage with only the intentional misses (`_expr.py`
-147/613-614, `_query.py` 153; `_anndata.py` back to 100%). Outstanding work:
-`.claude/plans/query-outstanding-issues.md` (single active plan; §6 executed,
-awaiting Ben's review of the diff).
+Backend-neutral query engine for tables. Baseline (re-verified 2026-08-20, §6
+entry-point ownership pass now committed; HEAD baeaf74 on `annotations-update`):
+**334 tests + 24 doctests green** (the 340 in pre-commit notes is stale — six
+tests were consolidated before commit), ruff clean, pylint 10.00, 99% coverage
+with only the intentional misses (`_expr.py` 147/613-614, `_query.py` 153;
+`_anndata.py` at 100%). Active work: `.claude/plans/annotated-query-join.md`
+(Stage 0 = rename logical `Join` → `Logical`); older ledger:
+`.claude/plans/query-outstanding-issues.md`.
 
 **Design rule (Ben, settled — do not reopen):** raw input grammar and prebuilt
 IR/dsl nodes are **either-or** per entry, with one opening: a prebuilt `Projection`

@@ -29,7 +29,8 @@ spatial element held as a frame) — never AnnData `obs`/`var`. Everything "spat
 it; entry points test only what they add. Lint: `uv run ruff check`, `uv run pylint` (`too-many-lines`=1000;
 `_expr.py` is 924 lines, `backends/_anndata.py` 972 — add nothing bulky, never add a disable). Sphinx is
 nitpicky with autoapi: every `:class:`~.X`` must resolve. Baseline: `uv run pytest tests/tools/query
-tests/tools/handlers/test__annotated.py tests/tools/elements/test__request_parsers.py -q` → 381 passed.
+tests/tools/handlers/test__annotated.py tests/tools/elements/test__request_parsers.py -q` → 381 passed
+(re-verified 2026-08-20; `tests/tools/query` alone is 334, not the 340 in pre-commit notes).
 Ben reviews each stage's diff before commit (never commit unprompted); one stage = one branch/commit.
 
 **Fixed contracts (do not change).**
@@ -122,31 +123,45 @@ Ben reviews each stage's diff before commit (never commit unprompted); one stage
 Per stage: tests green → ruff/pylint clean on touched files → hand-off note appended to §13 of the repo
 copy → Ben reviews → commit.
 ## 3. Stage 0 — rename the logical combinator `Join` → `Logical`
-Pure rename + doc/cross-ref sweep; behavior identical.
+Pure rename + doc/cross-ref sweep; behavior identical for in-memory use. Acknowledged wire-format
+change: the serialized `kind` discriminator for logical nodes goes `"join"` → `"logical"`, and Stage 1
+re-uses `"join"` for the relational node, so an externally persisted or user-written
+`{"kind": "join", ...}` mapping changes meaning across the two stages (accepted pre-1.0; nothing in
+the repo persists serialized plans).
 
 `tools/query/_expr.py`: `_ClauseT.JOIN="join"` (`:64`) → `LOGICAL="logical"` (Stage 1 re-adds `JOIN`);
+fix the `_ClauseT` docstring (`:51-57`), which wrongly names `_SelectClauseT` (pre-existing copy-paste);
 `walk_filtered` annotation (`:131`); `PredicateExpression.__and__/__or__/__invert__` (`:432-442`) build
 `Logical`; `class Join(PredicateExpression)` (`:671`) → `class Logical`, `kind: Literal[_ClauseT.LOGICAL]`,
 `_normalize_join` → `_normalize_operator`; keep the method name `safe_join` and its doctests (`Logical.safe_join`)
 — option: rename to `Logical.combine` if Ben prefers, callers are only `Select._normalize_clause` (`:869-870`),
 `_parser.py:102,132,134,168`, `_query.py:397`; unions (`:912-921`) `Predicate = Where | Logical | Agg`,
 `Expression = Column | Alias | Where | Logical | Agg`; `model_rebuild` tuple (`:923`).
-`_types.py` docstrings (`:62,67`); `_parser.py` import (`:27`), `safe_join` sites, docstrings (`:8,124`);
+`_types.py` docstrings (`:19` "a boolean join" → "a boolean logical operation", `:62,67`); `_parser.py` import (`:27`), `safe_join` sites, docstrings (`:8,124`);
 `_query.py` import (`:36`), `_clause_labels` (`:197`), `walk_query` annotation (`:259`), `masks_from_query`
 (`:397`), docstrings ("a logical node flattens"); `_compiler.py` import (`:23`), `compile_join` (`:176-182`) →
 `compile_logical(self, expr: Logical)`; `backends/_anndata.py` import (`:30`), `compile_join` (`:771`) →
 `compile_logical` (keep "join axis" wording — it names the key axis); `dsl.py` `join()` (`:168-187`) →
 `logical(operands, operator=LogicalOperator.AND)`, `and_/or_/not_` return `Logical`; `__init__.py` exports
 `Logical`/`logical` (drop `Join`/`join`), module docstring (`:4`); `.claude/memories/query-module-map.md`.
-Sweep: `grep -rn -E "\bJoin\b|\bjoin\(|compile_join" src/sidus/tools/query tests/tools/query` → no hits.
+Sweep (two passes; the grep is a completion check, not the work list):
+(1) `grep -rn -E "\bJoin\b|compile_join|\bjoin\(|['\"]join['\"]" src/sidus/tools/query tests/tools/query`
+→ zero hits — also catches the `"join"` string literals the old regex missed (kind params at
+`test__expr.py:527,537`, `test__compiler.py:176`, the `test_dsl.py:109` sentinel, `__all__` entries) and
+bare `join` imports fail collection anyway; `safe_join` deliberately does not match.
+(2) `grep -rn -E "\bjoin\b" src/sidus/tools/query tests/tools/query` → remaining hits reviewed by eye:
+only kept prose may survive ("join axis" wording in `backends/`, "OR-joins"/"AND-joins" verb docstrings).
+Then `uv run pytest tests/tools/query --collect-only -q` proves imports resolve.
 
 Tests (rename only): `tests/tools/query/test__expr.py` (`:22,42,332-336,373,483,527-537` — expected names
 "Logical"/"logical", `TestJoinConstruction` → `TestLogicalConstruction`, `TestSafeJoin` keeps its name),
-`test__parser.py:19,126,141`, `test__query.py:12,184`, `test__compiler.py:16,50-53,176`, `test_dsl.py:5,7,
+`test__types.py:40` ("a boolean join" → "a boolean logical operation"), `test__parser.py:19,126,141`,
+`test__query.py:12,184`, `test__compiler.py:16,50-53,176`, `test_dsl.py:5,7,
 47-80,109`, `backends/test__anndata.py:562` (`TestJoinEvaluation` → `TestLogicalEvaluation`; docstrings at
 `:516-519,581,617-622` say "logical").
 
-Verify: `uv run pytest tests/tools/query -q` (340 passed, unchanged); `uv run pytest src/sidus/tools/query -q`
+Verify: `uv run pytest tests/tools/query -q` (334 passed, unchanged — 340 in older notes is stale; six
+tests were consolidated before the §6 pass was committed); `uv run pytest src/sidus/tools/query -q`
 (doctests); `uv run pytest tests/tools/elements tests/tools/handlers tests/plotting/_spatial -q`;
 `uv run ruff check src/sidus/tools/query tests/tools/query`; `uv run pylint src/sidus/tools/query tests/tools/query`.
 
