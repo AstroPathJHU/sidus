@@ -18,7 +18,7 @@ from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._types import BBoxInputType, ElementType
-from sidus.tools.elements._types import ELEMENT_PROPERTY_REGISTRY, DataElementType
+from sidus.tools.elements._types import DataElementType, validate_element_properties
 from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._spatial import (
     BBox,
@@ -131,21 +131,19 @@ class ElementRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_kwargs_as_element_properties(self) -> Self:
-        """Validate that the kwargs are valid element properties."""
-        invalid = sorted(
-            {key for key in self.kwargs.base_config if key not in ELEMENT_PROPERTY_REGISTRY}
-        )
-        if invalid:
-            msg = (
-                f"Invalid element properties: {', '.join(invalid)} "
-                f"for element type '{self.element_type}'."
-            )
-            raise ValueError(msg)
+        """Validate that the kwargs are supported element properties."""
+        validate_element_properties(self.kwargs.base_config, self.element_type)
         return self
 
 
 class DirectElementRequest:
-    """Context manager to register a direct element in a SpatialData instance."""
+    """Request wrapping a direct element object for element resolution.
+
+    Carries the element object plus request metadata, and registers the element
+    into a :class:`~spatialdata.SpatialData` instance under a generated key
+    during normalization. Transformations are validated and stamped at
+    registration.
+    """
 
     def __init__(
         self,
@@ -165,8 +163,8 @@ class DirectElementRequest:
         if isinstance(element, Mapping) and not isinstance(element, ElementType):
             if element_kwargs:
                 msg = (
-                    "Direct element input pass as a mapping and have additional kwargs. "
-                    f"Got {element} and {element_kwargs}."
+                    "Direct element input passed as a mapping cannot also have "
+                    f"additional kwargs. Got {element} and {element_kwargs}."
                 )
                 raise ValueError(msg)
             element_kwargs = dict(element)
@@ -177,32 +175,36 @@ class DirectElementRequest:
         self.element = element
         self._sampleid = sampleid
         self._name = name
+        self.coordinate_system = coordinate_system
         self.element_type = DataElementType.from_data(element, element_type, validate=True)
-        _validate_transform_attrs(self.element, coordinate_system=coordinate_system)
+        validate_element_properties(element_kwargs, self.element_type)
         self.kwargs = element_kwargs
 
     @property
     def name(self) -> str | None:
         """Return the name for this direct element.
 
-        If the name is a string, it is used as the suffix for the element ID. Otherwise,
-        the element type is appended for whatever is provided (replacing ``None``
-        with '0'), with the assumption that an integer is an index for the element.
+        A string name is used as the full element-ID suffix. Otherwise the element
+        type is appended to the provided value (replacing ``None`` with '0'), with
+        the assumption that an integer is an index for the element. The ``tables``
+        type uses the singular ``table`` suffix.
 
         Raises:
-            TypeError: If the name is not a ``None``, a string or an integer.
+            TypeError: If the name is not ``None``, a string, or an integer.
         """
         if self._name is not None and not isinstance(self._name, str | int):
             msg = f"Direct element name must be a string or integer. Got {self._name}."
             raise TypeError(msg)
-        if self._name is not None and isinstance(self._name, str):
+        if isinstance(self._name, str):
             return self._name
         etypeid = (
             f"0_{self.element_type}"
             if self._name is None
             else f"{self._name}_{self.element_type}"
         )
-        return etypeid if self.element_type != "tables" else etypeid.replace("s", "")
+        if self.element_type == DataElementType.TABLES:
+            etypeid = etypeid.removesuffix("s")
+        return etypeid
 
     @property
     def sampleid(self) -> str | None:
@@ -233,28 +235,56 @@ class DirectElementRequest:
             kwargs=self.kwargs,
         )
 
-    def register(self, sdata: SpatialData) -> None:
-        """Register the direct element in the SpatialData instance.
-
-        Args:
-            sdata: The SpatialData instance to register the element in.
-        """
-        if self.element_id in sdata and sdata[self.element_id] is not self.element:
-            raise DirectElementAssignmentError(self.element_type, self.element_id)
-        sdata[self.element_id] = self.element
-
     def with_context(
-        self, sampleid: str | None = None, name: str | None = None, **kwargs: Mapping[str, Any]
+        self,
+        sampleid: str | int | None = None,
+        name: str | int | None = None,
+        *,
+        coordinate_system: str | bool | None = None,
+        **kwargs,
     ) -> Self:
-        """Return a new DirectElementRequest with updated kwargs."""
-        element_kwargs = dict(kwargs)
+        """Return a new request with context values filling unset fields.
+
+        Follows the :class:`~.ElementRequest` merge rules: this request's own
+        ``sampleid``, ``name``, and ``coordinate_system`` win over the context
+        values, while context ``kwargs`` override this request's kwargs.
+        """
         return DirectElementRequest(
             element_type=self.element_type,
             element=self.element,
-            sampleid=sampleid or self._sampleid,
-            name=name or self._name,
-            kwargs={**self.kwargs, **element_kwargs},
+            sampleid=self._sampleid if self._sampleid is not None else sampleid,
+            name=self._name if self._name is not None else name,
+            coordinate_system=(
+                self.coordinate_system
+                if self.coordinate_system is not None
+                else coordinate_system
+            ),
+            kwargs={**self.kwargs, **kwargs},
         )
+
+    def register(
+        self, sdata: SpatialData, *, coordinate_system: str | bool | None = None
+    ) -> None:
+        """Register the direct element in the SpatialData instance.
+
+        Transformations are validated before registration: when the element does
+        not carry the effective coordinate system, an ``Identity`` transformation
+        is stamped for it ("global" when no coordinate system is set).
+
+        Args:
+            sdata: The SpatialData instance to register the element in.
+            coordinate_system: Fallback coordinate system used when this request
+                does not carry one of its own.
+        """
+        if self.element_id in sdata and sdata[self.element_id] is not self.element:
+            raise DirectElementAssignmentError(self.element_type, self.element_id)
+        coordinate_system = (
+            self.coordinate_system if self.coordinate_system is not None else coordinate_system
+        )
+        if isinstance(coordinate_system, bool):
+            coordinate_system = None
+        _validate_transform_attrs(self.element, coordinate_system=coordinate_system)
+        sdata[self.element_id] = self.element
 
 
 def is_direct_element_input(
@@ -273,6 +303,8 @@ def element_request(
     ) = None,
     sampleid: str | int | None = None,
     name: str | int | None = None,
+    *,
+    coordinate_system: str | bool | None = None,
     **kwargs,
 ) -> ElementRequest | DirectElementRequest:
     """Create an :class:`~.ElementRequest` for a SpatialData element.
@@ -288,30 +320,27 @@ def element_request(
         element_type: Element type, which may be used for disambiguation during resolution.
             Multi-typed requests are forced to ``None`` because element ids are unique in
             :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
-        element_id: key, suffix, identifier, direct element object, or mapping of
-            element-specific configuration.
+        element_id: Key, suffix, identifier, direct element object, or mapping of
+            element-specific configuration. Direct element objects (and mappings carrying
+            an ``"element"`` key) build a :class:`~.DirectElementRequest`, which is
+            registered into the resolver's :class:`~spatialdata.SpatialData` under a
+            generated key during normalization.
         sampleid: Sampleid for the request, used as an optional prefix for element lookup in
             the SpatialData instance. Requests without a sample ID apply to all samples.
         name: Alias used for downstream processing and labeling. In processing the mapping
             key or sequence index associated with the ``element`` is used.
-        direct: Whether this request came from a direct element object rather than an element
-            key lookup in an existing container.
-        sdata: SpatialData instance used to register direct element objects. If provided,
-            direct elements are added to ``sdata`` and ``element`` is set to a generated key
-            using the detected element type.
         coordinate_system: Coordinate system used to validate direct element objects. If
             provided, direct elements are validated to ensure they are in the queried
             coordinate system, if they do have the queried coordinate system an ``Identity``
             transformation is set. If no coordinate system was provided and the element does
             not have a transformation, a 'global' transformation is set.
-        use_keys: Whether scalar ``element`` input should use ``name`` in their ``name``
-            field. Sequence-style parsing sets this to ``False`` so the ``element`` is also
-            the ``name``. Used during configuration.
-        **kwargs: Additional keyword arguments to include in the request. These are skipped for
-            configuration. Additional kwargs include ``column``, ``where``, ``bbox``.
+        **kwargs: Additional configuration for the request, restricted to the supported
+            element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
+            (``column``, ``where``, etc.).
 
     Returns:
-        A normalized :class:`~.ElementRequest` to be resolved against a
+        A normalized :class:`~.ElementRequest`, or a :class:`~.DirectElementRequest` for
+        direct element objects, to be resolved against a
         :class:`~spatialdata.SpatialData` instance by the :class:`~.ElementResolver`.
     """
     if is_direct_element_input(element_id):
@@ -320,7 +349,8 @@ def element_request(
             element=element_id,
             sampleid=sampleid,
             name=name,
-            **kwargs,
+            coordinate_system=coordinate_system,
+            kwargs=kwargs,
         )
     else:
         request = ElementRequest(

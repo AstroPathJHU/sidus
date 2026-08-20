@@ -1,7 +1,9 @@
 """tests for tools.elements._resolver."""
 
+import dask.array as da
 import pytest
 from spatialdata.transformations import Identity, set_transformation
+from xarray import DataArray
 
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -153,6 +155,16 @@ class TestResolverRequestWorkflow:
         """No sample/element selectors gives a no-selection error, not an unresolved-query."""
         with pytest.raises(ValueError, match="No elements were selected"):
             resolve_elements(mock_sdata, element_type=["shapes"], column="phenotype")
+
+    def test_resolve_elements_accepts_prebuilt_direct_request_with_coordinate_system(self):
+        """A prebuilt direct request resolves like its raw-element spelling."""
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        _, elements, context = resolve_elements(
+            None, images=image(element_id=data), coordinate_system="mycs", strict=False
+        )
+
+        assert [element.element_id for element in elements] == ["input_0_images"]
+        assert context.coordinate_system == "mycs"
 
     def test_resolve_elements_should_return_resolved_tuple(self, mock_sdata_image):
         """Public wrapper should return sdata, elements, and context."""

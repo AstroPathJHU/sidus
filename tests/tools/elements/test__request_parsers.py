@@ -4,6 +4,7 @@ import pytest
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import DirectTableDtypeMismatchError
+from sidus.shared._constants import SIDUSCONST
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
@@ -265,6 +266,17 @@ class TestElementParser:
             assert out == TablesElement(**expected)
             assert "coordinate_system" not in out.kwargs
             assert "bbox" not in out.kwargs
+
+    def test_direct_table_without_datatype_raises_for_a_dtype_filter(self, mock_sdata):
+        """A direct table missing a datatype fails a set ``dtype`` filter."""
+        table_attrs = mock_sdata["test_rna"].uns[SIDUSCONST.ATTRS_KEY]
+        table_attrs[SIDUSCONST.DATATYPE_KEY] = None
+        candidate = self._element_candidate(
+            sample={"element_id": "test_rna", "element_type": "tables", "direct": True},
+            base_config={"dtype": "rna"},
+        )
+        with pytest.raises(DirectTableDtypeMismatchError, match="test_rna"):
+            self._parse_element_candidate(mock_sdata, "test_rna", candidate)
 
     def test_parse_table_keeps_selected_table_when_column_does_not_apply(self, mock_sdata):
         """A query miss leaves a selector-matched output table selected."""

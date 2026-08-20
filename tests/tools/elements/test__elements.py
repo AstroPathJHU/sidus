@@ -3,6 +3,7 @@
 import dask.array as da
 import pytest
 from spatialdata import SpatialData
+from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
 from sidus.tools.elements._elements import (
@@ -124,6 +125,13 @@ class TestElementRequestParser:
         with pytest.raises(TypeError, match="Invalid input type for 'element'"):
             ElementRequest(element_type="tables", element_id=object(), name="cells")
 
+    def test_should_raise_for_unsupported_element_property(self):
+        """Kwargs outside the element property registry and query keys raise."""
+        with pytest.raises(
+            ValueError, match="Invalid element properties: foo for element type 'shapes'"
+        ):
+            ElementRequest(element_type="shapes", element_id="cells", foo=1)
+
 
 class TestElementRequestDirectInput:
     """Coverage for direct ElementRequest parsing."""
@@ -207,6 +215,56 @@ class TestElementRequestDirectInput:
             DirectElementRequest(
                 element_type="images", element=image_2, sampleid="sampleA"
             ).register(sdata)
+
+    def test_direct_table_key_uses_singular_table_suffix(self, mock_adata):
+        """Generated direct table keys use the singular ``table`` suffix."""
+        out = DirectElementRequest(element_type="tables", element=mock_adata)
+        assert out.element_id == "input_0_table"
+
+    @pytest.mark.parametrize(
+        ("own", "fallback", "expected"),
+        [
+            ("own_cs", "context_cs", "own_cs"),
+            (None, "context_cs", "context_cs"),
+            (None, None, "global"),
+        ],
+        ids=["own wins", "fallback fills", "global default"],
+    )
+    def test_register_stamps_the_effective_coordinate_system(self, own, fallback, expected):
+        """The request's own coordinate system wins over the register fallback."""
+        sdata = SpatialData()
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        out = DirectElementRequest(element_type="images", element=image, coordinate_system=own)
+        out.register(sdata, coordinate_system=fallback)
+        assert set(get_transformation(sdata[out.element_id], get_all=True)) == {expected}
+
+    def test_with_context_own_fields_win_and_unset_fields_fill(self):
+        """`with_context` keeps own fields, fills unset ones, and merges kwargs."""
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        named = DirectElementRequest(
+            element_type="images",
+            element=image,
+            sampleid="own_sample",
+            name="own_name",
+            coordinate_system="own_cs",
+            kwargs={"scale": 0},
+        )
+        kept = named.with_context(sampleid="ctx", name=2, coordinate_system="ctx_cs")
+        assert kept.resolution_key == named.resolution_key
+        assert kept.coordinate_system == "own_cs"
+        #
+        filled = DirectElementRequest(element_type="images", element=image).with_context(
+            sampleid="ctx", name=2, coordinate_system="ctx_cs", scale=1
+        )
+        assert filled.element_id == "ctx_2_images"
+        assert filled.coordinate_system == "ctx_cs"
+        assert filled.kwargs == {"scale": 1}
+
+    def test_should_raise_for_unsupported_direct_element_property(self):
+        """Unsupported direct-request kwargs raise at construction."""
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            DirectElementRequest(element_type="images", element=image, kwargs={"foo": 1})
 
 
 class TestLayerHelpers:

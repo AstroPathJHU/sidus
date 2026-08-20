@@ -73,7 +73,7 @@ class ElementResolver:
                     "B": {"elements": ["cells"]},
                 },
                 shapes={
-                    "cells": {"foo": "bar"},
+                    "cells": {"bbox": (0, 10, 0, 10)},
                 },
             )
             elements, context = resolver.resolve()
@@ -152,7 +152,7 @@ class ElementResolver:
             request: The element request to add.
         """
         if isinstance(request, DirectElementRequest):
-            request.register(self.sdata)
+            request.register(self.sdata, coordinate_system=self.context.coordinate_system)
             request = request.request
         self.request_set.element.append(request)
         return self
@@ -255,8 +255,9 @@ def resolve_elements(
         %{where}s
         strict: If ``False``, return all elements of ``element_type`` when
             neither ``sampleid`` nor an element identifier is provided.
-        **kwargs: Additional keyword arguments passed through as properties to
-            the selected elements (BBox, Scale, Channels, etc.).
+        **kwargs: Additional configuration applied to the selected elements,
+            restricted to the supported element properties (``scale``, ``channels``,
+            etc.) and query keys.
 
     Returns:
         The normalized :class:`~spatialdata.SpatialData`, resolved element

@@ -29,6 +29,7 @@ from sidus.utils._tables import (
     concat_tables,
     get_sampleid,
     get_sidus_keys,
+    is_table_dtype,
     rename_table_with_sampleid,
     update_sidus_attrs,
 )
@@ -262,6 +263,31 @@ class TestSidusAttrsTools:
         with pytest.raises(TypeError) as exc_info:
             get_sidus_keys(SpatialData())
         assert "update_sidus_attrs" not in str(exc_info.value)
+
+
+class TestIsTableDtype:
+    """Tests for `is_table_dtype` datatype-filter matching."""
+
+    @pytest.mark.parametrize(
+        ("datatype", "dtype", "strict", "expected"),
+        [
+            ("rna", "rna", False, True),
+            ("rna", "protein", False, False),
+            ("rna", None, False, True),
+            (None, "rna", False, True),
+            ("rna", "rna", True, True),
+            ("rna", "protein", True, False),
+            (None, "rna", True, False),
+            (None, None, True, True),
+        ],
+    )
+    def test_matches_table_datatype_against_dtype_filter(
+        self, datatype, dtype, strict, expected
+    ):
+        """None matches as a wildcard; strict fails a missing datatype for a set filter."""
+        table = AnnData(obs=pd.DataFrame(index=["a", "b"]))
+        update_sidus_attrs(table, datatype=datatype)
+        assert is_table_dtype(table, dtype, strict=strict) is expected
 
 
 class TestGetOneTableValueKey:

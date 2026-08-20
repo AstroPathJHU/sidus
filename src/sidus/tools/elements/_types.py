@@ -1,6 +1,6 @@
 """Common base types for the elements module."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, Self
@@ -171,7 +171,7 @@ class ElementProperty:
     update_scope: UpdateScope
     parser: Callable[[Any], Any] = field(default=lambda x: x)
 
-    def parse_scope(self, update_scope: UpdateScope) -> UpdateScope:
+    def parse_scope(self, update_scope: UpdateScope | None) -> UpdateScope:
         """Return the effective scope for this property."""
         return self.update_scope if update_scope is None else UpdateScope(update_scope)
 
@@ -200,3 +200,29 @@ ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
     ),
     "dtype": ElementProperty(name="dtype", update_scope=UpdateScope.ELEMENT),
 }
+
+
+def validate_element_properties(
+    config: Mapping[str, Any] | None,
+    element_type: DataElementType | str | None = None,
+) -> None:
+    """Validate that config keys are supported element properties or query keys.
+
+    Args:
+        config: Raw or normalized configuration mapping to validate. Keys must
+            be in :data:`~.ELEMENT_PROPERTY_REGISTRY` or
+            :attr:`~.Query.QUERY_KEYS`. ``None`` is treated as empty.
+        element_type: Optional element type used for error context.
+
+    Raises:
+        ValueError: If any key is not a supported element property or query key.
+    """
+    invalid = sorted(
+        key
+        for key in (config or {})
+        if key not in ELEMENT_PROPERTY_REGISTRY and key not in Query.QUERY_KEYS
+    )
+    if invalid:
+        context = "" if element_type is None else f" for element type '{element_type}'"
+        msg = f"Invalid element properties: {', '.join(invalid)}{context}."
+        raise ValueError(msg)

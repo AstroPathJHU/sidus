@@ -19,7 +19,7 @@ from sidus.tools.elements._elements import (
     is_direct_element_input,
 )
 from sidus.tools.elements._request_set import ElementRequestSet
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import DataElementType, validate_element_properties
 from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._utils import _as_list, _is_seq
 
@@ -194,7 +194,9 @@ class ElementRequestNormalizer:
     ) -> ElementRequest | DirectElementRequest:
         """Normalize a single element input into an element request."""
         if isinstance(element, DirectElementRequest):
-            return element.with_context(sampleid=sampleid, name=name)
+            return element.with_context(
+                sampleid=sampleid, name=name, coordinate_system=self._coordinate_system
+            )
         if is_direct_element_input(element):
             return DirectElementRequest(
                 element_type=element_type,
@@ -264,7 +266,7 @@ class ElementRequestNormalizer:
                 else (
                     dict(configuration)
                     if _InputParser.is_mapping(configuration)
-                    else configuration
+                    else {"elements": configuration}
                 )
             )
             for sample, configuration in value.items()
@@ -279,6 +281,8 @@ class ElementRequestNormalizer:
                 if _InputParser.is_mapping(configuration)
                 else self.normalize(sampleid=sample)
             )
+            if _InputParser.is_mapping(configuration):
+                validate_element_properties(configuration)
             sample_configs[sample] = QueryNormalizer.model_validate(configuration)
         return sample_configs, sample_elements
 
@@ -349,6 +353,10 @@ class ElementRequestNormalizer:
         Returns:
             An :class:`~.ElementRequestSet` containing normalized sample base configs,
             sample requests, element requests, and resolver defaults.
+
+        Raises:
+            ValueError: If default configuration keys are not supported element
+                properties or query keys.
         """
         sample_base, sample = self._normalize_samples(sampleid)
         #
@@ -356,6 +364,7 @@ class ElementRequestNormalizer:
             argname = "sampleid"
             raise SidusTypeError(argname, self.UNSUPPORTED_SAMPLE_REQUEST, sampleid)
         e = [] if element_ids is None else self._normalize_elements(element_ids)
+        validate_element_properties(kwargs)
         base = QueryNormalizer.model_validate(kwargs)
         #
         return ElementRequestSet(

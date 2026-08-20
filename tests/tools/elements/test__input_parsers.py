@@ -3,9 +3,10 @@
 import dask.array as da
 import pytest
 from spatialdata import SpatialData
+from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
-from sidus.tools.elements._elements import ElementRequest, SpatialContext
+from sidus.tools.elements._elements import ElementRequest, SpatialContext, image
 from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     ElementRequestSet,
@@ -260,6 +261,30 @@ class TestElementRequestNormalizerDirectInput:
         assert "input_0_images" in nrm.sdata
         assert "input_1_images" in nrm.sdata
 
+    def test_prebuilt_direct_requests_keep_their_own_names_in_a_sequence(self):
+        """Prebuilt direct requests keep their names at every sequence index."""
+        nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
+        first = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        second = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        out = nrm.normalize(
+            [image(element_id=first, name="alpha"), image(element_id=second, name="beta")],
+            "images",
+        )
+
+        assert [r.name for r in out] == ["alpha", "beta"]
+        assert {"input_alpha", "input_beta"} <= set(nrm.sdata.images)
+
+    def test_prebuilt_direct_request_registers_with_the_context_coordinate_system(self):
+        """A prebuilt request without a coordinate system is stamped with the context's."""
+        nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system="mycs"))
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        out = nrm.normalize(image(element_id=data), "images")
+
+        transforms = get_transformation(nrm.sdata[out[0].element_id], get_all=True)
+        assert set(transforms) == {"mycs"}
+
 
 class TestElementRequestNormalizerSamplesElements:
     """Tests for sample/element normalization in request normalizer."""
@@ -336,6 +361,23 @@ class TestElementRequestNormalizerSamplesElements:
         """List-style sample mapping configs must include sampleid values."""
         with pytest.raises(TypeError, match="mappings, strings, ints, a list/tuple, or None"):
             self.nrm.normalize_inputs([{"column": "cells"}], {})
+
+
+class TestElementRequestNormalizerConfigValidation:
+    """Tests for element-property validation of default configs."""
+
+    @pytest.mark.parametrize(
+        ("sampleid", "kwargs"),
+        [
+            pytest.param(None, {"foo": "bar"}, id="global config"),
+            pytest.param({"test": {"foo": 1}}, {}, id="sample-base config"),
+        ],
+    )
+    def test_normalize_inputs_rejects_unsupported_properties(self, sampleid, kwargs):
+        """Unsupported config keys raise at the global and sample-base levels."""
+        nrm = ElementRequestNormalizer()
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            nrm.normalize_inputs(sampleid, {}, **kwargs)
 
 
 class TestElementRequestNormalizerInputs:

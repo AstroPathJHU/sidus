@@ -89,20 +89,21 @@ class InvalidTableNameConsistencyError(SidusValueError):
 
 
 class AnnotationTableLookupError(SidusValueError):
-    """Raised when an annotation query matches more than one candidate table.
+    """Raised when a query matches more than one table annotating an element.
 
-    The region was not defined in any region keys, and multiple tables
-    matched by instance key or index instead.
+    A requested ``column`` or ``where`` field is not held by the selected
+    shapes or points element itself, and more than one table both contains
+    the requested fields and annotates the element equally well, so the
+    table to filter through cannot be chosen automatically.
     """
 
     ANNOTATION_TABLE_LOOKUP_AMBIGUOUS = (
         "Ambiguous annotation query for the element:\n%s\n"
-        "The query must resolve to a single table. Resolved the tables [%s] "
-        "for the query: %s. This indicates that "
-        "the region was not defined in any region keys, but multiple matches "
-        "were found by the instance keys / indices. Use a different input "
-        "scope level or the `table_name` filter to disambiguate; or "
-        "change the spatialdata attributes with "
+        "The query must resolve to a single table, but the tables [%s] "
+        "each contain the requested fields and annotate the element "
+        "equally well for the query: %s. Use the `table_name` filter to "
+        "name the intended table, request the fields at a different input "
+        "scope level, or update the table annotation metadata with "
         "`SpatialData.set_table_annotates_spatialelement`."
     )
 
@@ -111,40 +112,19 @@ class AnnotationTableLookupError(SidusValueError):
         super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, base)
 
 
-class TableRegionKeyMismatchError(SidusValueError):
-    """Raised when a selected annotation table cannot be joined unambiguously.
-
-    The table's ``element_id`` is in its ``regions`` field, but neither the
-    region contains the instance key nor does the table hold a matching
-    region column.
-    """
-
-    TABLE_REGION_KEY_MISMATCH = (
-        "Ambiguous annotation query for the element:\n%s\nThe "
-        "following table was selected from from the parameters and has the "
-        "`element_id` in its `regions` field:\n%s\nHowever, the keys to join "
-        "the tables are ambiguous. "
-        "The region must contain the instance key '%s' or the table must "
-        "contain a column in the region: '%s'. Use the `table_name` "
-        "filter to disambiguate or set the spatialdata attributes with "
-        "`SpatialData.set_table_annotates_spatialelement`."
-    )
-
-    def __init__(self, element: str, table: str, instance_key: str, data_index: str) -> None:
-        base = (element, table, instance_key, data_index)
-        super().__init__(self.TABLE_REGION_KEY_MISMATCH, base)
-
-
 class DirectTableDtypeMismatchError(SidusValueError):
     """Raised when a direct table input does not match a requested ``dtype`` filter."""
 
     DIRECT_TABLE_DTYPE_MISMATCH = (
-        "Direct table input '%s' was requested with dtype '%s' but carries datatype '%s'. "
-        "Set the table's datatype with `update_sidus_attrs` or drop the `dtype` filter."
+        "Direct table input '%s' was requested with dtype '%s' but %s. Set the table's "
+        "datatype with `update_sidus_attrs` or drop the `dtype` filter."
     )
+    NONE = "carries no datatype"
+    MISMATCH = "carries datatype '%s'"
 
     def __init__(self, element_id: str, dtype: str, datatype_key: str | None) -> None:
-        super().__init__(self.DIRECT_TABLE_DTYPE_MISMATCH, (element_id, dtype, datatype_key))
+        msg = self.NONE if datatype_key is None else self.MISMATCH % datatype_key
+        super().__init__(self.DIRECT_TABLE_DTYPE_MISMATCH, (element_id, dtype, msg))
 
 
 class ElementLookupError(SidusValueError):

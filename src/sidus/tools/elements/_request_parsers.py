@@ -29,7 +29,7 @@ from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._expr import Column
 from sidus.tools.query._query import Query
-from sidus.utils._tables import get_sidus_keys, is_table_dtype
+from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
@@ -228,15 +228,21 @@ class _ElementParser:
         discarding a user-supplied table would hide the mismatch rather than surface it.
 
         Raises:
-            DirectTableDtypeMismatchError: If ``request.direct`` is ``True``
-                and the table's datatype does not match a requested ``dtype`` filter.
+            DirectTableDtypeMismatchError: If ``request.direct`` is ``True``, a
+                ``dtype`` filter is set, and the table's datatype is missing or
+                does not match the filter.
         """
-        not_table_dtype = not is_table_dtype(element, merged.get(DCONST.DTYPE))
-        if not is_table_dtype(element, merged.get(DCONST.DTYPE)) and candidate.request.direct:
-            raise DirectTableDtypeMismatchError(
-                element_id, merged.get(DCONST.DTYPE), get_sidus_keys(element)[0]
-            )
-        return not_table_dtype
+        dtype = merged.get(DCONST.DTYPE)
+        datatype = get_sidus_keys(element)[0]
+        #
+        if not is_table_dtype(element, dtype, strict=True):
+            if not candidate.request.direct or (
+                candidate.request.direct and datatype is not None
+            ):
+                raise DirectTableDtypeMismatchError(element_id, dtype, datatype)
+            update_sidus_attrs(element, datatype=dtype)
+        #
+        return not is_table_dtype(element, dtype)
 
     def parse_resolved_requests(
         self,
