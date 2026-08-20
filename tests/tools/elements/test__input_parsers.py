@@ -240,9 +240,9 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_register_direct_in_default_sdata(self):
         """Default construction creates a container for direct elements."""
         nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        image_data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
-        out = nrm.normalize(image, "images")
+        out = nrm.normalize(image_data, "images")
 
         assert out == [
             ElementRequest(
@@ -281,10 +281,10 @@ class TestElementRequestNormalizerDirectInput:
     def test_should_register_sequence_of_direct_elements_with_index_keys(self):
         """A sequence of direct elements registers each under its own index."""
         nrm = ElementRequestNormalizer(context=SpatialContext(coordinate_system=False))
-        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        image1 = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         image2 = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
-        out = nrm.normalize([image, image2], "images")
+        out = nrm.normalize([image1, image2], "images")
 
         assert [r.element_id for r in out] == ["input_0_images", "input_1_images"]
         assert "input_0_images" in nrm.sdata
