@@ -6,32 +6,6 @@ Use these rules for work in this repository.
 
 - These rules define implementation expectations specific to `sidus`.
 
-## Skills to invoke
-
-- `sidus-python-conventions`: preferred Python conventions and best practices.
-- `sidus-documentation`: documentation conventions and best practices. Includes type hint guidelines.
-- `sidus-pytest-conventions`: test documentation, pytest fixtures, data factories, synchronous Dask tests, mocking boundaries, and test docstrings (precedence over `sidus-documentation` for test docstrings).
-- `create-example-notebook`: use when creating example notebooks for the package documentation.
-- `sidus-deprecation-decorator`: deprecation decorators and warning transport.
-- `spatial-coordinate-systems`: spatial extents, coordinate systems, raster grids, transforms, pixel-center conventions, and resampling domains.
-- Loader work (`src/sidus/io/`): repo skill `.agents/skills/sidus-loader-modality`.
-
-## Commands
-
-The project is `uv` managed; always run tools with `uv run ...`.
-
-- Environment: `uv sync --no-default-groups --group test` (add `--group docs` or `--group dev` as needed).
-- Tests: `uv run pytest tests` (root `pytest` also runs `--doctest-modules` over `src/`; run `uv run pytest src/sidus` for doctests alone).
-  - Single test: `uv run pytest tests/tools/query/test__query.py::test_name`.
-  - Skip slow tests: `uv run pytest tests -m "not slow"`.
-  - Warnings are errors (`filterwarnings = error`); add a targeted `ignore:` entry in `pyproject.toml` rather than suppressing in code.
-  - Coverage: `uv run pytest tests --cov=src/sidus`.
-- Format/lint (tool settings live in `pyproject.toml` and `.flake8`; CI and pre-commit run the same checks):
-  - CI on PRs to `main`: `uv run black . --check`, `uv run ruff format --check src tests`, `uv run flake8 .`, `uv run pylint src/ tests/`, `uv run ruff check src tests`
-  - pre-commit runs black, flake8, `ruff check` / `ruff format` (`src/`, `tests/`) on commit and `pylint src/ tests/` on push. Line length is 95 (black/ruff), 100 (pylint/flake8).
-- Run the smallest suite of tests for code affected by the change. Only run the full suite unless changes impact multiple sources across the package.
-- Do not try to build the documentation unless specifically requested (10-20 minute build time). Docs are auto-api & sphinx - use Google docstrings.
-
 ## Package architecture
 
 - `sidus` is a spatial-omics Python package built around `SpatialData` and `AnnData` objects.
@@ -77,4 +51,4 @@ Before completing a code change, verify that naming conventions, sidus table att
 
 ## Memory
 
-Context for active work is in `.claude/memories/` and plans in `.claude/plans/`. When anything in the memories state changes the main agent should update memories and/or plans before completing the task.
+Context for active work is in `.agents/memories/` and plans in `.agents/plans/`. When anything in the memories state changes the main agent should update memories and/or plans before completing the task.
