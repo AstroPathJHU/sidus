@@ -64,7 +64,14 @@ class LabeledPyMethod(PyMethod):
     def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
         prefix = list(super().get_signature_prefix(sig))
 
-        special = {"abstract", "abstractmethod", "async", "classmethod", "final", "staticmethod"}
+        special = {
+            "abstract",
+            "abstractmethod",
+            "async",
+            "classmethod",
+            "final",
+            "staticmethod",
+        }
 
         if not special.intersection(self.options):
             prefix[:0] = [addnodes.desc_sig_keyword("", "method"), addnodes.desc_sig_space()]
@@ -72,7 +79,9 @@ class LabeledPyMethod(PyMethod):
         return prefix
 
 
-def docs_logger(msg, _type="warning", what=None, name=None, obj=None, *, raise_exception=False):
+def docs_logger(
+    msg, _type="warning", what=None, name=None, obj=None, *, raise_exception=False
+):
     """Get a logger for the docs."""
     # we don't want to import the sidus logger to avoid circular imports
     # but we need to log things for docstrings, so we will use the root
@@ -111,7 +120,9 @@ def docs_logger(msg, _type="warning", what=None, name=None, obj=None, *, raise_e
 def sphinx_elements_to_skip(app, what, name, obj, skip, options):  # noqa: ARG001
     """Skip private and inherited elements from the docs autoapi."""
     #
-    if what in ("module", "package") and (any(module in name for module in sdocs.MODULES_TO_SKIP)):
+    if what in ("module", "package") and (
+        any(module in name for module in sdocs.MODULES_TO_SKIP)
+    ):
         docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
     if (
@@ -217,7 +228,9 @@ def find_object_to_process(
         raise ValueError(msg)
     #
     target = prepare_docstring("\n".join(lines or []))
-    scored = [(_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches]
+    scored = [
+        (_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches
+    ]
     #
     scored.sort(key=lambda item: item[0], reverse=True)
     best_score = scored[0][0]
@@ -239,7 +252,9 @@ def _prepare_docstring(obj: Any) -> list[str]:
     # ``_docstring.interpd`` decorator.
     annotations = sdocs.get_type_annotations(obj)
     annotations = {
-        k: v for k, v in annotations.items() if k not in arg_names and k != sdocs.RETURN_ANNOTATION
+        k: v
+        for k, v in annotations.items()
+        if k not in arg_names and k != sdocs.RETURN_ANNOTATION
     }
     if not annotations:
         return doc_lines
