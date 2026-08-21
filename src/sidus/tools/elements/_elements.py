@@ -343,7 +343,7 @@ def element_request(
 ) -> ElementRequest | DirectElementRequest:
     """Create a request for elements from a :class:`~spatialdata.SpatialData` instance.
 
-    This convenience helper creates requests to retrieve spatial elements and tables from or
+    The convenience helper creates requests to retrieve spatial elements and tables from or
     dynamically add them to a :class:`~spatialdata.SpatialData` instance. This interface
     provides uniform language for selecting elements across the package. The element typed
     dsl helper functions (:func:`~._elements.image`, :func:`~._elements.shape`, etc.) can be
@@ -443,9 +443,8 @@ def image(
 
     Create a request for an image from or dynamically add them to a
     :class:`~spatialdata.SpatialData` instance during a workflow . Requests are resolved
-    to their target element from either a request or raw grammar using the ``element_type``,
-    ``element_id``, ``name``, and ``sampleid`` inputs to the element or elements that
-    they reference.
+    to their target element using the ``element_type``, ``element_id``, ``name``, and
+    ``sampleid`` inputs to the element or elements that they reference.
 
     Args:
         element_id: Key, suffix, identifier, :class:`~xarray.DataArray`, or a
