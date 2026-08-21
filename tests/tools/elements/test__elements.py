@@ -14,16 +14,18 @@ from sidus.tools.elements._elements import (
     ShapesElement,
     SpatialContext,
     TablesElement,
+)
+from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import (
     element_request,
     label,
     point,
     shape,
     table,
 )
-from sidus.tools.elements._elements import (
+from sidus.tools.elements.dsl import (
     image as image_element,
 )
-from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._spatial import BBox
 

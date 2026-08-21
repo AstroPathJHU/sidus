@@ -1,9 +1,31 @@
 # `sidus.tools.elements` — module understanding (handoff notes)
 
-Current as of 2026-08-20 (branch `elements-review`). Review cycle complete: post-build
+Current as of 2026-08-20 (branch `annotations-update`). Review cycle complete: post-build
 `allow_extras` element-property validation is implemented and committed. Active plan
 (not started — do not implement without the user):
 `.claude/plans/registry-units-and-docstring-check.md`.
+
+2026-08-20 docstring-policy pass (uncommitted, awaiting Ben review):
+
+- New `dsl.py` public facade: `element_request` + typed helpers moved out of
+  `_elements.py` (mirrors `tools/query/dsl.py`). Helpers gained explicit
+  `*, coordinate_system: str | None = None` and per-type direct-object hints
+  (DataArray/DataTree, GeoDataFrame, dask DataFrame, AnnData); return hint is
+  `ElementRequest | DirectElementRequest`. `element_request` stays out of `__all__`
+  (Ben's call); `is_direct_element_input` stayed in `_elements.py` (used by
+  `_input_parsers`). Import sites updated: `plotting/spatial_plots.py`,
+  `test__elements.py`, `test__input_parsers.py`, `test__resolver.py`.
+- Enum type-hint seam (Ben-approved, codified in the `sidus-documentation` skill's
+  type-hints.md): accept-side parameters hint `str` everywhere — public AND internal
+  hand-offs (valid: `DataElementType` is a StrEnum). Normalized state / produce-side
+  keep the enum: pydantic fields, ClassVars, registry keys, `resolution_key` returns,
+  `parse` returns. `_types.py` untouched (`str | Self` there is the seam itself).
+- New docstring substitutions in `shared/_docs/_substitutions.py`: `request_sampleid`,
+  `request_name`, `request_coordinate_system`, `request_config_kwargs`, `strict`
+  (params) and `element_config_note` (block). Used by `dsl.py`, the two request
+  classes (now `@_docstring.interpd`), and `_resolver.py` (incl.
+  `_elements_from_requests`, which gained the decorator).
+- Public helper docstrings carry doctest Examples that run under `--doctest-modules`.
 
 ## Purpose
 
@@ -45,8 +67,9 @@ handler-only `cls_kwargs` from resolver kwargs), `plotting.spatial_plots.Spatial
    `ElementRequest(direct=True, ...)` (cs not copied into kwargs). `with_context`
    follows the `ElementRequest` merge rules and threads cs.
    Public helpers are **singular** `image/label/point/shape/table` (the only exports of
-   `sidus.tools.elements`), wrapping `element_request(element_type, element_id,
-   sampleid, name, *, coordinate_system=None, **kwargs)`: direct input →
+   `sidus.tools.elements`), now in `dsl.py` (see header note), wrapping
+   `element_request(element_type, element_id, sampleid, name, *,
+   coordinate_system=None, **kwargs)`: direct input →
    `DirectElementRequest(..., kwargs=kwargs)`; otherwise `coordinate_system` is stored
    in the request's config (`kwargs.base_config`) as element-owned cs. Resolved
    dataclasses: `BaseElement` (registry by type) → `SpatialElement` → `RasterElement`

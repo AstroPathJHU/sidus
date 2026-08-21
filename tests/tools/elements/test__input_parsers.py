@@ -6,7 +6,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
-from sidus.tools.elements._elements import ElementRequest, SpatialContext, image
+from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
     ElementRequestSet,
@@ -15,6 +15,7 @@ from sidus.tools.elements._input_parsers import (
     validate_element_properties,
 )
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import image
 from sidus.tools.query._query import Query
 
 # pylint: disable=protected-access

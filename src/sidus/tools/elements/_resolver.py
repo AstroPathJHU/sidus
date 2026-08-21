@@ -42,8 +42,7 @@ class ElementResolver:
             normalized element selection requests to resolve. Requests
             are merged using sample-element, sample-base, element-wise, then
             global precedence.
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        %{strict}s
         %{allow_extras}s
 
     %{sample_elements_support}s
@@ -90,7 +89,7 @@ class ElementResolver:
         self,
         data: SpatialData | None = None,
         *,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
         context: SpatialContext | None = None,
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
@@ -112,7 +111,7 @@ class ElementResolver:
     def from_inputs(
         cls,
         *args,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
         strict: bool = True,
         allow_extras: bool | Collection[str] = False,
         **kwargs,
@@ -132,8 +131,7 @@ class ElementResolver:
             %{bbox}s
             %{column}s
             %{where}s
-            strict: If ``False``, return all elements of ``element_type`` when
-                neither ``sampleid`` nor an element identifier is provided.
+            %{strict}s
             %{allow_extras}s
             **kwargs: Additional keyword arguments passed through to
                 :func:`~.build_element_requests`.
@@ -202,9 +200,10 @@ class ElementResolver:
         return elements, resolved_context
 
 
+@_docstring.interpd
 def _elements_from_requests(
     data: SpatialData,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+    element_type: str | Sequence[str] | None = None,
     context: SpatialContext | None = None,
     request_set: ElementRequestSet | None = None,
     *,
@@ -220,8 +219,7 @@ def _elements_from_requests(
         context: Optional spatial context for resolution defaults.
         request_set: A :class:`~.ElementRequestSet` containing normalized
             element selection requests to resolve.
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        %{strict}s
 
     Returns:
         The input :class:`~spatialdata.SpatialData`, resolved element configs,
@@ -245,7 +243,7 @@ def resolve_elements(
     data: SpatialData | ElementType | None,
     sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
     *,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+    element_type: str | Sequence[str] | None = None,
     strict: bool = True,
     allow_extras: bool | Collection[str] = False,
     **kwargs,
@@ -269,8 +267,7 @@ def resolve_elements(
         %{bbox}s
         %{column}s
         %{where}s
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        %{strict}s
         %{allow_extras}s
         **kwargs: Additional configuration applied to the selected elements,
             restricted to the supported element properties (``scale``, ``channels``,

@@ -17,6 +17,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
+from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
@@ -28,6 +29,7 @@ from sidus.utils._spatial import (
 from sidus.utils._utils import _parse_dataclass_fields
 
 
+@_docstring.interpd
 class ElementRequest(BaseModel):
     """Type-agnostic request created from user input before sdata lookup.
 
@@ -43,12 +45,10 @@ class ElementRequest(BaseModel):
     Args:
         element_type: Element type, which may be used for disambiguation during resolution.
             Multi-typed requests are forced to ``None`` because element ids are unique in
-            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types
+            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
         element_id: Key, suffix, identifier, or mapping of element-specific configuration.
-        sampleid: Sampleid for the request, used as an optional prefix for element lookup in
-            the SpatialData instance. Requests without a sample ID apply to all samples.
-        name: Alias used for downstream processing and labeling. In processing the mapping
-            key or sequence index associated with the ``element`` is used.
+        %{request_sampleid}s
+        %{request_name}s
         direct: Whether this request is a direct element request. Direct requests carry
             an element object that is registered into the resolver's
             :class:`~spatialdata.SpatialData` under a generated key during normalization.
@@ -58,7 +58,7 @@ class ElementRequest(BaseModel):
             enters a resolver (input normalization or :meth:`~.ElementResolver.add_request`),
             where ``allow_extras`` may permit additional names. These are passed to the
             :class:`~.BaseElement` for the resolved element configuration and define how
-            the elemenet should be handled during downstream processing.
+            the element should be handled during downstream processing.
     """
 
     element_type: DataElementType | None = None
@@ -155,6 +155,7 @@ class ElementRequest(BaseModel):
         return data
 
 
+@_docstring.interpd
 class DirectElementRequest:
     """Request wrapping a direct element object for element resolution.
 
@@ -170,16 +171,9 @@ class DirectElementRequest:
             are parsed to extract the element and its associated metadata. Keys in the mapping
             override the input metadata. Similar to the behavior of the
             :class:`~.ElementRequest` constructor.
-        sampleid: Sampleid for the request, used as an optional prefix for element lookup in
-            the SpatialData instance. Requests without a sample ID apply to all samples.
-        name: Alias used for downstream processing and labeling. In processing the mapping
-            key or sequence index associated with the ``element`` is used.
-        coordinate_system: Coordinate system for the request. For direct element objects
-            it drives transform validation at registration: an element that does not
-            carry the coordinate system gets an ``Identity`` transformation for it
-            ("global" when no coordinate system is set). For other requests it is stored
-            as element-level configuration that overrides the shared
-            :class:`~.SpatialContext` value for this element.
+        %{request_sampleid}s
+        %{request_name}s
+        %{request_coordinate_system}s
         kwargs: Additional configuration for how the element should be handled during
             processing. See :class:`~.ElementRequest` for details on internal handling and
             :func:`~.element_request` for public usage.
@@ -332,188 +326,6 @@ def is_direct_element_input(
     )
 
 
-def element_request(
-    element_type: str,
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    *,
-    coordinate_system: str | None = None,
-    **kwargs,
-) -> ElementRequest | DirectElementRequest:
-    """Create a request for elements from a :class:`~spatialdata.SpatialData` instance.
-
-    The convenience helper creates requests to retrieve spatial elements and tables from or
-    dynamically add them to a :class:`~spatialdata.SpatialData` instance. This interface
-    provides uniform language for selecting elements across the package. The element typed
-    dsl helper functions (:func:`~._elements.image`, :func:`~._elements.shape`, etc.) can be
-    used to create typed requests on input. Raw grammar is also accepted as input with
-    accepted shapes defined by the entry points that support them. These requests are
-    resolved to their target element from either a request or raw grammar using the
-    ``element_type``, ``element_id``, ``name``, and ``sampleid`` inputs to the element or
-    elements that they reference.
-
-    The element configurations are interpreted from ``kwargs`` by downstream processing
-    methods to determine how they should should handle the element during processing
-    events such as selection, data queries, filtering, plotting, and table annotation.
-    For example, a ``bbox`` for an element would be interpreted to select data in the region,
-    and a ``cmap`` would be applied to the element during plotting.
-
-    Args:
-        element_type: Element type, which may be used for disambiguation during resolution.
-            Multi-typed requests are forced to ``None`` because element ids are unique in
-            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
-            ``None`` typed requests are looked up across all element types in the
-            :class:`~spatialdata.SpatialData` instance.
-        element_id: Key, suffix, identifier, or direct element that
-            :class:`~spatialdata.SpatialData` supports, such as a :class:`~xarray.DataArray`
-            or :class:`~geopandas.GeoDataFrame`.
-        sampleid: Sampleid for the request, used as an optional prefix for element lookup in
-            the SpatialData instance. Requests without a sample ID apply to all samples.
-        name: Alias used for downstream processing and labeling. In processing the mapping
-            key or sequence index associated with the ``element`` is used.
-        coordinate_system: Coordinate system for the request. For direct element objects
-            it drives transform validation at registration: an element that does not
-            carry the coordinate system gets an ``Identity`` transformation for it
-            ("global" when no coordinate system is set). For other requests it is stored
-            as element-level configuration spatial context for the element downstream.
-        **kwargs: Additional configuration for how the element should be handled during
-            processing, restricted to the supported element properties (``bbox``, ``scale``,
-            ``channels``, etc.) and query keys (``column``, ``where``, etc.) an element
-            uses for processing its specific data type.
-
-    Returns:
-        A normalized :class:`~.ElementRequest`, or a :class:`~.DirectElementRequest` for
-        direct element objects, to be resolved against a :class:`~spatialdata.SpatialData`
-        instance during processing.
-
-    .. seealso::
-
-        Details on internal implementations:
-
-            - :class:`~.ElementRequest` and :class:`~.DirectElementRequest` for internal
-            implementation details on how arguments, including how they are normalized
-            and validated.
-            - :class:`~.BaseElement` and its subclasses for implementation details on the
-            resolved element configuration.
-
-        The public typed DSL helpers:
-
-            - :func:`~._elements.image`
-            - :func:`~._elements.shape`
-            - :func:`~._elements.point`
-            - :func:`~._elements.label`
-            - :func:`~._elements.table`
-    """
-    if is_direct_element_input(element_id):
-        request = DirectElementRequest(
-            element_type=element_type,
-            element=element_id,
-            sampleid=sampleid,
-            name=name,
-            coordinate_system=coordinate_system,
-            kwargs=kwargs,
-        )
-    else:
-        if coordinate_system is not None:
-            kwargs["coordinate_system"] = coordinate_system
-        request = ElementRequest(
-            element_type=element_type,
-            element_id=element_id,
-            sampleid=sampleid,
-            name=name,
-            **kwargs,
-        )
-    if request.element_type is None:
-        msg = (
-            "'element_type' must be provided to create an element request."
-            f"Got {element_type} with type {type(element_type).__name__}."
-        )
-        raise ValueError(msg)
-    return request
-
-
-def image(
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an request for an image from a :class:`~spatialdata.SpatialData` instance.
-
-    Create a request for an image from or dynamically add them to a
-    :class:`~spatialdata.SpatialData` instance during a workflow . Requests are resolved
-    to their target element using the ``element_type``, ``element_id``, ``name``, and
-    ``sampleid`` inputs to the element or elements that they reference.
-
-    Args:
-        element_id: Key, suffix, identifier, :class:`~xarray.DataArray`, or a
-            :class:`~xarray.DataTree` that :class:`~spatialdata.SpatialData` supports.
-        sampleid: Sampleid for the request, used as an optional prefix for element lookup in
-            the SpatialData instance. Requests without a sample ID apply to all samples.
-        name: Alias used for downstream processing and labeling. In processing the mapping
-            key or sequence index associated with the ``element`` is used.
-        coordinate_system: Coordinate system for the request. For direct element objects
-            it drives transform validation at registration: an element that does not
-            carry the coordinate system gets an ``Identity`` transformation for it
-            ("global" when no coordinate system is set). For other requests it is stored
-            as element-level configuration spatial context for the element downstream.
-        **kwargs: Additional configuration for how the element should be handled during
-            processing, includes the supported element properties (``bbox``, ``scale``,
-            ``channels``, etc.) and element or sample level input arguments for from user
-            facing facades for elements that are resolved from this request.
-
-    .. note::
-
-        The element configurations are interpreted from ``kwargs`` by downstream processing
-        methods to determine how they should should handle the element during processing
-        events such as selection, data queries, filtering, plotting, and table annotation.
-        For example, a ``bbox`` for an element would be interpreted to select data in the region,
-        and a ``cmap`` would be applied to the element during plotting.
-    """
-    return element_request(DataElementType.IMAGES, element_id, sampleid, name, **kwargs)
-
-
-def shape(
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for shape elements."""
-    return element_request(DataElementType.SHAPES, element_id, sampleid, name, **kwargs)
-
-
-def point(
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for points elements."""
-    return element_request(DataElementType.POINTS, element_id, sampleid, name, **kwargs)
-
-
-def label(
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for label elements."""
-    return element_request(DataElementType.LABELS, element_id, sampleid, name, **kwargs)
-
-
-def table(
-    element_id: ElementType | int | str | None = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for table elements."""
-    return element_request(DataElementType.TABLES, element_id, sampleid, name, **kwargs)
-
-
 @dataclass(repr=False)
 class BaseElement:
     """Resolved typed element config.
@@ -525,9 +337,9 @@ class BaseElement:
     :class:`~spatialdata.SpatialData` instance.
 
     Args:
-        name: Optional user-facing alias or logical name.
         element_id: The key for the element in the :class:`~spatialdata.SpatialData` instance.
         sampleid: Optional sample ID associated with the element.
+        name: Optional user-facing alias or logical name.
         kwargs: Additional element-specific configuration not represented by
             typed dataclass fields.
     """
@@ -572,7 +384,7 @@ class BaseElement:
     @classmethod
     def from_inputs(
         cls,
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         request: ElementRequest | None = None,
         **kwargs,
     ) -> Self:

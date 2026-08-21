@@ -19,10 +19,10 @@ from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, Sha
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation, _SpatialPlotPrettify
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
-from sidus.tools.elements._elements import element_request
 from sidus.tools.elements._input_parsers import ElementInputTypes
 from sidus.tools.elements._resolver import ElementResolver
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import element_request
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.utils._utils import _is_seq
 
