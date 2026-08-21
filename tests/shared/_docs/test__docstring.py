@@ -74,29 +74,28 @@ class TestInterpd:
         assert fragment in caplog.text
 
 
-def _sidus_objects():
-    """Yield (qualname, object) for module-level members and class attributes."""
-    for info in pkgutil.walk_packages(sidus.__path__, "sidus."):
-        if any(skip in info.name for skip in MODULES_TO_SKIP):
-            continue
-        module = importlib.import_module(info.name)
-        for name, obj in inspect.getmembers(module):
-            if getattr(obj, "__module__", None) != info.name:
-                continue
-            yield f"{info.name}.{name}", obj
-            if inspect.isclass(obj):
-                for attr, member in vars(obj).items():
-                    yield f"{info.name}.{name}.{attr}", member
-
-
 class TestPackageDocstrings:
     """Package-wide guard that rendered docstrings carry no placeholders."""
+
+    def _sidus_objects(self):
+        """Yield (qualname, object) for module-level members and class attributes."""
+        for info in pkgutil.walk_packages(sidus.__path__, "sidus."):
+            if any(skip in info.name for skip in MODULES_TO_SKIP):
+                continue
+            module = importlib.import_module(info.name)
+            for name, obj in inspect.getmembers(module):
+                if getattr(obj, "__module__", None) != info.name:
+                    continue
+                yield f"{info.name}.{name}", obj
+                if inspect.isclass(obj):
+                    for attr, member in vars(obj).items():
+                        yield f"{info.name}.{name}.{attr}", member
 
     def test_no_docstring_keeps_a_substitution_placeholder(self):
         """Every sidus docstring is fully substituted or never used a placeholder."""
         leftovers = {
             qualname: re.findall(r"%\{\S*", obj.__doc__)
-            for qualname, obj in _sidus_objects()
+            for qualname, obj in self._sidus_objects()
             if isinstance(getattr(obj, "__doc__", None), str) and "%{" in obj.__doc__
         }
 
