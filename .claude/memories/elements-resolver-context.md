@@ -111,10 +111,14 @@ handler-only `cls_kwargs` from resolver kwargs), `plotting.spatial_plots.Spatial
 - `_docstring.interpd` substitutes `%{key}s` at decoration (import) time; unknown keys
   raise `KeyError`, and any `%{` left after substitution raises
   `MalformedDocstringSubstitutionError` (`logging/exceptions/_misc.py`) with the
-  docstring untouched. `tests/shared/_docs/test__docstring.py` unit-tests this and
-  sweeps every `sidus` docstring for leftover placeholders (also guards the docs build,
-  which re-imports the package in `docs/_extens/force_interpd.py`). `%{element_type}s`
-  documents the valid type strings at public signatures.
+  docstring untouched. `classmethod`/`staticmethod` wrappers are unwrapped (writes on
+  the wrapper never reach the function — this silently broke
+  `ElementResolver.from_inputs` docs until 2026-08-20). `_docstring.get_package_index`
+  is the single package walker (applies `MODULES_TO_SKIP`; indexes class/function/
+  method only — properties are invisible to it) shared by the docs extension
+  `docs/_extens/force_interpd.py` and the sweep in
+  `tests/shared/_docs/test__docstring.py`, so the sweep checks exactly the rendered
+  population. `%{element_type}s` documents the valid type strings at public signatures.
 
 ## Test landscape
 

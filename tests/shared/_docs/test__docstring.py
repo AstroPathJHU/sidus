@@ -1,15 +1,12 @@
 """tests for the sidus.shared._docs._docstring module."""
 
-import importlib
-import inspect
-import pkgutil
 import re
 
 import pytest
 
 import sidus
 from sidus.logging.exceptions import MalformedDocstringSubstitutionError
-from sidus.shared._docs._docstring import MODULES_TO_SKIP, interpd
+from sidus.shared._docs._docstring import get_package_index, interpd
 from sidus.shared._docs._substitutions import PARAM_SUBSTITUTIONS
 
 
@@ -39,6 +36,15 @@ class TestInterpd:
 
         assert interpd(func) is func
         assert func.__doc__ == ""
+
+    def test_rewrites_wrapped_function_when_decorating_a_classmethod(self):
+        """Decorating a classmethod wrapper substitutes the function the class exposes."""
+        func = _documented("Summary.\n\nArgs:\n    %{bbox}s\n")
+
+        wrapper = interpd(classmethod(func))
+
+        assert isinstance(wrapper, classmethod)
+        assert PARAM_SUBSTITUTIONS["bbox"] in func.__doc__
 
     def test_raises_key_error_when_key_is_unknown(self):
         """Unknown substitution keys raise at decoration time."""
@@ -75,28 +81,15 @@ class TestInterpd:
 
 
 class TestPackageDocstrings:
-    """Package-wide guard that rendered docstrings carry no placeholders."""
+    """Package-wide guard over the population the documenter renders."""
 
-    def _sidus_objects(self):
-        """Yield (qualname, object) for module-level members and class attributes."""
-        for info in pkgutil.walk_packages(sidus.__path__, "sidus."):
-            if any(skip in info.name for skip in MODULES_TO_SKIP):
-                continue
-            module = importlib.import_module(info.name)
-            for name, obj in inspect.getmembers(module):
-                if getattr(obj, "__module__", None) != info.name:
-                    continue
-                yield f"{info.name}.{name}", obj
-                if inspect.isclass(obj):
-                    for attr, member in vars(obj).items():
-                        yield f"{info.name}.{name}.{attr}", member
-
-    def test_no_docstring_keeps_a_substitution_placeholder(self):
-        """Every sidus docstring is fully substituted or never used a placeholder."""
+    def test_no_rendered_docstring_keeps_a_substitution_placeholder(self):
+        """Every indexed sidus docstring is fully substituted or never used a placeholder."""
         leftovers = {
-            qualname: re.findall(r"%\{\S*", obj.__doc__)
-            for qualname, obj in self._sidus_objects()
-            if isinstance(getattr(obj, "__doc__", None), str) and "%{" in obj.__doc__
+            qualname: interpd.MALFORMED_RE.findall(obj.__doc__)
+            for objects in get_package_index(sidus).values()
+            for qualname, obj in objects.items()
+            if interpd.MALFORMED_RE.search(obj.__doc__)
         }
 
         assert not leftovers
