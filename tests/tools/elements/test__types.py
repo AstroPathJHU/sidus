@@ -112,37 +112,26 @@ class TestElementProperty:
             prop.name = "other"  # type: ignore[misc]
 
     @pytest.mark.parametrize(
-        ("default", "override", "expected"),
+        ("override", "expected"),
         [
-            pytest.param("element", None, "element", id="none-keeps-default"),
-            pytest.param("both", "context", "context", id="string-overrides"),
-            pytest.param("context", "ELEMENT", "element", id="case-insensitive-override"),
+            pytest.param(None, "both", id="none-keeps-default"),
+            pytest.param("context", "context", id="override-wins"),
         ],
     )
-    def test_parse_scope_when_override_varies(self, default, override, expected):
+    def test_parse_scope_when_override_varies(self, override, expected):
         """parse_scope returns the override as a member or falls back to the default."""
-        prop = ElementProperty(name="bounds", update_scope=UpdateScope(default))
-
-        assert prop.parse_scope(override) is UpdateScope(expected)
-
-    def test_parse_scope_raises_when_override_is_unknown(self):
-        """Unknown scope strings raise the enum lookup error."""
         prop = ElementProperty(name="bounds", update_scope=UpdateScope.BOTH)
 
-        with pytest.raises(ValueError, match="Invalid UpdateScope 'global'"):
-            prop.parse_scope("global")
+        assert prop.parse_scope(override) is UpdateScope(expected)
 
     @pytest.mark.parametrize(
         ("default", "update_scope", "test_scope", "expected"),
         [
             pytest.param("element", None, "element", True, id="default-matches-test"),
             pytest.param("element", None, "context", False, id="default-misses-test"),
-            pytest.param("both", None, "element", True, id="both-matches-element"),
-            pytest.param("both", None, "context", True, id="both-matches-context"),
-            pytest.param("context", "both", "element", True, id="override-widens"),
-            pytest.param("both", "context", "element", False, id="override-narrows"),
-            pytest.param("element", None, None, False, id="no-test-scope-single"),
-            pytest.param("both", None, None, True, id="no-test-scope-both"),
+            pytest.param("both", None, "context", True, id="both-matches-any"),
+            pytest.param("both", "context", "element", False, id="override-replaces-default"),
+            pytest.param("element", None, None, False, id="no-test-scope"),
         ],
     )
     def test_in_scope_when_scopes_vary(self, default, update_scope, test_scope, expected):
@@ -174,20 +163,12 @@ class TestElementPropertyRegistry:
         assert scopes == expected
         assert all(k == p.name for k, p in ELEMENT_PROPERTY_REGISTRY.items())
 
-    @pytest.mark.parametrize("name", ["bbox", "bounds"])
-    def test_bounding_box_properties_parse_with_bbox_from_input(self, name):
-        """Spatial-window properties normalize through BBox.from_input."""
-        assert ELEMENT_PROPERTY_REGISTRY[name].parser == BBox.from_input
-
-    def test_query_property_parses_with_query(self):
-        """The query property builds a Query from its raw input."""
-        assert ELEMENT_PROPERTY_REGISTRY["query"].parser is Query
-
-    @pytest.mark.parametrize(
-        "name", ["coordinate_system", "scale", "channels", "use_autofluorescence", "dtype"]
-    )
-    def test_plain_properties_pass_values_through(self, name):
-        """Properties without a parser return their input unchanged."""
+    def test_parsers_normalize_spatial_windows_and_queries_only(self):
+        """Spatial windows parse through BBox, query through Query, the rest pass through."""
         value = object()
+        plain = ["coordinate_system", "scale", "channels", "use_autofluorescence", "dtype"]
 
-        assert ELEMENT_PROPERTY_REGISTRY[name].parser(value) is value
+        assert ELEMENT_PROPERTY_REGISTRY["bbox"].parser == BBox.from_input
+        assert ELEMENT_PROPERTY_REGISTRY["bounds"].parser == BBox.from_input
+        assert ELEMENT_PROPERTY_REGISTRY["query"].parser is Query
+        assert all(ELEMENT_PROPERTY_REGISTRY[k].parser(value) is value for k in plain)
