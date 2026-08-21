@@ -7,13 +7,25 @@ metadata:
 
 # Query module map (`src/sidus/tools/query/`)
 
-Backend-neutral query engine for tables. Baseline (re-verified 2026-08-20, §6
-entry-point ownership pass now committed; HEAD baeaf74 on `annotations-update`):
-**334 tests + 24 doctests green** (the 340 in pre-commit notes is stale — six
-tests were consolidated before commit), ruff clean, pylint 10.00, 99% coverage
-with only the intentional misses (`_expr.py` 147/613-614, `_query.py` 153;
-`_anndata.py` at 100%). Active work: `.claude/plans/annotated-query-join.md`
-(Stage 0 = rename logical `Join` → `Logical`); older ledger:
+Backend-neutral query engine for tables. Baseline (re-verified 2026-08-21;
+`annotations-update` = stage-0 fea595b + LF normalization + plan split +
+pre-Stage-1 cleanup — line-ending policy is LF in repo via .gitattributes,
+see the plan index §0):
+**334 tests + 25 doctests green** (a doctest was added to `Expr.alias`),
+ruff/black/flake8 clean, pylint 10.00, 99% coverage with only the intentional
+misses (`_expr.py` 531-532, `_query.py` 154, `_utils.py` 39 — the same three
+branches as before, renumbered/relocated by the cleanup; `_anndata.py` at
+100%). The logical combinator is `Logical` (`_ClauseT.LOGICAL`, `dsl.logical`,
+`compile_logical`; `safe_join` kept) — annotated-query-join Stage 0, committed
+fea595b. Pre-Stage-1 cleanup (Ben-requested, 2026-08-21):
+`walk`/`walk_filtered` moved off `Expr` to free functions in new `_utils.py`;
+`_ClauseT`/`_SelectClauseT` moved to `_types.py`; `INPUT_TYPE_ERROR`/
+`CONFIG_KEYS` moved off `Select` onto `_ParseQueryInput`; `Select.parse` →
+`Select._parse`; non-public docstrings shortened. `_expr.py` is 803 lines.
+Active work: `.claude/plans/annotated-query-join.md` (index: shared context +
+hand-off log; stage instructions split into
+`annotated-query-join-stage-{0,1,2,3,4a,4b,5,6}.md`; Stage 0 complete, Stage 1
+= Column-based relational `Join` next, awaiting Ben's go); older ledger:
 `.claude/plans/query-outstanding-issues.md`.
 
 **Design rule (Ben, settled — do not reopen):** raw input grammar and prebuilt
@@ -42,9 +54,10 @@ Dataflow: user grammar (str | mapping | list) or dsl/IR nodes
 
 | File | Owns |
 | --- | --- |
-| `_types.py` | `Operator` (comparisons incl. bitwise), `LogicalOperator`, `AggregateOperator`; symbolic aliases; unknown input raises clean `ValueError` |
-| `_expr.py` | IR nodes. `Expr` (`walk`, `walk_filtered`, `.alias(label)`), `ValueExpression.as_projection` (raw entries or ONE lone prebuilt), `Alias(expression, label)`, `Column` (aliases fold into `id_column`; `column_key` property), `PredicateExpression` (`&`/`\|`/`~`; `__bool__` raises), `Where` (canonicalization; `PAIRWISE_OPS` accept `Expr` right sides, membership/`between`/`Alias`/`Select` values reject), `Agg`, `Logical.safe_join`, `Select` (`parse` splits constrained and aliased-constrained columns into `where`; groupby conditions raise), unions `Predicate`/`Projection`/`Expression` |
-| `_parser.py` | `_ParseQueryInput`: string → unconstrained `Where`; mapping → comparison or logical grouping; sequence → OR-join in WHERE, tuple elsewhere (nested sequences raise); built nodes pass through (`Select` reduced to the named clause). 100% covered — the old config-key dead branch is gone |
+| `_types.py` | `Operator` (comparisons incl. bitwise), `LogicalOperator`, `AggregateOperator`; symbolic aliases; unknown input raises clean `ValueError`; `_ClauseT` (node discriminators) and `_SelectClauseT` (select clauses) live here too |
+| `_expr.py` | IR nodes (803 lines). `Expr` (`.alias(label)`; traversal lives in `_utils.py`), `ValueExpression.as_projection` (raw entries or ONE lone prebuilt), `Alias(expression, label)`, `Column` (aliases fold into `id_column`; `column_key` property), `PredicateExpression` (`&`/`\|`/`~`; `__bool__` raises), `Where` (canonicalization; `PAIRWISE_OPS` accept `Expr` right sides, membership/`between`/`Alias`/`Select` values reject), `Agg`, `Logical.safe_join`, `Select` (`_parse` splits constrained and aliased-constrained columns into `where`; groupby conditions raise), unions `Predicate`/`Projection`/`Expression` |
+| `_utils.py` | Free functions `walk(expr)` / `walk_filtered(expr, expr_type=None, attr=None)` — depth-first tree traversal, moved off `Expr` 2026-08-21. Consumers: `Query.walk_query`, `AnnDataEngine.on_sampleid`, plotting `_shapes_styles` plot titles; tests in `test__utils.py` |
+| `_parser.py` | `_ParseQueryInput`: string → unconstrained `Where`; mapping → comparison or logical grouping; sequence → OR-join in WHERE, tuple elsewhere (nested sequences raise); built nodes pass through (`Select` reduced to the named clause); owns `INPUT_TYPE_ERROR` and `CONFIG_KEYS` (moved off `Select`, also read by `Query.QUERY_KEYS`). 100% covered |
 | `_compiler.py` | `CompiledExpr` frozen dataclass (`fn \| None`, `return_type: values/computed/scalar`, `field`/`label`/`instance_key`, `name` property = `label or field or column_key`); `BaseQueryCompiler[CompiledExprT]` dispatches `compile_<kind>`, default raises `NotImplementedError` |
 | `_query.py` | `Query`: `_build_root`, unhashable, `__eq__` ignores token, **`get_labels(clause_type)`** (shared label seam: alias label wins, reductions/comparisons dig to their column, logical nodes flatten, comparison right sides never contribute; `labels` = its column case — a bare unaliased reduction labels by its inner field, matching frame naming) vs `fields` (all referenced columns in the column clause), `walk_query`, `with_columns`, `masks_from_query`/`data_from_query`/`execute`, `_engine: type[QueryEngine] = AnnDataEngine` routes all ops; `QueryNormalizer` splits query keys from base config. Plotting `_get_filter_label` consumes `get_labels("where")` |
 | `dsl.py` | `col`, `alias`, `agg`, `where`, `select`, `logical`/`and_`/`or_`/`not_`, `query`. `select` gates use `is not None` so predicates are never truth-tested |
@@ -102,8 +115,8 @@ False); a direct ragged mask carries `None` (D3).
   Future: reroute these geopandas/dask joins through query backends, later a
   sqlalchemy ORM backend.
 - `plotting/_spatial/_shapes_styles.py` — builds `Query(column=..., where=...)`
-  from style kwargs; reads `query.map.column[0].field`; `plot_title` walks
-  `where.walk_filtered(Column)`.
+  from style kwargs; reads `query.map.column[0].field`; `plot_title` walks the
+  filter via `_utils.walk_filtered(where, Where)`.
 - `plotting/_spatial/_base_styles.py` ~153-172 — relies on `Query.__bool__`;
   line ~164 tests `value.fields` (empty for aliased-only queries — open issue).
 - `tools/cluster/_cluster_metrics.py`, `cluster/spagcn_method.py` —

@@ -72,9 +72,10 @@ invariant, not the count.
 - Coverage: `uv run pytest tests/tools/query --cov=src/sidus/tools/query
   --cov-report=term-missing -q` — MUST use the path form; the module form imports
   sidus before conftest and fails on an xarray accessor warning. Baseline 99%;
-  the ONLY misses are the intentional `_expr.py` 147, 613-614 and `_query.py`
-  153 (`_anndata.py` is 100% again — §5's lost lines were reinstated). Treat any
-  new miss as a deleted sole owner and reinstate at the owning layer.
+  the ONLY misses are the intentional `_expr.py` 531-532, `_query.py` 154, and
+  `_utils.py` 39 (the same three branches as pre-cleanup, renumbered/relocated
+  2026-08-21; `_anndata.py` is 100%). Treat any new miss as a deleted sole
+  owner and reinstate at the owning layer.
 - Lint: `uv run ruff check src/sidus/tools/query tests/tools/query` — clean.
   `uv run pylint tests/tools/query` — clean (gate closed at 882620e).
 - Decorator-time errors: `uv run pytest tests/tools/query --collect-only -q`.
