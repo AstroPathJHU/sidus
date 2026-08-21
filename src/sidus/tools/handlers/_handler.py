@@ -8,9 +8,8 @@ from spatialdata import SpatialData
 from sidus.shared._types import BBoxInputType
 from sidus.tools.elements._elements import ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.handlers._handler_base import UpdateScope
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox

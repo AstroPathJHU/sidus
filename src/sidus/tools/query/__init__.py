@@ -6,7 +6,7 @@ its concrete nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Logical`,
 :data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions
 that type them; :class:`~.Query`, the immutable, provenance-carrying wrapper
 around a :class:`~.Select` root; and the lowercase factories in
-:mod:`~.dsl` that build the IR programmatically.
+:mod:`~.query.dsl` that build the IR programmatically.
 """
 
 from sidus.tools.query._expr import (

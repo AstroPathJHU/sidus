@@ -20,8 +20,8 @@ from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import PointsElement, ShapesElement
 from sidus.tools.elements._request_parsers import _validate_table_name_consistency
-from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
+from sidus.tools.elements._types import DataElementType, UpdateScope
+from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox, bbox_from_points_model
 

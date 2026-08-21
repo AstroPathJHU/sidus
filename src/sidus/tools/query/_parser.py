@@ -11,7 +11,7 @@ already-built node passes through as-is.
 
 :meth:`~._ParseQueryInput.parse_inputs` is the entry point: it walks each of
 a plan's raw clause inputs and assembles the :class:`~.Select` they
-describe. :mod:`~.dsl` builds the same nodes programmatically, for callers
+describe. :mod:`~.query.dsl` builds the same nodes programmatically, for callers
 that already have a tree to construct rather than grammar to read.
 """
 
@@ -38,7 +38,7 @@ from sidus.utils._utils import _is_seq
 class _ParseQueryInput:
     """A namespace of classmethods that parse raw grammar into a :class:`~.Select` plan.
 
-    Never instantiated or subclassed :mod:`~.query._query` or :mod:`~.dsl` call
+    Never instantiated or subclassed :mod:`~.query._query` or :mod:`~.query.dsl` call
     its classmethods directly, :meth:`~._ParseQueryInput.parse_inputs` above
     all, to turn the loose shapes users write (strings, mappings, sequences)
     into the clauses a :class:`~.Select` accepts.

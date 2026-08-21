@@ -18,8 +18,8 @@ from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import ApplyTransformsToImages, apply_transforms_to_points
-from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler_base import DataHandlerBase, UpdateScope
+from sidus.tools.elements._types import DataElementType, UpdateScope
+from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.utils._images import ImageProperties, _validate_image_scale
 from sidus.utils._spatial import BBox, _get_bbox_edges
 
