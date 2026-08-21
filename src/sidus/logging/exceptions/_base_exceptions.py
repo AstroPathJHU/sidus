@@ -27,7 +27,7 @@ class SidusTypeError(TypeError):
         input_value: Any,
         possible_type: type | None = None,
     ) -> None:
-        _type = possible_type if input_value is None else type(input_value).__name__
+        _type = type(input_value).__name__ if possible_type is None else possible_type
         base = (argument_name, expected_type, input_value, _type)
         sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
         super().__init__(self.SIDUS_TYPE_ERROR % base)

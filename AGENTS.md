@@ -6,6 +6,16 @@ Use these rules for work in this repository.
 
 - These rules define implementation expectations specific to `sidus`.
 
+## Skills to invoke
+
+- `sidus-python-conventions`: preferred Python conventions and best practices.
+- `sidus-documentation`: documentation conventions and best practices. Includes type hint guidelines.
+- `sidus-pytest-conventions`: test documentation, pytest fixtures, data factories, synchronous Dask tests, mocking boundaries, and test docstrings (precedence over `sidus-documentation` for test docstrings).
+- `create-example-notebook`: use when creating example notebooks for the package documentation.
+- `sidus-deprecation-decorator`: deprecation decorators and warning transport.
+- `spatial-coordinate-systems`: spatial extents, coordinate systems, raster grids, transforms, pixel-center conventions, and resampling domains.
+- Loader work (`src/sidus/io/`): repo skill `.agents/skills/sidus-loader-modality`.
+
 ## Commands
 
 The project is `uv` managed; always run tools with `uv run ...`.
@@ -16,15 +26,11 @@ The project is `uv` managed; always run tools with `uv run ...`.
   - Skip slow tests: `uv run pytest tests -m "not slow"`.
   - Warnings are errors (`filterwarnings = error`); add a targeted `ignore:` entry in `pyproject.toml` rather than suppressing in code.
   - Coverage: `uv run pytest tests --cov=src/sidus`.
-- Format/lint (what CI runs on PRs to `main`): `uv run black src/sidus --check`, `uv run flake8 .`, `uv run pylint src/`; pre-commit also runs `ruff check` / `ruff format` on `src/` and `tests/`. Line length is 95 (black/ruff), 100 (pylint/flake8).
-- Docs: `cd docs && make html` (Sphinx + autoapi; docstrings must be Google style; notebooks under `docs/pkg_examples_tutorials` — use the `create-example-notebook` skill).
-
-## Skills to invoke
-
-- Python edits: `sidus-python-conventions` (constants in `shared/_constants` dataclasses; exceptions in `logging/exceptions/` following the `SidusTypeError`/`SidusValueError` log-then-raise pattern; warnings via `WARN` + `logging.warnings`).
-- Tests: `sidus-pytest-conventions` (real objects via fixtures/factories, `mocker` not `monkeypatch`, parametrize, `caplog` on logger `sidus` for logger-routed warnings/deprecations).
-- Docstrings/Sphinx: `sidus-documentation`; deprecations: `sidus-deprecation-decorator`; extents/transforms/coordinate systems: `spatial-coordinate-systems`.
-- Loader work (`src/sidus/io/`): repo skill `.agents/skills/sidus-loader-modality`.
+- Format/lint (tool settings live in `pyproject.toml` and `.flake8`; CI and pre-commit run the same checks):
+  - CI on PRs to `main`: `uv run black . --check`, `uv run ruff format --check src tests`, `uv run flake8 .`, `uv run pylint src/ tests/`, `uv run ruff check src tests`
+  - pre-commit runs black, flake8, `ruff check` / `ruff format` (`src/`, `tests/`) on commit and `pylint src/ tests/` on push. Line length is 95 (black/ruff), 100 (pylint/flake8).
+- Run the smallest suite of tests for code affected by the change. Only run the full suite unless changes impact multiple sources across the package.
+- Do not try to build the documentation unless specifically requested (10-20 minute build time). Docs are auto-api & sphinx - use Google docstrings.
 
 ## Package architecture
 
@@ -38,7 +44,7 @@ The project is `uv` managed; always run tools with `uv run ...`.
   - `src/sidus/preprocessing`
   - `src/sidus/shared`
   - `src/sidus/logging`
-- Package import intentionally imports `sidus.shared._spatialdata_patch` from `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove, delay, or make this import optional unless the package design changes.
+- Package import intentionally imports `sidus.shared._spatialdata_patch` from `src/sidus/__init__.py` to patch SpatialData transforms. Do not remove, delay, or make this import optional unless the package design changes. Enables support for non-linear spatial transformations.
 
 ## Data flow across subpackages
 
@@ -55,6 +61,8 @@ The project is `uv` managed; always run tools with `uv run ...`.
 - Preserve table and element naming conventions based on `sampleid` prefixes, commonly `sampleid_<id>_<label>`.
 - Use `sidus_element_label()` from `src/sidus/utils/sdata_utils.py` and `resolve_elements()` from `src/sidus/tools/elements/_resolver.py` rather than creating parallel lookup logic.
 - Loaders must call `update_sidus_attrs()` (`src/sidus/utils/_tables.py`) so tables carry `datatype_key`, `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`. Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`, infers behavior from these attrs. Treat metadata drift as a breaking change.
+- constants in `shared/_constants` dataclasses; exceptions in `logging/exceptions/` following the `SidusTypeError`/`SidusValueError` log-then-raise pattern; warnings via `WARN` + `logging.warnings`.
+- real objects via fixtures/factories, `mocker` not `monkeypatch`, parametrize, `caplog` on logger `sidus` for logger-routed warnings/deprecations.
 
 ## Preferred implementation patterns
 
@@ -66,3 +74,7 @@ The project is `uv` managed; always run tools with `uv run ...`.
 ## Finish criteria
 
 Before completing a code change, verify that naming conventions, sidus table attrs, public wrappers, tests, and related documentation still agree.
+
+## Memory
+
+Context for active work is in `.claude/memories/` and plans in `.claude/plans/`. When anything in the memories state changes the main agent should update memories and/or plans before completing the task.

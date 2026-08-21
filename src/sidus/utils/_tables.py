@@ -236,6 +236,21 @@ def get_sidus_keys(
     return datatype_key, merged_key, sampleid_key, modality_key
 
 
+def is_table_dtype(table: AnnData, dtype: str | None, *, strict: bool = False) -> bool:
+    """Return whether the table's datatype matches a requested ``dtype`` filter.
+
+    Args:
+        table: The table to check; the datatype is read from its :term:`datatype_key`.
+        dtype: The requested datatype filter. ``None`` matches any table.
+        strict: Whether a table without a datatype fails a set ``dtype`` filter
+            instead of matching it as a wildcard.
+    """
+    datatype = get_sidus_keys(table)[0]
+    if strict:
+        return dtype is None or datatype == dtype
+    return None in (datatype, dtype) or datatype == dtype
+
+
 def get_sampleid(
     table: SpatialData | AnnData, table_name: str | None = None
 ) -> list[str] | None:

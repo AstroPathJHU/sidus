@@ -1,13 +1,14 @@
 """tests for tools.elements._resolver."""
 
+import dask.array as da
 import pytest
 from spatialdata.transformations import Identity, set_transformation
+from xarray import DataArray
 
 from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
     TablesElement,
-    element_request,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._resolver import (
@@ -16,6 +17,7 @@ from sidus.tools.elements._resolver import (
     resolve_elements,
 )
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import image, shape, table
 from sidus.tools.query._query import Query
 
 
@@ -53,15 +55,24 @@ class TestElementResolver:
         with pytest.raises(ValueError, match=r"column.*missing"):
             resolver.resolve()
 
-    def test_shapes_resolve_requested_ids(self, mock_sdata_image):
-        """Requested shape ids resolve to the corresponding typed elements."""
-        mock_sdata_image["other_shapes"] = mock_sdata_image["test_shapes"].copy()
-        keys_to_request = ["test_shapes", "other_shapes"]
+    @pytest.mark.parametrize(
+        ("element_type", "key", "column"),
+        [
+            ("shapes", "test_shapes", "phenotype"),
+            ("points", "test_points", "genes"),
+        ],
+        ids=["shapes", "points"],
+    )
+    def test_resolve_requested_ids(self, mock_sdata_image, element_type, key, column):
+        """Requested element ids resolve to the corresponding typed elements."""
+        other_key = f"other_{element_type}"
+        mock_sdata_image[other_key] = mock_sdata_image[key].copy()
+        keys_to_request = [key, other_key]
         resolver = ElementResolver.from_inputs(
             data=mock_sdata_image,
-            shapes=keys_to_request,
-            element_type="shapes",
-            column="phenotype",
+            element_type=element_type,
+            column=column,
+            **{element_type: keys_to_request},
         )
 
         elements, _ = resolver.resolve()
@@ -71,7 +82,7 @@ class TestElementResolver:
             resolver.sdata[element.element_id] is mock_sdata_image[element.element_id]
             for element in elements
         )
-        assert all(e.query.fields == ("phenotype",) for e in elements)
+        assert all(e.query.fields == (column,) for e in elements)
 
     def test_shapes_raise_when_requested_coordinate_system_excludes_one(
         self, mock_sdata_image
@@ -109,36 +120,89 @@ class TestElementResolver:
     def test_should_resolve_requests_added_after_init(self, mock_sdata_image):
         """Incremental request additions should resolve across element types."""
         resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
+        resolver.add_request(image(element_id="hires_image", sampleid="test"))
+        resolver.add_request(shape(element_id="shapes", sampleid="test"))
+        # test with a direct input
         resolver.add_request(
-            element_request(
-                element_type=DataElementType.IMAGES, element_id="hires_image", sampleid="test"
+            table(
+                element_id=mock_sdata_image["test_rna"],
+                sampleid="test",
+                name="new",
             )
         )
-        resolver.add_request(
-            element_request(
-                element_type=DataElementType.SHAPES, element_id="shapes", sampleid="test"
-            )
-        )
-
         first, _ = resolver.resolve()
-
         assert {
             (e.element_type, e.element_id)
             for e in first
-            if e.element_type in (DataElementType.IMAGES, DataElementType.SHAPES)
+            if e.element_type
+            in (DataElementType.IMAGES, DataElementType.SHAPES, DataElementType.TABLES)
         } == {
             (DataElementType.IMAGES, "test_hires_image"),
             (DataElementType.SHAPES, "test_shapes"),
+            (DataElementType.TABLES, "test_new"),
         }
-
         second, _ = resolver.resolve()
-
-        assert len(first) == len(second) == 2
+        assert len(first) == len(second) == 3
         assert [e.element_id for e in first] == [e.element_id for e in second]
+
+    def test_add_request_rejects_unsupported_properties(self, mock_sdata_image):
+        """add_request validates built request configs with the resolver setting."""
+        resolver = ElementResolver.from_inputs(data=mock_sdata_image, element_type=None)
+        with pytest.raises(
+            ValueError, match="Invalid element properties: foo for element type 'images'"
+        ):
+            resolver.add_request(image(element_id="hires_image", sampleid="test", foo=1))
+
+    def test_add_request_rejects_direct_request_before_registration(self):
+        """Invalid direct-request kwargs raise before the element is registered."""
+        resolver = ElementResolver()
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+            resolver.add_request(image(element_id=data, foo=1))
+        assert not dict(resolver.sdata.images)
+
+    def test_add_request_accepts_extras_when_allowed(self, mock_sdata_image):
+        """A resolver built with allow_extras reuses the setting for added requests."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type=None, allow_extras=True
+        )
+        resolver.add_request(image(element_id="hires_image", sampleid="test", foo=1))
+
+        elements, _ = resolver.resolve()
+
+        assert [e.element_id for e in elements] == ["test_hires_image"]
+        assert elements[0].kwargs == {"foo": 1}
 
 
 class TestResolverRequestWorkflow:
     """Tests for request-first resolver workflow functions."""
+
+    def test_raises_explicit_error_when_no_elements_selected_for_query(self, mock_sdata):
+        """No sample/element selectors gives a no-selection error, not an unresolved-query."""
+        with pytest.raises(ValueError, match="No elements were selected"):
+            resolve_elements(mock_sdata, element_type=["shapes"], column="phenotype")
+
+    def test_resolve_elements_accepts_prebuilt_direct_request_with_coordinate_system(self):
+        """A prebuilt direct request resolves like its raw-element spelling."""
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        _, elements, context = resolve_elements(
+            None, images=image(element_id=data), coordinate_system="mycs", strict=False
+        )
+
+        assert [element.element_id for element in elements] == ["input_0_images"]
+        assert context.coordinate_system == "mycs"
+
+    def test_resolve_elements_accepts_extras_when_allowed(self, mock_sdata_image):
+        """allow_extras threads through the functional wrapper to validation."""
+        _, elements, _ = resolve_elements(
+            mock_sdata_image,
+            images="hires_image",
+            element_type="images",
+            allow_extras=True,
+            foo=1,
+        )
+
+        assert elements[0].kwargs == {"foo": 1}
 
     def test_resolve_elements_should_return_resolved_tuple(self, mock_sdata_image):
         """Public wrapper should return sdata, elements, and context."""

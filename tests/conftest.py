@@ -236,6 +236,12 @@ def mock_sdata(request) -> SpatialData:
 
 
 @pytest.fixture
+def mock_sdata_points_table() -> SpatialData:
+    """Create a mock SpatialData whose points element has an annotating table."""
+    return _mock_sdata(points_table=True)
+
+
+@pytest.fixture
 def mock_sdata_misaligned() -> SpatialData:
     """Create a mock SpatialData whose table and shapes do not line up."""
     return _mock_sdata_misaligned()

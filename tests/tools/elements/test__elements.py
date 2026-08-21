@@ -3,23 +3,29 @@
 import dask.array as da
 import pytest
 from spatialdata import SpatialData
+from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
 from sidus.tools.elements._elements import (
     BaseElement,
+    DirectElementRequest,
     ElementRequest,
     ImagesElement,
     ShapesElement,
     SpatialContext,
     TablesElement,
-    element_request,
-    images,
-    labels,
-    points,
-    shapes,
-    tables,
 )
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import (
+    element_request,
+    label,
+    point,
+    shape,
+    table,
+)
+from sidus.tools.elements.dsl import (
+    image as image_element,
+)
 from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._spatial import BBox
 
@@ -104,12 +110,12 @@ class TestElementRequestParser:
             element_id="cells",
             sampleid="sampleA",
             where={"region": "CD8"},
-            alpha=0.5,
-            kwargs={"column": "phenotype", "table": "cells"},
+            scale=0.5,
+            kwargs={"column": "phenotype", "coordinate_system": "cells"},
         )
         assert isinstance(request.kwargs, QueryNormalizer)
         assert request.kwargs.query.fields == ("phenotype",)
-        assert request.kwargs.base_config == {"table": "cells", "alpha": 0.5}
+        assert request.kwargs.base_config == {"coordinate_system": "cells", "scale": 0.5}
 
         serialized = request.model_dump()
 
@@ -128,49 +134,126 @@ class TestElementRequestDirectInput:
     @pytest.mark.parametrize(
         ("element_type", "sampleid", "key", "expected"),
         [
-            ("images", "sampleA", "0", "sampleA_0_images"),
+            ("images", "sampleA", "0", "sampleA_0"),
             ("images", "sampleA", "0_images", "sampleA_0_images"),
             ("images", None, "0_images", "input_0_images"),
             (None, None, "0_images", "input_0_images"),
+            ("images", 7, 1, "7_1_images"),
+            ("images", None, 1, "input_1_images"),
+            ("images", None, None, "input_0_images"),
         ],
     )
     def test_direct_element_key_formats_keys(self, element_type, sampleid, key, expected):
         """Direct element keys depend on sampleid and registration mode."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        out = ElementRequest(
+        out = DirectElementRequest(
             element_type=element_type,
-            element_id=image,
+            element=image,
             name=key,
             sampleid=sampleid,
-            sdata=sdata,
         )
+        out.register(sdata)
         assert out.element_id == expected
         assert expected in sdata
+
+    @pytest.mark.parametrize(
+        ("fixture_name", "helper"),
+        [
+            ("mock_image", image_element),
+            ("image_multiscale", image_element),
+            ("polygon_small", shape),
+            ("mock_points", point),
+            ("mock_adata", table),
+        ],
+    )
+    def test_all_elements_can_register_and_dont_raise_on_self_repeat(
+        self, request: pytest.FixtureRequest, fixture_name, helper
+    ):
+        """Direct element keys depend on sampleid and registration mode."""
+        sdata = SpatialData()
+        element = request.getfixturevalue(fixture_name)
+        out = helper(element_id=element, sampleid="test", name="new")
+        assert isinstance(out, DirectElementRequest)
+        out.register(sdata)
+        assert out.element_id == "test_new"
+        assert "test_new" in sdata
+        # duplicate self should not raise, users may want to rerun something and the
+        # workflow updates the users spatialdata so it does not have to be replicated
+        # from disk.
+        out.register(sdata)
 
     def test_should_raise_when_direct_element_key_already_exists(self):
         """Duplicate generated direct element keys raise ValueError."""
         sdata = SpatialData()
         image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        with pytest.raises(TypeError, match="a string, mapping"):
-            ElementRequest(
-                element_type="images",
-                element_id=image,
+        with pytest.raises(TypeError, match="Direct element input "):
+            DirectElementRequest(
+                element_type="labels",
+                element=image,
                 name="invalid",
-                sdata=sdata,
-                column=1.5,
-            )
-
+                kwargs={"column": 1.5},
+            ).register(sdata)
+        #
         assert "input_invalid_images" not in sdata
-
-        _ = ElementRequest(
-            element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-        )
-
+        #
+        DirectElementRequest(
+            element_type="images", element=image, sampleid="sampleA"
+        ).register(sdata)
+        # the same element should not raise, but a new element with the same key should
+        DirectElementRequest(
+            element_type="images", element=image, sampleid="sampleA"
+        ).register(sdata)
+        #
+        image_2 = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         with pytest.raises(ValueError, match="The key already exists in the SpatialData"):
-            ElementRequest(
-                element_type="images", element_id=image, sampleid="sampleA", sdata=sdata
-            )
+            DirectElementRequest(
+                element_type="images", element=image_2, sampleid="sampleA"
+            ).register(sdata)
+
+    def test_direct_table_key_uses_singular_table_suffix(self, mock_adata):
+        """Generated direct table keys use the singular ``table`` suffix."""
+        out = DirectElementRequest(element_type="tables", element=mock_adata)
+        assert out.element_id == "input_0_table"
+
+    @pytest.mark.parametrize(
+        ("own", "fallback", "expected"),
+        [
+            ("own_cs", "context_cs", "own_cs"),
+            (None, "context_cs", "context_cs"),
+            (None, None, "global"),
+        ],
+        ids=["own wins", "fallback fills", "global default"],
+    )
+    def test_register_stamps_the_effective_coordinate_system(self, own, fallback, expected):
+        """The request's own coordinate system wins over the register fallback."""
+        sdata = SpatialData()
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        out = DirectElementRequest(element_type="images", element=image, coordinate_system=own)
+        out.register(sdata, coordinate_system=fallback)
+        assert set(get_transformation(sdata[out.element_id], get_all=True)) == {expected}
+
+    def test_with_context_own_fields_win_and_unset_fields_fill(self):
+        """`with_context` keeps own fields, fills unset ones, and merges kwargs."""
+        image = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        named = DirectElementRequest(
+            element_type="images",
+            element=image,
+            sampleid="own_sample",
+            name="own_name",
+            coordinate_system="own_cs",
+            kwargs={"scale": 0},
+        )
+        kept = named.with_context(sampleid="ctx", name=2, coordinate_system="ctx_cs")
+        assert kept.resolution_key == named.resolution_key
+        assert kept.coordinate_system == "own_cs"
+        #
+        filled = DirectElementRequest(element_type="images", element=image).with_context(
+            sampleid="ctx", name=2, coordinate_system="ctx_cs", scale=1
+        )
+        assert filled.element_id == "ctx_2_images"
+        assert filled.coordinate_system == "ctx_cs"
+        assert filled.kwargs == {"scale": 1}
 
 
 class TestLayerHelpers:
@@ -183,28 +266,42 @@ class TestLayerHelpers:
             element_id="sampleid_test_hires_image",
             sampleid="pt15",
             name="main",
-            alpha=0.5,
+            scale=0.5,
         )
         assert req.element_type == DataElementType.IMAGES
         assert req.element_id == "sampleid_test_hires_image"
         assert req.sampleid == "pt15"
         assert req.name == "main"
-        assert req.kwargs.base_config["alpha"] == pytest.approx(0.5)
+        assert req.kwargs.base_config["scale"] == pytest.approx(0.5)
+
+    def test_coordinate_system_is_stored_as_element_config(self):
+        """The coordinate_system keyword lands in a non-direct request's config."""
+        req = shape("cells", coordinate_system="cells_cs")
+        assert req.kwargs.base_config == {"coordinate_system": "cells_cs"}
 
     @pytest.mark.parametrize(
         ("helper", "expected_type"),
         [
-            (images, DataElementType.IMAGES),
-            (shapes, DataElementType.SHAPES),
-            (points, DataElementType.POINTS),
-            (labels, DataElementType.LABELS),
-            (tables, DataElementType.TABLES),
+            (image_element, DataElementType.IMAGES),
+            (shape, DataElementType.SHAPES),
+            (point, DataElementType.POINTS),
+            (label, DataElementType.LABELS),
+            (table, DataElementType.TABLES),
         ],
     )
     def test_should_build_typed_layer_requests(self, helper, expected_type):
         """Typed helper wrappers should set the expected element type."""
         req: BaseElement = helper(element_id="x")
         assert req.element_type == expected_type
+
+    def test_direct_element_with_a_layer_request(self):
+        """Duplicate generated direct element keys raise ValueError."""
+        image_data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+        request = image_element(element_id=image_data, sampleid="sampleA", name="main")
+        assert request.element_type == "images"
+        assert request.name == "main"
+        assert request.sampleid == "sampleA"
+        assert isinstance(request, DirectElementRequest)
 
 
 class TestBaseElement:

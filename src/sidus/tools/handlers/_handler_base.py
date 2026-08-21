@@ -1,64 +1,25 @@
 """The location of the base handler class for accessing SpatialData elements."""
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import asdict
 from types import MappingProxyType
 from typing import Any, Self
 
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
-from sidus.shared._enums import BaseStrEnum
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import BaseElement, ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import (
+    ELEMENT_PROPERTY_REGISTRY,
+    DataElementType,
+    ElementProperty,
+    UpdateScope,
+)
 from sidus.utils._spatial import BBox
 from sidus.utils.sdata_utils import lookup_element
-
-
-class UpdateScope(BaseStrEnum):
-    """Default source for a property to be updated or returned from."""
-
-    ELEMENT = "element"
-    CONTEXT = "context"
-    BOTH = "both"
-
-
-@dataclass(frozen=True)
-class ElementProperty:
-    """Resolution, validation, update, and caching rule for a property."""
-
-    name: str
-    update_scope: UpdateScope
-    parser: Callable[[Any], Any] | None = None
-
-    def parse_scope(self, update_scope: UpdateScope) -> UpdateScope:
-        """Return the effective scope for this property."""
-        return self.update_scope if update_scope is None else UpdateScope(update_scope)
-
-    def in_scope(
-        self, update_scope: UpdateScope | None = None, test_scope: UpdateScope | None = None
-    ) -> bool:
-        """Check if this property is in scope for the current update."""
-        return self.parse_scope(update_scope) in (UpdateScope.BOTH, test_scope)
-
-
-ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
-    "bbox": ElementProperty(
-        name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input
-    ),
-    "bounds": ElementProperty(
-        name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input
-    ),
-    "coordinate_system": ElementProperty(
-        name="coordinate_system", update_scope=UpdateScope.CONTEXT, parser=lambda x: x
-    ),
-    "scale": ElementProperty(
-        name="scale", update_scope=UpdateScope.ELEMENT, parser=lambda x: x
-    ),
-}
 
 
 class DataHandlerBase:

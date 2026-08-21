@@ -57,8 +57,8 @@ class TestShapesHandler:
         shape_handler = ShapesHandler.from_inputs(
             mock_sdata,
             sampleid={
-                "test": {"shapes": "shapes"},
-                "test2": {"shapes": "shapes"},
+                "test": "shapes",
+                "test2": {"elements": "shapes"},
             },
             column="phenotype",
         )

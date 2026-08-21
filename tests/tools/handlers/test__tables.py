@@ -24,10 +24,10 @@ class TestTablesHandler:
         dview = TablesHandler.from_inputs(adata)
         #
         assert dview.dtype == dtype
-        assert dview.table_keys == ["input_0_tables"]
+        assert dview.table_keys == ["input_0_table"]
         assert dview.project_table_name == project_table_name
         table_names = dview.get_tables_to_iter()
-        assert table_names == ["input_0_tables"]
+        assert table_names == ["input_0_table"]
 
     def test_properties_sampleid_sets_default_table(self, mock_sdata):
         """When only one table exists, sampleid resolves that table."""
