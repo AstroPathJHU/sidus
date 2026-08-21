@@ -46,10 +46,11 @@ tests/tools/handlers/test__annotated.py tests/tools/elements/test__request_parse
 Ben reviews each stage's diff before commit (never commit unprompted); one stage = one branch/commit.
 
 **Fixed contracts (do not change).**
-- Element/table selection: `_AnnotationParser._parse_queries` (`elements/_request_parsers.py:434-467`),
-  `_split_direct_element_matches` (`:415-432`), `_get_annotation_target_from_tables` (`:374-413`),
-  `RegionTableMatchOrder` (`:298-306`), `_check_region_table_keys` (`:334-372`),
-  `ElementCandidate.is_table_valid` (`elements/_request_set.py:85-103`).
+- Element/table selection (line refs re-verified 2026-08-21 after the dev merge):
+  `_AnnotationParser._parse_queries` (`elements/_request_parsers.py:425`),
+  `_split_direct_element_matches` (`:406`), `_get_annotation_target_from_tables` (`:367`),
+  `RegionTableMatchOrder` (`:291`), `_check_region_table_keys` (`:327`),
+  `ElementCandidate.is_table_valid` (`elements/_request_set.py:90`).
 - Engine seam: `query/backends/_base.py:35-76` (labeled containers; cross-engine joins live above engines).
   A relational `Join` is coordinator-only: direct execution of any `Select` carrying `joins` must fail loudly;
   engines receive only join-free sub-plans. AnnData projection labeling by `Column.instance_key`:

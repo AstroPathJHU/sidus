@@ -9,8 +9,9 @@ metadata:
 
 Backend-neutral query engine for tables. Baseline (re-verified 2026-08-21;
 `annotations-update` = stage-0 fea595b + LF normalization + plan split +
-pre-Stage-1 cleanup — line-ending policy is LF in repo via .gitattributes,
-see the plan index §0):
+pre-Stage-1 cleanup + dev merged in (elements review, docs extensions,
+handler docs; repo not-slow suite 1408 + 31 doctests green post-merge) —
+line-ending policy is LF in repo via .gitattributes, see the plan index §0):
 **334 tests + 25 doctests green** (a doctest was added to `Expr.alias`),
 ruff/black/flake8 clean, pylint 10.00, 99% coverage with only the intentional
 misses (`_expr.py` 531-532, `_query.py` 154, `_utils.py` 39 — the same three
