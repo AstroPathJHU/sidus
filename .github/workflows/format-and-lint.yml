@@ -19,7 +19,6 @@ jobs:
       uses: ./.github/actions/setup-sidus
       with:
         python-version: "3.12"
-        os: windows-latest
     - name: Install dependencies
       run: uv sync --locked --no-default-groups --group test
     - name: Format code with Black
