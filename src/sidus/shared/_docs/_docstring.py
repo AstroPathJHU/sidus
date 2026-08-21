@@ -11,6 +11,7 @@ from importlib import import_module
 from types import GetSetDescriptorType, MemberDescriptorType
 from typing import ClassVar, MethodDescriptorType, MethodWrapperType
 
+from sidus.logging.exceptions import MalformedDocstringSubstitutionError
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
 MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch", "_spatialdata_patch"]
@@ -173,11 +174,14 @@ class _KwdocSubstitution:
 
     The class with the source documentation should inherit either
     ``SciBase`` or ``VizBase``. The target just needs the substitution
-    reference and ``_docstring.interpd`` decorator.
+    reference and ``_docstring.interpd`` decorator. Any ``%{`` left after
+    substitution is a malformed placeholder and raises
+    :class:`~.MalformedDocstringSubstitutionError` at decoration time.
     """
 
     SUB_RE = re.compile(r"%\{(?P<key>[^}]+)\}s")
     _ARG_RE = re.compile(r"%\{(?P<key>[^}]+:args)\}s")
+    MALFORMED_RE = re.compile(r"%\{\S*")
 
     def __init__(self, default_loader: type[_KwdocLoader] = _PathsKwdocLoader) -> None:
         self.params = default_loader()
@@ -190,7 +194,11 @@ class _KwdocSubstitution:
         #
         _docs = inspect.cleandoc(obj.__doc__)
         arg_substitutions = re.findall(self._ARG_RE, _docs)
-        obj.__doc__ = self.SUB_RE.sub(lambda match: self.params[match.group("key")], _docs)
+        _docs = self.SUB_RE.sub(lambda match: self.params[match.group("key")], _docs)
+        malformed = self.MALFORMED_RE.findall(_docs)
+        if malformed:
+            raise MalformedDocstringSubstitutionError(obj, malformed)
+        obj.__doc__ = _docs
         #
         if not arg_substitutions:
             return obj
