@@ -26,7 +26,7 @@ misspelled key is an error rather than a silently ignored one.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from numbers import Number
 from typing import Annotated, Any, ClassVar, Literal, Self
 
@@ -43,39 +43,14 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions._base_exceptions import OperationInputError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
-from sidus.shared._enums import BaseStrEnum
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import (
+    AggregateOperator,
+    LogicalOperator,
+    Operator,
+    _ClauseT,
+    _SelectClauseT,
+)
 from sidus.utils._utils import _is_seq
-
-
-class _ClauseT(BaseStrEnum):
-    """The node discriminator values every concrete :class:`~.Expr` carries.
-
-    Each member is the ``kind`` a node validates to and serializes under, and
-    what a compiler dispatches on.
-    """
-
-    SELECT = "select"
-    WHERE = "where"
-    COLUMN = "column"
-    ALIAS = "alias"
-    AGG = "agg"
-    LOGICAL = "logical"
-
-
-class _SelectClauseT(BaseStrEnum):
-    """The types of clauses in a select statement.
-
-    The values double as the :class:`~.Select` field each clause fills, so a
-    parser can route a clause by its member alone. ``SELECT`` and ``ORDERBY``
-    are reserved for future clauses.
-    """
-
-    SELECT = "select"
-    WHERE = "where"
-    COLUMN = "column"
-    GROUPBY = "groupby"
-    ORDERBY = "orderby"
 
 
 class Expr(BaseModel):
@@ -86,9 +61,8 @@ class Expr(BaseModel):
     a ``kind`` discriminator, which is what reconstructs the concrete node on
     the far side of a serialization boundary and what a compiler dispatches on.
 
-    This base owns only what holds for any node -- naming it
-    (:meth:`~.Expr.alias`), walking it (:meth:`~.Expr.walk` and
-    :meth:`~.Expr.walk_filtered`).
+    This base owns only what holds for any node: naming it
+    (:meth:`~.Expr.alias`).
     """
 
     model_config = ConfigDict(
@@ -98,59 +72,21 @@ class Expr(BaseModel):
     def alias(self, label: str) -> Alias:
         """Return this expression bound to an output ``label``.
 
+        The label is the name the expression is read under in query output,
+        which lets two projections of the same column sit side by side. Any
+        node can be labeled, a predicate as well as a value.
+
         Args:
             label: The name the expression is projected under.
 
         Returns:
             An :class:`~.Alias` wrapping this expression.
+
+        Examples:
+            >>> Column(field="score").alias("s").label
+            's'
         """
         return Alias(expression=self, label=label)
-
-    def walk(self) -> Iterator[Expr]:
-        """Yield this expression and every sub-expression, depth-first.
-
-        A node is yielded before its children, and a field holding a tuple of
-        expressions is traversed in order, so a whole plan is reachable from its
-        root. Fields holding anything other than an expression -- a literal
-        value, an operator, the discriminator -- are skipped.
-
-        Yields:
-            This expression first, then each descendant.
-        """
-        yield self
-        for name in list(type(self).model_fields):
-            value = getattr(self, name, None)
-            children = value if isinstance(value, tuple) else (value,)
-            for child in children:
-                if isinstance(child, Expr):
-                    yield from child.walk()
-
-    def walk_filtered(
-        self, expr_type: type | None = None, attr: str | None = None
-    ) -> Iterator[Column | Alias | Agg | Where | Logical]:
-        """Yield every Expression in the tree, depth-first.
-
-        If ``expr_type`` is given, only yield expressions of that type. If ``attr``
-        is given, only yield expressions that have a non-None value for that attribute.
-        The node itself is yielded first -- a :class:`~.Select` root included -- before
-        its descendants.
-
-        Args:
-            expr_type: The type of expression to yield, or None to yield all.
-            attr: The attribute to check, or None to check no attribute.
-
-        Yields:
-            Each expression in the tree, in depth-first order.
-        """
-        if expr_type is None and attr is None:
-            yield from self.walk()
-        else:
-            yield from (
-                column
-                for column in self.walk()
-                if (expr_type is None or isinstance(column, expr_type))
-                and (attr is None or getattr(column, attr, None) is not None)
-            )
 
 
 class ValueExpression(Expr):
@@ -312,10 +248,9 @@ class Column(ValueExpression):
     def _validate_aliases(
         cls, data: dict[str, Any], field_name: str, field_alias: str
     ) -> None:
-        """Update the data and validate a given alias and its name to not disagree.
+        """Fold ``field_alias`` into ``field_name``, rejecting a disagreement.
 
-        Helps ensure the field and alias are consistent but also allows passing both
-        if one or both is ``None``.
+        Giving both is accepted while they agree or either is ``None``.
         """
         name = data.pop(field_alias, None)
         field = data.pop(field_name, None)
@@ -331,22 +266,16 @@ class Column(ValueExpression):
     @model_validator(mode="before")
     @classmethod
     def _validate_mapping(cls, data: Any) -> Any:
-        """Fold the ``name`` alias into ``field`` before validation.
+        """Fold the ``name`` and ``id_column`` aliases into their fields.
 
-        ``field`` validates from the alias ``name``, which is the designation
-        recorded from the raw grammar when a raw-grammar entry is keyed by the
-        field it addresses. Giving both is accepted while they agree. Prefer
-        using ``field`` for the user facing identifier to avoid ambiguity or overlap.
-
-        Also folds ``var_column`` and ``obs_column`` into ``id_column``, validating
-        that they agree with it and with each other rather than differ.
-
-        Mappings only; anything else -- an already-built column, for instance --
-        passes through.
+        ``name`` is the designation the raw grammar records when an entry is
+        keyed by the field it addresses; ``var_column`` and ``obs_column`` both
+        spell ``id_column``. Mappings only; an already-built column passes
+        through.
 
         Raises:
-            SidusValueError: If the ``name`` and ``field`` keys disagree.
-                ``pydantic`` validators wrap this as a ``ValidationError``.
+            SidusValueError: If a field and its alias disagree. ``pydantic``
+                validators wrap this as a ``ValidationError``.
         """
         if not isinstance(data, dict):
             return data
@@ -442,8 +371,6 @@ class PredicateExpression(Expr):
 
     def __bool__(self) -> bool:
         """Reject truth-testing, which would silently discard the predicate.
-
-        Python would coerce it to a plain ``True`` and drop the operand.
 
         Raises:
             TypeError: Always, directing the caller to ``&``, ``|`` and ``~``.
@@ -543,20 +470,13 @@ class Where(_ColumnClause, PredicateExpression):
 
     @classmethod
     def _resolve_operator(cls, out: dict[str, Any]) -> tuple[Operator, Any]:
-        """Coerce the operator and value pair when it is not explicitly given.
+        """Pop and coerce the operator/value pair when not explicitly given.
 
-        A bare sequence implies ``isin``; ``isin``/``not_in`` with a scalar wraps
-        it; ``eq``/``ne`` with a one-item sequence unwraps it. A no-op value is
-        carried through as it was given, so the ``"*"`` wildcard keeps meaning
-        "do not filter on this". This runs on the raw mapping before validation,
-        so the no-op test is inlined here.
-
-        Args:
-            out: The clause's raw input mapping. ``operator`` and ``value`` are
-                popped from it.
-
-        Returns:
-            The resolved operator and the value it should carry.
+        A bare sequence implies ``isin``; ``isin``/``not_in`` with a scalar
+        wraps it; ``eq``/``ne`` with a one-item sequence unwraps it. A no-op
+        value is carried as given, so the ``"*"`` wildcard keeps meaning "do
+        not filter on this". Runs on the raw mapping before validation, so the
+        no-op test is inlined here.
         """
         operator = out.pop(QueryCONST.OPERATOR, None)
         value = out.pop(QueryCONST.VALUE, None)
@@ -618,10 +538,7 @@ class Where(_ColumnClause, PredicateExpression):
         A no-op is exempt: it constrains nothing, so there is no shape to check.
 
         Raises:
-            OperationInputError: If the value does not fit the operator -- a
-                sequence for ``eq``/``ne``, a non-number for a numerical
-                operator, or anything but a two-number sequence for ``between``.
-                The underlying raise is an ``OperationInputError``.
+            OperationInputError: If the value does not fit the operator.
                 ``pydantic`` validators wrap this as a ``ValidationError``.
         """
         if not isinstance(self.value, Alias | Select) and (
@@ -698,14 +615,7 @@ class Logical(PredicateExpression):
     @field_validator(QueryCONST.OPERATOR, mode="before")
     @classmethod
     def _normalize_operator(cls, operator: Any) -> LogicalOperator:
-        """Normalize the logical connective.
-
-        Args:
-            operator: A member, one of its values or aliases, or ``None``.
-
-        Returns:
-            The matching member, or ``and`` when ``operator`` is ``None``.
-        """
+        """Normalize the logical connective, reading ``None`` as ``and``."""
         return LogicalOperator.AND if operator is None else LogicalOperator(operator)
 
     @model_validator(mode="after")
@@ -781,8 +691,8 @@ class Select(Expr):
     :class:`~._ParseQueryInput` normalizes raw grammar into these clauses, and
     :mod:`~.dsl` builds them programmatically. The normalization this node owns
     is the column split: an entry may both name a column and constrain it, and
-    :meth:`~.Select.parse` moves the constraint into the filter so the
-    projection holds columns.
+    validation moves the constraint into the filter so the projection holds
+    columns.
 
     A plan revalidates instances it is handed and may be built from an object's
     attributes, so a plan coming back from another layer is re-checked.
@@ -799,23 +709,6 @@ class Select(Expr):
         "A '%s' expression cannot be used as a '%s' type clause. Got %s."
     )
     """Message template for an expression that cannot fill its clause."""
-
-    INPUT_TYPE_ERROR: ClassVar[tuple[str, str]] = (
-        "Query expression",
-        "a string, mapping, or list/tuple of strings or mappings",
-    )
-
-    CONFIG_KEYS: ClassVar[frozenset[str]] = (
-        frozenset(Column.model_fields)
-        | (frozenset(Where.model_fields) - {QueryCONST.COLUMN})
-        | {QueryCONST.AGG}
-    )
-    """The set of valid configuration input keys for a :class:`~.Select`.
-
-    A column's fields, a comparison's own fields, and ``agg``. The ``column``
-    key is excluded because it introduces a clause. The parser reads this to
-    tell a mapping that *configures* one column from a mapping that *names* columns.
-    """
 
     column: tuple[Projection, ...] = ()
     where: Predicate | None = None
@@ -870,32 +763,19 @@ class Select(Expr):
 
     @model_validator(mode="before")
     @classmethod
-    def parse(cls, obj: Any) -> Any:
+    def _parse(cls, obj: Any) -> Any:
         """Normalize a plan's raw input before field validation.
 
-        A column or a grouping given as a comparison is split, the column
-        staying in its clause and the constraint moving into ``where``. Strings,
-        nested mappings and logical groupings reach this already normalized by
-        :class:`~._ParseQueryInput`.
-
-        A projection or a grouping may arrive as :class:`~.Where` nodes, because
-        one entry -- ``{"phenotype": "CD8"}`` -- both names a column and
-        constrains it. The column stays in its clause and the condition moves
-        into ``where``.
-
-        Args:
-            obj: The plan's raw input. A mapping is normalized; pydantic's
-                undefined sentinel becomes an empty plan; anything else is
-                handed on for ordinary field validation to judge.
-
-        Returns:
-            The mapping with ``column`` and ``groupby`` reduced to columns and
-            ``where`` carrying any constraint they held.
+        A projection or a grouping may arrive as :class:`~.Where` nodes,
+        because one entry -- ``{"phenotype": "CD8"}`` -- both names a column
+        and constrains it: the column stays in its clause and the condition
+        moves into ``where``. Strings, nested mappings and logical groupings
+        reach this already normalized by :class:`~._ParseQueryInput`; pydantic's
+        undefined sentinel becomes an empty plan.
 
         Raises:
-            SidusValueError: If a grouping entry carries a real constraint and
-                evaluates to a where clause. Raises a ``SidusValueError`` which
-                is propagated as a ``ValidationError`` by ``pydantic``.
+            SidusValueError: If a grouping entry carries a real constraint.
+                ``pydantic`` propagates this as a ``ValidationError``.
         """
         if isinstance(obj, PydanticUndefinedType):
             return {}

@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Alias, Column, Logical, Select, Where, _SelectClauseT
+from sidus.tools.query._expr import Alias, Column, Logical, Select, Where
 from sidus.tools.query._query import Query, QueryNormalizer
+from sidus.tools.query._types import _SelectClauseT
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
 

@@ -1,9 +1,9 @@
 """Tests for the query expression IR in ``sidus.tools.query._expr``.
 
-Covers node construction, validation and traversal. Nodes are built directly, so
-these tests exercise the IR alone. Raw grammar input shapes are covered in
-``test__parser.py``, compiler dispatch in ``test__compiler.py``, and evaluation in
-``backends/test__anndata.py``.
+Covers node construction and validation. Nodes are built directly, so these
+tests exercise the IR alone. Raw grammar input shapes are covered in
+``test__parser.py``, tree traversal in ``test__utils.py``, compiler dispatch in
+``test__compiler.py``, and evaluation in ``backends/test__anndata.py``.
 
 Test classes follow the source order of ``_expr.py``.
 """
@@ -27,37 +27,8 @@ from sidus.tools.query._expr import (
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
 
-class TestExprTraversal:
-    """Any node can be walked, and every column in it reached."""
-
-    def test_walk_yields_the_tree_depth_first(self):
-        """A node is yielded before its children, and tuple fields in order."""
-        left = Where(column=Column(field="a"), value=1)
-        right = Where(column=Column(field="b"), value=2)
-        plan = Select(
-            column=(Column(field="p"),),
-            where=Logical(operator="and", operands=(left, right)),
-            groupby=(Column(field="g"),),
-        )
-        walked = [
-            "Select",
-            "Column",
-            "Logical",
-            "Where",
-            "Column",
-            "Where",
-            "Column",
-            "Column",
-        ]
-        assert [type(node).__name__ for node in plan.walk()] == walked
-        leaf = Column(field="a", table_key="obs")
-        assert list(leaf.walk()) == [leaf]
-
-    def test_walk_filtered_yields_each_reference(self):
-        """Every reference to a column is yielded, repeats included."""
-        column = Column(field="dup")
-        found = Select(column=(column, column)).walk_filtered(Column)
-        assert [item.field for item in found] == ["dup", "dup"]
+class TestExprAlias:
+    """Any node can be bound to an output name."""
 
     def test_alias_binds_the_expression_to_the_output_name(self):
         """``alias`` wraps the expression it was called on under a name."""

@@ -1,0 +1,46 @@
+"""Traversal helpers for query expression trees.
+
+Convenience tools over the IR in :mod:`~._expr`, kept beside the nodes rather
+than on them so the IR carries only structure and validation.
+"""
+
+from collections.abc import Iterator
+
+from sidus.tools.query._expr import Expr
+
+
+def walk(expr: Expr) -> Iterator[Expr]:
+    """Yield ``expr`` and every sub-expression, depth-first.
+
+    A node is yielded before its children, and a field holding a tuple of
+    expressions is traversed in order. Fields holding anything other than an
+    expression -- a literal value, an operator, the discriminator -- are
+    skipped.
+    """
+    yield expr
+    for name in list(type(expr).model_fields):
+        value = getattr(expr, name, None)
+        children = value if isinstance(value, tuple) else (value,)
+        for child in children:
+            if isinstance(child, Expr):
+                yield from walk(child)
+
+
+def walk_filtered(
+    expr: Expr, expr_type: type | None = None, attr: str | None = None
+) -> Iterator[Expr]:
+    """Yield the tree's expressions, narrowed by node type and/or set attribute.
+
+    ``expr`` itself is yielded first when it matches. ``expr_type`` keeps only
+    nodes of that type; ``attr`` keeps only nodes with a non-``None`` value for
+    that attribute.
+    """
+    if expr_type is None and attr is None:
+        yield from walk(expr)
+    else:
+        yield from (
+            node
+            for node in walk(expr)
+            if (expr_type is None or isinstance(node, expr_type))
+            and (attr is None or getattr(node, attr, None) is not None)
+        )

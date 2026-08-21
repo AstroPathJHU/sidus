@@ -1,0 +1,37 @@
+"""Tests for the expression-tree traversal helpers in ``sidus.tools.query._utils``."""
+
+from sidus.tools.query._expr import Column, Logical, Select, Where
+from sidus.tools.query._utils import walk, walk_filtered
+
+
+class TestExprTraversal:
+    """Any node can be walked, and every column in it reached."""
+
+    def test_walk_yields_the_tree_depth_first(self):
+        """A node is yielded before its children, and tuple fields in order."""
+        left = Where(column=Column(field="a"), value=1)
+        right = Where(column=Column(field="b"), value=2)
+        plan = Select(
+            column=(Column(field="p"),),
+            where=Logical(operator="and", operands=(left, right)),
+            groupby=(Column(field="g"),),
+        )
+        walked = [
+            "Select",
+            "Column",
+            "Logical",
+            "Where",
+            "Column",
+            "Where",
+            "Column",
+            "Column",
+        ]
+        assert [type(node).__name__ for node in walk(plan)] == walked
+        leaf = Column(field="a", table_key="obs")
+        assert list(walk(leaf)) == [leaf]
+
+    def test_walk_filtered_yields_each_reference(self):
+        """Every reference to a column is yielded, repeats included."""
+        column = Column(field="dup")
+        found = walk_filtered(Select(column=(column, column)), Column)
+        assert [item.field for item in found] == ["dup", "dup"]

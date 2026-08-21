@@ -29,6 +29,7 @@ from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._utils import walk_filtered
 from sidus.tools.query.backends._base import QueryEngine
 from sidus.utils._tables import (
     _check_awkward_compatibility,
@@ -893,7 +894,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         selectable = self._as_select(expr)
         sample_key = get_sidus_keys(self.data)[2]
         constrained = any(
-            column.field == sample_key for column in selectable.walk_filtered(Column)
+            column.field == sample_key for column in walk_filtered(selectable, Column)
         )
         carried = get_sampleid(self.data) or ()
         if sampleid is None or constrained or sampleid not in carried:

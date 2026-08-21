@@ -38,9 +38,10 @@ from sidus.tools.query._expr import (
     Select,
     ValueExpression,
     Where,
-    _SelectClauseT,
 )
 from sidus.tools.query._parser import _ParseQueryInput
+from sidus.tools.query._types import _SelectClauseT
+from sidus.tools.query._utils import walk_filtered
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._base import QueryEngine
 
@@ -60,7 +61,7 @@ class Query(RootModel[Select]):
     QUERY_KEYS: ClassVar[tuple[str, ...]] = (
         QueryCONST.MAP,
         *QueryCONST.CLAUSE_KEYS,
-        *sorted(Select.CONFIG_KEYS - {DCONST.DTYPE}),
+        *sorted(_ParseQueryInput.CONFIG_KEYS - {DCONST.DTYPE}),
     )
 
     MIXED_INPUT_ERROR: ClassVar[str] = (
@@ -280,10 +281,10 @@ class Query(RootModel[Select]):
         if iterator is None:
             return
         if clause_type is None or clause_type == _SelectClauseT.WHERE:
-            yield from iterator.walk_filtered(expr_type=expr_type, attr=attr)
+            yield from walk_filtered(iterator, expr_type=expr_type, attr=attr)
         elif isinstance(iterator, tuple):
             for element in iterator:
-                yield from element.walk_filtered(expr_type=expr_type, attr=attr)
+                yield from walk_filtered(element, expr_type=expr_type, attr=attr)
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]

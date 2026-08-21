@@ -19,6 +19,7 @@ from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
+from sidus.tools.query._utils import walk_filtered
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import bbox_from_points_model
@@ -139,7 +140,7 @@ class SpatialObjectStyle(SpatialStyleBase):
                 ganno_label += "; filtered on: "
                 filter_labels = [
                     self._get_filter_label(group_set)
-                    for group_set in where.walk_filtered(Where)
+                    for group_set in walk_filtered(where, Where)
                 ]
                 ganno_label += _get_std_title("; ".join(filter_labels))
             #
