@@ -291,7 +291,7 @@ class ElementRequestSet(BaseModel):
     def _get_element_requests(
         self,
         sampleid: str | None,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None,
+        element_type: str | Sequence[str] | None,
     ) -> list[ElementRequest]:
         """Return element requests that apply to one sample and type filter."""
         return [
@@ -370,7 +370,7 @@ class ElementRequestSet(BaseModel):
     def _with_missing_type_defaults(
         self,
         sampleid: str | None,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None,
+        element_type: str | Sequence[str] | None,
     ) -> None:
         """Add default per-type candidates missing from the candidate list.
 
@@ -393,7 +393,7 @@ class ElementRequestSet(BaseModel):
     def _requests_for_sample(
         self,
         sampleid: str | None,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
     ) -> None:
         """Get merged request candidates for one sample.
 
@@ -424,7 +424,7 @@ class ElementRequestSet(BaseModel):
 
     def requests_across_samples(
         self,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
     ) -> None:
         """Get merged request candidates for all samples.
 

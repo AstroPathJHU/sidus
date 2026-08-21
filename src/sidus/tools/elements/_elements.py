@@ -17,6 +17,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
+from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
@@ -28,10 +29,36 @@ from sidus.utils._spatial import (
 from sidus.utils._utils import _parse_dataclass_fields
 
 
+@_docstring.interpd
 class ElementRequest(BaseModel):
     """Type-agnostic request created from user input before sdata lookup.
 
-    See the public wrapper :func:`~.element_request` for details on usage.
+    Requests carry unresolved user selectors before they are matched against a
+    :class:`~spatialdata.SpatialData` container. ``element_type`` inputs are
+    normalized to :class:`~.DataElementType` during initialization, and extra
+    keyword arguments are normalized into a :class:`~.QueryNormalizer`.
+
+    See the public wrapper :func:`~.element_request` for details on usage for
+    external consumers. This class is used internally to normalize and validate user
+    input before it is resolved against a :class:`~spatialdata.SpatialData` instance.
+
+    Args:
+        element_type: Element type, which may be used for disambiguation during resolution.
+            Multi-typed requests are forced to ``None`` because element ids are unique in
+            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
+        element_id: Key, suffix, identifier, or mapping of element-specific configuration.
+        %{request_sampleid}s
+        %{request_name}s
+        direct: Whether this request is a direct element request. Direct requests carry
+            an element object that is registered into the resolver's
+            :class:`~spatialdata.SpatialData` under a generated key during normalization.
+        kwargs: Additional configuration for the request, restricted to the supported
+            element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
+            (``column``, ``where``, etc.). The restriction is enforced when the request
+            enters a resolver (input normalization or :meth:`~.ElementResolver.add_request`),
+            where ``allow_extras`` may permit additional names. These are passed to the
+            :class:`~.BaseElement` for the resolved element configuration and define how
+            the element should be handled during downstream processing.
     """
 
     element_type: DataElementType | None = None
@@ -57,7 +84,7 @@ class ElementRequest(BaseModel):
 
     @staticmethod
     def _to_return_dict(
-        element_type: DataElementType | str | None,
+        element_type: str | None,
         element_id: Mapping[str, Any],
         sampleid: str | int | None,
         name: str | int | None,
@@ -87,7 +114,7 @@ class ElementRequest(BaseModel):
 
     @staticmethod
     def _parse(
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         element_id: Self | ElementType | int | str | Mapping[str | int, Any] | None = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
@@ -128,18 +155,33 @@ class ElementRequest(BaseModel):
         return data
 
 
+@_docstring.interpd
 class DirectElementRequest:
     """Request wrapping a direct element object for element resolution.
 
     Carries the element object plus request metadata, and registers the element
-    into a :class:`~spatialdata.SpatialData` instance under a generated key
-    during normalization. Transformations are validated and stamped at
-    registration.
+    into a :class:`~spatialdata.SpatialData` instance under a generated key during
+    normalization. Transformations are validated and stamped at registration.
+
+    Args:
+        element_type: Element type, which may be used for disambiguation during resolution.
+            Multi-typed requests are forced to ``None`` because element ids are unique in
+            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
+        element: Direct element object or mapping of element-specific configuration. Mappings
+            are parsed to extract the element and its associated metadata. Keys in the mapping
+            override the input metadata. Similar to the behavior of the
+            :class:`~.ElementRequest` constructor.
+        %{request_sampleid}s
+        %{request_name}s
+        %{request_coordinate_system}s
+        kwargs: Additional configuration for how the element should be handled during
+            processing. See :class:`~.ElementRequest` for details on internal handling and
+            :func:`~.element_request` for public usage.
     """
 
     def __init__(
         self,
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         element: ElementType | Mapping[str | int, ElementType] | None = None,
         sampleid: str | int | None = None,
         name: str | int | None = None,
@@ -147,9 +189,6 @@ class DirectElementRequest:
         coordinate_system: str | bool | None = None,
         kwargs: Mapping[str, Any] = MappingProxyType({}),
     ) -> None:
-        # Parse the element and its associated metadata if its a mapping.
-        # Keys in the mapping override the input metadata. Similar to
-        # the behavior of the :class:`~.ElementRequest` constructor.
         element_kwargs = dict(kwargs)
         #
         if isinstance(element, Mapping) and not isinstance(element, ElementType):
@@ -287,145 +326,6 @@ def is_direct_element_input(
     )
 
 
-def element_request(
-    element_type: DataElementType | str,
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    *,
-    coordinate_system: str | bool | None = None,
-    **kwargs,
-) -> ElementRequest | DirectElementRequest:
-    """Create an :class:`~.ElementRequest` for a SpatialData element.
-
-    Requests carry unresolved user selectors before they are matched against a
-    :class:`~spatialdata.SpatialData` container. ``element_type`` inputs are
-    normalized to :class:`~.DataElementType` during initialization, and extra
-    keyword arguments are normalized into a :class:`~.QueryNormalizer`.
-
-    This convenience helper creates the requests for spatial elements and tables.
-
-    Args:
-        element_type: Element type, which may be used for disambiguation during resolution.
-            Multi-typed requests are forced to ``None`` because element ids are unique in
-            :class:`~spatialdata.SpatialData` and cannot resolve to multiple element types.
-        element_id: Key, suffix, identifier, direct element object, or mapping of
-            element-specific configuration. Direct element objects (and mappings carrying
-            an ``"element"`` key) build a :class:`~.DirectElementRequest`, which is
-            registered into the resolver's :class:`~spatialdata.SpatialData` under a
-            generated key during normalization.
-        sampleid: Sampleid for the request, used as an optional prefix for element lookup in
-            the SpatialData instance. Requests without a sample ID apply to all samples.
-        name: Alias used for downstream processing and labeling. In processing the mapping
-            key or sequence index associated with the ``element`` is used.
-        coordinate_system: Coordinate system for the request. For direct element objects
-            it drives transform validation at registration: an element that does not
-            carry the coordinate system gets an ``Identity`` transformation for it
-            ("global" when no coordinate system is set). For other requests it is stored
-            as element-level configuration that overrides the shared
-            :class:`~.SpatialContext` value for this element.
-        **kwargs: Additional configuration for the request, restricted to the supported
-            element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
-            (``column``, ``where``, etc.). The restriction is enforced when the request
-            enters a resolver (input normalization or
-            :meth:`~.ElementResolver.add_request`), where ``allow_extras`` may permit
-            additional names.
-
-    Returns:
-        A normalized :class:`~.ElementRequest`, or a :class:`~.DirectElementRequest` for
-        direct element objects, to be resolved against a
-        :class:`~spatialdata.SpatialData` instance by the :class:`~.ElementResolver`.
-    """
-    if is_direct_element_input(element_id):
-        request = DirectElementRequest(
-            element_type=element_type,
-            element=element_id,
-            sampleid=sampleid,
-            name=name,
-            coordinate_system=coordinate_system,
-            kwargs=kwargs,
-        )
-    else:
-        if coordinate_system is not None:
-            kwargs["coordinate_system"] = coordinate_system
-        request = ElementRequest(
-            element_type=element_type,
-            element_id=element_id,
-            sampleid=sampleid,
-            name=name,
-            **kwargs,
-        )
-    if request.element_type is None:
-        msg = (
-            "'element_type' must be provided to create an element request."
-            f"Got {element_type} with type {type(element_type).__name__}."
-        )
-        raise ValueError(msg)
-    return request
-
-
-def image(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for image elements."""
-    return element_request(DataElementType.IMAGES, element_id, sampleid, name, **kwargs)
-
-
-def shape(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for shape elements."""
-    return element_request(DataElementType.SHAPES, element_id, sampleid, name, **kwargs)
-
-
-def point(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for points elements."""
-    return element_request(DataElementType.POINTS, element_id, sampleid, name, **kwargs)
-
-
-def label(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for label elements."""
-    return element_request(DataElementType.LABELS, element_id, sampleid, name, **kwargs)
-
-
-def table(
-    element_id: (
-        ElementRequest | ElementType | int | str | Mapping[str | int, Any] | None
-    ) = None,
-    sampleid: str | int | None = None,
-    name: str | int | None = None,
-    **kwargs,
-) -> ElementRequest:
-    """Create an :class:`~.ElementRequest` for table elements."""
-    return element_request(DataElementType.TABLES, element_id, sampleid, name, **kwargs)
-
-
 @dataclass(repr=False)
 class BaseElement:
     """Resolved typed element config.
@@ -437,9 +337,9 @@ class BaseElement:
     :class:`~spatialdata.SpatialData` instance.
 
     Args:
-        name: Optional user-facing alias or logical name.
         element_id: The key for the element in the :class:`~spatialdata.SpatialData` instance.
         sampleid: Optional sample ID associated with the element.
+        name: Optional user-facing alias or logical name.
         kwargs: Additional element-specific configuration not represented by
             typed dataclass fields.
     """
@@ -484,7 +384,7 @@ class BaseElement:
     @classmethod
     def from_inputs(
         cls,
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         request: ElementRequest | None = None,
         **kwargs,
     ) -> Self:

@@ -38,7 +38,7 @@ type AllElementInputTypes = (
 
 def validate_element_properties(
     config: ElementRequest | Mapping[str, Any] | None,
-    element_type: DataElementType | str | None = None,
+    element_type: str | None = None,
     *,
     allow_extras: bool | Collection[str] = False,
 ) -> None:
@@ -215,7 +215,7 @@ class ElementRequestNormalizer:
     def __init__(
         self,
         sdata: SpatialData | None = None,
-        element_type: DataElementType | str | list[DataElementType | str] | None = None,
+        element_type: str | list[str] | None = None,
         context: SpatialContext | None = None,
         *,
         allow_extras: bool | Collection[str] = False,
@@ -229,7 +229,7 @@ class ElementRequestNormalizer:
     def _normalize_request(
         self,
         element: ElementType | Mapping | str | int | None = None,
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         sampleid: str | None = None,
         name: str | int | None = None,
         *,
@@ -259,7 +259,7 @@ class ElementRequestNormalizer:
     def normalize(
         self,
         value: AllElementInputTypes | None = None,
-        element_type: DataElementType | str | None = None,
+        element_type: str | None = None,
         sampleid: str | None = None,
     ) -> list[ElementRequest]:
         """Normalize sample/element-like input to element requests.
@@ -438,7 +438,7 @@ def build_element_requests(
     shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
     points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
     tables: str | list | Mapping[str, Any] | AnnData | None = None,
-    element_type: DataElementType | str | None = None,
+    element_type: str | None = None,
     coordinate_system: str | bool | None = None,
     bbox: tuple | None = None,
     allow_extras: bool | Collection[str] = False,

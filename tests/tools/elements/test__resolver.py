@@ -9,9 +9,6 @@ from sidus.tools.elements._elements import (
     BaseElement,
     SpatialContext,
     TablesElement,
-    image,
-    shape,
-    table,
 )
 from sidus.tools.elements._input_parsers import build_element_requests
 from sidus.tools.elements._resolver import (
@@ -20,6 +17,7 @@ from sidus.tools.elements._resolver import (
     resolve_elements,
 )
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import image, shape, table
 from sidus.tools.query._query import Query
 
 

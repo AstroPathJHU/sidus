@@ -10,6 +10,6 @@ Only the constructor helpers are exported here so downstream code can build
 explicit element queries when needed and pass them to higher-level APIs.
 """
 
-from sidus.tools.elements._elements import image, label, point, shape, table
+from sidus.tools.elements.dsl import image, label, point, shape, table
 
 __all__ = ("image", "label", "point", "shape", "table")

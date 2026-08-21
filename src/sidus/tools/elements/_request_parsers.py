@@ -78,7 +78,7 @@ class _ElementSelector:
     def __init__(
         self,
         sdata: SpatialData,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None,
+        element_type: str | Sequence[str] | None,
         *,
         strict: bool = False,
     ) -> None:
@@ -86,9 +86,7 @@ class _ElementSelector:
         self.element_type = DataElementType.parse(element_type)
         self.strict = strict
 
-    def _valid_element_keys(
-        self, element_type: DataElementType | str, *, strict: bool
-    ) -> list[str]:
+    def _valid_element_keys(self, element_type: str, *, strict: bool) -> list[str]:
         """Return available element keys for one ``SpatialData`` type.
 
         Args:

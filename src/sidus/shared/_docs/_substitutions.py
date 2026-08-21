@@ -81,6 +81,16 @@ SAMPLE_ELEMENTS_SUPPORT = """
     all elements with the ``element`` label will be returned. This behavior is designed,
     but may be unexpected.
 """
+
+SUB_ELEMENT_CONFIG_NOTE = """
+.. note::
+
+    The element configurations are interpreted from ``kwargs`` by downstream processing
+    methods to determine how they should handle the element during processing events
+    such as selection, data queries, filtering, plotting, and table annotation. For
+    example, a ``bbox`` for an element would be interpreted to select data in the
+    region, and a ``cmap`` would be applied to the element during plotting.
+"""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -192,6 +202,34 @@ PARAM_SUBSTITUTIONS = {
         ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` when a "
         "table-derived annotation target is resolved."
     ),
+    "request_sampleid": (
+        "sampleid: Sampleid for the request, used as an optional prefix for element "
+        "lookup in the SpatialData instance. Requests without a sample ID apply to "
+        "all samples."
+    ),
+    "request_name": (
+        "name: Alias used for downstream processing and labeling. When requests are "
+        "built from a mapping or sequence, the mapping key or sequence index is used "
+        "as the ``name``."
+    ),
+    "request_coordinate_system": (
+        "coordinate_system: Coordinate system for the request. For direct element "
+        "objects it drives transform validation at registration: an element that does "
+        "not carry the coordinate system gets an ``Identity`` transformation for it "
+        '("global" when no coordinate system is set). For other requests it is stored '
+        "as element-level spatial context that overrides the shared "
+        ":class:`~.SpatialContext` value for this element downstream."
+    ),
+    "request_config_kwargs": (
+        "**kwargs: Additional configuration for how the element should be handled "
+        "during processing, restricted to the supported element properties (``bbox``, "
+        "``scale``, ``channels``, etc.) and query keys (``column``, ``where``, etc.) "
+        "an element uses for processing its specific data type."
+    ),
+    "strict": (
+        "strict: If ``False``, return all elements of ``element_type`` when neither "
+        "``sampleid`` nor an element identifier is provided."
+    ),
 }
 # fmt: on
 
@@ -279,6 +317,7 @@ class PlotDocs:
 SUBSTITUTION_REFS = {
     "path_io_note": SUB_PATH_IO_NOTE,
     "sample_elements_support": SAMPLE_ELEMENTS_SUPPORT,
+    "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }
