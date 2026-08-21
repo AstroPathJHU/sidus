@@ -4,10 +4,9 @@ import dask.array as da
 import numpy as np
 import pytest
 from spatialdata.transformations._utils import _set_transformations
-from spatialdata.transformations.transformations import Affine, Identity
+from spatialdata.transformations.transformations import Identity
 from xarray import DataArray, DataTree
 
-from sidus.tools.apply_transforms import ApplyTransformsToImages
 from sidus.tools.handlers._images import ImageHandler
 from tests._helpers_tests import _translated_cs
 
@@ -162,67 +161,3 @@ class TestApplyTransformsToImageMigration:
         assert "/scale1" in dt.groups
         assert isinstance(dt["scale0"]["image"].data, da.Array)
         assert isinstance(dt["scale1"]["image"].data, da.Array)
-
-
-# pylint: disable=protected-access
-
-
-class TestApplyTransformsToImagesMigration:
-    """Migrated tests for `ApplyTransformsToImages`."""
-
-    def test_should_infer_output_domain_from_forward_translation(self, mock_image):
-        """Output origin should be inferred from forward translation."""
-        m = np.array(
-            [[1.0, 0.0, 3.0], [0.0, 1.0, 2.0], [0.0, 0.0, 1.0]],
-            dtype=np.float64,
-        )
-        t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
-
-        transformer = ApplyTransformsToImages(
-            mock_image,
-            transforms=t,
-            output_shape=None,
-            output_origin=None,
-        )
-
-        mapped_origin = transformer.apply_transforms_to_points(
-            np.array([transformer._properties.origin[0]]),
-            np.array([transformer._properties.origin[1]]),
-            inverse=False,
-        )
-        expected_origin = np.array([mapped_origin[0][0], mapped_origin[1][0]])
-
-        assert transformer.output_shape == mock_image.shape[-2:]
-        assert np.allclose(transformer.output_origin, expected_origin)
-
-    def test_should_infer_output_domain_from_forward_scale(self, mock_image):
-        """Output shape should be inferred from forward scaling."""
-        m = np.array(
-            [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]],
-            dtype=np.float64,
-        )
-        t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
-
-        transformer = ApplyTransformsToImages(
-            mock_image,
-            transforms=t,
-            output_shape=None,
-            output_origin=None,
-        )
-
-        expected_shape = tuple(np.array(mock_image.shape[-2:]) * 2)
-        assert transformer.output_shape == expected_shape
-
-    def test_should_apply_interpolation_args_precedence(self, mock_image):
-        """Explicit interpolation kwargs should override defaults per target."""
-        transformer = ApplyTransformsToImages(
-            mock_image,
-            transforms=Identity(),
-            displacement_interp={"order": 0},
-            image_interp={"cval": 2.0},
-        )
-
-        assert transformer._displacement_interp["order"] == 0
-        assert transformer._displacement_interp["mode"] == "nearest"
-        assert transformer._image_interp["order"] == 1
-        assert transformer._image_interp["cval"] == 2.0

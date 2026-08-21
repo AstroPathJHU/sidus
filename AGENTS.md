@@ -27,8 +27,8 @@ The project is `uv` managed; always run tools with `uv run ...`.
   - Warnings are errors (`filterwarnings = error`); add a targeted `ignore:` entry in `pyproject.toml` rather than suppressing in code.
   - Coverage: `uv run pytest tests --cov=src/sidus`.
 - Format/lint (tool settings live in `pyproject.toml` and `.flake8`; CI and pre-commit run the same checks):
-  - CI on PRs to `main`: `uv run black . --check`, `uv run ruff format --check src tests`, `uv run flake8 .`, `uv run pylint src/`, `uv run ruff check src tests`
-  - pre-commit runs black, flake8, `ruff check` / `ruff format` (`src/`, `tests/`) on commit and `pylint src/` on push. Line length is 95 (black/ruff), 100 (pylint/flake8).
+  - CI on PRs to `main`: `uv run black . --check`, `uv run ruff format --check src tests`, `uv run flake8 .`, `uv run pylint src/ tests/`, `uv run ruff check src tests`
+  - pre-commit runs black, flake8, `ruff check` / `ruff format` (`src/`, `tests/`) on commit and `pylint src/ tests/` on push. Line length is 95 (black/ruff), 100 (pylint/flake8).
 - Run the smallest suite of tests for code affected by the change. Only run the full suite unless changes impact multiple sources across the package.
 - Do not try to build the documentation unless specifically requested (10-20 minute build time). Docs are auto-api & sphinx - use Google docstrings.
 
