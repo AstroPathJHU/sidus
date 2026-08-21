@@ -5,14 +5,15 @@ from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValue
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
     DirectElementAssignmentError,
+    DirectTableDtypeMismatchError,
     ElementInputTypeError,
     ElementLookupError,
     ElementTypeError,
-    TableRegionKeyMismatchError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
+    MalformedDocstringSubstitutionError,
 )
 from sidus.logging.exceptions._paths import (
     InvalidAstroPathSampleIDError,
@@ -29,16 +30,17 @@ __all__ = [
     "CompileLookUpError",
     "CoordinateSystemError",
     "DirectElementAssignmentError",
+    "DirectTableDtypeMismatchError",
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementTypeError",
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",
+    "MalformedDocstringSubstitutionError",
     "MissingHighResImageError",
     "MissingLowResImageError",
     "RNAAnalysisInputError",
     "SidusTypeError",
     "SidusValueError",
-    "TableRegionKeyMismatchError",
 ]

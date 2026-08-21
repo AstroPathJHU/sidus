@@ -9,10 +9,13 @@ from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import AnnotationTableLookupError
-from sidus.logging.exceptions._element_lookup import InvalidTableNameConsistencyError
+from sidus.logging.exceptions._element_lookup import (
+    DirectTableDtypeMismatchError,
+    InvalidTableNameConsistencyError,
+)
 from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
-from sidus.shared._docs import _docstring
+from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementObjectType,
@@ -26,19 +29,16 @@ from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._expr import Column
 from sidus.tools.query._query import Query
-from sidus.utils._tables import get_sidus_keys
+from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
 
-def _validate_table_name_consistency(
-    queries: Query,
-) -> str | None:
+def _validate_table_name_consistency(queries: Query) -> str | None:
     """Validate that all requested targets point to a single table name.
 
     Args:
-        queries: Mapping of requested column/where names to normalized
-            query configs.
+        queries: The query whose columns may carry a ``table_name``.
 
     Returns:
         Resolved table name if provided by any target config, else ``None``.
@@ -48,15 +48,13 @@ def _validate_table_name_consistency(
     """
     table_names = sorted(
         {
-            t.table_name
-            for t in queries.walk_query(expr_type=Column)
-            if t.table_name is not None
+            table.table_name
+            for table in queries.walk_query(expr_type=Column)
+            if table.table_name is not None
         }
     )
-    #
     if len(table_names) > 1:
         raise InvalidTableNameConsistencyError(table_names, queries.as_string())
-    #
     return next(iter(table_names), None)
 
 
@@ -80,7 +78,7 @@ class _ElementSelector:
     def __init__(
         self,
         sdata: SpatialData,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None,
+        element_type: str | Sequence[str] | None,
         *,
         strict: bool = False,
     ) -> None:
@@ -88,19 +86,20 @@ class _ElementSelector:
         self.element_type = DataElementType.parse(element_type)
         self.strict = strict
 
-    def _valid_element_keys(self, element_type: DataElementType | str) -> list[str]:
+    def _valid_element_keys(self, element_type: str, *, strict: bool) -> list[str]:
         """Return available element keys for one ``SpatialData`` type.
 
         Args:
             element_type: Element collection to inspect.
+            strict: Whether to enforce strict matching of element types and IDs.
 
         Returns:
-            Concrete keys in the requested collection, or an empty list when
-            the collection is empty and the type was not explicitly requested.
+            Element keys in the requested collection, or an empty list when the collection
+            is empty if the element type was not specified or strict matching is ``False``.
 
         Raises:
-            ValueError: If the requested element type is active but no elements
-                of that type exist in the data.
+            ValueError: If the requested element type is active, strict matching
+                is enabled, and no elements of that type exist in the data.
         """
         element_type = DataElementType(element_type)
         #
@@ -112,11 +111,8 @@ class _ElementSelector:
         if possible_elements:
             return list(possible_elements)
         #
-        if self.element_type is not None and element_type in self.element_type:
-            msg = (
-                f"Could not find any matching elements for 'label': '{element_type}' "
-                f"'sampleid': '{element_type}' in '{type(self.sdata).__name__}'."
-            )
+        if strict and self.element_type is not None and element_type in self.element_type:
+            msg = f"Could not find any '{element_type}' elements in the SpatialData input."
             raise ValueError(msg)
         #
         return []
@@ -142,7 +138,7 @@ class _ElementSelector:
         element_type = element_type or request.element_type
         strict = self.strict if strict is None else strict
         #
-        keys = self._valid_element_keys(element_type)
+        keys = self._valid_element_keys(element_type, strict=strict)
         #
         if not keys:
             return []
@@ -177,9 +173,8 @@ class _ElementSelector:
         #
         if self.strict and not out:
             msg = (
-                "Could not find any matching elements for 'label': "
-                f"'{request.element_id}', sampleid: '{request.sampleid}' in "
-                "any element types."
+                f"Could not find any matching elements for 'label': '{request.element_id}', "
+                f"sampleid: '{request.sampleid}' in any element types."
             )
             raise ValueError(msg)
         #
@@ -189,18 +184,25 @@ class _ElementSelector:
 class _ElementParser:
     """Parse concrete element keys from resolved selections to typed configs."""
 
-    def __init__(self, sdata: SpatialData, *, context: SpatialContext | None = None) -> None:
-        self.sdata = sdata
+    def __init__(
+        self,
+        sdata: SpatialData,
+        element_type: DataElementType | None = None,
+        context: SpatialContext | None = None,
+        *,
+        strict: bool = False,
+    ) -> None:
         self.context = context or SpatialContext()
+        self.sdata = sdata
+        self._element_selector = _ElementSelector(sdata, element_type, strict=strict)
 
     def _merge_configs(
         self, element_type: DataElementType, candidate: ElementCandidate
     ) -> dict[str, Any]:
         """Merge configs with later sample/element precedence.
 
-        Configs follow selection precedence: sample-element,
-        sample-base, element-wise, then global. Spatial context is applied
-        only to non-table elements.
+        Configs follow selection precedence: sample-element, sample-base, element-wise,
+        then global. Spatial context is applied only to non-table elements.
         """
         if DataElementType.is_type(element_type, DataElementType.TABLES):
             return candidate.merged_config
@@ -210,38 +212,41 @@ class _ElementParser:
             **candidate.merged_config,
         }
 
-    def _get_table_config(
+    def _is_not_table_dtype(
         self,
-        element_type: DataElementType,
         element_id: str,
         candidate: ElementCandidate,
         merged: dict[str, Any],
-    ) -> BaseElement | None:
-        """Return a table config or ``None`` when the table should be dropped.
+        element: TablesElement,
+    ) -> bool:
+        """Return whether the table's datatype matches a requested ``dtype`` filter.
 
-        Direct table inputs are intentionally exempt from this filtering so
-        user-provided in-memory tables are preserved even when lookup-derived
-        table filters would otherwise exclude them.
+        Non-direct tables that miss a set ``dtype`` filter are dropped. A direct
+        table without a datatype has the requested ``dtype`` stamped onto it via
+        :func:`~.update_sidus_attrs`, so user-supplied tables need no prior setup;
+        a direct table with a different pre-set datatype raises instead of being
+        silently discarded.
+
+        Raises:
+            DirectTableDtypeMismatchError: If ``request.direct`` is ``True``, a
+                ``dtype`` filter is set, and the table carries a different datatype.
         """
         dtype = merged.get(DCONST.DTYPE)
-        dtype_key = get_sidus_keys(self.sdata[element_id])[0]
-        request = candidate.request
+        datatype = get_sidus_keys(element)[0]
         #
-        if dtype is not None and dtype_key != dtype:
-            return None
+        if not is_table_dtype(element, dtype, strict=True) and candidate.request.direct:
+            if datatype is not None:
+                raise DirectTableDtypeMismatchError(element_id, dtype, datatype)
+            update_sidus_attrs(element, datatype=dtype)
         #
-        if resolved := candidate.get_query_config_with_source():
-            query, idx = resolved
-            if candidate.is_table_valid(query, element_id, self.sdata[element_id]):
-                merged["query"] = query
-                candidate.mark_query_attached(idx, query)
-        #
-        return BaseElement.from_inputs(
-            element_type, element_id=element_id, request=request, **merged
-        )
+        return not is_table_dtype(element, dtype)
 
     def parse_resolved_requests(
-        self, element_id: str, candidate: ElementCandidate
+        self,
+        element_id: str,
+        candidate: ElementCandidate,
+        element_type: DataElementType | None = None,
+        element: ElementType | None = None,
     ) -> ElementObjectType | None:
         """Parse resolved element requests to typed element configs.
 
@@ -250,49 +255,37 @@ class _ElementParser:
         requests return ``None`` when query targets or dtype filters exclude the
         resolved table.
         """
-        element_type = DataElementType.from_data(self.sdata[element_id])
         merged = self._merge_configs(element_type, candidate)
         #
-        if DataElementType.is_type(element_type, DataElementType.TABLES):
-            return self._get_table_config(element_type, element_id, candidate, merged)
+        if element_type == DataElementType.TABLES:
+            if self._is_not_table_dtype(element_id, candidate, merged, element):
+                return None
+            if resolved := candidate.get_query_config_with_source():
+                query, idx = resolved
+                if candidate.is_table_valid(query, element_id, element):
+                    merged["query"] = query
+                    candidate.mark_query_attached(idx, query)
         #
-        request = candidate.request
         return BaseElement.from_inputs(
-            element_type, element_id=element_id, request=request, **merged
+            element_type, element_id=element_id, request=candidate.request, **merged
         )
 
+    def parse_candidate(self, candidate: ElementCandidate) -> list[ElementObjectType]:
+        """Parse resolved element requests to typed element configs.
 
-def _parse_candidate_request(
-    sdata: SpatialData,
-    candidate: ElementCandidate,
-    context: SpatialContext | None = None,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
-    *,
-    strict: bool = False,
-) -> list[ElementObjectType]:
-    """Resolve one candidate to concrete element configs.
-
-    Args:
-        sdata: A :class:`~spatialdata.SpatialData` object.
-        candidate: A :class:`~.ElementCandidate` object to resolve.
-        element_type: Element type or types to resolve.
-        context: Optional spatial context to apply to the resolved element.
-        strict: Whether to enforce strict matching of element types and IDs.
-
-    Returns:
-        Resolved element configs without annotation parsing.
-    """
-    candidate_ids = _ElementSelector(sdata, element_type, strict=strict).safe_lookup_element(
-        candidate.request
-    )
-    #
-    parser = _ElementParser(sdata, context=context)
-    #
-    elements = [
-        parser.parse_resolved_requests(candidate_id, candidate)
-        for candidate_id in candidate_ids
-    ]
-    return [e for e in elements if e is not None]
+        This is used to convert resolved element requests to typed configs that
+        can be used for downstream processing and error messages. Table
+        requests return ``None`` when query targets or dtype filters exclude the
+        resolved table.
+        """
+        elements = []
+        for candidate_id in self._element_selector.safe_lookup_element(candidate.request):
+            element_type = DataElementType.from_data(self.sdata[candidate_id])
+            resolved = self.parse_resolved_requests(
+                candidate_id, candidate, element_type, self.sdata[candidate_id]
+            )
+            elements.append(resolved)
+        return [e for e in elements if e is not None]
 
 
 class RegionTableMatchOrder(IntEnum):
@@ -306,7 +299,6 @@ class RegionTableMatchOrder(IntEnum):
     INSTANCE_TABLE_KEYS = 5
 
 
-@_docstring.interpd
 class _AnnotationParser:
     """Resolve annotated shapes/points selections and table-derived filters.
 
@@ -330,6 +322,7 @@ class _AnnotationParser:
 
     def __init__(self, sdata: SpatialData) -> None:
         self.sdata = sdata
+        self._table_parser = _ElementParser(sdata, DataElementType.TABLES)
 
     def _check_region_table_keys(
         self, element: ShapesElement | PointsElement, table: TablesElement
@@ -337,8 +330,8 @@ class _AnnotationParser:
         """Return the table match type, or ``None`` when there is no match.
 
         Args:
-            element: A :class:`~.ShapesElement` or :class:`~.PointsElement`
-                to match against the table.
+            element: A :class:`~.ShapesElement` or :class:`~.PointsElement` to match
+                against the table.
             table: The table element to check for matches.
 
         Returns:
@@ -392,9 +385,7 @@ class _AnnotationParser:
         table_candidate = ElementCandidate(request=request, sample=request)
         tables = [
             table
-            for table in _parse_candidate_request(
-                self.sdata, table_candidate, element_type=DataElementType.TABLES
-            )
+            for table in self._table_parser.parse_candidate(table_candidate)
             if table_candidate.is_table_valid(
                 query, table.element_id, self.sdata[table.element_id]
             )
@@ -441,12 +432,9 @@ class _AnnotationParser:
         addressed per column rather than per query.
         """
         resolved = candidate.get_query_config_with_source()
-        #
         if resolved is None:
             return element
-        #
         query, idx = resolved
-        #
         # A query that names no field addresses nothing on a shapes or points
         # element -- there is no column to match and nothing to bind a table to.
         if not any(column.field for column in query.walk_query(expr_type=Column)):
@@ -489,9 +477,6 @@ class _AnnotationParser:
             element.element_type, (DataElementType.SHAPES, DataElementType.POINTS)
         ):
             return element
-        #
         element = self._parse_queries(element, candidate)
-        #
         _ = _validate_table_name_consistency(element.query)
-        #
         return element

@@ -515,7 +515,7 @@ class AnnDataConfig:
     sampleid: str = "test"
     regions: str = f"{sampleid}_shapes"
     instance_key: str = "cell_id"
-    instance_ids: list[str] | None = None
+    instance_ids: list[str] | list[int] | None = None
     instance_prefix: str = f"{sampleid}_cell_"
     #
     x: np.ndarray | None = None

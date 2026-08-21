@@ -1,21 +1,25 @@
 """Helpers for interacting with :class:`~spatialdata.SpatialData`."""
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Self
 
 from spatialdata import SpatialData
 
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
-from sidus.tools.elements._elements import ElementObjectType, ElementRequest, SpatialContext
-from sidus.tools.elements._input_parsers import build_element_requests
-from sidus.tools.elements._request_parsers import _AnnotationParser, _parse_candidate_request
-from sidus.tools.elements._request_set import (
-    ElementCandidate,
-    ElementRequestSet,
-    ResolvedValidator,
+from sidus.tools.elements._elements import (
+    DirectElementRequest,
+    ElementObjectType,
+    ElementRequest,
+    SpatialContext,
 )
+from sidus.tools.elements._input_parsers import (
+    build_element_requests,
+    validate_element_properties,
+)
+from sidus.tools.elements._request_parsers import _AnnotationParser, _ElementParser
+from sidus.tools.elements._request_set import ElementRequestSet, ResolvedValidator
 from sidus.tools.elements._types import DataElementType
 
 
@@ -38,10 +42,10 @@ class ElementResolver:
             normalized element selection requests to resolve. Requests
             are merged using sample-element, sample-base, element-wise, then
             global precedence.
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        %{strict}s
+        %{allow_extras}s
 
-    %{sample_elements_support)s
+    %{sample_elements_support}s
 
     Examples:
         Use suffix matching with ``sampleid`` for one element type
@@ -72,7 +76,7 @@ class ElementResolver:
                     "B": {"elements": ["cells"]},
                 },
                 shapes={
-                    "cells": {"foo": "bar"},
+                    "cells": {"bbox": (0, 10, 0, 10)},
                 },
             )
             elements, context = resolver.resolve()
@@ -85,16 +89,18 @@ class ElementResolver:
         self,
         data: SpatialData | None = None,
         *,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
         context: SpatialContext | None = None,
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
+        allow_extras: bool | Collection[str] = False,
     ) -> None:
         self.context = context or SpatialContext()
         self.element_type = DataElementType.parse(element_type)
         self.sdata: SpatialData = SpatialData() if data is None else data
         self.request_set = request_set or ElementRequestSet()
         self._strict = strict
+        self._allow_extras = allow_extras
         self._resolved_keys: defaultdict[
             str | None,
             set[tuple[DataElementType | None, str | None, str | None, str | None]],
@@ -105,8 +111,9 @@ class ElementResolver:
     def from_inputs(
         cls,
         *args,
-        element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+        element_type: str | Sequence[str] | None = None,
         strict: bool = True,
+        allow_extras: bool | Collection[str] = False,
         **kwargs,
     ) -> Self:
         """Build a resolver from high-level raw input grammar.
@@ -124,13 +131,13 @@ class ElementResolver:
             %{bbox}s
             %{column}s
             %{where}s
-            strict: If ``False``, return all elements of ``element_type`` when
-                neither ``sampleid`` nor an element identifier is provided.
+            %{strict}s
+            %{allow_extras}s
             **kwargs: Additional keyword arguments passed through to
                 :func:`~.build_element_requests`.
         """
         sdata, normalized_request_set, context_request = build_element_requests(
-            *args, element_type=element_type, **kwargs
+            *args, element_type=element_type, allow_extras=allow_extras, **kwargs
         )
         return cls(
             data=sdata,
@@ -138,39 +145,30 @@ class ElementResolver:
             element_type=element_type,
             request_set=normalized_request_set,
             strict=strict,
+            allow_extras=allow_extras,
         )
 
-    def add_request(self, request: ElementRequest) -> Self:
+    def add_request(self, request: ElementRequest | DirectElementRequest) -> Self:
         """Add one explicit request to this resolver.
 
-        See :func:`~.element_request` for supported grammar and arguments.
-        Briefly, requests can be specified by sampleid, element type, and
-        element identifier, with optional additional element-specific
-        configuration. Requests passed here must indicate their
-        intended element type, either by the ``element_type`` argument, by
-        including the element type in the request, or by passing a direct
-        element.
+        Add an element request to the resolver's request set. Requests are merged
+        using sample-element, sample-base, element-wise, then global precedence.
+        Use :func:`~.element_request` to create an element request.
 
         Args:
             request: The element request to add.
-        """
-        self.request_set.element.append(request)
-        #
-        return self
 
-    def _resolve_candidate(
-        self, parser: _AnnotationParser, sampleid: str | None, candidate: ElementCandidate
-    ) -> list[ElementObjectType]:
-        """Resolve one request to typed elements."""
-        parsed_elements = [
-            parser.parse_annotations(element, candidate)
-            for element in _parse_candidate_request(
-                self.sdata, candidate, self.context, self.element_type, strict=self._strict
-            )
-        ]
-        if parsed_elements:
-            self._resolved_keys[sampleid].add(candidate.request.resolution_key)
-        return parsed_elements
+        Raises:
+            ValueError: If the request's configuration contains unsupported
+                element properties (see ``allow_extras``).
+        """
+        direct = request if isinstance(request, DirectElementRequest) else None
+        request = request if direct is None else direct.request
+        validate_element_properties(request, allow_extras=self._allow_extras)
+        if direct is not None:
+            direct.register(self.sdata, coordinate_system=self.context.coordinate_system)
+        self.request_set.element.append(request)
+        return self
 
     def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples.
@@ -178,26 +176,34 @@ class ElementResolver:
         Validate coordinate-system consistency during resolution.
         """
         self._resolved_keys = defaultdict(set)
-        #
         self.request_set.requests_across_samples(self.element_type)
         #
+        request_parser = _ElementParser(
+            self.sdata, self.element_type, self.context, strict=self._strict
+        )
+        annotation_parser = _AnnotationParser(self.sdata)
+        #
         elements = []
-        parser = _AnnotationParser(self.sdata)
         for sampleid, candidate in self.request_set.iter_candidates():
-            elements.extend(self._resolve_candidate(parser, sampleid, candidate))
+            parsed_elements = [
+                annotation_parser.parse_annotations(element, candidate)
+                for element in request_parser.parse_candidate(candidate)
+            ]
+            if parsed_elements:
+                self._resolved_keys[sampleid].add(candidate.request.resolution_key)
+            elements.extend(parsed_elements)
         #
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
-        #
         resolved_context = SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context
         )
-        #
         return elements, resolved_context
 
 
+@_docstring.interpd
 def _elements_from_requests(
     data: SpatialData,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+    element_type: str | Sequence[str] | None = None,
     context: SpatialContext | None = None,
     request_set: ElementRequestSet | None = None,
     *,
@@ -213,8 +219,7 @@ def _elements_from_requests(
         context: Optional spatial context for resolution defaults.
         request_set: A :class:`~.ElementRequestSet` containing normalized
             element selection requests to resolve.
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
+        %{strict}s
 
     Returns:
         The input :class:`~spatialdata.SpatialData`, resolved element configs,
@@ -238,8 +243,9 @@ def resolve_elements(
     data: SpatialData | ElementType | None,
     sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
     *,
-    element_type: DataElementType | str | Sequence[DataElementType | str] | None = None,
+    element_type: str | Sequence[str] | None = None,
     strict: bool = True,
+    allow_extras: bool | Collection[str] = False,
     **kwargs,
 ) -> tuple[SpatialData, list[ElementObjectType], SpatialContext]:
     """Function to resolve elements in a :class:`~spatialdata.SpatialData`.
@@ -261,19 +267,20 @@ def resolve_elements(
         %{bbox}s
         %{column}s
         %{where}s
-        strict: If ``False``, return all elements of ``element_type`` when
-            neither ``sampleid`` nor an element identifier is provided.
-        **kwargs: Additional keyword arguments passed through as properties to
-            the selected elements (BBox, Scale, Channels, etc.).
+        %{strict}s
+        %{allow_extras}s
+        **kwargs: Additional configuration applied to the selected elements,
+            restricted to the supported element properties (``scale``, ``channels``,
+            etc.) and query keys, unless ``allow_extras`` permits additional names.
 
     Returns:
         The normalized :class:`~spatialdata.SpatialData`, resolved element
         configs, and final :class:`~.SpatialContext`.
 
-    %{sample_elements_support)s
+    %{sample_elements_support}s
     """
     sdata, requests, context = build_element_requests(
-        data, sampleid, element_type=element_type, **kwargs
+        data, sampleid, element_type=element_type, allow_extras=allow_extras, **kwargs
     )
     #
     return _elements_from_requests(sdata, element_type, context, requests, strict=strict)

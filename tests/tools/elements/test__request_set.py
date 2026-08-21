@@ -25,11 +25,11 @@ class TestElementRequestSet:
         first = ElementRequestSet(
             sample=[ElementRequest(sampleid="sampleA")],
             element=[ElementRequest(element_type="images")],
-            sample_base={"sampleA": {"foo": "one"}},
+            sample_base={"sampleA": {"channels": 1}},
             base_config={"scale": 1},
         )
         assert isinstance(first.sample_base["sampleA"], QueryNormalizer)
-        assert first.sample_base["sampleA"].base_config == {"foo": "one"}
+        assert first.sample_base["sampleA"].base_config == {"channels": 1}
         assert len(first.sample) == 1
         assert len(first.element) == 1
         assert first.base_config.base_config["scale"] == 1
@@ -45,7 +45,27 @@ class TestElementRequestSet:
 
         # Sample-base configs must correspond to requested samples.
         with pytest.raises(ValueError, match="must also correspond to a requested sample"):
-            ElementRequestSet(sample_base={"sampleA": {"foo": "one"}})
+            ElementRequestSet(sample_base={"sampleA": {"channels": 1}})
+
+        # A mismatch when sample or element carries a ``None`` sampleid alongside the miss.
+        with pytest.raises(ValueError, match="must also correspond to a requested sample"):
+            ElementRequestSet(
+                sample=[ElementRequest()],
+                element=[ElementRequest(element_type="images")],
+                sample_base={"sampleA": {}},
+            )
+
+    def test_samples_property_does_not_mutate_private_sampleid_cache(self):
+        """Reading `samples` repeatedly must not mutate the private sampleid cache."""
+        request_set = ElementRequestSet(
+            sample=[ElementRequest(sampleid="a")],
+            element=[ElementRequest(element_type="images", sampleid="b")],
+        )
+
+        # pylint: disable=protected-access
+        assert request_set.samples == ("a", "b")
+        assert request_set.samples == ("a", "b")
+        assert request_set._samples_sampleids == {"a"}
 
     def test_candidate_merged_config_uses_documented_precedence(self):
         """Sample-element, sample-base, element, and global configs merge in order."""
@@ -55,17 +75,16 @@ class TestElementRequestSet:
         sample = ElementRequest(
             name="cells",
             sampleid="sampleA",
-            kwargs={"shared": "sample_element", "sample_element": True},
+            kwargs={"channels": "sample_element", "use_autofluorescence": True},
         )
         element = ElementRequest(
             name="cells",
             element_id="cells",
             element_type="shapes",
-            kwargs={"shared": "element", "element": True},
+            kwargs={"channels": "element", "scale": 0},
         )
-        #
-        sample_base = {"shared": "sample_base", "sample_base": True}
-        base_config = {"shared": "global", "global": True}
+        sample_base = {"channels": "sample_base", "dtype": "protein"}
+        base_config = {"channels": "global", "coordinate_system": "global"}
         #
         candidate = ElementCandidate(
             request=request,
@@ -76,12 +95,39 @@ class TestElementRequestSet:
         )
 
         assert candidate.merged_config == {
-            "shared": "sample_element",
-            "global": True,
-            "element": True,
-            "sample_base": True,
-            "sample_element": True,
+            "channels": "sample_element",
+            "dtype": "protein",
+            "coordinate_system": "global",
+            "scale": 0,
+            "use_autofluorescence": True,
         }
+
+    @pytest.mark.parametrize(
+        ("key", "value", "kept"),
+        [
+            pytest.param("channels", 0, True, id="channels-zero-kept"),
+            pytest.param("scale", 0, True, id="scale-zero-kept"),
+            pytest.param(
+                "use_autofluorescence", False, True, id="use-autofluorescence-false-kept"
+            ),
+            pytest.param("channels", "", False, id="empty-string-dropped"),
+            pytest.param("channels", {}, False, id="empty-dict-dropped"),
+            pytest.param("channels", [], False, id="empty-list-dropped"),
+            pytest.param("channels", None, False, id="none-dropped"),
+        ],
+    )
+    def test_candidate_merged_config_keeps_falsy_non_empty_values(self, key, value, kept):
+        """Falsy-but-meaningful values (``0``, ``False``) survive the merge."""
+        request = ElementRequest(name="cells", element_type="shapes")
+        candidate = ElementCandidate(
+            request=request,
+            base_config=QueryNormalizer(**{key: value}),
+        )
+
+        if kept:
+            assert candidate.merged_config == {key: value}
+        else:
+            assert key not in candidate.merged_config
 
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
@@ -230,9 +276,9 @@ class TestElementRequestSetCandidates:
                 id="explicit types retain missing type defaults",
             ),
             pytest.param(
-                [[None, None, None, "sampleA", {"foo": "sample"}]],
+                [[None, None, None, "sampleA", {"channels": "sample"}]],
                 [],
-                [[None, None, "shapes", "sampleA", {"foo": "sample"}]],
+                [[None, None, "shapes", "sampleA", {"channels": "sample"}]],
                 DataElementType.SHAPES,
                 id="sample config applies to a generated type default",
             ),
@@ -247,9 +293,9 @@ class TestElementRequestSetCandidates:
                 id="active type excludes other element requests",
             ),
             pytest.param(
-                [["cells", "nuclei", "shapes", "sampleA", {"bar": "sample_element"}]],
-                [["cells", "cells", "shapes", None, {"bar": "element"}]],
-                [["cells", "nuclei", "shapes", "sampleA", {"bar": "sample_element"}]],
+                [["cells", "nuclei", "shapes", "sampleA", {"channels": "sample_element"}]],
+                [["cells", "cells", "shapes", None, {"channels": "element"}]],
+                [["cells", "nuclei", "shapes", "sampleA", {"channels": "sample_element"}]],
                 DataElementType.SHAPES,
                 id="sample element overrides matching global element",
             ),
@@ -263,12 +309,12 @@ class TestElementRequestSetCandidates:
             pytest.param(
                 [[None, None, None, "sampleA", {}]],
                 [
-                    ["alias_a", "cells", "shapes", None, {"bar": "a"}],
-                    ["alias_b", "cells", "shapes", None, {"bar": "b"}],
+                    ["alias_a", "cells", "shapes", None, {"channels": "a"}],
+                    ["alias_b", "cells", "shapes", None, {"channels": "b"}],
                 ],
                 [
-                    ["alias_a", "cells", "shapes", "sampleA", {"bar": "a"}],
-                    ["alias_b", "cells", "shapes", "sampleA", {"bar": "b"}],
+                    ["alias_a", "cells", "shapes", "sampleA", {"channels": "a"}],
+                    ["alias_b", "cells", "shapes", "sampleA", {"channels": "b"}],
                 ],
                 DataElementType.SHAPES,
                 id="aliases targeting one element remain separate",
@@ -283,7 +329,8 @@ class TestElementRequestSetCandidates:
         request_set._requests_for_sample(  # pylint: disable=protected-access
             "sampleA", element_type
         )
-        assert self._candidate_results(request_set) == self._to_requests(expected)
+        out = self._candidate_results(request_set)
+        assert out == self._to_requests(expected)
 
     @pytest.mark.parametrize(
         ("sample", "element", "expected", "element_type"),
@@ -327,8 +374,8 @@ class TestElementRequestSetCandidates:
             pytest.param(
                 # name, element_id, element_type, sampleid, kwargs
                 [
-                    [None, None, None, "sampleA", {"foo": 1}],
-                    [None, None, None, "sampleA", {"bar": 2}],
+                    [None, None, None, "sampleA", {"channels": 1}],
+                    [None, None, None, "sampleA", {"channels": 2}],
                 ],
                 [],
                 "Multiple sample",
@@ -386,8 +433,14 @@ class TestResolvedValidatorQueries:
         first_candidate.mark_query_attached(
             token[0], first_candidate.candidate_query_index[token]
         )
+        resolved = {None: {first_candidate.request.resolution_key}}
+        with pytest.raises(
+            ValueError, match="Could not find any matching elements for requested element"
+        ):
+            ResolvedValidator.validate(request_set, resolved)
 
-        ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+        resolved = {None: {c.request.resolution_key for _, c in request_set.iter_candidates()}}
+        ResolvedValidator.validate(request_set, resolved)
 
     def test_reports_missing_effective_sources_in_candidate_index_order(self):
         """Diagnostics retain source levels and stable order for missing queries."""
@@ -411,16 +464,14 @@ class TestResolvedValidatorQueries:
         missing = {ConfigurationSource.ELEMENT, ConfigurationSource.SAMPLE_BASE}
 
         self._mark_all_queries_except(request_set, missing)
-
-        # The global ``where`` is shadowed everywhere: each candidate takes
-        # only its highest-precedence level, and every candidate here has one.
         assert {source for source, _ in request_set.candidate_query_index} == {
             ConfigurationSource.SAMPLE_ELEMENT,
             ConfigurationSource.ELEMENT,
             ConfigurationSource.SAMPLE_BASE,
         }
         with pytest.raises(ValueError, match="source input level:'2'"):
-            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+            # pylint: disable=protected-access
+            ResolvedValidator(request_set, defaultdict(set))._validate_queries()
 
     def test_requests_across_samples_resets_query_index_for_new_type_filter(self):
         """A second candidate expansion discards queries for the prior type filter."""
@@ -458,12 +509,13 @@ class TestResolvedValidatorQueries:
         candidate = next(candidate for _, candidate in request_set.iter_candidates())
         (token,) = candidate.candidate_query_index
 
-        with pytest.raises(ValueError, match="were not resolved"):
-            ResolvedValidator(request_set, defaultdict(set)).validate_queries()
+        with pytest.raises(ValueError, match="No elements were selected"):
+            ResolvedValidator.validate(request_set, defaultdict(set))
 
         candidate.mark_query_attached(token[0], candidate.candidate_query_index[token])
-
-        assert ResolvedValidator(request_set, defaultdict(set)).validate_queries() is None
+        resolved = {None: candidate.request.resolution_key}
+        # pylint: disable=protected-access
+        assert ResolvedValidator(request_set, resolved)._validate_queries() is None
 
     def test_iter_effective_queries_yields_one_entry_per_level(self):
         """Effective query iteration keeps candidate and level order."""

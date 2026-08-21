@@ -37,6 +37,7 @@ from sidus.utils._tables import (
     _verify_table_key,
     get_sampleid,
     get_sidus_keys,
+    is_table_dtype,
 )
 from sidus.utils._utils import _as_list
 
@@ -70,10 +71,9 @@ def get_query_keys(
         CompileError: If ``strict`` and either fails, names the ``column``, ``table``,
             ``table_name`` and ``dtype`` that were asked for.
     """
-    if (None in (element_id, column.table_name) or element_id == column.table_name) and (
-        None in (get_sidus_keys(table)[0], column.dtype)
-        or get_sidus_keys(table)[0] == column.dtype
-    ):
+    if (
+        None in (element_id, column.table_name) or element_id == column.table_name
+    ) and is_table_dtype(table, column.dtype):
         return _verify_table_key(table, column.column_key, column.table_key, required=strict)
     if strict:
         raise InvalidDtypeError(

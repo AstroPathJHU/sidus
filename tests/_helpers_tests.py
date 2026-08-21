@@ -99,6 +99,7 @@ def _mock_sdata(
     n_cells=4,
     n_extra_samples=1,
     include_awkward=False,
+    points_table: bool = False,
 ):
     """Helper to create SpatialData with two tables, images, and one shape.
 
@@ -114,6 +115,7 @@ def _mock_sdata(
             for testing point-based analyses. Has the columns
             "sampleid", "cell_id", "genes", "genes_anno", "instance_id", "x", "y".
         - Optional image data if provided.
+        - Optional table annotating the points element, when `points_table` is True.
 
     Args:
         image: Optional image data to include in the SpatialData.
@@ -126,6 +128,9 @@ def _mock_sdata(
         n_extra_samples: Number of extra samples to create in the polygon
             shape and the table.
         include_awkward: If True, include an awkward array in the table's obsm.
+        points_table: If True, add one extra table named
+            "<sampleid>_points_table" that annotates the points element via
+            its "instance_id" column (region "<sampleid>_points").
     """
     polygon_config = _test_polygons(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
@@ -171,6 +176,20 @@ def _mock_sdata(
         "dummy_shapes": polygon_config.copy(),
         f"{sampleid}_points": points_config,
     }
+    if points_table:
+        elements[f"{sampleid}_points_table"] = create_anndata(
+            AnnDataConfig(
+                sampleid=sampleid,
+                dtype=dtype,
+                obs_cols=obs_cols,
+                n_cells=n_cells,
+                with_attrs=with_attrs,
+                regions=f"{sampleid}_points",
+                instance_key="instance_id",
+                instance_ids=list(range(n_cells)),
+                include_awkward=include_awkward,
+            )
+        )
     if image is not None:
         elements[f"{sampleid}_hires_image"] = image
         elements[f"{sampleid}_lowres_image"] = image

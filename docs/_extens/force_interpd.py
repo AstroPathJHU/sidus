@@ -3,12 +3,8 @@
 # pylint: skip-file
 
 import inspect
-import pkgutil
 import re
-from collections import OrderedDict
 from dataclasses import InitVar
-from importlib import import_module
-from types import ModuleType
 from typing import Any
 
 from autoapi import _astroid_utils
@@ -134,60 +130,6 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):  # noqa: ARG00
     return skip
 
 
-def _get_fully_qualified_name(
-    obj: Any, name: str, pkg: ModuleType, cls: type | None = None
-) -> str | None:
-    """Check if the object is a valid type for docstring processing."""
-    if cls is None:
-        mod = getattr(obj, "__module__", "")
-        if not (mod == pkg.__name__ or mod.startswith(pkg.__name__ + ".")):
-            return None
-        key = f"{obj.__module__}.{obj.__qualname__}"
-    else:
-        if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
-            return None
-        key = f"{cls.__module__}.{cls.__qualname__}.{obj.__name__}"
-    # skip if it's a non-writable type, has no docstring, is a docstring itself,
-    # is an inherited method, or is a dunder method
-    if (
-        isinstance(obj, sdocs.NON_WRITABLE_TYPES)
-        or obj.__doc__ is None
-        or "doc" in getattr(obj, "__name__", "")
-        or (name.startswith("__") and name.endswith("__"))
-    ):
-        return None
-    return key
-
-
-def get_package_index(pkg) -> dict[str, dict[str, Any]]:
-    """Get all modules, classes, methods, and functions in a package."""
-    pkg_index = {"class": OrderedDict(), "function": OrderedDict(), "method": OrderedDict()}
-    #
-    for module_info in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
-        #
-        mod = import_module(module_info.name)
-        #
-        for pkg_type, inspect_func in zip(
-            ["class", "function"], [inspect.isclass, inspect.isfunction], strict=True
-        ):
-            for name, _obj in inspect.getmembers(mod, inspect_func):
-                key = _get_fully_qualified_name(_obj, name, pkg)
-                if key is None:
-                    continue
-                pkg_index[pkg_type][key] = _obj
-    #
-    for cls in pkg_index["class"].values():
-        if cls is None:
-            continue
-        for name, _obj in inspect.getmembers(cls):
-            key = _get_fully_qualified_name(_obj, name, pkg, cls)
-            if key is None:
-                continue
-            pkg_index["method"][key] = _obj
-    #
-    return pkg_index
-
-
 def _docstring_match_score(obj, target):
     """Score how well *obj*'s docstring matches incoming Sphinx lines."""
     candidate = prepare_docstring(getattr(obj, "__doc__", None) or "")
@@ -297,7 +239,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
     return [line for idx, line in enumerate(doc_lines) if idx not in to_remove]
 
 
-PKG_INDEX = get_package_index(sidus)
+PKG_INDEX = sdocs.get_package_index(sidus)
 
 
 def process_args_docstring(app, what, name, obj, options, lines):

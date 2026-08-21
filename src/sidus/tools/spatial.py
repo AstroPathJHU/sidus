@@ -37,7 +37,7 @@ def join_geoms_on_category(
             are less than 2 spots in size.
     """
     shape_data = ShapesHandler.from_inputs(
-        sdata, sampleid=sampleid, shapes_element_id=element_id, column=column
+        sdata, sampleid=sampleid, shapes=element_id, column=column
     )
     shapes = shape_data.get_shapes()
     shape_w_col = next(iter(shapes.values()))
