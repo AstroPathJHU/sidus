@@ -1,9 +1,8 @@
 # `sidus.tools.elements` — module understanding (handoff notes)
 
 Current as of 2026-08-20 (branch `elements-review`). Review cycle complete: post-build
-`allow_extras` element-property validation is implemented and committed. Active plan
-(not started — do not implement without the user):
-`.claude/plans/registry-units-and-docstring-check.md`.
+`allow_extras` element-property validation, dedicated registry unit tests, and the
+malformed docstring-placeholder check are implemented and committed. No active plan.
 
 ## Purpose
 
@@ -109,17 +108,25 @@ handler-only `cls_kwargs` from resolver kwargs), `plotting.spatial_plots.Spatial
 - `_validate_transform_attrs(element, cs)` — adds Identity for `"global"` (cs None) or
   the named cs **only when missing**; AnnData/None are no-ops.
 - `SidusTypeError` prefers an explicit `possible_type` over `type(input_value)`.
-- `_docstring.interpd` substitutes `%{key}s`; malformed `%{key)s` passes through
-  silently. `%{element_type}s` documents the valid type strings at public signatures.
+- `_docstring.interpd` substitutes `%{key}s` at decoration (import) time; unknown keys
+  raise `KeyError`, and any `%{` left after substitution raises
+  `MalformedDocstringSubstitutionError` (`logging/exceptions/_misc.py`) with the
+  docstring untouched. `tests/shared/_docs/test__docstring.py` unit-tests this and
+  sweeps every `sidus` docstring for leftover placeholders (also guards the docs build,
+  which re-imports the package in `docs/_extens/force_interpd.py`). `%{element_type}s`
+  documents the valid type strings at public signatures.
 
 ## Test landscape
 
-`tests/tools/elements/` — 208 tests, real fixtures, no mocks. `mock_sdata` is
+`tests/tools/elements/` — 231 tests, real fixtures, no mocks. `mock_sdata` is
 function-scoped (safe to mutate); points (`test_points`) and opt-in `points_table` exist; annotation tests parametrized over shapes/points.
 `test__elements.py` imports `image as image_element` (local name collision). Layering
 rule: coverage lives on the layer that owns the behavior; `test__resolver.py` =
-pass-through + resolver-own behavior only. Still untested: dedicated
-`ElementProperty`/`UpdateScope` registry units.
+pass-through + resolver-own behavior only; `test__types.py` owns the
+`UpdateScope`/`ElementProperty`/registry rules (handler *effects* of scopes stay in
+`tests/tools/handlers`; known gaps there: parser on explicit `get_attr` input, explicit
+`scope=` overrides on `BOTH` properties, `_compute_property_default`, `get_bbox` scope
+threading).
 
 ## Open decisions (do not act without the user)
 
