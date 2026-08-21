@@ -195,7 +195,7 @@ convention = "google"
 ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/sidus/__init__.py" = ["I001"]
+"src/sidus/__init__.py" = ["I001", "F401"]
 # too many arguments for plotting is expected
 "src/sidus/plotting/hv_plot.py" = [
     "PLR0917", "PLR0913"
