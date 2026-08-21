@@ -1,27 +1,23 @@
 """Backend-neutral expression IR (Intermediate Representation) for the query module.
 
-This module defines the query expression tree. It knows nothing about how
-an expression is evaluated, that is performed in the :mod:`~.backends`. The IR
-should remain free of storage dependencies to allow a second backend, such as
-an SQL compiler, to consume the same tree.
+This module defines the query expression tree. It knows nothing about how an expression
+is evaluated, that is performed in the :mod:`~.backends`. The IR should remain free of
+storage dependencies to allow other backends, such as an SQL compiler, to consume it.
 
-Nodes carry a ``kind`` discriminator so a tree round-trips through
-``model_dump()`` / ``model_validate()`` with its concrete node types
-intact. The discriminator is what a compiler dispatches on. Compilation is
-performed by a compiler, see :mod:`~._compiler`.
+Nodes carry a ``kind`` discriminator so a tree round-trips through ``model_dump()``
+/ ``model_validate()`` with its concrete node types intact. The discriminator is what
+a compiler dispatches on. Compilation is performed by a compiler, see :mod:`~._compiler`.
 
-The nodes are the vocabulary for queries. :class:`~._ParseQueryInput` normalizes
-raw query input (referred to as "raw grammar") into these nodes. This allows
-users to write queries using the programmatic constructors in :mod:`~.query.dsl` or as basic
-strings, mappings, or lists. The nodes themselves only contain the
-normalization each node owes itself. For example, :class:`~.Where` canonicalizes its
-operator and value, then folds a flattened configuration
-into a :class:`~.Column`, and :class:`~.Select` moves a column-level
-condition out of the projection and into the filter.
+The nodes are the vocabulary for queries. :class:`~._ParseQueryInput` normalizes raw query
+input (referred to as "raw grammar") into these nodes. This allows users to write queries
+using the programmatic constructors in :mod:`~.query.dsl` or as basic strings, mappings, or
+lists. The nodes themselves only contain the normalization each node owes itself. For example,
+:class:`~.Where` canonicalizes its operator and value, then folds a flattened configuration
+into a :class:`~.Column`, and :class:`~.Select` moves a column-level condition out of the
+projection and into the filter.
 
-Every node is frozen and forbids unknown keys, so a validated tree is a value:
-it can be shared and compared for equality without a defensive copy, and a
-misspelled key is an error rather than a silently ignored one.
+Every node is frozen and forbids unknown keys, so a validated tree is a value: it can be
+shared and compared for equality without a defensive copy.
 """
 
 from __future__ import annotations
@@ -56,13 +52,12 @@ from sidus.utils._utils import _is_seq
 class Expr(BaseModel):
     """Base class for query expressions.
 
-    Every node in a plan is an ``Expr``: frozen, forbidding unknown keys, and
-    accepting either a field's own name or its validation alias. Subclasses add
-    a ``kind`` discriminator, which is what reconstructs the concrete node on
-    the far side of a serialization boundary and what a compiler dispatches on.
+    Every node in a plan is an ``Expr``: frozen, forbidding unknown keys, and accepting
+    either a field's own name or its validation alias. Subclasses add a ``kind``
+    discriminator, which is what reconstructs the concrete node on the far side of a
+    serialization boundary and what a compiler dispatches on.
 
-    This base owns only what holds for any node: naming it
-    (:meth:`~.Expr.alias`).
+    This base owns only what holds for any node: naming it (:meth:`~.Expr.alias`).
     """
 
     model_config = ConfigDict(
@@ -72,9 +67,9 @@ class Expr(BaseModel):
     def alias(self, label: str) -> Alias:
         """Return this expression bound to an output ``label``.
 
-        The label is the name the expression is read under in query output,
-        which lets two projections of the same column sit side by side. Any
-        node can be labeled, a predicate as well as a value.
+        The label is the name the expression is read under in query output, which lets
+        two projections of the same column sit side by side. Any node can be labeled, a
+        predicate as well as a value.
 
         Args:
             label: The name the expression is projected under.
