@@ -114,7 +114,7 @@ omit = ["*/_docs/*"]
 [tool.pylint.main]
 extension-pkg-allow-list = ["cv2", "torch"]
 extension-pkg-whitelist = ["cv2", "torch"]
-source-roots = 'src/.'
+source-roots = ["src", "."]
 unsafe-load-any-extension = true
 load-plugins = ["pylint_pydantic", "pylint_pytest"]
 

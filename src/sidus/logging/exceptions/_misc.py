@@ -1,5 +1,7 @@
 """Miscellaneous exceptions for sidus."""
 
+from collections.abc import Sequence
+
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
@@ -45,3 +47,16 @@ class DeprecatedAndReplacementArgumentError(SidusValueError):
     def __init__(self, deprecated_arg: str, replacement_arg: str) -> None:
         base = (deprecated_arg, replacement_arg)
         super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, base)
+
+
+class MalformedDocstringSubstitutionError(SidusValueError):
+    """Raised when a decorated docstring keeps a malformed substitution placeholder."""
+
+    MALFORMED_SUBSTITUTION = (
+        "Malformed docstring substitution in %s: %s. Expected the form '%%{key}s'."
+    )
+
+    def __init__(self, obj: object, fragments: Sequence[str]) -> None:
+        name = getattr(obj, "__qualname__", None) or repr(obj)
+        base = (name, ", ".join(fragments))
+        super().__init__(self.MALFORMED_SUBSTITUTION, base)

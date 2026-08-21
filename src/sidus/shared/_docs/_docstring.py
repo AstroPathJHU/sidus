@@ -5,12 +5,15 @@ https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/_docstring.py
 """
 
 import inspect
+import pkgutil
 import re
+from collections import OrderedDict
 from collections.abc import Generator
 from importlib import import_module
-from types import GetSetDescriptorType, MemberDescriptorType
-from typing import ClassVar, MethodDescriptorType, MethodWrapperType
+from types import GetSetDescriptorType, MemberDescriptorType, ModuleType
+from typing import Any, ClassVar, MethodDescriptorType, MethodWrapperType
 
+from sidus.logging.exceptions import MalformedDocstringSubstitutionError
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
 MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch", "_spatialdata_patch"]
@@ -57,6 +60,77 @@ def get_type_annotations(obj: object) -> dict:
         annotations = getattr(obj.__init__, "__annotations__", {}).copy()
     annotations.update(getattr(obj, "__annotations__", {}).copy())
     return annotations
+
+
+def _qualified_name(
+    obj: Any, name: str, pkg: ModuleType, cls: type | None = None
+) -> str | None:
+    """Return the index key for a documented package object, or ``None`` to skip it.
+
+    Module-level objects must be defined inside ``pkg``; class members must be
+    functions or methods so members inherited from third-party bases (for example
+    ``param.Parameterized`` or exception bases) are not indexed. Non-writable
+    descriptors, undocumented objects, docstring helpers, and dunder members are
+    skipped as well.
+    """
+    if cls is None:
+        mod = getattr(obj, "__module__", "")
+        if not (mod == pkg.__name__ or mod.startswith(pkg.__name__ + ".")):
+            return None
+        key = f"{obj.__module__}.{obj.__qualname__}"
+    else:
+        if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
+            return None
+        key = f"{cls.__module__}.{cls.__qualname__}.{obj.__name__}"
+    if (
+        isinstance(obj, NON_WRITABLE_TYPES)
+        or obj.__doc__ is None
+        or "doc" in getattr(obj, "__name__", "")
+        or (name.startswith("__") and name.endswith("__"))
+    ):
+        return None
+    return key
+
+
+def get_package_index(pkg: ModuleType) -> dict[str, dict[str, Any]]:
+    """Index the documented classes, functions, and methods of a package.
+
+    Walks and imports every module of ``pkg`` except those in
+    :data:`MODULES_TO_SKIP`, which the documenter never renders. The same index
+    backs the Sphinx extension that restores substituted docstrings and the test
+    sweep that guards against leftover placeholders, so both see one population.
+
+    Args:
+        pkg: The imported package to index.
+
+    Returns:
+        Mapping of ``"class"``, ``"function"``, and ``"method"`` to ordered
+        mappings of fully qualified name to object.
+    """
+    pkg_index = {"class": OrderedDict(), "function": OrderedDict(), "method": OrderedDict()}
+    #
+    for module_info in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
+        if any(module in module_info.name for module in MODULES_TO_SKIP):
+            continue
+        mod = import_module(module_info.name)
+        #
+        for pkg_type, inspect_func in zip(
+            ["class", "function"], [inspect.isclass, inspect.isfunction], strict=True
+        ):
+            for name, _obj in inspect.getmembers(mod, inspect_func):
+                key = _qualified_name(_obj, name, pkg)
+                if key is None:
+                    continue
+                pkg_index[pkg_type][key] = _obj
+    #
+    for cls in pkg_index["class"].values():
+        for name, _obj in inspect.getmembers(cls):
+            key = _qualified_name(_obj, name, pkg, cls)
+            if key is None:
+                continue
+            pkg_index["method"][key] = _obj
+    #
+    return pkg_index
 
 
 class _KwdocLoader(dict):
@@ -173,33 +247,44 @@ class _KwdocSubstitution:
 
     The class with the source documentation should inherit either
     ``SciBase`` or ``VizBase``. The target just needs the substitution
-    reference and ``_docstring.interpd`` decorator.
+    reference and ``_docstring.interpd`` decorator. Any ``%{`` left after
+    substitution is a malformed placeholder and raises
+    :class:`~.MalformedDocstringSubstitutionError` at decoration time.
+    ``classmethod`` and ``staticmethod`` wrappers are unwrapped so the wrapped
+    function is rewritten regardless of decorator order.
     """
 
     SUB_RE = re.compile(r"%\{(?P<key>[^}]+)\}s")
     _ARG_RE = re.compile(r"%\{(?P<key>[^}]+:args)\}s")
+    MALFORMED_RE = re.compile(r"%\{\S*")
 
     def __init__(self, default_loader: type[_KwdocLoader] = _PathsKwdocLoader) -> None:
         self.params = default_loader()
         self.params.update(SUBSTITUTION_REFS)
 
     def __call__(self, obj: object) -> object:
-        #
-        if not obj.__doc__:
+        # Method wrappers proxy ``__doc__`` reads to the wrapped function but keep
+        # writes on the wrapper, so the function itself is the rewrite target.
+        target = obj.__func__ if isinstance(obj, classmethod | staticmethod) else obj
+        if not target.__doc__:
             return obj
         #
-        _docs = inspect.cleandoc(obj.__doc__)
+        _docs = inspect.cleandoc(target.__doc__)
         arg_substitutions = re.findall(self._ARG_RE, _docs)
-        obj.__doc__ = self.SUB_RE.sub(lambda match: self.params[match.group("key")], _docs)
+        _docs = self.SUB_RE.sub(lambda match: self.params[match.group("key")], _docs)
+        malformed = self.MALFORMED_RE.findall(_docs)
+        if malformed:
+            raise MalformedDocstringSubstitutionError(target, malformed)
+        target.__doc__ = _docs
         #
         if not arg_substitutions:
             return obj
         #
-        annotations = get_type_annotations(obj)
+        annotations = get_type_annotations(target)
         for key in arg_substitutions:
             annotations.update(self.params.types[key])
         #
-        obj.__annotations__ = annotations
+        target.__annotations__ = annotations
         #
         return obj
 

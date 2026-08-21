@@ -13,6 +13,7 @@ from sidus.logging.exceptions._element_lookup import (
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
+    MalformedDocstringSubstitutionError,
 )
 from sidus.logging.exceptions._paths import (
     InvalidAstroPathSampleIDError,
@@ -36,6 +37,7 @@ __all__ = [
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",
+    "MalformedDocstringSubstitutionError",
     "MissingHighResImageError",
     "MissingLowResImageError",
     "RNAAnalysisInputError",

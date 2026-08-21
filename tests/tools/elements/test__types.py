@@ -1,12 +1,21 @@
 """tests for the sidus.tools.elements._types module."""
 
+import dataclasses
+
 import dask.array as da
 import numpy as np
 import pytest
 from anndata import AnnData
 from xarray import DataArray
 
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import (
+    ELEMENT_PROPERTY_REGISTRY,
+    DataElementType,
+    ElementProperty,
+    UpdateScope,
+)
+from sidus.tools.query._query import Query
+from sidus.utils._spatial import BBox
 
 
 class TestDataElementType:
@@ -80,3 +89,86 @@ class TestDataElementType:
             match="Direct element input does not match the provided element type",
         ):
             DataElementType.from_data(image, "labels", validate=True)
+
+
+class TestUpdateScope:
+    """Coverage for the property update-scope enum."""
+
+    def test_members_cover_element_context_and_both(self):
+        """The scope vocabulary is exactly element, context, and both."""
+        assert [f"{scope}" for scope in UpdateScope] == ["element", "context", "both"]
+
+
+class TestElementProperty:
+    """Coverage for the frozen property rule dataclass."""
+
+    def test_parser_defaults_to_identity_and_instance_is_frozen(self):
+        """A property without a parser passes values through and cannot be mutated."""
+        prop = ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT)
+        value = object()
+
+        assert prop.parser(value) is value
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            prop.name = "other"  # type: ignore[misc]
+
+    @pytest.mark.parametrize(
+        ("override", "expected"),
+        [
+            pytest.param(None, "both", id="none-keeps-default"),
+            pytest.param("context", "context", id="override-wins"),
+        ],
+    )
+    def test_parse_scope_when_override_varies(self, override, expected):
+        """parse_scope returns the override as a member or falls back to the default."""
+        prop = ElementProperty(name="bounds", update_scope=UpdateScope.BOTH)
+
+        assert prop.parse_scope(override) is UpdateScope(expected)
+
+    @pytest.mark.parametrize(
+        ("default", "update_scope", "test_scope", "expected"),
+        [
+            pytest.param("element", None, "element", True, id="default-matches-test"),
+            pytest.param("element", None, "context", False, id="default-misses-test"),
+            pytest.param("both", None, "context", True, id="both-matches-any"),
+            pytest.param("both", "context", "element", False, id="override-replaces-default"),
+            pytest.param("element", None, None, False, id="no-test-scope"),
+        ],
+    )
+    def test_in_scope_when_scopes_vary(self, default, update_scope, test_scope, expected):
+        """A property is in scope when its effective scope is both or the tested scope."""
+        prop = ElementProperty(name="bounds", update_scope=UpdateScope(default))
+        test = None if test_scope is None else UpdateScope(test_scope)
+
+        assert prop.in_scope(update_scope, test) is expected
+
+
+class TestElementPropertyRegistry:
+    """Coverage for the closed element-property registry."""
+
+    def test_keys_names_and_scopes_match_the_supported_set(self):
+        """The registry is the closed property set with each key naming its property."""
+        expected = {
+            "bbox": "element",
+            "bounds": "both",
+            "coordinate_system": "context",
+            "scale": "element",
+            "query": "element",
+            "channels": "element",
+            "use_autofluorescence": "element",
+            "dtype": "element",
+        }
+
+        scopes = {k: f"{p.update_scope}" for k, p in ELEMENT_PROPERTY_REGISTRY.items()}
+
+        assert scopes == expected
+        assert all(k == p.name for k, p in ELEMENT_PROPERTY_REGISTRY.items())
+
+    def test_parsers_normalize_spatial_windows_and_queries_only(self):
+        """Spatial windows parse through BBox, query through Query, the rest pass through."""
+        value = object()
+        plain = ["coordinate_system", "scale", "channels", "use_autofluorescence", "dtype"]
+
+        assert ELEMENT_PROPERTY_REGISTRY["bbox"].parser == BBox.from_input
+        assert ELEMENT_PROPERTY_REGISTRY["bounds"].parser == BBox.from_input
+        assert ELEMENT_PROPERTY_REGISTRY["query"].parser is Query
+        assert all(ELEMENT_PROPERTY_REGISTRY[k].parser(value) is value for k in plain)
