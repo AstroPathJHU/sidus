@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Literal, NoReturn, Protocol
 from sidus.logging.exceptions import CompileError
 from sidus.shared._constants.dataconst import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
 
 
 @dataclass(frozen=True)
@@ -173,7 +173,7 @@ class BaseQueryCompiler[CompiledExprGeneric](Protocol):
         """
         return self._unsupported(expr)
 
-    def compile_join(self, expr: Join) -> CompiledExprGeneric:
+    def compile_logical(self, expr: Logical) -> CompiledExprGeneric:
         """Compile a boolean combination of predicates.
 
         Raises:

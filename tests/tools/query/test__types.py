@@ -37,7 +37,7 @@ class TestOperatorConstruction:
 
         The enum a caller constructs decides which, never the symbol, so the
         same character is an elementwise comparison in a clause's operator and
-        a boolean join as a mapping key.
+        a boolean logical operation as a mapping key.
         """
         assert Operator("&") is Operator.BITWISE_AND
         assert LogicalOperator("&") is LogicalOperator.AND

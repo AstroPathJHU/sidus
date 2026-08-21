@@ -13,7 +13,7 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions import CompileError
 from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.dsl import and_, col, not_, where
 
@@ -47,8 +47,8 @@ class NullCompiler(BaseQueryCompiler):
         self._visit(expr)
         return self.compile(expr.column) if expr.column else "where"
 
-    def compile_join(self, expr: Join) -> list[Any]:
-        """Record the join and descend into each operand."""
+    def compile_logical(self, expr: Logical) -> list[Any]:
+        """Record the logical node and descend into each operand."""
         self._visit(expr)
         return [self.compile(operand) for operand in expr.operands]
 
@@ -173,7 +173,7 @@ class TestCompilerContract:
         compiler.compile(plan)
 
         expected = ["select", "alias", "column", "agg", "column"]
-        expected_ = ["join", "where", "column", "join", "where", "column"]
+        expected_ = ["logical", "where", "column", "logical", "where", "column"]
         assert compiler.visited == [*expected, *expected_]
 
 

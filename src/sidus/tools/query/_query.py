@@ -33,14 +33,15 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
-    Join,
+    Logical,
     Projection,
     Select,
     ValueExpression,
     Where,
-    _SelectClauseT,
 )
 from sidus.tools.query._parser import _ParseQueryInput
+from sidus.tools.query._types import _SelectClauseT
+from sidus.tools.query._utils import walk_filtered
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._base import QueryEngine
 
@@ -60,7 +61,7 @@ class Query(RootModel[Select]):
     QUERY_KEYS: ClassVar[tuple[str, ...]] = (
         QueryCONST.MAP,
         *QueryCONST.CLAUSE_KEYS,
-        *sorted(Select.CONFIG_KEYS - {DCONST.DTYPE}),
+        *sorted(_ParseQueryInput.CONFIG_KEYS - {DCONST.DTYPE}),
     )
 
     MIXED_INPUT_ERROR: ClassVar[str] = (
@@ -189,12 +190,12 @@ class Query(RootModel[Select]):
     def _clause_labels(cls, expr: Expr | None) -> Iterator[str]:
         """Yield the output label of each expression under ``expr``, in order.
 
-        A join flattens into its operands; a where or a reduction defers to
-        the column it wraps.
+        A logical node flattens into its operands; a where or a reduction
+        defers to the column it wraps.
         """
         if expr is None:
             return
-        if isinstance(expr, Join):
+        if isinstance(expr, Logical):
             for operand in expr.operands:
                 yield from cls._clause_labels(operand)
         elif isinstance(expr, Alias):
@@ -213,7 +214,7 @@ class Query(RootModel[Select]):
         comparison contributes the field of the column beneath it, so a bare
         aggregation or a where-predicate still surfaces something to display.
         An expression naming nothing -- a whole-layer read -- is omitted. A
-        where clause is flattened across its joins, in declaration order,
+        where clause is flattened across its logical nodes, in declaration order,
         and the right side of a comparison never contributes, since that is
         what is compared against, not what is named.
 
@@ -256,7 +257,7 @@ class Query(RootModel[Select]):
         clause_type: _SelectClauseT | None = None,
         expr_type: type | None = None,
         attr: str | None = None,
-    ) -> Iterator[Column | Alias | Agg | Where | Join]:
+    ) -> Iterator[Column | Alias | Agg | Where | Logical]:
         """Yield expressions this query references.
 
         Optionally narrowed to one clause, node type, or attribute. Covers all
@@ -280,10 +281,10 @@ class Query(RootModel[Select]):
         if iterator is None:
             return
         if clause_type is None or clause_type == _SelectClauseT.WHERE:
-            yield from iterator.walk_filtered(expr_type=expr_type, attr=attr)
+            yield from walk_filtered(iterator, expr_type=expr_type, attr=attr)
         elif isinstance(iterator, tuple):
             for element in iterator:
-                yield from element.walk_filtered(expr_type=expr_type, attr=attr)
+                yield from walk_filtered(element, expr_type=expr_type, attr=attr)
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]
@@ -394,7 +395,7 @@ class Query(RootModel[Select]):
         if query_kwargs or where is not None:
             query_kwargs.update(name=where)
         #
-        updates = Join.safe_join(
+        updates = Logical.safe_join(
             (
                 self.root.where,
                 Where.model_validate(query_kwargs) if query_kwargs else None,

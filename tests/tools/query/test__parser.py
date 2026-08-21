@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
-from sidus.tools.query._expr import Agg, Column, Join
+from sidus.tools.query._expr import Agg, Column, Logical
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, select, where
@@ -123,7 +123,7 @@ class TestParseWhereLogicalGroups:
         assert out.operator == LogicalOperator(expected)
         assert (
             tuple(
-                (operand.operator if isinstance(operand, Join) else None)
+                (operand.operator if isinstance(operand, Logical) else None)
                 for operand in out.operands
             )
             == operand_operators
@@ -138,7 +138,7 @@ class TestParseWhereLogicalGroups:
         # none entries are dropped from raw input.
         selected = select(where=[{"a": 1}, None])
         out = selected.where
-        assert not isinstance(out, Join)
+        assert not isinstance(out, Logical)
         assert out.column == col("a")
 
     def test_a_field_named_like_an_operator_still_groups(self):

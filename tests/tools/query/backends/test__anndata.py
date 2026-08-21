@@ -513,10 +513,10 @@ class TestRaggedSemantics:
             pytest.param(("awk:c", "awk:a"), "awk:c", id="c-then-a"),
         ],
     )
-    def test_a_join_reports_its_first_ragged_operands_key(
+    def test_a_logical_reports_its_first_ragged_operands_key(
         self, mock_adata_awkward, fields, expected
     ):
-        """The key a join reports follows operand order, not set iteration."""
+        """The key a logical node reports follows operand order, not set iteration."""
         left = where(field=fields[0], value=5, operator="eq")
         right = where(field=fields[1], value=9, operator="eq")
         plan = and_(left, right)
@@ -559,7 +559,7 @@ class TestRaggedSemantics:
         assert ak.to_list(output) == expected
 
 
-class TestJoinEvaluation:
+class TestLogicalEvaluation:
     """Boolean combination of flat predicates."""
 
     @pytest.mark.parametrize(
@@ -578,8 +578,8 @@ class TestJoinEvaluation:
         out = AnnDataEngine(mock_adata).execute(expr)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
-    def test_a_join_across_axes_raises(self, mock_adata):
-        """A join cannot combine predicates that land on, or cross into, different axes."""
+    def test_a_logical_across_axes_raises(self, mock_adata):
+        """A logical node refuses predicates that land on, or cross into, different axes."""
         left = where(field="score", value=1, operator="gt")
         right = where(field="loadings", table_key="varm", value=1, operator="gt")
         with pytest.raises(CompileError, match="different axes"):
@@ -614,7 +614,7 @@ class TestAggEvaluation:
         out = AnnDataEngine(mock_adata, axis=axis).execute(plan)
         np.testing.assert_array_equal(np.asarray(out), expected)
 
-    def test_a_scalar_comparison_and_its_join_carry_the_scalar_return_type(self, mock_adata):
+    def test_a_scalar_comparison_and_logical_carry_the_scalar_return_type(self, mock_adata):
         """Comparing two scalar reductions returns a scalar, not a mask."""
         predicate = where(agg("score", "mean"), value=2, operator="gt")
         assert AnnDataEngine(mock_adata).compile(predicate).return_type == "scalar"
@@ -669,7 +669,7 @@ class TestRaggedReduction:
     def test_raggedness_comes_from_the_operands_not_from_a_chosen_key(
         self, mock_adata_awkward
     ):
-        """A join is ragged when an operand still is, whatever key it carries."""
+        """A logical node is ragged when an operand still is, whatever key it carries."""
         engine = AnnDataEngine(mock_adata_awkward)
         ragged = where(field="awk:a", value=5, operator="eq")
         right = where(field="group", value="A")
@@ -684,7 +684,7 @@ class TestRaggedReduction:
     def test_a_reduced_ragged_mask_broadcasts_against_a_still_ragged_one(
         self, mock_adata_awkward
     ):
-        """Joining a reduced ragged mask with a still-ragged one broadcasts, not crashes."""
+        """Combining a reduced ragged mask with a still-ragged one broadcasts, not crashes."""
         engine = AnnDataEngine(mock_adata_awkward)
         where_data = where(field="awk:a", value=5, operator="eq")
         reduced = Agg(column=where_data, operator=AggregateOperator.ANY)

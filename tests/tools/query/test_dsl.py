@@ -2,9 +2,9 @@
 
 import pytest
 
-from sidus.tools.query._expr import Agg, Join, Where
+from sidus.tools.query._expr import Agg, Logical, Where
 from sidus.tools.query._types import LogicalOperator
-from sidus.tools.query.dsl import agg, alias, and_, col, join, not_, or_, select, where
+from sidus.tools.query.dsl import agg, alias, and_, col, logical, not_, or_, select, where
 
 
 class TestColumnConstruction:
@@ -44,32 +44,33 @@ class TestAliasConstruction:
         assert alias(col("score"), "avg") == col("score").alias("avg")
 
 
-class TestJoinConstruction:
-    """Predicates combine into joins, whose arity the operator decides."""
+class TestLogicalConstruction:
+    """Predicates combine into logical nodes, whose arity the operator decides."""
 
-    def test_join_factory_wraps_safe_join(self):
-        """``join`` delegates to :meth:`~.Join.safe_join`, collapsing where it does.
+    def test_logical_factory_wraps_safe_join(self):
+        """``logical`` delegates to :meth:`~.Logical.safe_join`, collapsing where it does.
 
         A ``None`` operand drops out and a lone survivor returns unwrapped; two
-        real operands build an ordinary :class:`~.Join`.
+        real operands build an ordinary :class:`~.Logical`.
         """
         only = where(field="a", value=1)
-        assert join((only, None)) is only
+        assert logical((only, None)) is only
         #
         left, right = where(field="a", value=1), where(field="b", value=2)
-        combined = join((left, right), "or")
-        assert isinstance(combined, Join)
+        combined = logical((left, right), "or")
+        assert isinstance(combined, Logical)
         assert combined.operator == LogicalOperator.OR
 
     @pytest.mark.parametrize(
         "symbol",
         [pytest.param("&", id="and"), pytest.param("|", id="or"), pytest.param("~", id="not")],
     )
-    def test_operators_and_helpers_build_the_same_join(self, symbol):
+    def test_operators_and_helpers_build_the_same_logical(self, symbol):
         """``&``/``|``/``~`` compose predicates, and the helpers are equivalent.
 
-        Joining a join keeps its children discriminated, so the tree stays made
-        of concrete node types rather than collapsing to the base model.
+        Nesting one logical node inside another keeps its children discriminated,
+        so the tree stays made of concrete node types rather than collapsing to
+        the base model.
         """
         left, right = where(field="a", value=1), where(field="b", value=2)
         dunders = {"&": left & right, "|": left | right, "~": ~left}
@@ -77,7 +78,7 @@ class TestJoinConstruction:
         assert dunders[symbol] == helpers[symbol]
         #
         nested = or_(dunders[symbol], right)
-        assert isinstance(nested.operands[0], Join)
+        assert isinstance(nested.operands[0], Logical)
         assert isinstance(nested.operands[1], Where)
 
 
@@ -106,7 +107,7 @@ class TestSelectConstruction:
         "value_kind",
         [
             pytest.param("literal", id="literal-value"),
-            pytest.param("join", id="built-join-value"),
+            pytest.param("logical", id="built-logical-value"),
         ],
     )
     def test_value_forwards_as_the_filter(self, value_kind):

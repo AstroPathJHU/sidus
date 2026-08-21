@@ -1,8 +1,10 @@
-"""Operator vocabularies for the query module.
+"""Operator and clause vocabularies for the query module.
 
 Three enums name every operator a query expression can carry: comparisons
 (:class:`~.Operator`), boolean connectives (:class:`~.LogicalOperator`), and
-reductions (:class:`~.AggregateOperator`). They are kept apart from the
+reductions (:class:`~.AggregateOperator`). Two more name a plan's structure:
+the node discriminators (:class:`~._ClauseT`) and the clauses of a select
+statement (:class:`~._SelectClauseT`). They are kept apart from the
 expression IR in :mod:`sidus.tools.query._expr` so a parser, a facade, or a
 backend can import the vocabulary without importing the nodes.
 
@@ -16,7 +18,7 @@ The two alias vocabularies overlap: ``"&"`` and ``"|"`` name ``BITWISE_AND``
 and ``BITWISE_OR`` on :class:`~.Operator`, and ``AND`` and ``OR`` on
 :class:`~.LogicalOperator`. The enum a caller constructs decides which member a
 symbol resolves to, so ``"&"`` written as a clause's operator is an elementwise
-comparison, while ``"&"`` used as a mapping key is a boolean join.
+comparison, while ``"&"`` used as a mapping key is a boolean logical operation.
 """
 
 from typing import Self
@@ -59,12 +61,12 @@ class Operator(BaseStrEnumWithAlias):
 
 
 class LogicalOperator(BaseStrEnumWithAlias):
-    """Boolean connectives a :class:`~.Join` can carry.
+    """Boolean connectives a :class:`~.Logical` can carry.
 
     Each member declares a canonical value and a symbolic alias, and either
     spelling constructs it case-insensitively.
 
-    Operand arity is validated by :class:`~.Join`: ``not`` is unary, and ``and``
+    Operand arity is validated by :class:`~.Logical`: ``not`` is unary, and ``and``
     and ``or`` need at least two operands. These members are also the keys the
     raw grammar groups by, so :meth:`~.LogicalOperator.islogical` resolves a
     mapping key to a connective when it names one.
@@ -148,3 +150,33 @@ class AggregateOperator(BaseStrEnum):
     ALL = "all"
     ANY = "any"
     MEAN = "mean"
+
+
+class _ClauseT(BaseStrEnum):
+    """The node discriminator values every concrete :class:`~.Expr` carries.
+
+    Each member is the ``kind`` a node validates to and serializes under, and
+    what a compiler dispatches on.
+    """
+
+    SELECT = "select"
+    WHERE = "where"
+    COLUMN = "column"
+    ALIAS = "alias"
+    AGG = "agg"
+    LOGICAL = "logical"
+
+
+class _SelectClauseT(BaseStrEnum):
+    """The types of clauses in a select statement.
+
+    The values double as the :class:`~.Select` field each clause fills, so a
+    parser can route a clause by its member alone. ``SELECT`` and ``ORDERBY``
+    are reserved for future clauses.
+    """
+
+    SELECT = "select"
+    WHERE = "where"
+    COLUMN = "column"
+    GROUPBY = "groupby"
+    ORDERBY = "orderby"

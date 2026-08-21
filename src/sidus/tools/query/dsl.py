@@ -14,7 +14,7 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
-    Join,
+    Logical,
     Predicate,
     Projection,
     Select,
@@ -165,7 +165,7 @@ def where(
     return Where(column=column, operator=operator, value=value)
 
 
-def join(
+def logical(
     operands: Predicate | Sequence[Predicate | None] | None,
     operator: LogicalOperator | str = LogicalOperator.AND,
 ) -> Predicate | None:
@@ -176,63 +176,63 @@ def join(
         operator: The logical operator combining them.
 
     Returns:
-        The join, a single operand (if there is only one), or ``None``.
+        The logical node, a single operand (if there is only one), or ``None``.
 
     Examples:
-        >>> join((where("a", 1), None)) == where("a", 1)
+        >>> logical((where("a", 1), None)) == where("a", 1)
         True
-        >>> join((where("a", 1), where("b", 2)), "or").operator
+        >>> logical((where("a", 1), where("b", 2)), "or").operator
         <LogicalOperator.OR: 'or'>
     """
-    return Join.safe_join(operands, operator)
+    return Logical.safe_join(operands, operator)
 
 
-def and_(*operands: Predicate) -> Join:
-    """Create an AND join expression.
+def and_(*operands: Predicate) -> Logical:
+    """Create an AND logical expression.
 
     Args:
         *operands: The predicates being combined.
 
     Returns:
-        The :class:`~.Join`.
+        The :class:`~.Logical`.
 
     Examples:
         >>> and_(where("a", 1), where("b", 2)).operator
         <LogicalOperator.AND: 'and'>
     """
-    return Join(operands=operands, operator=LogicalOperator.AND)
+    return Logical(operands=operands, operator=LogicalOperator.AND)
 
 
-def or_(*operands: Predicate) -> Join:
-    """Create an OR join expression.
+def or_(*operands: Predicate) -> Logical:
+    """Create an OR logical expression.
 
     Args:
         *operands: The predicates being combined.
 
     Returns:
-        The :class:`~.Join`.
+        The :class:`~.Logical`.
 
     Examples:
         >>> or_(where("a", 1), where("b", 2)).operator
         <LogicalOperator.OR: 'or'>
     """
-    return Join(operands=operands, operator=LogicalOperator.OR)
+    return Logical(operands=operands, operator=LogicalOperator.OR)
 
 
-def not_(operand: Predicate) -> Join:
-    """Create a NOT join expression.
+def not_(operand: Predicate) -> Logical:
+    """Create a NOT logical expression.
 
     Args:
         operand: The predicate being negated.
 
     Returns:
-        The :class:`~.Join`.
+        The :class:`~.Logical`.
 
     Examples:
         >>> not_(where("a", 1)).operator
         <LogicalOperator.NOT: 'not'>
     """
-    return Join(operands=(operand,), operator=LogicalOperator.NOT)
+    return Logical(operands=(operand,), operator=LogicalOperator.NOT)
 
 
 def select(

@@ -5,13 +5,13 @@ Users write queries as plain strings, mappings, sequences, or already-built
 what reads that grammar. A bare string names an unconstrained field. A
 mapping compares a field against a value, or -- keyed by a
 :class:`~.LogicalOperator` member -- groups its contents into a
-:class:`~.Join`. A sequence OR-joins its items into one filter for a WHERE
+:class:`~.Logical`. A sequence OR-joins its items into one filter for a WHERE
 clause, and is kept as a tuple of items for any other clause. An
 already-built node passes through as-is.
 
 :meth:`~._ParseQueryInput.parse_inputs` is the entry point: it walks each of
 a plan's raw clause inputs and assembles the :class:`~.Select` they
-describe. :mod:`~.dsl` builds the same nodes programmatically, for callers
+describe. :mod:`~.query.dsl` builds the same nodes programmatically, for callers
 that already have a tree to construct rather than grammar to read.
 """
 
@@ -23,22 +23,22 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools.query._expr import (
+    Column,
     Expr,
-    Join,
+    Logical,
     Predicate,
     Projection,
     Select,
     Where,
-    _SelectClauseT,
 )
-from sidus.tools.query._types import LogicalOperator
+from sidus.tools.query._types import LogicalOperator, _SelectClauseT
 from sidus.utils._utils import _is_seq
 
 
 class _ParseQueryInput:
     """A namespace of classmethods that parse raw grammar into a :class:`~.Select` plan.
 
-    Never instantiated or subclassed :mod:`~.query._query` or :mod:`~.dsl` call
+    Never instantiated or subclassed :mod:`~.query._query` or :mod:`~.query.dsl` call
     its classmethods directly, :meth:`~._ParseQueryInput.parse_inputs` above
     all, to turn the loose shapes users write (strings, mappings, sequences)
     into the clauses a :class:`~.Select` accepts.
@@ -49,6 +49,24 @@ class _ParseQueryInput:
         "Only 'where' clauses can contain nested sequences which are OR'd together."
     )
     """Message template for a nested sequence in a non-WHERE clause."""
+
+    INPUT_TYPE_ERROR: ClassVar[tuple[str, str]] = (
+        "Query expression",
+        "a string, mapping, or list/tuple of strings or mappings",
+    )
+    """Name/expected pair for a clause input no grammar shape accepts."""
+
+    CONFIG_KEYS: ClassVar[frozenset[str]] = (
+        frozenset(Column.model_fields)
+        | (frozenset(Where.model_fields) - {QueryCONST.COLUMN})
+        | {QueryCONST.AGG}
+    )
+    """The keys that mark a mapping as configuring one column.
+
+    A column's fields, a comparison's own fields, and ``agg``. The ``column``
+    key is excluded because it introduces a clause. This is what tells a
+    mapping that *configures* one column from a mapping that *names* columns.
+    """
 
     @classmethod
     def _clause_from_expr(
@@ -99,7 +117,7 @@ class _ParseQueryInput:
             raise SidusValueError(cls.NESTED_SEQUENCE_ERROR, clause)
         walked = tuple(cls._walk(clause, item) for item in obj)
         if clause == _SelectClauseT.WHERE:
-            return Join.safe_join(walked, LogicalOperator.OR)
+            return Logical.safe_join(walked, LogicalOperator.OR)
         return walked
 
     @classmethod
@@ -121,7 +139,7 @@ class _ParseQueryInput:
             content: The value paired with ``key``.
 
         Returns:
-            A :class:`~.Join` for a logical key, otherwise a :class:`~.Where`
+            A :class:`~.Logical` for a logical key, otherwise a :class:`~.Where`
             naming ``key`` as its field.
         """
         if LogicalOperator.islogical(key) is None:
@@ -129,9 +147,9 @@ class _ParseQueryInput:
             return Where(name=key, **(value or {}))
         #
         if LogicalOperator.islogical(key) == LogicalOperator.NOT:
-            return Join.safe_join(cls._walk(clause, content), key)
+            return Logical.safe_join(cls._walk(clause, content), key)
         #
-        return Join.safe_join(tuple(cls._walk(clause, item) for item in content), key)
+        return Logical.safe_join(tuple(cls._walk(clause, item) for item in content), key)
 
     @classmethod
     def _parse_mapping(
@@ -140,7 +158,7 @@ class _ParseQueryInput:
         """Parse a mapping into the :class:`~.Predicate` nodes one clause accepts.
 
         A mapping addressing one column's own fields -- any key in
-        :attr:`~.Select.CONFIG_KEYS` -- configures that single column.
+        :attr:`~._ParseQueryInput.CONFIG_KEYS` -- configures that single column.
         Otherwise every key is walked by
         :meth:`~._ParseQueryInput._walk_mapping`; a WHERE clause AND-joins the
         results, and any other clause keeps them as a tuple, each still a
@@ -158,14 +176,14 @@ class _ParseQueryInput:
             SidusTypeError: If ``obj`` is not a mapping.
         """
         if not isinstance(obj, Mapping):
-            raise SidusTypeError(*Select.INPUT_TYPE_ERROR, obj)
+            raise SidusTypeError(*cls.INPUT_TYPE_ERROR, obj)
         #
-        if any(key in Select.CONFIG_KEYS for key in obj):
+        if any(key in cls.CONFIG_KEYS for key in obj):
             return Where(**obj)
         #
         walked = tuple(cls._walk_mapping(clause, field, value) for field, value in obj.items())
         walked = walked[0] if len(walked) == 1 else walked
-        return Join.safe_join(walked) if clause == _SelectClauseT.WHERE else walked
+        return Logical.safe_join(walked) if clause == _SelectClauseT.WHERE else walked
 
     @classmethod
     def _walk(cls, clause: _SelectClauseT, obj: Any) -> Predicate | tuple[Predicate, ...]:

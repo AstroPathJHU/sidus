@@ -1,7 +1,7 @@
 """data visualization and stuff."""
 
 # Patch SpatialData to add support for displacement field transforms.
-from sidus.shared import _spatialdata_patch  # noqa: F401
+from sidus.shared import _spatialdata_patch
 
 # Import submodules
 from sidus import analysis, externals, io, logging, plotting, shared, tools, utils

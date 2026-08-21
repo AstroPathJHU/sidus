@@ -1,9 +1,9 @@
 """Tests for the query expression IR in ``sidus.tools.query._expr``.
 
-Covers node construction, validation and traversal. Nodes are built directly, so
-these tests exercise the IR alone. Raw grammar input shapes are covered in
-``test__parser.py``, compiler dispatch in ``test__compiler.py``, and evaluation in
-``backends/test__anndata.py``.
+Covers node construction and validation. Nodes are built directly, so these
+tests exercise the IR alone. Raw grammar input shapes are covered in
+``test__parser.py``, tree traversal in ``test__utils.py``, compiler dispatch in
+``test__compiler.py``, and evaluation in ``backends/test__anndata.py``.
 
 Test classes follow the source order of ``_expr.py``.
 """
@@ -19,7 +19,7 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
-    Join,
+    Logical,
     Select,
     ValueExpression,
     Where,
@@ -27,28 +27,8 @@ from sidus.tools.query._expr import (
 from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
 
 
-class TestExprTraversal:
-    """Any node can be walked, and every column in it reached."""
-
-    def test_walk_yields_the_tree_depth_first(self):
-        """A node is yielded before its children, and tuple fields in order."""
-        left = Where(column=Column(field="a"), value=1)
-        right = Where(column=Column(field="b"), value=2)
-        plan = Select(
-            column=(Column(field="p"),),
-            where=Join(operator="and", operands=(left, right)),
-            groupby=(Column(field="g"),),
-        )
-        walked = ["Select", "Column", "Join", "Where", "Column", "Where", "Column", "Column"]
-        assert [type(node).__name__ for node in plan.walk()] == walked
-        leaf = Column(field="a", table_key="obs")
-        assert list(leaf.walk()) == [leaf]
-
-    def test_walk_filtered_yields_each_reference(self):
-        """Every reference to a column is yielded, repeats included."""
-        column = Column(field="dup")
-        found = Select(column=(column, column)).walk_filtered(Column)
-        assert [item.field for item in found] == ["dup", "dup"]
+class TestExprAlias:
+    """Any node can be bound to an output name."""
 
     def test_alias_binds_the_expression_to_the_output_name(self):
         """``alias`` wraps the expression it was called on under a name."""
@@ -329,11 +309,11 @@ class TestWhereExpressionOperands:
         clause = Where(field="left", value=expected_type(**right), operator="gt")
         assert isinstance(clause.value, expected_type)
 
-    def test_a_right_side_join_keeps_its_concrete_type(self):
+    def test_a_right_side_logical_keeps_its_concrete_type(self):
         """A node value is stored as that node for comparison operators."""
-        right = Join(operands=(Where(field="b", value=1), Where(field="c", value=2)))
+        right = Logical(operands=(Where(field="b", value=1), Where(field="c", value=2)))
         clause = Where(field="left", value=right, operator="gt")
-        assert isinstance(clause.value, Join)
+        assert isinstance(clause.value, Logical)
 
     @pytest.mark.parametrize(
         ("literal", "operator"),
@@ -361,7 +341,7 @@ class TestAggConstruction:
         reduction = Agg(column=Column(field="score").alias("s"), operator="mean")
         assert reduction.column == Alias(expression=Column(field="score"), label="s")
         combined = reduction & Where(column=Column(field="score"), value=1)
-        assert isinstance(combined, Join)
+        assert isinstance(combined, Logical)
         assert Select(where=combined).where == combined
 
     def test_reduces_a_flattened_column(self):
@@ -370,8 +350,8 @@ class TestAggConstruction:
         assert reduction.column == Column(field="score", table_key="obs")
 
 
-class TestJoinConstruction:
-    """Predicates combine into joins, whose arity the operator decides."""
+class TestLogicalConstruction:
+    """Predicates combine into logical nodes, whose arity the operator decides."""
 
     @pytest.mark.parametrize(
         ("operator", "operand_count", "expected"),
@@ -385,14 +365,14 @@ class TestJoinConstruction:
             pytest.param("or", 1, "requires at least two operands", id="or-wants-two"),
         ],
     )
-    def test_builds_a_join_or_rejects_the_arity(self, operator, operand_count, expected):
-        """A join keeps its operator and ordered operands; a wrong arity raises."""
+    def test_builds_a_logical_or_rejects_the_arity(self, operator, operand_count, expected):
+        """A logical node keeps its operator and ordered operands; a wrong arity raises."""
         operands = [Where(value=index) for index in range(operand_count)]
         if "operand" in expected:
             with pytest.raises(ValidationError, match=expected):
-                Join(operator=operator, operands=operands)
+                Logical(operator=operator, operands=operands)
             return
-        built = Join(operator=operator, operands=operands)
+        built = Logical(operator=operator, operands=operands)
         assert built.operator == LogicalOperator(expected)
         assert built.operands == tuple(operands)
 
@@ -403,20 +383,20 @@ class TestSafeJoin:
     @pytest.mark.parametrize("operands", [(()), ((None, None))], ids=["empty", "all-none"])
     def test_returns_none_when_there_is_nothing_to_join(self, operands):
         """An empty set of operands resolves to ``None``."""
-        assert Join.safe_join(operands) is None
+        assert Logical.safe_join(operands) is None
 
     @pytest.mark.parametrize("operator", ["and", "or"])
     def test_returns_the_operand_itself_when_only_one_survives(self, operator):
         """A single operand is returned as itself, given bare or in a tuple."""
         only = Where(column=Column(field="a"), value=1)
-        assert Join.safe_join((only,), operator) is only
-        assert Join.safe_join(only, operator) is only
+        assert Logical.safe_join((only,), operator) is only
+        assert Logical.safe_join(only, operator) is only
 
-    def test_builds_a_join_when_the_operator_is_not(self):
-        """``not`` is unary, so a single operand still yields a join."""
+    def test_builds_a_logical_when_the_operator_is_not(self):
+        """``not`` is unary, so a single operand still yields a logical node."""
         only = Where(column=Column(field="a"), value=1)
-        built = Join.safe_join((only,), "not")
-        assert isinstance(built, Join)
+        built = Logical.safe_join((only,), "not")
+        assert isinstance(built, Logical)
         assert built.operator is LogicalOperator.NOT
         assert built.operands == (only,)
 
@@ -424,8 +404,8 @@ class TestSafeJoin:
         """``None`` entries are dropped before the operands are joined."""
         left = Where(column=Column(field="a"), value=1)
         right = Where(column=Column(field="b"), value=2)
-        joined = Join.safe_join((left, None, right), "or")
-        assert joined == Join(operator="or", operands=(left, right))
+        joined = Logical.safe_join((left, None, right), "or")
+        assert joined == Logical(operator="or", operands=(left, right))
 
 
 class TestSelectProjection:
@@ -480,7 +460,7 @@ class TestSelectClauseSplit:
         existing = Where(column=Column(field="w"), value=1)
         clause = Where(column=Column(field="c"), value=3)
         plan = Select(column=(clause,), where=existing)
-        assert plan.where == Join(operator="and", operands=(existing, clause))
+        assert plan.where == Logical(operator="and", operands=(existing, clause))
 
     def test_a_list_container_is_processed_like_a_tuple(self):
         """A list gets the same clause split and grouping refusal as a tuple."""
@@ -524,7 +504,7 @@ class TestValidatorPassThroughGuards:
 class TestNodeSerialization:
     """A plan survives a round trip through JSON."""
 
-    @pytest.mark.parametrize("kind", ["column", "alias", "where", "agg", "join", "select"])
+    @pytest.mark.parametrize("kind", ["column", "alias", "where", "agg", "logical", "select"])
     def test_json_round_trip_preserves_each_node_and_its_discriminator(self, kind):
         """Each node dumps its ``kind`` and reconstructs as its own class."""
         left = Where(column=Column(field="a"), value=1)
@@ -534,7 +514,7 @@ class TestNodeSerialization:
             "alias": Alias(expression=Column(field="a"), label="s"),
             "where": left,
             "agg": Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
-            "join": Join(operator="or", operands=(left, right)),
+            "logical": Logical(operator="or", operands=(left, right)),
             "select": Select(column=(Column(field="a"),), where=left),
         }[kind]
         assert node.model_dump()["kind"] == kind
