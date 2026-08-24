@@ -1,6 +1,9 @@
 # Stage 2 — Spatial plotting docstrings and type hints
 
-Part of `spatial-plots-review.md` (§2, §3). Needs: Stage 1 (names it introduces are documented
+Status: ready-for-agent
+Blocked by: 01
+
+Part of `../spec.md` (§2, §3). Needs: Stage 1 (names it introduces are documented
 here). Load `sidus-documentation` + its `type-hints.md`, `public-docstrings.md`,
 `private-docstrings.md`, `sphinx-references.md`, `docstring-substitution-refs.md` before editing.
 Rules that bind every item: Google style, ≤ 90-char prose; public = `sidus.plotting.__all__`

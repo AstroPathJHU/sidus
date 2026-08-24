@@ -8,8 +8,8 @@ metadata:
 # `sidus.plotting` static spatial plots — handoff notes
 
 Current as of 2026-08-21 (branch `plotting-updates`, HEAD `5954f66`). Review complete; **no
-source changes made**. Plans: `.claude/plans/spatial-plots-review.md` (ledger + decisions) and
-`spatial-plots-stage-{1-defects,2-docs-types,3-tests}.md`. Ben must answer review §5
+source changes made**. Plans: `spec.md` beside this file (ledger + decisions) and
+`issues/{01-defects,02-docs-types,03-tests}.md`. Ben must answer review §5
 decisions 1–10 before Stage 1 Tasks 5, 6, 7, 10, 11, 13, 14 start; Tasks 1–4, 8, 9, 12 are
 decision-free.
 

@@ -3,13 +3,15 @@
 Review of `src/sidus/plotting/spatial_plots.py`, `src/sidus/plotting/_spatial/*`, and
 `tests/plotting/test_spatial_plots.py`, `tests/plotting/_spatial/*` on branch
 `plotting-updates` (HEAD `5954f66`). **Findings and plans only — no source changes were made.**
-Context/handoff notes live in `.claude/memories/spatial-plots-context.md`.
+Context/handoff notes live in `context.md` beside this file.
+Migration note (2026-08-24): moved from `.agents/plans/` to
+`.agents/issues/spatial-plots/` (this ledger = `spec.md`; stages = `issues/NN-*.md`).
 
 Stage files (execute in order; each is independently testable):
 
-- `spatial-plots-stage-1-defects.md` — behavioural fixes (B-items below), each with a pinning test.
-- `spatial-plots-stage-2-docs-types.md` — docstring and type-hint realignment per file.
-- `spatial-plots-stage-3-tests.md` — test-suite realignment (naming, mocking, ordering, gaps).
+- `issues/01-defects.md` — behavioural fixes (B-items below), each with a pinning test.
+- `issues/02-docs-types.md` — docstring and type-hint realignment per file.
+- `issues/03-tests.md` — test-suite realignment (naming, mocking, ordering, gaps).
 
 **Baseline:** `uv run pytest tests/plotting/test_spatial_plots.py tests/plotting/_spatial`
 → 127 passed (4.7 s); `ruff check`, `flake8`, `pylint` (10.00/10) all clean on these paths.

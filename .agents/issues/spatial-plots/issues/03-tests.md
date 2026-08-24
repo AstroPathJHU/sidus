@@ -1,8 +1,10 @@
 # Stage 3 — Spatial plotting test realignment
 
-Part of `spatial-plots-review.md` (§4). Needs: Stage 1 (its pins land in the files below; this
-stage reshapes what already exists and fills the remaining gaps). Load
-`sidus-pytest-conventions` + `update-pre-existing-tests.md`, `parametrization.md`, `test-data.md`.
+Status: ready-for-agent
+Blocked by: 01
+
+Part of `../spec.md` (§4). Needs: Stage 1 (its pins land in the files below; this
+stage reshapes what already exists and fills the remaining gaps).
 Binding rules: real fixtures/factories (no `mocker.Mock()` stand-ins for sidus handlers or
 styles; `mocker` only to patch plotting methods or spy), `test_<behavior>_when_<condition>`
 names (no `should_` prefix), one-line docstrings, tests ordered like the source, one home per

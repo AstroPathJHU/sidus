@@ -1,12 +1,12 @@
 # Stage 1 — Spatial plotting defects
 
-Part of `spatial-plots-review.md`; read §1 (ledger) and §5 (decisions) there first. Every task
+Status: needs-info
+Waiting on: `../spec.md` §5 decisions 1–10 from Ben (Tasks 1–4, 8, 9, 12 are decision-free).
+
+Part of `../spec.md`; read §1 (ledger) and §5 (decisions) there first. Every task
 below ends with a pinning test written *before* the fix (red → green), run with
 `uv run pytest <node> -q`, then `uv run ruff check src tests`, `uv run flake8 .`,
-`uv run pylint src/ tests/` on touched files. Tests follow `sidus-pytest-conventions`
-(real fixtures, `mocker` only for plotting-method patches, one-line docstrings,
-`test_<behavior>_when_<condition>`). Source edits follow `sidus-python-conventions`
-(targeted patches, keep `#` spacers, early returns). Commit per task. Do not touch
+`uv run pylint src/ tests/` on touched files. Commit per task. Do not touch
 docstrings beyond what the fix requires — Stage 2 owns them.
 
 Fixture additions (add once, in Task 0, to `tests/_helpers_tests.py` / `tests/conftest.py`, per
