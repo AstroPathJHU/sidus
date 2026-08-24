@@ -6,16 +6,12 @@ inputs:
     description: 'The Python version to use'
     required: true
     default: '3.12'
-  os:
-    description: 'The OS to use for the runner'
-    required: false
-    default: 'ubuntu-latest'
 
 runs:
   using: 'composite'
   steps:
   - name: Free up disk space on linux runners
-    if: ${{ inputs.os == 'Linux' }}
+    if: ${{ runner.os == 'Linux' }}
     shell: bash
     run: |
       echo "Disk before cleanup:"

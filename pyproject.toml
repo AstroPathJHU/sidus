@@ -162,7 +162,7 @@ ignore = [
     "COM812",
     "D107",   # missing docstring in __init__
     "D105",   # missing docstring in magic method
-    "D301",   # use r formatting for docstrings with backslashesß
+    "D301",   # use r formatting for docstrings with backslashes
     "E501",   # line too long, black compatibility
     "PD",
     "PLR2044",

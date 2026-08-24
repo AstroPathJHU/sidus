@@ -38,7 +38,6 @@ class SpatialPlot:
         %{labels}s
         %{shapes}s
         %{points}s
-        %{tables}s
         %{coordinate_system}s
         %{bbox}s
         %{column}s
@@ -63,6 +62,7 @@ class SpatialPlot:
             "points_element_id": "points",
             "table_name": "tables",
             "bb": "bbox",
+            "scaling": "gamma",
             "cmap": "imshow_kwargs",
             "ctransform": "imshow_kwargs",
             "ctransform_kwargs": "imshow_kwargs",
@@ -185,20 +185,17 @@ class SpatialPlot:
     ) -> list[DataElementType]:
         """Determine which element types to plot based on inputs.
 
-        If ``elements_to_plot`` is provided, it takes precedence. Otherwise, if
-        ``sampleid`` is provided, all spatial element types will be plotted. If
-        neither is provided, element types will be inferred from which of the
-        spatial element inputs are provided. If no spatial element inputs are
-        provided, all spatial element types will be plotted by default.
+        If ``elements_to_plot`` is provided, it takes precedence. Otherwise element types
+        will be inferred from which of the spatial element inputs provided. If a sampleid
+        was passed and images was not in the request it will be added to the list of
+        elements to plot. If no spatial element inputs are provided, all spatial element
+        types will be plotted by default.
         """
         if elements_to_plot is not None:
             elements_to_plot = (
                 elements_to_plot if _is_seq(elements_to_plot) else [elements_to_plot]
             )
             return [DataElementType(et) for et in elements_to_plot]
-        #
-        if sampleid is not None:
-            return DataElementType.spatial()
         #
         elements_to_plot = []
         for element_type, model in zip(
@@ -209,6 +206,9 @@ class SpatialPlot:
         #
         if not elements_to_plot:
             return DataElementType.spatial()
+        #
+        if sampleid is not None and DataElementType.IMAGES not in elements_to_plot:
+            elements_to_plot.append(DataElementType.IMAGES)
         #
         return elements_to_plot
 

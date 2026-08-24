@@ -25,11 +25,10 @@ jobs:
       uses: ./.github/actions/setup-sidus
       with:
         python-version: ${{ matrix.python-version }}
-        os: ${{ matrix.os }}
     - name: Install dependencies
       run: uv sync --locked --no-default-groups --group test
     - name: run pytest
-      run: uv run --locked pytest
+      run: uv run --locked pytest -W ignore::DeprecationWarning
   minimal-deps:
     runs-on: ubuntu-latest
     env:

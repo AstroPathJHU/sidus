@@ -49,6 +49,16 @@ Use these rules for work in this repository.
 
 Before completing a code change, verify that naming conventions, sidus table attrs, public wrappers, tests, and related documentation still agree.
 
-## Memory
+## Agent skills
 
-Context for active work is in `.claude/memories/` and plans in `.claude/plans/`. When anything in the memories state changes the main agent should update memories and/or plans before completing the task.
+### Issue tracker
+
+Issues live as local markdown files under `.agents/issues/<feature-slug>/`. See `.agents/docs/issue-tracker.md`. Context for active work lives in these feature directories (`spec.md`, `context.md`, `issues/NN-*.md`); when work changes their state, update the relevant spec or tickets before completing the task.
+
+### Triage labels
+
+Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `.agents/docs/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `.agents/CONTEXT.md` plus ADRs in `.agents/docs/adr/`. See `.agents/docs/domain.md`.
