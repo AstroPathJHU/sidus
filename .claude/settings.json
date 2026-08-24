@@ -1,24 +1,12 @@
   {
     "permissions": {
-        "allow": [
-        "Bash(uv run *)",
-        "Bash(git diff:*)",
-        "Bash(git status:*)",
-        "Bash(git log:*)",
-        "Bash(git show:*)",
-        "Bash(git rev-parse:*)",
-        "Bash(git worktree list:*)"
+        "deny": [
+        "Bash(git push:*)",
+        "Bash(pre-commit install:*)",
+        "Bash(uv run pre-commit install:*)"
         ]
     },
     "worktree": {
         "baseRef": "head"
-    },
-    "sandbox": {
-        "filesystem": {
-        "allowWrite": [
-            "~/.cache/uv",
-            ".git"
-        ]
-        }
     }
   }
