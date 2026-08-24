@@ -6,7 +6,7 @@ Covers value/alias resolution (shared with ``sidus.shared._enums``) and
 
 import pytest
 
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
 
 class TestOperatorConstruction:
@@ -18,8 +18,8 @@ class TestOperatorConstruction:
 
     @pytest.mark.parametrize(
         "enum_cls",
-        [Operator, LogicalOperator, AggregateOperator],
-        ids=["comparison", "logical", "aggregate"],
+        [Operator, LogicalOperator, AggregateOperator, JoinType],
+        ids=["comparison", "logical", "aggregate", "join"],
     )
     def test_every_member_resolves_from_both_spellings(self, enum_cls):
         """Each member answers to its value, its alias when it carries one, and uppercase.
@@ -48,8 +48,8 @@ class TestOperatorRejection:
 
     @pytest.mark.parametrize(
         "enum_cls",
-        [Operator, LogicalOperator, AggregateOperator],
-        ids=["comparison", "logical", "aggregate"],
+        [Operator, LogicalOperator, AggregateOperator, JoinType],
+        ids=["comparison", "logical", "aggregate", "join"],
     )
     def test_raises_a_vocabulary_error_when_the_operator_is_unknown(self, enum_cls):
         """An alias enum names the value and lists both spellings of every member."""

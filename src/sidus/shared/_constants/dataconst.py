@@ -139,13 +139,14 @@ class QueryCONST:
     SELECT: ClassVar[str] = "select"
     WHERE: ClassVar[str] = "where"
     JOIN: ClassVar[str] = "join"
+    HOW: ClassVar[str] = "how"
     AGG: ClassVar[str] = "agg"
     DTYPE: ClassVar[str] = "dtype"
     ALIAS: ClassVar[str] = "alias"
     COLUMN: ClassVar[str] = "column"
     GROUPBY: ClassVar[str] = "groupby"
     #
-    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY)
+    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY, JOIN)
     """Clause names for the select clause keys.
 
     These will be replaced by the enums in ``expr`` when they are all implemented.

@@ -2,11 +2,13 @@
 
 Three enums name every operator a query expression can carry: comparisons
 (:class:`~.Operator`), boolean connectives (:class:`~.LogicalOperator`), and
-reductions (:class:`~.AggregateOperator`). Two more name a plan's structure:
-the node discriminators (:class:`~._ClauseT`) and the clauses of a select
-statement (:class:`~._SelectClauseT`). They are kept apart from the
-expression IR in :mod:`sidus.tools.query._expr` so a parser, a facade, or a
-backend can import the vocabulary without importing the nodes.
+reductions (:class:`~.AggregateOperator`). A fourth, :class:`~.JoinType`,
+names the relation-policy vocabulary for a relational join. Two more name a
+plan's structure: the node discriminators (:class:`~._ClauseT`) and the
+clauses of a select statement (:class:`~._SelectClauseT`). They are kept
+apart from the expression IR in :mod:`sidus.tools.query._expr` so a parser,
+a facade, or a backend can import the vocabulary without importing the
+nodes.
 
 Every member declares a canonical lower-case value, and the two alias enums
 declare a second, symbolic spelling as well, so ``GE`` answers to ``"ge"`` and
@@ -152,6 +154,26 @@ class AggregateOperator(BaseStrEnum):
     MEAN = "mean"
 
 
+class JoinType(BaseStrEnum):
+    """How a relational :class:`~.Join` combines the spatial relation with an annotating relation.
+
+    ``INNER`` keeps only spatial rows with a matching annotation row; ``LEFT`` keeps every
+    spatial row and leaves unmatched annotation values missing. ``outer`` and ``right`` are
+    not declared. No aliases, so members are constructed from their canonical values,
+    case-insensitively.
+
+    Raises:
+        ValueError: If the value names no member, carrying the stock ``Enum`` message.
+
+    Examples:
+        >>> JoinType("left"), JoinType("INNER")
+        (<JoinType.LEFT: 'left'>, <JoinType.INNER: 'inner'>)
+    """
+
+    INNER = "inner"
+    LEFT = "left"
+
+
 class _ClauseT(BaseStrEnum):
     """The node discriminator values every concrete :class:`~.Expr` carries.
 
@@ -165,6 +187,7 @@ class _ClauseT(BaseStrEnum):
     ALIAS = "alias"
     AGG = "agg"
     LOGICAL = "logical"
+    JOIN = "join"
 
 
 class _SelectClauseT(BaseStrEnum):
@@ -179,4 +202,5 @@ class _SelectClauseT(BaseStrEnum):
     WHERE = "where"
     COLUMN = "column"
     GROUPBY = "groupby"
+    JOIN = "join"
     ORDERBY = "orderby"

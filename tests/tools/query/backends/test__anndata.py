@@ -9,7 +9,7 @@ import pytest
 from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix, issparse
 
 from sidus.logging.exceptions import CompileError
-from sidus.tools.query._expr import Agg, Select
+from sidus.tools.query._expr import Agg, Column, Join, Select
 from sidus.tools.query._types import AggregateOperator, Operator
 from sidus.tools.query.backends import _anndata as backend
 from sidus.tools.query.backends._anndata import (
@@ -898,3 +898,34 @@ class TestCompileOnceExecuteMany:
         compiled = AnnDataEngine(mock_adata, axis=expected_axis).compile(col_expr)
         expected = (expected_axis, False, "values")
         assert (compiled.axis, compiled.is_ragged, compiled.return_type) == expected
+
+
+class TestEngineRefusesJoinedPlans:
+    """A plan carrying a relational join is refused at every engine entry point."""
+
+    @pytest.mark.parametrize(
+        ("name", "bound"),
+        [
+            pytest.param("execute", "unbound", id="execute-unbound"),
+            pytest.param("execute", "bound", id="execute-bound"),
+            pytest.param("select_data", "unbound", id="select_data-unbound"),
+            pytest.param("select_data", "bound", id="select_data-bound"),
+            pytest.param("select_masks", "unbound", id="select_masks-unbound"),
+            pytest.param("select_masks", "bound", id="select_masks-bound"),
+            pytest.param("on_sampleid", "unbound", id="on_sampleid-unbound"),
+            pytest.param("on_sampleid", "bound", id="on_sampleid-bound"),
+            pytest.param("compile", "unbound", id="compile-unbound"),
+            pytest.param("compile", "bound", id="compile-bound"),
+        ],
+    )
+    def test_every_entry_point_refuses_a_joined_plan(self, mock_adata, name, bound):
+        """Every engine entry point refuses a plan carrying a relational join."""
+        joins = {
+            "unbound": Join(),
+            "bound": Join(
+                left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
+            ),
+        }
+        plan = Select(join=joins[bound])
+        with pytest.raises(NotImplementedError, match="relational join"):
+            getattr(AnnDataEngine(mock_adata), name)(plan)

@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 from anndata import AnnData
 
-from sidus.tools.query._expr import Alias, Column, Logical, Select, Where
+from sidus.tools.query._expr import Alias, Column, Join, Logical, Select, Where
 from sidus.tools.query._query import Query, QueryNormalizer
-from sidus.tools.query._types import _SelectClauseT
+from sidus.tools.query._types import JoinType, _SelectClauseT
 from sidus.tools.query.dsl import col, query, select
 from sidus.tools.query.dsl import where as dsl_where
 
@@ -107,6 +107,33 @@ class TestQueryConstruction:
         """The module-level helper is a thin wrapper over the keyword form."""
         assert query(column="phenotype") == Query(column="phenotype")
 
+    def test_how_alone_builds_a_policy_only_join(self):
+        """``how=`` builds a join with no keys yet, ready for the resolver to bind."""
+        out = Query(how="left")
+        assert out.join.how is JoinType.LEFT
+        assert (out.join.left, out.join.right) == (None, None)
+
+    def test_an_explicit_join_mapping_is_accepted(self):
+        """Raw join grammar builds an unbound join until a table is pinned."""
+        raw_join = {
+            "left": {"field": "alternative"},
+            "right": {"field": "cell_id", "region_key": "regions"},
+            "how": "left",
+        }
+        assert Query(join=raw_join).join.is_bound is False
+
+    def test_how_combined_with_root_is_rejected(self):
+        """A ``root`` key sharing one config with ``how`` cannot be split.
+
+        Mirrors the existing rule for ``root`` combined with any other key.
+        """
+        with pytest.raises(TypeError, match="not both"):
+            Query({"root": Select(), "how": "left"})
+
+    def test_a_query_with_only_a_join_is_truthy(self):
+        """A policy-only join alone makes the query truthy, so it reaches the resolver."""
+        assert bool(Query(how="left"))
+
 
 class TestQueryIntrospection:
     """The surface that element resolution depends on."""
@@ -171,6 +198,20 @@ class TestQueryIntrospection:
         assert not list(Query(column="a").walk_query(_SelectClauseT.WHERE))
         assert not Query(column="a").get_labels("where")
 
+    def test_walk_query_covers_data_clauses_by_default_and_the_join_only_when_named(self):
+        """The join's key Columns are alignment metadata, walked only on request."""
+        raw_join = {
+            "left": {"field": "alternative"},
+            "right": {"field": "cell_id", "table_name": "t"},
+            "how": "left",
+        }
+        out = Query(column="a", join=raw_join)
+
+        assert {c.field for c in out.walk_query(expr_type=Column)} == {"a"}
+        assert len(out) == 1
+        pairs = [(c.field, c.table_name) for c in out.walk_query("join", expr_type=Column)]
+        assert pairs == [("alternative", None), ("cell_id", "t")]
+
     def test_as_string_summarizes_referenced_columns(self):
         """The summary names the fields and leaves IR internals out."""
         text = Query(column="phenotype").as_string()
@@ -211,6 +252,13 @@ class TestQueryIdentity:
         assert QueryNormalizer(query=first).query.source_token == first.source_token
         assert Query(first).source_token == first.source_token
 
+    def test_with_join_keeps_source_token(self):
+        """Binding a join to a query keeps its identity, like ``with_columns``."""
+        original = Query(column="a")
+        out = original.with_join(Join(how=JoinType.LEFT))
+        assert out.join == Join(how=JoinType.LEFT)
+        assert out.source_token == original.source_token
+
 
 class TestQuerySerialization:
     """A configuration must survive a round-trip."""
@@ -235,6 +283,16 @@ class TestQuerySerialization:
         ):
             assert rebuilt == original
             assert type(rebuilt.map.where.value) is type(right)
+
+    def test_a_bound_join_round_trips(self):
+        """A query whose join is fully bound survives a JSON round trip."""
+        bound_join = Join(
+            left=Column(field="cell_id"),
+            right=Column(field="cell_id", table_name="t"),
+            how="left",
+        )
+        original = Query(column="a", join=bound_join)
+        assert Query.model_validate_json(original.model_dump_json()) == original
 
 
 class TestDataFromQuery:
@@ -362,9 +420,27 @@ class TestQueryNormalizer:
         built = Query(column="phenotype")
         assert QueryNormalizer(query=built, table="cells").query == built
 
+    def test_how_alone_is_routed_to_the_query_as_a_policy_only_join(self):
+        """A bare ``how=`` key builds a policy-only join on the split-off query."""
+        out = QueryNormalizer(how="left", bbox=(0, 0, 1, 1))
+        assert out.query.join == Join(how=JoinType.LEFT)
+        assert out.base_config == {"bbox": (0, 0, 1, 1)}
+
+    def test_an_explicit_join_mapping_is_routed_to_the_query(self):
+        """A raw ``join=`` mapping is routed to the query like any other clause."""
+        raw_join = {"left": {"field": "cell_id"}, "right": {"field": "cell_id"}, "how": "left"}
+        out = QueryNormalizer(join=raw_join, bbox=(0, 0, 1, 1))
+        assert out.query.join == Join.model_validate(raw_join)
+        assert out.base_config == {"bbox": (0, 0, 1, 1)}
+
     def test_rejects_a_base_config_or_an_outer_value_that_is_not_a_mapping(self):
         """``base_config`` must be a mapping, and so must the whole input."""
         with pytest.raises(TypeError, match="must be None or a mapping"):
             QueryNormalizer(column="phenotype", base_config=123)
         with pytest.raises(ValueError, match="valid dictionary"):
             QueryNormalizer.model_validate(123)
+
+    def test_rejects_a_prebuilt_query_combined_with_a_query_key(self):
+        """A whole ``query=`` cannot be combined with a clause keyword naming the same plan."""
+        with pytest.raises(TypeError, match="cannot be combined"):
+            QueryNormalizer(query=Query(column="a"), where={"b": 1})
