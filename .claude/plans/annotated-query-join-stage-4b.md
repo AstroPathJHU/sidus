@@ -2,6 +2,9 @@
 
 Part of the annotated-query-join plan; read `annotated-query-join.md` §0 Orientation and
 §1 Decisions first (risks: §12; append the hand-off note to §13 there). Needs: Stage 4A.
+**Status: plan only — not launched.** The coordinator's split is `partition_select` (Stage 4A,
+revised 2026-08-21 — no `_SplitPlan` type); this stage only adds the dask branch to `_merge` and
+the no-compute guarantees.
 
 Extend the Stage 4A coordinator to dask points without changing its plan semantics. The SpatialFrame side may
 contain ≥100M rows and must remain lazy throughout handler construction/resolution and query graph building.
@@ -36,6 +39,15 @@ order without calling `len`/compute. A collision with an existing point-frame co
 
 Verify: `uv run pytest tests/tools/handlers tests/tools/elements tests/tools/query -q`; `uv run pytest
 tests/plotting -q`; `uv run pytest tests -q -m "not slow"`; ruff/pylint on `_annotated.py` and its test.
+
+## Task breakdown (execution order; one commit per task)
+
+1. **Dask merge branch** — `_merge` dask path (`left_index=True` via `index.to_series()` membership,
+   else `left_on`; `right_index=True`; blockwise broadcast, no shuffle), `_restore_attrs` dask branch;
+   points↔table join tests with the inline factory table.
+2. **No-compute guard + order** — `get_points_tables` iterates resolver order (drop the `len` sort);
+   the raising-scheduler test over the whole public path; collision-before-merge test.
+3. **Verify and hand off** — suites above, lint, §13 note.
 
 Hand-off: `get_shapes()`/`get_points_tables()` caller contract unchanged; shapes and lazy points both use the
 engine-based coordinator; dask left side is never realized/shuffled; small pandas annotation result is

@@ -1,18 +1,21 @@
 ---
 name: query-module-map
-description: Architecture map of src/sidus/tools/query — dataflow, per-file inventory, settled design decisions, semantics, consumers, and out-of-module anchors (current at 7454ccd, 2026-08-14)
+description: Architecture map of src/sidus/tools/query — dataflow, per-file inventory, settled design decisions, semantics, consumers, and out-of-module anchors (current at 6473afd, 2026-08-21)
 metadata:
   type: project
 ---
 
 # Query module map (`src/sidus/tools/query/`)
 
-Backend-neutral query engine for tables. Baseline (re-verified 2026-08-21;
-`annotations-update` = stage-0 fea595b + LF normalization + plan split +
-pre-Stage-1 cleanup + dev merged in (elements review, docs extensions,
-handler docs; repo not-slow suite 1408 + 31 doctests green post-merge) —
-line-ending policy is LF in repo via .gitattributes, see the plan index §0):
-**334 tests + 25 doctests green** (a doctest was added to `Expr.alias`),
+Backend-neutral query engine for tables. Baseline (re-verified 2026-08-21 at
+`6473afd` on `annotation-update-1-2` — Ben's branch for Stages 1–2, =
+`annotations-update` + his `_expr.py` docstring tightening; history: stage-0
+fea595b + LF normalization + plan split + pre-Stage-1 cleanup + dev merged in
+(elements review, docs extensions, handler docs; repo not-slow suite 1408 +
+31 doctests green post-merge) — line-ending policy is LF in repo via
+.gitattributes, see the plan index §0): **334 tests + 25 doctests green** (a
+doctest was added to `Expr.alias`); with `handlers/test__annotated.py` +
+`elements/test__request_parsers.py` the combined run is 392;
 ruff/black/flake8 clean, pylint 10.00, 99% coverage with only the intentional
 misses (`_expr.py` 531-532, `_query.py` 154, `_utils.py` 39 — the same three
 branches as before, renumbered/relocated by the cleanup; `_anndata.py` at
@@ -22,11 +25,16 @@ fea595b. Pre-Stage-1 cleanup (Ben-requested, 2026-08-21):
 `walk`/`walk_filtered` moved off `Expr` to free functions in new `_utils.py`;
 `_ClauseT`/`_SelectClauseT` moved to `_types.py`; `INPUT_TYPE_ERROR`/
 `CONFIG_KEYS` moved off `Select` onto `_ParseQueryInput`; `Select.parse` →
-`Select._parse`; non-public docstrings shortened. `_expr.py` is 803 lines.
+`Select._parse`; non-public docstrings shortened; Ben's `6473afd` tightened
+the module and `Expr` docstrings. `_expr.py` is 798 lines.
 Active work: `.claude/plans/annotated-query-join.md` (index: shared context +
 hand-off log; stage instructions split into
-`annotated-query-join-stage-{0,1,2,3,4a,4b,5,6}.md`; Stage 0 complete, Stage 1
-= Column-based relational `Join` next, awaiting Ben's go); older ledger:
+`annotated-query-join-stage-{0,1,2,3,4a,4b,5,6}.md`; Stage 0 complete; Stage 1
+= Column-based relational `Join` — Stage 1–2 plans revised 2026-08-21 and Ben
+ruled §12.23–25 (`Column.region_key` because `region` collides with the raw
+grammar; singular `Select.join`; two-line `dataconst.py` exception); Stages
+1–2 launched together in one worktree off `annotation-update-1-2`, Ben
+reviews after Stage 2); older ledger:
 `.claude/plans/query-outstanding-issues.md`.
 
 **Design rule (Ben, settled — do not reopen):** raw input grammar and prebuilt
@@ -56,7 +64,7 @@ Dataflow: user grammar (str | mapping | list) or dsl/IR nodes
 | File | Owns |
 | --- | --- |
 | `_types.py` | `Operator` (comparisons incl. bitwise), `LogicalOperator`, `AggregateOperator`; symbolic aliases; unknown input raises clean `ValueError`; `_ClauseT` (node discriminators) and `_SelectClauseT` (select clauses) live here too |
-| `_expr.py` | IR nodes (803 lines). `Expr` (`.alias(label)`; traversal lives in `_utils.py`), `ValueExpression.as_projection` (raw entries or ONE lone prebuilt), `Alias(expression, label)`, `Column` (aliases fold into `id_column`; `column_key` property), `PredicateExpression` (`&`/`\|`/`~`; `__bool__` raises), `Where` (canonicalization; `PAIRWISE_OPS` accept `Expr` right sides, membership/`between`/`Alias`/`Select` values reject), `Agg`, `Logical.safe_join`, `Select` (`_parse` splits constrained and aliased-constrained columns into `where`; groupby conditions raise), unions `Predicate`/`Projection`/`Expression` |
+| `_expr.py` | IR nodes (798 lines). `Expr` (`.alias(label)`; traversal lives in `_utils.py`), `ValueExpression.as_projection` (raw entries or ONE lone prebuilt), `Alias(expression, label)`, `Column` (aliases fold into `id_column`; `column_key` property), `PredicateExpression` (`&`/`\|`/`~`; `__bool__` raises), `Where` (canonicalization; `PAIRWISE_OPS` accept `Expr` right sides, membership/`between`/`Alias`/`Select` values reject), `Agg`, `Logical.safe_join`, `Select` (`_parse` splits constrained and aliased-constrained columns into `where`; groupby conditions raise), unions `Predicate`/`Projection`/`Expression` |
 | `_utils.py` | Free functions `walk(expr)` / `walk_filtered(expr, expr_type=None, attr=None)` — depth-first tree traversal, moved off `Expr` 2026-08-21. Consumers: `Query.walk_query`, `AnnDataEngine.on_sampleid`, plotting `_shapes_styles` plot titles; tests in `test__utils.py` |
 | `_parser.py` | `_ParseQueryInput`: string → unconstrained `Where`; mapping → comparison or logical grouping; sequence → OR-join in WHERE, tuple elsewhere (nested sequences raise); built nodes pass through (`Select` reduced to the named clause); owns `INPUT_TYPE_ERROR` and `CONFIG_KEYS` (moved off `Select`, also read by `Query.QUERY_KEYS`). 100% covered |
 | `_compiler.py` | `CompiledExpr` frozen dataclass (`fn \| None`, `return_type: values/computed/scalar`, `field`/`label`/`instance_key`, `name` property = `label or field or column_key`); `BaseQueryCompiler[CompiledExprT]` dispatches `compile_<kind>`, default raises `NotImplementedError` |
@@ -138,3 +146,16 @@ False); a direct ragged mask carries `None` (D3).
   keys (`layer_name=...`). No operator-string form anywhere.
 
 Related: [[query-docs-tests-conventions]]
+
+## Stage 1 relational Join — landed on worktree branch `annotated-join-stages-1-2` (2026-08-21, unmerged)
+
+`_types.py`: `JoinType` (inner/left), `_ClauseT.JOIN`, `_SelectClauseT.JOIN`. `_expr.py` (~860 lines):
+`Column.region_key` (last field), `Join(left, right, how)` + `is_bound`, `Select.join: Join | None`.
+`_compiler.py`: `BaseQueryCompiler.refuse_join` called at `compile()` dispatch + `compile_join` stub;
+`backends/_anndata.py`: `_as_select` refuses joined plans (covers `select_masks`/`on_sampleid`).
+`_parser.py`: `_parse_join` (`how` alone → policy-only Join; `join`+`how` → `DUPLICATE_POLICY`).
+`_query.py`: `Query.join`, `with_join`, `__bool__` counts the join, `walk_query()` = data clauses
+(`DATA_CLAUSES`), `walk_query("join")` on request, `QUERY_KEYS` gains `join`/`how`/`region_key`,
+`QueryNormalizer.MIXED_QUERY_ERROR`. `dsl.py`: `join()`, `select/query(how=, join=)`,
+`col(region_key=)`; `__init__` exports `Join`, `join`. `dataconst.py`: `QueryCONST.HOW`,
+`CLAUSE_KEYS += JOIN`. Suite there: 377 tests + 29 doctests. Update the table above once merged.

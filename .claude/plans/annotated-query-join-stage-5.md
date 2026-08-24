@@ -8,13 +8,13 @@ Document the relationship model explicitly:
 annotation Column:
     field         -> requested value
     instance_key  -> key on the annotation relation by which its result is instance-aligned
-    region        -> annotation-table region-key field
+    region_key    -> annotation-table region-key field
     table_name    -> resolver-pinned annotating table
 
 implicit common-case Join:
     resolver finds the SpatialFrame key matching Column.instance_key
     Join.left  = SpatialFrame key Column
-    Join.right = annotation key Column(field=instance_key, region=..., table_name=...)
+    Join.right = annotation key Column(field=instance_key, region_key=..., table_name=...)
     Join.how   = query-level policy
 
 explicit Join:
@@ -23,8 +23,8 @@ explicit Join:
 ```
 Document the core invariant: every table-side Column in the v1 relation has
 `column.instance_key == join.right.field` and resolves to the same right table/axis/compatible region. The
-coordinator does not stamp `instance_key`. `Column.region` plus the externally known element id supplies the
-region relationship restriction; there is no `Join.region_key`.
+coordinator does not stamp `instance_key`. `Column.region_key` plus the externally known element id supplies
+the region relationship restriction; no region field lives on `Join`.
 
 Document `how=` as the simple/common annotation-join policy. Advanced differently named keys use
 `Join(left=Column(...), right=Column(...))`, not handler-level `left_on=`/`right_on=` kwargs. Keep both public
