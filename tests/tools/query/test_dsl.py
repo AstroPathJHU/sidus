@@ -2,9 +2,22 @@
 
 import pytest
 
-from sidus.tools.query._expr import Agg, Logical, Where
-from sidus.tools.query._types import LogicalOperator
-from sidus.tools.query.dsl import agg, alias, and_, col, logical, not_, or_, select, where
+from sidus.logging.exceptions import SidusValueError
+from sidus.tools.query._expr import Agg, Join, Logical, Where
+from sidus.tools.query._types import JoinType, LogicalOperator
+from sidus.tools.query.dsl import (
+    agg,
+    alias,
+    and_,
+    col,
+    join,
+    logical,
+    not_,
+    or_,
+    query,
+    select,
+    where,
+)
 
 
 class TestColumnConstruction:
@@ -25,6 +38,7 @@ class TestColumnConstruction:
             dtype="rna",
             instance_key="cell_id",
             namespace="ns",
+            region_key="region",
         )
         assert column.field == "gene"
         assert column.layer_name == "raw"
@@ -34,6 +48,7 @@ class TestColumnConstruction:
         assert column.dtype == "rna"
         assert column.instance_key == "cell_id"
         assert column.namespace == "ns"
+        assert column.region_key == "region"
 
 
 class TestAliasConstruction:
@@ -82,6 +97,22 @@ class TestLogicalConstruction:
         assert isinstance(nested.operands[1], Where)
 
 
+class TestJoinConstruction:
+    """The ``join`` factory is a shorthand for the ``Join`` model."""
+
+    def test_join_factory_with_how_alone_is_policy_only(self):
+        """``how`` alone builds the same unbound, policy-only join as the model."""
+        built = join(how="left")
+        assert built == Join(how="left")
+        assert built.is_bound is False
+
+    def test_join_factory_forwards_both_key_columns(self):
+        """Explicit key columns forward through and bind the join."""
+        built = join(col("a"), col("b", table_name="t"), how="left")
+        assert built == Join(left=col("a"), right=col("b", table_name="t"), how="left")
+        assert built.is_bound is True
+
+
 class TestAggConstruction:
     """Reductions carry an operator and the expression they reduce."""
 
@@ -101,7 +132,7 @@ class TestAggConstruction:
 
 
 class TestSelectConstruction:
-    """The plan node holds a projection, a filter, and a grouping."""
+    """The plan node holds a projection, a filter, a grouping, and an optional join."""
 
     @pytest.mark.parametrize(
         "value_kind",
@@ -120,6 +151,20 @@ class TestSelectConstruction:
             plan = select(field="a", value=built)
             assert plan.where.value == built
 
+    def test_how_builds_a_policy_only_join_on_the_plan(self):
+        """``how`` reaches ``parse_inputs`` and lands on the plan's join."""
+        assert select("x", how="left").join.how is JoinType.LEFT
+
+    def test_join_mapping_forwards_onto_the_plan(self):
+        """Raw join grammar reaches ``parse_inputs`` and lands on the plan's join."""
+        plan = select(join={"left": {"field": "a"}, "right": {"field": "b"}})
+        assert plan.join.left.field == "a"
+
+    def test_how_and_join_together_raise(self):
+        """``how`` and an explicit ``join`` forward to the parser's duplicate-policy guard."""
+        with pytest.raises(SidusValueError, match="once"):
+            select(how="left", join=join())
+
 
 class TestWhereConstruction:
     """Comparisons canonicalize their operator and value on construction."""
@@ -130,3 +175,11 @@ class TestWhereConstruction:
         assert built == Where(
             column=col(field="gene", table_key="var"), value=0, operator="in"
         )
+
+
+class TestQueryConstruction:
+    """The ``query`` factory is a keyword alias for ``Query``, built on top of ``select``."""
+
+    def test_query_forwards_the_join_keywords_to_select(self):
+        """``how`` reaches ``select`` from ``query`` the same way it does directly."""
+        assert query(how="left").join == join(how="left")

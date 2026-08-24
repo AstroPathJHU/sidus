@@ -16,9 +16,9 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
-from sidus.tools.query._expr import Agg, Column, Logical
+from sidus.tools.query._expr import Agg, Column, Join, Logical
 from sidus.tools.query._parser import _ParseQueryInput
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 from sidus.tools.query.dsl import agg, and_, col, select, where
 
 
@@ -273,3 +273,40 @@ class TestParseInputs:
         """A flattened extra column joins the explicit ``column`` tuple, in order."""
         plan = _ParseQueryInput.parse_inputs(column="a", column_fields={"field": "b"})
         assert plan.column == (col("a"), col("b"))
+
+
+class TestParseJoin:
+    """:meth:`~._ParseQueryInput._parse_join` normalizes the relational-join inputs."""
+
+    def test_how_alone_builds_a_policy_only_join(self):
+        """``how`` alone builds a join with no keys yet, ready for the resolver."""
+        plan = _ParseQueryInput.parse_inputs(how="left")
+        assert plan.join == Join(how=JoinType.LEFT)
+        assert (plan.join.left, plan.join.right) == (None, None)
+
+    def test_raw_join_grammar_builds_columns_on_both_sides(self):
+        """Raw join grammar validates into a join with a Column on each side."""
+        raw_join = {
+            "left": {"field": "alternative"},
+            "right": {"field": "cell_id", "region_key": "regions"},
+            "how": "left",
+        }
+        plan = _ParseQueryInput.parse_inputs(join=raw_join)
+        assert plan.join.left == Column(field="alternative")
+        assert plan.join.right == Column(field="cell_id", region_key="regions")
+
+    def test_a_built_join_passes_through_untouched(self):
+        """An already-built join is not revalidated or rebuilt."""
+        built = Join(how="left")
+        plan = _ParseQueryInput.parse_inputs(join=built)
+        assert plan.join is built
+
+    def test_how_and_join_together_raise(self):
+        """Supplying both spellings of the join policy is rejected."""
+        with pytest.raises(SidusValueError, match="once"):
+            _ParseQueryInput.parse_inputs(join=Join(how="left"), how="left")
+
+    def test_no_join_or_how_leaves_the_plan_unjoined(self):
+        """A plan built without join input carries no relational join."""
+        plan = _ParseQueryInput.parse_inputs(column="a")
+        assert plan.join is None

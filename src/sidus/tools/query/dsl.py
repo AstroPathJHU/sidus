@@ -14,6 +14,7 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
+    Join,
     Logical,
     Predicate,
     Projection,
@@ -23,7 +24,7 @@ from sidus.tools.query._expr import (
 )
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._query import Query
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
 
 def col(
@@ -35,6 +36,7 @@ def col(
     dtype: str | None = None,
     instance_key: str | tuple[str, str] | None = None,
     namespace: str | None = None,
+    region_key: str | None = None,
     **kwargs,
 ) -> Column:
     """Create a column expression.
@@ -57,6 +59,8 @@ def col(
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend specific namespace for the column to resolve against.
+        region_key: The annotating table's region-key field, set by the resolver
+            for a table-side column.
         **kwargs: Accepts the aliases ``var_column`` and ``obs_column`` for the
             ``id_column``. Only one of these three should be provided. If more
             than one is provided and they don't match a validation error is raised.
@@ -79,6 +83,7 @@ def col(
         dtype=dtype,
         instance_key=instance_key,
         namespace=namespace,
+        region_key=region_key,
         **kwargs,
     )
 
@@ -235,6 +240,30 @@ def not_(operand: Predicate) -> Logical:
     return Logical(operands=(operand,), operator=LogicalOperator.NOT)
 
 
+def join(
+    left: Column | Mapping[str, Any] | None = None,
+    right: Column | Mapping[str, Any] | None = None,
+    how: str | JoinType = JoinType.INNER,
+) -> Join:
+    """Create a relational join between two key columns.
+
+    Args:
+        left: The key column on the spatial relation, or ``None`` for the resolver to supply.
+        right: The key column on the annotating table, or ``None`` for the resolver to supply.
+        how: The join policy -- ``inner`` or ``left``.
+
+    Returns:
+        The :class:`~.Join`.
+
+    Examples:
+        >>> join(col("alternative"), col("cell_id"), how="left").how
+        <JoinType.LEFT: 'left'>
+        >>> join(how="left").is_bound
+        False
+    """
+    return Join(left=left, right=right, how=how)
+
+
 def select(
     field: str | Projection | None = None,
     value: Any = None,
@@ -245,6 +274,8 @@ def select(
         str | Predicate | Mapping[str, Any] | list | tuple | None
     ) = None,
     groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+    how: str | JoinType | None = None,
+    join: Join | Mapping[str, Any] | None = None,  # pylint: disable=redefined-outer-name
     **column_fields,
 ) -> Select:
     """Create a selection expression over one column.
@@ -260,6 +291,9 @@ def select(
             ``field``/``value``/``operator`` describe, when that comparison
             is not a no-op.
         groupby: The columns to group by.
+        how: The join policy for the common annotation case.
+        join: An explicit relational join, built or as raw join grammar; exclusive
+            with ``how``.
         **column_fields: Column field data which helps locate the field in an abstract store.
 
     Returns:
@@ -273,7 +307,12 @@ def select(
         column_fields = ValueExpression.as_projection(field, reduction, **column_fields)
         column_fields = Where(column=column_fields, operator=operator, value=value)
     return _ParseQueryInput.parse_inputs(
-        column=column, where=where, groupby=groupby, column_fields=column_fields
+        column=column,
+        where=where,
+        groupby=groupby,
+        column_fields=column_fields,
+        join=join,
+        how=how,
     )
 
 
@@ -284,6 +323,8 @@ def query(
         str | Predicate | Mapping[str, Any] | list | tuple | None
     ) = None,
     groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+    how: str | JoinType | None = None,
+    join: Join | Mapping[str, Any] | None = None,  # pylint: disable=redefined-outer-name
     **column_fields,
 ) -> Query:
     """Create a query from a flat keyword configuration.
@@ -298,6 +339,9 @@ def query(
         column: The column clause for the query.
         where: The where clause for the query.
         groupby: The groupby clause for the query.
+        how: The join policy for the common annotation case.
+        join: An explicit relational join, built or as raw join grammar; exclusive
+            with ``how``.
         **column_fields: Other keyword arguments for a single column input.
             These can be passed for a single column.
 
@@ -308,5 +352,7 @@ def query(
         >>> query(where={"group": "A"}).map.where.column.field
         'group'
     """
-    selectable = select(*args, column=column, where=where, groupby=groupby, **column_fields)
+    selectable = select(
+        *args, column=column, where=where, groupby=groupby, how=how, join=join, **column_fields
+    )
     return Query(selectable)
