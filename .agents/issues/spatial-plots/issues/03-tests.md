@@ -73,34 +73,31 @@ Replace every `mocker.Mock()` handler/factory with real handlers:
 ## Task 4 — `tests/plotting/_spatial/test__shapes_styles.py`
 
 - Move `_unit_square`, `_large_cell_polygons` to the top of the module (or `tests/_factories.py`
-  if reused), delete `_DummyData` (Stage 1 Task 12 removes the `"agg"` hack) and feed real
-  `pd.DataFrame`s; replace `"count" in repr(agg)` with `isinstance(agg, ds.count)` /
+  if reused). Keep `_DummyData` and its `"agg"` test as-is — decision 7 deferred the hack's
+  removal; feed real `pd.DataFrame`s everywhere else; replace `"count" in repr(agg)` with `isinstance(agg, ds.count)` /
   `isinstance(agg, ds.by) and isinstance(agg.reduction, ds.count)`.
-- `TestSpatialObjectStyle` docstring → "Title generation" (or delete the class if `plot_title`
-  is removed — decision 7).
+- `TestSpatialObjectStyle` docstring → "Title generation" (`plot_title` stays — decision 7).
 - Add `TestAnnoGeomsStyle` (Stage 1 Task 3), `TestGeomStyle` legend cases (Stage 1 Task 2),
   `test_sets_backend_when_as_geopandas_flag_used`, `TestDatashaderStyle::test_converts_alpha_when_float_or_int`
   (parametrized `1.0→255`, `0.5→127`, `200→200`), `test_computes_canvas_size_when_data_is_gdf_or_dask`
-  (one `dask.compute` — spy `map_partitions` call count == 1), `TestSpotsGeomStyle::test_buffers_once_when_set_markersize_repeated`.
+  (values only — the multi-pass compute stays; B23 deferred per decision 8),
+  `TestSpotsGeomStyle::test_buffers_once_when_set_markersize_repeated`.
 
 ## Task 5 — `tests/plotting/_spatial/test__shapes_render.py`
 
 - Module docstring → "Renderer factories and datashader/geopandas renderers for shapes and
   points."; `_factory` docstring ("real handlers"); `_datashader_factory` → build the shapes via
-  `ShapesModel.parse` instead of assigning `gdf.attrs` by hand; set `plot_context.context.bbox`
-  *before* constructing renderers everywhere (after Stage 1 Task 12 the canvas depends on it);
+  `ShapesModel.parse` instead of assigning `gdf.attrs` by hand;
   parametrized docstrings "agg=None" → "Continuous aggregations render without error".
 - New `TestShapesGeomRender` (Stage 1 Task 9 pins plus `test_draws_polygons_and_boundaries_when_no_column`,
   `test_colors_boundaries_by_group_when_discrete_column`, `test_skips_boundary_overlay_when_edgecolor_set`).
 - `TestShapesRendererFactory`: add `test_applies_category_dtype_to_style_data_when_discrete`
   (Stage 1 Task 12), `test_resolves_anno_style_when_lname_column`, `test_resolves_points_style_when_geometry_is_point`,
   `test_resolves_cells_points_style_when_over_threshold`.
-- `TestDatashaderRenderEdgeCases`: add `test_reports_same_canvas_in_repr_and_render`
-  (Stage 1 Task 12) and `test_renders_once_per_show_when_repeated` (data unchanged after two
-  `render()` calls — Stage 1 Task 1).
-- `TestPointsRendererFactory`: add `test_computes_dask_once_when_resolving`
-  (count `.compute` calls via `mocker.spy(dd.DataFrame, "compute")` ≤ 2 after Stage 1 Task 12 —
-  mark `xfail(strict=True)` until then if Stage 1 ships first without the pass consolidation).
+- `TestDatashaderRenderEdgeCases`: add `test_renders_once_per_show_when_repeated` (data
+  unchanged after two `render()` calls — Stage 1 Task 1). (The repr-vs-render canvas test was
+  dropped: B15 wontfix per decision 8 — the repr is an estimate by design.)
+- `TestPointsRendererFactory`: no dask-pass-count test — B23 deferred per decision 8.
 
 ## Task 6 — `tests/plotting/_spatial/test__base_styles.py`
 

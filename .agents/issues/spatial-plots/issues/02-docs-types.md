@@ -26,7 +26,7 @@ Sphinx.
   resolved element set onto one matplotlib axes; styles per layer; `show()` renders); Args in
   signature order using existing substitutions (`%{data}s`, `%{sampleid}s`, `%{images}s`,
   `%{labels}s`, `%{shapes}s`, `%{points}s`, `%{column}s`, `%{where}s`, `%{coordinate_system}s`,
-  `%{bbox}s`, plus `%{tables}s` once Task 6 of Stage 1 adds the parameter) and new text for
+  `%{bbox}s`) and new text for
   `scale` ("Multiscale level to render; ``None`` picks the coarsest level that still covers the
   viewport"), `ax`, `imshow_kwargs` (→ `ImageStyle` fields, remainder to
   :meth:`~matplotlib.axes.Axes.imshow`), `labels_kwargs`, `shapes_kwargs` (→ `ShapeStyle` fields,
@@ -60,8 +60,9 @@ Sphinx.
 - `_resolve`: "Resolve requests into an :class:`~.ElementHandler` once; ``add_*`` clears it."
   Drop "return idempotent handler", fix "a an", state that the auto bbox comes from the plotted
   element types (Stage 1 Task 10).
-- `_update_styles`: Args via the new substitutions; document the reuse-axes contract and the
-  `ax` + `fig_kwargs` `Raises`.
+- `_update_styles`: Args via the new substitutions; document the new-figure-per-show contract
+  (decision 3: constructor `ax` applies to the first show only) and the `ax` + `fig_kwargs`
+  `Raises`.
 - `update_*_style`: fix "constuction"; public → Args (`**kwargs` described as the same keys as the
   constructor mapping), Returns `Self`, note renderers are rebuilt on next `show()`;
   `update_labels_style` text must not say "image color transformation" until labels colouring
@@ -70,8 +71,9 @@ Sphinx.
   :func:`~.element_request` (`%{request_sampleid}s`, `%{request_name}s`,
   `%{request_coordinate_system}s`, `%{request_config_kwargs}s` substitutions already exist),
   Returns `Self`, one short Example each or a shared `.. seealso::`.
-- `show`: Args (`ax`: "Axes to draw on; replaces the current axes. ``None`` reuses the plot's axes
-  or creates a figure from ``fig_kwargs``"), `**kwargs` via substitutions, **Returns**
+- `show`: Args (`ax`: "Axes to draw on directly. ``None`` creates a new figure from
+  ``fig_kwargs``; every show is independent and earlier figures stay open" — decision 3),
+  `**kwargs` via substitutions, **Returns**
   `tuple[Figure, Axes]`, **Raises** `ValueError` (ax + fig_kwargs), Example.
 - `SubPlots`: class docstring Args (`*args: SpatialPlot` — drop the duck-typing sentence),
   `columns` (must be ≥ 1), `set_aspect`, `**kwargs` (→ :func:`~matplotlib.pyplot.figure`, defaults
@@ -99,7 +101,7 @@ Sphinx.
   None` (or normalise to `str | None`); `create_figure` docstring.
 - `SpatialAxes`: "Style Style" → "Axes style"; `origin: Literal["upper", "lower"]`;
   `label_color` → "Explicit colour for axis labels and ticks; ``None`` derives it from the figure
-  facecolor"; `prop_cycle` → document where it is applied (Stage 1 Task 14) or remove;
+  facecolor"; `prop_cycle` → document that it is currently not applied (decision 7 deferred wiring/removal);
   `fontsize_style` fine; keep `bounds_to_extent` docstring (it is correct and valuable).
 - `LegendStyle`: `to_kwargs` docstring → what the mapping feeds (`ShapesLayer`); document
   `to_legend_kwds` (Stage 1 Task 2).
@@ -125,7 +127,8 @@ Sphinx.
   (cache vs. compute); `update_style`, `clear_renderers`, `show` fine.
 - `ImageLayer`/`ShapesLayer`/`PointsLayer`: `Mapping[str, Any]` params; docstrings name the right
   element type ("Shapes layer: one renderer per non-empty GeoDataFrame", "Points layer: one
-  datashader renderer per non-empty dask frame"); document `element_type` (Stage 1 Task 5).
+  datashader renderer per non-empty dask frame"). (`element_type` docs belong to the
+  `labels-rendering` spec.)
 - `_SpatialPlotPrettify`: "pritty" → "pretty"; `repr_plot_settings(coordinate_system: str | None)`.
 - `_check_imvisible_deprecation`: Returns → "``elements_to_plot`` without ``IMAGES`` when
   ``imvisible`` is ``False``, with it appended when ``True``; unchanged when ``None``"; hint the
@@ -154,15 +157,18 @@ Sphinx.
   doc → "Filter applied before plotting; mapping of column → values, a predicate, or a where
   expression"; `datashader_threshold` → reference the constant; `_get_filter_label -> str |
   None`; `plot_title(elements: Sequence[AnnotatedSpatialElement], samples: Sequence[str] | None)
-  -> str | None` (or removed per decision 7); `resolve_column` fine.
+  -> str | None` (kept — decision 7 deferred its removal); `resolve_column` fine.
 - `DiscreteGeomLegend`: drop the `legend_kds`/`self._geom_kwargs` sentences; say these are the
   :meth:`~matplotlib.axes.Axes.legend` defaults used when ``legend=True``.
-- `ShapeStyle`: `as_datashader`/`as_geopandas` docs with double backticks; `TAG` removed or typed
-  `ClassVar[type[SpatialFeature]]` consistently (then `PointsGeomStyle.TAG` cannot be `"points"`).
+- `ShapeStyle`: `as_datashader`/`as_geopandas` docs with double backticks; `TAG` typed
+  `ClassVar[type[SpatialFeature]]` consistently (decision 7 keeps it; then `PointsGeomStyle.TAG`
+  cannot be `"points"`).
 - `GeomStyle`: `edgecolor: ColorType | None`, `edgealpha: float | None` ("``None`` follows
   ``alpha``"), `legend` doc ("geopandas backend only"), `legend_kwargs` InitVar doc, `legend_kwds`
   doc (explicit entries win over the legend class defaults), `legend_cls: type[ContinuousGeomLegend]
-  | type[DiscreteGeomLegend]`; `to_kwargs` lists the forwarded keys incl. ``legend``.
+  | type[DiscreteGeomLegend]`; `scheme` doc ("classification scheme passed to
+  :meth:`~geopandas.GeoDataFrame.plot`; requires ``mapclassify``" — decision 10); `to_kwargs`
+  lists the forwarded keys incl. ``legend``.
 - `AnnoGeomsStyle`/`CellsPolygonGeomStyle`/`CellsPointsGeomStyle`/`SpotsGeomStyle`: one-line
   purpose + only the overridden defaults; `use_radius` text once on `PointsGeomStyle`, subclasses
   say "Defaults to ``False``: cells plot as sized markers"; `SpotsGeomStyle` → "Spot geometry
@@ -174,8 +180,7 @@ Sphinx.
   `spread` gets its own docstring; `spread`/`dynspread` hints `int | float | DatashaderSpread |
   Mapping[str, Any] | None`; `color_key: ColorInputType | None`; `_validate_spread(val, cls:
   type[DatashaderSpread] | type[DatashaderDynSpreadStyle], name) -> DatashaderSpread |
-  DatashaderDynSpreadStyle | None`; `compute_canvas_size` Args/Returns already good — update for
-  the bbox-driven canvas; `get_agg_func(ganno: GeoDataFrame | dd.DataFrame) -> ds.Reduction`
+  DatashaderDynSpreadStyle | None`; `compute_canvas_size` Args/Returns already good; `get_agg_func(ganno: GeoDataFrame | dd.DataFrame) -> ds.Reduction`
   (import `datashader.reductions.Reduction`); `to_kwargs` fine.
 - `DiscreteDatashaderStyle`: `color_baseline: ColorType | int` or explain the ``0``; same
   `get_agg_func` hints.
@@ -186,7 +191,8 @@ Sphinx.
   1 Task 1); `_column_boundaries` → "Draw boundaries as a :class:`~matplotlib.collections.LineCollection`
   coloured by ``resolved_column``"; `_plot_boundaries` one-liner keeps the skip rules.
 - `DatashaderRender`: `_validate_span_for_colorize(agg: xr.DataArray)`; `_render_to_canvas(...,
-  agg_function: ds.Reduction) -> xr.DataArray`; `_get_canvas` doc → bbox-driven.
+  agg_function: ds.Reduction) -> xr.DataArray`; `_get_canvas` doc → the canvas spans the data
+  extent by design and the repr's canvas is an estimate (decision 8).
 - `AnnotatedRendererFactory`: `handler: ShapesHandler | PointsHandler`; `_is_discrete` one-line
   docstring; `_resolve_cmap` → drop 'tab10' sentence (delegates to
   :func:`~.validate_dataframe_cmap`); `_resolve_datashader_style -> type[DatashaderStyle] |

@@ -7,11 +7,12 @@ metadata:
 
 # `sidus.plotting` static spatial plots — handoff notes
 
-Current as of 2026-08-21 (branch `plotting-updates`, HEAD `5954f66`). Review complete; **no
+Current as of 2026-08-24 (branch `plotting-updates`, HEAD `643bedf`; reviewed at `5954f66` —
+line refs may be off by one in `_shapes_styles.py`/`spatial_plots.py`). Review complete; **no
 source changes made**. Plans: `spec.md` beside this file (ledger + decisions) and
-`issues/{01-defects,02-docs-types,03-tests}.md`. Ben must answer review §5
-decisions 1–10 before Stage 1 Tasks 5, 6, 7, 10, 11, 13, 14 start; Tasks 1–4, 8, 9, 12 are
-decision-free.
+`issues/{01-defects,02-docs-types,03-tests}.md`. Ben resolved §5 decisions 1–10 on 2026-08-24
+(recorded in spec §5): Task 5 moved to `.agents/issues/labels-rendering/`; B15 wontfix,
+B16/B21/B23 deferred; every remaining Stage 1 task is unblocked.
 
 ## Shape of the module (data flow)
 
@@ -97,10 +98,18 @@ get_all=True))`, `Labels2DModel.parse`, `tests._factories.create_image(ImageConf
 2048), multiscale=True))`; stamp a scaled cs with `set_transformation(el, Scale([10, 10],
 axes=("x", "y")), "scaled")`.
 
-## Open decisions (do not act without Ben)
+## Decisions (resolved 2026-08-24 — full text in spec §5)
 
-Review §5 items 1–10: labels colouring design; bounds scope; re-show/axes reuse contract;
-multiscale rule; `tables` kwarg + `scaling` alias fate + eager axes-kwarg validation; repr side
-effects; dead-code removals (`prop_cycle`, `add_arial`, `TAG`, `cat_type`, `plot_title`,
-`"agg" in ganno`); bbox-driven datashader canvas; `DATASHADER_THRESHOLD` home/value (5 000 vs
-tutorial's 10 000); `scheme` removal vs `mapclassify` dependency.
+1. Labels: build, in its own spec (`.agents/issues/labels-rendering/`, needs review).
+2. Bounds: pass requested element types to the resolver; `add_*` updates
+   `_element_types_to_plot` on handler clear; tables still resolve (annotation joins).
+3. Re-show: every `show()` without `ax` makes a NEW figure; old figures stay open; provided
+   `ax` is drawn on directly; `SubPlots` uses `show(ax=...)`. No axes reuse.
+4. Multiscale: coarsest scale covering the viewport in both dimensions.
+5. Aliases: drop `table_name` AND `scaling` outright (no `tables` param); eager axes-kwarg
+   validation at construction.
+6. Repr: resolve only, never load image data.
+7. Dead code (B21): all deferred — leave everything, including `plot_title` and `"agg" in ganno`.
+8. Datashader canvas: leave as is, by design (repr is an estimate; canvas spans data extent).
+9. `SpatialPlotDefaults.DATASHADER_THRESHOLD = 5_000`; tutorial text must match.
+10. Keep `scheme`; add `mapclassify` dependency; stop forcing `scheme` → discrete.
