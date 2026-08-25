@@ -28,3 +28,10 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 - **Frontier**: scan `.agents/issues/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
 - **Claim**: set `Status: claimed` and save before any work.
 - **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+
+## Landing operations
+
+Used by `/orchestrate-spec`. The integration branch lands entirely inside the local repository: nothing is pushed and no GitHub PR is opened.
+
+- **Open**: nothing beyond the integration branch itself.
+- **Land**: merge the integration branch into the landing branch as a single unit, set `Status: done` on the spec issue and every ticket, then delete the integration branch.
