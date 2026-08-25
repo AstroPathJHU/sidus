@@ -41,6 +41,7 @@ from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._types import (
     AggregateOperator,
+    JoinType,
     LogicalOperator,
     Operator,
     _ClauseT,
@@ -208,6 +209,10 @@ class Column(ValueExpression):
         instance_key: The column, or pair of columns, joining this table to the
             element it annotates.
         namespace: A backend-specific namespace for the column to resolve against.
+        region_key: The annotating table's region-key field, used with the spatial
+            element id to identify and restrict the relation. Set by the resolver
+            for a table-side column; ``None`` for a column the element holds
+            itself.
         kind: The node discriminator, ``"column"``.
     """
 
@@ -236,6 +241,7 @@ class Column(ValueExpression):
     dtype: str | None = None
     instance_key: str | tuple[str, str] | None = None
     namespace: str | None = None
+    region_key: str | None = None
 
     kind: Literal[_ClauseT.COLUMN] = _ClauseT.COLUMN
 
@@ -677,10 +683,50 @@ class Logical(PredicateExpression):
         return cls(operator=operator, operands=operands)
 
 
-class Select(Expr):
-    """The relational root; a projection, an optional filter, and grouping.
+class Join(Expr):
+    """One relational equijoin between two relation-key Columns.
 
-    These three clauses are the whole of a plan, and everything a query touches
+    ``left`` names the key on the spatial relation (a shapes or points frame) and ``right``
+    the key on the annotating table; ``how`` is the relation-level policy. A join carries no
+    table name, region key, or string key names of its own -- that metadata lives on the
+    Columns. ``Join(how=...)`` alone is valid policy: the resolver supplies the key Columns for
+    the common annotation case, and an explicit ``left``/``right`` pair is the escape hatch for
+    keys it cannot infer or that differ in name.
+
+    Args:
+        left: The key Column on the spatial relation, or ``None`` until resolved.
+        right: The key Column on the annotating relation, or ``None`` until resolved.
+        how: The join policy, ``inner`` by default.
+        kind: The node discriminator, ``"join"``.
+
+    Examples:
+        >>> Join(how="left").is_bound
+        False
+        >>> Join(
+        ...     left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
+        ... ).is_bound
+        True
+    """
+
+    left: Column | None = None
+    right: Column | None = None
+    how: JoinType = JoinType.INNER
+    kind: Literal[_ClauseT.JOIN] = _ClauseT.JOIN
+
+    @property
+    def is_bound(self) -> bool:
+        """Whether both keys are present and the right key is pinned to a table."""
+        return (
+            self.left is not None
+            and self.right is not None
+            and self.right.table_name is not None
+        )
+
+
+class Select(Expr):
+    """The relational root; a projection, an optional filter, grouping, and an optional join.
+
+    These four clauses are the whole of a plan, and everything a query touches
     is reachable from here.
 
     :class:`~._ParseQueryInput` normalizes raw grammar into these clauses, and
@@ -697,6 +743,8 @@ class Select(Expr):
         where: The filter, or ``None`` for an unfiltered plan.
         groupby: The columns to group by. A grouping column may not carry a
             condition.
+        join: The relational join binding this plan's table-side columns to the
+            spatial relation, or ``None``.
         kind: The node discriminator, ``"select"``.
     """
 
@@ -708,6 +756,7 @@ class Select(Expr):
     column: tuple[Projection, ...] = ()
     where: Predicate | None = None
     groupby: tuple[Column, ...] = ()
+    join: Join | None = None
     kind: Literal[_ClauseT.SELECT] = _ClauseT.SELECT
 
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")

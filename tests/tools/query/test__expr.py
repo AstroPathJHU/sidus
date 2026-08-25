@@ -19,12 +19,13 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
+    Join,
     Logical,
     Select,
     ValueExpression,
     Where,
 )
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
 
 class TestExprAlias:
@@ -156,6 +157,11 @@ class TestColumnConstruction:
         built = Column.model_validate(config)
         assert built.id_column == expected
         assert Column.model_validate(built.model_dump()) == built
+
+    def test_region_key_is_carried_through_the_dump(self):
+        """``region_key`` constructs directly and appears in ``model_dump()``."""
+        column = Column(field="cell_id", region_key="regions")
+        assert column.model_dump()["region_key"] == "regions"
 
 
 class TestColumnClauseConfiguration:
@@ -408,6 +414,55 @@ class TestSafeJoin:
         assert joined == Logical(operator="or", operands=(left, right))
 
 
+class TestJoinConstruction:
+    """A join binds a spatial-side key column to a table-side key column under a policy."""
+
+    def test_join_with_no_keys_is_unbound_and_defaults_to_inner(self):
+        """No keys and no policy given, a join is unbound and defaults to ``inner``."""
+        join = Join()
+        assert join.is_bound is False
+        assert join.how == JoinType.INNER
+
+    def test_join_carries_an_explicit_policy_while_unbound(self):
+        """``how`` is accepted independently of whether keys are given."""
+        join = Join(how="left")
+        assert join.is_bound is False
+        assert join.how == JoinType.LEFT
+
+    def test_left_and_right_keys_may_differ_in_name(self):
+        """The spatial-side and table-side keys are accepted under different field names."""
+        left = Column(field="cell_id")
+        right = Column(field="obs_id", table_name="annotations")
+        join = Join(left=left, right=right)
+        assert (join.left, join.right) == (left, right)
+
+    def test_is_bound_requires_the_right_key_pinned_to_a_table(self):
+        """Both keys present is not enough; the right key must also name its table."""
+        unpinned = Join(left=Column(field="cell_id"), right=Column(field="cell_id"))
+        assert unpinned.is_bound is False
+        #
+        pinned = Join(
+            left=Column(field="cell_id"),
+            right=Column(field="cell_id", table_name="annotations"),
+        )
+        assert pinned.is_bound is True
+
+    def test_raw_left_and_right_mappings_validate_into_columns(self):
+        """Left and right accept raw mappings, validated through ``Column``."""
+        join = Join(
+            left={"field": "cell_id"},
+            right={"field": "cell_id", "region_key": "regions", "table_name": "t"},
+        )
+        assert isinstance(join.left, Column)
+        assert isinstance(join.right, Column)
+        assert join.right.region_key == "regions"
+
+    def test_an_unknown_how_raises(self):
+        """An unrecognized join policy raises through the enum's own vocabulary error."""
+        with pytest.raises(ValidationError, match="bogus"):
+            Join(how="bogus")
+
+
 class TestSelectProjection:
     """A projection names the columns to select."""
 
@@ -504,7 +559,9 @@ class TestValidatorPassThroughGuards:
 class TestNodeSerialization:
     """A plan survives a round trip through JSON."""
 
-    @pytest.mark.parametrize("kind", ["column", "alias", "where", "agg", "logical", "select"])
+    @pytest.mark.parametrize(
+        "kind", ["column", "alias", "where", "agg", "logical", "join", "select"]
+    )
     def test_json_round_trip_preserves_each_node_and_its_discriminator(self, kind):
         """Each node dumps its ``kind`` and reconstructs as its own class."""
         left = Where(column=Column(field="a"), value=1)
@@ -515,7 +572,24 @@ class TestNodeSerialization:
             "where": left,
             "agg": Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
             "logical": Logical(operator="or", operands=(left, right)),
+            "join": Join(
+                how="left",
+                left=Column(field="cell_id"),
+                right=Column(field="cell_id", table_name="t"),
+            ),
             "select": Select(column=(Column(field="a"),), where=left),
         }[kind]
         assert node.model_dump()["kind"] == kind
         assert type(node).model_validate_json(node.model_dump_json()) == node
+
+    def test_a_select_with_a_join_round_trips_with_the_discriminator_intact(self):
+        """A join nested in a select survives the round trip as a ``Join``, not a plain dict."""
+        join = Join(
+            how="left",
+            left=Column(field="cell_id"),
+            right=Column(field="cell_id", table_name="t"),
+        )
+        plan = Select(join=join)
+        restored = Select.model_validate(plan.model_dump())
+        assert restored == plan
+        assert isinstance(restored.join, Join)

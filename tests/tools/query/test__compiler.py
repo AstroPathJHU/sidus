@@ -13,7 +13,7 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions import CompileError
 from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.dsl import and_, col, not_, where
 
@@ -127,6 +127,7 @@ class TestCompilerContract:
             where(field="x", value=1),
             and_(where(field="x", value=1), where(field="y", value=2)),
             Agg(column=col("x"), operator=AggregateOperator.ANY),
+            Join(),
             Select(),
         )
         for node in nodes:
@@ -140,6 +141,21 @@ class TestCompilerContract:
             NotImplementedError, match="BareCompiler does not support 'column'"
         ):
             BareCompiler().compile(col("x"))
+
+    def test_the_join_guard_fires_on_a_select_not_on_a_bare_join_node(self):
+        """A joined ``Select`` refuses either way; a bare ``Join`` gets the plain refusal."""
+        # unbound: no keys resolved yet
+        with pytest.raises(NotImplementedError, match="relational join"):
+            NullCompiler().compile(Select(join=Join()))
+        # bound: both keys present, the right one pinned to a table
+        bound_join = Join(
+            left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
+        )
+        with pytest.raises(NotImplementedError, match="relational join"):
+            NullCompiler().compile(Select(join=bound_join))
+        # a bare Join reaches compile_join directly: refused by kind, not the join guard
+        with pytest.raises(NotImplementedError, match="'join'"):
+            NullCompiler().compile(Join())
 
     def test_compile_rejects_an_unregistered_kind_by_name(self):
         """A node with no ``compile_<kind>`` method still fails with the named message.

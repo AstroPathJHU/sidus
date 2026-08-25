@@ -33,6 +33,7 @@ from sidus.tools.query._expr import (
     Alias,
     Column,
     Expr,
+    Join,
     Logical,
     Projection,
     Select,
@@ -61,8 +62,16 @@ class Query(RootModel[Select]):
     QUERY_KEYS: ClassVar[tuple[str, ...]] = (
         QueryCONST.MAP,
         *QueryCONST.CLAUSE_KEYS,
+        QueryCONST.HOW,
         *sorted(_ParseQueryInput.CONFIG_KEYS - {DCONST.DTYPE}),
     )
+
+    DATA_CLAUSES: ClassVar[tuple[_SelectClauseT, ...]] = (
+        _SelectClauseT.COLUMN,
+        _SelectClauseT.WHERE,
+        _SelectClauseT.GROUPBY,
+    )
+    """The clauses :meth:`~.Query.walk_query` covers by default; the join is excluded."""
 
     MIXED_INPUT_ERROR: ClassVar[str] = (
         "Query accepts either one positional configuration or keyword arguments, not both."
@@ -83,6 +92,11 @@ class Query(RootModel[Select]):
     def map(self) -> Select:
         """Return the underlying select root."""
         return self.root
+
+    @property
+    def join(self) -> Join | None:
+        """The relational join clause, or ``None`` for a plan that reads one relation."""
+        return self.root.join
 
     @model_validator(mode="before")
     @classmethod
@@ -110,13 +124,20 @@ class Query(RootModel[Select]):
             if config:
                 raise TypeError(cls.MIXED_INPUT_ERROR)
             return root
-        column, where, groupby = (
+        column, where, groupby, join, how = (
             config.pop(_SelectClauseT.COLUMN, None),
             config.pop(_SelectClauseT.WHERE, None),
             config.pop(_SelectClauseT.GROUPBY, None),
+            config.pop(_SelectClauseT.JOIN, None),
+            config.pop(QueryCONST.HOW, None),
         )
         return _ParseQueryInput.parse_inputs(
-            column=column, where=where, groupby=groupby, column_fields=config
+            column=column,
+            where=where,
+            groupby=groupby,
+            column_fields=config,
+            join=join,
+            how=how,
         )
 
     @model_validator(mode="wrap")
@@ -161,10 +182,16 @@ class Query(RootModel[Select]):
     def __bool__(self) -> bool:
         """Whether this query constrains or projects anything.
 
-        Each clause is tested on its own rather than chained through ``or``:
-        a filter is a predicate, and predicates raise on truth-testing.
+        Each clause is tested on its own rather than chained through ``or``: a filter is a
+        predicate, and predicates raise on truth-testing. A relational join counts because
+        a policy-only join must reach the resolver to be rejected there rather than vanish.
         """
-        return bool(self.root.column) or self.root.where is not None or bool(self.map.groupby)
+        return (
+            bool(self.root.column)
+            or self.root.where is not None
+            or bool(self.root.groupby)
+            or self.root.join is not None
+        )
 
     @property
     def source_token(self) -> UUID:
@@ -254,22 +281,21 @@ class Query(RootModel[Select]):
 
     def walk_query(
         self,
-        clause_type: _SelectClauseT | None = None,
+        clause_type: _SelectClauseT | str | None = None,
         expr_type: type | None = None,
         attr: str | None = None,
     ) -> Iterator[Column | Alias | Agg | Where | Logical]:
         """Yield expressions this query references.
 
-        Optionally narrowed to one clause, node type, or attribute. Covers all
-        clauses reached through predicates and grouping as well as the
-        projection, so a table is judged against every field the query touches
-        rather than only the ones it projects. Filtering applies within the
-        walk, so a column nested inside an :class:`~.Alias` or :class:`~.Agg`
-        is yielded too.
+        With no ``clause_type`` the data clauses -- projection, filter, grouping -- are
+        walked, which is what a table is judged against; the relational ``join`` is walked
+        only when named, because its key Columns are alignment metadata rather than columns
+        the query reads. Filtering applies within the walk, so a column nested inside an
+        :class:`~.Alias` or :class:`~.Agg` is yielded too.
 
         Args:
             clause_type: The type of clause to filter by, or None to yield
-                all clauses (column, where, groupby, etc.).
+                all data clauses (column, where, groupby).
             expr_type: The type of expression to filter by, or None to yield
                 all expressions.
             attr: When given, yield only elements carrying that attribute.
@@ -277,14 +303,14 @@ class Query(RootModel[Select]):
         Yields:
             Each referenced clause or expression, in depth-first order.
         """
-        iterator = self.root if clause_type is None else getattr(self.root, clause_type, None)
-        if iterator is None:
-            return
-        if clause_type is None or clause_type == _SelectClauseT.WHERE:
-            yield from walk_filtered(iterator, expr_type=expr_type, attr=attr)
-        elif isinstance(iterator, tuple):
-            for element in iterator:
-                yield from walk_filtered(element, expr_type=expr_type, attr=attr)
+        clauses = self.DATA_CLAUSES if clause_type is None else (_SelectClauseT(clause_type),)
+        for name in clauses:
+            clause = getattr(self.root, name, None)
+            if clause is None:
+                continue
+            entries = clause if isinstance(clause, tuple) else (clause,)
+            for entry in entries:
+                yield from walk_filtered(entry, expr_type=expr_type, attr=attr)
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]
@@ -345,6 +371,29 @@ class Query(RootModel[Select]):
         replacements = {column: column.model_copy(update=changes) for column in targets}
         #
         out = Query(self._replace_columns(self.root, replacements))
+        # pylint: disable-next=protected-access
+        out._source_token = self._source_token
+        return out
+
+    def with_join(self, join: Join | None) -> Self:
+        """Return a copy carrying ``join`` as its relational clause.
+
+        Used by the resolver to bind the synthesized or validated key mapping onto a query.
+
+        Args:
+            join: The join to carry, or ``None`` to drop the relation.
+
+        Returns:
+            A new query with the join set; this one is unchanged. The copy keeps this query's
+            ``source_token`` -- binding a relation to a resolved element is the same
+            user-supplied source rather than a new one.
+
+        Examples:
+            >>> out = Query(column="a").with_join(Join(how="left"))
+            >>> out.join.how
+            <JoinType.LEFT: 'left'>
+        """
+        out = Query(self.root.model_copy(update={"join": join}))
         # pylint: disable-next=protected-access
         out._source_token = self._source_token
         return out
@@ -476,6 +525,11 @@ class QueryNormalizer(BaseModel):
         "'base_config' must be None or a mapping of configuration keys; got %s."
     )
 
+    MIXED_QUERY_ERROR: ClassVar[str] = (
+        "'query' cannot be combined with the query keys %s; give the whole query once, "
+        "either as 'query' or as clause keywords."
+    )
+
     query: Query = Field(default_factory=Query)
     base_config: dict[str, Any] = Field(default_factory=dict)
 
@@ -488,7 +542,8 @@ class QueryNormalizer(BaseModel):
 
         Raises:
             TypeError: If a ``base_config`` key is present but is not a
-                mapping, which would otherwise be flattened into nonsense.
+                mapping, which would otherwise be flattened into nonsense, or if
+                ``query`` is combined with any key in :attr:`~.Query.QUERY_KEYS`.
         """
         if isinstance(data, QueryNormalizer) or not isinstance(data, Mapping):
             return data
@@ -500,8 +555,12 @@ class QueryNormalizer(BaseModel):
         config.update(nested)
         #
         if QueryCONST.QUERY in config:
+            query_value = config.pop(QueryCONST.QUERY)
+            overlap = sorted(key for key in config if key in Query.QUERY_KEYS)
+            if overlap:
+                raise TypeError(cls.MIXED_QUERY_ERROR % overlap)
             return {
-                QueryCONST.QUERY: config.pop(QueryCONST.QUERY),
+                QueryCONST.QUERY: query_value,
                 QueryCONST.BASE_CONFIG: config,
             }
         #
