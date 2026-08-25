@@ -13,6 +13,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import AxesInputError
 from sidus.logging.warnings import deprecated_arg_name
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
@@ -60,9 +61,7 @@ class SpatialPlot:
             "labels_element_id": "labels",
             "shapes_element_id": "shapes",
             "points_element_id": "points",
-            "table_name": "tables",
             "bb": "bbox",
-            "scaling": "gamma",
             "cmap": "imshow_kwargs",
             "ctransform": "imshow_kwargs",
             "ctransform_kwargs": "imshow_kwargs",
@@ -94,6 +93,18 @@ class SpatialPlot:
         **axes_kwargs,
     ) -> None:
         #
+        if ax is not None and fig_kwargs:
+            raise AxesInputError(tuple(fig_kwargs))
+        #
+        imvisible: bool | None = axes_kwargs.pop("imvisible", None)
+        #
+        elements_types_to_plot = self._resolve_elements_to_plot(
+            sampleid, images, labels, shapes, points, elements_to_plot
+        )
+        self._element_types_to_plot = _check_imvisible_deprecation(
+            imvisible=imvisible, elements_to_plot=elements_types_to_plot
+        )
+        #
         self._resolver = ElementResolver.from_inputs(
             data=data,
             sampleid=sampleid,
@@ -106,6 +117,7 @@ class SpatialPlot:
             coordinate_system=coordinate_system,
             bbox=bbox,
             scale=scale,
+            element_type=self._element_types_to_plot,
             strict=False,
             allow_extras=True,
         )
@@ -120,8 +132,6 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        imvisible: bool | None = axes_kwargs.pop("imvisible", None)
-        #
         self.plot_context = PlotContext(
             context=self._resolver.context,
             ax=ax,
@@ -137,12 +147,6 @@ class SpatialPlot:
             shapes_kwargs=shapes_kwargs,
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
-        elements_types_to_plot = self._resolve_elements_to_plot(
-            sampleid, images, labels, shapes, points, elements_to_plot
-        )
-        self._element_types_to_plot = _check_imvisible_deprecation(
-            imvisible=imvisible, elements_to_plot=elements_types_to_plot
-        )
         self._rendered = False
 
     def __str__(self) -> str:
@@ -154,7 +158,7 @@ class SpatialPlot:
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")
             return
-        self._resolve_renderers()
+        self._resolve()
         p.text(f"{self.__class__.__name__}(")
         _SpatialPlotPrettify.repr_with_ref(p, ref="Elements", breakable=False)
         for element_type in self._element_types_to_plot:
@@ -205,7 +209,7 @@ class SpatialPlot:
                 elements_to_plot.append(element_type)
         #
         if not elements_to_plot:
-            return DataElementType.spatial()
+            return list(DataElementType.spatial())
         #
         if sampleid is not None and DataElementType.IMAGES not in elements_to_plot:
             elements_to_plot.append(DataElementType.IMAGES)
@@ -234,7 +238,7 @@ class SpatialPlot:
         It will return if already set. The handler is reset anytime a layer or setting
         updates.
         """
-        if self.ehandler is not None:
+        if not self._rendered and self.ehandler is not None:
             return
         #
         elements, resolved_context = self._resolver.resolve()
@@ -278,13 +282,7 @@ class SpatialPlot:
             axes_kwargs: Keyword arguments for the axes style.
         """
         if ax is not None and fig_kwargs:
-            msg = (
-                "fig_kwargs cannot be applied when an existing ax is passed "
-                "to SpatialPlot.show(). Set figure properties on ax.figure "
-                "before calling show(), or omit ax and let SpatialPlot create "
-                "the figure."
-            )
-            raise ValueError(msg)
+            raise AxesInputError(tuple(fig_kwargs))
         #
         if self._rendered or ax is not None:
             self.plot_context.reset_axes(ax=ax)
@@ -294,6 +292,9 @@ class SpatialPlot:
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
+        #
+        if legend_kwargs:
+            self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
         #
         if fig_kwargs and ("figsize" in fig_kwargs or "dpi" in fig_kwargs):
             self._images.clear_renderers()
@@ -352,6 +353,8 @@ class SpatialPlot:
         #
         if element_type not in self._element_types_to_plot:
             self._element_types_to_plot.append(element_type)
+        if element_type not in self._resolver.element_type:
+            self._resolver.element_type.append(element_type)
         return self
 
     def add_image(self, *args, **kwargs) -> Self:
@@ -385,8 +388,6 @@ class SpatialPlot:
         """
         self._update_styles(ax=ax, **kwargs)
         #
-        self._rendered = True
-        #
         self._resolve()
         self.plot_context.create_axes()
         #
@@ -396,10 +397,12 @@ class SpatialPlot:
             layer = self._layer_for_element_type(element_type)
             layer.show(self.ehandler, self.plot_context)
         #
+        self._rendered = True
+        #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
+        self.plot_context.set_axes_extent()
         self.plot_context.handle_fontsizes()
         self.plot_context.toggle_axes_visibility()
-        self.plot_context.set_axes_extent()
         #
         return self.plot_context.figure, self.plot_context.ax
 
@@ -422,16 +425,17 @@ class SubPlots:
         self, *args: SpatialPlot, columns: int = 2, set_aspect: bool = True, **kwargs
     ) -> None:
         #
+        if columns < 1:
+            msg = f"columns must be a positive integer, got {columns}."
+            raise ValueError(msg)
+        #
         rows = ceil(len(args) / columns)
         self.fig = plt.figure(**self._fig_defaults(kwargs))
         self.axs = []
         #
         for i, pl in enumerate(args):
-            pl.plot_context.reset_axes(
-                ax=self.fig.add_subplot(rows, columns, i + 1, autoscale_on=True)
-            )
+            pl.show(ax=self.fig.add_subplot(rows, columns, i + 1, autoscale_on=True))
             self.axs.append(pl.plot_context.ax)
-            pl.show()
         #
         if set_aspect:
             for ax in self.axs:

@@ -6,15 +6,12 @@ from dataclasses import InitVar, asdict, dataclass, field, fields
 from types import MappingProxyType
 from typing import Any, Self
 
-import dask.dataframe as dd
 import matplotlib.pyplot as plt
 from cycler import Cycler, cycler
-from geopandas import GeoDataFrame
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.typing import ColorType
-from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
@@ -47,34 +44,25 @@ class SpatialStyleBase:
             - For styling data shading properties in spatial plots.
     """
 
-    data: GeoDataFrame | DataArray | DataTree | dd.DataFrame = None
-    """
-    Field to hold data relevant to the style.
-
-    e.g. a GeoDataFrame for shape styles or a DataArray
-    for image styles.
-    """
     kwargs: dict[str, Any] = field(default_factory=dict)
     """
     Field defaults for the plotting style backend.
     """
 
     @classmethod
-    def from_inputs(cls, data: Any | None = None, **kwargs) -> Self:
+    def from_inputs(cls, **kwargs) -> Self:
         """Factory method to create a Style instance from user inputs.
 
         This method can be extended to include logic for resolving styles
         based on user-provided inputs, such as default values or style presets.
         """
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
         _ = fld_kwargs.pop("resolved_column", None)
-        return cls(data=data, **fld_kwargs)
+        return cls(**fld_kwargs)
 
     @classmethod
     def from_element(
         cls,
-        data: Any | None = None,
         element: BaseElement | None = None,
         style: Self | None = None,
         sub_key: str | None = None,
@@ -109,11 +97,7 @@ class SpatialStyleBase:
         merged_kwargs = cls._merge_dicts(
             style_dict, style_kwargs, element_kwargs, element_kwargs_in_style
         )
-        fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
-        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
-        _ = fld_kwargs.pop("resolved_column", None)
-        #
-        return cls(data=data, **fld_kwargs)
+        return cls.from_inputs(**merged_kwargs)
 
     @classmethod
     def from_style(cls, style: Self | None = None, **kwargs) -> Self:
@@ -130,25 +114,13 @@ class SpatialStyleBase:
         """
         style_dict = {} if style is None else style.style_update_kwargs()
         style_kwargs = style_dict.pop("kwargs", {})
-        #
         merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
         fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
-        #
         return cls(**fld_kwargs)
 
     def style_update_kwargs(self) -> dict[str, Any]:
         """Return constructor kwargs that preserve resolved style state."""
         return {fld.name: getattr(self, fld.name) for fld in fields(self) if fld.init}
-
-    @staticmethod
-    def _resolve_datakey(
-        data: Any | None, fld_kwargs: dict[str, Any]
-    ) -> tuple[Any | None, dict[str, Any]]:
-        #
-        fld_data = fld_kwargs.pop("data", None)
-        data = data if data is not None else fld_data
-        #
-        return data, fld_kwargs
 
     @staticmethod
     def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
@@ -159,15 +131,14 @@ class SpatialStyleBase:
             if not config:
                 continue
             for key, value in config.items():
-                if key in ("where", "column", "query"):
-                    if (
-                        (isinstance(value, Query) and value.labels)
-                        or (isinstance(value, list | tuple) and value)
-                        or (isinstance(value, Expr) and value is not None)
-                    ):
-                        out[key] = value
-                elif value is not None:
-                    out[key] = value
+                if value is None:
+                    continue
+                if key in ("where", "column", "query") and (
+                    (isinstance(value, Query | list | tuple) and not value)
+                    or (isinstance(value, Expr) and value is not None)
+                ):
+                    continue
+                out[key] = value
                 #
         return out
 
@@ -272,41 +243,31 @@ class FontSizeStyle:
             return
         #
         setter = getattr(ax, f"set_{element}", None)
-        element_text = getattr(ax, f"get_{element}", None)()
+        getter = getattr(ax, f"get_{element}", None)
+        if setter is None or getter is None:
+            return
         #
-        if setter is not None and element_text is not None:
-            setter(element_text, fontsize=fontsize, color=color)
+        setter(getter(), fontsize=fontsize)
+        if color is not None:
+            setter(getter(), color=color)
 
     def _handle_tick_fontsize(
         self,
         ax: Axes,
         tick_id: str,
         color: ColorType | None = None,
-        max_tick: int | None = None,
+        max_tick: int | None = None,  # noqa: ARG002  # pylint: disable=unused-argument
     ) -> None:
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
         #
-        tick_min, tick_max = getattr(ax, f"get_{tick_id}lim")()
-        # invert if needed
-        if tick_max < tick_min:
-            tick_min, tick_max = tick_max, tick_min
-        # bound to max input
-        if max_tick is not None:
-            tick_max = max_tick
-        # bound to tick limits
-        ticks = [
-            tick for tick in getattr(ax, f"get_{element}")() if tick_min <= tick <= tick_max
-        ]
-        getattr(ax, f"set_{element}")(ticks)
-
         fontsize_key = self._used_for.get(element)
         fontsize = getattr(self, fontsize_key) if fontsize_key else None
 
-        if fontsize is None:
-            return
-        #
-        ax.tick_params(axis=tick_id, labelsize=fontsize, color=color)
+        if fontsize is not None:
+            ax.tick_params(axis=tick_id, labelsize=fontsize)
+        if color is not None:
+            ax.tick_params(axis=tick_id, labelcolor=color, color=color)
 
     def handle_fontsizes(
         self,
@@ -488,6 +449,18 @@ class LegendStyle(SpatialStyleBase):
         the plotting backend.
         """
         return {"legend": self.legend, "legend_kwargs": self.kwargs}
+
+    def to_legend_kwds(self) -> dict[str, Any]:
+        """Convert to a dictionary of keyword arguments for legend display.
+
+        This method can be extended in specific Style subclasses to include
+        logic for converting style attributes into the appropriate format for
+        the plotting backend.
+        """
+        kwargs = {
+            k: v for k, v in asdict(self).items() if k not in ["data", "kwargs", "legend"]
+        }
+        return {**kwargs, **self.kwargs}
 
 
 @dataclass

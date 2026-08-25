@@ -6,6 +6,7 @@ import pytest
 from shapely.geometry import Point, Polygon
 
 from sidus.plotting._spatial._shapes_styles import (
+    AnnoGeomsStyle,
     CellsPointsGeomStyle,
     DatashaderStyle,
     DiscreteDatashaderStyle,
@@ -15,13 +16,12 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
-from sidus.shared._constants import plotconst
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.query.dsl import alias, col, query
 from sidus.tools.query.dsl import where as dsl_where
 
 
-class TestSpatialObjectStyle:
+class TestSpatialObjectShapesBaseStyle:
     """Coverage for plot title generation and deprecated shape options."""
 
     def test_build_plot_title_with_column_and_groups(self):
@@ -55,10 +55,6 @@ class TestSpatialObjectStyle:
         title = style.plot_title([element])
         assert title.count("Region") == 1
 
-
-class TestShapeStyle:
-    """Coverage for base shape style behavior."""
-
     def test_set_backend_and_log_when_using_deprecated_backend_flags(self, caplog):
         """Deprecated as_datashader/as_geopandas flags should set backend."""
         with caplog.at_level("WARNING", logger="sidus"):
@@ -85,6 +81,24 @@ class TestGeomStyle:
         assert kwargs["lw"] == pytest.approx(1.2)
         assert kwargs["scheme"] == "quantiles"
 
+    def test_forwards_legend_flag_in_to_kwargs(self):
+        """to_kwargs should forward the legend flag so geopandas can draw it."""
+        style = GeomStyle(legend=True)
+        assert style.to_kwargs()["legend"] is True
+
+    def test_passes_unknown_legend_kwargs_through_without_raising(self):
+        """Unknown legend_kwargs keys should flow through legend_kwds."""
+        style = GeomStyle(legend=True, legend_kwargs={"title": "x"})
+        assert style.legend_kwds["title"] == "x"
+        assert "data" not in style.legend_kwds
+        assert "kwargs" not in style.legend_kwds
+        assert "legend" not in style.legend_kwds
+
+    def test_lets_explicit_legend_kwds_override_legend_cls_defaults(self):
+        """Explicit legend_kwds should win over legend_cls-derived defaults."""
+        style = GeomStyle(legend=True, legend_kwargs={}, legend_kwds={"fraction": 0.9})
+        assert style.legend_kwds["fraction"] == pytest.approx(0.9)
+
 
 class TestPointsGeomStyle:
     """Coverage for shared point-like geometry style behavior."""
@@ -95,8 +109,8 @@ class TestPointsGeomStyle:
             {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
             geometry="geometry",
         )
-        style = PointsGeomStyle(data=gdf, markersize=3.0)
-        style.set_markersize()
+        style = PointsGeomStyle(markersize=3.0)
+        style.set_markersize(gdf)
         assert style.markersize == pytest.approx(3.0)
         assert gdf.geometry.iloc[0].geom_type == "Point"
 
@@ -106,8 +120,8 @@ class TestPointsGeomStyle:
             {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
             geometry="geometry",
         )
-        style = PointsGeomStyle(data=gdf, markerscaling=1.5)
-        style.set_markersize()
+        style = PointsGeomStyle(markerscaling=1.5)
+        style.set_markersize(gdf)
         assert style.markersize is None
         assert gdf.geometry.iloc[0].geom_type == "Polygon"
         assert gdf.geometry.iloc[0].area > 0
@@ -115,10 +129,18 @@ class TestPointsGeomStyle:
     def test_should_leave_marker_size_unset_when_radius_column_missing(self):
         """Point style should not invent fallback sizes without radius data."""
         gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
-        style = PointsGeomStyle(data=gdf)
-        style.set_markersize()
+        style = PointsGeomStyle()
+        style.set_markersize(gdf)
         assert style.markersize is None
         assert gdf.geometry.iloc[0].geom_type == "Point"
+
+    def test_skips_buffering_when_data_is_empty(self):
+        """An empty frame (e.g. all-NaN id column dropped upstream) must not raise."""
+        gdf = gpd.GeoDataFrame({"radius": [], "geometry": []}, geometry="geometry")
+        style = PointsGeomStyle()
+        style.set_markersize(gdf)
+        assert style.markersize is None
+        assert len(gdf) == 0
 
 
 class TestCellsPointsGeomStyle:
@@ -127,35 +149,31 @@ class TestCellsPointsGeomStyle:
     def test_should_keep_explicit_markersize_when_provided(self):
         """Explicit markersize should be preserved by marker-size resolver."""
         gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
-        style = CellsPointsGeomStyle(data=gdf, markersize=3.0)
-        style.set_markersize()
+        style = CellsPointsGeomStyle(markersize=3.0)
+        style.set_markersize(gdf)
         assert style.markersize == pytest.approx(3.0)
 
-    def test_should_leave_small_non_point_geometries_unchanged(self):
+    def test_should_leave_small_non_point_geometries_unchanged(self, polygon_small):
         """Small cell collections should stay as original geometries."""
-        gdf = gpd.GeoDataFrame(
-            {"geometry": [_unit_square(float(i)) for i in range(2)]},
-            geometry="geometry",
-        )
-        style = CellsPointsGeomStyle(data=gdf)
-        style.set_markersize()
+        style = CellsPointsGeomStyle()
+        style.set_markersize(polygon_small)
         assert style.markersize is None
-        assert list(style.data.geometry.geom_type) == ["Polygon", "Polygon"]
+        assert list(polygon_small.geometry.geom_type) == ["Polygon"] * len(polygon_small.index)
 
-    def test_should_convert_large_non_point_geometries_to_points(self):
+    def test_should_convert_large_non_point_geometries_to_points(self, polygon_xlarge):
         """Large cell collections should plot centroid points."""
-        gdf = _large_cell_polygons()
-        style = CellsPointsGeomStyle(data=gdf)
-        style.set_markersize()
-        assert all(style.data.geometry.geom_type == "Point")
+        style = CellsPointsGeomStyle()
+        style.set_markersize(polygon_xlarge)
+        assert all(polygon_xlarge.geometry.geom_type == "Point")
         assert 0.5 <= style.markersize <= 10.0
 
-    def test_should_convert_large_non_point_geometries_with_explicit_size(self):
+    def test_should_convert_large_non_point_geometries_with_explicit_size(
+        self, polygon_xlarge
+    ):
         """Large cell collections should convert even with explicit size."""
-        gdf = _large_cell_polygons()
-        style = CellsPointsGeomStyle(data=gdf, markersize=3.0)
-        style.set_markersize()
-        assert all(style.data.geometry.geom_type == "Point")
+        style = CellsPointsGeomStyle(markersize=3.0)
+        style.set_markersize(polygon_xlarge)
+        assert all(polygon_xlarge.geometry.geom_type == "Point")
         assert style.markersize == pytest.approx(3.0)
 
     def test_should_compute_markersize_from_radius_column(self):
@@ -165,8 +183,8 @@ class TestCellsPointsGeomStyle:
             geometry="geometry",
         )
         gdf["radius"] = 2.0
-        style = CellsPointsGeomStyle(data=gdf, markerscaling=1.5)
-        style.set_markersize()
+        style = CellsPointsGeomStyle(markerscaling=1.5)
+        style.set_markersize(gdf)
         assert list(style.markersize) == [3.0] * len(gdf.index)
 
     def test_should_compute_markersize_without_radius_column(self):
@@ -175,8 +193,8 @@ class TestCellsPointsGeomStyle:
             {"geometry": [Point(float(i), float(i)) for i in range(6000)]},
             geometry="geometry",
         )
-        style = CellsPointsGeomStyle(data=gdf, markerscaling=1.0)
-        style.set_markersize()
+        style = CellsPointsGeomStyle(markerscaling=1.0)
+        style.set_markersize(gdf)
         assert 0.5 <= style.markersize <= 10.0
 
 
@@ -197,9 +215,20 @@ class TestSpotsGeomStyle:
             geometry="geometry",
         )
         original_area = gdf.geometry.iloc[0].area
-        style = SpotsGeomStyle(data=gdf, markerscaling=2.0)
-        style.set_markersize()
+        style = SpotsGeomStyle(markerscaling=2.0)
+        style.set_markersize(gdf)
         assert gdf.geometry.iloc[0].area > original_area
+
+
+class TestAnnoGeomsStyle:
+    """Coverage for annotation-specific geometry style defaults."""
+
+    def test_is_geom_style_with_annotation_defaults(self):
+        """Annotation style should be a GeomStyle with annotation-tuned defaults."""
+        style = AnnoGeomsStyle()
+        assert isinstance(style, GeomStyle)
+        assert style.alpha == pytest.approx(0.15)
+        assert style.lw == pytest.approx(1.25)
 
 
 def _unit_square(offset: float = 0.0) -> Polygon:
@@ -214,69 +243,52 @@ def _unit_square(offset: float = 0.0) -> Polygon:
     )
 
 
-def _large_cell_polygons() -> gpd.GeoDataFrame:
-    """Create enough polygon cells to exceed the cell-as-points threshold."""
-    n_cells = plotconst.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD + 1
-    return gpd.GeoDataFrame(
-        {"geometry": [_unit_square(float(i)) for i in range(n_cells)]},
-        geometry="geometry",
-    )
-
-
-class _DummyData:
-    """Minimal table-like object used for agg selection tests."""
-
-    def __init__(self, columns: set[str] | None = None):
-        self._columns = columns or set()
-
-    def __contains__(self, key: str) -> bool:
-        return key in self._columns
-
-    def get(self, key: str):
-        """Simulate retrieval of precomputed agg metadata."""
-        if key != "agg":
-            raise KeyError(key)
-        return "precomputed-agg"
-
-
 class TestDatashaderStyleAgg:
     """Continuous aggregation behavior."""
 
-    def test_use_count_when_agg_none_and_no_column(self):
+    def test_use_count_when_agg_none_and_no_column(self, polygon_xlarge):
         """Default to count aggregation when no column is provided."""
         style = DatashaderStyle(agg=None, column=None)
-        agg = style.get_agg_func(_DummyData())
+        agg = style.get_agg_func(polygon_xlarge)
         assert "count" in repr(agg).lower()
 
-    def test_use_mean_when_agg_none_and_column(self):
+    def test_use_mean_when_agg_none_and_column(self, polygon_xlarge):
         """Default to mean aggregation when a column is provided."""
         style = DatashaderStyle(agg=None, column="value")
-        agg = style.get_agg_func(_DummyData())
+        agg = style.get_agg_func(polygon_xlarge)
         assert "mean" in repr(agg).lower()
 
     @pytest.mark.parametrize("agg_name", ["mean", "sum"])
-    def test_require_column_for_numeric_agg(self, agg_name):
+    def test_require_column_for_numeric_agg(self, agg_name, polygon_xlarge):
         """Raise when numeric agg is requested without an input column."""
         style = DatashaderStyle(agg=agg_name, column=None)
         with pytest.raises(ValueError, match="requires a column"):
-            style.get_agg_func(_DummyData())
+            style.get_agg_func(polygon_xlarge)
 
-    def test_support_count_with_or_without_column(self):
+    def test_support_count_with_or_without_column(self, polygon_xlarge):
         """Allow explicit count agg regardless of column presence."""
         style = DatashaderStyle(agg="count", column=None)
-        assert "count" in repr(style.get_agg_func(_DummyData())).lower()
+        assert "count" in repr(style.get_agg_func(polygon_xlarge)).lower()
         style = DatashaderStyle(agg="count", column="value")
-        assert "count" in repr(style.get_agg_func(_DummyData())).lower()
+        assert "count" in repr(style.get_agg_func(polygon_xlarge)).lower()
 
     def test_reject_invalid_agg_method(self):
         """Validate agg method names against supported continuous options."""
         with pytest.raises(ValueError, match="Invalid agg method"):
             DatashaderStyle(agg="median")
 
-    def test_convert_fractional_alpha_to_255_space(self):
-        """Fractional alpha values should convert to 0-255 opacity."""
-        style = DatashaderStyle(alpha=0.5)
-        assert style.alpha == 127
+    @pytest.mark.parametrize(
+        ("alpha", "expected"),
+        [
+            pytest.param(1.0, 255, id="fractional-max-converts-to-255"),
+            pytest.param(0.5, 127, id="fractional-half-converts-to-127"),
+            pytest.param(200, 200, id="int-value-passes-through-unconverted"),
+        ],
+    )
+    def test_convert_fractional_alpha_to_255_space(self, alpha, expected):
+        """Fractional alpha values should convert to 0-255 opacity; ints pass through."""
+        style = DatashaderStyle(alpha=alpha)
+        assert style.alpha == expected
 
     def test_reject_non_string_non_callable_agg_type(self):
         """Non-string/non-callable agg values should raise a type error."""

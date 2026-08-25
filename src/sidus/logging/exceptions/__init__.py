@@ -21,10 +21,12 @@ from sidus.logging.exceptions._paths import (
     MissingHighResImageError,
     MissingLowResImageError,
 )
+from sidus.logging.exceptions._plotting import AxesInputError, ImageCropTooSmallError
 from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
 
 __all__ = [
     "AnnotationTableLookupError",
+    "AxesInputError",
     "ColumnInputError",
     "CompileError",
     "CompileLookUpError",
@@ -34,6 +36,7 @@ __all__ = [
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementTypeError",
+    "ImageCropTooSmallError",
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",

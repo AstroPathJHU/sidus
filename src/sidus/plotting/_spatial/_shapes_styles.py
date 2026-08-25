@@ -2,10 +2,11 @@
 
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import InitVar, asdict, dataclass, field
+from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal
 
+import dask.dataframe as dd
 import datashader as ds
 from geopandas import GeoDataFrame
 from matplotlib.colors import Colormap
@@ -88,8 +89,9 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
 
     def __post_init__(self) -> None:
-        if not self.query:
+        if self.column is not None or self.where is not None:
             self.query = Query(column=self.column, where=self.where)
+        self.column = self.where = None
         self.resolve_column()
 
     def _get_filter_label(self, where: Where) -> str:
@@ -311,16 +313,14 @@ class GeomStyle(ShapeStyle):
         legend_kwargs: Mapping[str, Any],
     ) -> None:
         super().__post_init__(as_datashader, as_geopandas)
-        legend_kwds = {**legend_kwargs, **self.legend_kwds}
-        #
-        self.legend_kwds = (
-            asdict(self.legend_cls(**legend_kwargs)) if self.legend else legend_kwds
-        )
-        #
+        legend_kwds = {"legend": self.legend, **legend_kwargs, **self.legend_kwds}
+        kwargs = self.legend_cls.from_inputs(**legend_kwds)
+        self.legend_kwds = kwargs.to_legend_kwds()
+        self.legend = kwargs.legend
         if self.edgealpha is None:
             self.edgealpha = self.alpha
 
-    def set_markersize(self) -> None:
+    def set_markersize(self, data: dd.DataFrame | GeoDataFrame) -> None:
         """Hook for point-like geometry styles to resolve marker sizes."""
 
     def to_kwargs(self) -> dict[str, Any]:
@@ -331,6 +331,7 @@ class GeomStyle(ShapeStyle):
                 "alpha": self.alpha,
                 "lw": self.lw,
                 "scheme": self.scheme,
+                "legend": self.legend,
                 "legend_kwds": self.legend_kwds,
             }
         )
@@ -338,7 +339,7 @@ class GeomStyle(ShapeStyle):
 
 
 @dataclass(repr=False)
-class AnnoGeomsStyle(ShapeStyle):
+class AnnoGeomsStyle(GeomStyle):
     """Style for annotation display in spatial plots.
 
     See the :meth:`geopandas.GeoDataFrame.plot` documentation for
@@ -414,21 +415,21 @@ class PointsGeomStyle(GeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def _set_markersize_from_radius(self) -> None:
+    def _set_markersize_from_radius(self, data: GeoDataFrame) -> None:
         if self.use_radius:
-            self.data["geometry"] = self.data["geometry"].buffer(
-                self.data.loc[:, "radius"] * self.markerscaling
+            data["geometry"] = data["geometry"].buffer(
+                data.loc[:, "radius"] * self.markerscaling
             )
         else:
-            self.markersize = self.data.loc[:, "radius"] * self.markerscaling
+            self.markersize = data.loc[:, "radius"] * self.markerscaling
 
-    def set_markersize(self) -> None:
+    def set_markersize(self, data: GeoDataFrame) -> None:
         """Buffer geometries by scaled radius when no marker size is set."""
         if self.markersize is not None:
             return
         #
-        if "radius" in self.data.columns:
-            self._set_markersize_from_radius()
+        if "radius" in data.columns:
+            self._set_markersize_from_radius(data)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -458,7 +459,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def set_markersize(self) -> None:
+    def set_markersize(self, data: GeoDataFrame) -> None:
         """Resolve large-cell plotting as centroid points with marker sizes.
 
         Cell collections at or below the cell-as-points threshold are left as
@@ -467,27 +468,25 @@ class CellsPointsGeomStyle(PointsGeomStyle):
         marker sizes, or a bounded count-based fallback size.
         """
         # if > 5000 points plot the centroids
-        is_point = _is_point(self.data)
+        is_point = _is_point(data)
         #
-        if not is_point and (
-            len(self.data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
-        ):
+        if not is_point and (len(data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD):
             return
         #
         if not is_point:
-            self.data = _geom_to_point(self.data)
+            _geom_to_point(data)
         #
         if self.markersize is not None:
             return
         #
-        if "radius" in self.data.columns:
-            self._set_markersize_from_radius()
+        if "radius" in data.columns:
+            self._set_markersize_from_radius(data)
         else:
             # otherwise, set based on number of geometries
             # 5 * markerscaling
             self.markersize = max(
                 0.5,
-                min(10.0, 100.0 / len(self.data.index) * self.markerscaling),
+                min(10.0, 100.0 / len(data.index) * self.markerscaling),
             )
 
 
@@ -650,7 +649,7 @@ class DatashaderStyle(ShapeStyle):
             self.dynspread, DatashaderDynSpreadStyle, "dynspread"
         )
         #
-        if self.alpha < 1.0:
+        if isinstance(self.alpha, float) and self.alpha <= 1.0:
             self.alpha = int(self.alpha * 255)
 
     def _validate_agg_function(self) -> None:
@@ -686,13 +685,16 @@ class DatashaderStyle(ShapeStyle):
         raise ValueError(spread_error_msg)
 
     def compute_canvas_size(
-        self, bounds: tuple[float, float, float, float] | None = None
+        self,
+        data: dd.DataFrame | GeoDataFrame,
+        bounds: tuple[float, float, float, float] | None = None,
     ) -> tuple[tuple[int, int], tuple[float, float, float, float]]:
         """Dynamically compute the canvas size for Datashader plots.
 
         Based on the spatial bounds of the data and the scale factor.
 
         Args:
+            data: The input data to compute the canvas size for.
             bounds: Optional ``(xmin, ymin, xmax, ymax)`` total bounds. When ``None`` the
                 bounds are taken from the data. The bounds are passed during repr pretty
                 to avoid computing the bounds during print.
@@ -700,15 +702,15 @@ class DatashaderStyle(ShapeStyle):
         Returns:
             tuple of plot width and height and the bounds as ``(xmin, xmax, ymin, ymax)``.
         """
-        if isinstance(self.data, GeoDataFrame):
+        if isinstance(data, GeoDataFrame):
             if bounds is None:
-                bounds = self.data.total_bounds
-            n_points = len(self.data.index)
+                bounds = data.total_bounds
+            n_points = len(data.index)
         else:
             if bounds is None:
-                bbox = bbox_from_points_model(self.data)
+                bbox = bbox_from_points_model(data)
                 bounds = (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
-            partition_sizes = self.data.map_partitions(len).compute()
+            partition_sizes = data.map_partitions(len).compute()
             n_points = partition_sizes.sum()
 
         return estimate_2d_grid_size(
@@ -721,7 +723,7 @@ class DatashaderStyle(ShapeStyle):
             maintain_aspect=self.maintain_aspect,
         ), (bounds[0], bounds[2], bounds[1], bounds[3])
 
-    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
+    def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""
         if "agg" in ganno:
             return ganno.get("agg")
@@ -796,7 +798,7 @@ class DiscreteDatashaderStyle(DatashaderStyle):
     """
     valid_agg_functions: ClassVar[set[str]] = {"count"}
 
-    def get_agg_func(self, ganno: GeoDataFrame) -> Callable:
+    def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:
         """Get the discrete aggregation function for datashader."""
         if "agg" in ganno:
             return ganno.get("agg")

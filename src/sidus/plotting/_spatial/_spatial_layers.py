@@ -117,7 +117,7 @@ class ShapesLayer(SpatialLayer):
         shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
     ) -> None:
         super().__init__()
-        self.style = ShapeStyle.from_inputs(**legend_kwargs, **shapes_kwargs)
+        self.style = ShapeStyle.from_inputs(**{**legend_kwargs, **shapes_kwargs})
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""

@@ -21,6 +21,7 @@ dependencies = [
     "igraph >= 0.11.2",
     "imantics >= 0.1.12",
     "ipython >= 8.6.0",
+    "mapclassify >= 2.11.0",
     "nibabel >= 5.2.0",
     "orjson >= 3.10.7",
     "pyarrow >= 18.0.0, != 21.0.0",
