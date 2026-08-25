@@ -96,7 +96,7 @@ Implementation of the accepted fixes is a hand-off beyond this map.
 - Implementing the accepted fixes — this map ends at decisions; execution is a
   follow-on effort (amend Notes if Ben wants fixes made inside ticket sessions).
   The 01/02/11 hand-off is ticketed at `.agents/issues/renderer-lifecycle-fixes/`; the
-  03/04 fixes go to a colour-fixes hand-off effort, now creatable (06 resolved into
+  03/04 fixes are specced at `.agents/issues/colour-fixes/spec.md` (06 resolved into
   its own spec, so colour-fixes covers 03/04 only). The scheme redesign is specced
   at `.agents/issues/scheme-classification/spec.md`.
 - [Deterministic channel colour palettes](issues/05-channel-palette-determinism.md):

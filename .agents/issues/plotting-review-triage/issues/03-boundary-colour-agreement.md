@@ -54,3 +54,5 @@ Real defect; implement the root-cause fix (decided with Ben, 2026-08-25).
   `.agents/issues/points-render-cost/issues/02-colour-column-single-pass.md` — its
   known-categorical cast at the points renderer factory is the seam the render-time
   categorize passes need, and both rework the same factory code.
+- 2026-08-25: colour-fixes hand-off specced at `.agents/issues/colour-fixes/spec.md`
+  (`ready-for-agent`).
