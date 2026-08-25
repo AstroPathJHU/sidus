@@ -39,9 +39,7 @@ class TestSpatialStyleBase:
             backend="geopandas",
         )
 
-        out = GeomStyle.from_element(
-            data="data", element=element, style=style, sub_key="shapes_kwargs"
-        )
+        out = GeomStyle.from_element(element=element, style=style, sub_key="shapes_kwargs")
 
         assert out.lw == pytest.approx(2.0)
         assert out.color == "red"
@@ -60,6 +58,42 @@ class TestSpatialStyleBase:
             {"column": []},
         )
         assert merged["column"] == [{"my_col": "1"}]
+
+    @pytest.mark.parametrize(
+        ("key", "value", "expect_kept"),
+        [
+            pytest.param("column", "phenotype", True, id="str-column-kept"),
+            pytest.param("where", {"region": "tumor"}, True, id="mapping-where-kept"),
+            pytest.param("column", [], False, id="empty-list-dropped"),
+        ],
+    )
+    def test_merge_dicts_keeps_or_drops_column_where_query_values(
+        self, key, value, expect_kept
+    ):
+        """`_merge_dicts` should keep any non-empty value, not just whitelisted types."""
+        merged = SpatialStyleBase._merge_dicts({}, {key: value})
+        if expect_kept:
+            assert merged[key] == value
+        else:
+            assert key not in merged
+
+    @pytest.mark.parametrize(
+        ("key", "value", "expect_kept"),
+        [
+            pytest.param(
+                "query", {"where": {"region": "tumor"}}, True, id="where-only-query-kept"
+            ),
+            pytest.param("column", {}, False, id="empty-query-dropped"),
+        ],
+    )
+    def test_merge_dicts_keeps_query_update_values(self, key, value, expect_kept):
+        """`_merge_dicts` should keep any non-empty value, not just whitelisted types."""
+        query = Query(value)
+        merged = SpatialStyleBase._merge_dicts({}, {key: query})
+        if expect_kept:
+            assert merged[key] == query
+        else:
+            assert key not in merged
 
 
 class TestSpatialAxesExtent:
@@ -105,6 +139,16 @@ class TestFontSizeStyle:
         assert fs.medium is None
         assert fs.small is None
 
+    def test_applies_sizes_when_color_is_none(self):
+        """Font sizing should not fail when no color override is given."""
+        _, ax = plt.subplots()
+        ax.set_title("hi")
+        fs = FontSizeStyle(fontsize=10)
+
+        fs.handle_fontsizes(ax, color=None)
+
+        assert ax.title.get_fontsize() == pytest.approx(fs.small)
+
 
 class TestPlotContext:
     """Coverage for figure/axes and font handling context behavior."""
@@ -127,19 +171,7 @@ class TestPlotContext:
         plot_context.toggle_axes_visibility()
         assert plot_context.ax.axison is False
 
-    def test_reuse_provided_axes_and_set_figure(self):
-        """When axes are provided, create_axes should reuse their figure."""
-        context = SpatialContext(
-            coordinate_system="global",
-            bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
-        )
-        fig, ax = plt.subplots()
-        plot_context = PlotContext(context=context, ax=ax)
-        plot_context.create_axes()
-        assert plot_context.ax is ax
-        assert plot_context.figure is fig
-
-    def test_compute_viewport_size_from_figsize_and_dpi(self):
+    def test_reuse_provided_axes_figure_viewport_size_from_figsize_dpi(self):
         """Viewport size should use (height, width) pixels."""
         context = SpatialContext(
             coordinate_system="global",
@@ -147,6 +179,12 @@ class TestPlotContext:
         )
         plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
         assert plot_context.viewport_size == (100, 200)
+        #
+        fig, ax = plt.subplots()
+        plot_context = PlotContext(context=context, ax=ax)
+        plot_context.create_axes()
+        assert plot_context.ax is ax
+        assert plot_context.figure is fig
 
     @pytest.mark.parametrize(
         ("origin", "expected_ylim"),
@@ -158,7 +196,14 @@ class TestPlotContext:
             coordinate_system="global",
             bbox=BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0),
         )
-        plot_context = PlotContext(context=context, axes_kwargs={"origin": origin})
+        plot_context = PlotContext(
+            context=context, axes_kwargs={"origin": origin}, fig_kwargs={"facecolor": "black"}
+        )
         plot_context.set_axes_extent()
         assert plot_context.ax.get_xlim() == pytest.approx((0.0, 10.0))
         assert plot_context.ax.get_ylim() == pytest.approx(expected_ylim)
+        #
+        plot_context.handle_fontsizes()
+        tick_labels = plot_context.ax.get_xticklabels()
+        assert tick_labels
+        assert all(label.get_color() == "white" for label in tick_labels)

@@ -11,7 +11,7 @@ from sidus.utils._spatial import BBox
 def plot_context() -> PlotContext:
     """Build a minimal plot context with bbox and matplotlib axes."""
     context = SpatialContext(
-        coordinate_system="global", bbox=BBox.from_input((0.0, 0.0, 2.0, 2.0))
+        coordinate_system="global", bbox=BBox.from_input((0.0, 2.0, 0.0, 2.0))
     )
     out = PlotContext(context=context)
     out.create_axes()

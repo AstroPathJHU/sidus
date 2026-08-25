@@ -84,5 +84,5 @@ def _check_imvisible_deprecation(
         if not imvisible:
             return [et for et in elements_to_plot if et != DataElementType.IMAGES]
         if imvisible and DataElementType.IMAGES not in elements_to_plot:
-            elements_to_plot.append(DataElementType.IMAGES)
+            return [*elements_to_plot, DataElementType.IMAGES]
     return elements_to_plot

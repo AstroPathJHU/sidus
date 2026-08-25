@@ -163,6 +163,13 @@ def polygon_large() -> gpd.GeoDataFrame:
 
 
 @pytest.fixture
+def polygon_xlarge() -> gpd.GeoDataFrame:
+    """XLarge set of polygons (10000 total)."""
+    config = PolygonConfig(count=10000, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
+    return create_polygons(config)
+
+
+@pytest.fixture
 def mock_points() -> dd.DataFrame:
     """Create a mock DaskDataFrame with 100 points, ``genes`` and ``instance_id`` columns."""
     config = PointsConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
@@ -245,6 +252,37 @@ def mock_sdata_points_table() -> SpatialData:
 def mock_sdata_misaligned() -> SpatialData:
     """Create a mock SpatialData whose table and shapes do not line up."""
     return _mock_sdata_misaligned()
+
+
+@pytest.fixture
+def mock_sdata_anno() -> SpatialData:
+    """Create a mock SpatialData with an annotation shapes element.
+
+    The ``test_annotations`` shapes element has polygon geometries and an
+    "lname" column, identifying it as an annotation layer.
+    """
+    return _mock_sdata(with_annotation=True)
+
+
+@pytest.fixture
+def mock_sdata_spots() -> SpatialData:
+    """Create a mock SpatialData with a spots shapes element.
+
+    The ``test_spots`` shapes element has point geometries with "radius" and
+    "spot_id" columns, identifying it as a spots layer.
+    """
+    return _mock_sdata(with_spots=True)
+
+
+@pytest.fixture
+def mock_sdata_multiscale() -> SpatialData:
+    """Create a mock SpatialData with a multiscale image.
+
+    The image is 2048x2048 with scale factors (2, 2), giving scales of
+    2048/1024/512 pixels.
+    """
+    image = create_image(ImageConfig(shape=(2048, 2048), multiscale=True))
+    return _mock_sdata(image=image)
 
 
 @pytest.fixture(
