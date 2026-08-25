@@ -1,7 +1,7 @@
 # Datashader alpha unit semantics
 
 Type: grilling
-Status: open
+Status: resolved
 
 ## Question
 
@@ -12,4 +12,35 @@ Confirm live and decide the intended contract at the source: value-based (treat 
 0–1 value as a fraction), or document ints as raw 0–255. Superfluous if integer alphas
 are considered out-of-contract.
 
+## Answer
+
+Real defect; adopt a value-based dual-unit contract (decided with Ben, 2026-08-25).
+
+- Confirmed live (probe, this session): `DatashaderStyle(alpha=1.0)` → 255 (opaque)
+  while `alpha=1` → 1 (≈0.4% opaque); identical on `DiscreteDatashaderStyle`. Floats
+  above 1.0 (`1.5`, `300.0`) pass through unconverted and unvalidated to `tf.shade`;
+  `min_alpha=0.2` passes raw — the conversion covers `alpha` only. With
+  `backend="auto"` flipping geopandas↔datashader on row count, the same user `alpha`
+  kwarg changes unit semantics with data size.
+- Contract (source seam: the `__post_init__` conversion, `_shapes_styles.py:652-653`):
+  value-based, not type-based. Any value ≤ 1.0 — int or float — is a fraction and
+  scales to 0–255 (`alpha=1` → 255; raw 1 becomes unreachable, a value nobody
+  plausibly wants). Values in (1, 255] are raw datashader units; floats there are
+  cast with `int()`.
+- `min_alpha` follows the same conversion and validation on both datashader style
+  classes. Faithful to datashader itself: `tf.shade` documents `min_alpha` as
+  "in [0, 255]", the same units as `alpha`.
+- Validation: values outside [0, 255] raise `SidusValueError` via the log-then-raise
+  pattern; no clamping.
+- Pinning tests (for the hand-off, owned by `tests/plotting/test_spatial_plots.py`):
+  `alpha=1` and `alpha=1.0` resolve to the same style state (255); fractional and
+  raw `min_alpha` both land in datashader units; out-of-domain values raise.
+- Hand-off: joins the colour-fixes effort batched with ticket 03 and the outcomes of
+  05–06.
+
 ## Comments
+
+- 2026-08-25 (from ticket 07): implement the colour-fixes hand-off together with
+  `.agents/issues/points-render-cost/issues/02-colour-column-single-pass.md` — its
+  known-categorical cast at the points renderer factory is the seam the render-time
+  categorize passes need, and both rework the same factory code.

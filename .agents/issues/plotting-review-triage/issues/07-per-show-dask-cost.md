@@ -1,7 +1,7 @@
 # Per-show dask evaluation cost for points
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 01, 02
 
 ## Question
@@ -14,4 +14,55 @@ change), or worth restructuring so per-element facts are computed once per resol
 Blocked on the renderer-lifecycle decisions (repeated-show stability, bbox lifecycle)
 because any restructuring should fall out of the lifecycle those tickets settle.
 
+## Answer
+
+Decision (Ben, 2026-08-25): worth restructuring — but the render semantics are
+deliberate, so the fix is caching and fusion, not redesign. Baseline evidence from
+the in-session probe (100-point fixture, dask scheduler-start counter): steady-state
+plain re-show costs 4 full passes per points element regardless of colour column
+(resolve-time bounds, canvas extent, canvas count, aggregation); renderer build adds
+2 (no column) to 5-6 (numeric column) one-off passes; every post-show print costs 1
+(count) after an initial 2. The design centre is interactive iteration at 1-2M
+points per sample plot.
+
+Rulings, per pass:
+
+- **Canvas extent and count (per-render)**: semantics are deliberate — canvas
+  extent from the element's own bounds, pixel dimensions from point density;
+  recorded as ADR 0006 plus a `Canvas` glossary entry in `.agents/CONTEXT.md`. Cost
+  fix: compute both once at first render in a single fused `dd.compute`, cached on
+  the renderer. The cached bounds are internal-only (never the repr); the repr's
+  canvas estimate reuses the cached count (identical value) and keeps estimating
+  against the live context bbox. → `.agents/issues/points-render-cost/issues/01`.
+- **Colour-column passes at build (null check, nunique, uniques)**: fused
+  plotting-locally — null+nunique in one graph execution; discrete columns cast to
+  a known categorical before style/cmap resolution so the shared helpers' fast
+  paths fire without compute. Implemented together with the colour-fixes effort
+  (03/04), cross-referenced both ways.
+  → `.agents/issues/points-render-cost/issues/02`.
+- **Draw-order size sort (`_annotated.py:239`, full unfiltered `len` per element)**:
+  handler-owned and being fixed elsewhere — out of this effort's scope; the handler
+  module is not to be touched.
+- **Empty-selection `head(1)` check**: a correctness defect, not a cost item —
+  split out as ticket 11 (empty first partition silently skips the element).
+- **Resolve-time bounds**: bbox-lifecycle territory, not this ticket. Probe pins
+  `_resolved_consumed` behaving as designed (handler rebuilt once after each show:
+  consecutive shows re-resolve and re-pay the bounds pass; show → print → show
+  reuses). Recorded on `renderer-lifecycle-fixes/issues/02` with a census
+  correction (the render canvas never read the context bbox live — repr only) and
+  a new cached-element-bounds work item.
+- **Repr**: stays otherwise as-is; bbox-computation timing is outside the plotting
+  module's purview. Post-show prints become compute-free via the shared count.
+- **Render-time categorize passes (unknown-categories `astype`) and the unused
+  continuous-column uniques in `tools/_colors.py`**: recorded facts for the
+  colour-fixes / upstream efforts, not this ticket.
+
+End state at the target envelope: steady-state re-show = aggregation only (plus the
+resolve-time bounds pass owned by the lifecycle effort); colour-column build passes
+drop from 3 to 1-2. Hand-off effort: `.agents/issues/points-render-cost/`.
+
 ## Comments
+
+- 2026-08-25 (from 01/02 resolution): baseline for this ticket — renderer caches
+  survive plain re-show; the full-recompute-per-show design was rejected. Remaining
+  eager dask passes here are per-resolution/per-render costs, not cache rebuilds.

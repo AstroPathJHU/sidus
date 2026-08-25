@@ -322,6 +322,12 @@ class SpatialFigure(SpatialStyleBase):
     Layout setting for the figure.
     """
 
+    @property
+    def viewport_size(self) -> tuple[float, float]:
+        """Viewport size in pixels as ``(height, width)``."""
+        w, h = self.figsize
+        return (h * self.dpi, w * self.dpi)
+
     def create_figure(self) -> Figure:
         """Create a Matplotlib Figure with the specified style Style."""
         return plt.figure(
@@ -522,10 +528,11 @@ class PlotContext:
         Returns:
             Tuple of (height, width) in pixels.
         """
-        w, h = self.fig_style.figsize
-        dpi = self.fig_style.dpi
-        #
-        return (h * dpi, w * dpi)
+        return self.fig_style.viewport_size
+
+    def viewport_differs(self, ax: Axes) -> bool:
+        """Whether an external axes' figure implies a different viewport size."""
+        return SpatialFigure.from_figure(ax.figure).viewport_size != self.viewport_size
 
     def update_styles(
         self,

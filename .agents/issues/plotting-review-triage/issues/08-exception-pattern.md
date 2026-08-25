@@ -1,7 +1,7 @@
 # Exception style for plotting raises
 
 Type: grilling
-Status: open
+Status: closed (out of scope)
 
 ## Question
 
@@ -15,3 +15,8 @@ invariants (bare raise acceptable), and whether conformance is worth a pass now.
 Consult the `sidus-exception` skill.
 
 ## Comments
+
+Closed out of scope (Ben, 2026-08-25): conforming the bare stdlib raises to the
+`SidusTypeError`/`SidusValueError` log-then-raise pattern is a repo-standards
+migration, not a defect to verify — beyond this map's destination. If pursued, it
+is a fresh effort. See the map's Out of scope section.

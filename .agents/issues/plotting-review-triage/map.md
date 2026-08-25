@@ -24,24 +24,93 @@ Implementation of the accepted fixes is a hand-off beyond this map.
   (probes without committing files), `sidus-spatial-coordinate-systems`
   (bbox/transform tickets), `sidus-exception` (exception-style ticket).
 - Every verification command goes through `uv run`; warnings are errors in pytest.
+- Exception to plan-only (Ben, 2026-08-25): ticket 09 items 5 and 6 are implemented
+  inside the ticket session rather than handed off.
 
 ## Decisions so far
 
 - [Eager entry validation of backend kwargs](issues/10-entry-validation.md): not
   wanted — backends raise their own errors; findings premised on entry validation are
   superfluous.
+- [Repeated-show stability](issues/01-repeated-show-stability.md): fix is CoW-pure
+  buffering — `set_markersize` returns the frame instead of mutating the renderer's
+  cached clone; `render()` becomes idempotent. Full renderer clear on ehandler
+  rebuild and transform-first were considered and declined; renderer caches
+  deliberately survive plain re-show (repr/schema-preview feature).
+- [Auto-bbox lifecycle](issues/02-bbox-lifecycle.md): `resolve()` returns a fresh
+  `SpatialContext` per call (confirmed). Fix is a targeted bbox-delta clear of the
+  viewport-dependent layers (images/labels) in `SpatialPlot._resolve()`; granular
+  per-layer clears are intentional and retained. Shapes are exempt only while the
+  "bbox only widens" invariant holds — recorded caveat in the ticket.
+- [Boundary colours agree with fill colours](issues/03-boundary-colour-agreement.md):
+  real defect, confirmed live — `_column_boundaries` re-codes with
+  `sorted(set(...))` over boundary-bearing geometries instead of reusing the fill's
+  categorical codes; pre-ordered categoricals permute outline colours. Fix is
+  reuse-the-fill's-codes plus pinning the norm to the full range; the `+0.1`
+  edge-alpha nudge is dropped. Hand-off batched into a future colour-fixes effort
+  with 04–06 outcomes.
+- [Datashader alpha unit semantics](issues/04-datashader-alpha-units.md): real
+  defect, confirmed live (`alpha=1.0` → 255, `alpha=1` → 1). Contract is value-based
+  dual-unit: any value ≤ 1.0 is a fraction scaled to 0–255, values in (1, 255] are
+  raw datashader units (floats cast to int); `min_alpha` follows the same rule on
+  both datashader styles; outside [0, 255] raises `SidusValueError`, no clamping.
+  Hand-off joins the colour-fixes effort.
+- [`scheme` and discrete-column coupling](issues/06-scheme-discrete-coupling.md):
+  scheme is fundamental and is redesigned, not dropped — sidus runs
+  `mapclassify.classify` itself and swaps in a derived categorical class column
+  before backend dispatch, so the discrete pipeline (and dask/datashader) handle it
+  with no special cases. Today's path always crashes (stringified values reach
+  mapclassify); left as-is until the redesign lands. Specced at
+  `.agents/issues/scheme-classification/spec.md`.
+- [Points element skipped when its first partition is empty](issues/11-points-empty-first-partition-skip.md):
+  real defect, confirmed live — `head(n=1)` inspects only partition 0, so a
+  `where`/bbox-filtered multi-partition element with an empty first partition is
+  silently dropped from rendering. Fix is deleting the layer pre-check; the
+  datashader render path short-circuits zero-point selections (with a sidus
+  warning) at the seam where partition counts are already computed. Repaired
+  predicate and threaded count declined. Hand-off joins renderer-lifecycle-fixes.
+- [Structural cleanups worth doing](issues/09-structural-smells.md): items 5 and 6
+  implemented in-session — `_rendered` split from a new `_resolved_consumed` flag
+  (post-show repr no longer re-resolves each print), and external-axes viewport
+  changes now clear image/labels renderers via `PlotContext.viewport_differs`;
+  four pinning tests added. Items 1–4 ruled out of scope.
+- [Per-show dask cost](issues/07-per-show-dask-cost.md): restructure accepted —
+  canvas semantics (element extent, density sizing) are deliberate, recorded as
+  ADR 0006; the fix is a fused first-render compute cached on the renderer plus a
+  single-pass colour-column build, handed off at
+  `.agents/issues/points-render-cost/` (colour ticket implemented together with
+  colour-fixes). The handler's draw-order `len` is being fixed elsewhere; the
+  `head(1)` empty-check defect found en route is split out as
+  [ticket 11](issues/11-points-empty-first-partition-skip.md); resolve-time bounds
+  evidence and a cached-bounds work item recorded on `renderer-lifecycle-fixes` 02.
 
 ## Not yet specified
 
-- Pinning tests for whichever defects are confirmed (which suite owns re-show
-  idempotence, fill/boundary colour agreement, alpha semantics) — specifiable once the
-  corresponding tickets resolve.
-- Whether render idempotence becomes a documented contract of the renderer lifecycle —
-  depends on the repeated-show and bbox-lifecycle outcomes.
+- No outstanding fog. All identified pinning tests are specified in their tickets
+  (01/02 re-show idempotence, 03 colour agreement, 04 alpha semantics, 11
+  empty-selection rendering), owned by
+  `tests/plotting/test_spatial_plots.py` in the hand-offs.
 
 ## Out of scope
 
 - Implementing the accepted fixes — this map ends at decisions; execution is a
   follow-on effort (amend Notes if Ben wants fixes made inside ticket sessions).
+  The 01/02/11 hand-off is ticketed at `.agents/issues/renderer-lifecycle-fixes/`; the
+  03/04 fixes go to a colour-fixes hand-off effort, now creatable (06 resolved into
+  its own spec, so colour-fixes covers 03/04 only). The scheme redesign is specced
+  at `.agents/issues/scheme-classification/spec.md`.
+- [Deterministic channel colour palettes](issues/05-channel-palette-determinism.md):
+  closed out of scope — the `PYTHONHASHSEED`-dependent palette ordering originates
+  upstream in shared `tools/_colors.py`, beyond this map's plotting-review
+  destination; pursue as a fresh upstream effort if wanted.
+- [Exception style for plotting raises](issues/08-exception-pattern.md): closed out
+  of scope — migrating bare stdlib raises to the Sidus log-then-raise pattern is a
+  repo-standards cleanup, not a review defect to verify; pursue as a fresh effort
+  if wanted.
+- Structural cleanup items 1–4 of
+  [Structural cleanups worth doing](issues/09-structural-smells.md) (factory branch
+  hoist, `BBox` argument object, layer dict dispatch, backend `Literal`
+  deduplication): ruled beyond this effort by Ben; a fresh cleanup effort if ever
+  wanted.
 - Labels rendering — has its own spec at `.agents/issues/labels-rendering/spec.md`.
 - Tutorial/notebook and docs updates.

@@ -148,6 +148,9 @@ class SpatialPlot:
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
         self._rendered = False
+        """This is the axes rendered state, which gates axes resets and style updates."""
+        self._resolved_consumed = False
+        """This tracks if a resolved handler has been consumed"""
 
     def __str__(self) -> str:
         """Return a concise string representation of this element."""
@@ -235,10 +238,10 @@ class SpatialPlot:
         """Resolve requests to elements and return idempotent handler.
 
         Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
-        It will return if already set. The handler is reset anytime a layer or setting
-        updates.
+        It will return if already set and not consumed by a show. The handler is
+        rebuilt once after each show and anytime a layer or setting updates.
         """
-        if not self._rendered and self.ehandler is not None:
+        if not self._resolved_consumed and self.ehandler is not None:
             return
         #
         elements, resolved_context = self._resolver.resolve()
@@ -248,6 +251,8 @@ class SpatialPlot:
         if self.plot_context.context.bbox is None:
             bbox = self.ehandler.get_global_bounds()
             self.plot_context.context.bbox = bbox
+        #
+        self._resolved_consumed = False
 
     def _resolve_renderers(self) -> None:
         """Resolve renderers for all elements in the handler."""
@@ -296,7 +301,10 @@ class SpatialPlot:
         if legend_kwargs:
             self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
         #
-        if fig_kwargs and ("figsize" in fig_kwargs or "dpi" in fig_kwargs):
+        viewport_stale = "figsize" in fig_kwargs or "dpi" in fig_kwargs
+        if ax is not None and not viewport_stale:
+            viewport_stale = self.plot_context.viewport_differs(ax)
+        if viewport_stale:
             self._images.clear_renderers()
             self._labels.clear_renderers()
         #
@@ -398,6 +406,7 @@ class SpatialPlot:
             layer.show(self.ehandler, self.plot_context)
         #
         self._rendered = True
+        self._resolved_consumed = True
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.set_axes_extent()

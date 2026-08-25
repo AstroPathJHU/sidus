@@ -353,6 +353,47 @@ class TestSpatialPlotShowAndContext:
         images_clear.assert_called_once()
         assert viz._images.style.kwargs["alpha"] == 0.4
 
+    def test_show_consumes_resolved_state_once(self, mock_sdata_image):
+        """`_resolve` should rebuild once after a show, then stay idempotent."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        shown = viz.ehandler
+
+        viz._resolve()
+        rebuilt = viz.ehandler
+        assert rebuilt is not shown
+
+        viz._resolve()
+        assert viz.ehandler is rebuilt
+
+    def test_show_clears_viewport_renderers_when_external_axes_differ(
+        self, mock_sdata_image, mocker
+    ):
+        """An external axes with a new viewport should clear image/label renderers."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        images_clear = mocker.spy(viz._images, "clear_renderers")
+        labels_clear = mocker.spy(viz._labels, "clear_renderers")
+
+        _, ax = plt.subplots(figsize=(6, 6), dpi=50)
+        viz.show(ax=ax)
+
+        images_clear.assert_called_once()
+        labels_clear.assert_called_once()
+
+    def test_show_keeps_viewport_renderers_when_external_axes_match(
+        self, mock_sdata_image, mocker
+    ):
+        """An external axes matching the current viewport should keep renderer caches."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        images_clear = mocker.spy(viz._images, "clear_renderers")
+
+        _, ax = plt.subplots(figsize=(3, 3), dpi=200)
+        viz.show(ax=ax)
+
+        images_clear.assert_not_called()
+
     def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(self, mock_sdata_image):
         """Existing axes cannot be combined with figure creation kwargs."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
@@ -521,6 +562,17 @@ class TestSpatialPlotRepr:
         assert viz.ehandler is not None
         assert not viz._images.renderers
         get_image_spy.assert_not_called()
+
+    def test_pretty_repr_reuses_resolved_state_after_show(self, mock_sdata_image):
+        """Post-show reprs should rebuild the consumed state once, then reuse it."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+
+        pretty(viz)
+        first = viz.ehandler
+        pretty(viz)
+
+        assert viz.ehandler is first
 
 
 class TestSubPlots:
