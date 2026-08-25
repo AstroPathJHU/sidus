@@ -3,9 +3,14 @@
 
 import matplotlib.pyplot as plt
 import pytest
+from IPython.lib.pretty import pretty
+from matplotlib.legend import Legend
 
-from sidus.plotting.spatial_plots import SpatialPlot
+from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
+from sidus.plotting._spatial._utils import _check_imvisible_deprecation
+from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.handlers._images import ImageHandler
 from sidus.utils._spatial import BBox
 from tests._helpers_tests import _translated_cs
 
@@ -122,6 +127,41 @@ class TestSpatialPlotRequestLifecycle:
         assert viz._points.style.kwargs["s"] == 10
         assert viz.plot_context.legend_style.kwargs["loc"] == "best"
 
+    def test_defaults_element_types_to_a_list_when_no_selector_given(self, mock_sdata_image):
+        """No element selector should default to every spatial type as a real list."""
+        viz = SpatialPlot(data=mock_sdata_image)
+        assert isinstance(viz._element_types_to_plot, list)
+
+    def test_limits_auto_bbox_to_plotted_types_when_selector_is_partial(
+        self, mock_sdata_image
+    ):
+        """A shapes-only selector scopes the auto bbox to shapes, not the unrequested image."""
+        viz = SpatialPlot(data=mock_sdata_image, shapes="test_shapes")
+
+        viz._resolve()
+
+        expected_xmax = mock_sdata_image["test_shapes"].total_bounds[2]
+        assert viz.plot_context.context.bbox.xmax == pytest.approx(expected_xmax)
+
+    def test_extends_plotted_types_when_add_points_called(self, mock_sdata_image):
+        """add_points widens both the plotted types and the auto bbox to cover points."""
+        viz = SpatialPlot(data=mock_sdata_image, shapes="test_shapes")
+
+        viz.add_points("test_points")
+        assert DataElementType.POINTS in viz._element_types_to_plot
+
+        viz._resolve()
+        bbox = viz.plot_context.context.bbox
+
+        shapes_bounds = mock_sdata_image["test_shapes"].total_bounds
+        points_x = mock_sdata_image["test_points"]["x"].compute()
+        points_y = mock_sdata_image["test_points"]["y"].compute()
+
+        assert bbox.xmin == pytest.approx(min(shapes_bounds[0], points_x.min()))
+        assert bbox.xmax == pytest.approx(max(shapes_bounds[2], points_x.max()))
+        assert bbox.ymin == pytest.approx(min(shapes_bounds[1], points_y.min()))
+        assert bbox.ymax == pytest.approx(max(shapes_bounds[3], points_y.max()))
+
 
 class TestSpatialPlotDeprecationHandling:
     """Deprecation handling coverage for legacy input aliases."""
@@ -190,6 +230,13 @@ class TestSpatialPlotDeprecationHandling:
             )
         assert "'imvisible' is deprecated use 'elements_to_plot' instead." in caplog.text
         assert DataElementType.IMAGES not in viz._element_types_to_plot
+
+    def test_check_imvisible_deprecation_does_not_mutate_input_list(self):
+        """Adding the deprecated image type back should return a new list, not mutate the input."""
+        original = [DataElementType.SHAPES]
+        result = _check_imvisible_deprecation(imvisible=True, elements_to_plot=original)
+        assert original == [DataElementType.SHAPES]
+        assert result == [DataElementType.SHAPES, DataElementType.IMAGES]
 
 
 class TestSpatialPlotErrorHandling:
@@ -271,6 +318,13 @@ class TestSpatialPlotShowAndContext:
         assert second_ax is not first_ax
         assert tuple(viz.plot_context.fig_style.figsize) == (3, 3)
         assert viz.plot_context.fig_style.dpi == 150
+
+    def test_renders_annotation_shapes_when_lname_column_present(self, mock_sdata_anno):
+        """Annotation shapes with an lname column should render via AnnoGeomsStyle."""
+        viz = SpatialPlot(data=mock_sdata_anno, shapes="test_annotations")
+        _, ax = viz.show()
+        assert len(ax.collections) >= 1
+        assert isinstance(viz._shapes.renderers["test_annotations"].style, AnnoGeomsStyle)
 
     def test_show_clears_viewport_dependent_renderers_for_figure_changes(
         self, mock_sdata_image_param, mocker
@@ -364,3 +418,139 @@ class TestSpatialPlotShowAndContext:
 
         points_show.assert_called_once()
         shapes_show.assert_not_called()
+
+    def test_colors_by_column_when_update_shapes_style_sets_it(self, mock_sdata):
+        """update_shapes_style(column=...) should rebuild the resolved query."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.update_shapes_style(column="phenotype")
+        viz.show()
+        assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
+
+    def test_colors_by_column_when_show_receives_shapes_kwargs(self, mock_sdata):
+        """show(shapes_kwargs={"column": ...}) should rebuild the resolved query."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show(shapes_kwargs={"column": "phenotype"})
+        assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
+
+    def test_keeps_ticks_across_bbox_when_extent_wider_than_data(self, mock_sdata):
+        """Ticks should span the requested bbox, not the shapes' data extent."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes", bbox=(-50, 50, -50, 50))
+
+        _, ax = viz.show()
+
+        xticks = ax.get_xticks()
+        assert xticks.min() < -10
+        assert xticks.max() > 10
+
+    def test_creates_new_figure_when_show_is_repeated(self, mock_sdata_image):
+        """Each show() without ax opens a new figure and leaves earlier ones open."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        fignums_before = plt.get_fignums()
+        first_figure = viz.plot_context.figure
+
+        viz.show()
+
+        fignums_after = plt.get_fignums()
+        assert len(fignums_after) == len(fignums_before) + 1
+        assert first_figure.number in fignums_after
+
+    def test_draws_on_external_axes_when_show_receives_ax(self, mock_sdata_image):
+        """show(ax=...) draws directly on the given axis without a new figure."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        _, external_ax = plt.subplots()
+        fignums_before = plt.get_fignums()
+
+        viz.show(ax=external_ax)
+
+        assert plt.get_fignums() == fignums_before
+        assert viz.plot_context.ax is external_ax
+
+    def test_raises_when_constructor_ax_and_fig_kwargs_combined(self, mock_sdata_image):
+        """Constructing with both ax and fig_kwargs should fail eagerly."""
+        _, ax = plt.subplots()
+
+        with pytest.raises(
+            ValueError,
+            match="fig_kwargs cannot be applied when an existing ax is passed",
+        ):
+            SpatialPlot(
+                data=mock_sdata_image,
+                images="test_hires_image",
+                ax=ax,
+                fig_kwargs={"figsize": (3, 3)},
+            )
+
+    def test_draws_legend_when_shapes_kwargs_request_it(self, mock_sdata):
+        """shapes_kwargs={"legend": True, "legend_kwds": {...}} should draw a legend."""
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs={"legend": True, "legend_kwds": {"loc": "upper left"}},
+        )
+        _, ax = viz.show()
+
+        legend = ax.get_legend()
+        assert legend is not None
+        assert legend._loc == Legend.codes["upper left"]
+
+    def test_updates_shapes_legend_when_show_receives_legend_kwargs(self, mock_sdata):
+        """show(legend_kwargs=...) should reach the shapes layer's legend style."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes", column="phenotype")
+        _, ax = viz.show()
+        assert ax.get_legend() is None
+
+        _, ax = viz.show(legend_kwargs={"legend": True, "loc": "upper left"})
+
+        legend = ax.get_legend()
+        assert legend is not None
+        assert legend._loc == Legend.codes["upper left"]
+
+
+class TestSpatialPlotRepr:
+    """Pretty-repr coverage: printing resolves elements but must not load data."""
+
+    def test_pretty_repr_resolves_without_loading_image_data(self, mock_sdata_image, mocker):
+        """Pretty-printing should resolve elements without building renderers or images."""
+        get_image_spy = mocker.spy(ImageHandler, "get_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+
+        pretty(viz)
+
+        assert viz.ehandler is not None
+        assert not viz._images.renderers
+        get_image_spy.assert_not_called()
+
+
+class TestSubPlots:
+    """SubPlots layout and re-show integration coverage."""
+
+    def test_places_shown_plots_in_subplot_figure(self, mock_sdata_image):
+        """A plot shown before SubPlots should be redrawn into the subplot figure."""
+        p = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        p.show()
+
+        sub = SubPlots(p)
+
+        assert p.plot_context.ax.figure is sub.fig
+
+    def test_lays_out_rows_from_columns(self, mock_sdata_image):
+        """Three plots with columns=2 should lay out across two rows."""
+        plots = [
+            SpatialPlot(data=mock_sdata_image, images="test_hires_image") for _ in range(3)
+        ]
+
+        SubPlots(*plots, columns=2)
+
+        for pl in plots:
+            gridspec = pl.plot_context.ax.get_subplotspec().get_gridspec()
+            assert gridspec.nrows == 2
+            assert gridspec.ncols == 2
+
+    def test_raises_when_columns_not_positive(self, mock_sdata_image):
+        """Non-positive columns should raise instead of failing obscurely."""
+        p = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+
+        with pytest.raises(ValueError, match="columns"):
+            SubPlots(p, columns=0)

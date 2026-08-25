@@ -7,9 +7,11 @@ from typing import Any
 import numpy as np
 from matplotlib.colors import Colormap
 from spatialdata.transformations import get_transformation
-from xarray import DataTree
+from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import ImageCropTooSmallError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
+from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools._colors import ColorTransform
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import ElementRequest, ImagesElement
@@ -63,7 +65,7 @@ class ImageStyle(SpatialStyleBase):
     Whether to clip the output of the color transformation to [0, 255].
     """
 
-    def scale_from_bbox_and_axes(self, scales: list[str], plot_context: PlotContext) -> str:
+    def scale_from_bbox_and_axes(self, data: DataTree, plot_context: PlotContext) -> str:
         """Get the best resolution provided a bounding box and viewport size.
 
         The viewport size, found by the hxw and dpi, best size around 1024x1024
@@ -87,18 +89,18 @@ class ImageStyle(SpatialStyleBase):
             )
             raise ValueError(bbox_internal_error_msg)
         tform = get_transformation(
-            self.data,
-            to_coordinate_system=plot_context.context.coordinate_system,
+            data, to_coordinate_system=plot_context.context.coordinate_system
         )
         bbox = transform_bbox(bbox, tform, inverse=True)
         #
         viewport_size = plot_context.viewport_size
         scale = None
+        previous = None
         #
-        for scale in scales:
+        for scale in list(data.groups):
             if scale == "/":
                 continue
-            props = ImageProperties.from_spatial_image(self.data[scale].image)
+            props = ImageProperties.from_spatial_image(data[scale].image)
             #
             extents = (
                 (bbox.ymax - bbox.ymin) / props.spacing[0],
@@ -106,9 +108,10 @@ class ImageStyle(SpatialStyleBase):
             )
             #
             if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
-                return scale
+                return previous if previous is not None else scale
+            previous = scale
         #
-        return scale
+        return previous if previous is not None else scale
 
 
 class ImageRenderer:
@@ -123,11 +126,13 @@ class ImageRenderer:
 
     def __init__(
         self,
+        data: DataArray,
         style: ImageStyle,
         element_id: str,
         plot_context: PlotContext,
         scale: str | None = None,
     ) -> None:
+        self.data = data
         self.style = style
         self.plot_context = plot_context
         self.element_id = element_id
@@ -158,8 +163,10 @@ class ImageRenderer:
         Image ``y`` coordinates ascend with row index, so row 0 sits at
         ``ymin``; the axes style maps that onto the configured origin.
         """
-        x = np.asarray(self.style.data.coords["x"].values)
-        y = np.asarray(self.style.data.coords["y"].values)
+        x = np.asarray(self.data.coords["x"].values)
+        y = np.asarray(self.data.coords["y"].values)
+        if min(len(x), len(y)) < SpatialPlotDefaults.MIN_EXTENT_PIXELS:
+            raise ImageCropTooSmallError(len(x), len(y))
 
         dx = np.median(np.diff(x))
         dy = np.median(np.diff(y))
@@ -173,8 +180,10 @@ class ImageRenderer:
 
     def render(self) -> None:
         """Render the image using the current style and plot context."""
+        extent = self.extent_from_center_coords()
+        #
         ctransform = ColorTransform(
-            image=self.style.data,
+            image=self.data,
             cmap=self.style.cmap,
             ctransform=self.style.ctransform,
             gamma=self.style.gamma,
@@ -183,8 +192,6 @@ class ImageRenderer:
             **self.style.ctransform_kwargs,
         )
         rgb_image = ctransform.get_display_image()
-        #
-        extent = self.extent_from_center_coords()
         #
         self.plot_context.ax.imshow(
             rgb_image,
@@ -211,7 +218,7 @@ class ImageRendererFactory:
         self._init_style = style
         self.style = style
 
-    def update_style(self, element_id: str, image_data: DataTree | None = None) -> None:
+    def update_style(self, element_id: str) -> None:
         """Update style and optionally re-resolve image properties."""
         if isinstance(self.images, ElementRequest):
             image_element = ImagesElement.from_inputs(
@@ -223,23 +230,22 @@ class ImageRendererFactory:
             )
         else:
             image_element = self.images.get_element(element_id, as_object=False)
-            image_data = self.images.get_element(element_id)
         #
-        self.style = ImageStyle.from_element(image_data, image_element, self._init_style)
+        self.style = ImageStyle.from_element(image_element, self._init_style)
 
-    def get_scale(self) -> str:
+    def get_scale(self, data: DataTree | DataArray) -> str:
         """Get the appropriate scale for the image element."""
-        if not isinstance(self.style.data, DataTree):
+        if not isinstance(data, DataTree):
             return None
-        scales = list(self.style.data.groups)
-        return self.style.scale_from_bbox_and_axes(scales, self.plot_context)
+        return self.style.scale_from_bbox_and_axes(data, self.plot_context)
 
     def resolve_renderer(self, element_id: str, image_data: DataTree | None = None) -> None:
         """Render one image element onto the provided axis."""
-        self.update_style(element_id, image_data)
-        scale = self.get_scale()
+        self.update_style(element_id)
+        image_data = image_data or self.images.get_element(element_id)
+        scale = self.get_scale(image_data)
         #
-        self.style.data = self.images.get_image(
+        data = self.images.get_image(
             element_id=element_id,
             channels=self.style.channels,
             scale=scale,
@@ -247,6 +253,7 @@ class ImageRendererFactory:
             bbox=self.plot_context.context.bbox,
         )
         return ImageRenderer(
+            data=data,
             style=self.style,
             element_id=element_id,
             plot_context=self.plot_context,

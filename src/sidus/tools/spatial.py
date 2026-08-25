@@ -75,7 +75,12 @@ def join_geoms_on_category(
 
 
 def _is_point(geom_data: gpd.GeoDataFrame) -> bool:
-    """Checks if the geometry column is "Point" or not."""
+    """Checks if the geometry column is "Point" or not.
+
+    An empty frame has no geometry to inspect, so it is not a point frame.
+    """
+    if geom_data.empty:
+        return False
     return geom_data["geometry"].geom_type.iloc[0] == "Point"
 
 

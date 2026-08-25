@@ -8,9 +8,12 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from shapely.geometry import Point, Polygon
 from spatialdata import SpatialData
+from spatialdata.models import ShapesModel
+from spatialdata.transformations import Scale, set_transformation
 from spatialdata.transformations._utils import _set_transformations
-from spatialdata.transformations.transformations import Affine
+from spatialdata.transformations.transformations import Affine, Identity
 from spatialdata_io import visium as visum_rna_io
 from xarray import DataArray
 
@@ -66,6 +69,12 @@ def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: f
     return image
 
 
+def _scaled_cs(element, *, cs: str = "scaled", sx: float = 10.0, sy: float = 10.0):
+    """Attach a Scale transform for a coordinate system, alongside existing transforms."""
+    set_transformation(element, Scale([sx, sy], axes=("x", "y")), cs)
+    return element
+
+
 def _test_polygons(
     sampleid="test", count=3, n_extra_samples=1, offset=0.0
 ) -> gpd.GeoDataFrame:
@@ -89,6 +98,47 @@ def _test_polygons(
     return pd.concat(polygons)
 
 
+def _annotation_shapes(sampleid="test", count=3) -> gpd.GeoDataFrame:
+    """Create annotation region polygons with an ``lname`` column.
+
+    Built with :meth:`~spatialdata.models.ShapesModel.parse` so the resulting
+    GeoDataFrame carries valid transform metadata, matching the shape of a
+    real annotation layer (see ``sidus.shared._features.Annotation``).
+    """
+    names = ["tumor", "stroma", "necrosis"]
+
+    def _polygon(i: int) -> Polygon:
+        x0, y0 = float(i), float(i)
+        return Polygon([(x0, y0), (x0 + 1, y0), (x0 + 1, y0 + 1), (x0, y0 + 1)])
+
+    records = [
+        {"sampleid": sampleid, "lname": names[i % len(names)], "geometry": _polygon(i)}
+        for i in range(count)
+    ]
+    gdf = gpd.GeoDataFrame(records, geometry="geometry")
+    return ShapesModel.parse(gdf, transformations={"global": Identity()})
+
+
+def _spot_shapes(sampleid="test", count=3) -> gpd.GeoDataFrame:
+    """Create spot point geometries with ``radius`` and ``spot_id`` columns.
+
+    Built with :meth:`~spatialdata.models.ShapesModel.parse` so the resulting
+    GeoDataFrame carries valid transform metadata, matching the shape of a
+    real spots layer (see ``sidus.shared._features.Spot``).
+    """
+    records = [
+        {
+            "sampleid": sampleid,
+            "spot_id": f"{sampleid}_spot_{i + 1}",
+            "radius": 1.0,
+            "geometry": Point(float(i), float(i)),
+        }
+        for i in range(count)
+    ]
+    gdf = gpd.GeoDataFrame(records, geometry="geometry")
+    return ShapesModel.parse(gdf, transformations={"global": Identity()})
+
+
 def _mock_sdata(
     image=None,
     sampleid="test",
@@ -100,6 +150,8 @@ def _mock_sdata(
     n_extra_samples=1,
     include_awkward=False,
     points_table: bool = False,
+    with_annotation: bool = False,
+    with_spots: bool = False,
 ):
     """Helper to create SpatialData with two tables, images, and one shape.
 
@@ -131,6 +183,12 @@ def _mock_sdata(
         points_table: If True, add one extra table named
             "<sampleid>_points_table" that annotates the points element via
             its "instance_id" column (region "<sampleid>_points").
+        with_annotation: If True, add an extra shapes element named
+            "<sampleid>_annotations" with polygon geometries and an "lname"
+            column.
+        with_spots: If True, add an extra shapes element named
+            "<sampleid>_spots" with point geometries and "radius" and
+            "spot_id" columns.
     """
     polygon_config = _test_polygons(
         sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
@@ -193,6 +251,12 @@ def _mock_sdata(
     if image is not None:
         elements[f"{sampleid}_hires_image"] = image
         elements[f"{sampleid}_lowres_image"] = image
+    if with_annotation:
+        elements[f"{sampleid}_annotations"] = _annotation_shapes(
+            sampleid=sampleid, count=n_cells
+        )
+    if with_spots:
+        elements[f"{sampleid}_spots"] = _spot_shapes(sampleid=sampleid, count=n_cells)
 
     _test_polygons(sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples)
     return SpatialData.init_from_elements(elements)
