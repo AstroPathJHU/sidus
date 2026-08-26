@@ -340,6 +340,8 @@ class GeomStyle(ShapeStyle):
                 "scheme": self.scheme,
                 "legend": self.legend,
                 "legend_kwds": self.legend_kwds,
+                "vmin": self.vmin,
+                "vmax": self.vmax,
             }
         )
         return kwargs
