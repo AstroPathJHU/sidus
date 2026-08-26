@@ -39,7 +39,8 @@ Rulings, per pass:
   a known categorical before style/cmap resolution so the shared helpers' fast
   paths fire without compute. Implemented together with the colour-fixes effort
   (03/04), cross-referenced both ways.
-  → `.agents/issues/points-render-cost/issues/02`.
+  → `.agents/issues/colour-fixes/issues/03-colour-column-single-pass.md` (moved;
+    see Comments).
 - **Draw-order size sort (`_annotated.py:239`, full unfiltered `len` per element)**:
   handler-owned and being fixed elsewhere — out of this effort's scope; the handler
   module is not to be touched.
@@ -66,3 +67,16 @@ drop from 3 to 1-2. Hand-off effort: `.agents/issues/points-render-cost/`.
 - 2026-08-25 (from 01/02 resolution): baseline for this ticket — renderer caches
   survive plain re-show; the full-recompute-per-show design was rejected. Remaining
   eager dask passes here are per-resolution/per-render costs, not cache rebuilds.
+- 2026-08-25: the single-pass colour-column ticket moved from
+  `points-render-cost` into `colour-fixes` (as ticket 03), so the three tickets
+  reworking the shared renderer factory sit under one effort. This ruling still
+  owns its decision; ownership of the canvas-fact-caching ticket is unchanged.
+- 2026-08-25 (spec readiness check, points-render-cost): this ruling's canvas
+  sub-decision assumed the repr and the render path count the same frame ("identical
+  value"). They do not — the repr counts the renderer's stored frame, the render path
+  counts the null-dropped transformed frame, so the counts diverge whenever a resolved
+  colour column contains nulls. Ben ruled the repr should report the rendered frame,
+  accepting the printed `canvas_size` change for partially-null colour columns. Also
+  ruled: fusing bounds with the count requires an additive fused entry point on the
+  shared points-bounds helper, widening this ruling's `src/sidus/plotting/` fence by
+  that one helper. Both are recorded in `../../points-render-cost/spec.md`.

@@ -132,18 +132,14 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        self.plot_context = PlotContext(
-            context=self._resolver.context,
-            ax=ax,
-            fig_kwargs=fig_kwargs,
-            legend_kwargs=legend_kwargs,
-            axes_kwargs=axes_kwargs,
+        self._plot_context = PlotContext(
+            ax=ax, fig_kwargs=fig_kwargs, legend_kwargs=legend_kwargs, axes_kwargs=axes_kwargs
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
         self._labels = ImageLayer(imshow_kwargs=labels_kwargs)
         self._shapes = ShapesLayer(
-            legend_kwargs=self.plot_context.legend_style.to_kwargs(),
+            legend_kwargs=self._plot_context.legend_style.to_kwargs(),
             shapes_kwargs=shapes_kwargs,
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
@@ -168,7 +164,7 @@ class SpatialPlot:
             _SpatialPlotPrettify.repr_for_element_types(
                 p, self.ehandler, element_type, self._layer_for_element_type(element_type)
             )
-        _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self.plot_context)
+        _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self._plot_context)
 
     @property
     def coordinate_system(self) -> str | None:
@@ -180,6 +176,11 @@ class SpatialPlot:
             )
             raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
+
+    @property
+    def plot_context(self) -> PlotContext:
+        """Get the plot context property."""
+        return self._plot_context
 
     def _resolve_elements_to_plot(
         self,
@@ -243,28 +244,33 @@ class SpatialPlot:
         """
         if not self._resolved_consumed and self.ehandler is not None:
             return
+        # if the plot context has been set, then reuse it.
+        if self._plot_context.context is not None:
+            self._resolver.context = self._plot_context.context
         #
         elements, resolved_context = self._resolver.resolve()
-        self.ehandler = ElementHandler(self.sdata, elements, resolved_context)
-        # set the plot context
-        self.plot_context.context = resolved_context
-        if self.plot_context.context.bbox is None:
+        # if the plot context hasn't been set (the first run), then carry the resolved.
+        if self._plot_context.context is None:
+            self._plot_context.context = resolved_context
+        self.ehandler = ElementHandler(self.sdata, elements, self._plot_context.context)
+        #
+        if self._plot_context.context.bbox is None:
             bbox = self.ehandler.get_global_bounds()
-            self.plot_context.context.bbox = bbox
+            self._plot_context.context.bbox = bbox
         #
         self._resolved_consumed = False
 
-    def _resolve_renderers(self) -> None:
-        """Resolve renderers for all elements in the handler."""
-        self._resolve()
+    def _clear_renderers(self) -> None:
+        """Clear renderers for all elements in the handler."""
         for element_type in self._element_types_to_plot:
             layer = self._layer_for_element_type(element_type)
-            if self.ehandler.has_elements(element_type):
-                layer.get_renderers(self.ehandler, self.plot_context)
+            layer.clear_renderers()
 
     def _update_styles(
         self,
         ax: Axes | None = None,
+        coordinate_system: str | None = None,
+        bbox: tuple | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -278,6 +284,8 @@ class SpatialPlot:
         Args:
             ax: The axis to display on. If ``None``, the current axis will
                 be used.
+            coordinate_system: A coordinate system to update to.
+            bbox: A bbox to update to.
             imshow_kwargs: Keyword arguments for the image layer style.
             labels_kwargs: Keyword arguments for the labels layer style.
             shapes_kwargs: Keyword arguments for the shapes layer style.
@@ -289,24 +297,26 @@ class SpatialPlot:
         if ax is not None and fig_kwargs:
             raise AxesInputError(tuple(fig_kwargs))
         #
-        if self._rendered or ax is not None:
-            self.plot_context.reset_axes(ax=ax)
+        self._plot_context.update_spatial_context(bbox, coordinate_system)
         #
-        self.plot_context.update_styles(
+        if self._rendered or ax is not None:
+            self._plot_context.reset_axes(ax=ax)
+            self._rendered = False
+        #
+        self._plot_context.update_styles(
             fig_kwargs=fig_kwargs,
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
         #
         if legend_kwargs:
-            self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
+            self._shapes.update_style(**self._plot_context.legend_style.to_kwargs())
         #
-        viewport_stale = "figsize" in fig_kwargs or "dpi" in fig_kwargs
-        if ax is not None and not viewport_stale:
-            viewport_stale = self.plot_context.viewport_differs(ax)
-        if viewport_stale:
+        if self._plot_context.viewport_differs(ax, fig_kwargs):
             self._images.clear_renderers()
             self._labels.clear_renderers()
+        #
+
         #
         self._images.update_style(**imshow_kwargs)
         self._labels.update_style(**labels_kwargs)
@@ -397,23 +407,23 @@ class SpatialPlot:
         self._update_styles(ax=ax, **kwargs)
         #
         self._resolve()
-        self.plot_context.create_axes()
+        self._plot_context.create_axes()
         #
         for element_type in self._element_types_to_plot:
             if not self.ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
-            layer.show(self.ehandler, self.plot_context)
+            layer.show(self.ehandler, self._plot_context)
         #
         self._rendered = True
         self._resolved_consumed = True
         #
-        self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
-        self.plot_context.set_axes_extent()
-        self.plot_context.handle_fontsizes()
-        self.plot_context.toggle_axes_visibility()
+        self._plot_context.ax.set(**self._plot_context.axes_style.kwargs)
+        self._plot_context.set_axes_extent()
+        self._plot_context.handle_fontsizes()
+        self._plot_context.toggle_axes_visibility()
         #
-        return self.plot_context.figure, self.plot_context.ax
+        return self._plot_context.figure, self._plot_context.ax
 
 
 class SubPlots:

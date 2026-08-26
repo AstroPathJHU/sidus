@@ -18,6 +18,7 @@ from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.tools.query._expr import Expr
 from sidus.tools.query._query import Query
+from sidus.utils._spatial import BBox
 from sidus.utils._utils import _parse_dataclass_fields
 
 
@@ -408,9 +409,7 @@ class SpatialAxes(SpatialStyleBase):
         kwargs["fontsize"] = self.fontsize_style.fontsize
         return kwargs
 
-    def bounds_to_extent(
-        self, xmin: float, xmax: float, ymin: float, ymax: float
-    ) -> list[float]:
+    def bounds_to_extent(self, bbox: BBox) -> list[float]:
         """Convert bounding box to an extent for the current origin.
 
         Follows matplotlib ``imshow`` semantics: with ``origin="upper"`` row 0
@@ -421,19 +420,16 @@ class SpatialAxes(SpatialStyleBase):
         used for ``ax.set_ylim`` so rasters and vector geometries agree.
 
         Args:
-            xmin: Minimum x-coordinate of the bounding box.
-            xmax: Maximum x-coordinate of the bounding box.
-            ymin: Minimum y-coordinate of the bounding box.
-            ymax: Maximum y-coordinate of the bounding box.
+            bbox: The bounding box to convert to an extent.
 
         Returns:
             A list of ``[left, right, bottom, top]`` suitable for imshow extent
             and axis limits.
         """
         if self.origin == "upper":
-            return [xmin, xmax, ymax, ymin]
+            return [bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin]
         if self.origin == "lower":
-            return [xmin, xmax, ymin, ymax]
+            return [bbox.xmin, bbox.xmax, bbox.ymin, bbox.ymax]
         origin_error_msg = f"Invalid origin '{self.origin}'. Must be 'upper' or 'lower'."
         raise ValueError(origin_error_msg)
 
@@ -521,32 +517,23 @@ class PlotContext:
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
 
-    @property
-    def viewport_size(self) -> tuple[float, float]:
-        """Compute the viewport size in pixels based on figure size and DPI.
+    def _get_label_color(self) -> ColorType:
+        """Determine the label color based on figure facecolor."""
+        if self.axes_style.label_color is not None:
+            return self.axes_style.label_color
+        #
+        facecolor = self.fig_style.facecolor
+        return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
 
-        Returns:
-            Tuple of (height, width) in pixels.
-        """
-        return self.fig_style.viewport_size
-
-    def viewport_differs(self, ax: Axes) -> bool:
-        """Whether an external axes' figure implies a different viewport size."""
-        return SpatialFigure.from_figure(ax.figure).viewport_size != self.viewport_size
-
-    def update_styles(
-        self,
-        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
-        **axes_kwargs,
+    def handle_fontsizes(
+        self, xmax_tick: int | None = None, ymax_tick: int | None = None
     ) -> None:
-        """Update styles based on provided keyword arguments."""
-        if fig_kwargs:
-            self.fig_style = SpatialFigure.from_style(self.fig_style, **fig_kwargs)
-        if legend_kwargs:
-            self.legend_style = LegendStyle.from_style(self.legend_style, **legend_kwargs)
-        if axes_kwargs:
-            self.axes_style = SpatialAxes.from_style(self.axes_style, **axes_kwargs)
+        """Set font sizes for all elements on the current axes."""
+        self.create_axes()
+        label_color = self._get_label_color()
+        self.axes_style.fontsize_style.handle_fontsizes(
+            self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
+        )
 
     def toggle_axes_visibility(self) -> None:
         """Toggle axes visibility based on the style setting."""
@@ -568,37 +555,50 @@ class PlotContext:
         #
         self.ax = self.figure.add_subplot(111)
 
+    def set_axes_extent(self) -> None:
+        """Set the extent of the current axes."""
+        self.create_axes()
+        extent = self.axes_style.bounds_to_extent(self.context.bbox)
+        self.ax.set_xlim(extent[0], extent[1])
+        self.ax.set_ylim(extent[2], extent[3])
+
     def reset_axes(self, ax: Axes | None = None) -> None:
         """Create a New Matplotlib Axes with the specified style Style."""
         self.figure = None
         self.ax = ax
 
-    def _get_label_color(self) -> ColorType:
-        """Determine the label color based on figure facecolor."""
-        if self.axes_style.label_color is not None:
-            return self.axes_style.label_color
-        #
-        facecolor = self.fig_style.facecolor
-        return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
-
-    def handle_fontsizes(
-        self, xmax_tick: int | None = None, ymax_tick: int | None = None
+    def update_spatial_context(
+        self, bbox: tuple | None = None, coordinate_system: str | None = None
     ) -> None:
-        """Set font sizes for all elements on the current axes."""
-        self.create_axes()
-        label_color = self._get_label_color()
-        self.axes_style.fontsize_style.handle_fontsizes(
-            self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
-        )
+        """Update the plot context."""
+        if bbox is None and coordinate_system is None:
+            return
+        if self._plot_context.context is None:
+            self._plot_context.context = SpatialContext()
+        if bbox is not None:
+            self._plot_context.context.bbox = bbox
+        if coordinate_system is not None:
+            self._plot_context.context.coordinate_system = coordinate_system
 
-    def set_axes_extent(self) -> None:
-        """Set the extent of the current axes."""
-        self.create_axes()
-        extent = self.axes_style.bounds_to_extent(
-            self.context.bbox.xmin,
-            self.context.bbox.xmax,
-            self.context.bbox.ymin,
-            self.context.bbox.ymax,
-        )
-        self.ax.set_xlim(extent[0], extent[1])
-        self.ax.set_ylim(extent[2], extent[3])
+    def viewport_differs(self, ax: Axes | None, fig_kwargs: Mapping[str, Any]) -> bool:
+        """Whether an external axes' figure implies a different viewport size."""
+        if "figsize" in fig_kwargs or "dpi" in fig_kwargs:
+            return True
+        if ax is None:
+            return False
+        test = SpatialFigure.from_figure(ax.figure).viewport_size
+        return test != self.fig_style.viewport_size
+
+    def update_styles(
+        self,
+        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        **axes_kwargs,
+    ) -> None:
+        """Update styles based on provided keyword arguments."""
+        if fig_kwargs:
+            self.fig_style = SpatialFigure.from_style(self.fig_style, **fig_kwargs)
+        if legend_kwargs:
+            self.legend_style = LegendStyle.from_style(self.legend_style, **legend_kwargs)
+        if axes_kwargs:
+            self.axes_style = SpatialAxes.from_style(self.axes_style, **axes_kwargs)

@@ -111,13 +111,14 @@ class TestSpatialAxesExtent:
     def test_bounds_to_extent_follows_matplotlib_origin(self, origin, expected):
         """Extent should place ymin where imshow draws row 0 for the origin."""
         style = SpatialAxes(origin=origin)
-        assert style.bounds_to_extent(0.0, 10.0, 2.0, 8.0) == expected
+        bbox = BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0)
+        assert style.bounds_to_extent(bbox) == expected
 
     def test_bounds_to_extent_raises_for_invalid_origin(self):
         """Unknown origin values should fail fast."""
         style = SpatialAxes(origin="middle")
         with pytest.raises(ValueError, match="Invalid origin 'middle'"):
-            style.bounds_to_extent(0.0, 1.0, 0.0, 1.0)
+            style.bounds_to_extent(BBox())
 
 
 class TestFontSizeStyle:
@@ -178,7 +179,7 @@ class TestPlotContext:
             bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
         )
         plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
-        assert plot_context.viewport_size == (100, 200)
+        assert plot_context.fig_style.viewport_size == (100, 200)
         #
         fig, ax = plt.subplots()
         plot_context = PlotContext(context=context, ax=ax)

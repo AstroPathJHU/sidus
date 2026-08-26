@@ -11,7 +11,8 @@ import numpy as np
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
-from matplotlib.colors import Colormap
+from matplotlib.colors import Colormap, Normalize
+from pandas import CategoricalDtype, isna
 
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_styles import (
@@ -39,7 +40,16 @@ from sidus.tools.apply_transforms import (
 from sidus.tools.elements._elements import ElementRequest, PointsElement, ShapesElement
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.tools.spatial import (
+    _geom_to_point,
+    _is_point,
+)
+from sidus.utils._math import estimate_2d_grid_size
+from sidus.utils._spatial import (
+    BBox,
+    bbox_from_points_model,
+    bbox_from_shapes_model,
+)
 from sidus.utils._utils import _column_to_category, _is_discrete
 
 
@@ -80,23 +90,54 @@ class ShapesGeomRender:
             p.pretty(self.style)
 
     def resolve_geometries(self) -> GeoDataFrame:
-        """Apply coordinate transformation to geometries for plotting."""
-        self.style.set_markersize(self.data)
+        """Resolve marker-size geometry and transform coordinates for one render.
+
+        Both steps are pure, so repeated renders draw identical geometry from
+        the renderer's unchanged stored frame.
+        """
+        data = self.style.set_markersize(self.data)
         # scale the geometry if needed
         return apply_transforms_to_geodataframe(
-            self.data, self.plot_context.context.coordinate_system
+            data, self.plot_context.context.coordinate_system
         )
 
-    def _column_boundaries(self, data: GeoDataFrame) -> None:
-        """Plot boundaries colored by column values.
+    def _column_values_and_span(self, data: GeoDataFrame) -> tuple[Any, tuple[Any, Any]]:
+        """Return the column's colour values and the span the fill normalizes over.
 
-        list of colors for groups
-        Prepare boundary lines with their corresponding colors
+        Discrete columns are categorical by the time the renderer resolves, so
+        their codes and full ``0..n_categories - 1`` span are the coding the
+        fill is drawn with; continuous columns span the whole column. Missing
+        values come back as ``NaN`` from either branch, marking the geometries
+        the fill leaves undrawn. Explicit ``vmin``/``vmax`` kwargs reach the
+        fill, so they override the column's own span here too.
         """
+        column = data[self.style.resolved_column]
+        if isinstance(column.dtype, CategoricalDtype):
+            codes = column.cat.codes
+            values, (vmin, vmax) = codes.where(codes >= 0), (0, len(column.cat.categories) - 1)
+        else:
+            values, (vmin, vmax) = column, (column.min(), column.max())
+        #
+        vmin = vmin if self.style.vmin is None else self.style.vmin
+        vmax = vmax if self.style.vmax is None else self.style.vmax
+        return values, (vmin, vmax)
+
+    def _column_boundaries(self, data: GeoDataFrame) -> None:
+        """Plot boundaries coloured by the same coding the fills use.
+
+        Each boundary line takes its own geometry's colour value, normalized
+        over the full column, so an outline always matches its fill even when
+        the category order is not lexicographic or a category has no
+        boundary-bearing geometry. Geometries the fill skips for a missing
+        colour value are left unoutlined rather than drawn at the low end of
+        the scale.
+        """
+        groups, span = self._column_values_and_span(data)
+        #
         lines = []
         colors = []
-        for geom, group in zip(data.geometry, data[self.style.resolved_column], strict=True):
-            if geom.boundary.is_empty:
+        for geom, group in zip(data.geometry, groups, strict=True):
+            if isna(group) or geom.boundary.is_empty:
                 continue
             #
             if hasattr(geom.boundary, "geoms"):
@@ -110,17 +151,13 @@ class ShapesGeomRender:
         if not lines:
             return
         #
-        if isinstance(colors[0], str):
-            unique_groups = sorted(set(colors))
-            group_mapping = {group: idx for idx, group in enumerate(unique_groups)}
-            colors = [group_mapping[group] for group in colors]
-        #
         line_collection = LineCollection(
             lines,
             cmap=self.style.cmap,
+            norm=Normalize(*span),
             linewidth=self.style.lw,
             zorder=0,
-            alpha=min(1.0, self.style.edgealpha + 0.1),
+            alpha=self.style.edgealpha,
         )
         line_collection.set_array(np.array(colors))
         #
@@ -169,6 +206,8 @@ class DatashaderRender:
         self.style = style
         self.shape_key = shape_key
         self.plot_context = plot_context
+        self._cached_n_points = None
+        self._cached_bounds = None
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
@@ -184,30 +223,78 @@ class DatashaderRender:
             p.text("|- ")
             p.pretty(self.style)
             #
-            bbox = self.plot_context.context.bbox
-            bounds = (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
-            canvas, _ = self.style.compute_canvas_size(self.data, bounds=bounds)
-            #
             p.breakable()
             p.text("|- canvas_size: ")
-            p.pretty(canvas)
+            p.pretty(self._get_canvas_size(self.plot_context.context.bbox))
+
+    @property
+    def n_points(self) -> int:
+        """Get the number of points in the data.
+
+        Returns:
+            The number of points in the data.
+        """
+        if self._cached_n_points is None:
+            self._cached_n_points = (
+                len(self.data.index)
+                if isinstance(self.data, GeoDataFrame)
+                else self.data.map_partitions(len).compute().sum()
+            )
+        return self._cached_n_points
+
+    def _get_canvas_size(self, bbox: BBox) -> tuple[int, int]:
+        """Dynamically compute the canvas size for Datashader plots.
+
+        When repr is called before render the canvas size is computed based on the
+        plot context. When render is called it sets the bounds cache and that is used
+        instead.
+
+        Based on the spatial bounds of the data and the scale factor. The point
+        count is computed first; a zero-count selection skips the bounds compute
+        and returns a degenerate canvas size so callers can skip drawing.
+
+        Returns:
+            Tuple of plot width and height.
+        """
+        return estimate_2d_grid_size(
+            n_points=self.n_points,
+            total_bounds=(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax),
+            method=self.style.canvas_scaling_method,
+            resolution=self.style.resolution,
+            exponent=self.style.canvas_exponent,
+            max_count=self.style.max_points,
+            maintain_aspect=self.style.maintain_aspect,
+        )
+
+    def _get_bounds(self, data: dd.DataFrame | GeoDataFrame) -> BBox:
+        """Get the spatial bounds of the data.
+
+        Returns:
+            The spatial bounds as a tuple of ``(xmin, ymin, xmax, ymax)``.
+        """
+        return (
+            bbox_from_shapes_model(data)
+            if isinstance(data, GeoDataFrame)
+            else bbox_from_points_model(data)
+        )
 
     def _validate_span_for_colorize(self, agg: Any) -> None:
         """Handle colors and check the data span for datashader."""
-        if self.style.cmap is not None:
-            cmap = self.style.cmap
-            if isinstance(cmap, Colormap):
-                masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
-                span = np.nanmin(masked_data), np.nanmax(masked_data)
-                if span[0] == span[1]:
-                    span_error_msg = (
-                        f"The span of ds.agg was zero ({span=}), cannot "
-                        "apply cmap. Use a larger scale, listed cmap, or "
-                        "backend='geopandas' to plot as geoms."
-                    )
-                    raise ValueError(span_error_msg)
-            self.style.cmap = cmap
-            self.style.color_key = cmap
+        if self.style.cmap is None:
+            return
+        cmap = self.style.cmap
+        if isinstance(cmap, Colormap):
+            masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
+            span = np.nanmin(masked_data), np.nanmax(masked_data)
+            if span[0] == span[1]:
+                span_error_msg = (
+                    f"The span of ds.agg was zero ({span=}), cannot "
+                    "apply cmap. Use a larger scale, listed cmap, or "
+                    "backend='geopandas' to plot as geoms."
+                )
+                raise ValueError(span_error_msg)
+        self.style.cmap = cmap
+        self.style.color_key = cmap
 
     def resolve_data_values(self) -> dd.DataFrame | GeoDataFrame:
         """Apply coordinate transformation to data values for datashader."""
@@ -232,14 +319,19 @@ class DatashaderRender:
         The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
         the extent maps that raster onto the axes for the configured origin.
         """
-        (width, height), (xmin, xmax, ymin, ymax) = self.style.compute_canvas_size(data)
-        extent = self.plot_context.axes_style.bounds_to_extent(xmin, xmax, ymin, ymax)
+        if self.n_points == 0:
+            return ds.Canvas(plot_width=0, plot_height=0), (0, 0, 0, 0)
+        #
+        if self._cached_bounds is None:
+            self._cached_bounds = self._get_bounds(data)
+        width, height = self._get_canvas_size(self._cached_bounds)
+        extent = self.plot_context.axes_style.bounds_to_extent(self._cached_bounds)
         return (
             ds.Canvas(
                 plot_width=width,
                 plot_height=height,
-                x_range=(xmin, xmax),
-                y_range=(ymin, ymax),
+                x_range=(self._cached_bounds.xmin, self._cached_bounds.xmax),
+                y_range=(self._cached_bounds.ymin, self._cached_bounds.ymax),
             ),
             extent,
         )

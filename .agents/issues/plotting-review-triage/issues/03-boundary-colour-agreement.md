@@ -51,8 +51,16 @@ Real defect; implement the root-cause fix (decided with Ben, 2026-08-25).
 ## Comments
 
 - 2026-08-25 (from ticket 07): implement the colour-fixes hand-off together with
-  `.agents/issues/points-render-cost/issues/02-colour-column-single-pass.md` — its
+  `.agents/issues/colour-fixes/issues/03-colour-column-single-pass.md` — its
   known-categorical cast at the points renderer factory is the seam the render-time
   categorize passes need, and both rework the same factory code.
 - 2026-08-25: colour-fixes hand-off specced at `.agents/issues/colour-fixes/spec.md`
   (`ready-for-agent`).
+- 2026-08-25: spec readiness check re-verified this defect live against the
+  current source; the spec and its ticket carry the decision unchanged.
+  A follow-up amendment retires the existing shapes-render test that pins the
+  `+ 0.1` clamp, which the fix would leave green but vacuous.
+- 2026-08-25: the single-pass colour-column ticket moved from
+  `points-render-cost` into `colour-fixes` (as ticket 03), so the three tickets
+  reworking the shared renderer factory sit under one effort. This ruling still
+  owns its decision; ownership of the canvas-fact-caching ticket is unchanged.

@@ -10,10 +10,6 @@ grilling tickets — read the linked ticket before starting an implementation ti
 - [Auto-bbox lifecycle](../plotting-review-triage/issues/02-bbox-lifecycle.md):
   a bbox-delta check at the resolve seam clears only the viewport-dependent
   image/labels renderers; granular per-layer clears are a designed feature and stay.
-- [Points element skipped when its first partition is empty](../plotting-review-triage/issues/11-points-empty-first-partition-skip.md):
-  the layer's `head(n=1)` emptiness pre-check is deleted; the datashader render
-  path draws nothing (with a sidus warning) when a selection has zero points.
-  Repaired-predicate and threaded-count alternatives were declined.
 
 Vocabulary (renderer, resolved state, viewport, auto bbox, plot schema) is defined in
 `.agents/CONTEXT.md`. Constraints carried over from the triage map: root causes only,

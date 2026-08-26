@@ -29,6 +29,7 @@ from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.query._expr import Column
 from sidus.tools.query._query import Query
+from sidus.utils._spatial import _validate_coordinate_system
 from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
 from sidus.utils._utils import _get_index_name
 from sidus.utils.sdata_utils import lookup_element
@@ -265,6 +266,8 @@ class _ElementParser:
                 if candidate.is_table_valid(query, element_id, element):
                     merged["query"] = query
                     candidate.mark_query_attached(idx, query)
+        else:
+            _validate_coordinate_system(element, self.context.coordinate_system)
         #
         return BaseElement.from_inputs(
             element_type, element_id=element_id, request=candidate.request, **merged

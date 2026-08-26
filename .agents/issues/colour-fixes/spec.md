@@ -3,11 +3,18 @@
 Status: ready-for-agent
 
 Implement the accepted colour-contract fixes from the 2026-08-25 plotting review
-triage. The decisions, live-probe evidence, and rejected alternatives are recorded in
-the triage's resolved grilling tickets — read the linked ticket before implementing:
+triage, together with the renderer-factory restructuring they share code with. The
+decisions, live-probe evidence, and rejected alternatives are recorded in the triage's
+resolved grilling tickets — read the linked ticket before implementing:
 
 - [Boundary colours agree with fill colours](../plotting-review-triage/issues/03-boundary-colour-agreement.md)
 - [Datashader alpha unit semantics](../plotting-review-triage/issues/04-datashader-alpha-units.md)
+- [Per-show dask cost](../plotting-review-triage/issues/07-per-show-dask-cost.md) — ticket 03 only
+
+Ticket 03 was moved here from the `points-render-cost` effort so that all three
+tickets reworking the shared renderer factory sit under one dependency graph; that
+ruling still owns the decision, and its sibling canvas-fact-caching ticket stays in
+`points-render-cost`.
 
 Vocabulary (renderer, resolved state, viewport, canvas, selection) is defined in
 `.agents/CONTEXT.md`. Constraints carried from the triage map: root causes only, no
@@ -119,15 +126,27 @@ unpredictably:
 - **`min_alpha` gets the identical conversion and validation on both datashader style
   classes** (continuous and discrete). This is faithful to datashader itself, which
   documents `min_alpha` in [0, 255], the same units as `alpha`.
-- **Scope fence.** Changes stay inside the plotting subpackage; no edits to the
-  shared colour helpers, the shared discreteness predicate, or the element handlers.
-- **Coordinated implementation.** This effort is implemented together with the
-  points-render-cost ticket
-  [02-colour-column-single-pass](../points-render-cost/issues/02-colour-column-single-pass.md):
-  its known-categorical cast at the points renderer factory is the seam the
-  render-time categorize passes need, and both rework the same factory code. That
-  ticket remains owned by its own effort; this spec covers the two colour contracts
-  only.
+- **The alpha error is a named plotting exception.** Validation raises a new
+  `SidusValueError` subclass added to the plotting exceptions module and exported
+  from the exceptions package, following `AxesInputError` — the closest prior art,
+  since both report a bad user kwarg passed to a plot. The message constant lives on
+  the exception class, not on the style. The alternative idiom — raising
+  `SidusValueError` directly with a message `ClassVar` on the style, as the query
+  package does — was considered and declined: a named type keeps the failure
+  catchable and discoverable alongside the other plotting input errors.
+- **Scope fence.** Changes stay inside the plotting subpackage, with one carve-out:
+  the plotting exceptions module and its package export, per the decision above. No
+  edits to the shared colour helpers, the shared discreteness predicate, or the
+  element handlers.
+- **The three tickets land as one unit.** No ticket gates another — they touch
+  disjoint code (ticket 01 the geopandas boundary path, ticket 02 the datashader
+  style classes, ticket 03 the points renderer factory) — so all three carry
+  `Blocked by: None`. They share an effort because the factory is reworked once,
+  coherently, rather than twice: ticket 03's known-categorical cast is the seam the
+  render-time datashader categorize passes need. Land them together, not piecemeal.
+- **Ticket 03 keeps its own narrower fence.** Its inherited constraint — no edits to
+  the element handlers, the shared utils, or the shared colour tools — is stricter
+  than this effort's fence and continues to apply to that ticket.
 - Root causes only — no downstream guards or compensating checks at consuming sites.
 
 ## Testing Decisions
@@ -142,20 +161,30 @@ unpredictably:
   recorded in triage ticket 03).
 - Alpha contract pins: `alpha=1` and `alpha=1.0` resolve to the same style state
   (opaque, 255); fractional and raw `min_alpha` both land in datashader units on both
-  style classes; out-of-domain values raise `SidusValueError`.
+  style classes; out-of-domain values raise the named `SidusValueError` subclass.
+- **An existing test must be retired, not left green.** The shapes-render suite pins
+  the boundary-alpha clamp that exists only because of the `+ 0.1` nudge. Removing
+  the nudge leaves that test passing while asserting nothing — a lying test. Delete
+  it, and let the new "boundaries draw at exactly the configured edge alpha" pin
+  replace it.
+- **New pins go at the plot seam, not the private one.** The existing boundary tests
+  call the renderer's private boundary method directly. That is legacy drift against
+  the highest-seam rule above; new pins go through `SpatialPlot` → `show()`. Do not
+  extend the private-seam pattern, and do not refactor the surviving private-seam
+  test beyond the retirement above — that is out of scope.
 - Tests are owned by the spatial-plots test suite. Prior art is that suite's existing
   class-grouped behavioural tests: `mock_sdata`-family fixtures, parametrization,
   `caplog` on the `sidus` logger for logger-routed messages, Agg matplotlib backend,
-  synchronous dask.
+  synchronous dask. Note that no test in the suite yet asserts drawn RGBA values, so
+  the fill-vs-outline pin establishes that pattern rather than following one.
 - Warnings are errors in pytest; every command runs through `uv run`. Validation is
   the narrowest pytest nodes covering the change plus `ruff check` /
   `ruff format --check` on changed files.
 
 ## Out of Scope
 
-- The points-render-cost tickets themselves (canvas fact caching; the single-pass
-  colour-column build). Ticket 02 there is implemented *together with* this effort
-  but stays ticketed and tracked under its own effort.
+- The canvas fact caching ticket, which stays in the `points-render-cost` effort.
+  Only the single-pass colour-column ticket moved here (as ticket 03).
 - Deterministic channel colour palettes — the hash-seed-dependent ordering
   originates upstream in the shared colour tools, closed out of the triage's scope
   (triage ticket 05).
@@ -169,6 +198,16 @@ unpredictably:
 
 ## Further Notes
 
+- Re-verified live against the current source (2026-08-25, spec readiness check):
+  `alpha=1` resolves to 1 while `alpha=1.0` resolves to 255; `alpha=300.0` and
+  `alpha=-5` pass through unconverted and unvalidated; `min_alpha=0.2` is never
+  converted. A user `alpha=1` travels in the shape style's kwargs and reaches *both*
+  style classes — fully opaque under geopandas, ~0.4% opaque under datashader — so
+  user story 11's cross-backend divergence is demonstrated, not merely inferred.
+- `alpha` is not a field on the shared shape style; it is declared separately on the
+  geopandas geometry style and the datashader style. The two contracts therefore do
+  not share a field, and `edgealpha` exists only on the geopandas side — so the
+  boundary fix and the alpha fix cannot leak into one another.
 - The full decision trail, including declined alternatives (documenting ints as raw
   datashader units; keeping the boundary re-coding with a sort fix), lives in the
   triage map at `../plotting-review-triage/map.md` and its resolved tickets 03

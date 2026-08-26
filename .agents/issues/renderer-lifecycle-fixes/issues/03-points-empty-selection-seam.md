@@ -21,17 +21,27 @@ spec's third linked ticket.
 
 **Skills:** `sidus-dataflow-management`, `sidus-exception`
 
-**Status:** ready-for-agent
+**Status:** done (2026-08-25)
 
-- [ ] Identical points data and `where` filter render the same whether the element
+- [x] Identical points data and `where` filter render the same whether the element
       is one partition or two partitions with all matching rows in partition 1
       (the triage probe saw the two-partition case silently skipped), pinned in the
       spatial-plots test suite with visible-alpha assertions.
-- [ ] A selection empty in every partition draws nothing and does not crash, with
+- [x] A selection empty in every partition draws nothing and does not crash, with
       and without `column` (the no-column case crashed with
       `ValueError: Axis limits cannot be NaN or Inf` when the guard was bypassed).
-- [ ] The empty-selection warning routes through the sidus warning transport and is
+- [x] The empty-selection warning routes through the sidus warning transport and is
       pinned with `caplog` on logger `sidus`.
-- [ ] No `head`/`len`/count call is added to `PointsLayer._get_renderers`; resolve
+- [x] No `head`/`len`/count call is added to `PointsLayer._get_renderers`; resolve
       time gains no new eager pass over the dask frame.
-- [ ] Targeted pytest and ruff pass warnings-clean.
+- [x] Targeted pytest and ruff pass warnings-clean.
+
+## Comments
+
+- 2026-08-25 (implementation): the short-circuit landed inside
+  `compute_canvas_size`, the pass that produces the point count today — the count
+  is computed first, a zero count skips the bounds compute, and
+  `DatashaderRender.render()` returns before drawing with a
+  `WARN.EMPTY_SELECTION` message on the sidus logger naming the element (renderers
+  now carry `element_id`). The points-render-cost fused-compute restructure can
+  fold the count into its single `dd.compute` at this same seam.

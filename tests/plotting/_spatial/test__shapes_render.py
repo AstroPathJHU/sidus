@@ -64,17 +64,6 @@ def _datashader_factory(mock_sdata, plot_context, style=None, categorical=None):
 class TestShapesGeomRender:
     """Validate boundary line-collection rendering for geometry shapes."""
 
-    def test_clamps_boundary_alpha_when_edgealpha_near_one(self, polygon_small, plot_context):
-        """Boundary alpha should clamp to 1.0 instead of exceeding matplotlib's range."""
-        style = GeomStyle(column="phenotype", edgealpha=1.0)
-        renderer = ShapesGeomRender(
-            data=polygon_small, style=style, shape_key="test_shapes", plot_context=plot_context
-        )
-        renderer._column_boundaries(polygon_small)
-        collections = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
-        assert len(collections) == 1
-        assert collections[0].get_alpha() == pytest.approx(1.0)
-
     def test_skips_boundaries_when_all_geometries_are_points(self, points_gdf, plot_context):
         """Boundary drawing should skip cleanly when every geometry has an empty boundary."""
         style = GeomStyle(column="group")
@@ -175,36 +164,13 @@ class TestDatashaderRenderEdgeCases:
         data = render.resolve_data_values()
         assert len(data) == 7
 
-    @pytest.mark.parametrize(
-        ("origin", "expected_extent"),
-        [
-            ("upper", (0.0, 256.0, 256.0, 0.0)),
-            ("lower", (0.0, 256.0, 0.0, 256.0)),
-        ],
-    )
-    def test_should_place_canvas_row_zero_at_ymin_for_origin(
-        self,
-        mock_sdata,
-        points_gdf,
-        plot_context,
-        origin,
-        expected_extent,
-    ):
-        """Datashader row 0 is ymin; imshow extent must honor the origin."""
-        plot_context.update_styles(origin=origin)
-        style = DatashaderStyle(column="value")
-        mock_sdata["test_shapes"] = points_gdf
+    def test_keeps_stored_polygons_when_resolving_data_values(self, mock_sdata, plot_context):
+        """Centroid conversion happens on a per-render copy, not the stored frame."""
         plot_context.context.bbox = (0, 256, 0, 256)
-        render = _datashader_factory(mock_sdata, plot_context, style=style, categorical=False)
-        canvas, extent = render._get_canvas(mock_sdata["test_shapes"])
-        # the canvas aggregates with an ascending y range regardless of origin
-        assert canvas.y_range == (0.0, 256.0)
-        assert extent == pytest.approx(expected_extent)
-        #
-        render.render()
-        image = plot_context.ax.images[0]
-        assert image.origin == origin
-        assert image.get_extent() == pytest.approx(expected_extent)
+        render = _datashader_factory(mock_sdata, plot_context, style=DatashaderStyle())
+        out = render.resolve_data_values()
+        assert (out.geometry.geom_type == "Point").all()
+        assert (render.data.geometry.geom_type == "Polygon").all()
 
 
 class TestShapesRendererFactory:

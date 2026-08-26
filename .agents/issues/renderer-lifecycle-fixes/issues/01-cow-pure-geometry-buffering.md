@@ -15,16 +15,16 @@ including declined alternatives, in the spec's first linked ticket.
 
 **Skills:** `sidus-dataflow-management`, `sidus-documentation`
 
-**Status:** ready-for-agent
+**Status:** done (2026-08-25)
 
-- [ ] Spot geometry areas are identical across `show()` → `show()` → `show()` on one
+- [x] Spot geometry areas are identical across `show()` → `show()` → `show()` on one
       `SpatialPlot` (the triage probe saw 4.90 → 19.62 → 44.15; pin it flat), pinned
       in the spatial-plots test suite.
-- [ ] The marker-size resolution methods across the style hierarchy return the frame;
+- [x] The marker-size resolution methods across the style hierarchy return the frame;
       no style method mutates a renderer's stored frame, and the `use_radius=False`
       style-attribute branch keeps its current behavior.
-- [ ] A plain re-show reuses the same renderer objects — a cache-preservation pin
+- [x] A plain re-show reuses the same renderer objects — a cache-preservation pin
       protecting the repr/schema-preview feature.
-- [ ] The `show()` docstring states the snapshot contract.
-- [ ] Existing style tests consume the returned frame; targeted pytest and ruff pass
+- [x] The `show()` docstring states the snapshot contract.
+- [x] Existing style tests consume the returned frame; targeted pytest and ruff pass
       warnings-clean.

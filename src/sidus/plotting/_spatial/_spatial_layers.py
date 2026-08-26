@@ -152,16 +152,13 @@ class PointsLayer(SpatialLayer):
         self.style = PointsStyle.from_inputs(**points_kwargs)
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
-        """Helper method to resolve renderers for all images in the handler."""
-        #
+        """Helper method to resolve renderers for all points elements in the handler."""
         _renderer = self.get_renderer(ehandler, plot_context)
         points_data = ehandler.points.get_points_tables()
         #
         for element_id, panno in points_data.items():
-            if panno.head(n=1).empty:
-                continue
             render_cls = _renderer.resolve_renderer(element_id, panno)
-            if render_cls is not None:
+            if render_cls is not None and render_cls.n_points != 0:
                 self.renderers[element_id] = render_cls
 
     def _show(self) -> None:

@@ -1,15 +1,23 @@
 # pylint: disable=protected-access
 """lifecycle tests for :mod:`sidus.plotting.viz_base`."""
 
+from typing import ClassVar
+
+import dask.dataframe as dd
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
+from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
+from spatialdata.models import PointsModel
 
 from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils._spatial import BBox
 from tests._helpers_tests import _translated_cs
@@ -319,6 +327,32 @@ class TestSpatialPlotShowAndContext:
         assert tuple(viz.plot_context.fig_style.figsize) == (3, 3)
         assert viz.plot_context.fig_style.dpi == 150
 
+    def test_renders_identical_spot_geometry_when_show_repeats(self, mock_sdata_spots):
+        """Repeated show() draws the same buffered spot area instead of compounding."""
+        viz = SpatialPlot(data=mock_sdata_spots, shapes="test_spots")
+        areas = []
+        for _ in range(3):
+            viz.show()
+            renderer = viz._shapes.renderers["test_spots"]
+            areas.append(renderer.resolve_geometries().geometry.area.iloc[0])
+        assert areas == pytest.approx([np.pi * 1.25**2] * 3, rel=0.02)
+
+    def test_keeps_compact_point_geometry_on_renderer_between_shows(self, mock_sdata_spots):
+        """The renderer's stored frame keeps point geometries; buffering is per render."""
+        viz = SpatialPlot(data=mock_sdata_spots, shapes="test_spots")
+        viz.show()
+        viz.show()
+        renderer = viz._shapes.renderers["test_spots"]
+        assert (renderer.data.geometry.geom_type == "Point").all()
+
+    def test_reuses_cached_renderer_objects_when_plain_show_repeats(self, mock_sdata_spots):
+        """A plain re-show keeps renderer objects for the schema-preview workflow."""
+        viz = SpatialPlot(data=mock_sdata_spots, shapes="test_spots")
+        viz.show()
+        first = viz._shapes.renderers["test_spots"]
+        viz.show()
+        assert viz._shapes.renderers["test_spots"] is first
+
     def test_renders_annotation_shapes_when_lname_column_present(self, mock_sdata_anno):
         """Annotation shapes with an lname column should render via AnnoGeomsStyle."""
         viz = SpatialPlot(data=mock_sdata_anno, shapes="test_annotations")
@@ -394,6 +428,70 @@ class TestSpatialPlotShowAndContext:
 
         images_clear.assert_not_called()
 
+    def test_does_not_rebuild_image_renderers_when_added_element_is_not_the_same(
+        self, mock_sdata_image
+    ):
+        """An add_* that widens the auto bbox rebuilds image renderers for the new viewport."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        first = viz._images.renderers["test_hires_image"]
+        first_bbox = viz.plot_context.context.bbox
+
+        viz.add_points("test_points")
+        _, ax = viz.show()
+
+        bbox = viz.plot_context.context.bbox
+        assert bbox.xmin == first_bbox.xmin
+        assert viz._images.renderers["test_hires_image"] is first
+        assert sorted(ax.get_xlim()) == pytest.approx([bbox.xmin, bbox.xmax])
+        assert sorted(ax.get_ylim()) == pytest.approx([bbox.ymin, bbox.ymax])
+
+    def test_reuses_image_renderers_when_re_show_keeps_bbox(self, mock_sdata_image, mocker):
+        """A plain re-show with an unchanged auto bbox keeps cached image renderers."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        first = viz._images.renderers["test_hires_image"]
+        images_clear = mocker.spy(viz._images, "clear_renderers")
+
+        viz.show()
+
+        assert viz._images.renderers["test_hires_image"] is first
+        images_clear.assert_not_called()
+
+    def test_keeps_shapes_renderers_when_added_element_widens_bbox(self, mock_sdata_image):
+        """Shapes renderer caches stay valid when the auto bbox only widens."""
+        viz = SpatialPlot(data=mock_sdata_image, shapes="test_shapes")
+        viz.show()
+        first = viz._shapes.renderers["test_shapes"]
+
+        viz.add_points("test_points")
+        viz.show()
+
+        assert viz._shapes.renderers["test_shapes"] is first
+
+    def test_skips_element_bounds_recompute_when_re_show_keeps_elements(
+        self, mock_sdata, mocker
+    ):
+        """Re-resolution with an unchanged element set reuses cached element bounds."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points")
+        viz.show()
+        bounds_spy = mocker.spy(_annotated, "bbox_from_points_model")
+
+        viz.show()
+
+        bounds_spy.assert_not_called()
+
+    def test_does_not_recompute_bounds_when_added_element(self, mock_sdata_image, mocker):
+        """Adding one element recomputes bounds for it alone; cached bounds are reused."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        viz.show()
+        points_bounds_spy = mocker.spy(_annotated, "bbox_from_points_model")
+        image_bounds_spy = mocker.spy(ImageHandler, "_set_default_bounds")
+        viz.add_points("test_points")
+        viz.show()
+        points_bounds_spy.assert_not_called()
+        image_bounds_spy.assert_not_called()
+
     def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(self, mock_sdata_image):
         """Existing axes cannot be combined with figure creation kwargs."""
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
@@ -448,6 +546,59 @@ class TestSpatialPlotShowAndContext:
         assert len(ax.images) == 1
         assert (ax.images[0].get_array()[..., 3] > 0).any()
         assert "test_points" in viz._points.renderers
+
+    def test_renders_points_when_first_partition_has_no_matching_rows(self, mock_sdata):
+        """A multi-partition selection renders whenever rows match in any partition."""
+        single = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "CD8"})
+        _, single_ax = single.show()
+        assert (single_ax.images[0].get_array()[..., 3] > 0).any()
+
+        points = mock_sdata["test_points"].compute()
+        ordered = pd.concat(
+            [
+                points[points["genes"] != "CD8"],
+                points[points["genes"] == "CD8"],
+            ]
+        ).reset_index(drop=True)
+        n_other = int((points["genes"] != "CD8").sum())
+        split = dd.concat(
+            [
+                dd.from_pandas(ordered.iloc[:n_other], npartitions=1),
+                dd.from_pandas(ordered.iloc[n_other:], npartitions=1),
+            ]
+        )
+        mock_sdata["test_points"] = PointsModel.parse(
+            split, feature_key="genes", instance_key="instance_id"
+        )
+
+        viz = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "CD8"})
+        _, split_ax = viz.show()
+
+        assert len(split_ax.images) == 1
+        assert (split_ax.images[0].get_array()[..., 3] > 0).any()
+        assert np.array_equal(split_ax.images[0].get_array(), single_ax.images[0].get_array())
+
+    def test_draws_nothing_and_warns_when_points_selection_is_empty(self, mock_sdata):
+        """An all-empty points selection draws nothing and names the element."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "missing"})
+
+        _, ax = viz.show()
+
+        assert not ax.images
+
+    def test_draws_nothing_when_points_selection_is_empty_with_column(self, mock_sdata):
+        """An all-empty selection with a colour column draws nothing and does not crash."""
+        viz = SpatialPlot(
+            data=mock_sdata,
+            points="test_points",
+            column="genes",
+            where={"genes": "missing"},
+        )
+
+        _, ax = viz.show()
+
+        assert not ax.images
+        assert not viz._points.renderers
 
     def test_call_points_layer_show_when_points_requested(self, mock_sdata, mocker):
         """Show should call the points layer only when points are requested."""
@@ -547,6 +698,149 @@ class TestSpatialPlotShowAndContext:
         legend = ax.get_legend()
         assert legend is not None
         assert legend._loc == Legend.codes["upper left"]
+
+
+class TestSpatialPlotBoundaryColors:
+    """Column-coloured outlines must agree with the fills they trace."""
+
+    #: Equal fill and edge alpha so the two RGBA arrays are directly comparable.
+    MATCHED_ALPHA: ClassVar[dict[str, float]] = {"alpha": 0.6, "edgealpha": 0.6}
+
+    @staticmethod
+    def _drawn_colors(ax) -> tuple[np.ndarray, np.ndarray]:
+        """Return the polygon fill RGBA and the boundary outline RGBA drawn on ``ax``."""
+        for collection in ax.collections:
+            collection.update_scalarmappable()
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
+        return fills[0].get_facecolors(), outlines[0].get_edgecolors()
+
+    def test_matches_outlines_to_fills_for_non_lexicographic_categories(self, mock_sdata):
+        """A pre-categorised column must colour outlines by its own category order."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs=self.MATCHED_ALPHA,
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert np.allclose(fills, outlines)
+
+    def test_matches_outlines_to_fills_for_string_column(self, mock_sdata):
+        """The previously safe plain-string column must keep agreeing."""
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs=self.MATCHED_ALPHA,
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert np.allclose(fills, outlines)
+
+    def test_matches_outlines_to_fills_for_continuous_column(self, mock_sdata):
+        """Continuous outlines must share the fills' full-column normalization."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="score",
+            shapes_kwargs={**self.MATCHED_ALPHA, "categorical": False},
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert np.allclose(fills, outlines)
+
+    def test_keeps_outline_scale_when_a_category_has_no_polygons(self, mock_sdata):
+        """A category drawn only as points must not rescale the polygon outlines."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        without_boundary = shapes["phenotype"] == "Macrophage"
+        shapes.loc[without_boundary, "geometry"] = shapes.loc[
+            without_boundary, "geometry"
+        ].centroid
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs=self.MATCHED_ALPHA,
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert np.allclose(fills, outlines)
+
+    def test_leaves_geometries_with_a_missing_category_unoutlined(self, mock_sdata):
+        """A geometry the fill skips for a missing value must not be outlined."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        shapes.loc[shapes.index[:2], "phenotype"] = None
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs=self.MATCHED_ALPHA,
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert len(outlines) == len(shapes.index) - 2
+        assert np.allclose(fills, outlines)
+
+    def test_normalizes_outlines_over_explicit_vmin_and_vmax(self, mock_sdata):
+        """Explicit colour limits reach the fill, so the outlines must share them."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="score",
+            shapes_kwargs={
+                **self.MATCHED_ALPHA,
+                "categorical": False,
+                "vmin": 0.0,
+                "vmax": 100.0,
+            },
+        )
+
+        _, ax = viz.show()
+
+        fills, outlines = self._drawn_colors(ax)
+        assert np.allclose(fills, outlines)
+
+    @pytest.mark.parametrize("edgealpha", [0.4, 1.0])
+    def test_draws_column_boundaries_at_the_configured_edge_alpha(self, mock_sdata, edgealpha):
+        """Column-coloured boundaries must use ``edgealpha`` unchanged."""
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="phenotype",
+            shapes_kwargs={"edgealpha": edgealpha},
+        )
+
+        _, ax = viz.show()
+
+        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
+        assert len(outlines) == 1
+        assert outlines[0].get_alpha() == pytest.approx(edgealpha)
 
 
 class TestSpatialPlotRepr:

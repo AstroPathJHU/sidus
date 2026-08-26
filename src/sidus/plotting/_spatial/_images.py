@@ -18,6 +18,7 @@ from sidus.tools.elements._elements import ElementRequest, ImagesElement
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils._images import ImageProperties
+from sidus.utils._spatial import BBox
 
 
 @dataclass(repr=False)
@@ -93,7 +94,7 @@ class ImageStyle(SpatialStyleBase):
         )
         bbox = transform_bbox(bbox, tform, inverse=True)
         #
-        viewport_size = plot_context.viewport_size
+        viewport_size = plot_context.fig_style.viewport_size
         scale = None
         previous = None
         #
@@ -175,8 +176,8 @@ class ImageRenderer:
         xmax = x[-1] + dx / 2
         ymin = y[0] - dy / 2
         ymax = y[-1] + dy / 2
-
-        return self.plot_context.axes_style.bounds_to_extent(xmin, xmax, ymin, ymax)
+        bbox = BBox(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
+        return self.plot_context.axes_style.bounds_to_extent(bbox)
 
     def render(self) -> None:
         """Render the image using the current style and plot context."""

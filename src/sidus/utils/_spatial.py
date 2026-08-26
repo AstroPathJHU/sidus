@@ -434,6 +434,16 @@ def bbox_from_points_model(
     return BBox.from_dict({**mins, **maxs})
 
 
+def bbox_from_shapes_model(gdf: GeoDataFrame) -> BBox:
+    """Calculate the bounding box from a GeoDataFrame of shapes.
+
+    Args:
+        gdf: The GeoDataFrame of shapes to calculate the bounding box for.
+    """
+    xmin, ymin, xmax, ymax = gdf.total_bounds
+    return BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+
+
 def _get_bbox_edges(
     min_samples: int, max_samples: int, props: ImageProperties
 ) -> tuple[np.ndarray, np.ndarray]:

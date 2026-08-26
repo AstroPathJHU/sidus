@@ -101,12 +101,19 @@ def _translate_geoms(
     return geom_data
 
 
-def _geom_to_point(geom_data: gpd.GeoDataFrame, *, inplace: bool = True) -> gpd.GeoDataFrame:
-    """Converts the geometry column to points."""
-    if not _is_point(geom_data):
-        if not inplace:
-            geom_data = geom_data.copy()
-        geom_data["geometry"] = geom_data["geometry"].centroid
+def _geom_to_point(geom_data: gpd.GeoDataFrame, *, inplace: bool = False) -> gpd.GeoDataFrame:
+    """Converts the geometry column to points.
+
+    With ``inplace=False`` the centroids land on a returned shallow copy whose
+    non-geometry columns share memory with the input.
+    """
+    if _is_point(geom_data):
+        return geom_data
+    #
+    if not inplace:
+        return geom_data.set_geometry(geom_data["geometry"].centroid)
+    geom_data["geometry"] = geom_data["geometry"].centroid
+    #
     return geom_data
 
 

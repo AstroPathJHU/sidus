@@ -96,8 +96,8 @@ class TestPointsLayer:
         with pytest.raises(ElementLookupError, match="No 'points' found"):
             points_layer.show(ehandler, plot_context)
 
-    def test_should_skip_empty_points_and_render_non_empty(self, mocker):
-        """Points layer should skip empty frames and render non-empty ones."""
+    def test_should_resolve_renderers_for_every_selection(self, mocker):
+        """Points layer defers emptiness to the render path and resolves every frame."""
         points_layer = PointsLayer()
         factory = mocker.Mock()
         mocker.patch.object(points_layer, "get_renderer", return_value=factory)
@@ -114,5 +114,10 @@ class TestPointsLayer:
 
         points_layer.show(ehandler, mocker.Mock())
 
-        factory.resolve_renderer.assert_called_once_with("filled", non_empty)
-        render_instance.render.assert_called_once()
+        factory.resolve_renderer.assert_has_calls(
+            [
+                mocker.call("empty", empty),
+                mocker.call("filled", non_empty),
+            ]
+        )
+        assert render_instance.render.call_count == 2

@@ -22,8 +22,6 @@ from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
 from sidus.tools.query._utils import walk_filtered
 from sidus.tools.spatial import _geom_to_point, _is_point
-from sidus.utils._math import estimate_2d_grid_size
-from sidus.utils._spatial import bbox_from_points_model
 from sidus.utils._utils import _get_std_title
 
 
@@ -304,6 +302,10 @@ class GeomStyle(ShapeStyle):
     """
     class for legend styling when using geopandas plotting.
     """
+    vmin: float | None = None
+    """vmin"""
+    vmax: float | None = None
+    """vmax"""
 
     # pylint: disable=arguments-differ
     def __post_init__(
@@ -320,8 +322,13 @@ class GeomStyle(ShapeStyle):
         if self.edgealpha is None:
             self.edgealpha = self.alpha
 
-    def set_markersize(self, data: dd.DataFrame | GeoDataFrame) -> None:
-        """Hook for point-like geometry styles to resolve marker sizes."""
+    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
+        """Hook for point-like geometry styles to resolve marker sizes.
+
+        Returns the frame unchanged; point-like subclasses return a shallow
+        copy carrying resolved geometry instead of mutating ``data``.
+        """
+        return data
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -415,21 +422,22 @@ class PointsGeomStyle(GeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def _set_markersize_from_radius(self, data: GeoDataFrame) -> None:
+    def _set_markersize_from_radius(self, data: GeoDataFrame) -> GeoDataFrame:
         if self.use_radius:
-            data["geometry"] = data["geometry"].buffer(
-                data.loc[:, "radius"] * self.markerscaling
+            return data.set_geometry(
+                data["geometry"].buffer(data.loc[:, "radius"] * self.markerscaling)
             )
-        else:
-            self.markersize = data.loc[:, "radius"] * self.markerscaling
+        self.markersize = data.loc[:, "radius"] * self.markerscaling
+        return data
 
-    def set_markersize(self, data: GeoDataFrame) -> None:
+    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
         """Buffer geometries by scaled radius when no marker size is set."""
         if self.markersize is not None:
-            return
+            return data
         #
         if "radius" in data.columns:
-            self._set_markersize_from_radius(data)
+            return self._set_markersize_from_radius(data)
+        return data
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -459,35 +467,24 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def set_markersize(self, data: GeoDataFrame) -> None:
-        """Resolve large-cell plotting as centroid points with marker sizes.
-
-        Cell collections at or below the cell-as-points threshold are left as
-        their original geometries. Larger non-point collections are converted
-        to centroid points before using an explicit marker size, radius-scaled
-        marker sizes, or a bounded count-based fallback size.
-        """
+    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
+        """Resolve large-cell plotting as centroid points with marker sizes."""
         # if > 5000 points plot the centroids
         is_point = _is_point(data)
         #
         if not is_point and (len(data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD):
-            return
+            return data
         #
-        if not is_point:
-            _geom_to_point(data)
+        data = data if is_point else _geom_to_point(data)
         #
         if self.markersize is not None:
-            return
+            return data
         #
         if "radius" in data.columns:
-            self._set_markersize_from_radius(data)
-        else:
-            # otherwise, set based on number of geometries
-            # 5 * markerscaling
-            self.markersize = max(
-                0.5,
-                min(10.0, 100.0 / len(data.index) * self.markerscaling),
-            )
+            return self._set_markersize_from_radius(data)
+        # otherwise, set based on number of geometries (5 * markerscaling)
+        self.markersize = max(0.5, min(10.0, 100.0 / len(data.index) * self.markerscaling))
+        return data
 
 
 @dataclass(repr=False)
@@ -683,45 +680,6 @@ class DatashaderStyle(ShapeStyle):
             f"instance, or a dict, got {type(val)}."
         )
         raise ValueError(spread_error_msg)
-
-    def compute_canvas_size(
-        self,
-        data: dd.DataFrame | GeoDataFrame,
-        bounds: tuple[float, float, float, float] | None = None,
-    ) -> tuple[tuple[int, int], tuple[float, float, float, float]]:
-        """Dynamically compute the canvas size for Datashader plots.
-
-        Based on the spatial bounds of the data and the scale factor.
-
-        Args:
-            data: The input data to compute the canvas size for.
-            bounds: Optional ``(xmin, ymin, xmax, ymax)`` total bounds. When ``None`` the
-                bounds are taken from the data. The bounds are passed during repr pretty
-                to avoid computing the bounds during print.
-
-        Returns:
-            tuple of plot width and height and the bounds as ``(xmin, xmax, ymin, ymax)``.
-        """
-        if isinstance(data, GeoDataFrame):
-            if bounds is None:
-                bounds = data.total_bounds
-            n_points = len(data.index)
-        else:
-            if bounds is None:
-                bbox = bbox_from_points_model(data)
-                bounds = (bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
-            partition_sizes = data.map_partitions(len).compute()
-            n_points = partition_sizes.sum()
-
-        return estimate_2d_grid_size(
-            n_points=n_points,
-            total_bounds=bounds,
-            method=self.canvas_scaling_method,
-            resolution=self.resolution,
-            exponent=self.canvas_exponent,
-            max_count=self.max_points,
-            maintain_aspect=self.maintain_aspect,
-        ), (bounds[0], bounds[2], bounds[1], bounds[3])
 
     def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""
