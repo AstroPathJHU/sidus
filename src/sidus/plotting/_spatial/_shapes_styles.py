@@ -346,6 +346,17 @@ class GeomStyle(ShapeStyle):
         )
         return kwargs
 
+    def to_edge_kwargs(self) -> dict[str, Any]:
+        """Update the edge kwargs and dump them to a dictionary for downstream."""
+        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.lw}
+        #
+        if self.style.color is not None:
+            edge_kwargs["color"] = self.style.color
+        else:
+            edge_kwargs["cmap"] = self.style.cmap
+        #
+        return edge_kwargs
+
 
 @dataclass(repr=False)
 class AnnoGeomsStyle(GeomStyle):

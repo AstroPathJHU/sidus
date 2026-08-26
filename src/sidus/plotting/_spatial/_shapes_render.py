@@ -122,7 +122,9 @@ class ShapesGeomRender:
         vmax = vmax if self.style.vmax is None else self.style.vmax
         return values, (vmin, vmax)
 
-    def _column_boundaries(self, data: GeoDataFrame) -> None:
+    def _column_boundaries(
+        self, data: GeoDataFrame, groups: Any, span: tuple[Any, Any]
+    ) -> None:
         """Plot boundaries coloured by the same coding the fills use.
 
         Each boundary line takes its own geometry's colour value, normalized
@@ -132,8 +134,6 @@ class ShapesGeomRender:
         colour value are left unoutlined rather than drawn at the low end of
         the scale.
         """
-        groups, span = self._column_values_and_span(data)
-        #
         lines = []
         colors = []
         for geom, group in zip(data.geometry, groups, strict=True):
@@ -172,17 +172,11 @@ class ShapesGeomRender:
             return
         #
         if self.style.resolved_column:
-            self._column_boundaries(data)
+            groups, span = self._column_values_and_span(data)
+            self._column_boundaries(data, groups, span)
             return
         #
-        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.lw}
-        #
-        if self.style.color is not None:
-            edge_kwargs["color"] = self.style.color
-        else:
-            edge_kwargs["cmap"] = self.style.cmap
-        #
-        data.boundary.plot(ax=self.plot_context.ax, **edge_kwargs)
+        data.boundary.plot(ax=self.plot_context.ax, **self.style.to_edge_kwargs())
 
     def render(self) -> None:
         """Plot the geometries on the axis."""
