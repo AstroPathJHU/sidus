@@ -8,10 +8,42 @@ grilling tickets — read the linked ticket before starting an implementation ti
   pure buffering makes `render()` idempotent; repeated `show()` renders identical
   geometry. Full renderer clears and transform-first were considered and declined.
 - [Auto-bbox lifecycle](../plotting-review-triage/issues/02-bbox-lifecycle.md):
-  a bbox-delta check at the resolve seam clears only the viewport-dependent
-  image/labels renderers; granular per-layer clears are a designed feature and stay.
+  **superseded 2026-08-26.** The triage's bbox-delta-clear ruling was a misread of
+  Ben's position and did not land. What landed instead: the resolved `SpatialContext`
+  is the single owner of a plot's spatial extent, managed by the element handler and
+  merely read by `SpatialPlot`. Read ticket 02 in this effort for the shipped design
+  and its open decisions; the triage ticket records only the superseded reasoning.
+  Granular per-layer clears remain a designed feature.
 
 Vocabulary (renderer, resolved state, viewport, auto bbox, plot schema) is defined in
 `.agents/CONTEXT.md`. Constraints carried over from the triage map: root causes only,
 no downstream guards; renderer caches deliberately survive plain re-show; every
 verification command goes through `uv run`; warnings are errors in pytest.
+
+## Standing design ruling (Ben, 2026-08-26)
+
+The element handler is the primary spatial context manager. Spatial state — coordinate
+system, bbox, element bounds — lives on the resolved `SpatialContext` that the handler
+manages; `SpatialPlot` reads it and never caches, keys, or reconciles a copy of it.
+Do not add context-management logic to the plotting module to compensate for something
+the handler should own; fix it at the handler seam instead. This ruling overrides any
+earlier ticket text in this effort or in the triage that puts spatial bookkeeping
+inside `SpatialPlot`.
+
+## Post-implementation state (2026-08-26)
+
+The effort's three tickets landed and were then reworked by Ben's bbox-lifecycle
+refactor (commit `1ba6826` and follow-ups). All three tickets were re-reviewed against
+the working tree on 2026-08-26; two reopened a criterion each:
+
+- Ticket 01 — purity holds; the `show()` snapshot-contract docstring was never
+  written and is re-opened.
+- Ticket 02 — rewritten to the shipped context-ownership design; three open decisions
+  recorded (auto bbox no longer widens after `add_*`; `.agents/CONTEXT.md` vocabulary
+  stale; bbox-delta clear intentionally absent).
+- Ticket 03 — the empty-selection seam moved onto the renderer's cached point count;
+  the sidus empty-selection warning regressed to an unused constant and its test to a
+  vacuous pin. Re-opened.
+
+Blocking defects introduced by the refactor are recorded in
+`../plotting-review-triage/map.md` under "Regressions found post-implementation".

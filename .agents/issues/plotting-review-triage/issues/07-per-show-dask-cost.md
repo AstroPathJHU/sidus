@@ -80,3 +80,15 @@ drop from 3 to 1-2. Hand-off effort: `.agents/issues/points-render-cost/`.
   ruled: fusing bounds with the count requires an additive fused entry point on the
   shared points-bounds helper, widening this ruling's `src/sidus/plotting/` fence by
   that one helper. Both are recorded in `../../points-render-cost/spec.md`.
+
+- 2026-08-26 (post-implementation): part of this ruling landed inside Ben's
+  bbox-lifecycle refactor rather than through the `points-render-cost` hand-off.
+  `DatashaderStyle.compute_canvas_size` was deleted; `DatashaderRender` now owns
+  `n_points` and `_cached_bounds` and caches both for its lifetime, and the repr reads
+  the cached count instead of recounting. Two sub-decisions are **not** satisfied and
+  remain work for `points-render-cost/issues/01`: the count and the bounds are still
+  two separate `dd.compute` executions rather than one fused pass, and `n_points`
+  counts the renderer's stored frame, not the null-dropped frame the render path
+  draws — the opposite of the "repr reports the rendered frame" ruling in that
+  ticket's comments. The resolve-time bounds sub-decision is moot: bounds are now
+  cached on the shared context and computed once per plot.

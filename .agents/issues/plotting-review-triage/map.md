@@ -84,6 +84,61 @@ Implementation of the accepted fixes is a hand-off beyond this map.
   [ticket 11](issues/11-points-empty-first-partition-skip.md); resolve-time bounds
   evidence and a cached-bounds work item recorded on `renderer-lifecycle-fixes` 02.
 
+## Post-implementation state (2026-08-26)
+
+The 01/02/11 and 03 hand-offs were implemented, then reworked by Ben's bbox-lifecycle
+refactor (commit `1ba6826` and follow-ups `9067f57`, `37f1669`). Each affected ticket
+above carries a dated comment; the ones that change a decision recorded on this map:
+
+- **Ticket 02's ruling is superseded.** The bbox-delta clear was a misread and never
+  landed. The shipped design makes the resolved `SpatialContext` the sole owner of a
+  plot's spatial extent, managed by the element handler and only read by
+  `SpatialPlot`. Standing ruling recorded on
+  `../renderer-lifecycle-fixes/spec.md`.
+- **Ticket 01's `_resolve_renderers` reference is stale** — that entry point was
+  removed, so the repr/schema-preview workflow is now post-show only.
+- **Ticket 07 landed partially and early**, inside the refactor rather than through
+  `points-render-cost`; the fused single-pass compute and the "repr reports the
+  rendered frame" ruling are still outstanding there.
+- **Structural item 2 landed after being ruled out of scope.** `bounds_to_extent`
+  now takes a `BBox` argument object rather than four floats — one of the four
+  structural cleanups Ben ruled beyond this effort. Recorded, not objected to; the
+  Out-of-scope entry below is amended accordingly.
+
+### Regressions found post-implementation
+
+Verified against the working tree on 2026-08-26 (targeted pytest + fixture-backed
+probes). None of these are triage decisions — they are defects the refactor
+introduced, listed here because they block the pinning tests this map handed off:
+
+1. `GeomStyle.to_edge_kwargs()` reads `self.style.edgealpha` / `.lw` / `.color` /
+   `.cmap` on the style itself, which has no `.style`. Every polygon shapes render
+   without a colour column raises `AttributeError`. Fix: drop the `.style`.
+   Owning ticket: `../colour-fixes/issues/01-boundary-colours-reuse-fill-coding.md`.
+2. `PlotContext.update_spatial_context()` reads `self._plot_context.context` on a
+   `PlotContext`, which has no `_plot_context`. `show(bbox=...)` and
+   `show(coordinate_system=...)` — both newly accepted kwargs — raise
+   `AttributeError`. Fix: `self.context`. Owning ticket:
+   `../renderer-lifecycle-fixes/issues/02-bbox-delta-viewport-invalidation.md`.
+3. `tests/plotting/_spatial/test__shapes_render.py::TestShapesGeomRender::test_skips_boundaries_when_all_geometries_are_points`
+   still calls `_column_boundaries(data)`; the method now takes `(data, groups, span)`.
+4. `test_draws_nothing_and_warns_when_points_selection_is_empty` lost its `caplog`
+   assertion but kept "and warns" in its name — vacuous. `WARN.EMPTY_SELECTION` has
+   no caller in `src/`.
+5. Coverage lost, not replaced: `test_should_place_canvas_row_zero_at_ymin_for_origin`
+   was deleted with `compute_canvas_size`. Nothing now pins that the datashader canvas
+   aggregates over ascending y while the imshow extent honours `origin` — the ADR 0006
+   origin contract. `DatashaderRender._get_canvas` still implements it.
+6. Dead code: `SpatialPlot._clear_renderers()` has no caller;
+   `DatashaderRender._get_canvas`'s `n_points == 0` branch is unreachable from the
+   layer path.
+
+Undecided behaviour change worth a ruling, not a defect: element parsing now calls
+`_validate_coordinate_system` for every non-table element
+(`tools/elements/_request_parsers.py`), so a requested coordinate system missing from
+an element raises at parse time. No ticket covers it and no test exercises it,
+though the existing element/handler suites (276 tests) stay green.
+
 ## Not yet specified
 
 - No outstanding fog. All identified pinning tests are specified in their tickets
@@ -111,6 +166,8 @@ Implementation of the accepted fixes is a hand-off beyond this map.
   [Structural cleanups worth doing](issues/09-structural-smells.md) (factory branch
   hoist, `BBox` argument object, layer dict dispatch, backend `Literal`
   deduplication): ruled beyond this effort by Ben; a fresh cleanup effort if ever
-  wanted.
+  wanted. Amended 2026-08-26: the `BBox` argument object landed anyway inside the
+  bbox-lifecycle refactor (`SpatialAxes.bounds_to_extent(bbox)`); the other three
+  remain out of scope.
 - Labels rendering — has its own spec at `.agents/issues/labels-rendering/spec.md`.
 - Tutorial/notebook and docs updates.

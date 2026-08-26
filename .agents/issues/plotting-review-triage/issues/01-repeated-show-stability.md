@@ -71,3 +71,17 @@ feature); the ~12 `set_markersize` call sites in `test__shapes_styles.py` switch
 the returned frame. Existing clear-spy tests stand unchanged.
 
 ## Comments
+
+- 2026-08-26 (post-implementation): the CoW-purity decision holds in the shipped
+  tree and was extended to `tools.spatial._geom_to_point` (now `inplace=False` by
+  default), so the datashader path no longer centroid-mutates the renderer's stored
+  frame either. Two details in this ruling are now stale:
+  - `_resolve_renderers` — cited here as "the intended builder entry point" for
+    extending the repr/schema-preview workflow — was removed in the 2026-08-26
+    refactor and replaced by an uncalled `SpatialPlot._clear_renderers`. Nothing
+    builds renderers before a `show()` any more, and
+    `test_pretty_repr_resolves_without_loading_image_data` now pins that a repr
+    builds none. The schema-preview workflow is therefore post-show only. The
+    cache-preservation argument for *not* clearing on rebuild is unaffected.
+  - The `show()` snapshot-contract docstring this ruling asked for was never
+    written; re-opened on `renderer-lifecycle-fixes/issues/01`.

@@ -66,3 +66,28 @@ build passes are not this ticket — they moved to
 - [ ] Rendered output identical before and after (existing points smoke tests
       unchanged).
 - [ ] Targeted pytest and ruff pass warnings-clean.
+
+## Comments
+
+- 2026-08-26: this ticket was partially pre-empted by Ben's bbox-lifecycle refactor
+  (commit `1ba6826`). Already landed: `DatashaderStyle.compute_canvas_size` deleted;
+  `DatashaderRender` owns `n_points` and `_cached_bounds`, both cached for the
+  renderer's lifetime; `_get_canvas` reuses them; the repr reads the cached count via
+  `_get_canvas_size(plot_context.context.bbox)`, so it keeps estimating against the
+  live context bbox and never sees the cached element bounds (that sub-ruling is
+  satisfied). Still outstanding, unchanged in intent:
+  - **The fused compute.** The count (`map_partitions(len).compute().sum()`) and the
+    bounds (`bbox_from_points_model`) are still two separate graph executions, and the
+    count runs at *resolve* time now (`PointsLayer._get_renderers` gates on
+    `n_points != 0`) while the bounds run at first render. The additive fused entry
+    point on the shared points-bounds helper has not been added.
+  - **The repr reports the rendered frame.** `n_points` counts `self.data`, the
+    renderer's stored frame — not `resolve_data_values()`'s null-dropped frame. For a
+    partially-null colour column the canvas is still sized from the stored count, the
+    behaviour Ben ruled against. Note this now also feeds the empty-selection gate,
+    so changing which frame is counted changes when a renderer is dropped: plan the
+    two together with
+    `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`.
+  - **The empty-selection short-circuit** moved out of canvas sizing into
+    `_get_renderers`; `_get_canvas`'s zero branch is now unreachable from the layer
+    path. Re-read both before planning the fusion.

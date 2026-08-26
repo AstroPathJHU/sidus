@@ -64,3 +64,18 @@ Pin for the hand-off: `add_*` widening the union bbox clears image renderers and
 re-shown extent reflects the new union.
 
 ## Comments
+
+- 2026-08-26 (Ben, superseded): this ruling was a misread of Ben's position and the
+  bbox-delta clear it specifies was never implemented. The shipped design instead
+  makes the resolved `SpatialContext` the single owner of a plot's spatial extent,
+  managed by the element handler: `SpatialPlot._resolve()` pushes its
+  `PlotContext.context` back into the resolver and builds every `ElementHandler`
+  against that same object, so bounds caching and coordinate-system invalidation live
+  on the context rather than in the plotting module. The confirmed fact recorded above
+  — that `resolve()` returns a fresh `SpatialContext` per call — is still true of the
+  resolver, but no longer describes the plot path, which deliberately reuses one.
+  Consequence to note when reading this ticket's census: with the context reused, the
+  auto bbox is frozen after the first `show()`, so the images/labels staleness this
+  ruling was written to fix cannot occur — and neither can the widening it assumed.
+  Live design, criteria, and open decisions:
+  `../../renderer-lifecycle-fixes/issues/02-bbox-delta-viewport-invalidation.md`.

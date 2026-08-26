@@ -71,3 +71,11 @@ Hand-off: `.agents/issues/renderer-lifecycle-fixes/issues/03-points-empty-select
 pinning tests owned by `tests/plotting/test_spatial_plots.py`.
 
 ## Comments
+
+- 2026-08-26 (post-implementation): the `head(n=1)` pre-check is gone and the
+  multi-partition defect is fixed and pinned. The seam moved once more in the
+  2026-08-26 refactor: emptiness is now decided in `PointsLayer._get_renderers` from
+  `DatashaderRender.n_points`, and a zero-count selection yields no renderer at all.
+  The sidus warning this ruling asked for regressed — `WARN.EMPTY_SELECTION` has no
+  caller and its test kept the name but lost the `caplog` assertion. Re-opened on
+  `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`.

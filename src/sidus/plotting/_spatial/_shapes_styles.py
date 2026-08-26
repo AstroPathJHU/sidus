@@ -348,12 +348,12 @@ class GeomStyle(ShapeStyle):
 
     def to_edge_kwargs(self) -> dict[str, Any]:
         """Update the edge kwargs and dump them to a dictionary for downstream."""
-        edge_kwargs = {"alpha": self.style.edgealpha, "lw": self.style.lw}
+        edge_kwargs = {"alpha": self.edgealpha, "lw": self.lw}
         #
-        if self.style.color is not None:
-            edge_kwargs["color"] = self.style.color
+        if self.color is not None:
+            edge_kwargs["color"] = self.color
         else:
-            edge_kwargs["cmap"] = self.style.cmap
+            edge_kwargs["cmap"] = self.cmap
         #
         return edge_kwargs
 

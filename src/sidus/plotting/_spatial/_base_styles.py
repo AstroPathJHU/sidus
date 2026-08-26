@@ -573,12 +573,12 @@ class PlotContext:
         """Update the plot context."""
         if bbox is None and coordinate_system is None:
             return
-        if self._plot_context.context is None:
-            self._plot_context.context = SpatialContext()
+        if self.context is None:
+            self.context = SpatialContext()
         if bbox is not None:
-            self._plot_context.context.bbox = bbox
+            self.context.bbox = bbox
         if coordinate_system is not None:
-            self._plot_context.context.coordinate_system = coordinate_system
+            self.context.coordinate_system = coordinate_system
 
     def viewport_differs(self, ax: Axes | None, fig_kwargs: Mapping[str, Any]) -> bool:
         """Whether an external axes' figure implies a different viewport size."""

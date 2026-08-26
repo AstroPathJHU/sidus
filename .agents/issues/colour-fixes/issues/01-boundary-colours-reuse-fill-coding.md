@@ -19,7 +19,7 @@ and `03` per the spec's coordination decision.
 
 **Skills:** None
 
-**Status:** done
+**Status:** done — one regression open (2026-08-26, see Comments)
 
 - [x] Through the real `SpatialPlot` → `show()` seam with the synthetic fixtures,
       per-geometry fill RGBA equals outline RGBA for a categorical column with
@@ -29,6 +29,8 @@ and `03` per the spec's coordination decision.
       and continuous columns; no autoscale from the boundary subset remains.
 - [x] Column-coloured boundaries render at the configured edge alpha unchanged,
       pinned through the `SpatialPlot` -> `show()` seam.
+- [ ] The **no-column** boundary path still draws. Regressed 2026-08-26 by the
+      `to_edge_kwargs` extraction — see Comments; blocks every default polygon plot.
 - [x] The existing shapes-render test pinning the boundary-alpha clamp is deleted.
       Without the `+ 0.1` nudge it still passes while asserting nothing; the edge
       alpha pin above replaces it.
@@ -46,3 +48,29 @@ and `03` per the spec's coordination decision.
   "outline colour equals fill colour" contract rather than extending it.
 - 2026-08-25: landed alone, not as the unit with tickets `02` and `03` that the spec's
   coordination decision calls for — those remain open on this branch.
+- 2026-08-26 (review of the 2026-08-26 refactor and follow-ups): the ticket's own
+  contract still holds — the column boundary path takes its codes from the column's
+  categorical codes, pins `Normalize(*span)` to the fill's range, honours explicit
+  `vmin`/`vmax`, skips missing categories, and draws at `edgealpha` with no nudge.
+  Three things changed around it:
+  - **`vmin` / `vmax` were promoted from loose kwargs to declared `GeomStyle` fields**
+    (commits `9067f57`, `37f1669`) and are re-emitted by `GeomStyle.to_kwargs()`. That
+    is a wider change than this ticket asked for — it moves two user kwargs onto the
+    style's public surface — but it is the coherent home for them given
+    `_column_values_and_span` reads `self.style.vmin/vmax`. Recorded as accepted; the
+    field docstrings are currently the placeholder text `"""vmin"""` / `"""vmax"""`
+    and need real ones (this effort's `sidus-documentation` standard).
+  - **`_column_boundaries` now takes `(data, groups, span)`** instead of computing the
+    span itself; the caller `_plot_boundaries` computes it. The private-seam test
+    `tests/plotting/_spatial/test__shapes_render.py::TestShapesGeomRender::test_skips_boundaries_when_all_geometries_are_points`
+    still calls the old one-argument signature and now fails with `TypeError`. The
+    spec's testing decision says not to extend the private-seam pattern; updating this
+    surviving test to the new signature — or replacing it with a `SpatialPlot` ->
+    `show()` pin — is the outstanding work.
+  - **The no-column boundary path is broken.** `GeomStyle.to_edge_kwargs()`
+    (`_shapes_styles.py`, added in `37f1669`) reads `self.style.edgealpha`,
+    `self.style.lw`, `self.style.color`, `self.style.cmap` — but `self` *is* the
+    style, which has no `.style` attribute. Every polygon shapes render without a
+    colour column raises `AttributeError: 'CellsPolygonGeomStyle' object has no
+    attribute 'style'`. Confirmed by fixture-backed probe and by three failing tests
+    in `tests/plotting/test_spatial_plots.py`. Fix is `self.` on all four reads.

@@ -1,6 +1,6 @@
 # Colour fixes
 
-Status: ready-for-agent
+Status: in-progress (ticket 01 landed; 02 and 03 open)
 
 Implement the accepted colour-contract fixes from the 2026-08-25 plotting review
 triage, together with the renderer-factory restructuring they share code with. The
@@ -195,6 +195,38 @@ unpredictably:
   `../scheme-classification/spec.md`.
 - Renderer lifecycle fixes — their own effort at `../renderer-lifecycle-fixes/`.
 - Tutorial, notebook, and documentation updates.
+
+## Amendments (2026-08-26)
+
+Ben's bbox-lifecycle refactor (commit `1ba6826` and follow-ups) landed on top of
+ticket 01 and touched this effort's ground. Recorded so a later agent does not read
+the original text as still current:
+
+- **The scope fence widened, by ruling not by drift.** Ticket 01's own edits stayed
+  inside `src/sidus/plotting/`. The refactor around it did not: `tools/spatial.py`
+  (`_geom_to_point` defaults to `inplace=False` and returns a copy),
+  `tools/handlers/_annotated.py` (`bbox_from_shapes_model`),
+  `utils/_spatial.py` (new `bbox_from_shapes_model`), and
+  `tools/elements/_request_parsers.py` (a `_validate_coordinate_system` call at
+  non-table element parse). Ticket 03's stricter inherited fence — "no edits to
+  `tools/handlers/`, `utils/_utils.py`, or `tools/_colors.py`" — is unchanged and
+  still applies to that ticket; it was not the thing that moved.
+- **`vmin` / `vmax` are now declared `GeomStyle` fields**, not loose kwargs. Ticket
+  02's note that "`alpha` is not a field on the shared shape style" still holds for
+  alpha, but the same reasoning no longer applies to `vmin`/`vmax`. Their field
+  docstrings are placeholders and need writing.
+- **`DatashaderStyle.compute_canvas_size` no longer exists.** It was deleted and its
+  work moved onto `DatashaderRender` (`n_points`, `_cached_bounds`, `_get_canvas_size`).
+  Ticket 03 does not reference it, but any agent picking up ticket 02 will be editing
+  the same style classes the refactor just reshaped — re-read them before planning.
+- **Ticket 01's "lands as one unit" coordination decision is spent.** Ticket 01
+  landed alone; 02 and 03 remain. Land 02 and 03 together if convenient, but the
+  factory has already been reworked once, so the original rationale no longer binds.
+- **New unrelated behaviour to be aware of when testing this effort:** the no-column
+  geopandas boundary path currently raises `AttributeError` (`GeomStyle.to_edge_kwargs`
+  reads `self.style.*` instead of `self.*`). Any `SpatialPlot` -> `show()` pin written
+  for tickets 02/03 that draws polygon shapes without a colour column will fail until
+  that is fixed.
 
 ## Further Notes
 

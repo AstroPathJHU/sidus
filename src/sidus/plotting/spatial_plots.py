@@ -241,6 +241,16 @@ class SpatialPlot:
         Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
         It will return if already set and not consumed by a show. The handler is
         rebuilt once after each show and anytime a layer or setting updates.
+
+        Spatial context is carried though, the bbox is not re-resolved from spatial
+        elements and the coordinate system is not updated for elements that are in
+        the coodinate system, elements without a coordinate system are rejected with
+        an error in the resolver. The resolved context is taken to be resolved,
+        updating when a new layer is added would be ambigious and create multiple
+        diverging paths. Changing the coordinate system or bbox after the first
+        resolution should be deliberate and done through the update_styles method.
+        resetting the context can be done by setting the plot_context.context to None,
+        (or either bbox and coordinate system).
         """
         if not self._resolved_consumed and self.ehandler is not None:
             return
@@ -259,12 +269,6 @@ class SpatialPlot:
             self._plot_context.context.bbox = bbox
         #
         self._resolved_consumed = False
-
-    def _clear_renderers(self) -> None:
-        """Clear renderers for all elements in the handler."""
-        for element_type in self._element_types_to_plot:
-            layer = self._layer_for_element_type(element_type)
-            layer.clear_renderers()
 
     def _update_styles(
         self,

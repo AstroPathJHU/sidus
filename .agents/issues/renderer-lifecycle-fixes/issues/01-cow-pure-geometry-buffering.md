@@ -15,7 +15,7 @@ including declined alternatives, in the spec's first linked ticket.
 
 **Skills:** `sidus-dataflow-management`, `sidus-documentation`
 
-**Status:** done (2026-08-25)
+**Status:** in-progress (2026-08-26 — one criterion re-opened, see Comments)
 
 - [x] Spot geometry areas are identical across `show()` → `show()` → `show()` on one
       `SpatialPlot` (the triage probe saw 4.90 → 19.62 → 44.15; pin it flat), pinned
@@ -25,6 +25,25 @@ including declined alternatives, in the spec's first linked ticket.
       style-attribute branch keeps its current behavior.
 - [x] A plain re-show reuses the same renderer objects — a cache-preservation pin
       protecting the repr/schema-preview feature.
-- [x] The `show()` docstring states the snapshot contract.
+- [ ] The `show()` docstring states the snapshot contract. **Not delivered** —
+      re-opened 2026-08-26: no `snapshot` wording exists anywhere in
+      `src/sidus/plotting/`, and the pre-refactor tree never had it either, so
+      this was checked without landing rather than lost in the refactor.
 - [x] Existing style tests consume the returned frame; targeted pytest and ruff pass
       warnings-clean.
+
+## Comments
+
+- 2026-08-26 (review of the 2026-08-26 refactor): the purity contract survived the
+  refactor intact. `set_markersize` returns the frame across `GeomStyle`,
+  `PointsGeomStyle`, and `CellsPointsGeomStyle`; `resolve_geometries` consumes the
+  return; the renderer's stored frame keeps point geometries between shows; the
+  cache-preservation pin passes. The refactor extended the same purity ruling one
+  seam further, which this ticket did not ask for but is consistent with it:
+  `tools.spatial._geom_to_point` flipped its default to `inplace=False` and returns
+  `data.set_geometry(centroid)`, so `DatashaderRender.resolve_data_values` no longer
+  centroid-mutates the renderer's stored GeoDataFrame either (pinned by
+  `test_keeps_stored_polygons_when_resolving_data_values`). That edit sits in
+  `src/sidus/tools/`, outside this effort's plotting seam — recorded, not objected to.
+- 2026-08-26 (review): the docstring criterion above was checked but never
+  implemented; it is the only outstanding item on this ticket.
