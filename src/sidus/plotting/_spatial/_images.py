@@ -231,7 +231,9 @@ class ImageRendererFactory:
     def resolve_renderer(self, element_id: str, image_data: DataTree | None = None) -> None:
         """Render one image element onto the provided axis."""
         self.update_style(element_id)
-        image_data = image_data or self.images.get_element(element_id)
+        image_data = (
+            image_data if image_data is not None else self.images.get_element(element_id)
+        )
         self.get_scale(image_data)
         data = self.images.get_image(
             element_id=element_id, channels=self.style.channels, scale=self.style.scale

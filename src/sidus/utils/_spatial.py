@@ -362,14 +362,15 @@ class BBox(NamedTuple):
 
         Both min and max values must be present for an axis to be included in the BBox.
         """
-        return BBox.from_dict(
-            {
-                f"{axis}{stat}": values[axis]
-                for axis in SpatialCONST.SPATIAL_AXES
-                if axis in mins and axis in maxs
-                for stat, values in (("min", mins), ("max", maxs))
-            }
-        )
+        bbox = {
+            f"{axis}{stat}": values[axis]
+            for axis in SpatialCONST.SPATIAL_AXES
+            if axis in mins and axis in maxs
+            for stat, values in (("min", mins), ("max", maxs))
+        }
+        if not np.isfinite(list(bbox.values())).all():
+            return cls()
+        return cls.from_dict(bbox)
 
     @property
     def as_array(self) -> np.ndarray:
@@ -481,7 +482,7 @@ def bbox_from_shapes_model(
 
     Returns:
         The bounding box spanning the shapes; and the number of shapes if
-        ``with_count`` is True.
+        ``with_counts`` is True.
     """
     if column is not None:
         valid = gdf[column].notna()
@@ -490,7 +491,11 @@ def bbox_from_shapes_model(
         geometry = gdf.geometry
 
     xmin, ymin, xmax, ymax = geometry.total_bounds
-    bbox = BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+    bbox = (
+        BBox()
+        if not np.isfinite([xmin, ymin, xmax, ymax]).all()
+        else BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+    )
     if not with_counts:
         return bbox
     return (bbox, valid.sum()) if column is not None else (bbox, len(gdf))

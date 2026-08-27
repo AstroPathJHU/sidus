@@ -125,7 +125,7 @@ class SpatialStyleBase:
 
     @staticmethod
     def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
-        """Merge multiple dictionaries, giving precedence to earlier ones."""
+        """Merge multiple dictionaries, giving precedence to later ones."""
         out = {}
         #
         for config in dicts:
@@ -136,7 +136,7 @@ class SpatialStyleBase:
                     continue
                 if key in ("where", "column", "query") and (
                     (isinstance(value, Query | list | tuple) and not value)
-                    or (isinstance(value, Expr) and value is not None)
+                    or (isinstance(value, Expr) and value is None)
                 ):
                     continue
                 out[key] = value
@@ -257,7 +257,6 @@ class FontSizeStyle:
         ax: Axes,
         tick_id: str,
         color: ColorType | None = None,
-        max_tick: int | None = None,  # noqa: ARG002  # pylint: disable=unused-argument
     ) -> None:
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
@@ -270,19 +269,12 @@ class FontSizeStyle:
         if color is not None:
             ax.tick_params(axis=tick_id, labelcolor=color, color=color)
 
-    def handle_fontsizes(
-        self,
-        ax: Axes,
-        color: ColorType | None = None,
-        xmax_tick: int | None = None,
-        ymax_tick: int | None = None,
-    ) -> None:
+    def handle_fontsizes(self, ax: Axes, color: ColorType | None = None) -> None:
         """Set font sizes for all elements on the given axes."""
         for element in self._used_for:
             if element in ["xticks", "yticks"]:
                 tick_id = element[0]
-                max_tick = xmax_tick if tick_id == "x" else ymax_tick
-                self._handle_tick_fontsize(ax, tick_id, color=color, max_tick=max_tick)
+                self._handle_tick_fontsize(ax, tick_id, color=color)
             else:
                 self._set_fontsize(ax, element, color=color)
 
@@ -524,15 +516,11 @@ class PlotContext:
         facecolor = self.fig_style.facecolor
         return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
 
-    def handle_fontsizes(
-        self, xmax_tick: int | None = None, ymax_tick: int | None = None
-    ) -> None:
+    def handle_fontsizes(self) -> None:
         """Set font sizes for all elements on the current axes."""
         self.create_axes()
         label_color = self._get_label_color()
-        self.axes_style.fontsize_style.handle_fontsizes(
-            self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
-        )
+        self.axes_style.fontsize_style.handle_fontsizes(self.ax, color=label_color)
 
     def toggle_axes_visibility(self) -> None:
         """Toggle axes visibility based on the style setting."""
