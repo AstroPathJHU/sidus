@@ -234,22 +234,29 @@ class SpatialPlot:
         msg = f"Unsupported element type for rendering: {element_type}"
         raise ValueError(msg)
 
+    def _clear_renderers(self) -> None:
+        """Clear renderers for all elements in the handler."""
+        for element_type in self._element_types_to_plot:
+            layer = self._layer_for_element_type(element_type)
+            layer.clear_renderers()
+
     def _resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler.
 
         Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
         It will return if already set and not consumed by a show. The handler is
-        rebuilt once after each show and anytime a layer or setting updates.
+        rebuilt once after each show and anytime a layer or setting updates. The three contexts
+        are aliases for each other, updating a property in one updates the rest. This method
+        ensures that cohesion remains across multiple resolves.
 
-        Spatial context is carried though, the bbox is not re-resolved from spatial
-        elements and the coordinate system is not updated for elements that are in
-        the coodinate system, elements without a coordinate system are rejected with
-        an error in the resolver. The resolved context is taken to be resolved,
-        updating when a new layer is added would be ambigious and create multiple
-        diverging paths. Changing the coordinate system or bbox after the first
-        resolution should be deliberate and done through the update_styles method.
-        resetting the context can be done by setting the plot_context.context to None,
-        (or the `reset_context` switch in `show` or `update_*_styles`).
+        The coordinate system is updated to the resolved context after a resolve, which is the
+        only thing a resolved context can change on its own. Setting the coordinate system to
+        `False` with `update_spatial_context` is what would let the resolver do that, otherwise
+        the resolved context and any updates are pinned to it from changes to the plot context.
+        The best way to update that is through the spatial context update method. The bbox and
+        bounds are cleared if the coordinate system changes, the renderers are also cleared
+        so that any resolved bounds information can be rebuilt. The source for the bounds is
+        set in `show` by `initialize_extent`.
         """
         if not self._resolved_consumed and self.ehandler is not None:
             return
@@ -257,16 +264,12 @@ class SpatialPlot:
         elements, resolved_context = self._resolver.resolve()
         # if the plot context hasn't been set (the first run), then carry the resolved.
         context = self.plot_context.context
+        if context.coordinate_system != resolved_context.coordinate_system:
+            self._clear_renderers()
         context.coordinate_system = resolved_context.coordinate_system
         self.ehandler = ElementHandler(self.sdata, elements, context)
         #
         self._resolved_consumed = False
-
-    def _clear_renderers(self) -> None:
-        """Clear renderers for all elements in the handler."""
-        for element_type in self._element_types_to_plot:
-            layer = self._layer_for_element_type(element_type)
-            layer.clear_renderers()
 
     def _update_styles(
         self,
