@@ -105,39 +105,54 @@ above carries a dated comment; the ones that change a decision recorded on this 
   structural cleanups Ben ruled beyond this effort. Recorded, not objected to; the
   Out-of-scope entry below is amended accordingly.
 
-### Regressions found post-implementation
+### Post-refactor defect sweep (2026-08-26)
 
-Verified against the working tree on 2026-08-26 (targeted pytest + fixture-backed
-probes). None of these are triage decisions — they are defects the refactor
-introduced, listed here because they block the pinning tests this map handed off:
+Verified against the working tree with targeted pytest and fixture-backed probes.
 
-1. `GeomStyle.to_edge_kwargs()` reads `self.style.edgealpha` / `.lw` / `.color` /
-   `.cmap` on the style itself, which has no `.style`. Every polygon shapes render
-   without a colour column raises `AttributeError`. Fix: drop the `.style`.
-   Owning ticket: `../colour-fixes/issues/01-boundary-colours-reuse-fill-coding.md`.
-2. `PlotContext.update_spatial_context()` reads `self._plot_context.context` on a
-   `PlotContext`, which has no `_plot_context`. `show(bbox=...)` and
-   `show(coordinate_system=...)` — both newly accepted kwargs — raise
-   `AttributeError`. Fix: `self.context`. Owning ticket:
-   `../renderer-lifecycle-fixes/issues/02-bbox-delta-viewport-invalidation.md`.
-3. `tests/plotting/_spatial/test__shapes_render.py::TestShapesGeomRender::test_skips_boundaries_when_all_geometries_are_points`
-   still calls `_column_boundaries(data)`; the method now takes `(data, groups, span)`.
-4. `test_draws_nothing_and_warns_when_points_selection_is_empty` lost its `caplog`
-   assertion but kept "and warns" in its name — vacuous. `WARN.EMPTY_SELECTION` has
-   no caller in `src/`.
-5. Coverage lost, not replaced: `test_should_place_canvas_row_zero_at_ymin_for_origin`
-   was deleted with `compute_canvas_size`. Nothing now pins that the datashader canvas
-   aggregates over ascending y while the imshow extent honours `origin` — the ADR 0006
-   origin contract. `DatashaderRender._get_canvas` still implements it.
-6. Dead code: `SpatialPlot._clear_renderers()` has no caller;
-   `DatashaderRender._get_canvas`'s `n_points == 0` branch is unreachable from the
-   layer path.
+**Fixed since.** Two `self.<attr>` typos left by the refactor —
+`GeomStyle.to_edge_kwargs` (broke every polygon render without a colour column) and
+`PlotContext.update_spatial_context` (broke `show(bbox=...)` and
+`show(coordinate_system=...)`) — were fixed by Ben in `94d5ed2`, which also removed the
+dead `SpatialPlot._clear_renderers`. The stale private-seam test
+`test_skips_boundaries_when_all_geometries_are_points` was updated to the new
+`_column_boundaries(data, groups, span)` signature. `tests/plotting` is green (241).
 
-Undecided behaviour change worth a ruling, not a defect: element parsing now calls
-`_validate_coordinate_system` for every non-table element
-(`tools/elements/_request_parsers.py`), so a requested coordinate system missing from
-an element raises at parse time. No ticket covers it and no test exercises it,
-though the existing element/handler suites (276 tests) stay green.
+**Withdrawn, not a defect.** The points empty-selection warning is deliberately gone
+(Ben, 2026-08-26) — one renderer contract, not two; see ticket 11's comment. Its test
+was renamed to drop the "and warns" claim and `WARN.EMPTY_SELECTION` was deleted from
+`src/sidus/logging/_log_constants.py`.
+
+**Open defects**, all on the resolved-context lifecycle and all recorded with probe
+evidence and fix seams on
+`../renderer-lifecycle-fixes/issues/02-bbox-delta-viewport-invalidation.md`:
+clearing `context.bbox` restores the stale cached bounds; clearing
+`context.coordinate_system` leaves it `None` permanently and then crashes shapes and
+points rendering; clearing `plot_context.context` is order-dependent; a first
+`show(bbox=...)` discards the constructor's coordinate system and scale; and deliberate
+bbox / coordinate-system updates never invalidate the viewport-dependent image and
+labels renderers.
+
+**Coverage restored and widened.** `test_should_place_canvas_row_zero_at_ymin_for_origin`
+had been deleted with `compute_canvas_size`. ADR 0006 is now pinned as a whole by
+`tests/plotting/_spatial/test__shapes_render.py::TestDatashaderCanvasDerivesFromElement`:
+the canvas aggregates over the element's extent and is sized from the element's aspect,
+the raster is placed into the viewport through its imshow extent, row 0 is ymin for both
+origins, the cached element extent never becomes the plot bbox, and the repr's
+canvas-size line stays a viewport estimate. Each test gives the element a `0..256`
+extent inside a `x 0..8` by `y 0..2` viewport so element-derived and viewport-derived
+canvases cannot be confused; all seven fail if `_get_canvas` is made viewport-derived.
+
+**Dead branch.** `DatashaderRender._get_canvas`'s `n_points == 0` short-circuit is
+unreachable from the layer path now that `PointsLayer._get_renderers` gates on the
+same count.
+
+**Undecided behaviour change.** Element parsing now calls `_validate_coordinate_system`
+for every non-table element (`tools/elements/_request_parsers.py`). The user-visible
+effect — an element absent from the requested coordinate system is rejected — is
+pinned as of 2026-08-26 in
+`tests/plotting/test_spatial_plots.py::TestSpatialPlotResolvedContext`, but the error
+surfaced is the resolver's generic "could not find any matching elements", which does
+not name the coordinate system as the cause.
 
 ## Not yet specified
 

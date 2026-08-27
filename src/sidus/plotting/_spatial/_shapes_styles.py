@@ -234,10 +234,7 @@ class ShapeStyle(SpatialObjectStyle):
         #
         super().__post_init__()
         #
-        for name, val in [
-            ("datashader", as_datashader),
-            ("geopandas", as_geopandas),
-        ]:
+        for name, val in [("datashader", as_datashader), ("geopandas", as_geopandas)]:
             if val:
                 with sidus_warning():
                     warnings.warn(
@@ -322,7 +319,7 @@ class GeomStyle(ShapeStyle):
         if self.edgealpha is None:
             self.edgealpha = self.alpha
 
-    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
+    def resolve_geometries(self, data: GeoDataFrame) -> GeoDataFrame:
         """Hook for point-like geometry styles to resolve marker sizes.
 
         Returns the frame unchanged; point-like subclasses return a shallow
@@ -352,9 +349,9 @@ class GeomStyle(ShapeStyle):
         #
         if self.color is not None:
             edge_kwargs["color"] = self.color
-        else:
-            edge_kwargs["cmap"] = self.cmap
+            return edge_kwargs
         #
+        edge_kwargs["cmap"] = self.cmap
         return edge_kwargs
 
 
@@ -438,19 +435,16 @@ class PointsGeomStyle(GeomStyle):
     def _set_markersize_from_radius(self, data: GeoDataFrame) -> GeoDataFrame:
         if self.use_radius:
             return data.set_geometry(
-                data["geometry"].buffer(data.loc[:, "radius"] * self.markerscaling)
+                data["geometry"].buffer(data.loc[:, self.RADIUS] * self.markerscaling)
             )
-        self.markersize = data.loc[:, "radius"] * self.markerscaling
+        self.markersize = data.loc[:, self.RADIUS] * self.markerscaling
         return data
 
-    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
+    def resolve_geometries(self, data: GeoDataFrame) -> GeoDataFrame:
         """Buffer geometries by scaled radius when no marker size is set."""
-        if self.markersize is not None:
+        if self.markersize is not None or self.RADIUS not in data.columns:
             return data
-        #
-        if "radius" in data.columns:
-            return self._set_markersize_from_radius(data)
-        return data
+        return self._set_markersize_from_radius(data)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -480,24 +474,27 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     the size will not scale with the coordinate system.
     """
 
-    def set_markersize(self, data: GeoDataFrame) -> GeoDataFrame:
+    def _set_markersize(self, data: GeoDataFrame) -> None:
+        """Set the marker size for cell point elements based on the number of points."""
+        self.markersize = max(0.5, min(10.0, 100.0 / len(data.index) * self.markerscaling))
+
+    def _resolve_from_size(self, data: GeoDataFrame) -> GeoDataFrame:
         """Resolve large-cell plotting as centroid points with marker sizes."""
         # if > 5000 points plot the centroids
-        is_point = _is_point(data)
-        #
-        if not is_point and (len(data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD):
+        as_cells = not _is_point(data) and (
+            len(data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
+        )
+        return data if as_cells else _geom_to_point(data)
+
+    def resolve_geometries(self, data: GeoDataFrame) -> GeoDataFrame:
+        """Resolve large-cell plotting as centroid points with marker sizes."""
+        data = self._resolve_from_size(data)
+        if self.markersize is not None or not _is_point(data):
             return data
-        #
-        data = data if is_point else _geom_to_point(data)
-        #
-        if self.markersize is not None:
+        if self.RADIUS not in data.columns:
+            self._set_markersize(data)
             return data
-        #
-        if "radius" in data.columns:
-            return self._set_markersize_from_radius(data)
-        # otherwise, set based on number of geometries (5 * markerscaling)
-        self.markersize = max(0.5, min(10.0, 100.0 / len(data.index) * self.markerscaling))
-        return data
+        return self._set_markersize_from_radius(data)
 
 
 @dataclass(repr=False)

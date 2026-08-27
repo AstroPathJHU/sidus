@@ -11,7 +11,7 @@ import pytest
 from IPython.lib.pretty import pretty
 from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
-from spatialdata.models import PointsModel
+from spatialdata.models import PointsModel, ShapesModel
 
 from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation
@@ -20,7 +20,7 @@ from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils._spatial import BBox
-from tests._helpers_tests import _translated_cs
+from tests._helpers_tests import _scaled_cs, _translated_cs
 
 
 class TestSpatialPlotRequestLifecycle:
@@ -143,13 +143,13 @@ class TestSpatialPlotRequestLifecycle:
     def test_limits_auto_bbox_to_plotted_types_when_selector_is_partial(
         self, mock_sdata_image
     ):
-        """A shapes-only selector scopes the auto bbox to shapes, not the unrequested image."""
+        """A shapes-only selector scopes the auto bbox to shapes."""
         viz = SpatialPlot(data=mock_sdata_image, shapes="test_shapes")
 
-        viz._resolve()
+        viz.show()
 
         expected_xmax = mock_sdata_image["test_shapes"].total_bounds[2]
-        assert viz.plot_context.context.bbox.xmax == pytest.approx(expected_xmax)
+        assert viz.plot_context.context.bounds.xmax == pytest.approx(expected_xmax)
 
     def test_extends_plotted_types_when_add_points_called(self, mock_sdata_image):
         """add_points widens both the plotted types and the auto bbox to cover points."""
@@ -158,8 +158,8 @@ class TestSpatialPlotRequestLifecycle:
         viz.add_points("test_points")
         assert DataElementType.POINTS in viz._element_types_to_plot
 
-        viz._resolve()
-        bbox = viz.plot_context.context.bbox
+        viz.show()
+        bbox = viz.plot_context.context.bounds
 
         shapes_bounds = mock_sdata_image["test_shapes"].total_bounds
         points_x = mock_sdata_image["test_points"]["x"].compute()
@@ -187,12 +187,11 @@ class TestSpatialPlotDeprecationHandling:
         assert "'shapes_element_id' is deprecated use 'shapes' instead." in caplog.text
         assert "'bb' is deprecated use 'bbox' instead." in caplog.text
 
-        viz._resolve()
+        viz.show()
         assert "test_hires_image" in viz.ehandler.images.element_ids()
         assert "test_shapes" in viz.ehandler.shapes.element_ids()
         #
-        assert viz.ehandler.context.bbox is not None
-        assert viz.ehandler.context.bbox == BBox.from_input((1, 2, 3, 4))
+        assert viz.ehandler.context.bounds == BBox.from_input((1, 2, 3, 4))
 
     def test_map_legacy_cmap_alias_to_image_style(self, mock_sdata_image, caplog):
         """Map deprecated cmap input onto image style colormap handling."""
@@ -334,7 +333,7 @@ class TestSpatialPlotShowAndContext:
         for _ in range(3):
             viz.show()
             renderer = viz._shapes.renderers["test_spots"]
-            areas.append(renderer.resolve_geometries().geometry.area.iloc[0])
+            areas.append(renderer.resolve_data_values().geometry.area.iloc[0])
         assert areas == pytest.approx([np.pi * 1.25**2] * 3, rel=0.02)
 
     def test_keeps_compact_point_geometry_on_renderer_between_shows(self, mock_sdata_spots):
@@ -435,12 +434,12 @@ class TestSpatialPlotShowAndContext:
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.show()
         first = viz._images.renderers["test_hires_image"]
-        first_bbox = viz.plot_context.context.bbox
+        first_bbox = viz.plot_context.context.bounds
 
         viz.add_points("test_points")
         _, ax = viz.show()
 
-        bbox = viz.plot_context.context.bbox
+        bbox = viz.plot_context.context.bounds
         assert bbox.xmin == first_bbox.xmin
         assert viz._images.renderers["test_hires_image"] is first
         assert sorted(ax.get_xlim()) == pytest.approx([bbox.xmin, bbox.xmax])
@@ -578,8 +577,8 @@ class TestSpatialPlotShowAndContext:
         assert (split_ax.images[0].get_array()[..., 3] > 0).any()
         assert np.array_equal(split_ax.images[0].get_array(), single_ax.images[0].get_array())
 
-    def test_draws_nothing_and_warns_when_points_selection_is_empty(self, mock_sdata):
-        """An all-empty points selection draws nothing and names the element."""
+    def test_draws_nothing_when_points_selection_is_empty(self, mock_sdata):
+        """An all-empty points selection draws nothing; a blank plot is not a warning."""
         viz = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "missing"})
 
         _, ax = viz.show()
@@ -698,6 +697,93 @@ class TestSpatialPlotShowAndContext:
         legend = ax.get_legend()
         assert legend is not None
         assert legend._loc == Legend.codes["upper left"]
+
+
+class TestSpatialPlotResolvedContext:
+    """The resolved spatial context is carried, not re-resolved, once a plot resolves."""
+
+    @staticmethod
+    def _add_distant_shapes(sdata, element_id="distant_shapes", shift=100.0):
+        """Register a copy of the shapes element translated well outside its extent."""
+        shapes = sdata["test_shapes"]
+        moved = shapes.set_geometry(shapes.geometry.translate(shift, shift))
+        sdata[element_id] = ShapesModel.parse(moved)
+        return element_id
+
+    def test_keeps_resolved_bbox_when_a_layer_is_added(self, mock_sdata):
+        """`add_*` after a show does not re-resolve the bbox from the wider element set."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show()
+        resolved = viz.plot_context.context.bounds
+
+        viz.add_shapes(self._add_distant_shapes(mock_sdata))
+        _, ax = viz.show()
+
+        assert viz.plot_context.context.bounds == resolved
+        assert viz.ehandler.get_global_bounds() == resolved
+        assert sorted(ax.get_xlim()) == pytest.approx([resolved.xmin, resolved.xmax])
+
+    def test_updates_bbox_when_show_receives_a_bbox(self, mock_sdata):
+        """A deliberate bbox update through `show` replaces the resolved extent."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show()
+
+        _, ax = viz.show(bbox=(0, 3, 0, 2))
+
+        assert viz.plot_context.context.bounds == BBox.from_input((0, 3, 0, 2))
+        assert sorted(ax.get_xlim()) == pytest.approx([0, 2])
+        assert sorted(ax.get_ylim()) == pytest.approx([0, 3])
+
+    def test_recomputes_bbox_when_show_switches_coordinate_system(self, mock_sdata):
+        """Switching coordinate system invalidates the extent and resolves it again."""
+        _scaled_cs(mock_sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show()
+        resolved = viz.plot_context.context.bounds
+
+        viz.show(coordinate_system="scaled")
+
+        scaled = viz.plot_context.context.bounds
+        assert viz.plot_context.context.coordinate_system == "scaled"
+        assert scaled.xmax == pytest.approx(resolved.xmax * 10.0)
+        assert scaled.ymax == pytest.approx(resolved.ymax * 10.0)
+
+    def test_keeps_bbox_when_show_repeats_the_same_coordinate_system(self, mock_sdata):
+        """Re-requesting the coordinate system a plot already resolved changes nothing."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show()
+        resolved = viz.plot_context.context.bounds
+
+        viz.show(coordinate_system="global")
+
+        assert viz.plot_context.context.bounds == resolved
+
+    def test_raises_when_an_element_is_missing_the_requested_coordinate_system(
+        self, mock_sdata
+    ):
+        """The resolver rejects elements absent from the requested coordinate system."""
+        _scaled_cs(mock_sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            points="test_points",
+            coordinate_system="scaled",
+        )
+
+        with pytest.raises(ValueError, match="Could not find any matching elements"):
+            viz.show()
+
+    def test_recomputes_bbox_when_the_resolved_context_is_cleared(self, mock_sdata):
+        """Clearing `plot_context.context` drops the resolved extent so it resolves again."""
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
+        viz.show()
+        resolved = viz.plot_context.context.bounds
+        viz.add_shapes(self._add_distant_shapes(mock_sdata))
+
+        viz.update_spatial_context(reset_context=True)
+        viz.show()
+
+        assert viz.plot_context.context.bounds.xmax > resolved.xmax
 
 
 class TestSpatialPlotBoundaryColors:

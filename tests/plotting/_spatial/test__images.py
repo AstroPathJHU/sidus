@@ -16,7 +16,7 @@ class TestImageStyle:
     def test_return_explicit_scale_when_set(self, image_multiscale_param, plot_context):
         """Explicit style scale should bypass viewport-based scale discovery."""
         style = ImageStyle(scale="scale1")
-        out = style.scale_from_bbox_and_axes(image_multiscale_param, plot_context)
+        out = style.scale_from_extent_and_axes(image_multiscale_param, plot_context)
         assert out == "scale1"
 
     def test_raise_when_bbox_missing_for_scale_resolution(self, image_multiscale_param):
@@ -24,11 +24,11 @@ class TestImageStyle:
         context = SpatialContext(coordinate_system="global", bbox=None)
         plot_context = PlotContext(context=context)
         with pytest.raises(ValueError, match="Bounding box should be provided"):
-            ImageStyle().scale_from_bbox_and_axes(image_multiscale_param, plot_context)
+            ImageStyle().scale_from_extent_and_axes(image_multiscale_param, plot_context)
 
     def test_pick_first_matching_scale_by_viewport(self, image_multiscale_param, plot_context):
         """Viewport-based selection should return first fitting scale."""
-        out = ImageStyle().scale_from_bbox_and_axes(image_multiscale_param, plot_context)
+        out = ImageStyle().scale_from_extent_and_axes(image_multiscale_param, plot_context)
         assert out == "/scale0"
 
     def test_picks_coarsest_scale_covering_viewport(self, mock_sdata_multiscale):
@@ -42,7 +42,7 @@ class TestImageStyle:
             coordinate_system="global", bbox=BBox.from_input((0.0, 2048.0, 0.0, 2048.0))
         )
         plot_context = PlotContext(context=context, fig_kwargs={"figsize": (3, 3), "dpi": 200})
-        out = ImageStyle().scale_from_bbox_and_axes(
+        out = ImageStyle().scale_from_extent_and_axes(
             mock_sdata_multiscale.images["test_hires_image"], plot_context
         )
         assert out == "/scale1"
@@ -65,7 +65,8 @@ class TestImageRenderer:
         mock_sdata = request.getfixturevalue(fixture_name)
         image_handler = ImageHandler.from_inputs(mock_sdata, shapes="test_hires_image")
         renderer = ImageRendererFactory(image_handler, plot_context, ImageStyle())
-        out = renderer.get_scale(image_handler.get_element("test_hires_image"))
+        renderer.get_scale(image_handler.get_element("test_hires_image"))
+        out = renderer.style.scale
         if expected_scale is None:
             assert out is None
         else:
@@ -87,8 +88,8 @@ class TestImageRenderer:
         image_handler = ImageHandler.from_inputs(
             mock_sdata_multiscale, shapes="test_hires_image"
         )
+        image_handler.context = plot_context.context
         get_image_spy = mocker.spy(ImageHandler, "get_image")
-
         renderer_factory = ImageRendererFactory(
             image_handler, plot_context, ImageStyle(kwargs={"alpha": 0.8})
         )
@@ -113,7 +114,7 @@ class TestImageRenderer:
         plot_context = PlotContext(context=context)
         plot_context.create_axes()
         image_handler = ImageHandler.from_inputs(mock_sdata_image, images="test_hires_image")
-
+        image_handler.context = plot_context.context
         renderer_factory = ImageRendererFactory(
             images=image_handler, plot_context=plot_context, style=ImageStyle()
         )

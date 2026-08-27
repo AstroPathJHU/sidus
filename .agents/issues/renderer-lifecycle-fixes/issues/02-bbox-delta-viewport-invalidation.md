@@ -30,41 +30,70 @@ feature of the schema-preview workflow.
       only extent-adjacent invalidation `SpatialPlot` performs.
 - [x] Targeted pytest and ruff pass warnings-clean.
 
-## Open decisions (2026-08-26)
+## Contract (settled 2026-08-26)
 
-1. **Does the auto bbox still widen after `add_*`?** It does not. Once the first
-   `show()` writes the auto union into `context.bbox`, `get_global_bounds()` returns
-   it by precedence forever, so an element added afterwards is drawn outside the
-   view and `ehandler.get_global_bounds()` reports the old union (probe, 2026-08-26:
-   image plot at `x 0..128`, `add_shapes` of geometries at `x 500..620`, extent
-   unchanged). `test_does_not_rebuild_image_renderers_when_added_element_is_not_the_same`
-   pins this as intended. Ben to rule: is a frozen viewport the contract, or should
-   the union recompute? If it should recompute, the natural seam stays handler-side —
-   the auto union belongs in `context.bounds` (the auto slot) rather than
-   `context.bbox` (the user slot), with `PlotContext.set_axes_extent` reading
-   `context.bounds`, and `_add_layer` dropping the cached auto bounds so the handler
-   recomputes them. That keeps the invalidation on the context, not in `SpatialPlot`.
-2. **`.agents/CONTEXT.md` "Auto bbox" is stale either way.** It reads "It only ever
-   widens as elements are added"; today it never widens. Update the entry once
-   decision 1 lands.
-3. **The bbox-delta clear was dropped.** No previous-bbox comparison exists in
-   `_resolve()`. It is unnecessary while the bbox is frozen (image renderers can
-   never go stale), so this is consistent — but it becomes required again if
-   decision 1 restores widening.
+`SpatialPlot._resolve`'s docstring is the live statement of this contract: the resolved
+spatial context is *carried*, not re-resolved. The bbox is not recomputed from spatial
+elements on later resolutions and the coordinate system is not re-derived for elements
+already in it; re-resolving when a layer is added would be ambiguous and create
+diverging paths. Changing the coordinate system or bbox after the first resolution is a
+deliberate act through the update-styles path, and the context is reset by clearing
+`plot_context.context` (or its `bbox` / `coordinate_system`). Elements absent from the
+requested coordinate system are rejected by the resolver.
 
-4. **`show(bbox=...)` / `show(coordinate_system=...)` are broken.**
-   `_update_styles` now forwards both to `PlotContext.update_spatial_context`, which
-   reads `self._plot_context.context` — but `self` *is* the `PlotContext` and has no
-   `_plot_context`. Both calls raise `AttributeError` (probe, 2026-08-26). Fix is
-   `self.context`; the guard `if bbox is None and coordinate_system is None: return`
-   is why no existing test catches it. Once fixed, the coordinate-system path is
-   already correct by design: `SpatialContext.coordinate_system`'s setter clears
-   `bbox` and `bounds`, so the next resolve recomputes the extent from the handler —
-   the invalidation lives on the context, as the standing ruling requires.
-5. **The new `show()` kwargs are undocumented.** `bbox` and `coordinate_system` are
-   now accepted by `show()` via `**kwargs`, but neither `show()`'s docstring nor the
-   class docstring says they can be updated after construction. They are the public
-   face of this whole redesign — document them with the rest of the fix.
+Pinned in `tests/plotting/test_spatial_plots.py::TestSpatialPlotResolvedContext`
+(2026-08-26): the bbox survives `add_*`; `show(bbox=...)` replaces the extent;
+`show(coordinate_system=...)` re-resolves the extent in the new system; re-requesting
+the resolved system is a no-op; a missing coordinate system raises; clearing
+`plot_context.context` resolves the extent again.
+
+`.agents/CONTEXT.md`'s *Auto bbox* entry still reads "It only ever widens as elements
+are added" — false under this contract. Update it to say the auto bbox is resolved once
+and then carried, and that widening it is a deliberate update or a context reset.
+
+## Bugs in the shipped workflow (found 2026-08-26, fixture-backed probes)
+
+Each of these is a documented path that does not behave as the contract states. All are
+in the plotting module or the shared context, none are pinned by a test.
+
+1. **`context.bbox = None` does not reset the extent.** `SpatialContext.bounds` caches
+   the auto union in `_bounds`, which nothing clears when `bbox` is set to `None`.
+   `get_global_bounds()` returns the cached `bounds` before computing anything, so
+   `_resolve` writes the *stale* union straight back into `bbox`. Probe: extent stayed
+   at the original `x 0..128` after clearing `bbox` with a far-off element added.
+   Fix seam: clearing `bbox` must clear `_bounds` too — the same coupling
+   `coordinate_system`'s setter already implements.
+2. **`context.coordinate_system = None` leaves the coordinate system `None` forever.**
+   The setter correctly clears `bbox` and `bounds`, and the resolver re-derives a
+   coordinate system — but `_resolve` only adopts `resolved_context` when the plot has
+   no context, so the resolver's answer is discarded and the plot keeps its `None`.
+   Rendering then raises `ValueError: Could not find transformation for the given
+   coordinate system` from `_validate_transforms` for any shapes or points layer
+   (images do not transform, which is why the failure looks intermittent).
+   Fix seam: `_resolve` should take the re-derived coordinate system back from
+   `resolved_context` when the carried context has none.
+3. **Clearing `plot_context.context` is order-dependent.** On the first resolve the
+   plot has no context, so `_resolver.context` keeps its own object; from the second
+   resolve on, `_resolve` assigns the plot's context onto the resolver and the two
+   alias one object. Setting `plot_context.context = None` after that leaves the
+   resolver holding the old context, whose `bbox` is copied into the new resolved
+   context — so the reset silently does nothing. Probe: reset works after one `show()`,
+   no-ops after two. The pin added today covers the working case only.
+4. **`show(bbox=...)` as the *first* show discards the constructor's context.**
+   `_update_styles` runs before `_resolve`; with no context yet,
+   `update_spatial_context` builds a bare `SpatialContext()`, and `_resolve` then
+   assigns it over `_resolver.context` — dropping the `coordinate_system`, `scale`, and
+   any bbox that `ElementResolver.from_inputs` had resolved. Probe:
+   `SpatialPlot(..., coordinate_system="zoomed").show(bbox=...)` resolves with
+   `coordinate_system=None`, silently plotting in the wrong system.
+5. **Deliberate extent updates do not invalidate viewport-dependent renderers.**
+   Image and labels renderers capture their crop and multiscale scale choice at
+   construction. `viewport_differs` keys only on figsize/dpi/external axes, so
+   `show(bbox=...)` and `show(coordinate_system=...)` reuse them. Probe: after
+   `show(bbox=(0, 32, 0, 16))` the axes limits narrow to `x 0..16` while the image is
+   still drawn at its original `-0.5..127.5` extent — the old raster, merely clipped,
+   at the old scale level. This is the bbox-delta clear the superseded triage ruling
+   asked for, now needed on the *deliberate update* path rather than on `add_*`.
 
 ## Comments
 

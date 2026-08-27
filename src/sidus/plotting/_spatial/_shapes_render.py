@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import Any
+from typing import Any, ClassVar
 
 import dask.dataframe as dd
 import datashader as ds
@@ -40,10 +40,7 @@ from sidus.tools.apply_transforms import (
 from sidus.tools.elements._elements import ElementRequest, PointsElement, ShapesElement
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.spatial import (
-    _geom_to_point,
-    _is_point,
-)
+from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import (
     BBox,
@@ -53,7 +50,7 @@ from sidus.utils._spatial import (
 from sidus.utils._utils import _column_to_category, _is_discrete
 
 
-class ShapesGeomRender:
+class GeometryRenderer:
     """Class for plotting the shapes as geometries."""
 
     def __init__(
@@ -67,12 +64,10 @@ class ShapesGeomRender:
             | CellsPointsGeomStyle
             | SpotsGeomStyle
         ),
-        shape_key: str,
         plot_context: PlotContext,
     ) -> None:
         self.data = data
         self.style = style
-        self.shape_key = shape_key
         self.plot_context = plot_context
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
@@ -89,16 +84,11 @@ class ShapesGeomRender:
             p.text("|- ")
             p.pretty(self.style)
 
-    def resolve_geometries(self) -> GeoDataFrame:
-        """Resolve marker-size geometry and transform coordinates for one render.
-
-        Both steps are pure, so repeated renders draw identical geometry from
-        the renderer's unchanged stored frame.
-        """
-        data = self.style.set_markersize(self.data)
-        # scale the geometry if needed
+    def resolve_data_values(self) -> GeoDataFrame:
+        """Apply coordinate transformation to data values for geopandas."""
         return apply_transforms_to_geodataframe(
-            data, self.plot_context.context.coordinate_system
+            self.style.resolve_geometries(self.data),
+            self.plot_context.context.coordinate_system,
         )
 
     def _column_values_and_span(self, data: GeoDataFrame) -> tuple[Any, tuple[Any, Any]]:
@@ -180,28 +170,36 @@ class ShapesGeomRender:
 
     def render(self) -> None:
         """Plot the geometries on the axis."""
-        data = self.resolve_geometries()
+        data = self.resolve_data_values()
+        if data.empty:
+            return
         # plot the geometries
         data.plot(ax=self.plot_context.ax, **self.style.to_kwargs())
         self._plot_boundaries(data)
 
 
-class DatashaderRender:
+class DatashaderRenderer:
     """class for plotting the shapes using datashader."""
+
+    TRANSFORMER: ClassVar[dict[type, Callable]] = {
+        GeoDataFrame: apply_transforms_to_geodataframe,
+        dd.DataFrame: apply_transforms_to_dask_dataframe,
+    }
+    BBOXFUNC: ClassVar[dict[type, Callable]] = {
+        GeoDataFrame: bbox_from_shapes_model,
+        dd.DataFrame: bbox_from_points_model,
+    }
 
     def __init__(
         self,
         data: dd.DataFrame | GeoDataFrame,
         style: DatashaderStyle | DiscreteDatashaderStyle,
-        shape_key: str,
         plot_context: PlotContext,
     ) -> None:
         self.data = data
         self.style = style
-        self.shape_key = shape_key
         self.plot_context = plot_context
-        self._cached_n_points = None
-        self._cached_bounds = None
+        self._cache_keys = None
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
@@ -212,6 +210,7 @@ class DatashaderRender:
         #
         p.text(f"{self.__class__.__name__}:")
         #
+        extent = "Data Extent" if self._cache_keys is None else self._canvas_size
         with p.indent(4):
             p.breakable()
             p.text("|- ")
@@ -219,24 +218,48 @@ class DatashaderRender:
             #
             p.breakable()
             p.text("|- canvas_size: ")
-            p.pretty(self._get_canvas_size(self.plot_context.context.bbox))
+            p.pretty(extent)
+
+    def _resolve_cache_keys(
+        self, data: GeoDataFrame | dd.DataFrame | None = None
+    ) -> dict[str, Any]:
+        """Get the keys for caching the number of points and bounds."""
+        if self._cache_keys is not None:
+            return self._cache_keys
+        _in, col = (self.data, self.style.resolved_column) if data is None else (data, None)
+        bounds, counts = self.BBOXFUNC[type(_in)](_in, with_counts=True, column=col)
+        keys = {"n_points": counts, "data_extent": bounds}
+        if data is not None:
+            self._cache_keys = keys
+        return keys
 
     @property
     def n_points(self) -> int:
         """Get the number of points in the data.
 
+        n_points is what needs both shapes (pre transform and post transform)
+        because the dropna step after the transform can remove points.
+
         Returns:
             The number of points in the data.
         """
-        if self._cached_n_points is None:
-            self._cached_n_points = (
-                len(self.data.index)
-                if isinstance(self.data, GeoDataFrame)
-                else self.data.map_partitions(len).compute().sum()
-            )
-        return self._cached_n_points
+        if self._cache_keys is not None:
+            return self._cache_keys["n_points"]
+        return self._resolve_cache_keys()["n_points"]
 
-    def _get_canvas_size(self, bbox: BBox) -> tuple[int, int]:
+    @property
+    def _data_extent(self) -> BBox:
+        """Get the cached bounds of the data.
+
+        Returns:
+            The cached bounds of the data.
+        """
+        if self._cache_keys is not None:
+            return self._cache_keys["data_extent"]
+        return self._resolve_cache_keys()["data_extent"]
+
+    @property
+    def _canvas_size(self) -> tuple[int, int]:
         """Dynamically compute the canvas size for Datashader plots.
 
         When repr is called before render the canvas size is computed based on the
@@ -250,26 +273,15 @@ class DatashaderRender:
         Returns:
             Tuple of plot width and height.
         """
+        extent = self._data_extent
         return estimate_2d_grid_size(
             n_points=self.n_points,
-            total_bounds=(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax),
+            total_bounds=(extent.xmin, extent.ymin, extent.xmax, extent.ymax),
             method=self.style.canvas_scaling_method,
             resolution=self.style.resolution,
             exponent=self.style.canvas_exponent,
             max_count=self.style.max_points,
             maintain_aspect=self.style.maintain_aspect,
-        )
-
-    def _get_bounds(self, data: dd.DataFrame | GeoDataFrame) -> BBox:
-        """Get the spatial bounds of the data.
-
-        Returns:
-            The spatial bounds as a tuple of ``(xmin, ymin, xmax, ymax)``.
-        """
-        return (
-            bbox_from_shapes_model(data)
-            if isinstance(data, GeoDataFrame)
-            else bbox_from_points_model(data)
         )
 
     def _validate_span_for_colorize(self, agg: Any) -> None:
@@ -292,22 +304,14 @@ class DatashaderRender:
 
     def resolve_data_values(self) -> dd.DataFrame | GeoDataFrame:
         """Apply coordinate transformation to data values for datashader."""
-        if isinstance(self.data, GeoDataFrame):
-            data = apply_transforms_to_geodataframe(
-                _geom_to_point(self.data), self.plot_context.context.coordinate_system
-            )
-        else:
-            data = apply_transforms_to_dask_dataframe(
-                self.data, self.plot_context.context.coordinate_system
-            )
-        #
+        data = _geom_to_point(self.data) if isinstance(self.data, GeoDataFrame) else self.data
+        data = self.TRANSFORMER[type(data)](data, self.plot_context.context.coordinate_system)
         if self.style.resolved_column:
-            return data.dropna(subset=[self.style.resolved_column])
+            data = data.dropna(subset=[self.style.resolved_column])
+        _ = self._resolve_cache_keys(data)
         return data
 
-    def _get_canvas(
-        self, data: dd.DataFrame | GeoDataFrame
-    ) -> tuple[ds.Canvas, tuple[float, float, float, float]]:
+    def _get_canvas(self) -> ds.Canvas:
         """Create a Datashader canvas based on bounding box.
 
         The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
@@ -316,18 +320,13 @@ class DatashaderRender:
         if self.n_points == 0:
             return ds.Canvas(plot_width=0, plot_height=0), (0, 0, 0, 0)
         #
-        if self._cached_bounds is None:
-            self._cached_bounds = self._get_bounds(data)
-        width, height = self._get_canvas_size(self._cached_bounds)
-        extent = self.plot_context.axes_style.bounds_to_extent(self._cached_bounds)
-        return (
-            ds.Canvas(
-                plot_width=width,
-                plot_height=height,
-                x_range=(self._cached_bounds.xmin, self._cached_bounds.xmax),
-                y_range=(self._cached_bounds.ymin, self._cached_bounds.ymax),
-            ),
-            extent,
+        width, height = self._canvas_size
+
+        return ds.Canvas(
+            plot_width=width,
+            plot_height=height,
+            x_range=(self._data_extent.xmin, self._data_extent.xmax),
+            y_range=(self._data_extent.ymin, self._data_extent.ymax),
         )
 
     def _render_to_canvas(
@@ -343,7 +342,7 @@ class DatashaderRender:
         data = self.resolve_data_values()
         agg_function = self.style.get_agg_func(data)
         # Create Datashader canvas and apply aggregation
-        canvas, extent = self._get_canvas(data)
+        canvas = self._get_canvas()
         agg = self._render_to_canvas(data, canvas, agg_function)
         if self.style.spread is not None:
             agg = tf.spread(agg, **asdict(self.style.spread))
@@ -355,6 +354,7 @@ class DatashaderRender:
         shaded = tf.shade(agg, **self.style.to_kwargs())
         rgba = uint32_to_uint8(shaded.data)
         #
+        extent = self.plot_context.axes_style.bounds_to_extent(self._data_extent)
         self.plot_context.ax.imshow(
             rgba, alpha=1, extent=extent, origin=self.plot_context.axes_style.origin
         )
@@ -521,7 +521,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
 
     def resolve_renderer(
         self, element_id: str, ganno: GeoDataFrame
-    ) -> ShapesGeomRender | DatashaderRender | None:
+    ) -> GeometryRenderer | DatashaderRenderer | None:
         """Resolve shape key, style, and merged kwargs for one element."""
         shape_clone, shape_type = self._get_shape_key(ganno)
         #
@@ -551,14 +551,14 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             self._resolve_cmap(shape_clone, self.style.backend, discrete=discrete)
             #
             style_cls = self._resolve_geopandas_style(shape_clone, shape_type)
-            render_cls = ShapesGeomRender
+            render_cls = GeometryRenderer
             self.style.kwargs["legend_cls"] = (
                 DiscreteGeomLegend if discrete else ContinuousGeomLegend
             )
         elif self.style.backend == plotconst.PlotBackend.DATASHADER:
             #
             style_cls = self._resolve_datashader_style(discrete=discrete)
-            render_cls = DatashaderRender
+            render_cls = DatashaderRenderer
             self._resolve_cmap(shape_clone, self.style.backend, discrete=discrete)
             #
         else:
@@ -567,7 +567,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         #
         style = style_cls.from_inputs(**self.style.style_update_kwargs())
         style.resolved_column = self.style.resolved_column
-        return render_cls(shape_clone, style, shape_type, self.plot_context)
+        return render_cls(shape_clone, style, self.plot_context)
 
 
 class PointsRendererFactory(AnnotatedRendererFactory):
@@ -598,7 +598,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
 
     def resolve_renderer(
         self, element_id: str, panno: dd.DataFrame
-    ) -> DatashaderRender | None:
+    ) -> DatashaderRenderer | None:
         """Resolve style and merged kwargs for point geometries."""
         #
         self._update_points_style(element_id)
@@ -615,4 +615,4 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         #
         style_cls = self._resolve_datashader_style(discrete=discrete)
         style = style_cls.from_inputs(**self.style.style_update_kwargs())
-        return DatashaderRender(panno, style, "points", self.plot_context)
+        return DatashaderRenderer(panno, style, self.plot_context)

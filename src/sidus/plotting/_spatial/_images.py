@@ -66,13 +66,13 @@ class ImageStyle(SpatialStyleBase):
     Whether to clip the output of the color transformation to [0, 255].
     """
 
-    def scale_from_bbox_and_axes(self, data: DataTree, plot_context: PlotContext) -> str:
+    def scale_from_extent_and_axes(self, data: DataTree, plot_context: PlotContext) -> str:
         """Get the best resolution provided a bounding box and viewport size.
 
         The viewport size, found by the hxw and dpi, best size around 1024x1024
 
-        The bbox is transformed to the coordinate system. Then spacing is used
-        to determine the best scale. note, could also transform the bbox to
+        The extent is transformed to the coordinate system. Then spacing is used
+        to determine the best scale. note, could also transform the extent to
         each scale and find the best fit. This is simpler, but assumes spacing
         is the only difference between scales.
         """
@@ -80,7 +80,7 @@ class ImageStyle(SpatialStyleBase):
         if self.scale is not None:
             return self.scale
         #
-        bbox = plot_context.context.bbox
+        bbox = plot_context.context.bounds
         if bbox is None:
             bbox_internal_error_msg = (
                 "Bounding box should be provided in plot context for scale "
@@ -125,19 +125,10 @@ class ImageRenderer:
         scale: Optional scale level to use for rendering the image.
     """
 
-    def __init__(
-        self,
-        data: DataArray,
-        style: ImageStyle,
-        element_id: str,
-        plot_context: PlotContext,
-        scale: str | None = None,
-    ) -> None:
+    def __init__(self, data: DataArray, style: ImageStyle, plot_context: PlotContext) -> None:
         self.data = data
         self.style = style
         self.plot_context = plot_context
-        self.element_id = element_id
-        self.scale = scale
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
         """Return a detailed string representation of this element."""
@@ -152,9 +143,6 @@ class ImageRenderer:
             p.breakable()
             p.text("|- ")
             p.pretty(self.style)
-            p.breakable()
-            p.text("|- scale: ")
-            p.pretty(self.scale)
             p.breakable()
             p.text(f"|- extent: {self.extent_from_center_coords()}")
 
@@ -234,29 +222,18 @@ class ImageRendererFactory:
         #
         self.style = ImageStyle.from_element(image_element, self._init_style)
 
-    def get_scale(self, data: DataTree | DataArray) -> str:
+    def get_scale(self, data: DataTree | DataArray) -> None:
         """Get the appropriate scale for the image element."""
         if not isinstance(data, DataTree):
-            return None
-        return self.style.scale_from_bbox_and_axes(data, self.plot_context)
+            return
+        self.style.scale = self.style.scale_from_extent_and_axes(data, self.plot_context)
 
     def resolve_renderer(self, element_id: str, image_data: DataTree | None = None) -> None:
         """Render one image element onto the provided axis."""
         self.update_style(element_id)
         image_data = image_data or self.images.get_element(element_id)
-        scale = self.get_scale(image_data)
-        #
+        self.get_scale(image_data)
         data = self.images.get_image(
-            element_id=element_id,
-            channels=self.style.channels,
-            scale=scale,
-            coordinate_system=self.plot_context.context.coordinate_system,
-            bbox=self.plot_context.context.bbox,
+            element_id=element_id, channels=self.style.channels, scale=self.style.scale
         )
-        return ImageRenderer(
-            data=data,
-            style=self.style,
-            element_id=element_id,
-            plot_context=self.plot_context,
-            scale=scale,
-        )
+        return ImageRenderer(data, self.style, self.plot_context)

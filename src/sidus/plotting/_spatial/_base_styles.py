@@ -156,7 +156,7 @@ class SpatialStyleBase:
         valid_flds = {
             k: v
             for k, v in flds_dict.items()
-            if v is not None and not (isinstance(v, Mapping) and not v) and k != "data"
+            if v is not None and not (isinstance(v, Mapping) and not v)
         }
         #
         for idx, (fld, value) in enumerate(valid_flds.items()):
@@ -459,9 +459,7 @@ class LegendStyle(SpatialStyleBase):
         logic for converting style attributes into the appropriate format for
         the plotting backend.
         """
-        kwargs = {
-            k: v for k, v in asdict(self).items() if k not in ["data", "kwargs", "legend"]
-        }
+        kwargs = {k: v for k, v in asdict(self).items() if k not in ["kwargs", "legend"]}
         return {**kwargs, **self.kwargs}
 
 
@@ -469,9 +467,10 @@ class LegendStyle(SpatialStyleBase):
 class PlotContext:
     """Context for spatial plotting, coordinate system and bounding box."""
 
-    context: SpatialContext | None = None
+    context: SpatialContext = field(default_factory=SpatialContext)
     """
-    Resolved spatial context for elements selected.
+    Spatial context for elements selected.
+
     Includes coordinate system, bounding box, and total bounds.
     """
     ax: Axes | None = None
@@ -558,7 +557,7 @@ class PlotContext:
     def set_axes_extent(self) -> None:
         """Set the extent of the current axes."""
         self.create_axes()
-        extent = self.axes_style.bounds_to_extent(self.context.bbox)
+        extent = self.axes_style.bounds_to_extent(self.context.bounds)
         self.ax.set_xlim(extent[0], extent[1])
         self.ax.set_ylim(extent[2], extent[3])
 
@@ -566,19 +565,6 @@ class PlotContext:
         """Create a New Matplotlib Axes with the specified style Style."""
         self.figure = None
         self.ax = ax
-
-    def update_spatial_context(
-        self, bbox: tuple | None = None, coordinate_system: str | None = None
-    ) -> None:
-        """Update the plot context."""
-        if bbox is None and coordinate_system is None:
-            return
-        if self.context is None:
-            self.context = SpatialContext()
-        if bbox is not None:
-            self.context.bbox = bbox
-        if coordinate_system is not None:
-            self.context.coordinate_system = coordinate_system
 
     def viewport_differs(self, ax: Axes | None, fig_kwargs: Mapping[str, Any]) -> bool:
         """Whether an external axes' figure implies a different viewport size."""

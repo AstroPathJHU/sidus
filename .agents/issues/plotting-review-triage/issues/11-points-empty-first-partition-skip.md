@@ -76,6 +76,10 @@ pinning tests owned by `tests/plotting/test_spatial_plots.py`.
   multi-partition defect is fixed and pinned. The seam moved once more in the
   2026-08-26 refactor: emptiness is now decided in `PointsLayer._get_renderers` from
   `DatashaderRender.n_points`, and a zero-count selection yields no renderer at all.
-  The sidus warning this ruling asked for regressed — `WARN.EMPTY_SELECTION` has no
-  caller and its test kept the name but lost the `caplog` assertion. Re-opened on
+  The sidus warning this ruling asked for is **withdrawn** (Ben, 2026-08-26): every
+  renderer honours one contract — it plots what it was given — and warning on an empty
+  points selection while a geometry selection skips silently split that into two.
+  Nothing upstream having raised means there is nothing to plot; non-plotting errors
+  belong upstream in the SpatialData harness. `WARN.EMPTY_SELECTION` was deleted.
+  Recorded on
   `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`.

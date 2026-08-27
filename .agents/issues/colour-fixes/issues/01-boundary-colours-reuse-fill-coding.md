@@ -19,7 +19,7 @@ and `03` per the spec's coordination decision.
 
 **Skills:** None
 
-**Status:** done — one regression open (2026-08-26, see Comments)
+**Status:** done
 
 - [x] Through the real `SpatialPlot` → `show()` seam with the synthetic fixtures,
       per-geometry fill RGBA equals outline RGBA for a categorical column with
@@ -29,8 +29,8 @@ and `03` per the spec's coordination decision.
       and continuous columns; no autoscale from the boundary subset remains.
 - [x] Column-coloured boundaries render at the configured edge alpha unchanged,
       pinned through the `SpatialPlot` -> `show()` seam.
-- [ ] The **no-column** boundary path still draws. Regressed 2026-08-26 by the
-      `to_edge_kwargs` extraction — see Comments; blocks every default polygon plot.
+- [x] The **no-column** boundary path still draws. Regressed 2026-08-26 by the
+      `to_edge_kwargs` extraction, fixed the same day in `94d5ed2`; see Comments.
 - [x] The existing shapes-render test pinning the boundary-alpha clamp is deleted.
       Without the `+ 0.1` nudge it still passes while asserting nothing; the edge
       alpha pin above replaces it.
@@ -67,10 +67,9 @@ and `03` per the spec's coordination decision.
     spec's testing decision says not to extend the private-seam pattern; updating this
     surviving test to the new signature — or replacing it with a `SpatialPlot` ->
     `show()` pin — is the outstanding work.
-  - **The no-column boundary path is broken.** `GeomStyle.to_edge_kwargs()`
-    (`_shapes_styles.py`, added in `37f1669`) reads `self.style.edgealpha`,
-    `self.style.lw`, `self.style.color`, `self.style.cmap` — but `self` *is* the
-    style, which has no `.style` attribute. Every polygon shapes render without a
-    colour column raises `AttributeError: 'CellsPolygonGeomStyle' object has no
-    attribute 'style'`. Confirmed by fixture-backed probe and by three failing tests
-    in `tests/plotting/test_spatial_plots.py`. Fix is `self.` on all four reads.
+  - **The no-column boundary path broke and was fixed.** `GeomStyle.to_edge_kwargs()`
+    (added in `37f1669`) read `self.style.edgealpha` / `.lw` / `.color` / `.cmap` on
+    the style itself, so every polygon shapes render without a colour column raised
+    `AttributeError`. Fixed in `94d5ed2`. The private-seam test was updated to the new
+    `_column_boundaries(data, groups, span)` signature by taking its arguments from
+    `_column_values_and_span` — the existing private-seam level, not a new pattern.

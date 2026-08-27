@@ -132,14 +132,18 @@ class SpatialPlot:
 
         Will be ``None`` until elements are resolved for plotting.
         """
-        self._plot_context = PlotContext(
-            ax=ax, fig_kwargs=fig_kwargs, legend_kwargs=legend_kwargs, axes_kwargs=axes_kwargs
+        self.plot_context = PlotContext(
+            context=self._resolver.context,
+            ax=ax,
+            fig_kwargs=fig_kwargs,
+            legend_kwargs=legend_kwargs,
+            axes_kwargs=axes_kwargs,
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
         self._labels = ImageLayer(imshow_kwargs=labels_kwargs)
         self._shapes = ShapesLayer(
-            legend_kwargs=self._plot_context.legend_style.to_kwargs(),
+            legend_kwargs=self.plot_context.legend_style.to_kwargs(),
             shapes_kwargs=shapes_kwargs,
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
@@ -164,7 +168,7 @@ class SpatialPlot:
             _SpatialPlotPrettify.repr_for_element_types(
                 p, self.ehandler, element_type, self._layer_for_element_type(element_type)
             )
-        _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self._plot_context)
+        _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self.plot_context)
 
     @property
     def coordinate_system(self) -> str | None:
@@ -176,11 +180,6 @@ class SpatialPlot:
             )
             raise ValueError(resolution_error_msg)
         return self.ehandler.coordinate_system
-
-    @property
-    def plot_context(self) -> PlotContext:
-        """Get the plot context property."""
-        return self._plot_context
 
     def _resolve_elements_to_plot(
         self,
@@ -250,28 +249,28 @@ class SpatialPlot:
         diverging paths. Changing the coordinate system or bbox after the first
         resolution should be deliberate and done through the update_styles method.
         resetting the context can be done by setting the plot_context.context to None,
-        (or either bbox and coordinate system).
+        (or the `reset_context` switch in `show` or `update_*_styles`).
         """
         if not self._resolved_consumed and self.ehandler is not None:
             return
-        # if the plot context has been set, then reuse it.
-        if self._plot_context.context is not None:
-            self._resolver.context = self._plot_context.context
         #
         elements, resolved_context = self._resolver.resolve()
         # if the plot context hasn't been set (the first run), then carry the resolved.
-        if self._plot_context.context is None:
-            self._plot_context.context = resolved_context
-        self.ehandler = ElementHandler(self.sdata, elements, self._plot_context.context)
-        #
-        if self._plot_context.context.bbox is None:
-            bbox = self.ehandler.get_global_bounds()
-            self._plot_context.context.bbox = bbox
+        context = self.plot_context.context
+        context.coordinate_system = resolved_context.coordinate_system
+        self.ehandler = ElementHandler(self.sdata, elements, context)
         #
         self._resolved_consumed = False
 
+    def _clear_renderers(self) -> None:
+        """Clear renderers for all elements in the handler."""
+        for element_type in self._element_types_to_plot:
+            layer = self._layer_for_element_type(element_type)
+            layer.clear_renderers()
+
     def _update_styles(
         self,
+        *,
         ax: Axes | None = None,
         coordinate_system: str | None = None,
         bbox: tuple | None = None,
@@ -281,6 +280,7 @@ class SpatialPlot:
         points_kwargs: Mapping[str, Any] = MappingProxyType({}),
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        reset_context: bool = False,
         **axes_kwargs,
     ) -> None:
         """Update the base styles for the plot context and layers.
@@ -296,36 +296,59 @@ class SpatialPlot:
             points_kwargs: Keyword arguments for the points layer style.
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
+            reset_context: Whether to reset the plot context.
             axes_kwargs: Keyword arguments for the axes style.
         """
         if ax is not None and fig_kwargs:
             raise AxesInputError(tuple(fig_kwargs))
         #
-        self._plot_context.update_spatial_context(bbox, coordinate_system)
+        self.update_spatial_context(bbox, coordinate_system, reset_context=reset_context)
         #
         if self._rendered or ax is not None:
-            self._plot_context.reset_axes(ax=ax)
+            self.plot_context.reset_axes(ax=ax)
             self._rendered = False
         #
-        self._plot_context.update_styles(
+        self.plot_context.update_styles(
             fig_kwargs=fig_kwargs,
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
         #
         if legend_kwargs:
-            self._shapes.update_style(**self._plot_context.legend_style.to_kwargs())
+            self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
         #
-        if self._plot_context.viewport_differs(ax, fig_kwargs):
+        if self.plot_context.viewport_differs(ax, fig_kwargs):
             self._images.clear_renderers()
             self._labels.clear_renderers()
-        #
-
         #
         self._images.update_style(**imshow_kwargs)
         self._labels.update_style(**labels_kwargs)
         self._shapes.update_style(**shapes_kwargs)
         self._points.update_style(**points_kwargs)
+
+    def update_spatial_context(
+        self,
+        bbox: tuple | None = None,
+        coordinate_system: str | None = None,
+        *,
+        reset_context: bool = False,
+    ) -> None:
+        """Update the spatial context for the plot.
+
+        Args:
+            coordinate_system: A coordinate system to update to.
+            bbox: A bbox to update to.
+            reset_context: Whether to reset the plot context.
+        """
+        if reset_context:
+            self.plot_context.context.bbox = None
+            self.plot_context.context.bounds = None
+        if coordinate_system is not None:
+            self.plot_context.context.coordinate_system = coordinate_system
+        if bbox is not None:
+            self.plot_context.context.bbox = bbox
+        if reset_context or bbox is not None or coordinate_system is not None:
+            self._clear_renderers()
 
     def update_images_style(self, **images_kwargs) -> Self:
         """Update the images settings with additional keyword arguments.
@@ -411,23 +434,24 @@ class SpatialPlot:
         self._update_styles(ax=ax, **kwargs)
         #
         self._resolve()
-        self._plot_context.create_axes()
+        self.plot_context.create_axes()
         #
+        self.ehandler.initialize_extent()
         for element_type in self._element_types_to_plot:
             if not self.ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
-            layer.show(self.ehandler, self._plot_context)
+            layer.show(self.ehandler, self.plot_context)
         #
         self._rendered = True
         self._resolved_consumed = True
         #
-        self._plot_context.ax.set(**self._plot_context.axes_style.kwargs)
-        self._plot_context.set_axes_extent()
-        self._plot_context.handle_fontsizes()
-        self._plot_context.toggle_axes_visibility()
+        self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
+        self.plot_context.set_axes_extent()
+        self.plot_context.handle_fontsizes()
+        self.plot_context.toggle_axes_visibility()
         #
-        return self._plot_context.figure, self._plot_context.ax
+        return self.plot_context.figure, self.plot_context.ax
 
 
 class SubPlots:

@@ -36,14 +36,19 @@ The effort's three tickets landed and were then reworked by Ben's bbox-lifecycle
 refactor (commit `1ba6826` and follow-ups). All three tickets were re-reviewed against
 the working tree on 2026-08-26; two reopened a criterion each:
 
-- Ticket 01 — purity holds; the `show()` snapshot-contract docstring was never
-  written and is re-opened.
-- Ticket 02 — rewritten to the shipped context-ownership design; three open decisions
-  recorded (auto bbox no longer widens after `add_*`; `.agents/CONTEXT.md` vocabulary
-  stale; bbox-delta clear intentionally absent).
-- Ticket 03 — the empty-selection seam moved onto the renderer's cached point count;
-  the sidus empty-selection warning regressed to an unused constant and its test to a
-  vacuous pin. Re-opened.
+- Ticket 01 — done. Purity holds. The `show()` snapshot-contract docstring is
+  withdrawn (Ben): it landed, then was reverted deliberately because the contract was
+  wrong and it put semantics and implementation on a public surface.
+- Ticket 02 — rewritten to the shipped context-carrying design, which
+  `SpatialPlot._resolve`'s docstring now states directly. Six behaviours are pinned in
+  `TestSpatialPlotResolvedContext`; five defects on the reset and deliberate-update
+  paths are recorded on the ticket with probe evidence and fix seams.
+- Ticket 03 — done. The empty-selection seam moved onto the renderer's cached point
+  count. The empty-selection warning is withdrawn (Ben): one renderer contract, not
+  two — a renderer plots what it was given, and non-plotting errors belong upstream.
 
-Blocking defects introduced by the refactor are recorded in
-`../plotting-review-triage/map.md` under "Regressions found post-implementation".
+The post-refactor defect sweep — what was fixed, what was withdrawn, and what is still
+open — is recorded in `../plotting-review-triage/map.md`.
+
+`.agents/CONTEXT.md`'s *Auto bbox* entry contradicts the shipped contract and needs
+updating; see ticket 02.

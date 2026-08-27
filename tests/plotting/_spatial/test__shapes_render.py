@@ -4,6 +4,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from IPython.lib.pretty import pretty
 from matplotlib.collections import LineCollection
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
@@ -12,9 +13,9 @@ from spatialdata.transformations.transformations import Identity
 
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
-    DatashaderRender,
+    DatashaderRenderer,
+    GeometryRenderer,
     PointsRendererFactory,
-    ShapesGeomRender,
     ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import (
@@ -61,20 +62,19 @@ def _datashader_factory(mock_sdata, plot_context, style=None, categorical=None):
     ).resolve_renderer("test_shapes", mock_sdata["test_shapes"])
 
 
-class TestShapesGeomRender:
+class TestGeometryRenderer:
     """Validate boundary line-collection rendering for geometry shapes."""
 
     def test_skips_boundaries_when_all_geometries_are_points(self, points_gdf, plot_context):
         """Boundary drawing should skip cleanly when every geometry has an empty boundary."""
         style = GeomStyle(column="group")
-        renderer = ShapesGeomRender(
-            data=points_gdf, style=style, shape_key="test_points", plot_context=plot_context
-        )
-        renderer._column_boundaries(points_gdf)
+        renderer = GeometryRenderer(data=points_gdf, style=style, plot_context=plot_context)
+        groups, span = renderer._column_values_and_span(points_gdf)
+        renderer._column_boundaries(points_gdf, groups, span)
         assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
 
 
-class TestDatashaderRenderContinuous:
+class TestDatashaderRendererContinuous:
     """Validate continuous aggregation renderer behavior."""
 
     @pytest.fixture(autouse=True)
@@ -119,7 +119,7 @@ class TestDatashaderRenderContinuous:
         assert len(plot_context.ax.images) >= 1
 
 
-class TestDatashaderRenderDiscrete:
+class TestDatashaderRendererDiscrete:
     """Validate discrete aggregation renderer behavior."""
 
     def test_should_render_discrete_column_with_datashader(
@@ -151,7 +151,7 @@ class TestDatashaderRenderDiscrete:
         assert len(plot_context.ax.images) >= 1
 
 
-class TestDatashaderRenderEdgeCases:
+class TestDatashaderRendererEdgeCases:
     """Validate edge cases for datashader shapes rendering."""
 
     def test_should_drop_na_before_building_agg_for_column(self, mock_sdata, plot_context):
@@ -171,6 +171,105 @@ class TestDatashaderRenderEdgeCases:
         out = render.resolve_data_values()
         assert (out.geometry.geom_type == "Point").all()
         assert (render.data.geometry.geom_type == "Polygon").all()
+
+
+class TestDatashaderCanvasDerivesFromElement:
+    """ADR 0006: a canvas comes from its element's bounds and density, not the viewport.
+
+    Each test gives the element a ``0..256`` extent while the plot viewport is a much
+    smaller, differently shaped ``x 0..8`` by ``y 0..2`` box, so an element-derived
+    canvas and a viewport-derived one cannot be confused for each other.
+    """
+
+    @staticmethod
+    def _element_render(mock_sdata, plot_context, points_gdf) -> DatashaderRenderer:
+        """Build a renderer whose element spans 0..256 inside a small viewport."""
+        plot_context.context.bbox = (0, 2, 0, 8)
+        mock_sdata["test_shapes"] = points_gdf
+        return _datashader_factory(
+            mock_sdata,
+            plot_context,
+            style=DatashaderStyle(column="value"),
+            categorical=False,
+        )
+
+    def test_aggregates_over_the_element_extent_not_the_viewport(
+        self, mock_sdata, points_gdf, plot_context
+    ):
+        """The canvas ranges follow the element's own bounds, not the plot bbox."""
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        canvas = render._get_canvas()
+        assert canvas.x_range == pytest.approx((0.0, 256.0))
+        assert canvas.y_range == pytest.approx((0.0, 256.0))
+
+    def test_sizes_the_canvas_from_the_element_aspect_not_the_viewport_aspect(
+        self, mock_sdata, points_gdf, plot_context
+    ):
+        """Pixel dimensions follow the element's square extent, not the 4:1 viewport."""
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        canvas = render._get_canvas()
+        assert canvas.plot_width == canvas.plot_height
+
+    def test_places_the_element_raster_into_the_viewport_through_its_extent(
+        self, mock_sdata, points_gdf, plot_context
+    ):
+        """The drawn image is positioned at the element's bounds, overflowing the bbox."""
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        #
+        render.render()
+        #
+        image = plot_context.ax.images[0]
+        assert image.get_extent() == pytest.approx((0.0, 256.0, 256.0, 0.0))
+
+    @pytest.mark.parametrize(
+        ("origin", "expected_extent"),
+        [
+            ("upper", (0.0, 256.0, 256.0, 0.0)),
+            ("lower", (0.0, 256.0, 0.0, 256.0)),
+        ],
+    )
+    def test_places_canvas_row_zero_at_ymin_for_origin(
+        self, mock_sdata, points_gdf, plot_context, origin, expected_extent
+    ):
+        """Datashader row 0 is always ymin; the imshow extent honors the origin."""
+        plot_context.update_styles(origin=origin)
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        #
+        canvas = render._get_canvas()
+        extent = render.plot_context.axes_style.bounds_to_extent(render._data_extent)
+        #
+        assert canvas.y_range == pytest.approx((0.0, 256.0))
+        assert extent == pytest.approx(expected_extent)
+        #
+        render.render()
+        image = plot_context.ax.images[0]
+        assert image.origin == origin
+        assert image.get_extent() == pytest.approx(expected_extent)
+
+    def test_keeps_the_viewport_bbox_when_the_element_extent_is_cached(
+        self, mock_sdata, points_gdf, plot_context
+    ):
+        """The cached element extent stays internal and never becomes the plot bbox."""
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        before = plot_context.context.bbox
+        #
+        render.render()
+        #
+        assert render._data_extent == BBox.from_input((0.0, 256.0, 0.0, 256.0))
+        assert plot_context.context.bbox == before
+
+    def test_repr_prints_string_before_resolution_and_the_resolved_resolution_after(
+        self, mock_sdata, points_gdf, plot_context
+    ):
+        """The repr's canvas line says "Data Extent" before and the canvas size after."""
+        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        assert "canvas_size: 'Data Extent'" in pretty(render)
+        render.render()
+        width, height = render._canvas_size
+        assert f"canvas_size: ({width}, {height})" in pretty(render)
+        canvas = render._get_canvas()
+        assert width == canvas.plot_width
+        assert height == canvas.plot_height
 
 
 class TestShapesRendererFactory:
@@ -223,7 +322,7 @@ class TestShapesRendererFactory:
         )
         gdf.attrs = {"transform": {"global": Identity()}}
         renderer = factory.resolve_renderer("test_shapes", gdf)
-        assert isinstance(renderer, DatashaderRender)
+        assert isinstance(renderer, DatashaderRenderer)
 
 
 def _with_column(sdata, name, series):
@@ -265,7 +364,7 @@ class TestPointsRendererFactory:
         """The style is discrete for string or few-unique columns and continuous otherwise."""
         render = _points_renderer(mock_sdata, plot_context, column=column)
         #
-        assert isinstance(render, DatashaderRender)
+        assert isinstance(render, DatashaderRenderer)
         assert type(render.style).__name__ == expected_style
         assert render.style.resolved_column == column
         assert "global" in get_transformation(render.data, get_all=True)
@@ -280,7 +379,7 @@ class TestPointsRendererFactory:
         assert render is None
 
 
-class TestDatashaderRenderPoints:
+class TestDatashaderRendererPoints:
     """Validate rendering of dask points elements."""
 
     @pytest.mark.parametrize("column", [None, "genes", "instance_id"])

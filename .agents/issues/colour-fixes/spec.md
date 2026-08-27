@@ -222,11 +222,10 @@ the original text as still current:
 - **Ticket 01's "lands as one unit" coordination decision is spent.** Ticket 01
   landed alone; 02 and 03 remain. Land 02 and 03 together if convenient, but the
   factory has already been reworked once, so the original rationale no longer binds.
-- **New unrelated behaviour to be aware of when testing this effort:** the no-column
-  geopandas boundary path currently raises `AttributeError` (`GeomStyle.to_edge_kwargs`
-  reads `self.style.*` instead of `self.*`). Any `SpatialPlot` -> `show()` pin written
-  for tickets 02/03 that draws polygon shapes without a colour column will fail until
-  that is fixed.
+- **`bbox` tuples are `(ymin, ymax, xmin, xmax)`,** not `(xmin, xmax, ymin, ymax)` —
+  `BBox.from_input`'s documented order. Worth checking before writing any extent
+  assertion for tickets 02/03; it is easy to write a passing-looking pin with the axes
+  transposed.
 
 ## Further Notes
 

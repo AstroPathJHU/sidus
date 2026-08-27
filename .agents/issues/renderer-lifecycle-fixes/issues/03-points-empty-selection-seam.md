@@ -16,7 +16,7 @@ ticket.
 
 **Skills:** `sidus-dataflow-management`, `sidus-exception`
 
-**Status:** in-progress (2026-08-26 — warning criterion re-opened, see Comments)
+**Status:** done (2026-08-26 — warning criterion withdrawn, see Comments)
 
 - [x] Identical points data and `where` filter render the same whether the element
       is one partition or two partitions with all matching rows in partition 1
@@ -25,8 +25,9 @@ ticket.
 - [x] A selection empty in every partition draws nothing and does not crash, with
       and without `column` (the no-column case crashed with
       `ValueError: Axis limits cannot be NaN or Inf` when the guard was bypassed).
-- [ ] The empty-selection warning routes through the sidus warning transport and is
-      pinned with `caplog` on logger `sidus`. **Regressed** — see Comments.
+- [~] ~~The empty-selection warning routes through the sidus warning transport and
+      is pinned with `caplog` on logger `sidus`.~~ **Withdrawn (Ben, 2026-08-26)** —
+      the warning is deliberately gone; see Comments for the rationale.
 - [x] Emptiness costs no *additional* eager pass: `_get_renderers` reads
       `DatashaderRender.n_points`, the same cached count the render path needs for
       canvas sizing, so the total is one `map_partitions(len)` per element rather
@@ -54,17 +55,17 @@ ticket.
     the no-column empty case would leave a draw-nothing renderer behind; the new
     behaviour is cleaner and `test_draws_nothing_when_points_selection_is_empty_with_column`
     pins `not viz._points.renderers`. Recorded as accepted unless Ben says otherwise.
-  - **The warning regressed.** `WARN.EMPTY_SELECTION` still exists in
-    `src/sidus/logging/_log_constants.py` but has no caller anywhere in `src/`, and
-    `DatashaderRender.render()` no longer emits it. Worse,
-    `test_draws_nothing_and_warns_when_points_selection_is_empty` kept its name and
-    docstring ("draws nothing and names the element") while its `caplog` assertion
-    was removed — it is now green and vacuous, the exact lying-test shape the
-    colour-fixes spec forbids. Ben to rule: re-emit the warning at the new seam
-    (`PointsLayer._get_renderers`, where the zero count is now known and the
-    `element_id` is in hand) and restore the `caplog` pin, or drop
-    `WARN.EMPTY_SELECTION` and rename the test to match what it asserts. Leaving
-    both as they are is not an option.
+  - **The warning is withdrawn, not regressed (Ben, 2026-08-26).** Every renderer
+    should honour the same contract: it plots what it was given. Warning when a points
+    selection holds nothing, while a geometry selection skips silently, created two
+    contracts for the same situation. If a selection reaches the render path with no
+    rows and nothing upstream raised — no missing element, no unresolved selection or
+    join — then there is simply nothing to plot, and saying so adds nothing. Errors
+    that are not about plotting semantics belong upstream in the rest of the
+    SpatialData harness. `test_draws_nothing_and_warns_when_points_selection_is_empty`
+    was renamed to `test_draws_nothing_when_points_selection_is_empty` so its name
+    matches what it asserts, and `WARN.EMPTY_SELECTION` was deleted from
+    `src/sidus/logging/_log_constants.py`. Ticket closed.
   - **Dead branch.** With the gate in `_get_renderers`, the `if self.n_points == 0`
     short-circuit inside `DatashaderRender._get_canvas` (returning a `0x0` canvas and
     a `(0, 0, 0, 0)` extent) is unreachable from the layer path. Keep it as defence

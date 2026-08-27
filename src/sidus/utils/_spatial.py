@@ -308,7 +308,10 @@ class BBox(NamedTuple):
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
         """
         if len(bbox) not in (4, 6):
-            msg = f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
+            msg = (
+                f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements. "
+                f"Got {len(bbox)} elements instead."
+            )
             raise ValueError(msg)
         return cls(*bbox)
 
@@ -352,6 +355,21 @@ class BBox(NamedTuple):
             "'zmin', 'zmax'))."
         )
         raise TypeError(msg)
+
+    @classmethod
+    def from_dataframe(cls, mins: tuple[float, ...], maxs: tuple[float, ...]) -> Self:
+        """Create a BBox from a DataFrame with min and max values for x, y, and/or z.
+
+        Both min and max values must be present for an axis to be included in the BBox.
+        """
+        return BBox.from_dict(
+            {
+                f"{axis}{stat}": values[axis]
+                for axis in SpatialCONST.SPATIAL_AXES
+                if axis in mins and axis in maxs
+                for stat, values in (("min", mins), ("max", maxs))
+            }
+        )
 
     @property
     def as_array(self) -> np.ndarray:
@@ -404,20 +422,30 @@ class BBox(NamedTuple):
 def bbox_from_points_model(
     ddf: dd.DataFrame,
     axes: tuple[str, str, str] = (SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X),
-) -> BBox:
+    *,
+    with_counts: bool = False,
+    column: str | None = None,
+) -> BBox | tuple[BBox, int]:
     """Calculate the bounding box from a Dask DataFrame of points.
 
     Args:
         ddf: The Dask DataFrame of points to calculate the bounding box for.
         axes: The axes to consider for the bounding box calculation. Axes
             not present in ``ddf.columns`` are dropped.
+        with_counts: If True, compute the number of points in the Dask DataFrame,
+            using the same compute iteration as the bbox computation; returns 0 if empty.
+            If False, do not compute and only the bbox is returned.
+        column: The name of the column to use for filtering points. If provided,
+            only points with non-null values in this column will be considered
+            for the bounding box calculation and count.
 
     Raises:
         ValueError: If none of the requested axes are present in
             ``ddf.columns``.
 
     Returns:
-        The bounding box spanning the requested axes.
+        The bounding box spanning the requested axes; and the number of rows
+        if ``with_counts`` is True.
     """
     present_axes = [ax for ax in axes if ax in ddf.columns]
     if not present_axes:
@@ -427,21 +455,45 @@ def bbox_from_points_model(
         )
         raise ValueError(msg)
     #
-    mins, maxs = dd.compute(ddf[present_axes].min(), ddf[present_axes].max())
-    mins = {f"{ax}min": mins[ax] for ax in present_axes}
-    maxs = {f"{ax}max": maxs[ax] for ax in present_axes}
+    axes = ddf[present_axes]
+    if column is not None:
+        valid = ddf[column].notnull()
+        axes = ddf.loc[valid, present_axes]
     #
-    return BBox.from_dict({**mins, **maxs})
+    if not with_counts:
+        return BBox.from_dataframe(*dd.compute(axes.min(), axes.max()))
+    count = valid.sum() if column is not None else ddf.shape[0]
+    mins, maxs, counts = dd.compute(axes.min(), axes.max(), count)
+    return (BBox(), counts) if counts == 0 else (BBox.from_dataframe(mins, maxs), counts)
 
 
-def bbox_from_shapes_model(gdf: GeoDataFrame) -> BBox:
+def bbox_from_shapes_model(
+    gdf: GeoDataFrame, *, with_counts: bool = False, column: str | None = None
+) -> BBox | tuple[BBox, int]:
     """Calculate the bounding box from a GeoDataFrame of shapes.
 
     Args:
         gdf: The GeoDataFrame of shapes to calculate the bounding box for.
+        with_counts: If True, also return the number of shapes in the GeoDataFrame.
+        column: The name of the column to use for filtering shapes. If provided,
+            only shapes with non-null values in this column will be considered
+            for the bounding box calculation and count.
+
+    Returns:
+        The bounding box spanning the shapes; and the number of shapes if
+        ``with_count`` is True.
     """
-    xmin, ymin, xmax, ymax = gdf.total_bounds
-    return BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+    if column is not None:
+        valid = gdf[column].notna()
+        geometry = gdf.loc[valid].geometry
+    else:
+        geometry = gdf.geometry
+
+    xmin, ymin, xmax, ymax = geometry.total_bounds
+    bbox = BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+    if not with_counts:
+        return bbox
+    return (bbox, valid.sum()) if column is not None else (bbox, len(gdf))
 
 
 def _get_bbox_edges(

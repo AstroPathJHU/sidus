@@ -7,8 +7,10 @@ from typing import Any
 
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
-from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
+from sidus.plotting._spatial._images import ImageRenderer, ImageRendererFactory, ImageStyle
 from sidus.plotting._spatial._shapes_render import (
+    DatashaderRenderer,
+    GeometryRenderer,
     PointsRendererFactory,
     ShapesRendererFactory,
 )
@@ -26,7 +28,7 @@ class SpatialLayer:
     )
 
     def __init__(self) -> None:
-        self.renderers: dict[str, Any] = {}
+        self.renderers: dict[str, GeometryRenderer | DatashaderRenderer | ImageRenderer] = {}
         self.style: SpatialStyleBase = SpatialStyleBase()
 
     @abstractmethod
