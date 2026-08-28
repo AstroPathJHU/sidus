@@ -14,8 +14,6 @@ Implementation of the accepted fixes is a hand-off beyond this map.
 
 - Decisions are made with Ben (HITL); verification probes inside a ticket session run
   AFK first, then the decision is discussed with the evidence in hand.
-- Root causes only: locate the seam a defect originates at; no downstream guards or
-  compensating checks for upstream problems.
 - Do not consult or cite the deleted spatial-plots ledger; all evidence is re-derived
   live against the working tree.
 - Skills to consult per ticket: `diagnosing-bugs`, `fixture-backed-probe-runs`
