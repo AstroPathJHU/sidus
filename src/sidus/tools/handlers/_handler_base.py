@@ -342,12 +342,17 @@ class DataHandlerBase:
     ) -> Any | None:
         """Get an attribute for the element.
 
-        First checks the input, then the element config,
-        and finally the shared context.
+        Find the attribute value for the element, if an input value is passed
+        that is returned (lets arguments call this without first checking the input
+        on their own). Next, check for the input value in the element's own attributes
+        and finally falls back to search in the shared context. If the attribute is
+        not found in any of these locations, it will call the handler's default setter
+        for the attribute, if one is defined, and store then return the computed default
+        value.
         """
         prop = ELEMENT_PROPERTY_REGISTRY.get(attr_name)
         #
-        if attr is not None:
+        if attr is not None and not (isinstance(attr, BBox) and not attr):
             if prop is not None:
                 return prop.parser(attr)
             return attr
@@ -363,12 +368,16 @@ class DataHandlerBase:
         ):
             element = self.get_element(element_id=element_id, as_object=False)
             element_value = getattr(element, attr_name)
-            if element_value is not None:
+            if element_value is not None and not (
+                isinstance(element_value, BBox) and not element_value
+            ):
                 return element_value
         #
         if prop is not None and prop.in_scope(scope, UpdateScope.CONTEXT):
             context_value = getattr(self.context, attr_name, None)
-            if context_value is not None:
+            if context_value is not None and not (
+                isinstance(context_value, BBox) and not context_value
+            ):
                 return context_value
         #
         return self._compute_property_default(prop, element_id)
@@ -497,11 +506,11 @@ class DataHandlerBase:
         all_bbs: list[BBox] = []
         for element in self.elements:
             bb = self.get_bbox(element_id=element.element_id)
-            if bb is None:
+            if bb is None or (isinstance(bb, BBox) and not bb):
                 bb = self.get_attr(
                     "bounds", element_id=element.element_id, scope=UpdateScope.ELEMENT
                 )
-            if bb is None:
+            if bb is None or (isinstance(bb, BBox) and not bb):
                 msg = (
                     f"Could not determine spatial extent for element "
                     f"{element.element_id}. Please specify a bbox or bounds "
@@ -559,13 +568,15 @@ class DataHandlerBase:
         #
         bbox = self.get_bbox(element_id, bbox, scope)
         #
-        if bbox is None and prop.in_scope(scope, UpdateScope.CONTEXT):
+        if (bbox is None or (isinstance(bbox, BBox) and not bbox)) and prop.in_scope(
+            scope, UpdateScope.CONTEXT
+        ):
             bbox = self.get_attr("bounds", element_id=element_id, scope=UpdateScope.CONTEXT)
         #
-        if bbox is None:
+        if bbox is None or (isinstance(bbox, BBox) and not bbox):
             bbox = self.get_attr("bounds", element_id=element_id, scope=scope)
         #
-        if bbox is None:
+        if bbox is None or (isinstance(bbox, BBox) and not bbox):
             msg = (
                 "Bounding box could not be computed on the image. "
                 "Please provide a bbox or set bounds in the element "

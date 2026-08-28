@@ -422,6 +422,13 @@ class BBox(NamedTuple):
         #
         return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
 
+    def __bool__(self) -> bool:
+        """Return True if any of the bounding box values are set (not None)."""
+        return any(
+            getattr(self, bound) is not None
+            for bound in ("ymin", "ymax", "xmin", "xmax", "zmin", "zmax")
+        )
+
 
 def bbox_from_points_model(
     ddf: dd.DataFrame,

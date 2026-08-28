@@ -8,7 +8,6 @@ from sidus.shared._constants import SIDUSCONST
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
-    SpatialContext,
     TablesElement,
 )
 from sidus.tools.elements._request_parsers import (
@@ -201,9 +200,8 @@ class TestElementParser:
         sdata: SpatialData, element_id: str, candidate: ElementCandidate
     ):
         """Parse a table candidate into a resolved element or None."""
-        context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
         element = sdata[element_id]
-        return _ElementParser(sdata, context=context).parse_resolved_requests(
+        return _ElementParser(sdata).parse_resolved_requests(
             element_id, candidate, DataElementType.from_data(element), element
         )
 

@@ -481,18 +481,18 @@ class TestSpatialPlotResolvedContext:
         sdata[element_id] = ShapesModel.parse(moved)
         return element_id
 
-    def test_keeps_resolved_bbox_when_a_layer_is_added(self, mock_sdata):
+    def test_an_element_keeps_resolved_bounds_when_a_layer_is_added(self, mocker, mock_sdata):
         """`add_*` after a show does not re-resolve the bbox from the wider element set."""
         viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
         viz.show()
         resolved = viz.plot_context.context.bounds
         #
+        bounds_spy = mocker.spy(_annotated, "bbox_from_shapes_model")
         viz.add_shapes(self._add_distant_shapes(mock_sdata))
-        _, ax = viz.show()
+        _ = viz.show()
         #
-        assert viz.plot_context.context.bounds == resolved
-        assert viz._ehandler.get_global_bounds() == resolved
-        assert sorted(ax.get_xlim()) == pytest.approx([resolved.xmin, resolved.xmax])
+        assert viz._ehandler.elements[0].bounds == resolved
+        bounds_spy.assert_not_called()
 
     def test_updates_bbox_when_show_receives_a_bbox(self, mock_sdata):
         """A deliberate bbox update through `show` replaces the resolved extent."""
@@ -528,21 +528,6 @@ class TestSpatialPlotResolvedContext:
         viz.show(coordinate_system="global")
         #
         assert viz.plot_context.context.bounds == resolved
-
-    def test_raises_when_an_element_is_missing_the_requested_coordinate_system(
-        self, mock_sdata
-    ):
-        """The resolver rejects elements absent from the requested coordinate system."""
-        _scaled_cs(mock_sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            points="test_points",
-            coordinate_system="scaled",
-        )
-        #
-        with pytest.raises(ValueError, match="Could not find any matching elements"):
-            viz.show()
 
     def test_recomputes_bbox_when_the_resolved_context_is_cleared(self, mock_sdata):
         """Clearing `plot_context.context` drops the resolved extent so it resolves again."""

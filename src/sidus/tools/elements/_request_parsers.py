@@ -22,7 +22,6 @@ from sidus.tools.elements._elements import (
     ElementRequest,
     PointsElement,
     ShapesElement,
-    SpatialContext,
     TablesElement,
 )
 from sidus.tools.elements._request_set import ElementCandidate
@@ -188,11 +187,9 @@ class _ElementParser:
         self,
         sdata: SpatialData,
         element_type: DataElementType | None = None,
-        context: SpatialContext | None = None,
         *,
         strict: bool = False,
     ) -> None:
-        self.context = context or SpatialContext()
         self.sdata = sdata
         self._element_selector = _ElementSelector(sdata, element_type, strict=strict)
 

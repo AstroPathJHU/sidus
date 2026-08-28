@@ -268,11 +268,14 @@ class SpatialPlot:
         #
         elements, resolved_context = self._resolver.resolve()
         # if the plot context hasn't been set (the first run), then carry the resolved.
-        context = self.plot_context.context
-        if context.coordinate_system != resolved_context.coordinate_system:
+        if self.plot_context.context.coordinate_system != resolved_context.coordinate_system:
             self._clear_renderers()
-        context.coordinate_system = resolved_context.coordinate_system
-        self._ehandler = ElementHandler(self.sdata, elements, context)
+        if self.plot_context.context.coordinate_system is None:
+            self.plot_context.context = resolved_context
+        else:
+            self.plot_context.context.coordinate_system = resolved_context.coordinate_system
+        #
+        self._ehandler = ElementHandler(self.sdata, elements, self.plot_context.context)
 
     def _update_styles(
         self,
@@ -337,6 +340,7 @@ class SpatialPlot:
         self._resolver.add_request(request)
         if self._ehandler is not None:
             self._ehandler = None
+        self.plot_context.context.bounds = None
         #
         layer = self._layer_for_element_type(element_type)
         layer.clear_renderers()
@@ -365,7 +369,10 @@ class SpatialPlot:
             self.plot_context.context.bbox = None
             self.plot_context.context.bounds = None
         if coordinate_system is not None:
-            self.plot_context.context.coordinate_system = coordinate_system
+            if self._ehandler is not None:
+                self._ehandler.coordinate_system = coordinate_system
+            else:
+                self.plot_context.context.coordinate_system = coordinate_system
         if bbox is not None:
             self.plot_context.context.bbox = bbox
         if reset_context or bbox is not None or coordinate_system is not None:

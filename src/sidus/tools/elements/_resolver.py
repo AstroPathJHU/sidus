@@ -19,7 +19,11 @@ from sidus.tools.elements._input_parsers import (
     validate_element_properties,
 )
 from sidus.tools.elements._request_parsers import _AnnotationParser, _ElementParser
-from sidus.tools.elements._request_set import ElementRequestSet, ResolvedValidator
+from sidus.tools.elements._request_set import (
+    ElementCandidate,
+    ElementRequestSet,
+    ResolvedValidator,
+)
 from sidus.tools.elements._types import DataElementType
 
 
@@ -105,6 +109,7 @@ class ElementResolver:
             str | None,
             set[tuple[DataElementType | None, str | None, str | None, str | None]],
         ] = defaultdict(set)
+        self._set_parsers()
 
     @_docstring.interpd
     @classmethod
@@ -153,7 +158,8 @@ class ElementResolver:
 
         Add an element request to the resolver's request set. Requests are merged
         using sample-element, sample-base, element-wise, then global precedence.
-        Use :func:`~.element_request` to create an element request.
+        Use :func:`~.element_request` to create an element request. The requests
+        added here should be typed by an element type already.
 
         Args:
             request: The element request to add.
@@ -170,25 +176,34 @@ class ElementResolver:
         self.request_set.element.append(request)
         return self
 
+    def _set_parsers(self) -> None:
+        """Set the element and annotation parsers for this resolver."""
+        self._request_parser = _ElementParser(
+            self.sdata, self.element_type, strict=self._strict
+        )
+        self._annotation_parser = _AnnotationParser(self.sdata)
+
+    def _resolve_candidate(
+        self, sampleid: str, candidate: ElementCandidate
+    ) -> list[ElementObjectType]:
+        """Resolve a candidate request for a single sample."""
+        parsed_elements = [
+            self._annotation_parser.parse_annotations(element, candidate)
+            for element in self._request_parser.parse_candidate(candidate)
+        ]
+        if parsed_elements:
+            self._resolved_keys[sampleid].add(candidate.request.resolution_key)
+        return parsed_elements
+
     def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples."""
         self._resolved_keys = defaultdict(set)
         self.request_set.requests_across_samples(self.element_type)
-        #
-        request_parser = _ElementParser(
-            self.sdata, self.element_type, self.context, strict=self._strict
-        )
-        annotation_parser = _AnnotationParser(self.sdata)
+        self._set_parsers()
         #
         elements = []
         for sampleid, candidate in self.request_set.iter_candidates():
-            parsed_elements = [
-                annotation_parser.parse_annotations(element, candidate)
-                for element in request_parser.parse_candidate(candidate)
-            ]
-            if parsed_elements:
-                self._resolved_keys[sampleid].add(candidate.request.resolution_key)
-            elements.extend(parsed_elements)
+            elements.extend(self._resolve_candidate(sampleid, candidate))
         #
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
         resolved_context = SpatialContext.from_resolved_elements(
