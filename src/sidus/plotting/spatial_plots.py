@@ -126,7 +126,7 @@ class SpatialPlot:
         """
         The :class:`~spatialdata.SpatialData` containing elements to plot.
         """
-        self.ehandler: ElementHandler | None = None
+        self._ehandler: ElementHandler | None = None
         """
         The :class:`~.ElementHandler` containing resolved elements.
 
@@ -147,10 +147,10 @@ class SpatialPlot:
             shapes_kwargs=shapes_kwargs,
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
-        self._rendered = False
+        self._axes_rendered = False
         """This is the axes rendered state, which gates axes resets and style updates."""
-        self._resolved_consumed = False
-        """This tracks if a resolved handler has been consumed"""
+        self._ehandler_rendered = False
+        """Tracks if an element handler has been rendered through a :meth:`~.show` call."""
 
     def __str__(self) -> str:
         """Return a concise string representation of this element."""
@@ -166,20 +166,20 @@ class SpatialPlot:
         _SpatialPlotPrettify.repr_with_ref(p, ref="Elements", breakable=False)
         for element_type in self._element_types_to_plot:
             _SpatialPlotPrettify.repr_for_element_types(
-                p, self.ehandler, element_type, self._layer_for_element_type(element_type)
+                p, self._ehandler, element_type, self._layer_for_element_type(element_type)
             )
         _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self.plot_context)
 
     @property
     def coordinate_system(self) -> str | None:
         """Return resolved coordinate system for the active plotting context."""
-        if self.ehandler is None:
+        if self._ehandler is None:
             resolution_error_msg = (
                 "Elements are not resolved. Resolve elements "
                 "first to access coordinate system."
             )
             raise ValueError(resolution_error_msg)
-        return self.ehandler.coordinate_system
+        return self._ehandler.coordinate_system
 
     def _resolve_elements_to_plot(
         self,
@@ -234,17 +234,22 @@ class SpatialPlot:
         msg = f"Unsupported element type for rendering: {element_type}"
         raise ValueError(msg)
 
-    def _clear_renderers(self) -> None:
+    def _clear_renderers(self, *, viewport_only: bool = False) -> None:
         """Clear renderers for all elements in the handler."""
-        for element_type in self._element_types_to_plot:
+        element_types = (
+            (DataElementType.IMAGES, DataElementType.LABELS)
+            if viewport_only
+            else self._element_types_to_plot
+        )
+        for element_type in element_types:
             layer = self._layer_for_element_type(element_type)
             layer.clear_renderers()
 
     def _resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler.
 
-        Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
-        It will return if already set and not consumed by a show. The handler is
+        Sets the :attr:`~._ehandler` to a an :class:`~.ElementHandler` with the resolved
+        requests. It will return if already set and not consumed by a show. The handler is
         rebuilt once after each show and anytime a layer or setting updates. The three contexts
         are aliases for each other, updating a property in one updates the rest. This method
         ensures that cohesion remains across multiple resolves.
@@ -258,7 +263,7 @@ class SpatialPlot:
         so that any resolved bounds information can be rebuilt. The source for the bounds is
         set in `show` by `initialize_extent`.
         """
-        if not self._resolved_consumed and self.ehandler is not None:
+        if not self._ehandler_rendered and self._ehandler is not None:
             return
         #
         elements, resolved_context = self._resolver.resolve()
@@ -267,9 +272,9 @@ class SpatialPlot:
         if context.coordinate_system != resolved_context.coordinate_system:
             self._clear_renderers()
         context.coordinate_system = resolved_context.coordinate_system
-        self.ehandler = ElementHandler(self.sdata, elements, context)
+        self._ehandler = ElementHandler(self.sdata, elements, context)
         #
-        self._resolved_consumed = False
+        self._ehandler_rendered = False
 
     def _update_styles(
         self,
@@ -307,22 +312,21 @@ class SpatialPlot:
         #
         self.update_spatial_context(bbox, coordinate_system, reset_context=reset_context)
         #
-        if self._rendered or ax is not None:
-            self.plot_context.reset_axes(ax=ax)
-            self._rendered = False
+        if self._axes_rendered or ax is not None:
+            self.plot_context.set_axes(ax=ax)
+            self._axes_rendered = False
         #
         self.plot_context.update_styles(
             fig_kwargs=fig_kwargs,
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
+        # scale choice is based on the viewport size.
+        if self.plot_context.viewport_differs(ax, fig_kwargs):
+            self._clear_renderers(viewport_only=True)
         #
         if legend_kwargs:
             self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
-        #
-        if self.plot_context.viewport_differs(ax, fig_kwargs):
-            self._images.clear_renderers()
-            self._labels.clear_renderers()
         #
         self._images.update_style(**imshow_kwargs)
         self._labels.update_style(**labels_kwargs)
@@ -393,8 +397,8 @@ class SpatialPlot:
         """Add one request and reset resolved plotting state."""
         request = element_request(element_type, *args, **kwargs)
         self._resolver.add_request(request)
-        if self.ehandler is not None:
-            self.ehandler = None
+        if self._ehandler is not None:
+            self._ehandler = None
         #
         layer = self._layer_for_element_type(element_type)
         layer.clear_renderers()
@@ -438,16 +442,16 @@ class SpatialPlot:
         #
         self._resolve()
         self.plot_context.create_axes()
+        self._axes_rendered = True
         #
-        self.ehandler.initialize_extent()
+        self._ehandler.initialize_extent()
+        self._ehandler_rendered = True
+        #
         for element_type in self._element_types_to_plot:
-            if not self.ehandler.has_elements(element_type):
+            if not self._ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
-            layer.show(self.ehandler, self.plot_context)
-        #
-        self._rendered = True
-        self._resolved_consumed = True
+            layer.show(self._ehandler, self.plot_context)
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
         self.plot_context.set_axes_extent()

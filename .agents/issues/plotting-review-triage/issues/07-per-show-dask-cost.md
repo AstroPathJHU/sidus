@@ -92,3 +92,10 @@ drop from 3 to 1-2. Hand-off effort: `.agents/issues/points-render-cost/`.
   draws — the opposite of the "repr reports the rendered frame" ruling in that
   ticket's comments. The resolve-time bounds sub-decision is moot: bounds are now
   cached on the shared context and computed once per plot.
+- 2026-08-27 (reconciliation): both outstanding sub-decisions landed in `b49a0df` —
+  the shared bbox helpers gained fused `with_counts` / `column` entry points and
+  the count is the null-dropped frame's. The same commit moved the count read to an
+  uncached layer gate, re-creating a discarded pass per access; ruled with Ben the
+  same day: the gate is deleted and emptiness moves to the render path with the
+  facts cached at first render. Consolidated at
+  `../../points-render-cost/issues/01-canvas-fact-caching.md`.

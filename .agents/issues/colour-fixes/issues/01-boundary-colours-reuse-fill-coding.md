@@ -73,3 +73,7 @@ and `03` per the spec's coordination decision.
     `AttributeError`. Fixed in `94d5ed2`. The private-seam test was updated to the new
     `_column_boundaries(data, groups, span)` signature by taking its arguments from
     `_column_values_and_span` — the existing private-seam level, not a new pattern.
+- 2026-08-27: the private-seam item above is resolved — the updated test passes
+  (it lives under `TestGeometryRenderer` after `b49a0df`'s renderer renames), and
+  `tests/plotting` is green (248). The only remaining item on this ticket is real
+  field docstrings for `vmin` / `vmax`, still the placeholder text.

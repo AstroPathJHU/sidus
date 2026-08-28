@@ -530,7 +530,7 @@ class PlotContext:
             self.ax.axis("off")
 
     def create_axes(self) -> None:
-        """Create Matplotlib Axes for plotting, applying style settings."""
+        """Create Matplotlib `Axes` for plotting, applying style settings."""
         if self.ax is not None:
             if self.figure is None:
                 self.figure = self.ax.figure
@@ -549,8 +549,16 @@ class PlotContext:
         self.ax.set_xlim(extent[0], extent[1])
         self.ax.set_ylim(extent[2], extent[3])
 
-    def reset_axes(self, ax: Axes | None = None) -> None:
-        """Create a New Matplotlib Axes with the specified style Style."""
+    def set_axes(self, ax: Axes | None = None) -> None:
+        """Sets the Matplotlib `Axes` if provided as `ax` or `None` otherwise.
+
+        If an `Axes` is provided, it will be used for plotting, nothing is cleared the axes is
+        taken to be one that should be added to and managed externally. The figure is picked
+        up in :meth:`~.create_axes` which reads the figure from the axes if set.
+
+        If not provided, it sets `Axes` to `None` so that the :meth:`~.create_axes` method
+        can create a new `figure` and axes for plotting.
+        """
         self.figure = None
         self.ax = ax
 

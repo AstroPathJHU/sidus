@@ -83,3 +83,11 @@ pinning tests owned by `tests/plotting/test_spatial_plots.py`.
   belong upstream in the SpatialData harness. `WARN.EMPTY_SELECTION` was deleted.
   Recorded on
   `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`.
+- 2026-08-27 (ruling, Ben): the seam returns to this ticket's original decision —
+  points 1, 2, and 4 stand as written (the warning, point 3, stays withdrawn). The
+  2026-08-26 layer gate is removed: its count read repeats the fused
+  bounds-and-count pass uncached on every access, and the render path is the one
+  seam where count and bounds are computable together on the transformed frame. An
+  empty selection again leaves a draw-nothing renderer. Recorded on
+  `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`;
+  actionable at `../../points-render-cost/issues/01-canvas-fact-caching.md`.

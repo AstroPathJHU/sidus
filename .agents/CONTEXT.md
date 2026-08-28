@@ -28,9 +28,10 @@ that capture the viewport are stale when it changes.
 _Avoid_: view
 
 **Auto bbox**:
-The plot bounding box computed as the union of resolved element bounds when the user
-supplies none. It only ever widens as elements are added; a user-supplied bbox never
-changes after construction.
+The plot extent resolved as the union of element bounds when the user supplies none.
+Resolved once and then carried: adding elements does not widen it, and changing it is
+a deliberate spatial-context update (which invalidates renderers) or a context reset.
+A user-supplied bbox is kept and takes precedence over the resolved union.
 _Avoid_: computed bbox, global bounds
 
 **Canvas**:

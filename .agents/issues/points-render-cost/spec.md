@@ -206,3 +206,30 @@ the renderer's whole life:
   the plotting canvas sizing. Only the plotting caller moves to the fused entry point.
 - The full decision trail, probe evidence, and per-pass rulings live in the triage map
   at `../plotting-review-triage/map.md` and its resolved ticket 07.
+
+## Amendments (2026-08-27)
+
+Reconciled against the working tree (`8b9ca84`) with Ben; ticket 01 is rewritten to
+match.
+
+- **The fused helper entry point landed** (`b49a0df`): the shared bbox helpers
+  gained `with_counts` / `column`, returning bounds and a null-dropped count from
+  one execution — the "repr reports the rendered frame" decision is satisfied by
+  construction.
+- **The empty-selection short-circuit decision is superseded** (Ben, 2026-08-27):
+  the layer-level gate `b49a0df` introduced runs the fused pass on every access and
+  discards it, and fusing at the layer is not fixable — bounds are only correct on
+  the transformed frame, and transforming just the bbox is wrong under non-linear
+  transforms. The gate is deleted; emptiness is decided in the render path (the
+  triage's original seam), an empty selection leaves a draw-nothing renderer, and a
+  zero count returns before canvas construction. The zero branch's stale
+  `(canvas, extent)` tuple return and the bare `ZeroDivisionError` on zero-area
+  extents are fixed by the same restructure.
+- **The repr decision is updated to shipped reality**: `'Data Extent'` placeholder
+  before a first render; cached rendered-frame facts after; no compute ever on the
+  repr path. The "keeps estimating against the live viewport" language is
+  superseded — view consistency comes from invalidation, since a spatial-context
+  change now clears every layer's renderers (ruling recorded on
+  `../renderer-lifecycle-fixes/spec.md`).
+- The Further Notes' bbox-delta sentence describes the superseded 2026-08-25
+  design; invalidation is as above.
