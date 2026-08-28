@@ -196,22 +196,6 @@ class _ElementParser:
         self.sdata = sdata
         self._element_selector = _ElementSelector(sdata, element_type, strict=strict)
 
-    def _merge_configs(
-        self, element_type: DataElementType, candidate: ElementCandidate
-    ) -> dict[str, Any]:
-        """Merge configs with later sample/element precedence.
-
-        Configs follow selection precedence: sample-element, sample-base, element-wise,
-        then global. Spatial context is applied only to non-table elements.
-        """
-        if DataElementType.is_type(element_type, DataElementType.TABLES):
-            return candidate.merged_config
-        return {
-            "coordinate_system": self.context.coordinate_system,
-            "bbox": self.context.bbox,
-            **candidate.merged_config,
-        }
-
     def _is_not_table_dtype(
         self,
         element_id: str,
@@ -255,7 +239,7 @@ class _ElementParser:
         requests return ``None`` when query targets or dtype filters exclude the
         resolved table.
         """
-        merged = self._merge_configs(element_type, candidate)
+        merged = candidate.merged_config.copy()
         #
         if element_type == DataElementType.TABLES:
             if self._is_not_table_dtype(element_id, candidate, merged, element):

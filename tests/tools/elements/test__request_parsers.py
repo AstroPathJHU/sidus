@@ -288,7 +288,7 @@ class TestElementParser:
         assert out == TablesElement(element_id="test_rna")
 
     def test_parse_resolved_element_requests_builds_spatial_element(self, mock_sdata_image):
-        """Resolved non-table requests include context and merged kwargs."""
+        """Resolved non-table requests include merged kwargs."""
         candidate = self._element_candidate(
             sample={"sampleid": "test", "kwargs": {"channels": "FITC"}},
             sample_base={"scale": 1},
@@ -307,8 +307,6 @@ class TestElementParser:
             element_id="test_hires_image",
             element_type="images",
             sampleid="test",
-            bbox=(0, 2, 0, 2),
-            coordinate_system="global",
             channels="FITC",
             scale=1,
         )
@@ -316,7 +314,7 @@ class TestElementParser:
     def test_merge_configs_resolves_precedence_correctly(self, mock_sdata_image):
         """Sample request configs override sample-base and element configs."""
         sample = {
-            "sampleid": "sampleA",
+            "sampleid": "test",
             "kwargs": {"channels": "sample", "use_autofluorescence": True},
         }
         candidate = self._element_candidate(
@@ -326,16 +324,15 @@ class TestElementParser:
             base_config={"channels": "base", "scale": 0},
         )
         #
-        context = SpatialContext(bbox=(0, 2, 0, 2), coordinate_system="global")
-        parser = _ElementParser(mock_sdata_image, context=context)
+        out = self._parse_element_candidate(mock_sdata_image, "test_hires_image", candidate)
         #
-        out = parser._merge_configs(DataElementType.IMAGES, candidate)
-
-        assert out["channels"] == "sample"
-        assert out["scale"] == 1
-        assert out["use_autofluorescence"] is True
-        assert out["coordinate_system"] == "global"
-        assert out["bbox"] == context.bbox
+        assert out == ImagesElement.from_inputs(
+            element_id="test_hires_image",
+            sampleid="test",
+            channels="sample",
+            use_autofluorescence=True,
+            scale=1,
+        )
 
 
 class TestAnnotatedParser:

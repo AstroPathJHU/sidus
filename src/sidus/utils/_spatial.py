@@ -97,8 +97,7 @@ def _validate_coordinate_system_consistency(
         all elements ("global" preferred when common); or a list of
         coordinate systems when more than one is common to all elements.
     """
-    if coordinate_system is True:
-        coordinate_system = None
+    coordinate_system = None if coordinate_system is True else coordinate_system
     #
     if sdata is None or coordinate_system is False:
         return None
@@ -120,13 +119,16 @@ def _validate_coordinate_system_consistency(
         )
     #
     if coordinate_system is not None:
-        for (
-            element_id,
-            coordinate_systems,
-        ) in element_coordinate_systems.items():
-            if coordinate_system not in coordinate_systems:
-                raise CoordinateSystemError(coordinate_system, element_id)
-        return coordinate_system
+        missing_cs = [
+            element_id
+            for element_id, coordinate_systems in element_coordinate_systems.items()
+            if coordinate_system not in coordinate_systems
+        ]
+        if not missing_cs:
+            return coordinate_system
+        raise CoordinateSystemError(
+            CoordinateSystemError.CS_NOT_IN_SD_ELEMENT, coordinate_system, missing_cs
+        )
     # find common coordinate systems across all elements
     common_coordinate_systems = set.intersection(
         *[
@@ -136,11 +138,9 @@ def _validate_coordinate_system_consistency(
     )
     #
     if len(common_coordinate_systems) == 0:
-        msg = (
-            "No common coordinate system found across elements; found the "
-            f"following coordinate systems: {element_coordinate_systems}"
+        raise CoordinateSystemError(
+            CoordinateSystemError.NO_COMMON_CS, element_coordinate_systems, elements
         )
-        raise ValueError(msg)
     if SpatialDataCONST.GLOBAL_CS in common_coordinate_systems:
         return SpatialDataCONST.GLOBAL_CS
     common_cs = list(common_coordinate_systems)
@@ -172,8 +172,7 @@ def _validate_coordinate_system(
             coordinate system in the list of coordinate systems.
 
     Raises:
-        CoordinateSystemError: If the coordinate system is not found in the
-            element.
+        CoordinateSystemError: If the coordinate system is not found in the element.
 
     Returns:
         The validated coordinate system.
@@ -186,7 +185,11 @@ def _validate_coordinate_system(
     #
     if coordinate_system is not None:
         if coordinate_system not in coordinate_systems:
-            raise CoordinateSystemError(coordinate_system, element)
+            raise CoordinateSystemError(
+                CoordinateSystemError.CS_NOT_IN_ELEMENT,
+                coordinate_system,
+                type(element).__name__,
+            )
         return coordinate_system
     #
     if len(coordinate_systems) == 0:

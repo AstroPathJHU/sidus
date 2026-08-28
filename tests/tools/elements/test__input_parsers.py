@@ -75,31 +75,11 @@ class TestElementInputParser:
         self, sdata, expected_type, expected_element_types, expected_element_ids
     ):
         """None data becomes an empty SpatialData with explicit ids kept."""
-        data, element_ids = _InputParser.parse_input_data(
-            sdata, SpatialContext(), **expected_element_ids
-        )
+        data, element_ids = _InputParser.parse_input_data(sdata, **expected_element_ids)
 
         assert isinstance(data, expected_type)
         for element_type, expected_id in expected_element_types.items():
             assert element_ids[element_type] == expected_id
-
-    @pytest.mark.parametrize(
-        ("coordinate_system", "expected"),
-        [(None, True), (False, True), ("test", False), (True, True)],
-    )
-    def test_parse_input_data_skips_filter_when_no_coordinate_system(
-        self, mock_sdata, coordinate_system, expected
-    ):
-        """SpatialData input is not filtered without a coordinate system."""
-        data, _ = _InputParser.parse_input_data(
-            mock_sdata, SpatialContext(coordinate_system=coordinate_system)
-        )
-        if expected:
-            assert data is mock_sdata
-        else:
-            assert not list(data.images)
-            assert not list(data.shapes)
-        assert set(data.tables) == {"test_rna", "dummy"}
 
     @pytest.mark.parametrize(
         ("fixture_name", "expected_type"),
@@ -116,7 +96,7 @@ class TestElementInputParser:
     ):
         """Direct data through public parsing fills its matching element slot."""
         obj = request.getfixturevalue(fixture_name)
-        data, element_ids = _InputParser.parse_input_data(obj, SpatialContext())
+        data, element_ids = _InputParser.parse_input_data(obj)
         assert isinstance(data, SpatialData)
         assert element_ids[expected_type] is obj
 
@@ -132,7 +112,7 @@ class TestElementInputParser:
     ):
         """Direct ``data`` combines with, rather than drops, an existing selector."""
         data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
-        _, element_ids = _InputParser.parse_input_data(data, SpatialContext(), images=existing)
+        _, element_ids = _InputParser.parse_input_data(data, images=existing)
         for item, exp in zip(element_ids[DataElementType.IMAGES], expected, strict=True):
             to_test = data if exp == "data" else exp
             assert item == to_test if isinstance(to_test, str) else item is to_test
@@ -152,7 +132,7 @@ class TestElementInputParser:
         """Direct ``data`` combines with, rather than drops, an existing selector."""
         data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
         existing = request.getfixturevalue(existing)
-        _, element_ids = _InputParser.parse_input_data(data, SpatialContext(), images=existing)
+        _, element_ids = _InputParser.parse_input_data(data, images=existing)
         for item, exp in zip(element_ids[DataElementType.IMAGES], expected, strict=True):
             to_test = data if exp == "data" else request.getfixturevalue(exp)
             assert item is to_test
@@ -165,9 +145,7 @@ class TestElementInputParser:
         with pytest.raises(
             ValueError, match="Direct element input of type 'DataArray' passed"
         ):
-            _InputParser.parse_input_data(
-                data, SpatialContext(), images={"existing": image_multiscale}
-            )
+            _InputParser.parse_input_data(data, images={"existing": image_multiscale})
 
     def test_parse_direct_element_input_rejects_unsupported_type(self):
         """Unsupported direct element objects raise TypeError."""

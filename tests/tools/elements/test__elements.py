@@ -345,7 +345,15 @@ class TestBaseElement:
 class TestSpatialContext:
     """Tests for `SpatialContext` normalization and validation."""
 
-    def test_spatial_context_lifecycle(self):
+    @pytest.mark.parametrize(
+        ("update", "expected"),
+        [
+            ("aligned", "aligned"),
+            (False, None),
+        ],
+        ids=["update to aligned", "update to None"],
+    )
+    def test_spatial_context_lifecycle(self, update, expected):
         """BBox is normalized and cleared when coordinate system changes.
 
         Bounds prefer bbox and also cleared when coordinate system changes.
@@ -357,8 +365,8 @@ class TestSpatialContext:
         assert context.bbox == BBox.from_input([0, 0, 10, 10])
         assert context.bounds == BBox.from_input([0, 0, 10, 10])
 
-        context.coordinate_system = "aligned"
-        assert context.coordinate_system == "aligned"
+        context.coordinate_system = update
+        assert context.coordinate_system == expected
         assert context.bbox is None
         assert context.bounds is None
 

@@ -171,10 +171,7 @@ class ElementResolver:
         return self
 
     def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
-        """Resolve element selections for all samples.
-
-        Validate coordinate-system consistency during resolution.
-        """
+        """Resolve element selections for all samples."""
         self._resolved_keys = defaultdict(set)
         self.request_set.requests_across_samples(self.element_type)
         #

@@ -101,7 +101,7 @@ class TestElementResolver:
             element_type="shapes",
             coordinate_system="test",
         )
-        with pytest.raises(ValueError, match="Could not find any matching elements for"):
+        with pytest.raises(ValueError, match="The coordinate system was not found in "):
             resolver.resolve()
 
     def test_untyped_scalar_element_ids_keep_types_separate(self, mock_sdata_image):
