@@ -107,7 +107,7 @@ type CompiledExprGeneric = CompiledExpr | type
 """A compiled expression generic passed over the compiler."""
 
 
-class BaseQueryCompiler[CompiledExprGeneric](Protocol):
+class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Set up so that subclass backends can support as many or as few methods

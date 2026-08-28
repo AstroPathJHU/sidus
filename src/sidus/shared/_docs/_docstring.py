@@ -233,7 +233,7 @@ class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids: ClassVar[list[str]] = SIDUS_BASE_CLASSES
 
 
-type DocstringTarget = Callable[..., object] | type | classmethod
+type DocstringTarget = Callable[..., object] | type | classmethod | staticmethod
 """An object whose docstring can be modified by a documentation decorator."""
 
 
@@ -266,7 +266,9 @@ class _KwdocSubstitution:
         self.params = default_loader()
         self.params.update(SUBSTITUTION_REFS)
 
-    def __call__[T: DocstringTarget](self, obj: T) -> T:
+    def __call__[DocstringTarget: Callable[..., object] | type | classmethod | staticmethod](
+        self, obj: DocstringTarget
+    ) -> DocstringTarget:
         # Method wrappers proxy ``__doc__`` reads to the wrapped function but keep
         # writes on the wrapper, so the function itself is the rewrite target.
         target = obj.__func__ if isinstance(obj, classmethod | staticmethod) else obj

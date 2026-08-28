@@ -32,7 +32,7 @@ type EngineExprGeneric = CompiledExpr | type
 """THe compiled expression owned by the engine vs. the compiler."""
 
 
-class QueryEngine[DataGeneric, EngineExprGeneric](Protocol):
+class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Protocol):
     """The operations the query front end needs from a backend.
 
     An engine owns the table in ``data`` and the join ``axis`` queries align
