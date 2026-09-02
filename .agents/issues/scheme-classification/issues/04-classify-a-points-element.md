@@ -24,14 +24,18 @@ to avoid collision.
 
 **Status:** ready-for-agent
 
-- [ ] A scheme'd points element resolves a renderer and renders through the real
-      `SpatialPlot` → `show()` seam.
+- [ ] A scheme'd points element resolves a renderer and renders — pinned at the points
+      factory's renderer-resolution seam, through `resolve_renderer` → `render()`.
 - [ ] Classification of a lazy points frame materializes the colour column once —
-      pinned following the suite's existing `mocker.spy` pass-count pattern.
+      pinned at the same seam, following the renderer suite's existing `mocker.spy`
+      pass-count pattern.
 - [ ] The derived column handed to the renderer carries known categories.
 - [ ] The same data and parameters classify identically regardless of element size or
       which backend renders it.
-- [ ] Two successive `show()` calls draw the same classification, and the handler's
-      frame and the SpatialData element are unchanged afterwards.
+- [ ] The handler's frame and the SpatialData element are unchanged after a renderer
+      resolves and renders, pinned at the factory seam; the plot-level suite adds only
+      its delta — one pin that a scheme'd points plot survives a repeated `show()`.
+- [ ] The points factory is pinned for the lazy path's delta only; ticket `01`'s
+      in-memory matrix is not restated here.
 - [ ] No edits outside the plotting subpackage; targeted pytest and ruff pass
       warnings-clean.

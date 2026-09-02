@@ -18,10 +18,15 @@ that ticket `01` promoted `scheme` onto, so it applies to shapes and points alik
 **Status:** ready-for-agent
 
 - [ ] The legend label mode is a documented, type-hinted style option defaulting to
-      ranges.
+      ranges — its declaration and default pinned at the shapes-styles seam that owns
+      style construction.
 - [ ] Class mode produces legend text of bare class ids; range mode produces the class
-      boundary text.
-- [ ] For identical data, both modes render identical colours — pinned directly, since
-      this is the contract that makes the option safe.
+      boundary text — both read off the axes at the renderer seam, where the geopandas
+      legend is actually drawn.
+- [ ] For identical data, both modes render identical per-geometry colours — pinned
+      directly at the same renderer seam, since this is the contract that makes the
+      option safe.
+- [ ] No label-mode matrix is added to the plot-level suite; the renderer and style
+      seams own it.
 - [ ] No edits outside the plotting subpackage; targeted pytest and ruff pass
       warnings-clean.

@@ -17,9 +17,11 @@ route a stringified column into datashader.
 **Status:** ready-for-agent
 
 - [ ] A scheme'd shapes element above the datashader threshold resolves the datashader
-      renderer and the discrete datashader style — pinned at the renderer-factory
-      seam.
+      renderer and the discrete datashader style — pinned at the shapes factory's
+      renderer-resolution seam, beside that suite's existing backend-threshold pin.
 - [ ] A scheme'd element below the threshold still resolves the geopandas path.
 - [ ] An explicit backend is honoured for a scheme'd element in both directions.
 - [ ] Backend auto-selection no longer references `scheme` anywhere.
+- [ ] The routing matrix lives only at that seam; no routing pins are added to the
+      plot-level or style suites.
 - [ ] Targeted pytest and ruff pass warnings-clean.

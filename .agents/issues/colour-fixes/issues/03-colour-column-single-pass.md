@@ -15,7 +15,12 @@ answer without computing:
   when the discreteness answer actually needs `nunique` — an explicit
   `style.categorical` or a `scheme` kwarg already short-circuits `_is_discrete`
   without compute, and those cases must not start paying for a `nunique` nobody
-  reads. In them, the null check runs alone.
+  reads. In them, the null check runs alone. The `< 50` discreteness threshold the
+  fused comparison applies exists today only as the shared `_is_discrete` signature
+  default (`nunique: int = 50`) in the fenced-off `utils/_utils.py`; declare the
+  value once as a module-level constant in the points factory's module, commented
+  as mirroring that default — do not inline the bare literal at the comparison site
+  or edit the shared helper.
 - For a column resolved discrete, build a known categorical dtype and apply it to the
   frame before `_is_discrete` / `_resolve_cmap` / renderer construction:
   numeric-discrete uses one uniques pass to construct the dtype; string and

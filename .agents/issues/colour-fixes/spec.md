@@ -202,7 +202,8 @@ unpredictably:
   or touched by this effort follow the pattern.
 - The `scheme` classification redesign — specced separately at
   `../scheme-classification/spec.md`.
-- Renderer lifecycle fixes — their own effort at `../renderer-lifecycle-fixes/`.
+- Renderer lifecycle fixes — handled as their own effort, since completed; its
+  ticket directory has been removed.
 - Tutorial, notebook, and documentation updates.
 
 ## Amendments (2026-08-26)
@@ -274,6 +275,6 @@ original text asked for pins at the highest existing seam. Consequences:
   triage map at `../plotting-review-triage/map.md` and its resolved tickets 03
   and 04.
 - After this spec is implemented, every accepted fix from the 2026-08-25 plotting
-  review triage has a live hand-off: renderer-lifecycle-fixes (tickets 01/02/11),
-  points-render-cost (ticket 07), scheme-classification (ticket 06), and colour-fixes
-  (tickets 03/04).
+  review triage has a hand-off: renderer-lifecycle-fixes (tickets 01/02/11, since
+  completed and its ticket directory removed), points-render-cost (ticket 07),
+  scheme-classification (ticket 06), and colour-fixes (tickets 03/04).

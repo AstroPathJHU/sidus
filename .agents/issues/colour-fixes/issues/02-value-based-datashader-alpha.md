@@ -25,6 +25,11 @@ edits to avoid collision.
 - [ ] `alpha=1` and `alpha=1.0` resolve to the same style state (opaque, 255),
       pinned in the shapes-styles suite, which is the seam that owns style
       construction and validation.
+- [ ] The pre-existing shapes-styles alpha-conversion test — whose wording
+      documents the old type-based rule ("ints pass through unconverted") but
+      stays green on its current values — is absorbed into the new value matrix,
+      not left with stale rationale; the `alpha` / `min_alpha` field type hints
+      widen to match the dual-unit domain.
 - [ ] Fractional and raw `min_alpha` both land in datashader units, on both
       datashader style classes.
 - [ ] `alpha` and `min_alpha` values outside [0, 255] raise a named

@@ -52,24 +52,33 @@ boundary work here. Ticket `03` of that effort reworks the same renderer factory
 
 **Status:** ready-for-agent
 
-- [ ] A numeric column plotted with a scheme renders through the real `SpatialPlot` →
-      `show()` seam (today it crashes), producing the requested number of classes and
-      a discrete legend.
+- [ ] A numeric column plotted with a scheme resolves a renderer and renders (today
+      it crashes), producing the requested number of classes and a discrete legend —
+      pinned at the shapes factory's renderer-resolution seam, through
+      `resolve_renderer` → `render()`.
 - [ ] Classifier names are accepted in the forms mapclassify's registry normalizes
       (case and underscore variants behave identically), and classifier-specific
       keywords reach mapclassify.
-- [ ] Legend text shows each class's numeric range by default.
+- [ ] Legend text shows each class's numeric range by default, read off the axes the
+      render drew.
 - [ ] Classes are coloured in class order, lowest class first.
-- [ ] The discreteness check no longer references `scheme`, and `scheme` is not passed
-      to geopandas.
+- [ ] The discreteness check no longer references `scheme`, and `scheme` is absent from
+      the kwargs the geopandas backend receives — the latter pinned at the style seam.
 - [ ] A scheme on a non-numeric column raises the sidus error naming the column and
       the scheme, via log-then-raise.
 - [ ] `scheme` with `categorical=False` warns and still classifies; `scheme` alongside
-      an explicit colour is inert.
-- [ ] Two successive `show()` calls draw the same classification, and the source
-      element and the handler's frame are unchanged afterwards.
+      an explicit colour, or with no resolved column, is inert.
+- [ ] The handler's frame and the SpatialData element are unchanged after a renderer
+      resolves and renders, and two successive `show()` calls draw the same
+      classification — the first pinned at the factory seam, the second as the
+      plot-level suite's own delta.
 - [ ] `scheme`, the class count, and the classifier keywords are documented,
       type-hinted options on the shared spatial-object style base.
+- [ ] Test coverage at the owning seams: the shapes-render suite carries the
+      classification, legend, error, and warning matrix; the shapes-styles suite owns
+      the promoted style options and the geopandas kwargs dump; the plot-level suite
+      gains only its delta pins — a `scheme` in `shapes_kwargs` reaching the resolved
+      style, and a stable re-show.
 - [ ] No edits outside the plotting subpackage; the shared discreteness predicate, the
       shared colour tools, and the element handlers are untouched.
 - [ ] Targeted pytest and ruff pass warnings-clean.

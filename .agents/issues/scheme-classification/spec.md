@@ -149,8 +149,8 @@ scheme, instead of the scipy `TypeError`.
     pattern, so that failures match the package's exception style and are traceable in
     logs.
 28. As a sidus maintainer, I want pinning tests for the classification contract, the
-    backend routing change, and the label modes, so that none of them can regress
-    silently.
+    backend routing change, and the label modes at the seams that own those
+    behaviours, so that none of them can regress silently.
 29. As an AFK implementation agent, I want every open question in this spec closed
     before I start, so that I am not inventing public behaviour mid-implementation.
 
@@ -245,31 +245,57 @@ scheme, instead of the scipy `TypeError`.
 
 ## Testing Decisions
 
-- A good test asserts **external behaviour at the highest existing seam**: what a plot
-  draws, what the legend says, which backend and style class a resolved renderer
-  carries, and which exceptions and warnings are raised — never the internals of the
-  classification call or the label construction.
-- End-to-end classification pins go through the real `SpatialPlot` → `show()` seam with
-  the synthetic SpatialData fixtures: a numeric column with a scheme renders (today it
-  crashes), produces the expected number of classes, and emits a discrete legend.
-- Label-mode pins assert that the two modes differ in legend text and agree exactly in
-  rendered colour, which is the contract that makes the option safe.
-- Routing pins assert at the renderer-factory seam that a scheme'd element above the
-  datashader threshold resolves the datashader renderer and discrete datashader style,
-  and that an explicit backend is honoured.
-- Points pins assert that a scheme'd points element resolves a renderer and renders,
-  which is new capability rather than a repair.
-- Error and warning pins: a non-numeric column with a scheme raises the sidus error;
-  `scheme` with `categorical=False` warns and still classifies; `scheme` alongside an
-  explicit colour is inert.
-- A stability pin asserts that two successive `show()` calls on a scheme'd plot draw the
-  same classification, and that the source element and handler frame are unchanged
-  afterwards.
-- Tests are owned by the spatial-plots suite — the shapes/points renderer module for
-  factory-level resolution and the style module for the new style options. Prior art is
-  that suite's existing class-grouped behavioural tests: `mock_sdata`-family fixtures
-  and the module's factory helpers, parametrization, `caplog` on the `sidus` logger for
-  logger-routed messages, Agg matplotlib backend, synchronous dask.
+- A good test asserts **external behaviour at the lowest seam that owns it**, internal
+  seams included (current `/tdd` guidance): the classification a resolved renderer
+  carries, the colours and legend text a render draws, the style state produced from
+  user kwargs, and the exceptions and warnings raised — never the internals of the
+  classify call or the label construction. Exhaustive behaviour matrices live at the
+  owning layer; higher entry points are pinned only for the delta they add.
+- **Classification is owned by the factories' renderer-resolution seam** — the
+  interface over the shared factory base where the step runs — so the shapes-render
+  suite (`tests/plotting/_spatial/test__shapes_render.py`) carries the matrix, driven
+  through `ShapesRendererFactory.resolve_renderer` → `render()` with the synthetic
+  SpatialData fixtures: a numeric column with a scheme resolves a renderer and renders
+  (today it crashes), the resolved renderer's frame carries an ordered categorical with
+  the requested class count, classes draw in class order, and mapclassify's name
+  normalization and classifier keywords take effect.
+- **The two factories share the step, so each is pinned for its own delta.** The shapes
+  factory carries the in-memory matrix; the points factory is pinned only for what the
+  lazy path adds — one materialization of the colour column, known categories on the
+  derived column, and class boundaries that do not vary with element size or backend.
+- **Legend text and drawn colour are both observable at the renderer's render**, since
+  the geopandas legend is drawn from the resolved style's kwargs during the render, so
+  the label-mode pins sit in the shapes-render suite beside the classification matrix:
+  the two modes differ in legend text and agree exactly in per-geometry RGBA. Prior art
+  for reading drawn colours off the axes is that suite's boundary-colour helper.
+- **The style options are owned by the shapes-styles suite**
+  (`tests/plotting/_spatial/test__shapes_styles.py`), the seam that owns style
+  construction and the backend kwargs dump: `scheme`, the class count, the classifier
+  keywords, and the label mode are declared on the shared spatial-object style base
+  with their documented defaults, they reach the shapes and points styles alike, and
+  `scheme` is absent from the kwargs the geopandas backend receives.
+- **Routing pins sit at the shapes-factory seam**, alongside that suite's existing
+  backend-threshold pin: a scheme'd element above the datashader threshold resolves the
+  datashader renderer and the discrete datashader style, one below it stays on
+  geopandas, and an explicit backend is honoured in both directions.
+- **Error and warning pins sit where the classification runs** — the same factory seam:
+  a non-numeric column with a scheme raises the sidus error, `scheme` with
+  `categorical=False` warns through the logger and still classifies, and a `scheme`
+  alongside an explicit colour or with no resolved column is inert.
+- **Non-mutation is pinned at the factory seam, re-show stability at the plot seam.**
+  The factory pins that the handler's frame and the SpatialData element are unchanged
+  after a renderer resolves and renders; the plot-level suite
+  (`tests/plotting/test_spatial_plots.py`) adds one pin that two successive `show()`
+  calls draw the same classification, which is that entry point's own delta.
+- **The plot-level suite gains nothing else.** One pin that a `scheme` passed in
+  `shapes_kwargs` reaches the resolved style covers the entry point's delta, following
+  that suite's existing column-reaches-the-style pins; the classification, legend, and
+  routing matrices are not duplicated there.
+- Prior art is the class-grouped behavioural tests in the `_spatial` suites:
+  `mock_sdata`-family fixtures and the modules' factory helpers, parametrization,
+  `mocker` rather than `monkeypatch`, `caplog` on the `sidus` logger for logger-routed
+  messages, Agg matplotlib backend, synchronous dask. Pass counts follow the
+  `mocker.spy` pattern the renderer suite's canvas-facts tests already use.
 - Warnings are errors in pytest; every command runs through `uv run`. Validation is the
   narrowest pytest nodes covering the change plus `ruff check` and
   `ruff format --check` on changed files.
@@ -279,8 +305,9 @@ scheme, instead of the scipy `TypeError`.
 - The colour-fixes effort's two contracts (boundary colour agreement, datashader alpha
   units) — specced at `../colour-fixes/spec.md`. This effort depends on the boundary
   contract landing but does not implement or modify it.
-- The renderer lifecycle fixes (`../renderer-lifecycle-fixes/`) and the points render
-  cost tickets (`../points-render-cost/`) — separate efforts on the same subpackage.
+- The renderer lifecycle fixes (their own effort, since completed and its ticket
+  directory removed) and the points render cost tickets (`../points-render-cost/`)
+  — separate efforts on the same subpackage.
 - Eager entry validation of backend kwargs, closed as unwanted in the triage. The only
   validation added here is the colour column's dtype at the classification step sidus
   itself executes.
@@ -309,3 +336,10 @@ scheme, instead of the scipy `TypeError`.
 - The four questions this spec previously left open — legend labels, non-numeric error
   policy, dask cost, and the interception seam — were closed with Ben on 2026-08-25 and
   are recorded above as decisions.
+- The Testing Decisions were rewritten on 2026-09-02, after the project's testing
+  guidance moved from "pin at the highest existing seam" to "pin at the lowest seam
+  that **owns** the behaviour, internal seams included, with higher entry points pinned
+  only for their delta". Nothing had been implemented, so the section was rewritten in
+  place rather than amended; the behaviours pinned are unchanged, only where they are
+  pinned. The `colour-fixes` effort records the same move as an amendment because a
+  ticket there had already landed and its pins had to be physically relocated.

@@ -67,8 +67,9 @@ duplicates the render path's count and deepens the ticket-07 eager-pass problem;
 (c) computing the count at the layer and threading it into the renderer — single
 pass but couples the layer to renderer internals.
 
-Hand-off: `.agents/issues/renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`,
-pinning tests owned by `tests/plotting/test_spatial_plots.py`.
+Hand-off: the renderer-lifecycle-fixes effort's points-empty-selection ticket (03;
+that effort has since completed and its ticket directory was removed), pinning
+tests owned by `tests/plotting/test_spatial_plots.py`.
 
 ## Comments
 
@@ -81,13 +82,14 @@ pinning tests owned by `tests/plotting/test_spatial_plots.py`.
   points selection while a geometry selection skips silently split that into two.
   Nothing upstream having raised means there is nothing to plot; non-plotting errors
   belong upstream in the SpatialData harness. `WARN.EMPTY_SELECTION` was deleted.
-  Recorded on
-  `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`.
+  Recorded on the renderer-lifecycle-fixes points-empty-selection ticket (since
+  removed with that completed effort).
 - 2026-08-27 (ruling, Ben): the seam returns to this ticket's original decision —
   points 1, 2, and 4 stand as written (the warning, point 3, stays withdrawn). The
   2026-08-26 layer gate is removed: its count read repeats the fused
   bounds-and-count pass uncached on every access, and the render path is the one
   seam where count and bounds are computable together on the transformed frame. An
-  empty selection again leaves a draw-nothing renderer. Recorded on
-  `../../renderer-lifecycle-fixes/issues/03-points-empty-selection-seam.md`;
-  actionable at `../../points-render-cost/issues/01-canvas-fact-caching.md`.
+  empty selection again leaves a draw-nothing renderer. Recorded on the
+  renderer-lifecycle-fixes points-empty-selection ticket (since removed with that
+  completed effort); actionable at
+  `../../points-render-cost/issues/01-canvas-fact-caching.md`.
