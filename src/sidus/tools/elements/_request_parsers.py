@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 
-from sidus.logging.exceptions import AnnotationTableLookupError
+from sidus.logging.exceptions import AnnotationTableLookupError, SidusValueError
 from sidus.logging.exceptions._element_lookup import (
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
@@ -111,8 +111,8 @@ class _ElementSelector:
             return list(possible_elements)
         #
         if strict and self.element_type is not None and element_type in self.element_type:
-            msg = f"Could not find any '{element_type}' elements in the SpatialData input."
-            raise ValueError(msg)
+            msg = "Could not find any '%s' elements in the SpatialData input."
+            raise SidusValueError(msg, (element_type,))
         #
         return []
 
@@ -171,11 +171,12 @@ class _ElementSelector:
             out.extend(self._safe_lookup_element(request, element_type=et, strict=False))
         #
         if self.strict and not out:
+            base = (request.element_id, request.sampleid)
             msg = (
-                f"Could not find any matching elements for 'label': '{request.element_id}', "
-                f"sampleid: '{request.sampleid}' in any element types."
+                "Could not find any matching elements for 'label': %r, "
+                "sampleid: %r in any element types."
             )
-            raise ValueError(msg)
+            raise SidusValueError(msg, base)
         #
         return out
 

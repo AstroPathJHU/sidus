@@ -309,6 +309,20 @@ class DataHandlerBase:
             exclusive_label=exclusive_label,
         )
 
+    def add_element(self, new_element: ElementObjectType) -> None:
+        """Add a new element to the handler.
+
+        Args:
+            new_element: A new element object to add to the handler.
+        """
+        if new_element.element_id in [element.element_id for element in self.elements]:
+            self.elements = [
+                new_element if new_element.element_id == existing.element_id else existing
+                for existing in self.elements
+            ]
+        else:
+            self.elements.append(new_element)
+
     def _compute_property_default(
         self, prop: ElementProperty | None, element_id: str | None = None
     ) -> Any | None:

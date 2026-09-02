@@ -196,7 +196,7 @@ class ElementRequestSet(BaseModel):
             sample_string = ", ".join(sorted(str(sid) for sid in sample_ids))
             element_string = ", ".join(sorted(str(eid) for eid in element_ids))
             base = (sampleid, sample_string, element_string)
-            raise ValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE % base)
+            raise SidusValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE, base)
         #
         self._samples_sampleids = {r.sampleid for r in self.sample if r.sampleid is not None}
         self._candidates = defaultdict(list)
@@ -216,7 +216,7 @@ class ElementRequestSet(BaseModel):
                 continue
             #
             base = (sample.sampleid, [generic_request[sample.sampleid], sample])
-            raise ValueError(SAMPLE_BASELINE_MISMATCH % base)
+            raise SidusValueError(SAMPLE_BASELINE_MISMATCH, base)
         #
         generic_request.setdefault(None, ElementRequest())
         self._sample_defaults = generic_request
@@ -333,7 +333,7 @@ class ElementRequestSet(BaseModel):
         if not sets:
             sets = [e for e in elements if self._elements_match(e, sample, 2)]
         if len(sets) > 1:
-            raise ValueError(MULTIPLE_ELEMENT_MATCH % (sampleid, sets))
+            raise SidusValueError(MULTIPLE_ELEMENT_MATCH, (sampleid, sets))
         base = sets[0] if sets else ElementRequest()
         merged = self.merge(base, sample, sampleid=sampleid)
         self._add_candidate(merged, sample, base)
@@ -448,7 +448,10 @@ class ResolvedValidator:
     """A small class to encapsulate the valiation logic for resolved elements."""
 
     QUERIES_NO_ELEMENTS = "No elements were selected, but queries were requested: %s."
-
+    NO_ELEMENTS = (
+        "No elements were resolved for the requested element selector(s): %s. "
+        "Please check the element selector(s) and try again."
+    )
     MISSING_ELEMENTS = (
         "Could not find any matching elements for requested element "
         "selector(s): %s. The following requested selectors resolved "
@@ -506,7 +509,9 @@ class ResolvedValidator:
         )
         if not missing:
             return
-        raise SidusValueError(self.MISSING_ELEMENTS, (missing, self._resolved_keys))
+        if not resolved:
+            raise SidusValueError(self.NO_ELEMENTS, (missing,))
+        raise SidusValueError(self.MISSING_ELEMENTS, (missing, resolved))
 
     def _iter_resolved_queries(
         self,
@@ -544,7 +549,7 @@ class ResolvedValidator:
         """Validate that a single resolved request produced at least one element."""
         key = request.resolution_key
         if not any(self._resolved_keys.values()):
-            raise SidusValueError(self.MISSING_ELEMENTS, (key, self._resolved_keys))
+            raise SidusValueError(self.NO_ELEMENTS, (key,))
         if not request.kwargs.query:
             return
         # if a query was added in the request, check that it resolved to an element

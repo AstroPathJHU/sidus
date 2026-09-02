@@ -105,16 +105,14 @@ class TestLookupElement:
         ):
             lookup_element(mock_sdata.shapes, "things", "test", expected=1)
 
-        with pytest.raises(ValueError, match="Expected '2' elements, but found '1' elements:"):
+        with pytest.raises(ValueError, match="Expected 2 elements, but found 1 elements:"):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected=2)
 
-        with pytest.raises(TypeError, match="Lookup element 'label' must be a string"):
+        with pytest.raises(TypeError, match="Expected a string"):
             lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
-        with pytest.raises(
-            TypeError, match="Lookup element 'sampleid' must be a string or int"
-        ):
+        with pytest.raises(TypeError, match="Expected a string or int"):
             lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)
 
-        with pytest.raises(TypeError, match="'expected' must be None, bool, or int"):
+        with pytest.raises(TypeError, match="Expected None, bool, or int"):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected="two")

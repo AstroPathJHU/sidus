@@ -428,7 +428,7 @@ class TestResolvedValidatorElements:
         """A selector that resolves nowhere raises with the missing selector."""
         request_set = self._request_set_across_samples()
         with pytest.raises(
-            ValueError, match="Could not find any matching elements for requested"
+            ValueError, match="No elements were resolved for the requested element"
         ):
             ResolvedValidator.validate(request_set, {"a": set(), "b": set()})
 

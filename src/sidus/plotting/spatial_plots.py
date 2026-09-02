@@ -101,7 +101,7 @@ class SpatialPlot:
         elements_types_to_plot = self._resolve_elements_to_plot(
             sampleid, images, labels, shapes, points, elements_to_plot
         )
-        self._element_types_to_plot = _check_imvisible_deprecation(
+        element_types_to_plot = _check_imvisible_deprecation(
             imvisible=imvisible, elements_to_plot=elements_types_to_plot
         )
         #
@@ -117,7 +117,7 @@ class SpatialPlot:
             coordinate_system=coordinate_system,
             bbox=bbox,
             scale=scale,
-            element_type=self._element_types_to_plot,
+            element_type=element_types_to_plot,
             strict=False,
             allow_extras=True,
         )
@@ -166,6 +166,11 @@ class SpatialPlot:
     def coordinate_system(self) -> str | None:
         """Return resolved coordinate system for the active plotting context."""
         return self._ehandler.coordinate_system
+
+    @property
+    def _element_types_to_plot(self) -> list[DataElementType]:
+        """Return the element types to plot."""
+        return self._resolver.element_type
 
     def _resolve_elements_to_plot(
         self,
@@ -261,6 +266,7 @@ class SpatialPlot:
             self.plot_context.context.coordinate_system = resolved_context.coordinate_system
         #
         self._ehandler = ElementHandler(self.sdata, elements, self.plot_context.context)
+        self._resolver.context = self._ehandler.context
 
     def _update_styles(
         self,
@@ -324,14 +330,10 @@ class SpatialPlot:
         layer = self._layer_for_element_type(element_type)
         layer.clear_renderers()
         #
-        if element_type not in self._element_types_to_plot:
-            self._element_types_to_plot.append(element_type)
-        if element_type not in self._resolver.element_type:
-            self._resolver.element_type.append(element_type)
-        #
         request = element_request(element_type, *args, **kwargs)
         elements, _ = self._resolver.resolve_request(request)
         self._ehandler.add_elements(elements)
+        #
         return self
 
     def update_spatial_context(

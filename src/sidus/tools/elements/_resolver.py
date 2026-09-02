@@ -109,10 +109,7 @@ class ElementResolver:
             str | None,
             set[tuple[DataElementType | None, str | None, str | None, str | None]],
         ] = defaultdict(set)
-        self._request_parser = _ElementParser(
-            self.sdata, self.element_type, strict=self._strict
-        )
-        self._annotation_parser = _AnnotationParser(self.sdata)
+        self._set_parsers()
 
     @_docstring.interpd
     @classmethod
@@ -188,18 +185,22 @@ class ElementResolver:
         #
         if not DataElementType.is_type(request.element_type, self.element_type):
             self.element_type.append(request.element_type)
+            self._set_parsers()
         #
         self.request_set.element.append(request)
         return self
+
+    def _set_parsers(self) -> None:
+        """Set the request and annotation parsers for this resolver."""
+        self._request_parser = _ElementParser(
+            self.sdata, self.element_type, strict=self._strict
+        )
+        self._annotation_parser = _AnnotationParser(self.sdata)
 
     def _reset_resolved_state(self) -> None:
         """Set the resolved state for this round of resolution."""
         self._resolved_keys = defaultdict(set)
         self.request_set.requests_across_samples(self.element_type)
-        self._request_parser = _ElementParser(
-            self.sdata, self.element_type, strict=self._strict
-        )
-        self._annotation_parser = _AnnotationParser(self.sdata)
 
     def _resolve_candidates(
         self, *, request: ElementRequest | None = None
@@ -218,8 +219,12 @@ class ElementResolver:
             elements.extend(parsed_elements)
         return elements
 
-    def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
+    def resolve(
+        self, *, context: SpatialContext | None = None
+    ) -> tuple[list[ElementObjectType], SpatialContext]:
         """Resolve element selections for all samples."""
+        if context is not None:
+            self.context = context
         self._reset_resolved_state()
         elements = self._resolve_candidates()
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
@@ -230,14 +235,31 @@ class ElementResolver:
     def resolve_request(
         self, request: ElementRequest | DirectElementRequest
     ) -> tuple[list[ElementObjectType], SpatialContext]:
-        """Resolve a single element request into typed elements."""
+        """Resolve a single element request into typed elements.
+
+        A single request is added to the resolver's request set, and then resolved in the
+        context of all other requests. The resolved elements are returned along with an
+        updated spatial context. A request passed with a query must resolve to at least one
+        element, or an exception is raised. This differs from :func:`~.resolve` because the
+        query is explicitly requested and not attaching it means a specific request went
+        unfulfilled.
+        """
+        element_types = None if self.element_type is None else list(self.element_type)
+        #
         self.add_request(request)
         new_request = self.request_set.element[-1]
         self._reset_resolved_state()
-        elements = self._resolve_candidates(request=new_request)
-        ResolvedValidator.validate_requested_element(
-            self.request_set, self._resolved_keys, new_request
-        )
+        try:
+            elements = self._resolve_candidates(request=new_request)
+            ResolvedValidator.validate_requested_element(
+                self.request_set, self._resolved_keys, new_request
+            )
+        except SidusValueError:
+            self.element_type = element_types
+            self.request_set.element.pop()
+            self._set_parsers()
+            raise
+        #
         return elements, SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context
         )

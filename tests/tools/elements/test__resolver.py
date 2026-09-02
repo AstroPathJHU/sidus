@@ -232,11 +232,18 @@ class TestResolveRequest:
         assert resolver.sdata["input_0_images"] is data
         assert isinstance(context, SpatialContext)
 
-    @pytest.mark.parametrize("strict", [True, False], ids=["strict", "not-strict"])
-    def test_resolve_request_raises_when_nothing_resolves(self, mock_sdata, strict):
+    @pytest.mark.parametrize(
+        ("strict", "expected"),
+        [
+            (True, "Could not find any"),
+            (False, "No elements were resolved for the requested element"),
+        ],
+        ids=["strict", "not-strict"],
+    )
+    def test_resolve_request_raises_when_nothing_resolves(self, mock_sdata, strict, expected):
         """A request that matches no element raises whether strict or not."""
         resolver = ElementResolver(data=mock_sdata, element_type="shapes", strict=strict)
-        with pytest.raises(ValueError, match="Could not find any matching"):
+        with pytest.raises(ValueError, match=expected):
             resolver.resolve_request(shape(element_id="absent", sampleid="test"))
 
     def test_resolve_request_excludes_missing_type_defaults(self, mock_sdata_image):

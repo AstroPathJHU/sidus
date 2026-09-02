@@ -225,10 +225,17 @@ class ElementHandler:
 
     def add_elements(self, elements: list[ElementObjectType]) -> None:
         """Add elements to the handler's resolved elements."""
-        self.elements.extend(elements)
         for element in elements:
+            if element.element_id in self.element_ids:
+                # replace existing element with new one
+                self.elements = [
+                    element if element.element_id == existing.element_id else existing
+                    for existing in self.elements
+                ]
+            else:
+                self.elements.append(element)
             element_handler = self.handler_for_element_type(element.element_type)
-            element_handler.elements.append(element)
+            element_handler.add_element(element)
         self.context.bounds = None
 
 
