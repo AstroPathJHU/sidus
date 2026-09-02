@@ -143,8 +143,6 @@ class SpatialPlot:
         self._points = PointsLayer(points_kwargs=points_kwargs)
         self._axes_rendered = False
         """This is the axes rendered state, which gates axes resets and style updates."""
-        self._reset_handler = True
-        """This is the handler reset state, which gates handler resets and style updates."""
         self._resolve()
 
     def __str__(self) -> str:
@@ -156,7 +154,6 @@ class SpatialPlot:
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")
             return
-        self._resolve()
         p.text(f"{self.__class__.__name__}(")
         _SpatialPlotPrettify.repr_with_ref(p, ref="Elements", breakable=False)
         for element_type in self._element_types_to_plot:
@@ -254,9 +251,6 @@ class SpatialPlot:
         so that any resolved bounds information can be rebuilt. The source for the bounds is
         set in `show` by `initialize_extent`.
         """
-        if not self._reset_handler:
-            return
-        #
         elements, resolved_context = self._resolver.resolve()
         # if the plot context hasn't been set (the first run), then carry the resolved.
         if self.plot_context.context.coordinate_system != resolved_context.coordinate_system:
@@ -267,7 +261,6 @@ class SpatialPlot:
             self.plot_context.context.coordinate_system = resolved_context.coordinate_system
         #
         self._ehandler = ElementHandler(self.sdata, elements, self.plot_context.context)
-        self._reset_handler = False
 
     def _update_styles(
         self,
@@ -451,7 +444,6 @@ class SpatialPlot:
             **axes_kwargs,
         )
         #
-        self._resolve()
         self.plot_context.create_axes()
         self._axes_rendered = True
         #
