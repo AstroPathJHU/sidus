@@ -1,7 +1,13 @@
-"""Tests for datashader shapes rendering aggregation behavior."""
+"""Tests for datashader and geopandas shapes rendering behavior.
+
+Renderer selection, style classification, and drawing are covered through the
+factories' public ``resolve_renderer`` and the renderers' ``render`` surface.
+Style construction rules live in ``test__shapes_styles.py``.
+"""
 
 from typing import ClassVar
 
+import dask.dataframe as dd
 import geopandas as gpd
 import numpy as np
 import pandas as pd
@@ -13,7 +19,6 @@ from spatialdata.models import PointsModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 from spatialdata.transformations.transformations import Identity
 
-from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -21,13 +26,16 @@ from sidus.plotting._spatial._shapes_render import (
     ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import (
+    AnnoGeomsStyle,
+    CellsPointsGeomStyle,
     DatashaderStyle,
     DiscreteDatashaderStyle,
     GeomStyle,
+    PointsGeomStyle,
     PointsStyle,
     ShapeStyle,
+    SpotsGeomStyle,
 )
-from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
@@ -36,7 +44,7 @@ from sidus.utils._spatial import BBox
 
 
 def _factory(mock_sdata, plot_context, style=None):
-    """Build a ShapesRenderer with mocked shape handlers."""
+    """Build a ShapesRendererFactory over the ``test_shapes`` element."""
     shapes_handler = ShapesHandler.from_inputs(mock_sdata, shapes="test_shapes")
     return ShapesRendererFactory(
         shapes=shapes_handler,
@@ -46,17 +54,13 @@ def _factory(mock_sdata, plot_context, style=None):
 
 
 def _datashader_factory(mock_sdata, plot_context, style=None, categorical=None):
-    """Build a ShapesRenderer with mocked shape handlers."""
+    """Resolve a datashader renderer for ``test_shapes`` through the factory."""
     shapes_handler = ShapesHandler.from_inputs(
         mock_sdata, shapes={"test_shapes": {"name": "shape"}}
     )
     style = style or ShapeStyle()
     style.backend = "datashader"
     style.categorical = categorical
-
-    rng = np.random.default_rng(seed=42)
-    mock_sdata["test_shapes"] = mock_sdata["test_shapes"]
-    mock_sdata["test_shapes"]["value"] = rng.random(len(mock_sdata["test_shapes"]))
 
     return ShapesRendererFactory(
         shapes=shapes_handler,
@@ -75,12 +79,14 @@ def _geometry_renderer(mock_sdata, plot_context, style):
 class TestGeometryRenderer:
     """Validate boundary line-collection rendering for geometry shapes."""
 
-    def test_skips_boundaries_when_all_geometries_are_points(self, points_gdf, plot_context):
-        """Boundary drawing should skip cleanly when every geometry has an empty boundary."""
+    def test_skips_boundary_lines_when_all_geometries_are_points(
+        self, points_gdf, plot_context
+    ):
+        """Point geometries have empty boundaries, so a render draws no line collection."""
         style = GeomStyle(column="group")
         renderer = GeometryRenderer(data=points_gdf, style=style, plot_context=plot_context)
-        groups, span = renderer._column_values_and_span(points_gdf)
-        renderer._column_boundaries(points_gdf, groups, span)
+        renderer.render()
+        assert plot_context.ax.collections
         assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
 
 
@@ -210,95 +216,69 @@ class TestDatashaderRendererContinuous:
     """Validate continuous aggregation renderer behavior."""
 
     @pytest.fixture(autouse=True)
-    def plot_context(self) -> PlotContext:
-        """Build a minimal plot context with bbox and matplotlib axes."""
-        context = SpatialContext(
-            coordinate_system="global", bbox=BBox.from_input((0, 256, 0, 256))
-        )
-        out = PlotContext(context=context)
-        out.create_axes()
-        return out
+    def _wide_bbox(self, plot_context) -> None:
+        """Pin the plot bbox to the shapes' 0..256 extent."""
+        plot_context.context.bbox = (0, 256, 0, 256)
 
-    def test_should_render_continuous_column_with_datashader(
-        self, mock_sdata_spots, plot_context
+    @pytest.mark.parametrize("agg_func", [None, "mean", "sum", "count"])
+    def test_renders_continuous_column_when_agg_varies(
+        self, mock_sdata_spots, plot_context, agg_func
     ):
-        """Continuous column data should render as an image on the axis."""
-        style = DatashaderStyle(column="value")
+        """A continuous column renders one image for the default and named aggs."""
         rng = np.random.default_rng(seed=42)
         mock_sdata_spots["test_shapes"]["value"] = rng.random(
             len(mock_sdata_spots["test_shapes"])
         )
+        style = DatashaderStyle(column="value", agg=agg_func)
         render = _datashader_factory(
             mock_sdata_spots, plot_context, style=style, categorical=False
         )
         render.render()
         assert len(plot_context.ax.images) == 1
-
-    @pytest.mark.parametrize("agg_func", [None, "mean", "sum", "count"])
-    def test_should_render_continuous_agg_without_error(
-        self, mock_sdata_spots, plot_context, agg_func
-    ):
-        """Continuous agg=None should render without raising errors."""
-        style = DatashaderStyle(column="value", agg=agg_func)
-        rng = np.random.default_rng(seed=42)
-        mock_sdata_spots["test_shapes"]["value"] = rng.random(
-            len(mock_sdata_spots["test_shapes"])
-        )
-        render = _datashader_factory(
-            mock_sdata_spots, plot_context, style=style, categorical=False
-        )
-        render.render()
-        assert len(plot_context.ax.images) >= 1
 
 
 class TestDatashaderRendererDiscrete:
     """Validate discrete aggregation renderer behavior."""
 
-    def test_should_render_discrete_column_with_datashader(
-        self, mock_sdata_spots, plot_context
-    ):
-        """Discrete column data should render and coerce group dtype."""
-        style = DiscreteDatashaderStyle(column="phenotype")
-        render = _datashader_factory(
-            mock_sdata_spots, plot_context, style=style, categorical=True
-        )
+    @pytest.fixture(autouse=True)
+    def _wide_bbox(self, plot_context) -> None:
+        """Pin the plot bbox to the shapes' 0..256 extent."""
         plot_context.context.bbox = (0, 256, 0, 256)
-        data = render.data.copy()
-        render.style.get_agg_func(data)
-        assert str(data["phenotype"].dtype) == "category"
-        render.render()
-        assert len(plot_context.ax.images) == 1
 
     @pytest.mark.parametrize("agg_func", [None, "count"])
-    def test_should_render_discrete_agg_without_error(
+    def test_renders_discrete_column_when_agg_varies(
         self, mock_sdata_spots, plot_context, agg_func
     ):
-        """Discrete agg=None should render without raising errors."""
+        """A discrete column renders one image for the default and count aggs."""
         style = DiscreteDatashaderStyle(column="phenotype", agg=agg_func)
         render = _datashader_factory(
             mock_sdata_spots, plot_context, style=style, categorical=True
         )
-        plot_context.context.bbox = (0, 256, 0, 256)
         render.render()
-        assert len(plot_context.ax.images) >= 1
+        assert len(plot_context.ax.images) == 1
 
 
 class TestDatashaderRendererEdgeCases:
     """Validate edge cases for datashader shapes rendering."""
 
-    def test_should_drop_na_before_building_agg_for_column(self, mock_sdata, plot_context):
+    @pytest.fixture(autouse=True)
+    def _wide_bbox(self, plot_context) -> None:
+        """Pin the plot bbox to the shapes' 0..256 extent."""
+        plot_context.context.bbox = (0, 256, 0, 256)
+
+    def test_drops_na_rows_when_the_agg_column_has_missing_values(
+        self, mock_sdata, plot_context
+    ):
         """Renderer should remove NA rows from selected aggregation column."""
         mock_sdata["test_shapes"].loc[:, "data"] = np.arange(len(mock_sdata["test_shapes"]))
         mock_sdata["test_shapes"].loc["test_cell_1", "data"] = pd.NA
         style = DatashaderStyle(column="data")
-        plot_context.context.bbox = (0, 256, 0, 256)
         render = _datashader_factory(mock_sdata, plot_context, style=style)
         data = render.resolve_data_values()
         assert len(data) == 7
 
     def test_keeps_stored_polygons_when_resolving_data_values(self, mock_sdata, plot_context):
         """Centroid conversion happens on a per-render copy, not the stored frame."""
-        plot_context.context.bbox = (0, 256, 0, 256)
         render = _datashader_factory(mock_sdata, plot_context, style=DatashaderStyle())
         out = render.resolve_data_values()
         assert (out.geometry.geom_type == "Point").all()
@@ -413,43 +393,39 @@ class TestDatashaderCanvasDerivesFromElement:
 
 
 class TestShapesRendererFactory:
-    """Validate renderer selection and shape key resolution behavior."""
+    """Validate renderer selection and shape classification behavior."""
 
     @pytest.mark.parametrize(
-        ("column_name", "expected"),
+        ("extra_columns", "expected_style"),
         [
-            ("lname", "annotations"),
-            ("cellid", "cells"),
-            ("cell_id", "cells"),
-            ("spot_id", "spots"),
-            (None, None),
+            pytest.param({"lname": ["x"]}, AnnoGeomsStyle, id="annotation-by-lname"),
+            pytest.param({"cellid": ["x"]}, CellsPointsGeomStyle, id="cells-by-cellid"),
+            pytest.param({"cell_id": ["x"]}, CellsPointsGeomStyle, id="cells-by-cell-id"),
+            pytest.param({"spot_id": ["x"]}, SpotsGeomStyle, id="spots-by-spot-id"),
+            pytest.param({}, PointsGeomStyle, id="no-id-column-plain-points"),
         ],
     )
-    def test_should_detect_shape_key_from_columns(
-        self, mock_sdata, plot_context, column_name, expected
+    def test_resolves_style_class_from_shape_id_columns(
+        self, mock_sdata, plot_context, extra_columns, expected_style
     ):
-        """Factory should classify shape types from standard id columns."""
+        """The factory classifies shapes by their standard id columns into typed styles."""
         factory = _factory(mock_sdata, plot_context)
-        data = {"geometry": [Point(0.0, 0.0)]}
-        if column_name is not None:
-            data[column_name] = ["x"]
-        gdf = gpd.GeoDataFrame(data, geometry="geometry")
-        _, out_type = factory._get_shape_key(gdf)
-        assert out_type == expected
+        gdf = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], **extra_columns}, geometry="geometry"
+        )
+        renderer = factory.resolve_renderer("test_shapes", gdf)
+        assert isinstance(renderer.style, expected_style)
 
-    def test_should_resolve_default_annotation_column_when_unset(
-        self, mock_sdata, plot_context
-    ):
-        """Annotation shapes should default plotting column to lname."""
+    def test_defaults_annotation_column_to_lname_when_unset(self, mock_sdata, plot_context):
+        """Annotation shapes default their plotting column to lname."""
         factory = _factory(mock_sdata, plot_context, style=ShapeStyle(column=None))
-        data = {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}
-        gdf = gpd.GeoDataFrame(data, geometry="geometry")
-        factory._resolve_column_for_shapes(gdf, "annotations")
-        assert factory.style.resolved_column == "lname"
+        gdf = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}, geometry="geometry"
+        )
+        renderer = factory.resolve_renderer("test_shapes", gdf)
+        assert renderer.style.resolved_column == "lname"
 
-    def test_should_choose_datashader_backend_when_over_threshold(
-        self, mock_sdata, plot_context
-    ):
+    def test_chooses_datashader_backend_when_over_threshold(self, mock_sdata, plot_context):
         """Auto backend should resolve to datashader for large shape tables."""
         style = ShapeStyle(backend="auto", datashader_threshold=1, column="value")
         factory = _factory(mock_sdata, plot_context, style=style)
@@ -492,10 +468,10 @@ class TestPointsRendererFactory:
     @pytest.mark.parametrize(
         ("column", "expected_style"),
         [
-            pytest.param(None, "DatashaderStyle", id="no-column"),
-            pytest.param("x", "DatashaderStyle", id="continuous-column"),
-            pytest.param("instance_id", "DiscreteDatashaderStyle", id="few-unique-int-column"),
-            pytest.param("genes", "DiscreteDatashaderStyle", id="string-column"),
+            pytest.param(None, DatashaderStyle, id="no-column"),
+            pytest.param("x", DatashaderStyle, id="continuous-column"),
+            pytest.param("instance_id", DiscreteDatashaderStyle, id="few-unique-int-column"),
+            pytest.param("genes", DiscreteDatashaderStyle, id="string-column"),
         ],
     )
     def test_resolves_datashader_style_when_column_varies(
@@ -505,7 +481,7 @@ class TestPointsRendererFactory:
         render = _points_renderer(mock_sdata, plot_context, column=column)
         #
         assert isinstance(render, DatashaderRenderer)
-        assert type(render.style).__name__ == expected_style
+        assert isinstance(render.style, expected_style)
         assert render.style.resolved_column == column
         assert "global" in get_transformation(render.data, get_all=True)
 
@@ -568,6 +544,38 @@ class TestDatashaderRendererPoints:
         assert 0 < n_valid < 100
         assert len(data.index) == n_valid
         assert not data["score"].isnull().any().compute()
+
+    def test_renders_when_only_a_later_partition_matches_the_selection(
+        self, mock_sdata, plot_context
+    ):
+        """A multi-partition selection draws the same pixels as a single-partition one."""
+        render_single = _points_renderer(mock_sdata, plot_context, where={"genes": "CD8"})
+        render_single.render()
+        single_pixels = plot_context.ax.images[0].get_array()
+        assert (single_pixels[..., 3] > 0).any()
+        #
+        points = mock_sdata["test_points"].compute()
+        ordered = pd.concat(
+            [
+                points[points["genes"] != "CD8"],
+                points[points["genes"] == "CD8"],
+            ]
+        ).reset_index(drop=True)
+        n_other = int((points["genes"] != "CD8").sum())
+        split = dd.concat(
+            [
+                dd.from_pandas(ordered.iloc[:n_other], npartitions=1),
+                dd.from_pandas(ordered.iloc[n_other:], npartitions=1),
+            ]
+        )
+        mock_sdata["test_points"] = PointsModel.parse(
+            split, feature_key="genes", instance_key="instance_id"
+        )
+        #
+        render_split = _points_renderer(mock_sdata, plot_context, where={"genes": "CD8"})
+        render_split.render()
+        #
+        np.testing.assert_array_equal(plot_context.ax.images[1].get_array(), single_pixels)
 
 
 class TestDatashaderRendererCanvasFacts:

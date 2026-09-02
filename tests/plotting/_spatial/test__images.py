@@ -1,4 +1,8 @@
-"""Unit tests for image styles and image renderer behavior."""
+"""Unit tests for image styles and image renderer behavior.
+
+Scale selection is covered at the ``ImageStyle`` seam; rendering and error
+behavior through ``ImageRendererFactory.resolve_renderer`` and ``render``.
+"""
 
 import pytest
 
@@ -54,23 +58,19 @@ class TestImageRenderer:
     @pytest.mark.parametrize(
         ("fixture_name", "expected_scale"),
         [
-            ("mock_sdata_multiscale", "/scale0"),
-            ("mock_sdata_image", None),
+            pytest.param("mock_sdata_multiscale", "/scale0", id="multiscale-resolves"),
+            pytest.param("mock_sdata_image", None, id="single-scale-stays-none"),
         ],
     )
-    def test_return_none_scale_for_non_datatree_data(
+    def test_get_scale_sets_style_scale_only_for_multiscale_data(
         self, plot_context, fixture_name, expected_scale, request
     ):
-        """Renderer scale lookup should return None for non-DataTree style."""
+        """Scale lookup resolves a DataTree scale and leaves plain arrays scale-less."""
         mock_sdata = request.getfixturevalue(fixture_name)
-        image_handler = ImageHandler.from_inputs(mock_sdata, shapes="test_hires_image")
+        image_handler = ImageHandler.from_inputs(mock_sdata, images="test_hires_image")
         renderer = ImageRendererFactory(image_handler, plot_context, ImageStyle())
         renderer.get_scale(image_handler.get_element("test_hires_image"))
-        out = renderer.style.scale
-        if expected_scale is None:
-            assert out is None
-        else:
-            assert out == "/scale0"
+        assert renderer.style.scale == expected_scale
 
     @pytest.mark.parametrize(
         ("origin", "expected_extent"),
@@ -80,23 +80,20 @@ class TestImageRenderer:
         ],
     )
     def test_render_image_and_apply_limits(
-        self, mocker, mock_sdata_multiscale, plot_context, origin, expected_extent
+        self, mock_sdata_multiscale, plot_context, origin, expected_extent
     ):
         """Render should draw row 0 at ymin for either origin and set limits."""
         plot_context.update_styles(origin=origin)
         plot_context.context.bbox = (0.0, 2.0, 0.0, 2.0)
         image_handler = ImageHandler.from_inputs(
-            mock_sdata_multiscale, shapes="test_hires_image"
+            mock_sdata_multiscale, images="test_hires_image"
         )
         image_handler.context = plot_context.context
-        get_image_spy = mocker.spy(ImageHandler, "get_image")
         renderer_factory = ImageRendererFactory(
             image_handler, plot_context, ImageStyle(kwargs={"alpha": 0.8})
         )
         renderer_cls = renderer_factory.resolve_renderer("test_hires_image")
         renderer_cls.render()
-        #
-        get_image_spy.assert_called_once()
         #
         assert len(plot_context.ax.images) == 1
         image = plot_context.ax.images[0]

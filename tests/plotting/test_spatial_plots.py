@@ -1,14 +1,18 @@
 # pylint: disable=protected-access
-"""lifecycle tests for :mod:`sidus.plotting.viz_base`."""
+"""Lifecycle tests for :mod:`sidus.plotting.spatial_plots`.
 
-import dask.dataframe as dd
+``SpatialPlot`` and ``SubPlots`` are covered for the wrapper's own delta:
+request lifecycle, show orchestration, renderer-cache invalidation, and
+deprecation aliases. Per-renderer drawing behavior is owned by the seams in
+``tests/plotting/_spatial``.
+"""
+
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
 from matplotlib.legend import Legend
-from spatialdata.models import PointsModel, ShapesModel
+from spatialdata.models import ShapesModel
 
 from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation
@@ -43,39 +47,26 @@ class TestSpatialPlotDeprecationHandling:
         #
         assert viz._ehandler.context.bounds == BBox.from_input((1, 2, 3, 4))
 
-    def test_map_legacy_cmap_alias_to_image_style(self, mock_sdata_image, caplog):
-        """Map deprecated cmap input onto image style colormap handling."""
+    @pytest.mark.parametrize(
+        ("legacy_kwarg", "value"),
+        [
+            pytest.param("cmap", "magma", id="cmap"),
+            pytest.param("ctransform", None, id="ctransform"),
+            pytest.param("ctransform_kwargs", {"a": 1}, id="ctransform-kwargs"),
+        ],
+    )
+    def test_maps_legacy_image_aliases_onto_image_style(
+        self, mock_sdata_image, caplog, legacy_kwarg, value
+    ):
+        """Each deprecated image kwarg lands on the image style attribute it names."""
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
                 data=mock_sdata_image,
                 images="test_hires_image",
-                cmap="magma",
+                **{legacy_kwarg: value},
             )
-        assert "'cmap' is deprecated use 'imshow_kwargs' instead." in caplog.text
-        assert viz._images.style.cmap == "magma"
-
-    def test_map_legacy_ctransform_alias_to_image_style(self, mock_sdata_image, caplog):
-        """Map deprecated ctransform input onto image transform style."""
-        with caplog.at_level("WARNING", logger="sidus"):
-            viz = SpatialPlot(
-                data=mock_sdata_image,
-                images="test_hires_image",
-                ctransform=None,
-            )
-        assert "'ctransform' is deprecated use 'imshow_kwargs' instead." in caplog.text
-        assert viz._images.style.ctransform is None
-
-    def test_map_legacy_ctransform_kwargs_alias_to_image_style(self, mock_sdata_image, caplog):
-        """Map deprecated ctransform kwargs onto image transform kwargs."""
-        with caplog.at_level("WARNING", logger="sidus"):
-            viz = SpatialPlot(
-                data=mock_sdata_image,
-                images="test_hires_image",
-                ctransform_kwargs={"a": 1},
-            )
-        assert "'ctransform_kwargs' is deprecated use 'imshow_kwargs' instead." in caplog.text
-        assert "a" in viz._images.style.ctransform_kwargs
-        assert viz._images.style.ctransform_kwargs["a"] == 1
+        assert f"'{legacy_kwarg}' is deprecated use 'imshow_kwargs' instead." in caplog.text
+        assert getattr(viz._images.style, legacy_kwarg) == value
 
     def test_map_legacy_imvisible_alias_to_image_style(self, mock_sdata_image, caplog):
         """Map deprecated imvisible input onto image visibility style."""
@@ -99,20 +90,16 @@ class TestSpatialPlotDeprecationHandling:
 class TestSpatialPlotRequestLifecycle:
     """Request orchestration coverage."""
 
-    def test_resolve_lifecyle(self, mock_sdata_image):
+    def test_resolve_lifecycle(self, mock_sdata_image):
         """Resolve should reuse the same handler until requests change.
 
         Adding a request should clear cached handler and re-resolve later.
         """
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         # constructor only selects the proper element.
-        # pylint: disable=protected-access
         assert "test_lowres_image" not in viz._ehandler.images.element_ids()
         out = viz.add_image("test_lowres_image")
         assert out is viz
-        assert viz._resolver.context is viz.plot_context.context
-        assert viz._ehandler.context is viz.plot_context.context
-        # pylint: disable=protected-access
         assert "test_lowres_image" in viz._ehandler.images.element_ids()
         assert viz._resolver.context is viz.plot_context.context
         assert viz._ehandler.context is viz.plot_context.context
@@ -177,7 +164,6 @@ class TestSpatialPlotRequestLifecycle:
         #
         assert viz.plot_context.axes_style.axes_visible is False
         assert viz.plot_context.legend_style.kwargs["loc"] == legend_kwargs["loc"]
-        # pylint: disable=protected-access
         assert viz._images.style.kwargs["alpha"] == imshow_kwargs["alpha"]
         assert viz._shapes.style.kwargs["lw"] == shapes_kwargs["lw"]
         assert viz._points.style.kwargs["s"] == points_kwargs["s"]
@@ -186,17 +172,23 @@ class TestSpatialPlotRequestLifecycle:
         shapes_kwargs["lw"] = 2.0
         points_kwargs["s"] = 99
         legend_kwargs["loc"] = "upper left"
-        # pylint: disable=protected-access
+        #
         assert viz._images.style.kwargs["alpha"] == 0.5
         assert viz._shapes.style.kwargs["lw"] == 1.2
         assert viz._points.style.kwargs["s"] == 10
         assert viz.plot_context.legend_style.kwargs["loc"] == "best"
 
-    def test_defaults_element_types_to_a_list_when_no_selector_given(self, mock_sdata_image):
+    def test_defaults_element_types_to_all_spatial_types_when_no_selector_given(
+        self, mock_sdata_image
+    ):
         """No element selector should default to every spatial type as a real list."""
         viz = SpatialPlot(data=mock_sdata_image)
-        # pylint: disable=protected-access
-        assert isinstance(viz._element_types_to_plot, list)
+        assert viz._element_types_to_plot == [
+            DataElementType.IMAGES,
+            DataElementType.LABELS,
+            DataElementType.SHAPES,
+            DataElementType.POINTS,
+        ]
 
 
 class TestSpatialPlotShowAndContext:
@@ -235,9 +227,9 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
 
-    def test_show_updates_base_styles_from_kwargs(self, mock_sdata_image_param):
+    def test_show_updates_base_styles_from_kwargs(self, mock_sdata_image):
         """Show should update plot context and layer base styles."""
-        viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image", fontsize=12)
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image", fontsize=12)
         #
         figure, ax = viz.show(
             imshow_kwargs={"alpha": 0.4},
@@ -257,9 +249,9 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.axes_style.label_color == "red"
         assert viz.plot_context.axes_style.fontsize_style.fontsize == 12
 
-    def test_repeated_show_resets_axes_and_applies_figure_kwargs(self, mock_sdata_image_param):
+    def test_repeated_show_resets_axes_and_applies_figure_kwargs(self, mock_sdata_image):
         """Repeated show calls should recreate axes for new figure settings."""
-        viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         #
         first_figure, first_ax = viz.show(fig_kwargs={"figsize": (2, 2), "dpi": 100})
         second_figure, second_ax = viz.show(fig_kwargs={"figsize": (3, 3), "dpi": 150})
@@ -274,10 +266,10 @@ class TestSpatialPlotViewportUpdates:
     """Show orchestration coverage for viewport-dependent renderers."""
 
     def test_show_clears_viewport_dependent_renderers_for_figure_changes(
-        self, mock_sdata_image_param, mocker
+        self, mock_sdata_image, mocker
     ):
         """Changing figure size or DPI should clear image/label renderers."""
-        viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.show()
         images_clear = mocker.spy(viz._images, "clear_renderers")
         labels_clear = mocker.spy(viz._labels, "clear_renderers")
@@ -288,10 +280,10 @@ class TestSpatialPlotViewportUpdates:
         labels_clear.assert_called_once()
 
     def test_show_clears_layer_renderers_for_layer_style_changes(
-        self, mock_sdata_image_param, mocker
+        self, mock_sdata_image, mocker
     ):
         """Changing layer style kwargs should clear that layer's renderers."""
-        viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image")
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         viz.show()
         images_clear = mocker.spy(viz._images, "clear_renderers")
         #
@@ -564,50 +556,20 @@ class TestSpatialPlotShowWithPointsShapes:
         assert (ax.images[0].get_array()[..., 3] > 0).any()
         assert "test_points" in viz._points.renderers
 
-    def test_renders_points_when_first_partition_has_no_matching_rows(self, mock_sdata):
-        """A multi-partition selection renders whenever rows match in any partition."""
-        single = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "CD8"})
-        _, single_ax = single.show()
-        assert (single_ax.images[0].get_array()[..., 3] > 0).any()
-
-        points = mock_sdata["test_points"].compute()
-        ordered = pd.concat(
-            [
-                points[points["genes"] != "CD8"],
-                points[points["genes"] == "CD8"],
-            ]
-        ).reset_index(drop=True)
-        n_other = int((points["genes"] != "CD8").sum())
-        split = dd.concat(
-            [
-                dd.from_pandas(ordered.iloc[:n_other], npartitions=1),
-                dd.from_pandas(ordered.iloc[n_other:], npartitions=1),
-            ]
-        )
-        mock_sdata["test_points"] = PointsModel.parse(
-            split, feature_key="genes", instance_key="instance_id"
-        )
-        #
-        viz = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "CD8"})
-        _, split_ax = viz.show()
-        #
-        assert len(split_ax.images) == 1
-        assert (split_ax.images[0].get_array()[..., 3] > 0).any()
-        assert np.array_equal(split_ax.images[0].get_array(), single_ax.images[0].get_array())
-
-    def test_draws_nothing_when_points_selection_is_empty(self, mock_sdata):
+    @pytest.mark.parametrize(
+        "column_kwargs",
+        [
+            pytest.param({}, id="no-column"),
+            pytest.param({"column": "genes"}, id="with-colour-column"),
+        ],
+    )
+    def test_draws_nothing_when_points_selection_is_empty(self, mock_sdata, column_kwargs):
         """An all-empty points selection draws nothing; a blank plot is not a warning."""
-        viz = SpatialPlot(data=mock_sdata, points="test_points", where={"genes": "missing"})
-        _, ax = viz.show()
-        assert not ax.images
-
-    def test_draws_nothing_when_points_selection_is_empty_with_column(self, mock_sdata):
-        """An all-empty selection with a colour column draws nothing and does not crash."""
         viz = SpatialPlot(
             data=mock_sdata,
             points="test_points",
-            column="genes",
             where={"genes": "missing"},
+            **column_kwargs,
         )
         _, ax = viz.show()
         assert not ax.images
@@ -625,27 +587,25 @@ class TestSpatialPlotShowWithPointsShapes:
         viz.show(shapes_kwargs={"column": "phenotype"})
         assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
 
-    def test_renders_identical_spot_geometry_when_show_repeats(self, mock_sdata_spots):
-        """Repeated show() draws the same buffered spot area instead of compounding."""
+    def test_reuses_the_cached_spot_renderer_without_compounding_buffering(
+        self, mock_sdata_spots
+    ):
+        """Repeated show() redraws the same buffered spot area instead of compounding.
+
+        The reused renderer stores compact point geometry; buffering is per render.
+        """
         viz = SpatialPlot(data=mock_sdata_spots, shapes="test_spots")
+        renderers = []
         areas = []
         for _ in range(3):
             viz.show()
             renderer = viz._shapes.renderers["test_spots"]
+            renderers.append(renderer)
             areas.append(renderer.resolve_data_values().geometry.area.iloc[0])
+        #
+        assert renderers[0] is renderers[1] is renderers[2]
+        assert (renderers[0].data.geometry.geom_type == "Point").all()
         assert areas == pytest.approx([np.pi * 1.25**2] * 3, rel=0.02)
-
-    def test_keeps_compact_point_geometry_on_cached_renderer_between_shows(
-        self, mock_sdata_spots
-    ):
-        """The renderer's stored frame keeps point geometries; buffering is per render."""
-        viz = SpatialPlot(data=mock_sdata_spots, shapes="test_spots")
-        viz.show()
-        first = viz._shapes.renderers["test_spots"]
-        viz.show()
-        assert viz._shapes.renderers["test_spots"] is first
-        renderer = viz._shapes.renderers["test_spots"]
-        assert (renderer.data.geometry.geom_type == "Point").all()
 
     def test_renders_annotation_shapes_when_lname_column_present(self, mock_sdata_anno):
         """Annotation shapes with an lname column should render via AnnoGeomsStyle."""
