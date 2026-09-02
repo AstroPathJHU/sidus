@@ -144,9 +144,6 @@ the renderer's whole life:
 
 ## Testing Decisions
 
-- A good test asserts **external behaviour at the highest existing seam**: what a real
-  `SpatialPlot` computes, draws, and prints — never the renderer's private cache
-  attributes or the shape of the fused compute call.
 - **Prior art already exists in the spatial-plots suite** for exactly this kind of
   pin: the renderer-lifecycle tests spy on the shared points-bounds helper with
   `mocker.spy` and assert `assert_not_called()` or `call_count == 1` around real

@@ -160,7 +160,7 @@ class PointsLayer(SpatialLayer):
         #
         for element_id, panno in points_data.items():
             render_cls = _renderer.resolve_renderer(element_id, panno)
-            if render_cls is not None and render_cls.n_points != 0:
+            if render_cls is not None:
                 self.renderers[element_id] = render_cls
 
     def _show(self) -> None:

@@ -317,11 +317,7 @@ class DatashaderRenderer:
         The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
         the extent maps that raster onto the axes for the configured origin.
         """
-        if self.n_points == 0:
-            return ds.Canvas(plot_width=0, plot_height=0), (0, 0, 0, 0)
-        #
         width, height = self._canvas_size
-
         return ds.Canvas(
             plot_width=width,
             plot_height=height,
@@ -340,6 +336,8 @@ class DatashaderRenderer:
     def render(self) -> None:
         """Render the Datashader plot and overlay it on the Matplotlib axis."""
         data = self.resolve_data_values()
+        if self.n_points == 0:
+            return
         agg_function = self.style.get_agg_func(data)
         # Create Datashader canvas and apply aggregation
         canvas = self._get_canvas()
