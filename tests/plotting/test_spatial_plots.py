@@ -112,7 +112,6 @@ class TestSpatialPlotRequestLifecycle:
         assert "test_lowres_image" not in viz._ehandler.images.element_ids()
         out = viz.add_image("test_lowres_image")
         assert out is viz
-        #
         # pylint: disable=protected-access
         assert "test_lowres_image" in viz._ehandler.images.element_ids()
 
