@@ -1,17 +1,17 @@
 # Points render cost
 
-Status: ready-for-agent
+Status: done
 
 Implement the accepted restructuring from the plotting-review triage's per-show dask
 cost decision. The rulings, probe evidence, and out-of-scope boundaries are recorded
-in the resolved ticket — read it before starting the implementation ticket:
+in the resolved ticket — read it before working the implementation ticket:
 
 - [Per-show dask cost](../plotting-review-triage/issues/07-per-show-dask-cost.md)
 
-This effort now holds the canvas fact caching ticket only. The single-pass
-colour-column ticket moved to `../colour-fixes/issues/03-colour-column-single-pass.md`
-so that all three tickets reworking the shared renderer factory sit under one
-dependency graph; the ruling above still owns its decision.
+This effort holds the canvas fact caching ticket only. The single-pass colour-column
+ticket lives at `../colour-fixes/issues/03-colour-column-single-pass.md`, alongside
+that effort's other tickets reworking the shared renderer factory; the ruling above
+still owns its decision.
 
 Canvas semantics are fixed by ADR 0006
 (`.agents/docs/adr/0006-datashader-canvas-derives-from-element.md`): extent from the
@@ -21,22 +21,21 @@ state, viewport, auto bbox, canvas, plot schema) is in `.agents/CONTEXT.md`.
 
 ## Problem Statement
 
-Interactive iteration on a points plot pays for the same lazy computation over and
+Interactive iteration on a points plot paid for the same lazy computation over and
 over. At the design centre — 1–2M points per sample plot, scaling toward 100M cells —
-each `show()` walks the full dask graph for facts that cannot have changed:
+each `show()` walked the full dask graph for facts that could not have changed:
 
-1. Every render recomputes the element's spatial extent and its filtered point count,
-   even when the second `show()` draws exactly the frame the first one drew. The
+1. Every render recomputed the element's spatial extent and its filtered point count,
+   even when the second `show()` drew exactly the frame the first one drew. The
    renderer already snapshots its frame at build, so both facts are fixed for the
-   renderer's lifetime, yet a plain re-show recomputes both.
-2. The two facts are computed sequentially rather than together, so even the first
-   render pays two full passes where one graph execution would answer both.
-3. Every `print(plot)` after a show costs another full pass, because the repr
-   recounts the points to estimate its canvas line — the interactive gesture users
-   repeat most.
+   renderer's lifetime, yet a plain re-show recomputed both.
+2. The two facts were computed sequentially rather than together, so even the first
+   render paid two full passes where one graph execution would answer both.
+3. Every `print(plot)` after a show cost another full pass, because the repr recounted
+   the points to estimate its canvas line — the interactive gesture users repeat most.
 
-The result is that re-showing and inspecting a plot — the core interactive loop —
-costs a multiple of the work the plot actually requires.
+Re-showing and inspecting a plot — the core interactive loop — therefore cost a
+multiple of the work the plot actually requires.
 
 ## Solution
 
@@ -47,7 +46,7 @@ the renderer's whole life:
    fused compute and are cached on the renderer. Later plain re-shows run only the
    datashader aggregation.
 2. `print(plot)` reports the canvas of the frame that is actually drawn, reusing the
-   cached count, so post-show prints trigger no dask pass at all.
+   cached facts, so post-show prints trigger no dask pass at all.
 3. Nothing about canvas *meaning* changes: extent still comes from the element's own
    bounds and pixel dimensions from point density (ADR 0006), and the existing
    invalidation gestures still discard renderers and recompute fresh facts.
@@ -69,70 +68,82 @@ the renderer's whole life:
 5. As a spatial-omics analyst, I want the canvas extent to keep coming from the
    element's own bounds and its pixel dimensions from point density, so that this
    change is invisible in every rendered figure.
-6. As a spatial-omics analyst, I want the repr's canvas estimate to keep responding to
-   the live plot-context bbox, so that printing after a viewport change still tells
-   me about my current view.
+6. As a spatial-omics analyst, I want a plot whose viewport or coordinate system
+   changed to print the canvas of the frame it will now draw, so that the printed
+   line never describes a view I have moved away from.
 7. As a spatial-omics analyst, I want `update_points_style` and `add_points` to keep
    discarding renderers, so that a genuinely changed plot recomputes its facts
    instead of drawing from a stale cache.
-8. As a spatial-omics analyst plotting an empty selection, I want the empty path to
-   behave exactly as before, so that a selection with no points still draws nothing
-   without new errors or extra cost.
-9. As a spatial-omics analyst, I want a points element with a partially-null colour
-   column to render exactly the pixels it does today, so that the caching change is
-   never visible in the figure.
-10. As a sidus maintainer, I want the fused bounds-and-count computation to live as an
+8. As a spatial-omics analyst plotting an empty selection, I want a blank plot rather
+   than an error, whether or not I asked for a colour column, so that a selection
+   with no points still draws nothing and still prints.
+9. As a spatial-omics analyst plotting a single point, or a selection that collapses
+   onto one x or y value, I want a plot rather than a `ZeroDivisionError`, so that a
+   degenerate extent is an ordinary outcome and not a crash.
+10. As a spatial-omics analyst, I want a points element with a partially-null colour
+    column to render exactly the pixels it does today, so that the caching change is
+    never visible in the figure.
+11. As a sidus maintainer, I want the fused bounds-and-count computation to live as an
     explicit entry point on the shared points-bounds helper, so that the plotting
     module does not duplicate the axis-selection and bbox-construction convention.
-11. As a sidus maintainer, I want the shared helper's existing signature and behaviour
+12. As a sidus maintainer, I want the shared helper's existing signature and behaviour
     preserved for its other caller, so that widening it for plotting cannot disturb
     element-handler bounds resolution.
-12. As a sidus maintainer, I want the cached facts kept internal to the render path,
+13. As a sidus maintainer, I want the cached facts kept internal to the render path,
     so that no consumer starts depending on renderer-private state.
-13. As a sidus maintainer, I want the no-recompute guarantees pinned through the real
-    plot seam, so that a future change reintroducing a per-show pass fails a test
+14. As a sidus maintainer, I want the no-recompute guarantees pinned at the renderer's
+    own seam, so that a future change reintroducing a per-show pass fails a test
     rather than silently regressing performance.
-14. As a sidus maintainer, I want the printed-canvas change covered by a test that
+15. As a sidus maintainer, I want the printed-canvas change covered by a test that
     states the new contract, so that the one user-visible consequence is deliberate
     and documented rather than incidental.
 
 ## Implementation Decisions
 
 - **Facts are cached on the renderer, computed at first render.** The datashader
-  points renderer computes the element-extent bounds and the filtered point count
-  once, on its first render, and reuses them on every later render. Renderers
-  snapshot their frame at build (the renderer-lifecycle effort's documented contract)
-  and points renderers are deliberately not viewport-dependent — the bbox-delta
-  invalidation clears image and label renderers only, because ADR 0006 derives the
-  canvas from the element, not the viewport. Both facts are therefore immutable for
-  the renderer's lifetime.
-- **One fused graph execution, via a widened shared helper.** The count and the
-  bounds come back from a single `dd.compute`. The bounds half currently lives in the
-  shared points-bounds helper in the spatial utils, which runs its own compute, so
-  fusing means the helper gains an explicit fused entry point returning bounds *and*
-  row count together. Decision (Ben, 2026-08-25): widen the fence for that one
-  helper rather than rebuild its axis-presence handling and bbox construction inside
-  the plotting module. The existing function keeps its present signature, return
-  type, and behaviour for the element-handler caller; the fused form is additive.
-- **The empty-selection short-circuit survives.** Canvas sizing currently computes the
-  count first and skips the bounds compute entirely when it is zero, returning a
-  degenerate canvas so callers skip drawing. Fusing must not turn that into a bounds
-  computation over an empty frame; the zero-count path keeps returning the same
-  degenerate result without consuming fused bounds.
-- **The repr reports the rendered frame.** Decision (Ben, 2026-08-25): the repr's
-  canvas line always uses the count of the frame the render path draws — the
-  null-dropped frame — rather than the stored frame it counts today. Accepted
+  renderer computes the element-extent bounds and the filtered point count once, on
+  its first render, and reuses them on every later render. Renderers snapshot their
+  frame at build, and a spatial-context change clears every layer's renderers, so both
+  facts are immutable for the renderer's lifetime.
+- **One fused graph execution, via a widened shared helper.** The count and the bounds
+  come back from a single `dd.compute`. The shared points-bounds and shapes-bounds
+  helpers carry an additive fused entry point returning bounds *and* row count
+  together, filtered to a colour column when one is given. The fence for those two
+  helpers was widened deliberately rather than rebuilding their axis-presence handling
+  and bbox construction inside the plotting module; their existing signature, return
+  type, and behaviour are unchanged for the element-handler caller.
+- **Emptiness is decided in the render path.** The bounds half of the fused pass is
+  only correct on the transformed frame, and transforming just the bbox is wrong under
+  non-linear transforms, so the render path is the one seam where both facts are
+  computable together. The points layer therefore builds renderers with no emptiness
+  pre-check, an empty selection leaves a draw-nothing renderer behind, and a zero
+  count returns before any canvas is built.
+- **The repr reads only the cache.** Before a first render it prints the `Data Extent`
+  placeholder; afterwards the canvas line derives from the cached extent and count of
+  the rendered frame. The repr path never computes. It tracks the current view through
+  invalidation — a spatial-context change clears all renderers — not by reading the
+  live bbox.
+- **The rendered-frame count is satisfied by construction.** The fused pass filters by
+  the resolved colour column, so the cached count is the null-dropped frame's. Accepted
   consequence: for a points element whose colour column contains nulls, the printed
-  `canvas_size` changes to describe the points actually drawn. This is the one
-  user-visible change in the effort, and it makes the printed value stable across a
-  render instead of shifting once the cache fills. Before a first render the repr
-  computes that count itself; afterwards it reuses the cached one and computes
-  nothing.
-- **The repr keeps estimating against the live viewport.** Only the count is shared.
-  The repr continues to pass the live plot-context bbox as its bounds and must never
-  be fed the cached element bounds — that would collapse the deliberate distinction
-  ADR 0006 draws between the render canvas (element extent) and the repr's estimate
-  (current view).
+  `canvas_size` describes the points actually drawn. This is the one user-visible
+  change in the effort, and it makes the printed value stable across a render instead
+  of shifting once the cache fills.
+- **A cache entry is not proof of a drawable canvas.** An empty selection caches an
+  empty bbox and a zero count; the repr's placeholder branch therefore keys on whether
+  the cache describes any drawn points, not merely on whether the cache is populated,
+  so printing an empty plot never does arithmetic on absent bounds.
+- **A degenerate extent is padded, not skipped.** A single point, or a selection
+  collapsed onto one x or y, has a zero-width extent that datashader cannot scale onto
+  a canvas. Decision (Ben): expand such an extent around its own value rather than
+  declining to draw, so the points still appear. The expansion follows the convention
+  matplotlib uses for degenerate axis limits — a fixed fraction of the value's
+  magnitude, or a small absolute span when the value is zero — implemented locally
+  rather than by calling matplotlib's helper, which is deprecated for removal. It
+  applies where the cached extent becomes a canvas range and an imshow extent, so both
+  agree; the cached extent itself stays the element's own bounds. This does not change
+  the extent's *source*, which ADR 0006 fixes to the element, only how a source with
+  no width is made drawable.
 - **Invalidation is unchanged.** `update_points_style` and `add_points` still clear
   renderers, and a cleared renderer recomputes fresh facts on its next render. No new
   invalidation gesture is introduced, and no existing one is removed.
@@ -144,28 +155,39 @@ the renderer's whole life:
 
 ## Testing Decisions
 
-- **Prior art already exists in the spatial-plots suite** for exactly this kind of
-  pin: the renderer-lifecycle tests spy on the shared points-bounds helper with
-  `mocker.spy` and assert `assert_not_called()` or `call_count == 1` around real
-  `show()` calls. New no-recompute pins follow that pattern rather than introducing a
-  dask scheduler-start counter — spying the named compute states which pass is being
-  avoided, where an anonymous execution counter does not.
-- Pins to add, all through `SpatialPlot` → `show()` with the synthetic `mock_sdata`
-  fixtures: a second plain `show()` triggers no bounds computation and no point
-  count; a `print(plot)` after a show triggers neither; first render computes each
-  fact once; `update_points_style` / `add_points` clear the renderer and the next
-  show recomputes.
+- **Tests sit at the seam of the layer that owns the behaviour**, and reach internal
+  seams to get there. The renderer owns fact caching, canvas construction, and the
+  repr's canvas line, so its exhaustive matrix lives in the datashader-render suite.
+  The points layer owns only what it adds — that it builds a renderer for every
+  element without pre-counting — and the shared bbox helpers own the fused entry
+  point's own contract. `SpatialPlot` is tested only for its delta: that a real
+  show → show → print cycle pays the aggregation and nothing more.
+- **Pass counts are pinned by spying the named compute**, following the existing
+  spatial-utils bounds tests, which spy the bbox helpers' `dd.compute` and assert
+  `call_count == 1`. Spying a named compute states which pass is being avoided where
+  an anonymous scheduler-start counter does not. Note that the renderer reaches the
+  bbox helpers through a `ClassVar` dispatch dict that captures the function objects
+  at class-definition time, so a spy must target the shared module's `dd.compute`
+  rather than the helper name the renderer imported.
+- Renderer-seam pins: first render computes bounds and count in one execution and
+  caches both; a second render and a post-render repr compute nothing; a
+  partially-null colour column caches the null-dropped count; an empty selection
+  returns before canvas construction, draws nothing, and still prints; a zero-area
+  extent renders without a `ZeroDivisionError`.
+- Layer-seam pin: an empty points selection leaves a renderer in place and the layer
+  computes nothing while building it.
+- Shared-helper pins, alongside the existing bounds tests: the fused entry point
+  returns the same bounds as the plain call plus the row count, in one execution;
+  a colour column restricts both halves to its non-null rows; a selection with no
+  matching rows returns an empty bbox and a zero count. The plain call's own tests
+  stay green unmodified.
 - The printed-canvas contract gets its own pin: for a points element with a
   partially-null colour column, the printed canvas line matches the rendered canvas.
   This is the new behaviour, so the test states it directly rather than pinning the
   old stored-frame count.
 - Rendered output must be unchanged: the existing points smoke tests stay green
   untouched, including the empty-selection path.
-- The widened shared helper is tested in the spatial-utils suite alongside the
-  existing bounds tests: the fused entry point returns the same bounds as the
-  existing function plus the row count, and the existing function's own tests stay
-  green unmodified.
-- Test conventions follow the spatial-plots suite: class-grouped behavioural tests,
+- Test conventions follow the plotting suites: class-grouped behavioural tests,
   `mock_sdata`-family fixtures, `mocker` rather than `monkeypatch`, parametrization,
   Agg matplotlib backend, synchronous dask, `caplog` on the `sidus` logger for
   logger-routed messages.
@@ -175,15 +197,14 @@ the renderer's whole life:
 ## Out of Scope
 
 - The colour-column build passes (null check, discreteness, colour-key uniques) —
-  moved to `../colour-fixes/issues/03-colour-column-single-pass.md`, which reworks
-  the points renderer factory alongside that effort's other two tickets.
+  owned by `../colour-fixes/issues/03-colour-column-single-pass.md`, which reworks
+  the points renderer factory alongside that effort's other tickets.
 - The draw-order size sort's full unfiltered length per element: handler-owned and
   fixed elsewhere; the element-handler modules are not touched by this effort beyond
-  leaving the shared bounds helper's existing behaviour intact.
-- Resolve-time element bounds and the `_resolved_consumed` handler rebuild — settled
-  by the renderer-lifecycle effort, not here.
-- The empty-selection first-partition check, split out as a correctness defect to the
-  renderer-lifecycle effort.
+  leaving the shared bounds helpers' existing behaviour intact.
+- Resolve-time element bounds and the handler rebuild after a show — settled by the
+  renderer-lifecycle work, not here. Bounds are cached on the shared spatial context
+  and computed once per plot.
 - When the plot context's bbox is computed, and the repr's bbox timing generally:
   outside the plotting module's purview per the owning ruling.
 - Any change to canvas meaning — extent source, density sizing, aspect handling —
@@ -192,41 +213,8 @@ the renderer's whole life:
 
 ## Further Notes
 
-- Verified live against the current source (2026-08-25, spec readiness check): canvas
-  sizing computes the point count first and skips the bounds compute when it is zero;
-  the repr counts the renderer's stored frame while the render path counts the
-  null-dropped, transformed frame, so the two counts diverge exactly when a resolved
-  colour column contains nulls; the bbox-delta invalidation clears image and label
-  renderers only, leaving points renderers cached across a widening bbox — which is
-  what makes the cached element bounds safe.
-- The shared points-bounds helper has two production callers: the element handlers and
-  the plotting canvas sizing. Only the plotting caller moves to the fused entry point.
+- The shared points-bounds and shapes-bounds helpers each have two production callers:
+  the element handlers, which take the plain bounds form, and the plotting renderer,
+  which takes the fused form through its dispatch dict.
 - The full decision trail, probe evidence, and per-pass rulings live in the triage map
   at `../plotting-review-triage/map.md` and its resolved ticket 07.
-
-## Amendments (2026-08-27)
-
-Reconciled against the working tree (`8b9ca84`) with Ben; ticket 01 is rewritten to
-match.
-
-- **The fused helper entry point landed** (`b49a0df`): the shared bbox helpers
-  gained `with_counts` / `column`, returning bounds and a null-dropped count from
-  one execution — the "repr reports the rendered frame" decision is satisfied by
-  construction.
-- **The empty-selection short-circuit decision is superseded** (Ben, 2026-08-27):
-  the layer-level gate `b49a0df` introduced runs the fused pass on every access and
-  discards it, and fusing at the layer is not fixable — bounds are only correct on
-  the transformed frame, and transforming just the bbox is wrong under non-linear
-  transforms. The gate is deleted; emptiness is decided in the render path (the
-  triage's original seam), an empty selection leaves a draw-nothing renderer, and a
-  zero count returns before canvas construction. The zero branch's stale
-  `(canvas, extent)` tuple return and the bare `ZeroDivisionError` on zero-area
-  extents are fixed by the same restructure.
-- **The repr decision is updated to shipped reality**: `'Data Extent'` placeholder
-  before a first render; cached rendered-frame facts after; no compute ever on the
-  repr path. The "keeps estimating against the live viewport" language is
-  superseded — view consistency comes from invalidation, since a spatial-context
-  change now clears every layer's renderers (ruling recorded on
-  `../renderer-lifecycle-fixes/spec.md`).
-- The Further Notes' bbox-delta sentence describes the superseded 2026-08-25
-  design; invalidation is as above.

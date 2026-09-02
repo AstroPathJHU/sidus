@@ -19,6 +19,7 @@ from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
+from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 from tests._helpers_tests import _scaled_cs
 
@@ -613,7 +614,6 @@ class TestSpatialPlotShowWithPointsShapes:
         )
         _, ax = viz.show()
         assert not ax.images
-        assert not viz._points.renderers
 
     def test_colors_by_column_when_update_shapes_style_sets_it(self, mock_sdata):
         """update_shapes_style(column=...) should rebuild the resolved query."""
@@ -811,17 +811,30 @@ class TestSpatialPlotRepr:
         #
         assert not viz._images.renderers
         get_image_spy.assert_not_called()
-
-    def test_pretty_repr_reuses_resolved_state_after_show(self, mock_sdata_image):
-        """Post-show reprs should rebuild the consumed state once, then reuse it."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        #
         viz.show()
         #
         pretty(viz)
-        first = viz._ehandler
         pretty(viz)
         #
-        assert viz._ehandler is first
+        get_image_spy.assert_called_once()
+
+    def test_reshows_and_reprints_points_without_recomputing_canvas_facts(
+        self, mock_sdata, mocker
+    ):
+        """The interactive loop costs the aggregation and nothing else.
+
+        The canvas facts are fixed for a renderer's lifetime, so a plain re-show
+        must not walk the graph for them again and a print must not walk it at all.
+        """
+        viz = SpatialPlot(data=mock_sdata, points="test_points", column="genes")
+        viz.show()
+        spy = mocker.spy(sp.dd, "compute")
+        #
+        viz.show()
+        pretty(viz)
+        #
+        spy.assert_not_called()
 
 
 class TestSubPlots:

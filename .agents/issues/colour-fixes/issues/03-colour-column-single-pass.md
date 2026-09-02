@@ -32,7 +32,7 @@ Ruled boundaries:
   factory's `_is_discrete` / `_resolve_cmap` keep their present behaviour for the
   geopandas shapes path, which resolves eager GeoDataFrames and pays none of these
   costs. Changing the shared base to serve the points fix is out of scope.
-- The re-typed frame is a local rebind handed to `DatashaderRender`; the frame the
+- The re-typed frame is a local rebind handed to `DatashaderRenderer`; the frame the
   points handler owns is never mutated in place, so repeated `show()` stays pure
   (renderer-lifecycle contract).
 - Pass budget at build (numeric-discrete was 3): numeric-discrete 2, string and
@@ -42,33 +42,39 @@ Ruled boundaries:
   the owning ruling).
 
 Owned by the plotting-review triage's per-show dask cost ruling
-(`../../plotting-review-triage/issues/07-per-show-dask-cost.md`), and moved into this
-effort from `points-render-cost` so the three tickets that rework the shared renderer
-factory sit under one dependency graph. The known-categories cast is the seam this
-effort's datashader work builds on.
+(`../../plotting-review-triage/issues/07-per-show-dask-cost.md`); it sits in this
+effort rather than `points-render-cost` so that the tickets reworking the shared
+renderer factory share one dependency graph. The known-categories cast is the seam
+this effort's datashader work builds on.
+
+These are the only remaining eager passes on a points renderer's build. The canvas
+facts a render used to recompute are now fused and cached on the renderer for its
+lifetime (`../../points-render-cost/issues/01-canvas-fact-caching.md`), so a build's
+pass count is this ticket's colour-column passes plus one fused facts pass, and a
+plain re-show is the datashader aggregation alone.
 
 **Blocked by:** None. No ticket in this effort gates another — the three touch
 disjoint code (this one the points factory, `01` the geopandas boundary path, `02` the
-datashader style classes). They share an effort because they must land as one unit per
-the spec's coordination decision, not because they queue behind each other. Ticket
-`02` edits the datashader style classes the same resolve path constructs, so sequence
-the edits to avoid collision.
+datashader style classes). Ticket `02` edits the datashader style classes this resolve
+path constructs, so if both are in flight sequence the edits to avoid collision.
 
 **Skills:** `sidus-dataflow-management`
 
 **Status:** ready-for-agent
 
 - [ ] Renderer build for a numeric-discrete colour column runs at most two dask
-      passes, string/categorical at most one — pinned through the `SpatialPlot` →
-      `show()` seam following the suite's existing pass-count pins, which spy on the
-      named compute with `mocker.spy` and assert `call_count` / `assert_not_called`.
+      passes, string/categorical at most one — pinned at the points renderer factory's
+      own seam in the shapes-render suite, which owns renderer resolution, by spying
+      the named compute with `mocker.spy` and asserting `call_count` /
+      `assert_not_called`. The plot-level suite adds no pass-count matrix of its own.
 - [ ] A column whose discreteness is already settled by an explicit `categorical` or
       `scheme` kwarg pays no `nunique` pass.
 - [ ] An all-null colour column still yields no renderer, for numeric, string, and
-      known-categorical dtypes.
+      known-categorical dtypes — the existing factory-seam pin extended by dtype
+      rather than re-established at the plot seam.
 - [ ] Discrete/continuous classification unchanged (dtype short-circuits, `< 50`
       threshold) and rendered output identical (existing smoke tests).
-- [ ] The frame handed to `DatashaderRender` carries known categories for discrete
+- [ ] The frame handed to `DatashaderRenderer` carries known categories for discrete
       columns, and the handler-owned frame is unchanged after resolution.
 - [ ] No edits to `tools/handlers/`, `utils/_utils.py`, or `tools/_colors.py`
       (constraint inherited from the per-show dask cost ruling).

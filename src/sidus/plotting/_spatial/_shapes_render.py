@@ -210,7 +210,9 @@ class DatashaderRenderer:
         #
         p.text(f"{self.__class__.__name__}:")
         #
-        extent = "Data Extent" if self._cache_keys is None else self._canvas_size
+        extent = (
+            "Data Extent" if self.n_points is None or self.n_points == 0 else self._canvas_size
+        )
         with p.indent(4):
             p.breakable()
             p.text("|- ")
@@ -220,60 +222,83 @@ class DatashaderRenderer:
             p.text("|- canvas_size: ")
             p.pretty(extent)
 
-    def _resolve_cache_keys(
-        self, data: GeoDataFrame | dd.DataFrame | None = None
-    ) -> dict[str, Any]:
+    @staticmethod
+    def _expand_degenerate(vmin: float, vmax: float) -> tuple[float, float]:
+        """Widen a zero-width span around its own value.
+
+        Follows the convention matplotlib uses for degenerate axis limits:
+        expand by a fixed fraction of the value's magnitude, or by that
+        fraction absolutely when the value is zero.
+        """
+        if vmin is vmax is None or vmax > vmin:
+            return vmin, vmax
+        expander = plotconst.SpatialPlotDefaults.DEGENERATE_EXTENT_EXPANDER
+        pad = expander * abs(vmin) or expander
+        return vmin - pad, vmax + pad
+
+    def _resolve_cache_keys(self, data: GeoDataFrame | dd.DataFrame) -> None:
         """Get the keys for caching the number of points and bounds."""
         if self._cache_keys is not None:
-            return self._cache_keys
-        _in, col = (self.data, self.style.resolved_column) if data is None else (data, None)
-        bounds, counts = self.BBOXFUNC[type(_in)](_in, with_counts=True, column=col)
-        keys = {"n_points": counts, "data_extent": bounds}
-        if data is not None:
-            self._cache_keys = keys
-        return keys
+            return
+        bounds, counts = self.BBOXFUNC[type(data)](data, with_counts=True)
+        #
+        xmin, xmax = self._expand_degenerate(bounds.xmin, bounds.xmax)
+        ymin, ymax = self._expand_degenerate(bounds.ymin, bounds.ymax)
+        canvas_extent = bounds._replace(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
+        #
+        self._cache_keys = {
+            "n_points": counts,
+            "data_extent": bounds,
+            "canvas_extent": canvas_extent,
+        }
 
     @property
-    def n_points(self) -> int:
+    def n_points(self) -> int | None:
         """Get the number of points in the data.
 
-        n_points is what needs both shapes (pre transform and post transform)
-        because the dropna step after the transform can remove points.
-
         Returns:
-            The number of points in the data.
+            The number of points in the data or None if the cache is not set.
         """
-        if self._cache_keys is not None:
-            return self._cache_keys["n_points"]
-        return self._resolve_cache_keys()["n_points"]
+        return None if self._cache_keys is None else self._cache_keys["n_points"]
 
     @property
-    def _data_extent(self) -> BBox:
+    def _data_extent(self) -> BBox | None:
         """Get the cached bounds of the data.
 
         Returns:
-            The cached bounds of the data.
+            The cached bounds of the data or None if the cache is not set.
         """
-        if self._cache_keys is not None:
-            return self._cache_keys["data_extent"]
-        return self._resolve_cache_keys()["data_extent"]
+        return None if self._cache_keys is None else self._cache_keys["data_extent"]
+
+    @property
+    def _canvas_extent(self) -> BBox | None:
+        """The cached extent, widened so neither span is degenerate.
+
+        A single point, or a selection collapsed onto one axis, has a zero-width
+        extent that datashader cannot scale onto a canvas. Such an axis is
+        expanded around its own value so the element still draws; the cached
+        extent itself stays the element's own bounds.
+
+        Returns:
+            The cached extent of the canvas or None if the cache is not set.
+        """
+        return None if self._cache_keys is None else self._cache_keys["canvas_extent"]
 
     @property
     def _canvas_size(self) -> tuple[int, int]:
-        """Dynamically compute the canvas size for Datashader plots.
+        """Compute the canvas size from the drawn frame's extent and density.
 
-        When repr is called before render the canvas size is computed based on the
-        plot context. When render is called it sets the bounds cache and that is used
-        instead.
+        When repr is called before render or there are no points to plot "Data Extent" is
+        printed. When render is called it sets the bounds cache and that is used
+        instead. A degenerate extent is expanded so datashader can draw something.
 
         Based on the spatial bounds of the data and the scale factor. The point
-        count is computed first; a zero-count selection skips the bounds compute
-        and returns a degenerate canvas size so callers can skip drawing.
+        count is computed first; a zero-count selection is checked earlier.
 
         Returns:
             Tuple of plot width and height.
         """
-        extent = self._data_extent
+        extent = self._canvas_extent
         return estimate_2d_grid_size(
             n_points=self.n_points,
             total_bounds=(extent.xmin, extent.ymin, extent.xmax, extent.ymax),
@@ -308,7 +333,7 @@ class DatashaderRenderer:
         data = self.TRANSFORMER[type(data)](data, self.plot_context.context.coordinate_system)
         if self.style.resolved_column:
             data = data.dropna(subset=[self.style.resolved_column])
-        _ = self._resolve_cache_keys(data)
+        self._resolve_cache_keys(data)
         return data
 
     def _get_canvas(self) -> ds.Canvas:
@@ -321,8 +346,8 @@ class DatashaderRenderer:
         return ds.Canvas(
             plot_width=width,
             plot_height=height,
-            x_range=(self._data_extent.xmin, self._data_extent.xmax),
-            y_range=(self._data_extent.ymin, self._data_extent.ymax),
+            x_range=(self._canvas_extent.xmin, self._canvas_extent.xmax),
+            y_range=(self._canvas_extent.ymin, self._canvas_extent.ymax),
         )
 
     def _render_to_canvas(
@@ -336,7 +361,7 @@ class DatashaderRenderer:
     def render(self) -> None:
         """Render the Datashader plot and overlay it on the Matplotlib axis."""
         data = self.resolve_data_values()
-        if self.n_points == 0:
+        if self.n_points is None or self.n_points == 0:
             return
         agg_function = self.style.get_agg_func(data)
         # Create Datashader canvas and apply aggregation
@@ -352,7 +377,7 @@ class DatashaderRenderer:
         shaded = tf.shade(agg, **self.style.to_kwargs())
         rgba = uint32_to_uint8(shaded.data)
         #
-        extent = self.plot_context.axes_style.bounds_to_extent(self._data_extent)
+        extent = self.plot_context.axes_style.bounds_to_extent(self._canvas_extent)
         self.plot_context.ax.imshow(
             rgba, alpha=1, extent=extent, origin=self.plot_context.axes_style.origin
         )

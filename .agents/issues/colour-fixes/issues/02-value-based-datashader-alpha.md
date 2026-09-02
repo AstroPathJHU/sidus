@@ -14,20 +14,23 @@ backend `backend="auto"` selects for a given data size. The style attribute
 documentation states the dual-unit contract. Full decision record, including the
 declined document-ints-as-raw alternative, in the spec's second linked triage ticket.
 
-**Blocked by:** None (can start immediately). Lands as one unit with tickets `01`
-and `03` per the spec's coordination decision; ticket `03` reworks the same renderer
-factory, so sequence the edits to avoid collision.
+**Blocked by:** None (can start immediately). Ticket `03` reworks the renderer
+factory that constructs these style classes, so if both are in flight sequence the
+edits to avoid collision.
 
 **Skills:** `sidus-exception`, `sidus-documentation`
 
 **Status:** ready-for-agent
 
 - [ ] `alpha=1` and `alpha=1.0` resolve to the same style state (opaque, 255),
-      pinned in the spatial-plots test suite.
+      pinned in the shapes-styles suite, which is the seam that owns style
+      construction and validation.
 - [ ] Fractional and raw `min_alpha` both land in datashader units, on both
       datashader style classes.
 - [ ] `alpha` and `min_alpha` values outside [0, 255] raise a named
-      `SidusValueError` subclass via log-then-raise; no clamping path exists.
+      `SidusValueError` subclass via log-then-raise; no clamping path exists. The
+      exhaustive value matrix lives at the style seam; the plot-level suite adds at
+      most one pin that a user kwarg reaches the style unchanged.
 - [ ] That exception class is added to the plotting exceptions module and exported
       from the exceptions package, following `AxesInputError`.
 - [ ] The attribute docstrings for `alpha` and `min_alpha` document the dual-unit

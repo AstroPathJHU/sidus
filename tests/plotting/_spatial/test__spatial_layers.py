@@ -121,3 +121,19 @@ class TestPointsLayer:
             ]
         )
         assert render_instance.render.call_count == 2
+
+    def test_should_keep_the_renderer_for_an_empty_selection(self, mock_sdata, plot_context):
+        """An empty selection leaves a draw-nothing renderer rather than being dropped.
+
+        Emptiness is decided in the render path, so the layer has no reason to know
+        about it; how many passes that costs is the renderer's own contract.
+        """
+        points_layer = PointsLayer()
+        ehandler = get_element_handler(
+            mock_sdata, points="test_points", where={"genes": "missing"}
+        )
+        #
+        points_layer.show(ehandler, plot_context)
+        #
+        assert "test_points" in points_layer.renderers
+        assert not plot_context.ax.images

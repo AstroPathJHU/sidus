@@ -27,6 +27,7 @@ from sidus.plotting._spatial._shapes_styles import (
 )
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
 # pylint: disable=protected-access
@@ -186,12 +187,14 @@ class TestDatashaderCanvasDerivesFromElement:
         """Build a renderer whose element spans 0..256 inside a small viewport."""
         plot_context.context.bbox = (0, 2, 0, 8)
         mock_sdata["test_shapes"] = points_gdf
-        return _datashader_factory(
+        _factory = _datashader_factory(
             mock_sdata,
             plot_context,
             style=DatashaderStyle(column="value"),
             categorical=False,
         )
+        _factory.resolve_data_values()
+        return _factory
 
     def test_aggregates_over_the_element_extent_not_the_viewport(
         self, mock_sdata, points_gdf, plot_context
@@ -215,7 +218,6 @@ class TestDatashaderCanvasDerivesFromElement:
     ):
         """The drawn image is positioned at the element's bounds, overflowing the bbox."""
         render = self._element_render(mock_sdata, plot_context, points_gdf)
-        #
         render.render()
         #
         image = plot_context.ax.images[0]
@@ -262,7 +264,14 @@ class TestDatashaderCanvasDerivesFromElement:
         self, mock_sdata, points_gdf, plot_context
     ):
         """The repr's canvas line says "Data Extent" before and the canvas size after."""
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        plot_context.context.bbox = (0, 2, 0, 8)
+        mock_sdata["test_shapes"] = points_gdf
+        render = _datashader_factory(
+            mock_sdata,
+            plot_context,
+            style=DatashaderStyle(column="value"),
+            categorical=False,
+        )
         assert "canvas_size: 'Data Extent'" in pretty(render)
         render.render()
         width, height = render._canvas_size
@@ -428,3 +437,112 @@ class TestDatashaderRendererPoints:
         assert 0 < n_valid < 100
         assert len(data.index) == n_valid
         assert not data["score"].isnull().any().compute()
+
+
+class TestDatashaderRendererCanvasFacts:
+    """The renderer computes its canvas facts once and reuses them for its lifetime.
+
+    The element extent and the count of the drawn frame come back from one fused
+    execution at first render. That execution is the only thing in the render path
+    routed through the shared spatial module's ``dd.compute``, so spying it counts
+    the canvas-facts pass and nothing else.
+    """
+
+    def test_computes_bounds_and_count_in_one_pass_at_first_render(
+        self, mock_sdata, plot_context, mocker
+    ):
+        """First render pays a single fused execution and caches both facts."""
+        render = _points_renderer(mock_sdata, plot_context)
+        spy = mocker.spy(sp.dd, "compute")
+        #
+        render.render()
+        #
+        assert spy.call_count == 1
+        assert render.n_points == 100
+        assert render._data_extent != BBox()
+
+    def test_reuses_cached_facts_when_render_repeats_and_when_printed(
+        self, mock_sdata, plot_context, mocker
+    ):
+        """A re-render and a post-render repr add no pass and redraw the same pixels."""
+        render = _points_renderer(mock_sdata, plot_context)
+        render.render()
+        first = plot_context.ax.images[0].get_array()
+        spy = mocker.spy(sp.dd, "compute")
+        #
+        render.render()
+        pretty(render)
+        #
+        spy.assert_not_called()
+        np.testing.assert_array_equal(plot_context.ax.images[1].get_array(), first)
+
+    def test_counts_the_drawn_frame_when_the_colour_column_has_nulls(
+        self, mock_sdata, plot_context
+    ):
+        """The cached count is the null-dropped frame's, so the repr describes what is drawn."""
+        points = mock_sdata["test_points"]
+        score = points["x"].where(points["instance_id"] > 0)
+        n_valid = int(score.notnull().sum().compute())
+        _with_column(mock_sdata, "score", score)
+        render = _points_renderer(mock_sdata, plot_context, column="score")
+        #
+        render.render()
+        #
+        assert 0 < n_valid < 100
+        assert render.n_points == n_valid
+        canvas = render._get_canvas()
+        assert f"canvas_size: ({canvas.plot_width}, {canvas.plot_height})" in pretty(render)
+
+    def test_draws_nothing_and_still_prints_when_the_selection_is_empty(
+        self, mock_sdata, plot_context
+    ):
+        """An empty selection caches a zero count, draws nothing, and prints its placeholder."""
+        render = _points_renderer(mock_sdata, plot_context, where={"genes": "missing"})
+        #
+        render.render()
+        #
+        assert render.n_points == 0
+        assert not plot_context.ax.images
+        assert "canvas_size: 'Data Extent'" in pretty(render)
+
+    @staticmethod
+    def _collapsed_renderer(mock_sdata, plot_context, collapse):
+        """Build a points renderer whose named axes are pinned to one value."""
+        points = mock_sdata["test_points"]
+        for axis, value in collapse.items():
+            _with_column(mock_sdata, axis, points[axis] * 0 + value)
+        return _points_renderer(mock_sdata, plot_context)
+
+    @pytest.mark.parametrize(
+        "collapse",
+        [
+            pytest.param({"x": 4.0, "y": 4.0}, id="single-point-extent"),
+            pytest.param({"x": 4.0}, id="collapsed-onto-one-x"),
+            pytest.param({"y": 0.0}, id="collapsed-onto-one-y"),
+        ],
+    )
+    def test_pads_a_degenerate_extent_into_a_positive_canvas_range(
+        self, mock_sdata, plot_context, collapse
+    ):
+        """A zero-width extent reaches datashader padded, never as a zero-width range."""
+        render = self._collapsed_renderer(mock_sdata, plot_context, collapse)
+        render.resolve_data_values()
+        #
+        canvas = render._get_canvas()
+        #
+        assert canvas.x_range[1] > canvas.x_range[0]
+        assert canvas.y_range[1] > canvas.y_range[0]
+        # the cached facts still record the element's own, degenerate bounds
+        for axis in collapse:
+            extent = render._data_extent
+            assert getattr(extent, f"{axis}min") == getattr(extent, f"{axis}max")
+
+    @pytest.mark.parametrize("axis", ["x", "y"])
+    def test_renders_a_selection_collapsed_onto_one_axis(self, mock_sdata, plot_context, axis):
+        """A line of points draws instead of raising from a zero-width canvas range."""
+        render = self._collapsed_renderer(mock_sdata, plot_context, {axis: 4.0})
+        #
+        render.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
