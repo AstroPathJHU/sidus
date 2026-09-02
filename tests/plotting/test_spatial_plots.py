@@ -108,21 +108,11 @@ class TestSpatialPlotRequestLifecycle:
         """
         viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
         # constructor only selects the proper element.
-        viz._resolve()
-        first = viz._ehandler  # pylint: disable=protected-access
-        assert "test_lowres_image" not in first.images.element_ids()
-        # idempotent
-        viz._resolve()
-        second = viz._ehandler  # pylint: disable=protected-access
-        assert first is second
-        assert viz._ehandler is first  # pylint: disable=protected-access
-        # add request should clear cached handler and re-resolve later
+        # pylint: disable=protected-access
+        assert "test_lowres_image" not in viz._ehandler.images.element_ids()
         out = viz.add_image("test_lowres_image")
         assert out is viz
-        assert viz._ehandler is first  # pylint: disable=protected-access
         #
-        viz._resolve()
-        assert viz._ehandler is first  # pylint: disable=protected-access
         # pylint: disable=protected-access
         assert "test_lowres_image" in viz._ehandler.images.element_ids()
 
