@@ -112,8 +112,23 @@ class TestSpatialPlotRequestLifecycle:
         assert "test_lowres_image" not in viz._ehandler.images.element_ids()
         out = viz.add_image("test_lowres_image")
         assert out is viz
+        assert viz._resolver.context is viz.plot_context.context
+        assert viz._ehandler.context is viz.plot_context.context
         # pylint: disable=protected-access
         assert "test_lowres_image" in viz._ehandler.images.element_ids()
+        assert viz._resolver.context is viz.plot_context.context
+        assert viz._ehandler.context is viz.plot_context.context
+
+    def test_failed_add_leaves_the_plot_usable(self, mock_sdata_image):
+        """A request that resolves nothing does not change the plot's state."""
+        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
+        #
+        with pytest.raises(ValueError, match="No elements were resolved"):
+            viz.add_points("absent")
+        #
+        assert DataElementType.POINTS not in viz._element_types_to_plot
+        assert viz._ehandler.element_ids == ["test_hires_image"]
+        viz.show()
 
     def test_call_show_selects_elements_to_plot_and_can_be_added_to(
         self, mock_sdata_image, mocker

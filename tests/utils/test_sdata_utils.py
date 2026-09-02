@@ -2,6 +2,7 @@
 
 import pytest
 
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.utils.sdata_utils import lookup_element, sidus_element_label
 
 
@@ -97,22 +98,24 @@ class TestLookupElement:
 
     def test_errors(self, mock_sdata):
         """Test lookup_element method raises expected errors."""
-        with pytest.raises(ValueError, match="Either element 'label' or 'sampleid'"):
+        with pytest.raises(SidusValueError, match="Either element 'label' or 'sampleid'"):
             lookup_element(mock_sdata.shapes)
 
         with pytest.raises(
-            ValueError, match="Could not find any matching elements for 'label'"
+            SidusValueError, match="Could not find any matching elements for 'label'"
         ):
             lookup_element(mock_sdata.shapes, "things", "test", expected=1)
 
-        with pytest.raises(ValueError, match="Expected 2 elements, but found 1 elements:"):
+        with pytest.raises(
+            SidusValueError, match="Expected 2 elements, but found 1 elements:"
+        ):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected=2)
 
-        with pytest.raises(TypeError, match="Expected a string"):
+        with pytest.raises(SidusTypeError, match="Expected a string"):
             lookup_element(mock_sdata.shapes, 1, "test", expected=2)
 
-        with pytest.raises(TypeError, match="Expected a string or int"):
+        with pytest.raises(SidusTypeError, match="Expected a string or int"):
             lookup_element(mock_sdata.shapes, "shapes", {}, expected=2)
 
-        with pytest.raises(TypeError, match="Expected None, bool, or int"):
+        with pytest.raises(SidusTypeError, match="Expected None, bool, or int"):
             lookup_element(mock_sdata.shapes, "shapes", "test", expected="two")

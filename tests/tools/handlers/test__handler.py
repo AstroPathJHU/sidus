@@ -4,7 +4,11 @@ import pytest
 from spatialdata import SpatialData
 
 from sidus.tools.elements._elements import SpatialContext
-from sidus.tools.elements._resolver import _elements_from_requests, build_element_requests
+from sidus.tools.elements._resolver import (
+    _elements_from_requests,
+    build_element_requests,
+    resolve_elements,
+)
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.utils._spatial import BBox
@@ -147,6 +151,41 @@ class TestElementHandler:
 
         with pytest.raises(ValueError, match=r"No elements found for provided inputs.*"):
             handler.set_global_bounds()
+
+    def test_add_elements_appends_new_elements_and_invalidates_bounds(self, mock_sdata_image):
+        """New element ids extend the handler and clear cached global bounds."""
+        handler = ElementHandler.from_inputs(
+            data=mock_sdata_image, element_type="images", images="hires_image"
+        )
+        handler.context.bounds = (0, 10, 0, 10)
+        _, new_elements, _ = resolve_elements(
+            handler.sdata, element_type="shapes", shapes="shapes", sampleid="test"
+        )
+
+        handler.add_elements(new_elements)
+
+        assert handler.element_ids == ["test_hires_image", "test_shapes"]
+        assert [e.element_id for e in handler.shapes.elements] == ["test_shapes"]
+        assert handler.context.bounds is None
+
+    def test_add_elements_replaces_an_existing_element_by_id(self, mock_sdata_image):
+        """An element with a held id replaces the original in both element lists."""
+        handler = ElementHandler.from_inputs(
+            data=mock_sdata_image, element_type="shapes", shapes="shapes", sampleid="test"
+        )
+        _, new_elements, _ = resolve_elements(
+            handler.sdata,
+            element_type="shapes",
+            shapes={"shapes": {"bbox": (0, 5, 0, 5)}},
+            sampleid="test",
+        )
+
+        handler.add_elements(new_elements)
+
+        assert handler.element_ids == ["test_shapes"]
+        assert handler.elements[0] is new_elements[0]
+        assert handler.shapes.elements == [new_elements[0]]
+        assert handler.elements[0].bbox == BBox.from_input((0, 5, 0, 5))
 
     def test_coordinate_system_change_should_reset_and_recompute_extent(
         self, mock_sdata_image

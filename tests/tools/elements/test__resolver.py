@@ -192,6 +192,18 @@ class TestElementResolver:
         assert [e.element_id for e in elements] == ["test_hires_image"]
         assert elements[0].kwargs == {"foo": 1}
 
+    def test_resolve_accepts_a_context_override(self, mock_sdata):
+        """A context passed to resolve becomes the resolver's active context."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata, element_type="shapes", shapes="shapes", sampleid="test"
+        )
+        context = SpatialContext(coordinate_system="global")
+
+        _, resolved_context = resolver.resolve(context=context)
+
+        assert resolver.context is context
+        assert resolved_context.coordinate_system == "global"
+
 
 class TestResolveRequest:
     """Tests for single-request resolution on the resolver."""
@@ -320,6 +332,32 @@ class TestResolveRequest:
             resolver.resolve_request(
                 table(element_id="test_rna", sampleid="test", column="missing")
             )
+
+    @pytest.mark.parametrize(
+        ("strict", "expected"),
+        [
+            (True, "Could not find any"),
+            (False, "No elements were resolved for the requested element"),
+        ],
+        ids=["strict", "not-strict"],
+    )
+    def test_failed_resolve_request_rolls_back_the_resolver(
+        self, mock_sdata_image, strict, expected
+    ):
+        """A failed single-request resolve leaves no trace on the resolver."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type="images", images="hires_image", strict=strict
+        )
+        element_types = list(resolver.element_type)
+        request_count = len(resolver.request_set.element)
+
+        with pytest.raises(ValueError, match=expected):
+            resolver.resolve_request(shape(element_id="absent", sampleid="test"))
+
+        assert resolver.element_type == element_types
+        assert len(resolver.request_set.element) == request_count
+        elements, _ = resolver.resolve()
+        assert [e.element_id for e in elements] == ["test_hires_image"]
 
 
 class TestResolverRequestWorkflow:
