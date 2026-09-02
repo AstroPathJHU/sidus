@@ -64,3 +64,9 @@ Real defect; implement the root-cause fix (decided with Ben, 2026-08-25).
   `points-render-cost` into `colour-fixes` (as ticket 03), so the three tickets
   reworking the shared renderer factory sit under one effort. This ruling still
   owns its decision; ownership of the canvas-fact-caching ticket is unchanged.
+- 2026-09-02: the testing guidance changed from highest-public-seam to lowest owning
+  seam (`/tdd`), so the pinning test named in the Answer is now owned by the
+  shapes-render suite (`tests/plotting/_spatial/test__shapes_render.py`), driven
+  through `ShapesRendererFactory.resolve_renderer` → `render()` rather than
+  `SpatialPlot` → `show()`; the fill-RGBA-equals-outline-RGBA assertion is
+  unchanged, and `tests/plotting/test_spatial_plots.py` no longer carries it.

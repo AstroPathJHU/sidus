@@ -1,15 +1,12 @@
 # pylint: disable=protected-access
 """lifecycle tests for :mod:`sidus.plotting.viz_base`."""
 
-from typing import ClassVar
-
 import dask.dataframe as dd
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
-from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
 from spatialdata.models import PointsModel, ShapesModel
 
@@ -656,147 +653,6 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         assert len(ax.collections) >= 1
         assert isinstance(viz._shapes.renderers["test_annotations"].style, AnnoGeomsStyle)
-
-
-class TestSpatialPlotBoundaryColors:
-    """Column-coloured outlines must agree with the fills they trace."""
-
-    #: Equal fill and edge alpha so the two RGBA arrays are directly comparable.
-    MATCHED_ALPHA: ClassVar[dict[str, float]] = {"alpha": 0.6, "edgealpha": 0.6}
-
-    @staticmethod
-    def _drawn_colors(ax) -> tuple[np.ndarray, np.ndarray]:
-        """Return the polygon fill RGBA and the boundary outline RGBA drawn on ``ax``."""
-        for collection in ax.collections:
-            collection.update_scalarmappable()
-        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
-        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
-        return fills[0].get_facecolors(), outlines[0].get_edgecolors()
-
-    def test_matches_outlines_to_fills_for_non_lexicographic_categories(self, mock_sdata):
-        """A pre-categorised column must colour outlines by its own category order."""
-        shapes = mock_sdata["test_shapes"]
-        shapes["phenotype"] = pd.Categorical(
-            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
-        )
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs=self.MATCHED_ALPHA,
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert np.allclose(fills, outlines)
-
-    def test_matches_outlines_to_fills_for_string_column(self, mock_sdata):
-        """The previously safe plain-string column must keep agreeing."""
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs=self.MATCHED_ALPHA,
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert np.allclose(fills, outlines)
-
-    def test_matches_outlines_to_fills_for_continuous_column(self, mock_sdata):
-        """Continuous outlines must share the fills' full-column normalization."""
-        shapes = mock_sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="score",
-            shapes_kwargs={**self.MATCHED_ALPHA, "categorical": False},
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert np.allclose(fills, outlines)
-
-    def test_keeps_outline_scale_when_a_category_has_no_polygons(self, mock_sdata):
-        """A category drawn only as points must not rescale the polygon outlines."""
-        shapes = mock_sdata["test_shapes"]
-        shapes["phenotype"] = pd.Categorical(
-            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
-        )
-        without_boundary = shapes["phenotype"] == "Macrophage"
-        shapes.loc[without_boundary, "geometry"] = shapes.loc[
-            without_boundary, "geometry"
-        ].centroid
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs=self.MATCHED_ALPHA,
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert np.allclose(fills, outlines)
-
-    def test_leaves_geometries_with_a_missing_category_unoutlined(self, mock_sdata):
-        """A geometry the fill skips for a missing value must not be outlined."""
-        shapes = mock_sdata["test_shapes"]
-        shapes["phenotype"] = pd.Categorical(
-            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
-        )
-        shapes.loc[shapes.index[:2], "phenotype"] = None
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs=self.MATCHED_ALPHA,
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert len(outlines) == len(shapes.index) - 2
-        assert np.allclose(fills, outlines)
-
-    def test_normalizes_outlines_over_explicit_vmin_and_vmax(self, mock_sdata):
-        """Explicit colour limits reach the fill, so the outlines must share them."""
-        shapes = mock_sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        shapes_kwargs = {
-            **self.MATCHED_ALPHA,
-            "categorical": False,
-            "vmin": 0.0,
-            "vmax": 100.0,
-        }
-        viz = SpatialPlot(
-            data=mock_sdata, shapes="test_shapes", column="score", shapes_kwargs=shapes_kwargs
-        )
-        #
-        _, ax = viz.show()
-        #
-        fills, outlines = self._drawn_colors(ax)
-        assert np.allclose(fills, outlines)
-
-    @pytest.mark.parametrize("edgealpha", [0.4, 1.0])
-    def test_draws_column_boundaries_at_the_configured_edge_alpha(self, mock_sdata, edgealpha):
-        """Column-coloured boundaries must use ``edgealpha`` unchanged."""
-        viz = SpatialPlot(
-            data=mock_sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs={"edgealpha": edgealpha},
-        )
-        #
-        _, ax = viz.show()
-        #
-        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
-        assert len(outlines) == 1
-        assert outlines[0].get_alpha() == pytest.approx(edgealpha)
 
 
 class TestSpatialPlotRepr:

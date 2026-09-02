@@ -92,8 +92,8 @@ unpredictably:
     log-then-raise pattern, so that failures are consistent with the package's
     exception style and traceable in logs.
 13. As a sidus maintainer, I want pinning tests for fill/outline agreement and for
-    the alpha contract in the spatial-plots suite, so that neither contract can
-    regress silently.
+    the alpha contract at the seams that own those behaviours, so that neither
+    contract can regress silently.
 14. As a sidus maintainer, I want the fixes confined to the plotting subpackage, so
     that shared colour helpers keep their behaviour for every other consumer.
 15. As an AFK implementation agent, I want this effort implemented together with the
@@ -151,32 +151,41 @@ unpredictably:
 
 ## Testing Decisions
 
-- A good test asserts **external behaviour at the highest existing seam**: the
-  colours actually drawn on the matplotlib axes, the style state produced from user
-  kwargs, and the exceptions raised — never the internals of the recoding or the
-  conversion arithmetic.
-- Boundary agreement pin: through the real `SpatialPlot` → `show()` seam with the
-  synthetic SpatialData fixtures, per-geometry fill RGBA equals outline RGBA for a
-  categorical column with non-lexicographic category order (the probe pattern
-  recorded in triage ticket 03).
-- Alpha contract pins: `alpha=1` and `alpha=1.0` resolve to the same style state
-  (opaque, 255); fractional and raw `min_alpha` both land in datashader units on both
-  style classes; out-of-domain values raise the named `SidusValueError` subclass.
+- A good test asserts **external behaviour at the lowest seam that owns it**,
+  internal seams included (current `/tdd` guidance; supersedes the highest-seam rule
+  this spec was written under): the colours actually drawn on the matplotlib axes,
+  the style state produced from user kwargs, and the exceptions raised — never the
+  internals of the recoding or the conversion arithmetic. Exhaustive behaviour
+  matrices live at the owning layer; higher entry points are pinned only for the
+  delta they add.
+- Boundary agreement pins are owned by the shapes-render suite
+  (`tests/plotting/_spatial/test__shapes_render.py`), driven through the module's
+  stable interface — `ShapesRendererFactory.resolve_renderer` → `render()` — with
+  the synthetic SpatialData fixtures: per-geometry fill RGBA equals outline RGBA for
+  a categorical column with non-lexicographic category order (the probe pattern
+  recorded in triage ticket 03). The plot-level suite carries no boundary matrix;
+  its existing pins that a `shapes_kwargs` column reaches the resolved style cover
+  the plot seam's delta.
+- Alpha contract pins are owned by the shapes-styles suite
+  (`tests/plotting/_spatial/test__shapes_styles.py`), the seam that owns style
+  construction and validation: `alpha=1` and `alpha=1.0` resolve to the same style
+  state (opaque, 255); fractional and raw `min_alpha` both land in datashader units
+  on both style classes; out-of-domain values raise the named `SidusValueError`
+  subclass. The plot-level suite adds at most one pin that a user kwarg reaches the
+  style unchanged.
 - **An existing test must be retired, not left green.** The shapes-render suite pins
   the boundary-alpha clamp that exists only because of the `+ 0.1` nudge. Removing
   the nudge leaves that test passing while asserting nothing — a lying test. Delete
   it, and let the new "boundaries draw at exactly the configured edge alpha" pin
   replace it.
-- **New pins go at the plot seam, not the private one.** The existing boundary tests
-  call the renderer's private boundary method directly. That is legacy drift against
-  the highest-seam rule above; new pins go through `SpatialPlot` → `show()`. Do not
-  extend the private-seam pattern, and do not refactor the surviving private-seam
-  test beyond the retirement above — that is out of scope.
-- Tests are owned by the spatial-plots test suite. Prior art is that suite's existing
-  class-grouped behavioural tests: `mock_sdata`-family fixtures, parametrization,
-  `caplog` on the `sidus` logger for logger-routed messages, Agg matplotlib backend,
-  synchronous dask. Note that no test in the suite yet asserts drawn RGBA values, so
-  the fill-vs-outline pin establishes that pattern rather than following one.
+- **The lowest owning seam is still an interface, not a private method.** Pins enter
+  through `resolve_renderer` → `render()` or style construction and assert observable
+  state; calling the renderer's private boundary methods directly remains
+  implementation-coupled drift. The one surviving private-seam test predates this
+  effort and stays as it is — refactoring it is out of scope.
+- Prior art is the class-grouped behavioural tests in the `_spatial` suites:
+  `mock_sdata`-family fixtures, parametrization, `caplog` on the `sidus` logger for
+  logger-routed messages, Agg matplotlib backend, synchronous dask.
 - Warnings are errors in pytest; every command runs through `uv run`. Validation is
   the narrowest pytest nodes covering the change plus `ruff check` /
   `ruff format --check` on changed files.
@@ -226,6 +235,27 @@ the original text as still current:
   `BBox.from_input`'s documented order. Worth checking before writing any extent
   assertion for tickets 02/03; it is easy to write a passing-looking pin with the axes
   transposed.
+
+## Amendments (2026-09-02)
+
+The project's testing guidance changed after ticket 01 landed: pins belong at the
+**lowest seam that owns the behaviour** — internal seams included — with exhaustive
+matrices at the owning layer and higher entry points pinned only for their delta
+(the `/tdd` skill). The Testing Decisions above are rewritten to that rule; the
+original text asked for pins at the highest existing seam. Consequences:
+
+- Ticket 01's boundary-agreement pins moved from
+  `tests/plotting/test_spatial_plots.py` (`SpatialPlot` → `show()`) into
+  `tests/plotting/_spatial/test__shapes_render.py`
+  (`TestGeometryRendererBoundaryColors`), driven through
+  `ShapesRendererFactory.resolve_renderer` → `render()`. The assertions — drawn
+  fill RGBA equals outline RGBA, boundaries at the configured edge alpha — are
+  unchanged, and a throwaway probe reintroducing the recoding and the nudge
+  confirmed the moved pins still fail against the original defects.
+- Tickets 02 and 03 already state their pins at the owning seams (the shapes-styles
+  suite; the points factory seam in the shapes-render suite) and needed no edits.
+- Ticket 01's outstanding `vmin` / `vmax` field docstrings are written; nothing on
+  that ticket remains open.
 
 ## Further Notes
 

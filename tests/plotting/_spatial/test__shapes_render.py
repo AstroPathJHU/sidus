@@ -1,5 +1,7 @@
 """Tests for datashader shapes rendering aggregation behavior."""
 
+from typing import ClassVar
+
 import geopandas as gpd
 import numpy as np
 import pandas as pd
@@ -63,6 +65,13 @@ def _datashader_factory(mock_sdata, plot_context, style=None, categorical=None):
     ).resolve_renderer("test_shapes", mock_sdata["test_shapes"])
 
 
+def _geometry_renderer(mock_sdata, plot_context, style):
+    """Resolve the geopandas renderer for ``test_shapes`` through the factory."""
+    return _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+        "test_shapes", mock_sdata["test_shapes"]
+    )
+
+
 class TestGeometryRenderer:
     """Validate boundary line-collection rendering for geometry shapes."""
 
@@ -73,6 +82,128 @@ class TestGeometryRenderer:
         groups, span = renderer._column_values_and_span(points_gdf)
         renderer._column_boundaries(points_gdf, groups, span)
         assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
+
+
+class TestGeometryRendererBoundaryColors:
+    """Column-coloured outlines must agree with the fills they trace."""
+
+    #: Equal fill and edge alpha so the two RGBA arrays are directly comparable.
+    MATCHED_ALPHA: ClassVar[dict[str, float]] = {"alpha": 0.6, "edgealpha": 0.6}
+
+    @staticmethod
+    def _drawn_colors(ax) -> tuple[np.ndarray, np.ndarray]:
+        """Return the polygon fill RGBA and the boundary outline RGBA drawn on ``ax``."""
+        for collection in ax.collections:
+            collection.update_scalarmappable()
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
+        return fills[0].get_facecolors(), outlines[0].get_edgecolors()
+
+    def test_matches_outlines_to_fills_for_non_lexicographic_categories(
+        self, mock_sdata, plot_context
+    ):
+        """A pre-categorised column must colour outlines by its own category order."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert np.allclose(fills, outlines)
+
+    def test_matches_outlines_to_fills_for_string_column(self, mock_sdata, plot_context):
+        """The previously safe plain-string column must keep agreeing."""
+        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert np.allclose(fills, outlines)
+
+    def test_matches_outlines_to_fills_for_continuous_column(self, mock_sdata, plot_context):
+        """Continuous outlines must share the fills' full-column normalization."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        style = ShapeStyle(column="score", categorical=False, kwargs=dict(self.MATCHED_ALPHA))
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert np.allclose(fills, outlines)
+
+    def test_keeps_outline_scale_when_a_category_has_no_polygons(
+        self, mock_sdata, plot_context
+    ):
+        """A category drawn only as points must not rescale the polygon outlines."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        without_boundary = shapes["phenotype"] == "Macrophage"
+        shapes.loc[without_boundary, "geometry"] = shapes.loc[
+            without_boundary, "geometry"
+        ].centroid
+        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert np.allclose(fills, outlines)
+
+    def test_leaves_geometries_with_a_missing_category_unoutlined(
+        self, mock_sdata, plot_context
+    ):
+        """A geometry the fill skips for a missing value must not be outlined."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["phenotype"] = pd.Categorical(
+            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
+        )
+        shapes.loc[shapes.index[:2], "phenotype"] = None
+        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert len(outlines) == len(shapes.index) - 2
+        assert np.allclose(fills, outlines)
+
+    def test_normalizes_outlines_over_explicit_vmin_and_vmax(self, mock_sdata, plot_context):
+        """Explicit colour limits reach the fill, so the outlines must share them."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        style = ShapeStyle(
+            column="score",
+            categorical=False,
+            kwargs={**self.MATCHED_ALPHA, "vmin": 0.0, "vmax": 100.0},
+        )
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        fills, outlines = self._drawn_colors(plot_context.ax)
+        assert np.allclose(fills, outlines)
+
+    @pytest.mark.parametrize("edgealpha", [0.4, 1.0])
+    def test_draws_column_boundaries_at_the_configured_edge_alpha(
+        self, mock_sdata, plot_context, edgealpha
+    ):
+        """Column-coloured boundaries must use ``edgealpha`` unchanged."""
+        style = ShapeStyle(column="phenotype", kwargs={"edgealpha": edgealpha})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
+        assert len(outlines) == 1
+        assert outlines[0].get_alpha() == pytest.approx(edgealpha)
 
 
 class TestDatashaderRendererContinuous:

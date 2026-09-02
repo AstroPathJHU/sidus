@@ -300,9 +300,19 @@ class GeomStyle(ShapeStyle):
     class for legend styling when using geopandas plotting.
     """
     vmin: float | None = None
-    """vmin"""
+    """
+    Lower bound of the color scale when coloring shapes by a continuous column.
+
+    When ``None``, the scale starts at the column's minimum value. Fills and
+    their boundary outlines share the same limits.
+    """
     vmax: float | None = None
-    """vmax"""
+    """
+    Upper bound of the color scale when coloring shapes by a continuous column.
+
+    When ``None``, the scale ends at the column's maximum value. Fills and
+    their boundary outlines share the same limits.
+    """
 
     # pylint: disable=arguments-differ
     def __post_init__(

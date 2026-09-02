@@ -57,3 +57,11 @@ alternatives and the live probe evidence, in the spec's first linked triage tick
   the exhaustive fill-versus-outline matrix belongs in the shapes-render suite. This
   ticket's pins were written at the plot seam instead and are left as they landed; the
   `vmin` / `vmax` docstring item above needs no new test.
+- 2026-09-02: the testing guidance moved from highest-public-seam to lowest owning
+  seam (`/tdd`), so the pins above were migrated from the spatial-plots suite into
+  the shapes-render suite (`tests/plotting/_spatial/test__shapes_render.py`,
+  `TestGeometryRendererBoundaryColors`), driven through
+  `ShapesRendererFactory.resolve_renderer` → `render()` with the same drawn-RGBA and
+  edge-alpha assertions; a probe reintroducing the recoding and the nudge confirmed
+  the moved pins still catch both defects. The `vmin` / `vmax` field docstrings are
+  written. Nothing on this ticket remains outstanding.
