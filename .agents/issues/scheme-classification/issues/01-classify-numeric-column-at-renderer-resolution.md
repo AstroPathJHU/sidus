@@ -20,9 +20,11 @@ Also in this slice:
   which the shared discreteness predicate already recognizes.
 - **`scheme` is no longer forwarded to the geopandas backend**, which would otherwise
   classify an already-classified categorical column a second time.
-- **A non-numeric colour column with a `scheme` raises a sidus error** at the
-  classification step through the log-then-raise pattern, naming the column and the
-  scheme, in place of the scipy `TypeError`. Unknown scheme *names* are left to
+- **A non-numeric colour column with a `scheme` raises a named plotting exception** at
+  the classification step through the log-then-raise pattern, naming the column and the
+  scheme, in place of the scipy `TypeError`. It is a new `SidusValueError` subclass in
+  the plotting exceptions module, exported from the exceptions package and carrying its
+  own message constant, following `AxesInputError`. Unknown scheme *names* are left to
   mapclassify, whose own error lists the valid classifiers.
 - **`scheme` with an explicit `categorical=False` warns** through the `WARN` +
   warnings transport, naming the conflict, and classifies anyway.
@@ -64,8 +66,9 @@ boundary work here. Ticket `03` of that effort reworks the same renderer factory
 - [ ] Classes are coloured in class order, lowest class first.
 - [ ] The discreteness check no longer references `scheme`, and `scheme` is absent from
       the kwargs the geopandas backend receives — the latter pinned at the style seam.
-- [ ] A scheme on a non-numeric column raises the sidus error naming the column and
-      the scheme, via log-then-raise.
+- [ ] A scheme on a non-numeric column raises the new named plotting exception naming
+      the column and the scheme, via log-then-raise; the exception is exported from the
+      exceptions package and pinned by its own type.
 - [ ] `scheme` with `categorical=False` warns and still classifies; `scheme` alongside
       an explicit colour, or with no resolved column, is inert.
 - [ ] The handler's frame and the SpatialData element are unchanged after a renderer
@@ -79,6 +82,7 @@ boundary work here. Ticket `03` of that effort reworks the same renderer factory
       the promoted style options and the geopandas kwargs dump; the plot-level suite
       gains only its delta pins — a `scheme` in `shapes_kwargs` reaching the resolved
       style, and a stable re-show.
-- [ ] No edits outside the plotting subpackage; the shared discreteness predicate, the
-      shared colour tools, and the element handlers are untouched.
+- [ ] No edits outside the plotting subpackage beyond the plotting exceptions module
+      and its package export; the shared discreteness predicate, the shared colour
+      tools, and the element handlers are untouched.
 - [ ] Targeted pytest and ruff pass warnings-clean.

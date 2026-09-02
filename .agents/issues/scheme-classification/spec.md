@@ -145,9 +145,10 @@ scheme, instead of the scipy `TypeError`.
     additional pass to discover its categories.
 26. As a sidus maintainer, I want `scheme` to stop being forwarded to geopandas, so
     that an already-classified column is not classified a second time by the backend.
-27. As a sidus maintainer, I want the new error raised through the Sidus log-then-raise
-    pattern, so that failures match the package's exception style and are traceable in
-    logs.
+27. As a sidus maintainer, I want the new error raised as a named plotting exception
+    through the Sidus log-then-raise pattern, so that failures match the package's
+    exception style, stay catchable alongside the other plotting input errors, and are
+    traceable in logs.
 28. As a sidus maintainer, I want pinning tests for the classification contract, the
     backend routing change, and the label modes at the seams that own those
     behaviours, so that none of them can regress silently.
@@ -210,12 +211,17 @@ scheme, instead of the scipy `TypeError`.
   datashader on the same terms as any other column, and an explicitly requested backend
   is always honoured.
 
-- **A non-numeric colour column with a `scheme` raises a sidus error at the
-  classification step**, through the log-then-raise pattern, naming the column and the
-  scheme. This does not reopen the triage's no-entry-validation decision: that decision
-  governs kwargs sidus passes through to a backend, and sidus now owns the classify call
-  itself. Unknown scheme *names* are left to mapclassify, whose error already lists the
-  valid classifiers.
+- **A non-numeric colour column with a `scheme` raises a named plotting exception at
+  the classification step**, through the log-then-raise pattern, naming the column and
+  the scheme. It is a new `SidusValueError` subclass added to the plotting exceptions
+  module and exported from the exceptions package, following `AxesInputError` — the
+  closest prior art, since both report a bad user input reaching a plot — with the
+  message constant on the exception class rather than on the factory. This is the same
+  idiom the `colour-fixes` effort adopted for its alpha-domain error, so the plotting
+  input errors stay discoverable in one place. This does not reopen the triage's
+  no-entry-validation decision: that decision governs kwargs sidus passes through to a
+  backend, and sidus now owns the classify call itself. Unknown scheme *names* are left
+  to mapclassify, whose error already lists the valid classifiers.
 
 - **A `scheme` with no resolved colour column is a silent no-op**, preserving the
   existing rule that an explicit colour supersedes a column.
@@ -239,9 +245,11 @@ scheme, instead of the scipy `TypeError`.
   agreement for scheme'd elements then follows from that spec's "boundaries reuse the
   fill's coding" contract, with no scheme-specific boundary work in this effort.
 
-- **Scope fence.** Changes stay inside the plotting subpackage; the shared discreteness
-  predicate, the shared colour tools, and the element handlers are not edited. Root
-  causes only — no downstream guards or compensating checks at consuming sites.
+- **Scope fence.** Changes stay inside the plotting subpackage, with one carve-out:
+  the plotting exceptions module and its package export, for the named error above.
+  The shared discreteness predicate, the shared colour tools, and the element handlers
+  are not edited. Root causes only — no downstream guards or compensating checks at
+  consuming sites.
 
 ## Testing Decisions
 
@@ -279,7 +287,8 @@ scheme, instead of the scipy `TypeError`.
   datashader renderer and the discrete datashader style, one below it stays on
   geopandas, and an explicit backend is honoured in both directions.
 - **Error and warning pins sit where the classification runs** — the same factory seam:
-  a non-numeric column with a scheme raises the sidus error, `scheme` with
+  a non-numeric column with a scheme raises the named plotting exception, asserted by
+  its own type rather than by base class or message match, `scheme` with
   `categorical=False` warns through the logger and still classifies, and a `scheme`
   alongside an explicit colour or with no resolved column is inert.
 - **Non-mutation is pinned at the factory seam, re-show stability at the plot seam.**
@@ -315,6 +324,9 @@ scheme, instead of the scipy `TypeError`.
   handlers, the analysis subpackage, or the interactive holoviews plots.
 - Sidus-side mirroring of the mapclassify registry — no curated scheme list, no name
   pre-validation, no per-classifier parameter enumeration.
+- Migrating the plotting subpackage's other bare stdlib raises to the Sidus exception
+  pattern (closed out of scope in the triage). The exceptions carve-out above covers
+  only the classification error this effort introduces.
 - Automatic sampling or downsampling policies for large elements.
 - Deterministic channel colour palettes, closed out of the triage's scope.
 - Tutorial, notebook, and documentation updates beyond the docstrings for the new and
