@@ -163,35 +163,31 @@ class ElementResolver:
         using sample-element, sample-base, element-wise, then global precedence.
         Use :func:`~.element_request` to create an element request. The requests
         added here should be typed by an element type already, if the resolver
-        does not have a specific element type, the type will be added.
+        does not have an incoming element type, the type will be added.
 
         Args:
             request: The element request to add.
 
         Raises:
-            SidusValueError: If the request's element type is not given and
-                the resolver's element type is not given or is not a single
-                element type.
+            SidusValueError: If the request does not carry an element type.
             ValueError: If the request's configuration contains unsupported
                 element properties (see ``allow_extras``).
         """
         direct = request if isinstance(request, DirectElementRequest) else None
         request = request if direct is None else direct.request
         validate_element_properties(request, allow_extras=self._allow_extras)
+        #
+        if request.element_type is None:
+            msg = (
+                "Cannot add request without an element type to resolver with "
+                "element type '%s'. Please specify a single element type for the request."
+            )
+            raise SidusValueError(msg, (self.element_type,))
         if direct is not None:
             direct.register(self.sdata, coordinate_system=self.context.coordinate_system)
-        if request.element_type is None and (
-            self.element_type is None or len(self.element_type) > 1
-        ):
-            msg = (
-                "Cannot add request with element type '%s' to resolver with "
-                "element type '%s'. Please specify a single element type for "
-                "the resolver or use a request with no element type."
-            )
-            raise SidusValueError(msg, (request.element_type, self.element_type))
         #
         if not DataElementType.is_type(request.element_type, self.element_type):
-            self.element_type.append(self.element_type)
+            self.element_type.append(request.element_type)
         #
         self.request_set.element.append(request)
         return self
@@ -234,15 +230,7 @@ class ElementResolver:
     def resolve_request(
         self, request: ElementRequest | DirectElementRequest
     ) -> tuple[list[ElementObjectType], SpatialContext]:
-        """Resolve a single element request into typed elements.
-
-        Args:
-            request: The element request to resolve.
-
-        Returns:
-            A tuple of the resolved :class:`~.ElementObjectType` instances
-            and the final :class:`~.SpatialContext`.
-        """
+        """Resolve a single element request into typed elements."""
         self.add_request(request)
         new_request = self.request_set.element[-1]
         self._reset_resolved_state()

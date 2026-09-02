@@ -403,6 +403,36 @@ class TestElementRequestSetCandidates:
                 request_set.requests_across_samples(DataElementType.SHAPES)
 
 
+class TestResolvedValidatorElements:
+    """Tests for requested-selector validation after resolution."""
+
+    @staticmethod
+    def _request_set_across_samples() -> ElementRequestSet:
+        """Fan one explicit selector out across two samples."""
+        request_set = ElementRequestSet(
+            sample=[ElementRequest(sampleid="a"), ElementRequest(sampleid="b")],
+            element=[ElementRequest(element_type="shapes", element_id="cells")],
+        )
+        request_set.requests_across_samples(DataElementType.SHAPES)
+        return request_set
+
+    def test_validate_accepts_selector_resolved_in_one_of_multiple_samples(self):
+        """A fanned-out selector needs to resolve in only one sample."""
+        request_set = self._request_set_across_samples()
+        candidate = next(c for s, c in request_set.iter_candidates() if s == "a")
+        resolved = {"a": {candidate.request.resolution_key}, "b": set()}
+
+        ResolvedValidator.validate(request_set, resolved)
+
+    def test_validate_raises_when_selector_resolves_in_no_sample(self):
+        """A selector that resolves nowhere raises with the missing selector."""
+        request_set = self._request_set_across_samples()
+        with pytest.raises(
+            ValueError, match="Could not find any matching elements for requested"
+        ):
+            ResolvedValidator.validate(request_set, {"a": set(), "b": set()})
+
+
 class TestResolvedValidatorQueries:
     """Tests for effective query-source validation after resolution."""
 

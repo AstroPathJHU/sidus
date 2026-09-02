@@ -223,6 +223,14 @@ class ElementHandler:
         #
         return ElementHandler(sdata=self.sdata, elements=sample_elements, context=context)
 
+    def add_elements(self, elements: list[ElementObjectType]) -> None:
+        """Add elements to the handler's resolved elements."""
+        self.elements.extend(elements)
+        for element in elements:
+            element_handler = self.handler_for_element_type(element.element_type)
+            element_handler.elements.append(element)
+        self.context.bounds = None
+
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:
     """Convenience function to build an ElementHandler from input args.

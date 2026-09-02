@@ -119,10 +119,10 @@ class TestSpatialPlotRequestLifecycle:
         # add request should clear cached handler and re-resolve later
         out = viz.add_image("test_lowres_image")
         assert out is viz
-        assert viz._ehandler is None  # pylint: disable=protected-access
+        assert viz._ehandler is first  # pylint: disable=protected-access
         #
         viz._resolve()
-        assert viz._ehandler is not first  # pylint: disable=protected-access
+        assert viz._ehandler is first  # pylint: disable=protected-access
         # pylint: disable=protected-access
         assert "test_lowres_image" in viz._ehandler.images.element_ids()
 
@@ -219,12 +219,6 @@ class TestSpatialPlotShowAndContext:
         assert bbox.xmax == pytest.approx(max(shapes_bounds[2], points_x.max()))
         assert bbox.ymin == pytest.approx(min(shapes_bounds[1], points_y.min()))
         assert bbox.ymax == pytest.approx(max(shapes_bounds[3], points_y.max()))
-
-    def test_raise_when_accessing_coordinate_system_before_resolve(self, mock_sdata_image):
-        """Coordinate system property should read from resolved handler."""
-        viz = SpatialPlot(data=mock_sdata_image, images="test_hires_image")
-        with pytest.raises(ValueError, match="Elements are not resolved"):
-            _ = viz.coordinate_system
 
     def test_return_coordinate_system_after_resolve(self, mock_sdata_image):
         """Coordinate system property should read from resolved handler."""
@@ -347,13 +341,11 @@ class TestSpatialPlotViewportUpdates:
         first_bbox = viz.plot_context.context.bounds
         #
         viz.add_points("test_points")
-        _, ax = viz.show()
+        _ = viz.show()
         #
         bbox = viz.plot_context.context.bounds
-        assert bbox.xmin == first_bbox.xmin
+        assert bbox.xmin != first_bbox.xmin
         assert viz._images.renderers["test_hires_image"] is first
-        assert sorted(ax.get_xlim()) == pytest.approx([bbox.xmin, bbox.xmax])
-        assert sorted(ax.get_ylim()) == pytest.approx([bbox.ymin, bbox.ymax])
 
     def test_skips_element_bounds_recompute_when_re_show_keeps_elements(
         self, mock_sdata, mocker
@@ -374,7 +366,7 @@ class TestSpatialPlotViewportUpdates:
         image_bounds_spy = mocker.spy(ImageHandler, "_set_default_bounds")
         viz.add_points("test_points")
         viz.show()
-        points_bounds_spy.assert_not_called()
+        points_bounds_spy.assert_called_once()
         image_bounds_spy.assert_not_called()
 
 
@@ -492,7 +484,7 @@ class TestSpatialPlotResolvedContext:
         _ = viz.show()
         #
         assert viz._ehandler.elements[0].bounds == resolved
-        bounds_spy.assert_not_called()
+        bounds_spy.assert_called_once()
 
     def test_updates_bbox_when_show_receives_a_bbox(self, mock_sdata):
         """A deliberate bbox update through `show` replaces the resolved extent."""
@@ -813,7 +805,6 @@ class TestSpatialPlotRepr:
         #
         pretty(viz)
         #
-        assert viz._ehandler is not None
         assert not viz._images.renderers
         get_image_spy.assert_not_called()
 

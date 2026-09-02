@@ -440,9 +440,7 @@ class TestElementRequestNormalizerInputs:
         )
 
         assert isinstance(request_set, ElementRequestSet)
-        assert request_set.sample == [
-            ElementRequest(sampleid="test", element_type=DataElementType.IMAGES)
-        ]
+        assert request_set.sample == [ElementRequest(sampleid="test")]
         assert request_set.element == [
             ElementRequest(element_id="hires_image", element_type=DataElementType.IMAGES)
         ]
@@ -459,8 +457,8 @@ class TestElementRequestNormalizerInputs:
         assert request_set.sample_base["test"].base_config == {}
         assert request_set.sample_base["test2"].base_config == {}
         assert request_set.sample == [
-            ElementRequest(element_id="hires_image", element_type="images", sampleid="test"),
-            ElementRequest(sampleid="test2", element_type="images"),
+            ElementRequest(element_id="hires_image", sampleid="test"),
+            ElementRequest(sampleid="test2"),
         ]
 
     def test_build_element_requests_preserves_nested_sample_element_config(
@@ -480,9 +478,7 @@ class TestElementRequestNormalizerInputs:
 
         assert request_set.sample_base["test"].query == Query(column="total_counts")
         assert request_set.sample == [
-            ElementRequest(
-                name="cells", element_id="shapes", element_type="shapes", sampleid="test"
-            )
+            ElementRequest(name="cells", element_id="shapes", sampleid="test")
         ]
 
     def test_build_element_requests_normalizes_element_mapping_config(self, mock_sdata_image):

@@ -126,12 +126,6 @@ class SpatialPlot:
         """
         The :class:`~spatialdata.SpatialData` containing elements to plot.
         """
-        self._ehandler: ElementHandler | None = None
-        """
-        The :class:`~.ElementHandler` containing resolved elements.
-
-        Will be ``None`` until elements are resolved for plotting.
-        """
         self.plot_context = PlotContext(
             context=self._resolver.context,
             ax=ax,
@@ -149,6 +143,9 @@ class SpatialPlot:
         self._points = PointsLayer(points_kwargs=points_kwargs)
         self._axes_rendered = False
         """This is the axes rendered state, which gates axes resets and style updates."""
+        self._reset_handler = True
+        """This is the handler reset state, which gates handler resets and style updates."""
+        self._resolve()
 
     def __str__(self) -> str:
         """Return a concise string representation of this element."""
@@ -171,12 +168,6 @@ class SpatialPlot:
     @property
     def coordinate_system(self) -> str | None:
         """Return resolved coordinate system for the active plotting context."""
-        if self._ehandler is None:
-            resolution_error_msg = (
-                "Elements are not resolved. Resolve elements "
-                "first to access coordinate system."
-            )
-            raise ValueError(resolution_error_msg)
         return self._ehandler.coordinate_system
 
     def _resolve_elements_to_plot(
@@ -263,7 +254,7 @@ class SpatialPlot:
         so that any resolved bounds information can be rebuilt. The source for the bounds is
         set in `show` by `initialize_extent`.
         """
-        if self._ehandler is not None:
+        if not self._reset_handler:
             return
         #
         elements, resolved_context = self._resolver.resolve()
@@ -276,6 +267,7 @@ class SpatialPlot:
             self.plot_context.context.coordinate_system = resolved_context.coordinate_system
         #
         self._ehandler = ElementHandler(self.sdata, elements, self.plot_context.context)
+        self._reset_handler = False
 
     def _update_styles(
         self,
@@ -336,12 +328,6 @@ class SpatialPlot:
 
     def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
         """Add one request and reset resolved plotting state."""
-        request = element_request(element_type, *args, **kwargs)
-        self._resolver.add_request(request)
-        if self._ehandler is not None:
-            self._ehandler = None
-        self.plot_context.context.bounds = None
-        #
         layer = self._layer_for_element_type(element_type)
         layer.clear_renderers()
         #
@@ -349,6 +335,10 @@ class SpatialPlot:
             self._element_types_to_plot.append(element_type)
         if element_type not in self._resolver.element_type:
             self._resolver.element_type.append(element_type)
+        #
+        request = element_request(element_type, *args, **kwargs)
+        elements, _ = self._resolver.resolve_request(request)
+        self._ehandler.add_elements(elements)
         return self
 
     def update_spatial_context(
@@ -366,15 +356,12 @@ class SpatialPlot:
             reset_context: Whether to reset the plot context.
         """
         if reset_context:
-            self.plot_context.context.bbox = None
-            self.plot_context.context.bounds = None
+            self._ehandler.context.bbox = None
+            self._ehandler.context.bounds = None
         if coordinate_system is not None:
-            if self._ehandler is not None:
-                self._ehandler.coordinate_system = coordinate_system
-            else:
-                self.plot_context.context.coordinate_system = coordinate_system
+            self._ehandler.coordinate_system = coordinate_system
         if bbox is not None:
-            self.plot_context.context.bbox = bbox
+            self._ehandler.context.bbox = bbox
         if reset_context or bbox is not None or coordinate_system is not None:
             self._clear_renderers()
 

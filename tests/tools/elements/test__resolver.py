@@ -7,6 +7,7 @@ from xarray import DataArray
 
 from sidus.tools.elements._elements import (
     BaseElement,
+    ElementRequest,
     SpatialContext,
     TablesElement,
 )
@@ -104,6 +105,18 @@ class TestElementResolver:
         with pytest.raises(ValueError, match="The coordinate system was not found in "):
             resolver.resolve()
 
+    def test_resolve_keeps_partial_sample_coverage_when_not_strict(self, mock_sdata):
+        """A selector missing from one of several samples resolves where present."""
+        elements, _ = ElementResolver.from_inputs(
+            data=mock_sdata,
+            sampleid=["test", "other"],
+            element_type="shapes",
+            shapes={"shapes": {}},
+            strict=False,
+        ).resolve()
+
+        assert [e.element_id for e in elements] == ["test_shapes"]
+
     def test_untyped_scalar_element_ids_keep_types_separate(self, mock_sdata_image):
         """Explicit scalar selectors for different types all resolve."""
         es = ElementResolver.from_inputs(
@@ -161,6 +174,12 @@ class TestElementResolver:
             resolver.add_request(image(element_id=data, foo=1))
         assert not dict(resolver.sdata.images)
 
+    def test_add_request_rejects_request_without_an_element_type(self, mock_sdata):
+        """Added requests must carry an element type."""
+        resolver = ElementResolver(data=mock_sdata, element_type="tables")
+        with pytest.raises(ValueError, match="without an element type"):
+            resolver.add_request(ElementRequest(element_id="test_rna"))
+
     def test_add_request_accepts_extras_when_allowed(self, mock_sdata_image):
         """A resolver built with allow_extras reuses the setting for added requests."""
         resolver = ElementResolver.from_inputs(
@@ -172,6 +191,128 @@ class TestElementResolver:
 
         assert [e.element_id for e in elements] == ["test_hires_image"]
         assert elements[0].kwargs == {"foo": 1}
+
+
+class TestResolveRequest:
+    """Tests for single-request resolution on the resolver."""
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param({"column": "total_counts"}, id="base-config"),
+            pytest.param({"sampleid": {"test": {"column": "total_counts"}}}, id="sample-base"),
+        ],
+    )
+    def test_resolve_request_matches_a_full_resolve_of_the_same_request(
+        self, mock_sdata, kwargs
+    ):
+        """A single-request resolve inherits merged config like a full resolve."""
+        full = ElementResolver.from_inputs(data=mock_sdata, element_type="tables", **kwargs)
+        full.add_request(table(element_id="test_rna", sampleid="test"))
+        expected, expected_context = full.resolve()
+
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata, element_type="tables", **kwargs
+        )
+        elements, context = resolver.resolve_request(
+            table(element_id="test_rna", sampleid="test")
+        )
+
+        assert elements == [e for e in expected if e.element_id == "test_rna"]
+        assert context.coordinate_system == expected_context.coordinate_system
+
+    def test_resolve_request_registers_and_resolves_a_direct_element(self):
+        """A direct element registers into the resolver's data and resolves."""
+        resolver = ElementResolver()
+        data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
+
+        elements, context = resolver.resolve_request(image(element_id=data))
+
+        assert [e.element_id for e in elements] == ["input_0_images"]
+        assert resolver.sdata["input_0_images"] is data
+        assert isinstance(context, SpatialContext)
+
+    @pytest.mark.parametrize("strict", [True, False], ids=["strict", "not-strict"])
+    def test_resolve_request_raises_when_nothing_resolves(self, mock_sdata, strict):
+        """A request that matches no element raises whether strict or not."""
+        resolver = ElementResolver(data=mock_sdata, element_type="shapes", strict=strict)
+        with pytest.raises(ValueError, match="Could not find any matching"):
+            resolver.resolve_request(shape(element_id="absent", sampleid="test"))
+
+    def test_resolve_request_excludes_missing_type_defaults(self, mock_sdata_image):
+        """Only the added request resolves, not defaults for other active types."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type=["images", "shapes"], sampleid="test"
+        )
+
+        elements, _ = resolver.resolve_request(shape(element_id="shapes", sampleid="test"))
+
+        assert [e.element_id for e in elements] == ["test_shapes"]
+
+    def test_resolve_request_resolves_only_the_new_request_when_others_pending(
+        self, mock_sdata_image
+    ):
+        """Other requests stay unresolved by a single-request resolve."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type=None, images="hires_image"
+        )
+
+        elements, _ = resolver.resolve_request(shape(element_id="shapes", sampleid="test"))
+
+        assert [e.element_id for e in elements] == ["test_shapes"]
+        resolved, _ = resolver.resolve()
+        assert {e.element_id for e in resolved} == {"test_hires_image", "test_shapes"}
+
+    @pytest.mark.parametrize(
+        "sampleid",
+        [
+            pytest.param("test", id="sampleid-scalar"),
+            pytest.param({"test": {}}, id="sampleid-mapping"),
+        ],
+    )
+    def test_resolve_request_widens_the_resolver_element_types(
+        self, mock_sdata_image, sampleid
+    ):
+        """A request of a new element type resolves and joins the resolver's types."""
+        resolver = ElementResolver.from_inputs(
+            data=mock_sdata_image, element_type="images", sampleid=sampleid
+        )
+
+        elements, _ = resolver.resolve_request(shape(element_id="shapes", sampleid="test"))
+
+        assert [e.element_id for e in elements] == ["test_shapes"]
+        resolved, _ = resolver.resolve()
+        assert {e.element_id for e in resolved} == {
+            "test_hires_image",
+            "test_lowres_image",
+            "test_shapes",
+        }
+
+    def test_resolve_request_carries_the_request_query_when_it_attaches(self, mock_sdata):
+        """The request's own query resolves onto the returned element."""
+        resolver = ElementResolver(data=mock_sdata, element_type="tables")
+
+        elements, _ = resolver.resolve_request(
+            table(element_id="test_rna", sampleid="test", column="total_counts")
+        )
+
+        assert elements == [
+            TablesElement(
+                element_id="test_rna",
+                sampleid="test",
+                query=Query(column="total_counts"),
+            )
+        ]
+
+    def test_resolve_request_raises_when_the_request_query_attaches_nowhere(self, mock_sdata):
+        """A query on the added request must resolve onto a final element."""
+        resolver = ElementResolver(data=mock_sdata, element_type="tables")
+        with pytest.raises(
+            ValueError, match="query for the added element could not be resolved"
+        ):
+            resolver.resolve_request(
+                table(element_id="test_rna", sampleid="test", column="missing")
+            )
 
 
 class TestResolverRequestWorkflow:
