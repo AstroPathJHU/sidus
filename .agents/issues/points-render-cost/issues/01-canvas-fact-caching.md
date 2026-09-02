@@ -28,8 +28,11 @@ Ruled boundaries:
   and count of the rendered frame. The repr path never computes. It tracks the
   current view through invalidation — a spatial-context change clears all
   renderers — not by reading the live bbox.
-- **The rendered-frame count is satisfied by construction**: the fused pass filters
-  by the resolved colour column, so the count is the null-dropped frame's.
+- **The rendered-frame count is satisfied by construction**: the fused pass runs on
+  the frame the render path draws, which the render path has already transformed and
+  null-dropped, so the count is the drawn frame's without the pass needing to filter
+  again. The shared helpers' `column` filter stays available for a caller holding an
+  unfiltered frame; the renderer is not one.
 - **Canvas semantics unchanged** (ADR 0006): element extent, density sizing,
   ascending aggregation ranges, origin-aware extent mapping.
 

@@ -123,8 +123,10 @@ the renderer's whole life:
   the rendered frame. The repr path never computes. It tracks the current view through
   invalidation — a spatial-context change clears all renderers — not by reading the
   live bbox.
-- **The rendered-frame count is satisfied by construction.** The fused pass filters by
-  the resolved colour column, so the cached count is the null-dropped frame's. Accepted
+- **The rendered-frame count is satisfied by construction.** The fused pass runs on the
+  frame the render path draws — already transformed and null-dropped — so the cached
+  count is the drawn frame's without the pass filtering again; the shared helpers' own
+  colour-column filter is for callers holding an unfiltered frame. Accepted
   consequence: for a points element whose colour column contains nulls, the printed
   `canvas_size` describes the points actually drawn. This is the one user-visible
   change in the effort, and it makes the printed value stable across a render instead

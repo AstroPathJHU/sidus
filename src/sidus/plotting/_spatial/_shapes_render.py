@@ -223,12 +223,15 @@ class DatashaderRenderer:
             p.pretty(extent)
 
     @staticmethod
-    def _expand_degenerate(vmin: float, vmax: float) -> tuple[float, float]:
+    def _expand_degenerate(
+        vmin: float | None, vmax: float | None
+    ) -> tuple[float | None, float | None]:
         """Widen a zero-width span around its own value.
 
         Follows the convention matplotlib uses for degenerate axis limits:
         expand by a fixed fraction of the value's magnitude, or by that
-        fraction absolutely when the value is zero.
+        fraction absolutely when the value is zero. An absent span — the bounds
+        an empty selection reports — is passed through unchanged.
         """
         if vmin is vmax is None or vmax > vmin:
             return vmin, vmax
@@ -288,12 +291,10 @@ class DatashaderRenderer:
     def _canvas_size(self) -> tuple[int, int]:
         """Compute the canvas size from the drawn frame's extent and density.
 
-        When repr is called before render or there are no points to plot "Data Extent" is
-        printed. When render is called it sets the bounds cache and that is used
-        instead. A degenerate extent is expanded so datashader can draw something.
-
-        Based on the spatial bounds of the data and the scale factor. The point
-        count is computed first; a zero-count selection is checked earlier.
+        Reads the facts cached at first render, so a size only exists once the
+        renderer has resolved its data; callers check for a drawn frame before
+        asking. The extent it sizes from is the expanded one, so a degenerate
+        span still yields a canvas.
 
         Returns:
             Tuple of plot width and height.
