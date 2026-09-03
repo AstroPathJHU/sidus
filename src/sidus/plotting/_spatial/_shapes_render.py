@@ -8,6 +8,7 @@ import dask.dataframe as dd
 import datashader as ds
 import datashader.transfer_functions as tf
 import numpy as np
+from dask import is_dask_collection
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
@@ -48,8 +49,6 @@ from sidus.utils._spatial import (
     bbox_from_shapes_model,
 )
 from sidus.utils._utils import _column_to_category, _is_discrete
-
-DISCRETE_NUNIQUE = 50
 
 
 class GeometryRenderer:
@@ -413,14 +412,22 @@ class AnnotatedRendererFactory:
         self.style = style
 
     def _is_discrete(
-        self, ganno: GeoDataFrame, *, return_n: bool = False
+        self, ganno: GeoDataFrame | dd.DataFrame, *, return_n: bool = False
     ) -> bool | tuple[bool, int]:
         #
         if self.style.resolved_column is None:
             return (False, None) if return_n else False
         #
-        if self.style.categorical is not None:
-            return (self.style.categorical, None) if return_n else self.style.categorical
+        if self.style.categorical is True:
+            return self.style.categorical, None if return_n else True
+        #
+        if self.style.categorical is False:
+            if not return_n:
+                return self.style.categorical
+            n_unique = ganno[self.style.resolved_column].nunique()
+            if is_dask_collection(n_unique):
+                n_unique = n_unique.compute()
+            return self.style.categorical, n_unique
         #
         if self.style.kwargs.get("scheme") is not None:
             return (True, None) if return_n else True
@@ -428,7 +435,7 @@ class AnnotatedRendererFactory:
         return _is_discrete(ganno[self.style.resolved_column], return_n=return_n)
 
     def _resolve_cmap(
-        self, ganno: GeoDataFrame, backend: str, *, discrete: bool = True
+        self, ganno: GeoDataFrame | dd.DataFrame, backend: str, *, discrete: bool = True
     ) -> None:
         """Sets up defaults for the colors of all elements.
 

@@ -452,12 +452,6 @@ def _with_column(sdata, name, series):
     )
 
 
-def _all_null_strings(sdata):
-    """The points frame's string column, emptied of every value."""
-    points = sdata["test_points"]
-    return points["genes_anno"].where(points["x"].isnull())
-
-
 def _points_factory(mock_sdata, plot_context, style=None, **handler_kwargs):
     """Build the points factory and the frame it resolves, computing nothing."""
     points_handler = PointsHandler.from_inputs(
@@ -468,22 +462,6 @@ def _points_factory(mock_sdata, plot_context, style=None, **handler_kwargs):
         points=points_handler, plot_context=plot_context, style=style or PointsStyle()
     )
     return factory, panno
-
-
-def _points_renderer(mock_sdata, plot_context, **handler_kwargs):
-    """Resolve the points renderer for ``test_points`` through the handler."""
-    factory, panno = _points_factory(mock_sdata, plot_context, **handler_kwargs)
-    return factory.resolve_renderer("test_points", panno)
-
-
-def _compute_spies(mocker):
-    """Return a counter over every name the resolve path executes a graph through.
-
-    The factory fuses its passes with ``dd.compute``, while the shared colormap
-    validator's ``.compute()`` dispatches through ``dask.base.compute``.
-    """
-    spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
-    return lambda: sum(spy.call_count for spy in spies)
 
 
 class TestPointsRendererFactory:
@@ -502,7 +480,8 @@ class TestPointsRendererFactory:
         self, mock_sdata, plot_context, column, expected_style
     ):
         """The style is discrete for string or few-unique columns and continuous otherwise."""
-        render = _points_renderer(mock_sdata, plot_context, column=column)
+        factory, panno = _points_factory(mock_sdata, plot_context, column=column)
+        render = factory.resolve_renderer("test_points", panno)
         #
         assert isinstance(render, DatashaderRenderer)
         assert isinstance(render.style, expected_style)
@@ -521,9 +500,27 @@ class TestPointsRendererFactory:
         self, mock_sdata, plot_context, dtype
     ):
         """No renderer is created when the coloring column has no values."""
-        _with_column(mock_sdata, "empty", _all_null_strings(mock_sdata).astype(dtype))
+        points = mock_sdata["test_points"]
+        col = points["genes_anno"].where(points["x"].isnull()).astype(dtype)
+        _with_column(mock_sdata, "empty", col)
         #
-        render = _points_renderer(mock_sdata, plot_context, column="empty")
+        factory, panno = _points_factory(mock_sdata, plot_context, column="empty")
+        render = factory.resolve_renderer("test_points", panno)
+        #
+        assert render is None
+
+    def test_returns_none_when_selected_column_is_all_null_with_categories_false(
+        self, mock_sdata, plot_context
+    ):
+        """No renderer is created when the coloring column has no values."""
+        points = mock_sdata["test_points"]
+        col = points["genes_anno"].where(points["x"].isnull()).astype("float64")
+        _with_column(mock_sdata, "empty", col)
+        #
+        factory, panno = _points_factory(
+            mock_sdata, plot_context, column="empty", style=PointsStyle(categorical=False)
+        )
+        render = factory.resolve_renderer("test_points", panno)
         #
         assert render is None
 
@@ -531,10 +528,17 @@ class TestPointsRendererFactory:
         self, mock_sdata, plot_context
     ):
         """Declared categories are not values: the column has nothing to colour by."""
-        empty = _all_null_strings(mock_sdata).astype(CategoricalDtype(["absent"]))
-        _with_column(mock_sdata, "empty", empty)
+        "float64"
+        points = mock_sdata["test_points"]
+        col = (
+            points["genes_anno"]
+            .where(points["x"].isnull())
+            .astype(CategoricalDtype(["absent"]))
+        )
+        _with_column(mock_sdata, "empty", col)
         #
-        render = _points_renderer(mock_sdata, plot_context, column="empty")
+        factory, panno = _points_factory(mock_sdata, plot_context, column="empty")
+        render = factory.resolve_renderer("test_points", panno)
         #
         assert render is None
 
@@ -561,7 +565,11 @@ class TestPointsRendererFactoryColourColumn:
     ):
         """Build passes stay within the budget each dtype allows."""
         factory, panno = _points_factory(mock_sdata, plot_context, column=column)
-        compute_calls = _compute_spies(mocker)
+        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
+
+        def compute_calls():
+            return sum(spy.call_count for spy in spies)
+
         #
         factory.resolve_renderer("test_points", panno)
         #
@@ -580,7 +588,11 @@ class TestPointsRendererFactoryColourColumn:
         """A settled discreteness answer must not start paying for a cardinality read."""
         style = PointsStyle(**style_kwargs)
         factory, panno = _points_factory(mock_sdata, plot_context, style=style, column="x")
-        compute_calls = _compute_spies(mocker)
+        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
+
+        def compute_calls():
+            return sum(spy.call_count for spy in spies)
+
         #
         factory.resolve_renderer("test_points", panno)
         #
@@ -593,7 +605,11 @@ class TestPointsRendererFactoryColourColumn:
         points = mock_sdata["test_points"]
         _with_column(mock_sdata, "unknown_cat", points["genes_anno"].astype("category"))
         factory, panno = _points_factory(mock_sdata, plot_context, column="unknown_cat")
-        compute_calls = _compute_spies(mocker)
+        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
+
+        def compute_calls():
+            return sum(spy.call_count for spy in spies)
+
         #
         render = factory.resolve_renderer("test_points", panno)
         #
@@ -622,7 +638,8 @@ class TestPointsRendererFactoryColourColumn:
             instance_key="instance_id",
         )
         #
-        render = _points_renderer(mock_sdata, plot_context, column="label")
+        factory, panno = _points_factory(mock_sdata, plot_context, column="label")
+        render = factory.resolve_renderer("test_points", panno)
         #
         assert list(render.data["label"].cat.categories) == ["a", "b", "c"]
 
@@ -646,7 +663,8 @@ class TestDatashaderRendererPoints:
     @pytest.mark.parametrize("column", [None, "genes", "instance_id"])
     def test_renders_image_when_column_varies(self, mock_sdata, plot_context, column):
         """Rendering draws one image spanning the context bbox for any column type."""
-        render = _points_renderer(mock_sdata, plot_context, column=column)
+        factory, panno = _points_factory(mock_sdata, plot_context, column=column)
+        render = factory.resolve_renderer("test_points", panno)
         raw_x = mock_sdata["test_points"]["x"].compute()
         raw_y = mock_sdata["test_points"]["y"].compute()
         plot_context.context.bbox = (min(raw_x), max(raw_x), min(raw_y), max(raw_y))
@@ -668,7 +686,8 @@ class TestDatashaderRendererPoints:
         )
         raw_x = mock_sdata["test_points"]["x"].compute()
         plot_context.context.coordinate_system = "scaled"
-        render = _points_renderer(mock_sdata, plot_context, coordinate_system="scaled")
+        factory, panno = _points_factory(mock_sdata, plot_context, coordinate_system="scaled")
+        render = factory.resolve_renderer("test_points", panno)
         #
         render.render()
         data = render.resolve_data_values()
@@ -682,7 +701,8 @@ class TestDatashaderRendererPoints:
         score = points["x"].where(points["instance_id"] > 0)
         n_valid = int(score.notnull().sum().compute())
         _with_column(mock_sdata, "score", score)
-        render = _points_renderer(mock_sdata, plot_context, column="score")
+        factory, panno = _points_factory(mock_sdata, plot_context, column="score")
+        render = factory.resolve_renderer("test_points", panno)
         #
         data = render.resolve_data_values()
         #
@@ -694,7 +714,8 @@ class TestDatashaderRendererPoints:
         self, mock_sdata, plot_context
     ):
         """A multi-partition selection draws the same pixels as a single-partition one."""
-        render_single = _points_renderer(mock_sdata, plot_context, where={"genes": "CD8"})
+        factory, panno = _points_factory(mock_sdata, plot_context, where={"genes": "CD8"})
+        render_single = factory.resolve_renderer("test_points", panno)
         render_single.render()
         single_pixels = plot_context.ax.images[0].get_array()
         assert (single_pixels[..., 3] > 0).any()
@@ -717,7 +738,8 @@ class TestDatashaderRendererPoints:
             split, feature_key="genes", instance_key="instance_id"
         )
         #
-        render_split = _points_renderer(mock_sdata, plot_context, where={"genes": "CD8"})
+        factory, panno = _points_factory(mock_sdata, plot_context, where={"genes": "CD8"})
+        render_split = factory.resolve_renderer("test_points", panno)
         render_split.render()
         #
         np.testing.assert_array_equal(plot_context.ax.images[1].get_array(), single_pixels)
@@ -736,7 +758,8 @@ class TestDatashaderRendererCanvasFacts:
         self, mock_sdata, plot_context, mocker
     ):
         """First render pays a single fused execution and caches both facts."""
-        render = _points_renderer(mock_sdata, plot_context)
+        factory, panno = _points_factory(mock_sdata, plot_context)
+        render = factory.resolve_renderer("test_points", panno)
         spy = mocker.spy(sp.dd, "compute")
         #
         render.render()
@@ -749,7 +772,8 @@ class TestDatashaderRendererCanvasFacts:
         self, mock_sdata, plot_context, mocker
     ):
         """A re-render and a post-render repr add no pass and redraw the same pixels."""
-        render = _points_renderer(mock_sdata, plot_context)
+        factory, panno = _points_factory(mock_sdata, plot_context)
+        render = factory.resolve_renderer("test_points", panno)
         render.render()
         first = plot_context.ax.images[0].get_array()
         spy = mocker.spy(sp.dd, "compute")
@@ -768,7 +792,8 @@ class TestDatashaderRendererCanvasFacts:
         score = points["x"].where(points["instance_id"] > 0)
         n_valid = int(score.notnull().sum().compute())
         _with_column(mock_sdata, "score", score)
-        render = _points_renderer(mock_sdata, plot_context, column="score")
+        factory, panno = _points_factory(mock_sdata, plot_context, column="score")
+        render = factory.resolve_renderer("test_points", panno)
         #
         render.render()
         #
@@ -781,7 +806,8 @@ class TestDatashaderRendererCanvasFacts:
         self, mock_sdata, plot_context
     ):
         """An empty selection caches a zero count, draws nothing, and prints its placeholder."""
-        render = _points_renderer(mock_sdata, plot_context, where={"genes": "missing"})
+        factory, panno = _points_factory(mock_sdata, plot_context, where={"genes": "missing"})
+        render = factory.resolve_renderer("test_points", panno)
         #
         render.render()
         #
@@ -795,7 +821,8 @@ class TestDatashaderRendererCanvasFacts:
         points = mock_sdata["test_points"]
         for axis, value in collapse.items():
             _with_column(mock_sdata, axis, points[axis] * 0 + value)
-        return _points_renderer(mock_sdata, plot_context)
+        factory, panno = _points_factory(mock_sdata, plot_context)
+        return factory.resolve_renderer("test_points", panno)
 
     @pytest.mark.parametrize(
         "collapse",
