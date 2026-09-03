@@ -574,6 +574,12 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         assert not ax.images
 
+    def test_carries_a_user_alpha_into_the_resolved_datashader_style(self, mock_sdata):
+        """A user alpha reaches the style, which reads 1 as a fully opaque fraction."""
+        viz = SpatialPlot(data=mock_sdata, points="test_points", points_kwargs={"alpha": 1})
+        viz.show()
+        assert viz._points.renderers["test_points"].style.alpha == 255
+
     def test_colors_by_column_when_update_shapes_style_sets_it(self, mock_sdata):
         """update_shapes_style(column=...) should rebuild the resolved query."""
         viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")

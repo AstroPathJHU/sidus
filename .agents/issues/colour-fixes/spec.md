@@ -1,6 +1,6 @@
 # Colour fixes
 
-Status: in-progress (ticket 01 landed; 02 and 03 open)
+Status: done (tickets 01, 02, and 03 landed)
 
 Implement the accepted colour-contract fixes from the 2026-08-25 plotting review
 triage, together with the renderer-factory restructuring they share code with. The

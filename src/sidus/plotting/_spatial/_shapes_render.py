@@ -49,6 +49,8 @@ from sidus.utils._spatial import (
 )
 from sidus.utils._utils import _column_to_category, _is_discrete
 
+DISCRETE_NUNIQUE = 50
+
 
 class GeometryRenderer:
     """Class for plotting the shapes as geometries."""
@@ -92,7 +94,7 @@ class GeometryRenderer:
         )
 
     def _column_values_and_span(self, data: GeoDataFrame) -> tuple[Any, tuple[Any, Any]]:
-        """Return the column's colour values and the span the fill normalizes over.
+        """Return the column's color values and the span the fill normalizes over.
 
         Discrete columns are categorical by the time the renderer resolves, so
         their codes and full ``0..n_categories - 1`` span are the coding the
@@ -115,13 +117,13 @@ class GeometryRenderer:
     def _column_boundaries(
         self, data: GeoDataFrame, groups: Any, span: tuple[Any, Any]
     ) -> None:
-        """Plot boundaries coloured by the same coding the fills use.
+        """Plot boundaries colored by the same coding the fills use.
 
-        Each boundary line takes its own geometry's colour value, normalized
+        Each boundary line takes its own geometry's color value, normalized
         over the full column, so an outline always matches its fill even when
         the category order is not lexicographic or a category has no
         boundary-bearing geometry. Geometries the fill skips for a missing
-        colour value are left unoutlined rather than drawn at the low end of
+        color value are left unoutlined rather than drawn at the low end of
         the scale.
         """
         lines = []
@@ -410,17 +412,20 @@ class AnnotatedRendererFactory:
         self._init_style = style
         self.style = style
 
-    def _is_discrete(self, ganno: GeoDataFrame) -> bool:
+    def _is_discrete(
+        self, ganno: GeoDataFrame, *, return_n: bool = False
+    ) -> bool | tuple[bool, int]:
         #
         if self.style.resolved_column is None:
-            return False
+            return (False, None) if return_n else False
         #
         if self.style.categorical is not None:
-            return self.style.categorical
+            return (self.style.categorical, None) if return_n else self.style.categorical
         #
-        return self.style.kwargs.get("scheme") is not None or _is_discrete(
-            ganno[self.style.resolved_column]
-        )
+        if self.style.kwargs.get("scheme") is not None:
+            return (True, None) if return_n else True
+        #
+        return _is_discrete(ganno[self.style.resolved_column], return_n=return_n)
 
     def _resolve_cmap(
         self, ganno: GeoDataFrame, backend: str, *, discrete: bool = True
@@ -628,13 +633,24 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         self._update_points_style(element_id)
         self.style.resolve_column()
         #
-        if (
-            self.style.resolved_column is not None
-            and panno[self.style.resolved_column].isnull().all().compute()
-        ):
-            return None
+        discrete, n = self._is_discrete(panno, return_n=True)
+        series = panno[self.style.resolved_column] if discrete else None
         #
-        discrete = self._is_discrete(panno)
+        if not discrete:
+            if n == 0:
+                return None
+        elif isinstance(series.dtype, CategoricalDtype) and series.cat.known:
+            if series.isnull().all().compute():
+                return None
+        else:
+            categories = sorted(series.dropna().unique().compute().tolist())
+            if not categories:
+                return None
+            retyped = panno.copy()
+            retyped[self.style.resolved_column] = series.astype(CategoricalDtype(categories))
+            panno = retyped
+
+        #
         self._resolve_cmap(panno, plotconst.PlotBackend.DATASHADER, discrete=discrete)
         #
         style_cls = self._resolve_datashader_style(discrete=discrete)

@@ -20,25 +20,29 @@ edits to avoid collision.
 
 **Skills:** `sidus-exception`, `sidus-documentation`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `alpha=1` and `alpha=1.0` resolve to the same style state (opaque, 255),
+- [x] `alpha=1` and `alpha=1.0` resolve to the same style state (opaque, 255),
       pinned in the shapes-styles suite, which is the seam that owns style
       construction and validation.
-- [ ] The pre-existing shapes-styles alpha-conversion test — whose wording
+- [x] The pre-existing shapes-styles alpha-conversion test — whose wording
       documents the old type-based rule ("ints pass through unconverted") but
       stays green on its current values — is absorbed into the new value matrix,
       not left with stale rationale; the `alpha` / `min_alpha` field type hints
       widen to match the dual-unit domain.
-- [ ] Fractional and raw `min_alpha` both land in datashader units, on both
+- [x] Fractional and raw `min_alpha` both land in datashader units, on both
       datashader style classes.
-- [ ] `alpha` and `min_alpha` values outside [0, 255] raise a named
+- [x] `alpha` and `min_alpha` values outside [0, 255] raise a named
       `SidusValueError` subclass via log-then-raise; no clamping path exists. The
       exhaustive value matrix lives at the style seam; the plot-level suite adds at
       most one pin that a user kwarg reaches the style unchanged.
-- [ ] That exception class is added to the plotting exceptions module and exported
+- [x] That exception class is added to the plotting exceptions module and exported
       from the exceptions package, following `AxesInputError`.
-- [ ] The attribute docstrings for `alpha` and `min_alpha` document the dual-unit
+- [x] The attribute docstrings for `alpha` and `min_alpha` document the dual-unit
       contract.
-- [ ] No edits outside the plotting subpackage, except the plotting exceptions
+- [x] No edits outside the plotting subpackage, except the plotting exceptions
       module and its package export; targeted pytest and ruff pass warnings-clean.
+
+Landed as `AlphaRangeError` (`logging/exceptions/_plotting.py`) plus
+`DatashaderStyle._to_datashader_alpha`, applied to `alpha` and `min_alpha` in
+`__post_init__` so both datashader style classes share one contract.

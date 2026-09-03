@@ -65,22 +65,47 @@ path constructs, so if both are in flight sequence the edits to avoid collision.
 
 **Skills:** `sidus-dataflow-management`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Renderer build for a numeric-discrete colour column runs at most two dask
+- [x] Renderer build for a numeric-discrete colour column runs at most two dask
       passes, string/categorical at most one — pinned at the points renderer factory's
       own seam in the shapes-render suite, which owns renderer resolution, by spying
       the named compute with `mocker.spy` and asserting `call_count` /
       `assert_not_called`. The plot-level suite adds no pass-count matrix of its own.
-- [ ] A column whose discreteness is already settled by an explicit `categorical` or
+- [x] A column whose discreteness is already settled by an explicit `categorical` or
       `scheme` kwarg pays no `nunique` pass.
-- [ ] An all-null colour column still yields no renderer, for numeric, string, and
+- [x] An all-null colour column still yields no renderer, for numeric, string, and
       known-categorical dtypes — the existing factory-seam pin extended by dtype
       rather than re-established at the plot seam.
-- [ ] Discrete/continuous classification unchanged (dtype short-circuits, `< 50`
+- [x] Discrete/continuous classification unchanged (dtype short-circuits, `< 50`
       threshold) and rendered output identical (existing smoke tests).
-- [ ] The frame handed to `DatashaderRenderer` carries known categories for discrete
+- [x] The frame handed to `DatashaderRenderer` carries known categories for discrete
       columns, and the handler-owned frame is unchanged after resolution.
-- [ ] No edits to `tools/handlers/`, `utils/_utils.py`, or `tools/_colors.py`
+- [x] No edits to `tools/handlers/`, `utils/_utils.py`, or `tools/_colors.py`
       (constraint inherited from the per-show dask cost ruling).
-- [ ] Targeted pytest and ruff pass warnings-clean.
+- [x] Targeted pytest and ruff pass warnings-clean.
+
+Landed as `PointsRendererFactory._resolve_colour_column`, with
+`_settled_discreteness` mirroring the shared predicate's no-compute
+short-circuits and `_as_known_categorical` doing the retyping pass.
+
+Two facts found while implementing, recorded for later agents:
+
+- The retyped frame is `panno.copy()` with the column reassigned, not
+  `panno.assign(...)`: dask drops `.attrs` across `assign`, and the points
+  renderer's transform lookup reads the spatialdata transform out of those
+  attrs. `copy()` keeps them and still leaves the handler's frame untouched.
+- Pass counting spies two names, because the two eager routes differ:
+  the factory's fused reads call `dd.compute`, while the colormap validator's
+  `_safe_compute` calls `.compute()` on a collection, which dispatches through
+  `dask.base.compute`. Spying only one undercounts.
+- **Unknown-categorical columns changed category order**, a consequence of the
+  ticket's own wording rather than a deviation from it: the retyping pass must
+  answer the all-null bail-out ("whose empty result doubles as the all-null
+  bail-out"), which `as_known()` cannot do, since declared categories do not
+  prove non-null data. Reading the values instead means categories come back
+  sorted rather than in partition-union order. Measured on a three-partition
+  frame: `as_known()` gives `['c', 'a', 'b']`, sorted gives `['a', 'b', 'c']`.
+  Category *k* takes colour *k*, so colours move for such a column — the new
+  order is partition-independent, where the old one was not. Pinned by
+  `test_orders_unknown_categories_by_value_across_partitions`.

@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from shapely.geometry import Point
 
+from sidus.logging.exceptions import AlphaRangeError
 from sidus.plotting._spatial._shapes_styles import (
     AnnoGeomsStyle,
     CellsPointsGeomStyle,
@@ -273,19 +274,6 @@ class TestDatashaderStyleAgg:
         with pytest.raises(ValueError, match="Invalid agg method"):
             DatashaderStyle(agg="median")
 
-    @pytest.mark.parametrize(
-        ("alpha", "expected"),
-        [
-            pytest.param(1.0, 255, id="fractional-max-converts-to-255"),
-            pytest.param(0.5, 127, id="fractional-half-converts-to-127"),
-            pytest.param(200, 200, id="int-value-passes-through-unconverted"),
-        ],
-    )
-    def test_convert_fractional_alpha_to_255_space(self, alpha, expected):
-        """Fractional alpha values should convert to 0-255 opacity; ints pass through."""
-        style = DatashaderStyle(alpha=alpha)
-        assert style.alpha == expected
-
     def test_rejects_non_string_non_callable_agg(self):
         """Non-string/non-callable agg values should raise a type error."""
         with pytest.raises(TypeError, match="must be a string or a callable"):
@@ -302,6 +290,45 @@ class TestDatashaderStyleAgg:
         """Invalid spread input types should raise a validation error."""
         with pytest.raises(ValueError, match=r"'spread' must be an.*"):
             DatashaderStyle(spread="bad")
+
+
+@pytest.mark.parametrize("style_cls", [DatashaderStyle, DiscreteDatashaderStyle])
+class TestDatashaderStyleOpacity:
+    """Both opacity knobs read their unit from the value, never the Python type."""
+
+    @pytest.mark.parametrize("name", ["alpha", "min_alpha"])
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(1, 255, id="int-one-is-opaque"),
+            pytest.param(1.0, 255, id="float-one-is-opaque"),
+            pytest.param(0.5, 127, id="fraction-scales-onto-255"),
+            pytest.param(0, 0, id="zero-is-transparent"),
+            pytest.param(200, 200, id="datashader-value-passes-through"),
+            pytest.param(200.6, 200, id="datashader-float-casts-to-int"),
+        ],
+    )
+    def test_resolves_opacity_into_datashader_units(self, style_cls, name, value, expected):
+        """Values up to 1 are opacity fractions; higher values are datashader units."""
+        style = style_cls(**{name: value})
+        assert getattr(style, name) == expected
+
+    @pytest.mark.parametrize("name", ["alpha", "min_alpha"])
+    @pytest.mark.parametrize("value", [-5, -0.5, 256, 300.0])
+    def test_rejects_opacity_outside_the_supported_range(self, style_cls, name, value, caplog):
+        """Out-of-domain opacity raises at construction instead of being clamped."""
+        with (
+            caplog.at_level("ERROR", logger="sidus"),
+            pytest.raises(AlphaRangeError, match=name),
+        ):
+            style_cls(**{name: value})
+        assert name in caplog.text
+
+    def test_keeps_default_opacity_in_datashader_units(self, style_cls):
+        """Style defaults are datashader units already and resolve to themselves."""
+        style = style_cls()
+        assert style.alpha == 255
+        assert style.min_alpha == (125 if style_cls is DiscreteDatashaderStyle else 40)
 
 
 class TestDiscreteDatashaderStyleAgg:

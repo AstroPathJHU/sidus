@@ -118,7 +118,9 @@ def _is_discrete(
     series: pd.DataFrame | pd.Series | dd.DataFrame | dd.Series,
     nunique: int = 50,
     col: str | None = None,
-) -> bool:
+    *,
+    return_n: bool = False,
+) -> bool | tuple[bool, int]:
     """Determine if a pandas or dask series contains discrete values.
 
     A column is considered discrete if it is categorical, string, or has a
@@ -128,13 +130,14 @@ def _is_discrete(
         series = series.iloc[:, 0] if col is None else series[col]
     #
     if isinstance(series.dtype, pd.CategoricalDtype) or is_string_dtype(series):
-        return True
+        return (True, 0) if return_n else True
     #
     n_unique = series.nunique()
     if is_dask_collection(n_unique):
         n_unique = n_unique.compute()
     #
-    return bool(n_unique < nunique)
+    is_discrete = bool(n_unique < nunique)
+    return (is_discrete, n_unique) if return_n else is_discrete
 
 
 def _categorical_col_to_df(

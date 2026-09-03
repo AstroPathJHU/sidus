@@ -17,6 +17,18 @@ class AxesInputError(SidusValueError):
         super().__init__(self.AXES_KWARG, base)
 
 
+class AlphaRangeError(SidusValueError):
+    """Raised when a datashader opacity value falls outside the supported range."""
+
+    ALPHA_RANGE = (
+        "'%s' must be an opacity fraction up to 1.0, or a datashader "
+        "value in (1, 255]. Got %r."
+    )
+
+    def __init__(self, name: str, value: float) -> None:
+        super().__init__(self.ALPHA_RANGE, (name, value))
+
+
 class ImageCropTooSmallError(SidusValueError):
     """Raised when a bbox crops an image to fewer than 2 pixels along an axis."""
 

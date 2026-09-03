@@ -55,3 +55,19 @@ Real defect; adopt a value-based dual-unit contract (decided with Ben, 2026-08-2
   `points-render-cost` into `colour-fixes` (as ticket 03), so the three tickets
   reworking the shared renderer factory sit under one effort. This ruling still
   owns its decision; ownership of the canvas-fact-caching ticket is unchanged.
+- 2026-09-02: the dual-unit contract landed (`colour-fixes` ticket 02,
+  `AlphaRangeError` + `DatashaderStyle._to_datashader_alpha`). Two adjacent
+  defects surfaced during its review and were left unfixed, being outside that
+  ticket's contract — both are opacity defects on the same seam, so a follow-on
+  effort would take them together:
+  - **`min_alpha` above `alpha` inverts the density reading, unvalidated.**
+    `DiscreteDatashaderStyle.min_alpha` defaults to 125, so a user `alpha=0.4`
+    resolves to 102 and `tf.shade` interpolates over a descending ramp: denser
+    pixels render *more* transparent, with no error. Pre-existing, and now
+    reachable in more ways since `min_alpha` converts too. The fix is a
+    `min_alpha <= alpha` check at the same construction-time seam; the ticket
+    ruled the value domain only, so it was not widened to a pairwise rule.
+  - **A non-numeric `alpha` raises a bare `TypeError`** from the range
+    comparison rather than a Sidus error. Type validation was not part of the
+    contract; triage ticket 08 already closed the broader raise-migration out
+    of scope.

@@ -13,6 +13,7 @@ from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
 from pandas import CategoricalDtype
 
+from sidus.logging.exceptions import AlphaRangeError
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
@@ -589,13 +590,20 @@ class DatashaderStyle(ShapeStyle):
     """
     Method for data shading. Options include 'eq_hist' for equal histogram bins.
     """
-    alpha: int = 255
+    alpha: float = 255
     """
-    Maximum alpha (opacity) value for shaded data.
+    Maximum opacity for shaded data.
+
+    A value up to ``1.0`` is an opacity fraction and scales onto datashader's
+    ``0``-``255`` range, so ``1`` is fully opaque and ``0.5`` is half. A value
+    above ``1`` is a datashader opacity and is cast to an integer. Values
+    outside ``[0, 255]`` raise :class:`~.AlphaRangeError`.
     """
-    min_alpha: int = 40
+    min_alpha: float = 40
     """
-    Minimum alpha (opacity) value for shaded data.
+    Minimum opacity for shaded data.
+
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`.
     """
     span: tuple[float, float] | None = None
     """
@@ -655,9 +663,13 @@ class DatashaderStyle(ShapeStyle):
     Whether the data to shade is categorical/discrete.
     """
     valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
+    MAX_ALPHA: ClassVar[int] = 255
+    """
+    Fully opaque on datashader's opacity scale, and the top of its domain.
+    """
 
     def __post_init__(self, *args, **kwargs) -> None:
-        """Validate 'agg', 'spread', and 'dynspread' settings."""
+        """Validate 'agg', 'spread', 'dynspread', and opacity settings."""
         super().__post_init__(*args, **kwargs)
         #
         self._validate_agg_function()
@@ -666,8 +678,8 @@ class DatashaderStyle(ShapeStyle):
             self.dynspread, DatashaderDynSpreadStyle, "dynspread"
         )
         #
-        if isinstance(self.alpha, float) and self.alpha <= 1.0:
-            self.alpha = int(self.alpha * 255)
+        self.alpha = self._to_datashader_alpha("alpha", self.alpha)
+        self.min_alpha = self._to_datashader_alpha("min_alpha", self.min_alpha)
 
     def _validate_agg_function(self) -> None:
         """Validate the 'agg' parameter to ensure it's valid."""
@@ -700,6 +712,18 @@ class DatashaderStyle(ShapeStyle):
             f"instance, or a dict, got {type(val)}."
         )
         raise ValueError(spread_error_msg)
+
+    def _to_datashader_alpha(self, name: str, value: float) -> int:
+        """Read one opacity input in the unit its own value implies.
+
+        The unit follows the value, so an ``int`` and a ``float`` of the same
+        magnitude mean the same opacity. Datashader's raw ``1`` is unreachable
+        as a result; it is indistinguishable from a fully opaque fraction.
+        """
+        if not 0 <= value <= self.MAX_ALPHA:
+            raise AlphaRangeError(name, value)
+        #
+        return int(value * self.MAX_ALPHA) if value <= 1 else int(value)
 
     def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:
         """Get the continuous aggregation function for datashader."""
@@ -766,9 +790,11 @@ class DiscreteDatashaderStyle(DatashaderStyle):
 
     Used when data values are at the minimum.
     """
-    min_alpha: int = 125
+    min_alpha: float = 125
     """
-    Minimum alpha (opacity) value for shaded discrete data.
+    Minimum opacity for shaded discrete data.
+
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`.
     """
     cat_type: bool = True
     """

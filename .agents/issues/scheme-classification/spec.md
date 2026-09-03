@@ -334,6 +334,15 @@ scheme, instead of the scipy `TypeError`.
 
 ## Further Notes
 
+- A `scheme` kwarg on a continuous points column now costs more than it did
+  (noticed while implementing `colour-fixes` ticket 03, 2026-09-02). `scheme`
+  settles discreteness to `True` without reading the data, so the points factory
+  retypes the column onto a known `CategoricalDtype` — for a continuous column
+  that is a category per distinct value, embedded in the graph and shipped per
+  task, where before only a sorted list of the same values reached the colormap
+  validator. The coupling this spec removes is what makes a continuous column
+  take that path at all, so the amplification goes away with it; no interim
+  patch is wanted on the old seam.
 - The full decision trail, including the declined alternatives (dropping `scheme`
   support, and passing numeric data plus `scheme` straight through to geopandas), lives
   in the triage map at `../plotting-review-triage/map.md` and its resolved ticket 06.

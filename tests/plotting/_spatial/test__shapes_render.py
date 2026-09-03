@@ -7,6 +7,7 @@ Style construction rules live in ``test__shapes_styles.py``.
 
 from typing import ClassVar
 
+import dask.base
 import dask.dataframe as dd
 import geopandas as gpd
 import numpy as np
@@ -14,6 +15,7 @@ import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
 from matplotlib.collections import LineCollection
+from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
@@ -450,16 +452,38 @@ def _with_column(sdata, name, series):
     )
 
 
-def _points_renderer(mock_sdata, plot_context, **handler_kwargs):
-    """Resolve the points renderer for ``test_points`` through the handler."""
+def _all_null_strings(sdata):
+    """The points frame's string column, emptied of every value."""
+    points = sdata["test_points"]
+    return points["genes_anno"].where(points["x"].isnull())
+
+
+def _points_factory(mock_sdata, plot_context, style=None, **handler_kwargs):
+    """Build the points factory and the frame it resolves, computing nothing."""
     points_handler = PointsHandler.from_inputs(
         mock_sdata, points="test_points", **handler_kwargs
     )
     panno = points_handler.get_points_tables()["test_points"]
     factory = PointsRendererFactory(
-        points=points_handler, plot_context=plot_context, style=PointsStyle()
+        points=points_handler, plot_context=plot_context, style=style or PointsStyle()
     )
+    return factory, panno
+
+
+def _points_renderer(mock_sdata, plot_context, **handler_kwargs):
+    """Resolve the points renderer for ``test_points`` through the handler."""
+    factory, panno = _points_factory(mock_sdata, plot_context, **handler_kwargs)
     return factory.resolve_renderer("test_points", panno)
+
+
+def _compute_spies(mocker):
+    """Return a counter over every name the resolve path executes a graph through.
+
+    The factory fuses its passes with ``dd.compute``, while the shared colormap
+    validator's ``.compute()`` dispatches through ``dask.base.compute``.
+    """
+    spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
+    return lambda: sum(spy.call_count for spy in spies)
 
 
 class TestPointsRendererFactory:
@@ -485,14 +509,135 @@ class TestPointsRendererFactory:
         assert render.style.resolved_column == column
         assert "global" in get_transformation(render.data, get_all=True)
 
-    def test_returns_none_when_selected_column_is_all_null(self, mock_sdata, plot_context):
+    @pytest.mark.parametrize(
+        "dtype",
+        [
+            pytest.param("float64", id="numeric"),
+            pytest.param("string", id="string"),
+            pytest.param("category", id="unknown-categorical"),
+        ],
+    )
+    def test_returns_none_when_selected_column_is_all_null(
+        self, mock_sdata, plot_context, dtype
+    ):
         """No renderer is created when the coloring column has no values."""
-        points = mock_sdata["test_points"]
-        _with_column(mock_sdata, "empty", points["x"] * np.nan)
+        _with_column(mock_sdata, "empty", _all_null_strings(mock_sdata).astype(dtype))
         #
         render = _points_renderer(mock_sdata, plot_context, column="empty")
         #
         assert render is None
+
+    def test_returns_none_when_an_all_null_column_still_declares_categories(
+        self, mock_sdata, plot_context
+    ):
+        """Declared categories are not values: the column has nothing to colour by."""
+        empty = _all_null_strings(mock_sdata).astype(CategoricalDtype(["absent"]))
+        _with_column(mock_sdata, "empty", empty)
+        #
+        render = _points_renderer(mock_sdata, plot_context, column="empty")
+        #
+        assert render is None
+
+
+class TestPointsRendererFactoryColourColumn:
+    """A colour column costs one eager pass per fact its dtype cannot supply.
+
+    Discrete columns reach datashader carrying known categories, which the
+    style, the colormap validator, and the aggregation all read off the dtype.
+    """
+
+    @pytest.mark.parametrize(
+        ("column", "expected"),
+        [
+            pytest.param(None, 0, id="no-column-computes-nothing"),
+            pytest.param("genes", 1, id="known-categorical-checks-nulls"),
+            pytest.param("genes_anno", 1, id="string-types-in-one-pass"),
+            pytest.param("instance_id", 2, id="numeric-discrete-counts-then-types"),
+            pytest.param("x", 2, id="continuous-counts-then-validates-the-cmap"),
+        ],
+    )
+    def test_counts_passes_when_the_column_dtype_varies(
+        self, mock_sdata, plot_context, mocker, column, expected
+    ):
+        """Build passes stay within the budget each dtype allows."""
+        factory, panno = _points_factory(mock_sdata, plot_context, column=column)
+        compute_calls = _compute_spies(mocker)
+        #
+        factory.resolve_renderer("test_points", panno)
+        #
+        assert compute_calls() == expected
+
+    @pytest.mark.parametrize(
+        "style_kwargs",
+        [
+            pytest.param({"categorical": True}, id="explicit-categorical"),
+            pytest.param({"kwargs": {"scheme": "quantiles"}}, id="scheme-kwarg"),
+        ],
+    )
+    def test_skips_the_cardinality_pass_when_discreteness_is_already_settled(
+        self, mock_sdata, plot_context, mocker, style_kwargs
+    ):
+        """A settled discreteness answer must not start paying for a cardinality read."""
+        style = PointsStyle(**style_kwargs)
+        factory, panno = _points_factory(mock_sdata, plot_context, style=style, column="x")
+        compute_calls = _compute_spies(mocker)
+        #
+        factory.resolve_renderer("test_points", panno)
+        #
+        assert compute_calls() == 1
+
+    def test_types_an_unknown_categorical_column_in_one_pass(
+        self, mock_sdata, plot_context, mocker
+    ):
+        """Unknown dask categories are read once and become the column's own dtype."""
+        points = mock_sdata["test_points"]
+        _with_column(mock_sdata, "unknown_cat", points["genes_anno"].astype("category"))
+        factory, panno = _points_factory(mock_sdata, plot_context, column="unknown_cat")
+        compute_calls = _compute_spies(mocker)
+        #
+        render = factory.resolve_renderer("test_points", panno)
+        #
+        assert compute_calls() == 1
+        assert render.data["unknown_cat"].cat.known
+
+    def test_orders_unknown_categories_by_value_across_partitions(
+        self, mock_sdata, plot_context
+    ):
+        """Categories follow their own values, whatever order the partitions hold.
+
+        Each partition below carries one label, laid out unsorted, so an order
+        read from the partitions would come back as ``c, a, b``.
+        """
+        points = mock_sdata["test_points"].compute()
+        parts = [points.loc[index] for index in np.array_split(points.index, 3)]
+        split = dd.concat(
+            [
+                dd.from_pandas(part.assign(label=label), npartitions=1)
+                for part, label in zip(parts, "cab", strict=True)
+            ]
+        )
+        mock_sdata["test_points"] = PointsModel.parse(
+            split.astype({"label": "category"}),
+            feature_key="genes",
+            instance_key="instance_id",
+        )
+        #
+        render = _points_renderer(mock_sdata, plot_context, column="label")
+        #
+        assert list(render.data["label"].cat.categories) == ["a", "b", "c"]
+
+    @pytest.mark.parametrize("column", ["genes_anno", "instance_id"])
+    def test_types_the_rendered_frame_without_retyping_the_handlers_frame(
+        self, mock_sdata, plot_context, column
+    ):
+        """The renderer gets known categories; the handler's frame keeps its dtype."""
+        factory, panno = _points_factory(mock_sdata, plot_context, column=column)
+        source_dtype = panno[column].dtype
+        #
+        render = factory.resolve_renderer("test_points", panno)
+        #
+        assert render.data[column].cat.known
+        assert panno[column].dtype == source_dtype
 
 
 class TestDatashaderRendererPoints:
