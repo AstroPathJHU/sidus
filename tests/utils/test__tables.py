@@ -33,6 +33,7 @@ from sidus.utils._tables import (
     rename_table_with_sampleid,
     update_sidus_attrs,
 )
+from tests._factories import SpatialDataConfig, create_sdata
 
 
 class TestTableFromSData:
@@ -103,10 +104,17 @@ class TestSidusAttrsTools:
         with pytest.raises(TypeError, match="a SpatialData instance"):
             update_sidus_attrs(sdata)
 
-    def test_update_sidus_attrs_anndata(self, mock_sdata_param):
+    @pytest.mark.parametrize(
+        ("sampleid", "with_attrs"),
+        [
+            pytest.param("test", True, id="default"),
+            pytest.param("test", False, id="no_attrs"),
+            pytest.param("custom", True, id="custom_sampleid"),
+        ],
+    )
+    def test_update_sidus_attrs_anndata(self, sampleid, with_attrs):
         """Calling with an AnnData should set sidus attrs and add sampleid."""
-        sdata, params = mock_sdata_param
-        sampleid = params["sampleid"]
+        sdata = create_sdata(SpatialDataConfig(sampleid=sampleid, with_attrs=with_attrs))
         #
         table = sdata[f"{sampleid}_rna"]
         update_sidus_attrs(table, sampleid=sampleid, datatype="rna", modality="visium")

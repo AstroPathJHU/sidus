@@ -21,8 +21,9 @@ import pandas as pd
 from anndata import AnnData
 from multiscale_spatial_image import to_multiscale
 from scipy.sparse import csr_matrix
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from spatial_image import to_spatial_image
+from spatialdata import SpatialData
 from spatialdata.models import PointsModel
 from spatialdata.transformations import Affine, BaseTransformation, Identity, Sequence
 from spatialdata.transformations._utils import _set_transformations
@@ -206,10 +207,46 @@ class PolygonConfig:
     sampleid: str = "test"
     phenotypes: list[str] | None = None
     regions: list[str] | None = None
+    region_id: str = "region"
     cols: Mapping[str, Any] = MappingProxyType({})
+    offset: float = 0.0
+    poly_id: str = "default"
+    label: str = "default_id"
+    radius: float | None = None
+    shape_type: str = "polygon"
 
 
-def create_cell_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoDataFrame:
+@dataclass
+class CellPolygonConfig(PolygonConfig):
+    """Defaults for cell polygon configurations."""
+
+    phenotypes: tuple[str, ...] | None = ("CD8", "Treg", "Tumor", "Macrophage")
+    regions: tuple[str, ...] | None = ("tumor", "stroma")
+    poly_id: str = "cell"
+    label: str = "cell_id"
+
+
+@dataclass
+class SpotPolygonConfig(PolygonConfig):
+    """Defaults for spots polygon configurations."""
+
+    poly_id: str = "spot"
+    label: str = "spot_id"
+    radius: float = 1.0
+    shape_type: str = "point"
+
+
+@dataclass
+class AnnotationPolygonConfig(PolygonConfig):
+    """Defaults for spots polygon configurations."""
+
+    poly_id: str = "anno"
+    label: str = "anno_id"
+    region_id: str = "lname"
+    regions: tuple[str, ...] = ("tumor", "stroma", "necrosis")
+
+
+def create_polygons(config: PolygonConfig) -> gpd.GeoDataFrame:
     """Create synthetic polygon geometries with cell metadata.
 
     Args:
@@ -220,13 +257,7 @@ def create_cell_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoD
         GeoDataFrame with geometry column and cell metadata columns.
     """
     rng = np.random.default_rng(seed=config.seed)
-    #
-    rng_config = (1 / len(config.sampleid)) + offset
-    #
-    phenotypes = (
-        None if config.phenotypes is None else rng.choice(config.phenotypes, config.count)
-    )
-    regions = None if config.regions is None else rng.choice(config.regions, config.count)
+    rng_config = (1 / len(config.sampleid)) + config.offset
     #
     records = []
     for i in range(config.count):
@@ -236,37 +267,40 @@ def create_cell_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoD
         x_offset = x_base + rng.uniform(rng_config, 2 * rng_config)
         y_offset = y_base + rng.uniform(rng_config, 2 * rng_config)
 
-        # Create a simple square polygon
-        coords = [
-            (x_offset, y_offset),
-            (x_offset + 1, y_offset),
-            (x_offset + 1, y_offset + 1),
-            (x_offset, y_offset + 1),
-        ]
-        geom = Polygon(coords)
-
-        meta = {}
-
-        if phenotypes is not None:
-            meta.update(phenotype=phenotypes[i])
-            meta.update(immune=phenotypes[i] != "Tumor")
-        #
-        if regions is not None:
-            meta.update(region=regions[i])
+        if config.shape_type == "polygon":
+            # Create a simple square polygon
+            coords = [
+                (x_offset, y_offset),
+                (x_offset + 1, y_offset),
+                (x_offset + 1, y_offset + 1),
+                (x_offset, y_offset + 1),
+            ]
+            geom = Polygon(coords)
+        else:
+            geom = Point(x_offset, y_offset)
 
         records.append(
             {
-                "sampleid": config.sampleid,
-                "cell_id": f"{config.sampleid}_cell_{i + 1}",
-                **meta,
+                config.label: f"{config.sampleid}_{config.poly_id}_{i + 1}",
                 "geometry": geom,
             }
         )
 
-    gdf = gpd.GeoDataFrame(records, geometry="geometry").set_index("cell_id")
+    gdf = gpd.GeoDataFrame(records, geometry="geometry").set_index(config.label)
+    gdf.index.name = config.label
+    #
+    gdf["sampleid"] = config.sampleid
+    #
+    if config.radius is not None:
+        gdf["radius"] = config.radius
+    if config.phenotypes is not None:
+        gdf["phenotype"] = rng.choice(config.phenotypes, config.count)
+        gdf["immune"] = gdf["phenotype"] != "Tumor"
+    if config.regions is not None:
+        gdf[config.region_id] = rng.choice(config.regions, config.count)
     for name, data in config.cols.items():
         gdf[name] = data
-    gdf.index.name = "cell_id"
+    #
     gdf.attrs = {"transform": {"global": Identity()}}
     return gdf
 
@@ -418,7 +452,7 @@ def create_points(config: PointsConfig) -> dd.DataFrame:
             config.feature_key: genes,
             config.second: annos,
             config.instance_key: points_assignment0,
-            config.sampleid: [config.sampleid] * arr.shape[0],
+            "sampleid": [config.sampleid] * arr.shape[0],
         },
     )
     return PointsModel.parse(
@@ -724,3 +758,138 @@ def copy_and_update_anndata(
             force=True,
         )
     return new_table
+
+
+@dataclass
+class SpatialDataConfig:
+    """A configuration to build a spatial data instance.
+
+    This config is used with create_sdata to build a SpatialData instance with the
+    following structure:
+        - One table with n_cells rows, containing specified obs_cols (default is
+          "total_counts").
+        - One mock table with the same number of rows and an additional column.
+          "another_column" that is pointed to the "dummy_shapes" region.
+        - One polygon shape GeoDataFrame with n_cells geometries.
+          The default columns are "sampleid", "cell_id", "phenotype", "immune", "region",
+          "geometry".
+        - A points Dask DataFrame with n_cells points, which can be used
+            for testing point-based analyses. Has the columns
+            "sampleid", "cell_id", "genes", "genes_anno", "instance_id", "x", "y".
+        - Optional image data if provided.
+        - Optional table annotating the points element, when `points_table` is True.
+
+    Args:
+        image: Optional image data to include in the SpatialData.
+        sampleid: Sample identifier for the data.
+        dtype: Data type for the table (default is "rna").
+        obs_cols: Column(s) to include in the table's obs. Can be a string or a
+            mapping of column names to values.
+        with_attrs: If True, update the SpatialData with sidus attributes.
+        n_cells: Number of cells (rows) in the table.
+        n_extra_samples: Number of extra samples to create in the polygon
+            shape and the table.
+        include_awkward: If True, include an awkward array in the table's obsm.
+        points_table: If True, add one extra table named
+            "<sampleid>_points_table" that annotates the points element via
+            its "instance_id" column (region "<sampleid>_points").
+        with_annotation: If True, add an extra shapes element named
+            "<sampleid>_annotations" with polygon geometries and an "lname"
+            column.
+        with_spots: If True, add an extra shapes element named
+            "<sampleid>_spots" with point geometries and "radius" and
+            "spot_id" columns.
+    """
+
+    image: DataArray | DataTree | None = None
+    sampleid: str = "test"
+    dtype: str = "rna"
+    obs_cols: str | Mapping[str, list] = "total_counts"
+    with_attrs: bool = True
+    n_cells: int = 4
+    n_extra_samples: int = 1
+    include_awkward: bool = False
+    points_table: bool = False
+    with_annotation: bool = False
+    with_spots: bool = False
+
+
+def create_sdata(config: SpatialDataConfig) -> SpatialData:
+    """Create a spatialdata instance from a config."""
+    polygon_config = pd.concat(
+        [
+            create_polygons(
+                CellPolygonConfig(sampleid=sample, count=config.n_cells, offset=float(i))
+            )
+            for i, sample in enumerate(
+                [config.sampleid] + [f"S_{i + 1}" for i in range(config.n_extra_samples)]
+            )
+        ]
+    )
+    points_config = create_points(PointsConfig(sampleid=config.sampleid, count=100))
+    #
+    instance_ids = polygon_config.query("sampleid == @config.sampleid").index
+    #
+    table = create_anndata(
+        AnnDataConfig(
+            sampleid=config.sampleid,
+            dtype=config.dtype,
+            obs_cols=config.obs_cols,
+            n_cells=config.n_cells,
+            instance_ids=instance_ids.array,
+            with_attrs=config.with_attrs,
+            include_awkward=config.include_awkward,
+            regions=f"{config.sampleid}_shapes",
+        )
+    )
+    #
+    dummy = create_anndata(
+        AnnDataConfig(
+            sampleid="dummy",
+            dtype=config.dtype,
+            obs_cols={
+                "total_counts": [i * 5 for i in range(1, config.n_cells + 1)],
+                "regions": [f"{config.sampleid}_shapes"] * config.n_cells,
+                "another_column": np.arange(config.n_cells, dtype=float),
+            },
+            n_cells=config.n_cells,
+            instance_ids=instance_ids.array,
+            with_attrs=config.with_attrs,
+            regions="dummy_shapes",
+            include_awkward=config.include_awkward,
+        )
+    )
+    #
+    elements = {
+        f"{config.sampleid}_{config.dtype}": table,
+        "dummy": dummy,
+        f"{config.sampleid}_shapes": polygon_config,
+        "dummy_shapes": polygon_config.copy(),
+        f"{config.sampleid}_points": points_config,
+    }
+    if config.points_table:
+        elements[f"{config.sampleid}_points_table"] = create_anndata(
+            AnnDataConfig(
+                sampleid=config.sampleid,
+                dtype=config.dtype,
+                obs_cols=config.obs_cols,
+                n_cells=config.n_cells,
+                with_attrs=config.with_attrs,
+                regions=f"{config.sampleid}_points",
+                instance_key="instance_id",
+                instance_ids=list(range(config.n_cells)),
+                include_awkward=config.include_awkward,
+            )
+        )
+    if config.image is not None:
+        elements[f"{config.sampleid}_hires_image"] = config.image
+        elements[f"{config.sampleid}_lowres_image"] = config.image
+    if config.with_annotation:
+        elements[f"{config.sampleid}_annotations"] = create_polygons(
+            AnnotationPolygonConfig(sampleid=config.sampleid, count=config.n_cells)
+        )
+    if config.with_spots:
+        elements[f"{config.sampleid}_spots"] = create_polygons(
+            SpotPolygonConfig(sampleid=config.sampleid, count=config.n_cells)
+        )
+    return SpatialData.init_from_elements(elements)

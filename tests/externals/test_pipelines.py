@@ -1,9 +1,12 @@
 """tests for the external cluster expressions modules."""
 
+import pytest
+
 from sidus import externals as ext
 from sidus import io
 
 
+@pytest.mark.slow
 def test_basic_sc_qc_metrics(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
     #
@@ -14,6 +17,7 @@ def test_basic_sc_qc_metrics(datafiles):
     assert len(sp["pt19_rna"].obs.columns.tolist()) == 10
 
 
+@pytest.mark.slow
 def test_basic_preprocess(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
     #
@@ -28,6 +32,7 @@ def test_basic_preprocess(datafiles):
     assert len(sp["pt19_rna"].var_names) == 36473
 
 
+@pytest.mark.slow
 def test_basic_sc_leiden(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
     #

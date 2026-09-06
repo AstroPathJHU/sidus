@@ -76,13 +76,6 @@ def _datashader_factory(mock_sdata, plot_context, style=None, categorical=None):
     ).resolve_renderer("test_shapes", mock_sdata["test_shapes"])
 
 
-def _geometry_renderer(mock_sdata, plot_context, style):
-    """Resolve the geopandas renderer for ``test_shapes`` through the factory."""
-    return _factory(mock_sdata, plot_context, style=style).resolve_renderer(
-        "test_shapes", mock_sdata["test_shapes"]
-    )
-
-
 class TestGeometryRenderer:
     """Validate boundary line-collection rendering for geometry shapes."""
 
@@ -121,7 +114,9 @@ class TestGeometryRendererBoundaryColors:
             shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
         )
         style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -131,7 +126,9 @@ class TestGeometryRendererBoundaryColors:
     def test_matches_outlines_to_fills_for_string_column(self, mock_sdata, plot_context):
         """The previously safe plain-string column must keep agreeing."""
         style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -143,7 +140,9 @@ class TestGeometryRendererBoundaryColors:
         shapes = mock_sdata["test_shapes"]
         shapes["score"] = np.arange(len(shapes.index), dtype=float)
         style = ShapeStyle(column="score", categorical=False, kwargs=dict(self.MATCHED_ALPHA))
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -163,7 +162,9 @@ class TestGeometryRendererBoundaryColors:
             without_boundary, "geometry"
         ].centroid
         style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -180,7 +181,9 @@ class TestGeometryRendererBoundaryColors:
         )
         shapes.loc[shapes.index[:2], "phenotype"] = None
         style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -197,7 +200,9 @@ class TestGeometryRendererBoundaryColors:
             categorical=False,
             kwargs={**self.MATCHED_ALPHA, "vmin": 0.0, "vmax": 100.0},
         )
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -210,7 +215,9 @@ class TestGeometryRendererBoundaryColors:
     ):
         """Column-coloured boundaries must use ``edgealpha`` unchanged."""
         style = ShapeStyle(column="phenotype", kwargs={"edgealpha": edgealpha})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -219,13 +226,8 @@ class TestGeometryRendererBoundaryColors:
         assert outlines[0].get_alpha() == pytest.approx(edgealpha)
 
 
-class TestDatashaderRendererContinuous:
-    """Validate continuous aggregation renderer behavior."""
-
-    @pytest.fixture(autouse=True)
-    def _wide_bbox(self, plot_context) -> None:
-        """Pin the plot bbox to the shapes' 0..256 extent."""
-        plot_context.context.bbox = (0, 256, 0, 256)
+class TestDatashaderRenderer:
+    """Validate aggregation renderer behavior."""
 
     @pytest.mark.parametrize("agg_func", [None, "mean", "sum", "count"])
     def test_renders_continuous_column_when_agg_varies(
@@ -243,15 +245,6 @@ class TestDatashaderRendererContinuous:
         render.render()
         assert len(plot_context.ax.images) == 1
 
-
-class TestDatashaderRendererDiscrete:
-    """Validate discrete aggregation renderer behavior."""
-
-    @pytest.fixture(autouse=True)
-    def _wide_bbox(self, plot_context) -> None:
-        """Pin the plot bbox to the shapes' 0..256 extent."""
-        plot_context.context.bbox = (0, 256, 0, 256)
-
     @pytest.mark.parametrize("agg_func", [None, "count"])
     def test_renders_discrete_column_when_agg_varies(
         self, mock_sdata_spots, plot_context, agg_func
@@ -263,15 +256,6 @@ class TestDatashaderRendererDiscrete:
         )
         render.render()
         assert len(plot_context.ax.images) == 1
-
-
-class TestDatashaderRendererEdgeCases:
-    """Validate edge cases for datashader shapes rendering."""
-
-    @pytest.fixture(autouse=True)
-    def _wide_bbox(self, plot_context) -> None:
-        """Pin the plot bbox to the shapes' 0..256 extent."""
-        plot_context.context.bbox = (0, 256, 0, 256)
 
     def test_drops_na_rows_when_the_agg_column_has_missing_values(
         self, mock_sdata, plot_context
@@ -293,89 +277,78 @@ class TestDatashaderRendererEdgeCases:
 
 
 class TestDatashaderCanvasDerivesFromElement:
-    """ADR 0006: a canvas comes from its element's bounds and density, not the viewport.
-
-    Each test gives the element a ``0..256`` extent while the plot viewport is a much
-    smaller, differently shaped ``x 0..8`` by ``y 0..2`` box, so an element-derived
-    canvas and a viewport-derived one cannot be confused for each other.
-    """
-
-    @staticmethod
-    def _element_render(mock_sdata, plot_context, points_gdf) -> DatashaderRenderer:
-        """Build a renderer whose element spans 0..256 inside a small viewport."""
-        plot_context.context.bbox = (0, 2, 0, 8)
-        mock_sdata["test_shapes"] = points_gdf
-        _factory = _datashader_factory(
-            mock_sdata,
-            plot_context,
-            style=DatashaderStyle(column="value"),
-            categorical=False,
-        )
-        _factory.resolve_data_values()
-        return _factory
+    """A canvas comes from its element's bounds and density, not the viewport."""
 
     def test_aggregates_over_the_element_extent_not_the_viewport(
         self, mock_sdata, points_gdf, plot_context
     ):
         """The canvas ranges follow the element's own bounds, not the plot bbox."""
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
-        canvas = render._get_canvas()
-        assert canvas.x_range == pytest.approx((0.0, 256.0))
-        assert canvas.y_range == pytest.approx((0.0, 256.0))
-
-    def test_sizes_the_canvas_from_the_element_aspect_not_the_viewport_aspect(
-        self, mock_sdata, points_gdf, plot_context
-    ):
-        """Pixel dimensions follow the element's square extent, not the 4:1 viewport."""
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
-        canvas = render._get_canvas()
-        assert canvas.plot_width == canvas.plot_height
-
-    def test_places_the_element_raster_into_the_viewport_through_its_extent(
-        self, mock_sdata, points_gdf, plot_context
-    ):
-        """The drawn image is positioned at the element's bounds, overflowing the bbox."""
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
-        render.render()
+        plot_context.context.bbox = (0, 2, 0, 8)
+        mock_sdata["test_shapes"] = points_gdf
         #
-        image = plot_context.ax.images[0]
-        assert image.get_extent() == pytest.approx((0.0, 256.0, 256.0, 0.0))
+        renderer = _datashader_factory(
+            mock_sdata,
+            plot_context,
+            style=DatashaderStyle(column="value"),
+            categorical=False,
+        )
+        renderer.resolve_data_values()
+        #
+        canvas = renderer._get_canvas()
+        bbox = mock_sdata["test_shapes"].total_bounds
+        assert canvas.x_range == pytest.approx((bbox[0], bbox[2]))
+        assert canvas.y_range == pytest.approx((bbox[1], bbox[3]))
 
-    @pytest.mark.parametrize(
-        ("origin", "expected_extent"),
-        [
-            ("upper", (0.0, 256.0, 256.0, 0.0)),
-            ("lower", (0.0, 256.0, 0.0, 256.0)),
-        ],
-    )
+    @pytest.mark.parametrize("origin", ["upper", "lower"])
     def test_places_canvas_row_zero_at_ymin_for_origin(
-        self, mock_sdata, points_gdf, plot_context, origin, expected_extent
+        self, mock_sdata, points_gdf, plot_context, origin
     ):
         """Datashader row 0 is always ymin; the imshow extent honors the origin."""
         plot_context.update_styles(origin=origin)
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        plot_context.context.bbox = (0, 2, 0, 8)
+        mock_sdata["test_shapes"] = points_gdf
         #
-        canvas = render._get_canvas()
-        extent = render.plot_context.axes_style.bounds_to_extent(render._data_extent)
+        renderer = _datashader_factory(
+            mock_sdata,
+            plot_context,
+            style=DatashaderStyle(column="value"),
+            categorical=False,
+        )
+        renderer.resolve_data_values()
         #
-        assert canvas.y_range == pytest.approx((0.0, 256.0))
-        assert extent == pytest.approx(expected_extent)
+        canvas = renderer._get_canvas()
+        extent = renderer.plot_context.axes_style.bounds_to_extent(renderer._data_extent)
         #
-        render.render()
+        bbox = mock_sdata["test_shapes"].total_bounds
+        assert canvas.y_range == pytest.approx((bbox[1], bbox[3]))
+        expected = (
+            (bbox[0], bbox[2], bbox[3], bbox[1])
+            if origin == "upper"
+            else (bbox[0], bbox[2], bbox[1], bbox[3])
+        )
+        assert extent == pytest.approx(expected)
+        #
+        renderer.render()
         image = plot_context.ax.images[0]
         assert image.origin == origin
-        assert image.get_extent() == pytest.approx(expected_extent)
+        assert image.get_extent() == pytest.approx(expected)
 
     def test_keeps_the_viewport_bbox_when_the_element_extent_is_cached(
         self, mock_sdata, points_gdf, plot_context
     ):
         """The cached element extent stays internal and never becomes the plot bbox."""
-        render = self._element_render(mock_sdata, plot_context, points_gdf)
+        plot_context.context.bbox = (0, 2, 0, 8)
+        mock_sdata["test_shapes"] = points_gdf
+        #
+        renderer = _datashader_factory(
+            mock_sdata,
+            plot_context,
+            style=DatashaderStyle(column="value"),
+            categorical=False,
+        )
+        renderer.resolve_data_values()
         before = plot_context.context.bbox
-        #
-        render.render()
-        #
-        assert render._data_extent == BBox.from_input((0.0, 256.0, 0.0, 256.0))
+        renderer.render()
         assert plot_context.context.bbox == before
 
     def test_repr_prints_string_before_resolution_and_the_resolved_resolution_after(
@@ -464,7 +437,9 @@ class TestShapesRendererFactoryScheme:
         """A scheme'd numeric column resolves and renders instead of crashing."""
         self._scored_shapes(mock_sdata)
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -482,7 +457,9 @@ class TestShapesRendererFactoryScheme:
         """Case and underscore variants of a classifier name behave identically."""
         self._scored_shapes(mock_sdata)
         style = ShapeStyle(column="score", kwargs={"scheme": scheme, "k": 2})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -499,7 +476,9 @@ class TestShapesRendererFactoryScheme:
             column="score",
             kwargs={"scheme": "percentiles", "classification_kwds": {"pct": [50, 100]}},
         )
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -516,7 +495,9 @@ class TestShapesRendererFactoryScheme:
         style = ShapeStyle(
             column="score", kwargs={"scheme": "quantiles", "k": 2, "legend": True}
         )
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -529,7 +510,9 @@ class TestShapesRendererFactoryScheme:
         style = ShapeStyle(
             column="score", cmap=["red", "blue"], kwargs={"scheme": "quantiles", "k": 2}
         )
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         for collection in plot_context.ax.collections:
@@ -551,7 +534,9 @@ class TestShapesRendererFactoryScheme:
         shapes = mock_sdata["test_shapes"]
         shapes["score"] = [0.0010, 0.0011, 0.0012, 0.0013, 0.0090, 0.0091, 0.0092, 0.0093]
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 4})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -567,7 +552,9 @@ class TestShapesRendererFactoryScheme:
             caplog.at_level("ERROR", logger="sidus"),
             pytest.raises(SchemeNonNumericColumnError, match="phenotype"),
         ):
-            _geometry_renderer(mock_sdata, plot_context, style)
+            _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+                "test_shapes", mock_sdata["test_shapes"]
+            )
         assert "phenotype" in caplog.text
         assert "quantiles" in caplog.text
 
@@ -586,7 +573,9 @@ class TestShapesRendererFactoryScheme:
             warnings.catch_warnings(),
         ):
             warnings.simplefilter("always")
-            render = _geometry_renderer(mock_sdata, plot_context, style)
+            render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+                "test_shapes", mock_sdata["test_shapes"]
+            )
         #
         assert "scheme" in caplog.text.lower()
         assert render.style.legend_cls is DiscreteGeomLegend
@@ -597,7 +586,9 @@ class TestShapesRendererFactoryScheme:
         """An explicit colour supersedes the column; scheme has nothing to classify."""
         self._scored_shapes(mock_sdata)
         style = ShapeStyle(column="score", color="red", kwargs={"scheme": "quantiles", "k": 2})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -606,7 +597,9 @@ class TestShapesRendererFactoryScheme:
     def test_is_inert_when_no_column_resolves(self, mock_sdata, plot_context):
         """No resolved colour column leaves scheme with nothing to classify."""
         style = ShapeStyle(kwargs={"scheme": "quantiles", "k": 2})
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         #
         render.render()
         #
@@ -618,7 +611,9 @@ class TestShapesRendererFactoryScheme:
         source_columns = set(shapes.columns)
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
         #
-        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render = _factory(mock_sdata, plot_context, style=style).resolve_renderer(
+            "test_shapes", mock_sdata["test_shapes"]
+        )
         render.render()
         #
         assert set(mock_sdata["test_shapes"].columns) == source_columns

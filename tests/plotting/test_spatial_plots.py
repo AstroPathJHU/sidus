@@ -24,6 +24,7 @@ from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
+from tests._factories import SpatialDataConfig, create_sdata
 from tests._helpers_tests import _scaled_cs
 
 
@@ -222,9 +223,12 @@ class TestSpatialPlotShowAndContext:
         viz._resolve()
         assert viz.coordinate_system == "global"
 
-    def test_render_smoke_show_with_image_layer(self, mock_sdata_image_param):
+    def test_render_smoke_show_with_image_layer(self, multichannel_images_1_3_4):
         """Show should run headlessly and draw an image."""
-        viz = SpatialPlot(data=mock_sdata_image_param, images="test_hires_image")
+        viz = SpatialPlot(
+            data=create_sdata(SpatialDataConfig(image=multichannel_images_1_3_4)),
+            images="test_hires_image",
+        )
         viz.show()
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
@@ -645,6 +649,7 @@ class TestSpatialPlotShowWithPointsShapes:
         for _ in range(3):
             viz.show()
             renderer = viz._shapes.renderers["test_spots"]
+            assert (renderer.data.geometry.geom_type == "Point").all()
             renderers.append(renderer)
             areas.append(renderer.resolve_data_values().geometry.area.iloc[0])
         #

@@ -16,25 +16,26 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 from anndata import AnnData
-from shapely.geometry import Point
 from spatialdata import SpatialData
-from spatialdata.transformations.transformations import DataArray, Identity
+from spatialdata.transformations.transformations import DataArray
 from xarray import DataTree
 
 from tests._data import ConfigSettings
 from tests._factories import (
     AnnDataConfig,
+    CellPolygonConfig,
     ImageConfig,
     PointsConfig,
-    PolygonConfig,
+    SpatialDataConfig,
+    SpotPolygonConfig,
     create_anndata,
     create_axes,
-    create_cell_polygons,
     create_image,
     create_points,
+    create_polygons,
+    create_sdata,
     materialize_mergeconfig_file,
 )
-from tests._helpers_tests import _mock_sdata, _mock_sdata_misaligned
 
 DATA_DIR = Path(__file__).parent / "data"
 
@@ -123,22 +124,14 @@ def axes3d():
 @pytest.fixture
 def points_gdf() -> gpd.GeoDataFrame:
     """Create simple point geometry data for datashader rendering tests."""
-    gdf = gpd.GeoDataFrame(
-        {
-            "value": [1.0, 2.0, 3.0, 4.0],
-            "group": ["a", "b", "a", "b"],
-            "geometry": [
-                Point(0.0, 0.0),
-                Point(256.0, 0.0),
-                Point(0.0, 256.0),
-                Point(256.0, 256.0),
-            ],
-            "radius": [5.0, 10.0, 15.0, 20.0],
-        },
-        geometry="geometry",
+    return create_polygons(
+        SpotPolygonConfig(
+            radius=[5.0, 10.0, 15.0, 20.0],
+            cols={"value": [1.0, 2.0, 3.0, 4.0], "group": ["a", "b", "a", "b"]},
+            offset=256,
+            count=4,
+        )
     )
-    gdf.attrs = {"transform": {"global": Identity()}}
-    return gdf
 
 
 @pytest.fixture
@@ -152,22 +145,13 @@ def cell_shapes() -> gpd.GeoDataFrame:
 
     Column values are randomly assigned from options, uses seed for reproducibility.
     """
-    phenotypes = ["CD8", "Treg", "Tumor", "Macrophage"]
-    regions = ["tumor", "stroma"]
-    config = PolygonConfig(
-        count=6,
-        seed=ConfigSettings.DEFAULT_RANDOM_SEED,
-        phenotypes=phenotypes,
-        regions=regions,
-    )
-    return create_cell_polygons(config)
+    return create_polygons(CellPolygonConfig())
 
 
 @pytest.fixture
 def cell_shapes_10000() -> gpd.GeoDataFrame:
     """XLarge set of polygons (10000 total)."""
-    config = PolygonConfig(count=10000, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
-    return create_cell_polygons(config)
+    return create_polygons(CellPolygonConfig(count=10000))
 
 
 @pytest.fixture
@@ -178,16 +162,17 @@ def mock_points() -> dd.DataFrame:
 
 
 @pytest.fixture(
-    params=[
-        ImageConfig(shape=(128, 128), n_channels=1, ndim=3),
-        ImageConfig(shape=(128, 128), n_channels=3, ndim=3),
-        ImageConfig(shape=(128, 128), n_channels=4, ndim=3),
-    ],
-    ids=["medium_1ch", "medium_3ch", "medium_4ch"],
+    params=[{"n_channels": 1}, {"n_channels": 3}, {"n_channels": 4}], ids=["1ch", "3ch", "4ch"]
 )
-def image_param(request: pytest.FixtureRequest) -> DataArray:
+def multichannel_images_1_3_4(request: pytest.FixtureRequest) -> tuple[DataArray, int]:
     """2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(request.param)
+    return create_image(ImageConfig(shape=(128, 128), ndim=3, **request.param))
+
+
+@pytest.fixture(params=[{"n_channels": 3}, {"n_channels": 4}], ids=["3ch", "4ch"])
+def multichannel_images_3_4(request: pytest.FixtureRequest) -> tuple[DataArray, int]:
+    """2D image (128x128) with 3 or 4 channels."""
+    return create_image(ImageConfig(shape=(128, 128), ndim=3, **request.param))
 
 
 @pytest.fixture(
@@ -240,19 +225,13 @@ def mock_image() -> DataArray:
 def mock_sdata(request) -> SpatialData:
     """Create a mock SpatialData with a table and shapes."""
     with_attrs = getattr(request, "param", True)
-    return _mock_sdata(with_attrs=with_attrs)
+    return create_sdata(SpatialDataConfig(with_attrs=with_attrs))
 
 
 @pytest.fixture
 def mock_sdata_points_table() -> SpatialData:
     """Create a mock SpatialData whose points element has an annotating table."""
-    return _mock_sdata(points_table=True)
-
-
-@pytest.fixture
-def mock_sdata_misaligned() -> SpatialData:
-    """Create a mock SpatialData whose table and shapes do not line up."""
-    return _mock_sdata_misaligned()
+    return create_sdata(SpatialDataConfig(points_table=True))
 
 
 @pytest.fixture
@@ -262,7 +241,7 @@ def mock_sdata_anno() -> SpatialData:
     The ``test_annotations`` shapes element has polygon geometries and an
     "lname" column, identifying it as an annotation layer.
     """
-    return _mock_sdata(with_annotation=True)
+    return create_sdata(SpatialDataConfig(with_annotation=True))
 
 
 @pytest.fixture
@@ -272,7 +251,7 @@ def mock_sdata_spots() -> SpatialData:
     The ``test_spots`` shapes element has point geometries with "radius" and
     "spot_id" columns, identifying it as a spots layer.
     """
-    return _mock_sdata(with_spots=True)
+    return create_sdata(SpatialDataConfig(with_spots=True))
 
 
 @pytest.fixture
@@ -283,61 +262,18 @@ def mock_sdata_multiscale() -> SpatialData:
     2048/1024/512 pixels.
     """
     image = create_image(ImageConfig(shape=(2048, 2048), multiscale=True))
-    return _mock_sdata(image=image)
-
-
-@pytest.fixture(
-    params=[
-        {"sampleid": "test", "with_attrs": True},
-        {"sampleid": "test", "with_attrs": False},
-        {"sampleid": "custom", "with_attrs": True},
-    ],
-    ids=["default", "no_attrs", "custom_sampleid"],
-)
-def mock_sdata_param(request: pytest.FixtureRequest) -> tuple[SpatialData, dict]:
-    """Parametrized dummy SpatialData for testing different configurations.
-
-    Covers common variations:
-    - With/without sidus metadata attributes
-    - Custom sample IDs
-
-    Args:
-        request: Pytest request object containing parameters:
-        sampleid: Custom sample ID to use in the SpatialData.
-        with_attrs: Whether to include sidus metadata attributes.
-
-    Returns:
-        SpatialData object with specified configuration and
-        a dictionary of the parameters used for creation.
-    """
-    return _mock_sdata(**request.param), request.param
+    return create_sdata(SpatialDataConfig(image=image))
 
 
 @pytest.fixture
 def mock_sdata_image(mock_image: DataArray, request: pytest.FixtureRequest) -> SpatialData:
     """Create a mock SpatialData with a mock image, table, and shapes."""
     n_images = getattr(request, "param", 1)
-    sdata = _mock_sdata(image=mock_image)
+    sdata = create_sdata(SpatialDataConfig(image=mock_image))
     if n_images > 1:
         for i in range(1, n_images):
             sdata.images[f"test_{i}_image"] = mock_image.copy()
     return sdata
-
-
-@pytest.fixture
-def mock_sdata_image_param(image_param: DataArray) -> SpatialData:
-    """Create a dummy SpatialData with image, table, and shapes.
-
-    This variant includes an image (128x128, 3 channels),
-    suitable for testing image-aware operations.
-
-    Args:
-        image_param: Pre-configured image fixture.
-
-    Returns:
-        SpatialData object with image, table, and shapes.
-    """
-    return _mock_sdata(image=image_param)
 
 
 @pytest.fixture

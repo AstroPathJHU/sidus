@@ -5,7 +5,7 @@ from spatialdata import get_extent
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from tests._helpers_tests import _test_polygons
+from tests._factories import CellPolygonConfig, create_polygons
 
 
 class TestShapesHandler:
@@ -20,7 +20,7 @@ class TestShapesHandler:
         #
         bounds = shape_handler.get_bounds()
         bbox = [int(a) for a in tuple(bounds) if a is not None]
-        assert bbox == [0, 3, 0, 5]
+        assert bbox == [0, 3, 0, 6]
         #
         if column is not None:
             assert column in shape.columns
@@ -52,7 +52,9 @@ class TestShapesHandler:
 
     def test_should_return_shape_outputs_under_each_resolved_sample(self, mock_sdata):
         """`get_shapes` returns results for each resolved sample scope."""
-        mock_sdata["test2_shapes"] = _test_polygons(sampleid="test2", offset=5.0)
+        mock_sdata["test2_shapes"] = create_polygons(
+            CellPolygonConfig(sampleid="test2", offset=5.0)
+        )
 
         shape_handler = ShapesHandler.from_inputs(
             mock_sdata,
@@ -94,7 +96,7 @@ class TestShapesHandler:
         bbox = [int(a) for a in tuple(bounds) if a is not None]
         #
         assert bbox == extents
-        assert bbox == [0, 12, 0, 14]
+        assert bbox == [0, 12, 0, 13]
         #
         assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")
 

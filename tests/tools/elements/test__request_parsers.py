@@ -19,6 +19,12 @@ from sidus.tools.elements._request_parsers import (
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
+from tests._factories import (
+    AnnDataConfig,
+    SpatialDataConfig,
+    copy_and_update_anndata,
+    create_sdata,
+)
 
 
 class TestValidateTableNameConsistency:
@@ -331,76 +337,38 @@ class TestElementParser:
         )
 
 
+def _annotated_parser_assertions(
+    data, request, expected_column, expected_table, element_type="shapes"
+):
+    """Run assertions on the parsed annotation output."""
+    __tracebackhide__ = True  # pylint: disable=unused-variable
+    #
+    candidate = ElementCandidate(request=request, sample=request)
+    element = _ElementParser(data, element_type=element_type).parse_candidate(candidate)[0]
+    out = _AnnotationParser(sdata=data).parse_annotations(element, candidate)
+
+    assert list(out.query.fields) == expected_column
+    #
+    if not expected_column:
+        assert not candidate.attached_query_index
+        return
+    #
+    # ``table_name`` is addressed per column, so a field the element holds
+    # keeps ``None`` while a field from the table carries its name.
+    columns = out.query.map.column
+    for i, expected in enumerate(expected_table):
+        assert columns[i].table_name == expected
+        assert columns[i].field == expected_column[i]
+    #
+    query, _ = candidate.get_query_config_with_source()
+    assert (ConfigurationSource.SAMPLE_ELEMENT, query.source_token) in (
+        candidate.attached_query_index
+    )
+    assert out.query.source_token == query.source_token
+
+
 class TestAnnotatedParser:
     """Tests for annotated resolver filter-target assignment behavior."""
-
-    def _annotated_parser_assertions(
-        self, data, request, expected_column, expected_table, element_type="shapes"
-    ):
-        """Run assertions on the parsed annotation output."""
-        __tracebackhide__ = True  # pylint: disable=unused-variable
-        #
-        candidate = ElementCandidate(request=request, sample=request)
-        element = _ElementParser(data, element_type=element_type).parse_candidate(candidate)[0]
-        out = _AnnotationParser(sdata=data).parse_annotations(element, candidate)
-
-        assert list(out.query.fields) == expected_column
-        #
-        if not expected_column:
-            assert not candidate.attached_query_index
-            return
-        #
-        # ``table_name`` is addressed per column, so a field the element holds
-        # keeps ``None`` while a field from the table carries its name.
-        columns = out.query.map.column
-        for i, expected in enumerate(expected_table):
-            assert columns[i].table_name == expected
-            assert columns[i].field == expected_column[i]
-        #
-        query, _ = candidate.get_query_config_with_source()
-        assert (ConfigurationSource.SAMPLE_ELEMENT, query.source_token) in (
-            candidate.attached_query_index
-        )
-        assert out.query.source_token == query.source_token
-
-    @pytest.mark.parametrize(
-        ("queries", "table", "sample", "expected_table", "expected_column"),
-        [
-            (["phenotype"], None, None, [None], ["phenotype"]),
-            (["total_counts"], "test_rna", None, ["test_rna"], ["total_counts"]),
-            (["total_counts"], None, "test", ["test_rna"], ["total_counts"]),
-            (["total_counts"], None, None, ["test_rna"], ["total_counts"]),
-            (["total_counts"], "dummy", "test", ["dummy"], ["total_counts"]),
-            (["total_counts"], "test_2_rna", "dummy", [None], []),
-            (["total_counts"], None, "test_2", [None], []),
-            (["another_column"], None, "test", [None], []),
-            ([None], None, None, [], []),
-        ],
-        ids=[
-            "column is in shapes -> sets column key from shape",
-            "column in table and table_name is set -> sets column key from table (0)",
-            "table_name is missing with sampleid -> match by spatial keys (0)",
-            "column only with instance / region matches -> match by spatial keys (0)",
-            "column in table and only instance key matches -> match by instance key (3)",
-            "different sampleid, table_name is region key match only -> no column key",
-            "sampleid from table with region key match only -> no column",
-            "column not in table with sampleid -> no column",
-            "no column or table_name -> no column",
-        ],
-    )
-    def test_table_name_resolution_conditions(
-        self, mock_sdata_misaligned, queries, table, sample, expected_table, expected_column
-    ):
-        """Columns in the shape should be used without table indirection."""
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            sampleid=sample,
-            column={query: {"table_name": table} for query in queries},
-        )
-        self._annotated_parser_assertions(
-            mock_sdata_misaligned, request, expected_column, expected_table
-        )
 
     @pytest.mark.parametrize(
         ("queries", "expected_table", "expected_column"),
@@ -430,23 +398,7 @@ class TestAnnotatedParser:
             element_id="test_shapes",
             column={query: {} for query in queries},
         )
-        self._annotated_parser_assertions(mock_sdata, request, expected_column, expected_table)
-
-    def test_should_index_key_only_match_when_available(self, mock_sdata_misaligned):
-        """Columns in the shape should be used without table indirection."""
-        # new table with different instance key and region key, but with index (4)
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_2_rna"}},
-        )
-        mock_sdata_misaligned["test_2_rna"].obs["cell_id"] = mock_sdata_misaligned[
-            "test_rna"
-        ].obs.loc[:, "cell_id"]
-        #
-        self._annotated_parser_assertions(
-            mock_sdata_misaligned, request, ["total_counts"], ["test_2_rna"]
-        )
+        _annotated_parser_assertions(mock_sdata, request, expected_column, expected_table)
 
     @pytest.mark.parametrize(
         ("element_type", "element_id", "own_column"),
@@ -460,7 +412,7 @@ class TestAnnotatedParser:
         request = ElementRequest(
             element_type=element_type, element_id=element_id, column=own_column
         )
-        self._annotated_parser_assertions(
+        _annotated_parser_assertions(
             mock_sdata, request, [own_column], [None], element_type=element_type
         )
 
@@ -474,7 +426,7 @@ class TestAnnotatedParser:
         request = ElementRequest(
             element_type="points", element_id="test_points", column="total_counts"
         )
-        self._annotated_parser_assertions(
+        _annotated_parser_assertions(
             mock_sdata_points_table,
             request,
             ["total_counts"],
@@ -491,4 +443,83 @@ class TestAnnotatedParser:
         request = ElementRequest(
             element_type="points", element_id="test_points", column="total_counts"
         )
-        self._annotated_parser_assertions(mock_sdata, request, [], [], element_type="points")
+        _annotated_parser_assertions(mock_sdata, request, [], [], element_type="points")
+
+
+class TestAnnotatedParserMisaligned:
+    """Create a mock SpatialData whose table and shapes do not line up."""
+
+    @pytest.fixture(autouse=True)
+    def mock_sdata_misaligned(self) -> SpatialData:
+        """Create a mock SpatialData whose table and shapes do not line up."""
+        sdata = create_sdata(SpatialDataConfig(n_cells=50))
+        #
+        test_2_table = copy_and_update_anndata(
+            sdata["test_rna"],
+            AnnDataConfig(
+                sampleid="test_2",
+                n_cells=50,
+                with_attrs=True,
+                instance_prefix="test_2_spot_",
+                instance_key="spot_id",
+                regions="test_2_shapes",
+            ),
+        )
+        #
+        test_2_shapes = sdata["test_shapes"].copy()
+        test_2_shapes["spot_id"] = test_2_table.obs["spot_id"]
+        test_2_shapes = test_2_shapes.set_index("spot_id")
+        #
+        sdata["test_2_rna"] = test_2_table
+        sdata["test_2_shapes"] = test_2_shapes
+        #
+        self.sdata = sdata
+
+    @pytest.mark.parametrize(
+        ("queries", "table", "sample", "expected_table", "expected_column"),
+        [
+            (["phenotype"], None, None, [None], ["phenotype"]),
+            (["total_counts"], "test_rna", None, ["test_rna"], ["total_counts"]),
+            (["total_counts"], None, "test", ["test_rna"], ["total_counts"]),
+            (["total_counts"], None, None, ["test_rna"], ["total_counts"]),
+            (["total_counts"], "dummy", "test", ["dummy"], ["total_counts"]),
+            (["total_counts"], "test_2_rna", "dummy", [None], []),
+            (["total_counts"], None, "test_2", [None], []),
+            (["another_column"], None, "test", [None], []),
+            ([None], None, None, [], []),
+        ],
+        ids=[
+            "column is in shapes -> sets column key from shape",
+            "column in table and table_name is set -> sets column key from table (0)",
+            "table_name is missing with sampleid -> match by spatial keys (0)",
+            "column only with instance / region matches -> match by spatial keys (0)",
+            "column in table and only instance key matches -> match by instance key (3)",
+            "different sampleid, table_name is region key match only -> no column key",
+            "sampleid from table with region key match only -> no column",
+            "column not in table with sampleid -> no column",
+            "no column or table_name -> no column",
+        ],
+    )
+    def test_table_name_resolution_conditions(
+        self, queries, table, sample, expected_table, expected_column
+    ):
+        """Columns in the shape should be used without table indirection."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            sampleid=sample,
+            column={query: {"table_name": table} for query in queries},
+        )
+        _annotated_parser_assertions(self.sdata, request, expected_column, expected_table)
+
+    def test_should_index_key_only_match_when_available(self):
+        """Columns in the shape should be used without table indirection."""
+        # new table with different instance key and region key, but with index (4)
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_2_rna"}},
+        )
+        self.sdata["test_2_rna"].obs["cell_id"] = self.sdata["test_rna"].obs.loc[:, "cell_id"]
+        #
+        _annotated_parser_assertions(self.sdata, request, ["total_counts"], ["test_2_rna"])
