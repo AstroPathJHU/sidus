@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """Tests for SpatialData-oriented apply transforms entrypoint."""
 
 import dask.array as da

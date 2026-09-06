@@ -25,6 +25,7 @@ from sidus.logging.exceptions._plotting import (
     AlphaRangeError,
     AxesInputError,
     ImageCropTooSmallError,
+    SchemeNonNumericColumnError,
 )
 from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
 
@@ -49,6 +50,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "RNAAnalysisInputError",
+    "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
 ]

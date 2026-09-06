@@ -92,3 +92,8 @@ Thumbs.db
 # MS Office backups #
 #####################
 ~$*.pptx
+
+# Agent extras #
+################
+.agents/reflections/
+scratch/

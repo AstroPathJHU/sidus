@@ -20,8 +20,6 @@ from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._query import Query, QueryNormalizer
 
-# pylint: disable=protected-access
-
 
 class TestValidateTableNameConsistency:
     """Tests for table-name consistency validation."""

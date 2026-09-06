@@ -71,11 +71,11 @@ class TestSpatialStyleBase:
         """An empty query or list never overwrites a prior value and adds no key."""
         prior = {"column": Query({"column": "1"})}
         assert SpatialStyleBase._merge_dicts(prior, {"column": Query()}) == prior
-        assert SpatialStyleBase._merge_dicts({}, {"column": Query()}) == {}
+        assert not SpatialStyleBase._merge_dicts({}, {"column": Query()})
         #
         prior = {"column": [{"my_col": "1"}]}
         assert SpatialStyleBase._merge_dicts(prior, {"column": []}) == prior
-        assert SpatialStyleBase._merge_dicts({}, {"column": []}) == {}
+        assert not SpatialStyleBase._merge_dicts({}, {"column": []})
 
 
 class TestFontSizeStyle:

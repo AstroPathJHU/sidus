@@ -48,6 +48,19 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Whether to treat shape elements as categorical for coloring.
     """
+    scheme: str | None = None
+    """
+    A `mapclassify` scheme to render as a corresponding choropleth plot.
+    """
+    k: int | None = None
+    """
+    Number of classes for `scheme`.
+    """
+    classification_kwds: dict[str, Any] = field(default_factory=dict)
+    """
+    Classifier-specific keyword arguments forwarded to
+    :func:`mapclassify.classify` (e.g. ``pct`` for ``"percentiles"``).
+    """
     cmap: str | Colormap | None = None
     """
     Colormap for coloring shape elements.
@@ -270,12 +283,6 @@ class GeomStyle(ShapeStyle):
     """
     Alpha (transparency) for edges of cell polygon elements.
     """
-    scheme: str | None = None
-    """
-    Optional scheme for coloring shape elements.
-
-    Used when a 'color' column is not present.
-    """
     legend: bool = False
     """
     Whether to include a legend for the shape elements.
@@ -345,7 +352,6 @@ class GeomStyle(ShapeStyle):
             {
                 "alpha": self.alpha,
                 "lw": self.lw,
-                "scheme": self.scheme,
                 "legend": self.legend,
                 "legend_kwds": self.legend_kwds,
                 "vmin": self.vmin,

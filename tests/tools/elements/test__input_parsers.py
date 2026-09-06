@@ -18,8 +18,6 @@ from sidus.tools.elements._types import DataElementType
 from sidus.tools.elements.dsl import image
 from sidus.tools.query._query import Query
 
-# pylint: disable=protected-access
-
 
 class TestValidateElementProperties:
     """Tests for element-property config validation."""

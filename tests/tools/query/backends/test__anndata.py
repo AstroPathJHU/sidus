@@ -245,15 +245,15 @@ class TestWhereEvaluation:
     @pytest.mark.parametrize(
         ("field", "operator", "value", "expected"),
         [
-            ("score", "eq", 2, [False, True, False, False]),
-            ("score", "ne", 2, [True, False, True, True]),
-            ("score", "gt", 2, [False, False, True, True]),
-            ("score", "ge", 2, [False, True, True, True]),
-            ("score", "lt", 2, [True, False, False, False]),
-            ("score", "le", 2, [True, True, False, False]),
-            ("score", "in", [1, 3], [True, False, True, False]),
-            ("score", "not_in", [1, 3], [False, True, False, True]),
-            ("score", "between", [1, 2], [True, True, False, False]),
+            pytest.param("score", "eq", 2, [False, True, False, False], id="eq"),
+            pytest.param("score", "ne", 2, [True, False, True, True], id="ne"),
+            pytest.param("score", "gt", 2, [False, False, True, True], id="gt"),
+            pytest.param("score", "ge", 2, [False, True, True, True], id="ge"),
+            pytest.param("score", "lt", 2, [True, False, False, False], id="lt"),
+            pytest.param("score", "le", 2, [True, True, False, False], id="le"),
+            pytest.param("score", "in", [1, 3], [True, False, True, False], id="in"),
+            pytest.param("score", "not_in", [1, 3], [False, True, False, True], id="not_in"),
+            pytest.param("score", "between", [1, 2], [True, True, False, False], id="between"),
             pytest.param(
                 "group", None, ["A"], [True, False, True, False], id="isin-a-categorical"
             ),
@@ -373,7 +373,7 @@ class TestWhereEvaluation:
         where_data = where("score2", value=agg("awk:a", "any"), operator="eq")
         reduced = select(column="score", where=where_data)
         out = self.awk_engine.execute(reduced)
-        assert len(out) == 0
+        assert not out
 
 
 class TestRaggedSemantics:

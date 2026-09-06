@@ -543,8 +543,10 @@ class TestValidatorPassThroughGuards:
 
     @pytest.mark.parametrize(
         ("model", "bad_input"),
-        [pytest.param(Column, 1), pytest.param(Select, "x")],
-        ids=["column-int", "select-str"],
+        [
+            pytest.param(Column, 1, id="column-int"),
+            pytest.param(Select, "x", id="select-str"),
+        ],
     )
     def test_non_mapping_input_raises_a_clean_validation_error(self, model, bad_input):
         """A non-mapping is handed through untouched so pydantic raises its own error."""

@@ -290,6 +290,59 @@ class TestIsTableDtype:
         assert is_table_dtype(table, dtype, strict=strict) is expected
 
 
+class TestGetSpatialKeysFromDataframe:
+    """Tests for `__get_spatial_keys_from_dataframe`."""
+
+    def test_categorical_ptype_is_not_re_cast(self):
+        """A `ptype` column that is already categorical is left untouched."""
+        data = pd.DataFrame(
+            {
+                "sampleid": ["s1", "s1"],
+                "region": ["r1", "r1"],
+                "ptype": pd.Categorical(["tumor", "immune"]),
+            }
+        )
+        result, *_ = _get_spatial_keys_from_dataframe(data)
+        assert list(result["ptype"]) == ["tumor", "immune"]
+
+    def test_integer_ptype_becomes_category(self):
+        """An integer `ptype` column is cast to category."""
+        data = pd.DataFrame(
+            {
+                "sampleid": ["s1", "s1"],
+                "region": ["r1", "r1"],
+                "ptype": [1, 2],
+            }
+        )
+        result, *_ = _get_spatial_keys_from_dataframe(data)
+        assert isinstance(result["ptype"].dtype, CategoricalDtype)
+        assert list(result["ptype"]) == [1, 2]
+
+    def test_filters_by_index_when_instance_key_matches_index_name(self):
+        """When `instance_key` names the GeoDataFrame's index, filter by index."""
+        table = AnnData(
+            obs=pd.DataFrame({"cell_id": ["a", "b", "c"]}, index=["o1", "o2", "o3"])
+        )
+        ganno = GeoDataFrame(
+            {"geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]},
+            index=pd.Index(["a", "b", "x"], name="cell_id"),
+        )
+        result = _get_regions_in_table(table, ganno, instance_key="cell_id")
+        assert list(result.index) == ["a", "b"]
+
+    def test_filters_by_column_and_resolves_instance_key_from_table(self, mock_adata):
+        """With no `instance_key`, it is resolved from the table and used as a column."""
+        cell_ids = list(mock_adata.obs["cell_id"])
+        ganno = GeoDataFrame(
+            {
+                "cell_id": [*cell_ids[:2], "not_in_table"],
+                "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)],
+            }
+        )
+        result = _get_regions_in_table(mock_adata, ganno)
+        assert set(result["cell_id"]) == set(cell_ids[:2])
+
+
 class TestGetOneTableValueKey:
     """Tests for `_verify_table_key`."""
 
@@ -422,59 +475,6 @@ class TestConcatTables:
         assert list(merged.var["var_col_pt14_rna"]) == list(
             mock_sdata["pt14_rna"].var["var_col"]
         )
-
-
-class TestGetSpatialKeysFromDataframe:
-    """Tests for `__get_spatial_keys_from_dataframe`."""
-
-    def test_categorical_ptype_is_not_re_cast(self):
-        """A `ptype` column that is already categorical is left untouched."""
-        data = pd.DataFrame(
-            {
-                "sampleid": ["s1", "s1"],
-                "region": ["r1", "r1"],
-                "ptype": pd.Categorical(["tumor", "immune"]),
-            }
-        )
-        result, *_ = _get_spatial_keys_from_dataframe(data)
-        assert list(result["ptype"]) == ["tumor", "immune"]
-
-    def test_integer_ptype_becomes_category(self):
-        """An integer `ptype` column is cast to category."""
-        data = pd.DataFrame(
-            {
-                "sampleid": ["s1", "s1"],
-                "region": ["r1", "r1"],
-                "ptype": [1, 2],
-            }
-        )
-        result, *_ = _get_spatial_keys_from_dataframe(data)
-        assert isinstance(result["ptype"].dtype, CategoricalDtype)
-        assert list(result["ptype"]) == [1, 2]
-
-    def test_filters_by_index_when_instance_key_matches_index_name(self):
-        """When `instance_key` names the GeoDataFrame's index, filter by index."""
-        table = AnnData(
-            obs=pd.DataFrame({"cell_id": ["a", "b", "c"]}, index=["o1", "o2", "o3"])
-        )
-        ganno = GeoDataFrame(
-            {"geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]},
-            index=pd.Index(["a", "b", "x"], name="cell_id"),
-        )
-        result = _get_regions_in_table(table, ganno, instance_key="cell_id")
-        assert list(result.index) == ["a", "b"]
-
-    def test_filters_by_column_and_resolves_instance_key_from_table(self, mock_adata):
-        """With no `instance_key`, it is resolved from the table and used as a column."""
-        cell_ids = list(mock_adata.obs["cell_id"])
-        ganno = GeoDataFrame(
-            {
-                "cell_id": [*cell_ids[:2], "not_in_table"],
-                "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)],
-            }
-        )
-        result = _get_regions_in_table(mock_adata, ganno)
-        assert set(result["cell_id"]) == set(cell_ids[:2])
 
 
 class TestAwkwardUtilities:

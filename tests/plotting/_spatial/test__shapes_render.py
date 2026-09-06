@@ -5,22 +5,26 @@ factories' public ``resolve_renderer`` and the renderers' ``render`` surface.
 Style construction rules live in ``test__shapes_styles.py``.
 """
 
+import warnings
 from typing import ClassVar
 
 import dask.base
 import dask.dataframe as dd
 import geopandas as gpd
+import mapclassify
 import numpy as np
 import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
 from matplotlib.collections import LineCollection
+from matplotlib.colors import to_rgba
 from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 from spatialdata.transformations.transformations import Identity
 
+from sidus.logging.exceptions import SchemeNonNumericColumnError
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -32,6 +36,7 @@ from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     DatashaderStyle,
     DiscreteDatashaderStyle,
+    DiscreteGeomLegend,
     GeomStyle,
     PointsGeomStyle,
     PointsStyle,
@@ -443,6 +448,183 @@ class TestShapesRendererFactory:
         assert isinstance(renderer, DatashaderRenderer)
 
 
+class TestShapesRendererFactoryScheme:
+    """A ``scheme`` classifies the resolved numeric colour column once, at resolution."""
+
+    @staticmethod
+    def _scored_shapes(mock_sdata) -> gpd.GeoDataFrame:
+        """Give ``test_shapes`` a numeric ``score`` column with 4 distinct values."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        return shapes
+
+    def test_renders_a_classified_numeric_column_with_a_discrete_legend(
+        self, mock_sdata, plot_context
+    ):
+        """A scheme'd numeric column resolves and renders instead of crashing."""
+        self._scored_shapes(mock_sdata)
+        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        categories = render.data[render.style.resolved_column].cat.categories
+        assert len(categories) == 2
+        assert render.style.legend_cls is DiscreteGeomLegend
+
+    @pytest.mark.parametrize(
+        "scheme",
+        ["quantiles", "QUANTILES", "natural_breaks", "NaturalBreaks"],
+    )
+    def test_accepts_mapclassifys_normalized_scheme_names(
+        self, mock_sdata, plot_context, scheme
+    ):
+        """Case and underscore variants of a classifier name behave identically."""
+        self._scored_shapes(mock_sdata)
+        style = ShapeStyle(column="score", kwargs={"scheme": scheme, "k": 2})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        categories = render.data[render.style.resolved_column].cat.categories
+        assert len(categories) == 2
+
+    def test_forwards_classifier_keywords_to_mapclassify(self, mock_sdata, plot_context):
+        """Classifier-specific keywords reach mapclassify and shape the classes."""
+        shapes = self._scored_shapes(mock_sdata)
+        expected = mapclassify.classify(
+            shapes["score"].to_numpy(), "percentiles", pct=[50, 100]
+        )
+        style = ShapeStyle(
+            column="score",
+            kwargs={"scheme": "percentiles", "classification_kwds": {"pct": [50, 100]}},
+        )
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        categories = list(render.data[render.style.resolved_column].cat.categories)
+        assert categories == list(expected.bins)
+        assert len(categories) == 2  # default percentiles pct would give 6
+
+    def test_shows_class_ranges_in_the_legend_by_default(self, mock_sdata, plot_context):
+        """The legend reads each class's numeric range, matching geopandas."""
+        shapes = self._scored_shapes(mock_sdata)
+        expected = mapclassify.classify(
+            shapes["score"].to_numpy(), "quantiles", k=2
+        ).get_legend_classes()
+        style = ShapeStyle(
+            column="score", kwargs={"scheme": "quantiles", "k": 2, "legend": True}
+        )
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
+        assert labels == expected
+
+    def test_colours_the_lowest_class_first(self, mock_sdata, plot_context):
+        """Class 0 (the lowest scores) takes the first colour, class 1 the second."""
+        shapes = self._scored_shapes(mock_sdata)
+        style = ShapeStyle(
+            column="score", cmap=["red", "blue"], kwargs={"scheme": "quantiles", "k": 2}
+        )
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        for collection in plot_context.ax.collections:
+            collection.update_scalarmappable()
+        colors = plot_context.ax.collections[0].get_facecolors()
+        #
+        lowest = shapes["score"].to_numpy().argmin()
+        highest = shapes["score"].to_numpy().argmax()
+        assert np.allclose(colors[lowest][:3], to_rgba("red")[:3])
+        assert np.allclose(colors[highest][:3], to_rgba("blue")[:3])
+
+    def test_renders_when_class_ranges_format_identically(self, mock_sdata, plot_context):
+        """Classes whose ranges round to the same legend text still classify distinctly.
+
+        Categories are coded by the classifier's own bin edges, which
+        mapclassify guarantees unique, never by the formatted range text,
+        which two close bins can share.
+        """
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = [0.0010, 0.0011, 0.0012, 0.0013, 0.0090, 0.0091, 0.0092, 0.0093]
+        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 4})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        categories = render.data[render.style.resolved_column].cat.categories
+        assert len(categories) == 4
+
+    def test_raises_a_named_error_for_a_non_numeric_column(
+        self, mock_sdata, plot_context, caplog
+    ):
+        """A scheme on a non-numeric column raises, naming the column and the scheme."""
+        style = ShapeStyle(column="phenotype", kwargs={"scheme": "quantiles"})
+        with (
+            caplog.at_level("ERROR", logger="sidus"),
+            pytest.raises(SchemeNonNumericColumnError, match="phenotype"),
+        ):
+            _geometry_renderer(mock_sdata, plot_context, style)
+        assert "phenotype" in caplog.text
+        assert "quantiles" in caplog.text
+
+    def test_warns_and_still_classifies_when_categorical_is_explicitly_false(
+        self, mock_sdata, plot_context, caplog
+    ):
+        """A contradictory categorical=False surfaces a warning but does not block."""
+        self._scored_shapes(mock_sdata)
+        style = ShapeStyle(
+            column="score",
+            categorical=False,
+            kwargs={"scheme": "quantiles", "k": 2},
+        )
+        with (
+            caplog.at_level("WARNING", logger="sidus"),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("always")
+            render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        assert "scheme" in caplog.text.lower()
+        assert render.style.legend_cls is DiscreteGeomLegend
+        render.render()
+        assert len(render.data[render.style.resolved_column].cat.categories) == 2
+
+    def test_is_inert_when_an_explicit_colour_is_also_set(self, mock_sdata, plot_context):
+        """An explicit colour supersedes the column; scheme has nothing to classify."""
+        self._scored_shapes(mock_sdata)
+        style = ShapeStyle(column="score", color="red", kwargs={"scheme": "quantiles", "k": 2})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        assert render.style.resolved_column is None
+
+    def test_is_inert_when_no_column_resolves(self, mock_sdata, plot_context):
+        """No resolved colour column leaves scheme with nothing to classify."""
+        style = ShapeStyle(kwargs={"scheme": "quantiles", "k": 2})
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        #
+        render.render()
+        #
+        assert render.style.resolved_column is None
+
+    def test_leaves_the_handlers_frame_and_element_unchanged(self, mock_sdata, plot_context):
+        """Classification writes a derived column onto a per-render copy only."""
+        shapes = self._scored_shapes(mock_sdata)
+        source_columns = set(shapes.columns)
+        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
+        #
+        render = _geometry_renderer(mock_sdata, plot_context, style)
+        render.render()
+        #
+        assert set(mock_sdata["test_shapes"].columns) == source_columns
+        assert mock_sdata["test_shapes"]["score"].dtype == np.dtype("float64")
+
+
 def _with_column(sdata, name, series):
     """Replace ``test_points`` with a copy carrying an extra column (dask drops attrs)."""
     points = sdata["test_points"]
@@ -528,7 +710,6 @@ class TestPointsRendererFactory:
         self, mock_sdata, plot_context
     ):
         """Declared categories are not values: the column has nothing to colour by."""
-        "float64"
         points = mock_sdata["test_points"]
         col = (
             points["genes_anno"]
@@ -575,18 +756,17 @@ class TestPointsRendererFactoryColourColumn:
         #
         assert compute_calls() == expected
 
-    @pytest.mark.parametrize(
-        "style_kwargs",
-        [
-            pytest.param({"categorical": True}, id="explicit-categorical"),
-            pytest.param({"kwargs": {"scheme": "quantiles"}}, id="scheme-kwarg"),
-        ],
-    )
     def test_skips_the_cardinality_pass_when_discreteness_is_already_settled(
-        self, mock_sdata, plot_context, mocker, style_kwargs
+        self, mock_sdata, plot_context, mocker
     ):
-        """A settled discreteness answer must not start paying for a cardinality read."""
-        style = PointsStyle(**style_kwargs)
+        """A settled discreteness answer must not start paying for a cardinality read.
+
+        ``scheme`` no longer settles discreteness for free: the scheme-to-discrete
+        coupling was removed at its root by the scheme-classification effort, so a
+        scheme'd continuous column now pays the same cardinality pass any other
+        continuous column does (points classification itself is a later effort).
+        """
+        style = PointsStyle(categorical=True)
         factory, panno = _points_factory(mock_sdata, plot_context, style=style, column="x")
         spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
 

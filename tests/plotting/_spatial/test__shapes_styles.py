@@ -19,6 +19,7 @@ from sidus.plotting._spatial._shapes_styles import (
     DiscreteDatashaderStyle,
     GeomStyle,
     PointsGeomStyle,
+    PointsStyle,
     ShapeStyle,
     SpatialObjectStyle,
     SpotsGeomStyle,
@@ -63,6 +64,25 @@ class TestSpatialObjectStyle:
         assert title.count("Region") == 1
 
 
+class TestSpatialObjectStyleScheme:
+    """``scheme`` and its classification options live on the shared style base."""
+
+    def test_defaults_scheme_options_to_unset(self):
+        """No default class count or classifier keywords; mapclassify picks its own."""
+        style = SpatialObjectStyle()
+        assert style.scheme is None
+        assert style.k is None
+        assert not style.classification_kwds
+
+    @pytest.mark.parametrize("style_cls", [ShapeStyle, PointsStyle])
+    def test_shapes_and_points_styles_both_declare_scheme_options(self, style_cls):
+        """Both shapes and points styles inherit the promoted scheme options."""
+        style = style_cls(scheme="quantiles", k=4, classification_kwds={"pct": [50, 100]})
+        assert style.scheme == "quantiles"
+        assert style.k == 4
+        assert style.classification_kwds == {"pct": [50, 100]}
+
+
 class TestShapeStyle:
     """Coverage for deprecated shape backend options."""
 
@@ -86,11 +106,15 @@ class TestGeomStyle:
 
     def test_includes_geometry_kwargs_in_to_kwargs(self):
         """Geometry style kwargs should include geopandas plotting keys."""
-        style = GeomStyle(alpha=0.5, lw=1.2, scheme="quantiles")
+        style = GeomStyle(alpha=0.5, lw=1.2)
         kwargs = style.to_kwargs()
         assert kwargs["alpha"] == pytest.approx(0.5)
         assert kwargs["lw"] == pytest.approx(1.2)
-        assert kwargs["scheme"] == "quantiles"
+
+    def test_excludes_scheme_from_the_geopandas_kwargs(self):
+        """Sidus classifies scheme'd columns itself; geopandas must not reclassify them."""
+        style = GeomStyle(scheme="quantiles", k=4)
+        assert "scheme" not in style.to_kwargs()
 
     def test_forwards_legend_flag_and_filters_legend_kwds(self):
         """to_kwargs forwards the legend flag; unknown legend_kwargs keys flow through."""

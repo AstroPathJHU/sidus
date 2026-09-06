@@ -1,20 +1,27 @@
 """Classes for rendering shapes in spatial plots."""
 
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from typing import Any, ClassVar
 
 import dask.dataframe as dd
 import datashader as ds
 import datashader.transfer_functions as tf
+import mapclassify
 import numpy as np
+import pandas as pd
 from dask import is_dask_collection
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Colormap, Normalize
 from pandas import CategoricalDtype, isna
+from pandas.api.types import is_numeric_dtype
 
+from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.logging.warnings import WARN, sidus_warning
+from sidus.plotting._spatial._base_render import SpatialPlotRenderer
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_styles import (
     AnnoGeomsStyle,
@@ -51,39 +58,8 @@ from sidus.utils._spatial import (
 from sidus.utils._utils import _column_to_category, _is_discrete
 
 
-class GeometryRenderer:
+class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     """Class for plotting the shapes as geometries."""
-
-    def __init__(
-        self,
-        data: GeoDataFrame,
-        style: (
-            GeomStyle
-            | AnnoGeomsStyle
-            | CellsPolygonGeomStyle
-            | PointsGeomStyle
-            | CellsPointsGeomStyle
-            | SpotsGeomStyle
-        ),
-        plot_context: PlotContext,
-    ) -> None:
-        self.data = data
-        self.style = style
-        self.plot_context = plot_context
-
-    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
-        """Return a detailed string representation of this element."""
-        #
-        if cycle:
-            p.text(f"{self.__class__.__name__}(...)")
-            return
-        #
-        p.text(f"{self.__class__.__name__}:")
-        #
-        with p.indent(4):
-            p.breakable()
-            p.text("|- ")
-            p.pretty(self.style)
 
     def resolve_data_values(self) -> GeoDataFrame:
         """Apply coordinate transformation to data values for geopandas."""
@@ -179,8 +155,10 @@ class GeometryRenderer:
         self._plot_boundaries(data)
 
 
-class DatashaderRenderer:
+class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, DatashaderStyle]):
     """class for plotting the shapes using datashader."""
+
+    _cache_keys: dict[str, Any] | None = None
 
     TRANSFORMER: ClassVar[dict[type, Callable]] = {
         GeoDataFrame: apply_transforms_to_geodataframe,
@@ -191,37 +169,15 @@ class DatashaderRenderer:
         dd.DataFrame: bbox_from_points_model,
     }
 
-    def __init__(
-        self,
-        data: dd.DataFrame | GeoDataFrame,
-        style: DatashaderStyle | DiscreteDatashaderStyle,
-        plot_context: PlotContext,
-    ) -> None:
-        self.data = data
-        self.style = style
-        self.plot_context = plot_context
-        self._cache_keys = None
-
-    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
-        """Return a detailed string representation of this element."""
-        #
-        if cycle:
-            p.text(f"{self.__class__.__name__}(...)")
-            return
-        #
-        p.text(f"{self.__class__.__name__}:")
-        #
-        extent = (
-            "Data Extent" if self.n_points is None or self.n_points == 0 else self._canvas_size
+    def _repr_details(self) -> Iterator[tuple[str, Any]]:
+        yield (
+            "canvas_size",
+            (
+                "Data Extent"
+                if self.n_points is None or self.n_points == 0
+                else self._canvas_size
+            ),
         )
-        with p.indent(4):
-            p.breakable()
-            p.text("|- ")
-            p.pretty(self.style)
-            #
-            p.breakable()
-            p.text("|- canvas_size: ")
-            p.pretty(extent)
 
     @staticmethod
     def _expand_degenerate(
@@ -411,6 +367,67 @@ class AnnotatedRendererFactory:
         self._init_style = style
         self.style = style
 
+    def _classify_column(self, ganno: GeoDataFrame) -> GeoDataFrame:
+        """Classify the resolved colour column with ``style.scheme``, if requested.
+
+        Runs mapclassify's functional ``classify`` interface on the resolved
+        colour column and swaps ``resolved_column`` to the per-observation
+        class ids, materialized as an ordered categorical whose category
+        order is bin order. Categories are the classifier's own bin edges,
+        which mapclassify guarantees unique; the range text a legend shows
+        travels separately as a default ``legend_kwds["labels"]``, following
+        geopandas' own split between plotted values and legend text, so
+        classes whose ranges format identically at the display precision
+        cannot collide into one category. Missing values classify to a
+        missing category, matching how the source column already renders.
+        The classification always wins over the discreteness decision that
+        follows, even against an explicit ``categorical=False``. A no-op
+        when no scheme is set or no column is resolved, so an explicit
+        colour already superseding the column stays inert. Assigns the
+        derived column onto ``ganno`` directly, relying on the caller
+        already handing over a per-render copy rather than the handler's
+        own frame.
+
+        Returns:
+            ``ganno``, unchanged or carrying the derived column.
+        """
+        if self.style.scheme is None or self.style.resolved_column is None:
+            return ganno
+        #
+        if self.style.categorical is False:
+            with sidus_warning():
+                warnings.warn(
+                    WARN.SCHEME_CATEGORICAL_CONFLICT % self.style.resolved_column,
+                    UserWarning,
+                    stacklevel=2,
+                )
+        self.style.categorical = True
+        #
+        column = ganno[self.style.resolved_column]
+        if not is_numeric_dtype(column):
+            raise SchemeNonNumericColumnError(self.style.resolved_column, self.style.scheme)
+        #
+        notna = column.notna().to_numpy()
+        classifier_kwds = {"k": self.style.k, **self.style.classification_kwds}
+        classifier_kwds = {k: v for k, v in classifier_kwds.items() if v is not None}
+        classifier = mapclassify.classify(
+            column.to_numpy()[notna], self.style.scheme, **classifier_kwds
+        )
+        #
+        codes = np.full(len(column), -1, dtype="int64")
+        codes[notna] = classifier.yb
+        derived = pd.Categorical.from_codes(codes, categories=classifier.bins, ordered=True)
+        #
+        derived_column = (
+            f"{plotconst.SpatialPlotDefaults.SCHEME_COLUMN_PREFIX}{self.style.resolved_column}"
+        )
+        ganno[derived_column] = derived
+        self.style.resolved_column = derived_column
+        #
+        legend_kwds = self.style.kwargs.setdefault("legend_kwds", {})
+        legend_kwds.setdefault("labels", classifier.get_legend_classes())
+        return ganno
+
     def _is_discrete(
         self, ganno: GeoDataFrame | dd.DataFrame, *, return_n: bool = False
     ) -> bool | tuple[bool, int]:
@@ -428,9 +445,6 @@ class AnnotatedRendererFactory:
             if is_dask_collection(n_unique):
                 n_unique = n_unique.compute()
             return self.style.categorical, n_unique
-        #
-        if self.style.kwargs.get("scheme") is not None:
-            return (True, None) if return_n else True
         #
         return _is_discrete(ganno[self.style.resolved_column], return_n=return_n)
 
@@ -570,10 +584,12 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         ):
             return None
         #
+        shape_clone = self._classify_column(shape_clone)
+        #
         if self.style.backend == "auto":
             if (
                 len(shape_clone.index) >= self.style.datashader_threshold
-                and self.style.kwargs.get("scheme") is None
+                and self.style.scheme is None
             ):
                 self.style.backend = plotconst.PlotBackend.DATASHADER
             else:

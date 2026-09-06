@@ -11,12 +11,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from IPython.lib.pretty import pretty
+from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
 from spatialdata.models import ShapesModel
 
 from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
+from sidus.shared._constants import plotconst
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
@@ -592,6 +594,43 @@ class TestSpatialPlotShowWithPointsShapes:
         viz = SpatialPlot(data=mock_sdata, shapes="test_shapes")
         viz.show(shapes_kwargs={"column": "phenotype"})
         assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
+
+    def test_scheme_reaches_the_resolved_style_from_shapes_kwargs(self, mock_sdata):
+        """show(shapes_kwargs={"scheme": ...}) should classify and reach the style."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        viz = SpatialPlot(data=mock_sdata, shapes="test_shapes", column="score")
+        viz.show(shapes_kwargs={"scheme": "quantiles", "k": 2})
+        #
+        renderer = viz._shapes.renderers["test_shapes"]
+        derived_column = f"{plotconst.SpatialPlotDefaults.SCHEME_COLUMN_PREFIX}score"
+        assert renderer.style.resolved_column == derived_column
+        assert len(renderer.data[derived_column].cat.categories) == 2
+
+    def test_reshow_draws_the_same_classification_for_a_scheme(self, mock_sdata):
+        """Two successive show() calls on a scheme'd column draw the same classes."""
+        shapes = mock_sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        viz = SpatialPlot(
+            data=mock_sdata,
+            shapes="test_shapes",
+            column="score",
+            shapes_kwargs={"scheme": "quantiles", "k": 2},
+        )
+
+        def _fill_colors(ax):
+            for collection in ax.collections:
+                collection.update_scalarmappable()
+            fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+            return fills[0].get_facecolors()
+
+        #
+        _, ax = viz.show()
+        first = _fill_colors(ax).copy()
+        _, ax = viz.show()
+        second = _fill_colors(ax)
+        #
+        assert np.allclose(first, second)
 
     def test_reuses_the_cached_spot_renderer_without_compounding_buffering(
         self, mock_sdata_spots

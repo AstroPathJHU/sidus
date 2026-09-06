@@ -266,6 +266,7 @@ class _KwdocSubstitution:
         self.params = default_loader()
         self.params.update(SUBSTITUTION_REFS)
 
+    # pylint: disable=redefined-outer-name
     def __call__[DocstringTarget: Callable[..., object] | type | classmethod | staticmethod](
         self, obj: DocstringTarget
     ) -> DocstringTarget:

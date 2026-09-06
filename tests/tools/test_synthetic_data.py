@@ -5,8 +5,6 @@ import pytest
 
 from sidus.tools import synthetic_data as synth
 
-# pylint: disable=protected-access
-
 
 class TestValidateSeed:
     """Tests for internal seed validation helper."""

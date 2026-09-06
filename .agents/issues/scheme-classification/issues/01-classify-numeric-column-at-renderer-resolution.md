@@ -52,37 +52,60 @@ boundary work here. Ticket `03` of that effort reworks the same renderer factory
 
 **Skills:** `sidus-dataflow-management`, `sidus-exception`, `sidus-documentation`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A numeric column plotted with a scheme resolves a renderer and renders (today
+- [x] A numeric column plotted with a scheme resolves a renderer and renders (today
       it crashes), producing the requested number of classes and a discrete legend —
       pinned at the shapes factory's renderer-resolution seam, through
       `resolve_renderer` → `render()`.
-- [ ] Classifier names are accepted in the forms mapclassify's registry normalizes
+- [x] Classifier names are accepted in the forms mapclassify's registry normalizes
       (case and underscore variants behave identically), and classifier-specific
       keywords reach mapclassify.
-- [ ] Legend text shows each class's numeric range by default, read off the axes the
+- [x] Legend text shows each class's numeric range by default, read off the axes the
       render drew.
-- [ ] Classes are coloured in class order, lowest class first.
-- [ ] The discreteness check no longer references `scheme`, and `scheme` is absent from
+- [x] Classes are coloured in class order, lowest class first.
+- [x] The discreteness check no longer references `scheme`, and `scheme` is absent from
       the kwargs the geopandas backend receives — the latter pinned at the style seam.
-- [ ] A scheme on a non-numeric column raises the new named plotting exception naming
+- [x] A scheme on a non-numeric column raises the new named plotting exception naming
       the column and the scheme, via log-then-raise; the exception is exported from the
       exceptions package and pinned by its own type.
-- [ ] `scheme` with `categorical=False` warns and still classifies; `scheme` alongside
+- [x] `scheme` with `categorical=False` warns and still classifies; `scheme` alongside
       an explicit colour, or with no resolved column, is inert.
-- [ ] The handler's frame and the SpatialData element are unchanged after a renderer
+- [x] The handler's frame and the SpatialData element are unchanged after a renderer
       resolves and renders, and two successive `show()` calls draw the same
       classification — the first pinned at the factory seam, the second as the
       plot-level suite's own delta.
-- [ ] `scheme`, the class count, and the classifier keywords are documented,
+- [x] `scheme`, the class count, and the classifier keywords are documented,
       type-hinted options on the shared spatial-object style base.
-- [ ] Test coverage at the owning seams: the shapes-render suite carries the
+- [x] Test coverage at the owning seams: the shapes-render suite carries the
       classification, legend, error, and warning matrix; the shapes-styles suite owns
       the promoted style options and the geopandas kwargs dump; the plot-level suite
       gains only its delta pins — a `scheme` in `shapes_kwargs` reaching the resolved
       style, and a stable re-show.
-- [ ] No edits outside the plotting subpackage beyond the plotting exceptions module
+- [x] No edits outside the plotting subpackage beyond the plotting exceptions module
       and its package export; the shared discreteness predicate, the shared colour
       tools, and the element handlers are untouched.
-- [ ] Targeted pytest and ruff pass warnings-clean.
+- [x] Targeted pytest and ruff pass warnings-clean.
+
+## Comments
+
+- Implemented. `scheme`, `k`, and `classification_kwds` moved from `GeomStyle` to the
+  shared `SpatialObjectStyle` base; `GeomStyle.to_kwargs()` no longer forwards `scheme`
+  to geopandas. Classification lives in
+  `AnnotatedRendererFactory._classify_column` (`_shapes_render.py`), called from
+  `ShapesRendererFactory.resolve_renderer` after the resolved-column null check and
+  before backend selection; it fits `mapclassify.classify` on the non-null values only
+  (mapclassify silently mis-classifies unfiltered NaNs) and writes an ordered
+  categorical, coded in bin order, onto a per-render copy under a
+  `plotconst.SpatialPlotDefaults.SCHEME_COLUMN_PREFIX`-prefixed column name.
+- The backend auto-select gate at the old `self.style.kwargs.get("scheme")` site was
+  repointed to the new `self.style.scheme` field to preserve its current behaviour
+  (scheme'd shapes stay off datashader) — the field promotion would otherwise have
+  silently made that check dead code, since `scheme` no longer lands in `.kwargs` once
+  it is a declared field. Ticket `03` still owns removing the gate itself.
+  `self.style.scheme` is deliberately never cleared after classification, precisely so
+  that gate keeps seeing whether a scheme was requested.
+  `shared/_constants/plotconst.py` (the prefix) and `logging/_log_constants.py` (the
+  `WARN` conflict message) were touched under the ticket's own carve-outs — "a
+  sidus-private prefix in the plot constants" and "the WARN + warnings transport" name
+  these modules directly, even though they sit outside `src/sidus/plotting/`.

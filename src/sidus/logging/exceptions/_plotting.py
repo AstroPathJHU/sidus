@@ -29,6 +29,17 @@ class AlphaRangeError(SidusValueError):
         super().__init__(self.ALPHA_RANGE, (name, value))
 
 
+class SchemeNonNumericColumnError(SidusValueError):
+    """Raised when ``scheme`` classification is requested on a non-numeric column."""
+
+    SCHEME_NON_NUMERIC_COLUMN = (
+        "Cannot classify column %r with scheme=%r: mapclassify requires a numeric column."
+    )
+
+    def __init__(self, column: str, scheme: str) -> None:
+        super().__init__(self.SCHEME_NON_NUMERIC_COLUMN, (column, scheme))
+
+
 class ImageCropTooSmallError(SidusValueError):
     """Raised when a bbox crops an image to fewer than 2 pixels along an axis."""
 

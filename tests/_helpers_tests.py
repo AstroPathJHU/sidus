@@ -7,7 +7,6 @@ import awkward as ak
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-import pytest
 from shapely.geometry import Point, Polygon
 from spatialdata import SpatialData
 from spatialdata.models import ShapesModel
@@ -31,34 +30,6 @@ from tests._factories import (
     create_points,
     create_polygons,
 )
-
-
-def parametrize_with_names(argnames, argvalues, **kwargs):
-    """A helper function to parametrize tests with informative IDs.
-
-    This function allows you to provide a comma-separated string of argument
-    names (e.g., "arg1,arg2") and a list of argument values. It will generate
-    test IDs in the format "arg1:value1,arg2:value2" for each set of argument
-    values, making it easier to identify which test case corresponds to which
-    parameters when running tests.
-    """
-    # Split names into a list (e.g., "val,val2" -> ["val", "val2"])
-    names = [name.strip() for name in argnames.split(",")]
-
-    # Calculate total number of individual values we expect to process
-    # for the ID function (rows * columns)
-    names_consumable = names * len(argvalues)
-
-    def idfn(value):
-        # Pop the first name off the list to match the current value
-        argname = names_consumable.pop(0)
-        return f"{argname}:{value}"
-
-    # Only apply our custom ID function if the user didn't provide one
-    if "ids" not in kwargs:
-        kwargs["ids"] = idfn
-
-    return pytest.mark.parametrize(argnames, argvalues, **kwargs)
 
 
 def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: float = -5.0):

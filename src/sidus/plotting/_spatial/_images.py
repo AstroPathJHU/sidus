@@ -1,6 +1,6 @@
 """Image Style classes and related utilities for spatial plotting."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -10,6 +10,7 @@ from spatialdata.transformations import get_transformation
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import ImageCropTooSmallError
+from sidus.plotting._spatial._base_render import SpatialPlotRenderer
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools._colors import ColorTransform
@@ -115,36 +116,11 @@ class ImageStyle(SpatialStyleBase):
         return previous if previous is not None else scale
 
 
-class ImageRenderer:
-    """Image renderer for spatial plots.
+class ImageRenderer(SpatialPlotRenderer[DataArray, ImageStyle]):
+    """Image renderer for spatial plots."""
 
-    Args:
-        style: ImageStyle object containing display configurations.
-        element_id: ID of the image element to render.
-        plot_context: PlotContext providing axes and coordinate system info.
-        scale: Optional scale level to use for rendering the image.
-    """
-
-    def __init__(self, data: DataArray, style: ImageStyle, plot_context: PlotContext) -> None:
-        self.data = data
-        self.style = style
-        self.plot_context = plot_context
-
-    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # noqa: FBT001
-        """Return a detailed string representation of this element."""
-        #
-        if cycle:
-            p.text(f"{self.__class__.__name__}(...)")
-            return
-        #
-        p.text(f"{self.__class__.__name__}:")
-        #
-        with p.indent(4):
-            p.breakable()
-            p.text("|- ")
-            p.pretty(self.style)
-            p.breakable()
-            p.text(f"|- extent: {self.extent_from_center_coords()}")
+    def _repr_details(self) -> Iterator[tuple[str, Any]]:
+        yield "extent", self.extent_from_center_coords()
 
     def extent_from_center_coords(self) -> list[float]:
         """Calculate the extent for imshow from center coordinates.
