@@ -163,7 +163,7 @@ class TestElementRequestDirectInput:
             ("mock_image", image_element),
             ("image_multiscale", image_element),
             ("cell_shapes", shape),
-            ("mock_points", point),
+            ("points_element", point),
             ("mock_adata", table),
         ],
     )

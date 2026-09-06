@@ -155,7 +155,7 @@ def cell_shapes_10000() -> gpd.GeoDataFrame:
 
 
 @pytest.fixture
-def mock_points() -> dd.DataFrame:
+def points_element() -> dd.DataFrame:
     """Create a mock DaskDataFrame with 100 points, ``genes`` and ``instance_id`` columns."""
     config = PointsConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_points(config)
