@@ -20,7 +20,7 @@ class TestShapesHandler:
         #
         bounds = shape_handler.get_bounds()
         bbox = [int(a) for a in tuple(bounds) if a is not None]
-        assert bbox == [0, 3, 0, 6]
+        assert bbox == [0, 3, 0, 5]
         #
         if column is not None:
             assert column in shape.columns
@@ -94,7 +94,7 @@ class TestShapesHandler:
         bbox = [int(a) for a in tuple(bounds) if a is not None]
         #
         assert bbox == extents
-        assert bbox == [0, 13, 0, 13]
+        assert bbox == [0, 12, 0, 14]
         #
         assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")
 

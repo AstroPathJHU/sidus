@@ -9,6 +9,8 @@ reproducibility.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
 import awkward as ak
 import dask.array as da
@@ -204,9 +206,10 @@ class PolygonConfig:
     sampleid: str = "test"
     phenotypes: list[str] | None = None
     regions: list[str] | None = None
+    cols: Mapping[str, Any] = MappingProxyType({})
 
 
-def create_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoDataFrame:
+def create_cell_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoDataFrame:
     """Create synthetic polygon geometries with cell metadata.
 
     Args:
@@ -217,14 +220,13 @@ def create_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoDataFr
         GeoDataFrame with geometry column and cell metadata columns.
     """
     rng = np.random.default_rng(seed=config.seed)
-
-    if config.phenotypes is None:
-        config.phenotypes = ["CD8", "Treg", "Tumor", "Macrophage"]
-
-    if config.regions is None:
-        config.regions = ["tumor", "stroma"]
     #
     rng_config = (1 / len(config.sampleid)) + offset
+    #
+    phenotypes = (
+        None if config.phenotypes is None else rng.choice(config.phenotypes, config.count)
+    )
+    regions = None if config.regions is None else rng.choice(config.regions, config.count)
     #
     records = []
     for i in range(config.count):
@@ -243,21 +245,27 @@ def create_polygons(config: PolygonConfig, offset: float = 0.0) -> gpd.GeoDataFr
         ]
         geom = Polygon(coords)
 
-        phenotype = config.phenotypes[i % len(config.phenotypes)]
-        region = config.regions[i % len(config.regions)]
+        meta = {}
+
+        if phenotypes is not None:
+            meta.update(phenotype=phenotypes[i])
+            meta.update(immune=phenotypes[i] != "Tumor")
+        #
+        if regions is not None:
+            meta.update(region=regions[i])
 
         records.append(
             {
                 "sampleid": config.sampleid,
                 "cell_id": f"{config.sampleid}_cell_{i + 1}",
-                "phenotype": phenotype,
-                "immune": phenotype != "Tumor",
-                "region": region,
+                **meta,
                 "geometry": geom,
             }
         )
 
     gdf = gpd.GeoDataFrame(records, geometry="geometry").set_index("cell_id")
+    for name, data in config.cols.items():
+        gdf[name] = data
     gdf.index.name = "cell_id"
     gdf.attrs = {"transform": {"global": Identity()}}
     return gdf

@@ -84,7 +84,7 @@ class TestElementInputParser:
         [
             pytest.param("mock_image", DataElementType.IMAGES, id="DataArray -> images"),
             pytest.param("image_multiscale", DataElementType.IMAGES, id="DataTree -> images"),
-            pytest.param("polygon_small", DataElementType.SHAPES, id="GeoDataFrame -> shapes"),
+            pytest.param("cell_shapes", DataElementType.SHAPES, id="GeoDataFrame -> shapes"),
             pytest.param("mock_points", DataElementType.POINTS, id="dask DataFrame -> points"),
             pytest.param("mock_adata", DataElementType.TABLES, id="AnnData -> tables"),
         ],

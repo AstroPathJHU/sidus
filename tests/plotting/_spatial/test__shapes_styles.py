@@ -205,28 +205,28 @@ class TestCellsPointsGeomStyle:
         assert out is gdf
         assert style.markersize == pytest.approx(3.0)
 
-    def test_leaves_small_non_point_geometries_unchanged(self, polygon_small):
+    def test_leaves_small_non_point_geometries_unchanged(self, cell_shapes):
         """Small cell collections should stay as original geometries."""
         style = CellsPointsGeomStyle()
-        out = style.resolve_geometries(polygon_small)
-        assert out is polygon_small
+        out = style.resolve_geometries(cell_shapes)
+        assert out is cell_shapes
         assert style.markersize is None
-        assert list(polygon_small.geometry.geom_type) == ["Polygon"] * len(polygon_small.index)
+        assert list(cell_shapes.geometry.geom_type) == ["Polygon"] * len(cell_shapes.index)
 
-    def test_converts_large_non_point_geometries_to_points(self, polygon_xlarge):
+    def test_converts_large_non_point_geometries_to_points(self, cell_shapes_10000):
         """Large cell collections should plot centroid points from a returned copy."""
         style = CellsPointsGeomStyle()
-        out = style.resolve_geometries(polygon_xlarge)
+        out = style.resolve_geometries(cell_shapes_10000)
         assert all(out.geometry.geom_type == "Point")
-        assert all(polygon_xlarge.geometry.geom_type == "Polygon")
+        assert all(cell_shapes_10000.geometry.geom_type == "Polygon")
         assert 0.5 <= style.markersize <= 10.0
 
-    def test_converts_large_geometries_even_with_explicit_markersize(self, polygon_xlarge):
+    def test_converts_large_geometries_even_with_explicit_markersize(self, cell_shapes_10000):
         """Large cell collections should convert even with explicit size."""
         style = CellsPointsGeomStyle(markersize=3.0)
-        out = style.resolve_geometries(polygon_xlarge)
+        out = style.resolve_geometries(cell_shapes_10000)
         assert all(out.geometry.geom_type == "Point")
-        assert all(polygon_xlarge.geometry.geom_type == "Polygon")
+        assert all(cell_shapes_10000.geometry.geom_type == "Polygon")
         assert style.markersize == pytest.approx(3.0)
 
     def test_computes_markersize_from_radius_column(self, points_6000):

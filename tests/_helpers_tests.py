@@ -27,8 +27,8 @@ from tests._factories import (
     PolygonConfig,
     copy_and_update_anndata,
     create_anndata,
+    create_cell_polygons,
     create_points,
-    create_polygons,
 )
 
 
@@ -51,20 +51,23 @@ def _test_polygons(
 ) -> gpd.GeoDataFrame:
     """Create a GeoDataFrame with synthetic polygon geometries for testing.
 
-    This is a backward-compatible wrapper around the factory function.
-    For new code, use create_polygons() from _factories directly.
-
     Returns:
         GeoDataFrame with geometry column and cell metadata columns.
     """
     sampleids = [sampleid] + [f"S_{i + 1}" for i in range(n_extra_samples)]
     #
+    phenotypes = ["CD8", "Treg", "Tumor", "Macrophage"]
+    regions = ["tumor", "stroma"]
     polygons = []
     for i, sample in enumerate(sampleids):
         config = PolygonConfig(
-            sampleid=sample, count=count, seed=ConfigSettings.DEFAULT_RANDOM_SEED
+            sampleid=sample,
+            count=count,
+            seed=ConfigSettings.DEFAULT_RANDOM_SEED,
+            phenotypes=phenotypes,
+            regions=regions,
         )
-        polygons.append(create_polygons(config, offset=float(i) + offset))
+        polygons.append(create_cell_polygons(config, offset=float(i) + offset))
     #
     return pd.concat(polygons)
 
@@ -281,7 +284,7 @@ def _mock_sdata_misaligned(
 
 
 def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
-    """A spatial data object for pt15."""
+    """A spatial data object for pt15; phasing out."""
     sample_path = datafiles / sampleid
     #
     with catch_warnings():
@@ -301,7 +304,7 @@ def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
 
 
 def load_astropath_plotting_sdata(sampleid, datafiles):
-    """Load astropath sdata object."""
+    """Load astropath sdata object; phasing out."""
     sample_path = datafiles / sampleid
     return io.load_astropath(
         1, sample_path, slideid=sampleid, image=True, cells_table=True, cells_boundaries=True
@@ -317,7 +320,7 @@ def preprocessed_sample(
     rank_groups=False,
     awkward_array=False,
 ):
-    """Load and preprocess the visium sample."""
+    """Load and preprocess the visium sample; phasing out."""
     sample_path = datafiles / sampleid
     sample = io.load_visium(sampleid, sample_path, datatype="rna")
     ext.preprocess(sample)

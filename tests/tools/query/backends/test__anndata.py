@@ -236,11 +236,11 @@ class TestWhereEvaluation:
     """Comparisons lower to masks over the addressed column."""
 
     @pytest.fixture(autouse=True)
-    def setup(self, mock_adata, mock_adata_awkward):
+    def setup(self, mock_adata, adata_awkward):
         """Setup the test environment."""
         # pylint: disable=attribute-defined-outside-init
         self.engine = AnnDataEngine(mock_adata)
-        self.awk_engine = AnnDataEngine(mock_adata_awkward)
+        self.awk_engine = AnnDataEngine(adata_awkward)
 
     @pytest.mark.parametrize(
         ("field", "operator", "value", "expected"),
@@ -379,19 +379,19 @@ class TestWhereEvaluation:
 class TestRaggedSemantics:
     """Ragged obsm fields are obs-aligned but ragged within each row."""
 
-    def test_a_ragged_field_keeps_its_layout_and_reports_its_source(self, mock_adata_awkward):
+    def test_a_ragged_field_keeps_its_layout_and_reports_its_source(self, adata_awkward):
         """Raggedness is orthogonal to the axis; a comparison keeps the ragged layout."""
-        engine = AnnDataEngine(mock_adata_awkward)
+        engine = AnnDataEngine(adata_awkward)
         compiled = engine.compile(col("awk:a"))
         expected = ("obs", True, "awk:a")
         assert (compiled.axis, compiled.is_ragged, compiled.column_key) == expected
         out = engine.compile(where(field="awk:a", value=5, operator="eq"))
         expected = [[None], [None, None], [False, True, None], []]
-        assert ak.to_list(out(mock_adata_awkward)) == expected
+        assert ak.to_list(out(adata_awkward)) == expected
 
-    def test_an_aliased_ragged_read_stays_unlabeled(self, mock_adata_awkward):
+    def test_an_aliased_ragged_read_stays_unlabeled(self, adata_awkward):
         """A ragged read has no labeled container, alias name notwithstanding."""
-        out = AnnDataEngine(mock_adata_awkward).execute(select(column=col("awk:a").alias("a")))
+        out = AnnDataEngine(adata_awkward).execute(select(column=col("awk:a").alias("a")))
         assert isinstance(out, ak.Array)
 
     @pytest.mark.parametrize(
@@ -432,10 +432,10 @@ class TestRaggedSemantics:
         ],
     )
     def test_membership_and_no_op_filters_over_a_ragged_field(
-        self, mock_adata_awkward, where_clause, expected
+        self, adata_awkward, where_clause, expected
     ):
         """Membership and no-op filters are element-wise; missing elements read False."""
-        out = AnnDataEngine(mock_adata_awkward).execute(where(*where_clause))
+        out = AnnDataEngine(adata_awkward).execute(where(*where_clause))
         assert ak.to_list(out) == expected
 
     @pytest.mark.parametrize(
@@ -447,15 +447,15 @@ class TestRaggedSemantics:
         ids=["different-elements-satisfy-each-side", "one-element-satisfies-both"],
     )
     def test_the_same_element_must_satisfy_both_ragged_predicates(
-        self, mock_adata_awkward, value_a, value_c, expected
+        self, adata_awkward, value_a, value_c, expected
     ):
         """Element-wise AND needs the same element to satisfy both sides."""
         plan = and_(
             where(field="awk:a", value=value_a, operator="eq"),
             where(field="awk:c", value=value_c, operator="eq"),
         )
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        assert ak.to_list(compiled(mock_adata_awkward)) == expected
+        compiled = AnnDataEngine(adata_awkward).compile(plan)
+        assert ak.to_list(compiled(adata_awkward)) == expected
 
     @pytest.mark.parametrize(
         ("field", "value", "expected_key", "expected"),
@@ -469,42 +469,42 @@ class TestRaggedSemantics:
         ],
     )
     def test_flat_predicate_broadcasts_into_a_ragged_one(
-        self, mock_adata_awkward, field, value, expected_key, expected
+        self, adata_awkward, field, value, expected_key, expected
     ):
         """A flat obs mask broadcasts across each ragged row rather than being reduced."""
         left = where(field=field, value=value, operator="eq")
         right = where(field="group", value=["A"])
-        compiled = AnnDataEngine(mock_adata_awkward).compile(and_(left, right))
+        compiled = AnnDataEngine(adata_awkward).compile(and_(left, right))
         expected_data = (True, expected_key, "obs")
         assert (compiled.is_ragged, compiled.column_key, compiled.axis) == expected_data
-        assert ak.to_list(compiled(mock_adata_awkward)) == expected
+        assert ak.to_list(compiled(adata_awkward)) == expected
 
-    def test_a_scalar_reduction_broadcasts_across_a_ragged_field(self, mock_adata_awkward):
+    def test_a_scalar_reduction_broadcasts_across_a_ragged_field(self, adata_awkward):
         """A 0-d right side compares against every ragged element; missing stays missing."""
-        compiled = AnnDataEngine(mock_adata_awkward).compile(
+        compiled = AnnDataEngine(adata_awkward).compile(
             where("awk:a", value=agg("score", "mean"), operator="gt")
         )
         expected = (True, "awk:a", "obs")
         assert (compiled.is_ragged, compiled.column_key, compiled.axis) == expected
         expected = [[None], [None, None], [True, True, None], []]
-        assert ak.to_list(compiled(mock_adata_awkward)) == expected
+        assert ak.to_list(compiled(adata_awkward)) == expected
 
-    def test_combines_ragged_predicates_across_matching_layouts(self, mock_adata_awkward):
+    def test_combines_ragged_predicates_across_matching_layouts(self, adata_awkward):
         """Two obsm names sharing a layout combine element-wise."""
-        source = mock_adata_awkward.obsm["awk"]
-        mock_adata_awkward.obsm["other"] = ak.Array(
+        source = adata_awkward.obsm["awk"]
+        adata_awkward.obsm["other"] = ak.Array(
             [[{"a": 5} for _ in row] for row in ak.to_list(source["a"])]
         )
         left = where(field="awk:a", value=5, operator="eq")
         right = where(field="other:a", value=5, operator="eq")
-        compiled = AnnDataEngine(mock_adata_awkward).compile(and_(left, right))
-        out = compiled(mock_adata_awkward)
+        compiled = AnnDataEngine(adata_awkward).compile(and_(left, right))
+        out = compiled(adata_awkward)
         assert ak.to_list(out) == ak.to_list(source["a"] == 5)
         #
         data = [[{"a": 1}], [{"a": 5}], [{"a": 5}], [{"a": 3}]]
-        mock_adata_awkward.obsm["other"] = ak.Array(data)
+        adata_awkward.obsm["other"] = ak.Array(data)
         with pytest.raises(CompileError, match="different sources"):
-            AnnDataEngine(mock_adata_awkward).execute(and_(left, right))
+            AnnDataEngine(adata_awkward).execute(and_(left, right))
 
     @pytest.mark.parametrize(
         ("fields", "expected"),
@@ -514,21 +514,21 @@ class TestRaggedSemantics:
         ],
     )
     def test_a_logical_reports_its_first_ragged_operands_key(
-        self, mock_adata_awkward, fields, expected
+        self, adata_awkward, fields, expected
     ):
         """The key a logical node reports follows operand order, not set iteration."""
         left = where(field=fields[0], value=5, operator="eq")
         right = where(field=fields[1], value=9, operator="eq")
         plan = and_(left, right)
-        assert AnnDataEngine(mock_adata_awkward).compile(plan).column_key == expected
+        assert AnnDataEngine(adata_awkward).compile(plan).column_key == expected
 
-    def test_operands_reading_the_same_key_stay_distinct(self, mock_adata_awkward):
+    def test_operands_reading_the_same_key_stay_distinct(self, adata_awkward):
         """Two predicates over one key combine by their data, not the name they share."""
         plan = and_(
             where(field="awk:a", value=5, operator="eq"),
             where(field="awk:a", value=4, operator="eq"),
         )
-        out = AnnDataEngine(mock_adata_awkward).execute(plan)
+        out = AnnDataEngine(adata_awkward).execute(plan)
         assert ak.to_list(out) == [[None], [None, None], [False, False, None], []]
 
     @pytest.mark.parametrize(
@@ -540,12 +540,10 @@ class TestRaggedSemantics:
         ],
         ids=["direct-comparison-mask", "string-not-in", "numeric-not-in"],
     )
-    def test_a_ragged_mask_keeps_missing_elements(
-        self, mock_adata_awkward, field, value, operator
-    ):
+    def test_a_ragged_mask_keeps_missing_elements(self, adata_awkward, field, value, operator):
         """Missing elements stay missing through comparison and membership masks alike."""
-        out = AnnDataEngine(mock_adata_awkward).execute(where(field, value, operator))
-        source = mock_adata_awkward.obsm["awk"][field.split(":")[1]]
+        out = AnnDataEngine(adata_awkward).execute(where(field, value, operator))
+        source = adata_awkward.obsm["awk"][field.split(":")[1]]
         assert ak.to_list(ak.is_none(out, axis=1)) == ak.to_list(ak.is_none(source, axis=1))
 
     def test_ragged_selection_never_drops_where_ever_an_empty_field_is(self, mock_adata):
@@ -641,36 +639,34 @@ class TestRaggedReduction:
         ],
     )
     def test_reduction_flattens_the_ragged_dimension_and_keeps_the_axis(
-        self, mock_adata_awkward, operator, expected
+        self, adata_awkward, operator, expected
     ):
         """The trailing empty row reduces to False under both operators; missing is not True."""
-        engine = AnnDataEngine(mock_adata_awkward)
+        engine = AnnDataEngine(adata_awkward)
         predicate = where(field="awk:a", value=5, operator="eq")
         compiled = engine.compile(Agg(column=predicate, operator=operator))
-        raw = compiled(mock_adata_awkward)
+        raw = compiled(adata_awkward)
         expected_data = (False, "obs", "values")
         assert (compiled.is_ragged, compiled.axis, compiled.return_type) == expected_data
         assert isinstance(raw, np.ndarray)
         assert raw.dtype == bool
         np.testing.assert_array_equal(raw, expected)
 
-    def test_all_over_an_empty_ragged_row_is_false(self, mock_adata_awkward):
+    def test_all_over_an_empty_ragged_row_is_false(self, adata_awkward):
         """Row 4 of the fixture is empty; a reduced all-filter must not select it."""
         agg_data = agg(where("awk:a", value=0, operator="ge"), "all")
-        out = AnnDataEngine(mock_adata_awkward).execute(agg_data)
+        out = AnnDataEngine(adata_awkward).execute(agg_data)
         assert not np.asarray(out)[3]
 
-    def test_all_skips_missing_elements_in_a_row(self, mock_adata_awkward):
+    def test_all_skips_missing_elements_in_a_row(self, adata_awkward):
         """A row of [value, None] reduces over the present values only."""
         agg_data = agg(where("awk:b", value=0, operator="ge"), "all")
-        out = AnnDataEngine(mock_adata_awkward).execute(agg_data)
+        out = AnnDataEngine(adata_awkward).execute(agg_data)
         np.testing.assert_array_equal(np.asarray(out), [False, True, True, False])
 
-    def test_raggedness_comes_from_the_operands_not_from_a_chosen_key(
-        self, mock_adata_awkward
-    ):
+    def test_raggedness_comes_from_the_operands_not_from_a_chosen_key(self, adata_awkward):
         """A logical node is ragged when an operand still is, whatever key it carries."""
-        engine = AnnDataEngine(mock_adata_awkward)
+        engine = AnnDataEngine(adata_awkward)
         ragged = where(field="awk:a", value=5, operator="eq")
         right = where(field="group", value="A")
         where_field = and_(Agg(column=ragged, operator=AggregateOperator.ANY), right)
@@ -681,34 +677,32 @@ class TestRaggedReduction:
         both_ragged = and_(ragged, where(field="awk:c", value=9, operator="eq"))
         assert engine.compile(both_ragged).is_ragged is True
 
-    def test_a_reduced_ragged_mask_broadcasts_against_a_still_ragged_one(
-        self, mock_adata_awkward
-    ):
+    def test_a_reduced_ragged_mask_broadcasts_against_a_still_ragged_one(self, adata_awkward):
         """Combining a reduced ragged mask with a still-ragged one broadcasts, not crashes."""
-        engine = AnnDataEngine(mock_adata_awkward)
+        engine = AnnDataEngine(adata_awkward)
         where_data = where(field="awk:a", value=5, operator="eq")
         reduced = Agg(column=where_data, operator=AggregateOperator.ANY)
         still_ragged = where(field="awk:c", value=9, operator="eq")
         compiled = engine.compile(and_(reduced, still_ragged))
-        out = compiled(mock_adata_awkward)
+        out = compiled(adata_awkward)
         assert compiled.is_ragged is True
         assert ak.to_list(out) == [[None], [None, False], [False, None, True], []]
 
-    def test_reduced_ragged_predicate_can_filter_a_flat_column(self, mock_adata_awkward):
+    def test_reduced_ragged_predicate_can_filter_a_flat_column(self, adata_awkward):
         """Once reduced, a ragged predicate is a normal obs mask."""
         predicate = where(field="awk:a", value=5, operator="eq")
         where_data = Agg(column=predicate, operator=AggregateOperator.ANY)
         plan = Select(column=(col("group"),), where=where_data)
-        compiled = AnnDataEngine(mock_adata_awkward).compile(plan)
-        out = compiled(mock_adata_awkward)
+        compiled = AnnDataEngine(adata_awkward).compile(plan)
+        out = compiled(adata_awkward)
         np.testing.assert_array_equal(np.asarray(out), ["A"])
 
-    def test_rejects_filtering_a_flat_column_with_a_ragged_predicate(self, mock_adata_awkward):
+    def test_rejects_filtering_a_flat_column_with_a_ragged_predicate(self, adata_awkward):
         """The compiler refuses to reduce implicitly, and says how to fix it."""
         predicate = where(field="awk:a", value=5, operator="eq")
         plan = Select(column=(col("group"),), where=predicate)
         with pytest.raises(CompileError, match="Wrap the array input"):
-            AnnDataEngine(mock_adata_awkward).compile(plan)
+            AnnDataEngine(adata_awkward).compile(plan)
 
 
 class TestInstanceKeyIndex:
@@ -874,13 +868,13 @@ class TestSelectEvaluation:
 class TestCompileOnceExecuteMany:
     """The artifact is reusable, which is the point of compiling."""
 
-    def test_one_artifact_runs_against_two_tables(self, mock_adata, mock_adata_awkward):
+    def test_one_artifact_runs_against_two_tables(self, mock_adata, adata_awkward):
         """A plan compiled against a schema executes on any table sharing it."""
         expr = where(field="group", value=["A"])
         compiled = AnnDataEngine(mock_adata).compile(expr)
         out = np.asarray(compiled(mock_adata))
         np.testing.assert_array_equal(out, [True, False, True, False])
-        awk = np.asarray(compiled(mock_adata_awkward))
+        awk = np.asarray(compiled(adata_awkward))
         np.testing.assert_array_equal(awk, [True, False, True, False])
 
     @pytest.mark.parametrize(

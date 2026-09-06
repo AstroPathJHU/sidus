@@ -519,11 +519,9 @@ class TestAwkwardUtilities:
             (["awk", "b"], ([[None], [2, None], [None, None, 3], []])),
         ],
     )
-    def test_get_awkward_field_from_iter_validates_table(
-        self, mock_adata_awkward, field, expected
-    ):
+    def test_get_awkward_field_from_iter_validates_table(self, adata_awkward, field, expected):
         """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, table=mock_adata_awkward)
+        result = _get_awkward_field_from_iter(field, table=adata_awkward)
         assert isinstance(result, ak.Array)
         assert result.to_list() == expected
 
@@ -535,24 +533,24 @@ class TestAwkwardUtilities:
         ],
     )
     def test_get_awkward_field_from_iter_validates_array(
-        self, mock_adata_awkward: AnnData, field, expected
+        self, adata_awkward: AnnData, field, expected
     ):
         """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, array=mock_adata_awkward.obsm["awk"])
+        result = _get_awkward_field_from_iter(field, array=adata_awkward.obsm["awk"])
         assert isinstance(result, ak.Array)
         assert result.to_list() == expected
 
-    def test_get_awkward_field_from_iter_single_field(self, mock_adata_awkward):
+    def test_get_awkward_field_from_iter_single_field(self, adata_awkward):
         """Getting a single field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter("awk", table=mock_adata_awkward)
+        result = _get_awkward_field_from_iter("awk", table=adata_awkward)
         assert isinstance(result, ak.Array)
-        assert result.to_list() == mock_adata_awkward.obsm["awk"].to_list()
+        assert result.to_list() == adata_awkward.obsm["awk"].to_list()
         #
-        result = _get_awkward_field_from_iter("a", array=mock_adata_awkward.obsm["awk"])
+        result = _get_awkward_field_from_iter("a", array=adata_awkward.obsm["awk"])
         assert isinstance(result, ak.Array)
         assert result.to_list() == [[None], [None, None], [4, 5, None], []]
 
-    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, mock_adata_awkward):
+    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, adata_awkward):
         """Getting an invalid field from an awkward array should raise."""
         # not array or table
         with pytest.raises(ValueError, match="provide either a table or an array"):
@@ -560,23 +558,23 @@ class TestAwkwardUtilities:
         # both table and array provided
         with pytest.raises(ValueError, match="provide either a table or an array"):
             _get_awkward_field_from_iter(
-                "awk:a", table=mock_adata_awkward, array=mock_adata_awkward.obsm["awk"]
+                "awk:a", table=adata_awkward, array=adata_awkward.obsm["awk"]
             )
         # invalid entry point for table
         with pytest.raises(KeyError, match="Field was not found"):
-            _get_awkward_field_from_iter("missing", table=mock_adata_awkward)
+            _get_awkward_field_from_iter("missing", table=adata_awkward)
         # field not in array
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("missing", array=mock_adata_awkward.obsm["awk"])
+            _get_awkward_field_from_iter("missing", array=adata_awkward.obsm["awk"])
 
         # sub field not found
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("awk:missing", table=mock_adata_awkward)
+            _get_awkward_field_from_iter("awk:missing", table=adata_awkward)
 
-    def test_validate_awkward_field_raises_for_invalid_field(self, mock_adata_awkward):
+    def test_validate_awkward_field_raises_for_invalid_field(self, adata_awkward):
         """Validating a field absent from the Awkward array raises KeyError directly."""
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _validate_awkward_field(mock_adata_awkward.obsm["awk"], "missing")
+            _validate_awkward_field(adata_awkward.obsm["awk"], "missing")
 
     def test_equal_offsets_returns_true(self):
         """Two ragged arrays with identical row lengths are compatible."""

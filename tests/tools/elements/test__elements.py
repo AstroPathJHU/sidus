@@ -162,7 +162,7 @@ class TestElementRequestDirectInput:
         [
             ("mock_image", image_element),
             ("image_multiscale", image_element),
-            ("polygon_small", shape),
+            ("cell_shapes", shape),
             ("mock_points", point),
             ("mock_adata", table),
         ],
@@ -178,9 +178,7 @@ class TestElementRequestDirectInput:
         out.register(sdata)
         assert out.element_id == "test_new"
         assert "test_new" in sdata
-        # duplicate self should not raise, users may want to rerun something and the
-        # workflow updates the users spatialdata so it does not have to be replicated
-        # from disk.
+        # duplicate should not raise, modifies inplace; no failures on rerun.
         out.register(sdata)
 
     def test_should_raise_when_direct_element_key_already_exists(self):

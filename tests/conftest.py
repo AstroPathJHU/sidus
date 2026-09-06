@@ -29,9 +29,9 @@ from tests._factories import (
     PolygonConfig,
     create_anndata,
     create_axes,
+    create_cell_polygons,
     create_image,
     create_points,
-    create_polygons,
     materialize_mergeconfig_file,
 )
 from tests._helpers_tests import _mock_sdata, _mock_sdata_misaligned
@@ -142,31 +142,32 @@ def points_gdf() -> gpd.GeoDataFrame:
 
 
 @pytest.fixture
-def polygon_small() -> gpd.GeoDataFrame:
-    """Small set of polygons (6 total)."""
-    config = PolygonConfig(count=6, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
-    return create_polygons(config)
+def cell_shapes() -> gpd.GeoDataFrame:
+    """Small set of cell polygons (6 total).
+
+    Has metadata columns:
+        - phenotype options: "CD8", "Treg", "Tumor", "Macrophage"
+        - immune: bool not "Tumor" phenotype
+        - region options: "tumor", "stroma"
+
+    Column values are randomly assigned from options, uses seed for reproducibility.
+    """
+    phenotypes = ["CD8", "Treg", "Tumor", "Macrophage"]
+    regions = ["tumor", "stroma"]
+    config = PolygonConfig(
+        count=6,
+        seed=ConfigSettings.DEFAULT_RANDOM_SEED,
+        phenotypes=phenotypes,
+        regions=regions,
+    )
+    return create_cell_polygons(config)
 
 
 @pytest.fixture
-def polygon_medium() -> gpd.GeoDataFrame:
-    """Medium set of polygons (30 total)."""
-    config = PolygonConfig(count=30, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
-    return create_polygons(config)
-
-
-@pytest.fixture
-def polygon_large() -> gpd.GeoDataFrame:
-    """Large set of polygons (100 total)."""
-    config = PolygonConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
-    return create_polygons(config)
-
-
-@pytest.fixture
-def polygon_xlarge() -> gpd.GeoDataFrame:
+def cell_shapes_10000() -> gpd.GeoDataFrame:
     """XLarge set of polygons (10000 total)."""
     config = PolygonConfig(count=10000, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
-    return create_polygons(config)
+    return create_cell_polygons(config)
 
 
 @pytest.fixture
@@ -374,7 +375,7 @@ def mock_adata() -> AnnData:
 
 
 @pytest.fixture
-def mock_adata_awkward() -> AnnData:
+def adata_awkward() -> AnnData:
     """A labeled AnnData table carrying a ragged ``obsm['awk']`` array.
 
     Row lengths are ``[1, 2, 3, 0]``. Row 2 is the one that matters for ragged
@@ -410,32 +411,3 @@ def mock_adata_awkward() -> AnnData:
     full = [[{"a": 1}], [{"a": 2}, {"a": 3}], [{"a": 4}, {"a": 5}, {"a": 6}], []]
     data.obsm["full"] = ak.Array(full)
     return data
-
-
-@pytest.fixture(
-    params=[
-        {"shape": (4, 1), "sparse": True},
-        {"shape": (4, 1), "sparse": False},
-        {"shape": (1, 3), "sparse": True},
-        {"shape": (1, 3), "sparse": False},
-    ],
-    ids=[
-        "one-variable-sparse",
-        "one-variable-dense",
-        "one-observation-sparse",
-        "one-observation-dense",
-    ],
-)
-def degenerate_adata(request: pytest.FixtureRequest):
-    """A whole-layer read keeps both axes even when one is length one."""
-    shape = request.param["shape"]
-    return create_anndata(
-        AnnDataConfig(
-            n_cells=shape[0],
-            n_vars=shape[1],
-            obs_cols=None,
-            var_cols=None,
-            instance_key=None,
-            as_csr_matrix=request.param["sparse"],
-        )
-    )
