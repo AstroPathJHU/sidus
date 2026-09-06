@@ -1,7 +1,4 @@
 # Line-ending policy: every text file is stored with LF in the repository.
-# The working-tree form is each contributor's choice via their own
-# core.autocrlf / core.eol git settings (git-for-windows defaults to CRLF
-# working trees; macOS/Linux check out LF as-is).
 * text=auto
 
 # Windows batch scripts require CRLF wherever they are checked out.
