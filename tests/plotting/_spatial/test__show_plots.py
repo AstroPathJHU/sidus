@@ -20,11 +20,11 @@ class TestShowImageShapesDeprecatedWrappers:
         ],
     )
     def test_logs_class_and_kwarg_deprecations_when_wrapper_is_constructed(
-        self, mock_sdata_image, caplog, wrapper_cls, legacy_kwarg, new_name, element_id
+        self, sdata_image, caplog, wrapper_cls, legacy_kwarg, new_name, element_id
     ):
         """Constructing a legacy wrapper logs both the class and kwarg deprecations."""
         with caplog.at_level("WARNING", logger="sidus"):
-            wrapper_cls(data=mock_sdata_image, **{legacy_kwarg: element_id})
+            wrapper_cls(data=sdata_image, **{legacy_kwarg: element_id})
         assert (
             f"'{wrapper_cls.__name__}' is deprecated use 'SpatialPlot' instead." in caplog.text
         )

@@ -24,7 +24,7 @@ def degenerate_adata(request: pytest.FixtureRequest):
     shape = request.param["shape"]
     return create_anndata(
         AnnDataConfig(
-            n_cells=shape[0],
+            count=shape[0],
             n_vars=shape[1],
             obs_cols=None,
             var_cols=None,

@@ -298,20 +298,20 @@ class TestQuerySerialization:
 class TestDataFromQuery:
     """The behavior ``data_from_query`` and ``execute`` add over the engine."""
 
-    def test_column_added_to_an_existing_where_is_filtered_by_it(self, mock_adata: AnnData):
+    def test_column_added_to_an_existing_where_is_filtered_by_it(self, adata: AnnData):
         """A column added through ``data_from_query`` is filtered by the query's where."""
-        out = Query(where={"group": "A"}).data_from_query(mock_adata, column="score")
+        out = Query(where={"group": "A"}).data_from_query(adata, column="score")
         np.testing.assert_array_equal(np.asarray(out), [1, 3])
 
-    def test_a_supplied_mask_narrows_the_selection(self, mock_adata: AnnData):
+    def test_a_supplied_mask_narrows_the_selection(self, adata: AnnData):
         """A mask aligned to the axis passes through to the engine and narrows the read."""
         mask = np.array([True, False, True, False])
-        out = Query(field="group").data_from_query(mock_adata, mask=mask)
+        out = Query(field="group").data_from_query(adata, mask=mask)
         assert np.asarray(out).tolist() == ["A", "A"]
 
-    def test_execute_runs_the_root_against_the_table(self, mock_adata: AnnData):
+    def test_execute_runs_the_root_against_the_table(self, adata: AnnData):
         """The facade routes the whole plan to the engine; evaluation is backend-owned."""
-        out = Query(column="score", where={"group": "A"}).execute(mock_adata)
+        out = Query(column="score", where={"group": "A"}).execute(adata)
         assert np.asarray(out).tolist() == [1, 3]
 
 
@@ -325,18 +325,18 @@ class TestMasksFromQuery:
             pytest.param({"feature_type": "rna"}, "var", [True, False, True], id="var"),
         ],
     )
-    def test_returns_axis_aligned_mask(self, mock_adata: AnnData, where, axis, expected):
+    def test_returns_axis_aligned_mask(self, adata: AnnData, where, axis, expected):
         """A mask has one entry per entity on the join axis, labeled by it."""
-        mask = Query(where=where).masks_from_query(mock_adata, axis=axis)
+        mask = Query(where=where).masks_from_query(adata, axis=axis)
         np.testing.assert_array_equal(mask, expected)
 
-    def test_where_and_value_kwargs_fold_into_the_existing_filter(self, mock_adata: AnnData):
+    def test_where_and_value_kwargs_fold_into_the_existing_filter(self, adata: AnnData):
         """``where=``/``value=`` build one added predicate AND-joined onto the query's own."""
         from_kwargs = Query(where={"group": "A"}).masks_from_query(
-            mock_adata, where="score", value=3, operator="ge"
+            adata, where="score", value=3, operator="ge"
         )
         joined = {"and": [{"group": "A"}, {"score": {"value": 3, "operator": "ge"}}]}
-        from_mapping = Query(where=joined).masks_from_query(mock_adata)
+        from_mapping = Query(where=joined).masks_from_query(adata)
         np.testing.assert_array_equal(from_kwargs, from_mapping)
         np.testing.assert_array_equal(from_kwargs, [False, False, True, False])
 
@@ -355,32 +355,32 @@ class TestMasksFromQuerySample:
             "anded-onto-an-existing-filter",
         ],
     )
-    def test_adds_a_sample_constraint(self, mock_adata: AnnData, where, expected):
+    def test_adds_a_sample_constraint(self, adata: AnnData, where, expected):
         """A sampleid the table carries becomes a constraint anded onto the sample key."""
-        mask = Query(where=where).masks_from_query(mock_adata, sampleid="test")
+        mask = Query(where=where).masks_from_query(adata, sampleid="test")
         assert mask is not None
         np.testing.assert_array_equal(mask, expected)
 
-    def test_ignores_an_unknown_sample(self, mock_adata: AnnData):
+    def test_ignores_an_unknown_sample(self, adata: AnnData):
         """A sampleid the table does not carry adds no constraint."""
-        mask = Query().masks_from_query(mock_adata, sampleid="absent")
+        mask = Query().masks_from_query(adata, sampleid="absent")
         assert mask is None
 
-    def test_ignores_a_sample_when_the_table_has_no_sample_column(self, mock_adata: AnnData):
+    def test_ignores_a_sample_when_the_table_has_no_sample_column(self, adata: AnnData):
         """A table without the sample key is filtered as if none were given."""
-        sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]
-        del mock_adata.obs[sample_key]
-        mask = Query(where={"group": "A"}).masks_from_query(mock_adata, sampleid="test")
+        sample_key = adata.uns["sidus_attrs"]["sampleid_key"]
+        del adata.obs[sample_key]
+        mask = Query(where={"group": "A"}).masks_from_query(adata, sampleid="test")
         np.testing.assert_array_equal(mask, [True, False, True, False])
 
-    def test_keeps_an_explicit_sample_predicate(self, mock_adata: AnnData):
+    def test_keeps_an_explicit_sample_predicate(self, adata: AnnData):
         """An existing constraint on the sample key is not duplicated."""
-        sample_key = mock_adata.uns["sidus_attrs"]["sampleid_key"]
+        sample_key = adata.uns["sidus_attrs"]["sampleid_key"]
         out = Query(where={sample_key: "test"})
         assert out.map.where == dsl_where(field=sample_key, value="test")
 
-        with_sampleid = out.masks_from_query(mock_adata, sampleid="test")
-        without_sampleid = out.masks_from_query(mock_adata)
+        with_sampleid = out.masks_from_query(adata, sampleid="test")
+        without_sampleid = out.masks_from_query(adata)
         np.testing.assert_array_equal(with_sampleid, without_sampleid)
 
 

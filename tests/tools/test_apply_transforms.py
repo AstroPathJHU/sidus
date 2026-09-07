@@ -11,7 +11,7 @@ from sidus.tools.apply_transforms import ApplyTransformsToImages
 class TestApplyTransformsToImages:
     """Tests for `ApplyTransformsToImages`."""
 
-    def test_infer_output_domain_from_forward_translation(self, mock_image):
+    def test_infer_output_domain_from_forward_translation(self, image):
         """Output origin should be inferred from forward translation."""
         m = np.array(
             [
@@ -24,7 +24,7 @@ class TestApplyTransformsToImages:
         t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         transformer = ApplyTransformsToImages(
-            mock_image, transforms=t, output_shape=None, output_origin=None
+            image, transforms=t, output_shape=None, output_origin=None
         )
 
         mapped_origin = transformer.apply_transforms_to_points(
@@ -33,10 +33,10 @@ class TestApplyTransformsToImages:
             inverse=False,
         )
         expected_origin = np.array([mapped_origin[0][0], mapped_origin[1][0]])
-        assert transformer.output_shape == mock_image.shape[-2:]
+        assert transformer.output_shape == image.shape[-2:]
         assert np.allclose(transformer.output_origin, expected_origin)
 
-    def test_infer_output_domain_from_forward_scale(self, mock_image):
+    def test_infer_output_domain_from_forward_scale(self, image):
         """Output shape should be inferred from forward scaling."""
         m = np.array(
             [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]],
@@ -45,16 +45,16 @@ class TestApplyTransformsToImages:
         t = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         transformer = ApplyTransformsToImages(
-            mock_image, transforms=t, output_shape=None, output_origin=None
+            image, transforms=t, output_shape=None, output_origin=None
         )
 
-        expected_shape = tuple(np.array(mock_image.shape[-2:]) * 2)
+        expected_shape = tuple(np.array(image.shape[-2:]) * 2)
         assert transformer.output_shape == expected_shape
 
-    def test_interpolation_args_precedence(self, mock_image):
+    def test_interpolation_args_precedence(self, image):
         """Explicit interpolation kwargs should override defaults per target."""
         transformer = ApplyTransformsToImages(
-            mock_image,
+            image,
             transforms=Identity(),
             displacement_interp={"order": 0},
             image_interp={"cval": 2.0},
@@ -65,13 +65,13 @@ class TestApplyTransformsToImages:
         assert transformer._image_interp["order"] == 1
         assert transformer._image_interp["cval"] == 2.0
 
-    def test_should_shift_input_grid_when_output_origin_changes(self, mock_image):
+    def test_should_shift_input_grid_when_output_origin_changes(self, image):
         """Input windows should use absolute output edge coordinates."""
         m = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
         transform = Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))
 
         first = ApplyTransformsToImages(
-            mock_image,
+            image,
             transforms=transform,
             output_shape=(20, 20),
             output_origin=(0.5, 0.5),
@@ -79,7 +79,7 @@ class TestApplyTransformsToImages:
             overlap=0,
         )
         shifted = ApplyTransformsToImages(
-            mock_image,
+            image,
             transforms=transform,
             output_shape=(20, 20),
             output_origin=(5.5, 5.5),
@@ -103,10 +103,10 @@ class TestApplyTransformsToImages:
             shifted._input_grid.tile(0, 0).core_win > first._input_grid.tile(0, 0).core_win
         )
 
-    def test_should_use_image_cval_for_background_tiles(self, mock_image):
+    def test_should_use_image_cval_for_background_tiles(self, image):
         """Background tiles should use image interpolation cval."""
         transformer = ApplyTransformsToImages(
-            mock_image,
+            image,
             transforms=Identity(),
             image_interp={"cval": 7},
             displacement_interp={"cval": 3},

@@ -82,13 +82,11 @@ class TestElementInputParser:
     @pytest.mark.parametrize(
         ("fixture_name", "expected_type"),
         [
-            pytest.param("mock_image", DataElementType.IMAGES, id="DataArray -> images"),
+            pytest.param("image", DataElementType.IMAGES, id="DataArray -> images"),
             pytest.param("image_multiscale", DataElementType.IMAGES, id="DataTree -> images"),
             pytest.param("cell_shapes", DataElementType.SHAPES, id="GeoDataFrame -> shapes"),
-            pytest.param(
-                "points_element", DataElementType.POINTS, id="dask DataFrame -> points"
-            ),
-            pytest.param("mock_adata", DataElementType.TABLES, id="AnnData -> tables"),
+            pytest.param("points", DataElementType.POINTS, id="dask DataFrame -> points"),
+            pytest.param("adata", DataElementType.TABLES, id="AnnData -> tables"),
         ],
     )
     def test_parse_input_data_registers_direct_data(
@@ -120,7 +118,7 @@ class TestElementInputParser:
     @pytest.mark.parametrize(
         ("existing", "expected"),
         [
-            pytest.param("mock_image", ["mock_image", "data"], id="direct_array_selector"),
+            pytest.param("image", ["image", "data"], id="direct_array_selector"),
             pytest.param(
                 "image_multiscale", ["image_multiscale", "data"], id="direct_tree_selector"
             ),
@@ -431,9 +429,9 @@ class TestElementRequestNormalizerConfigValidation:
 class TestElementRequestNormalizerInputs:
     """Tests for high-level input normalization into request sets."""
 
-    def test_should_normalize_inputs_to_request_set(self, mock_sdata_image):
+    def test_should_normalize_inputs_to_request_set(self, sdata_image):
         """Raw inputs should normalize to SpatialData + request-set payload."""
-        normalizer = ElementRequestNormalizer(mock_sdata_image, DataElementType.IMAGES)
+        normalizer = ElementRequestNormalizer(sdata_image, DataElementType.IMAGES)
 
         request_set = normalizer.normalize_inputs(
             sampleid="test", element_ids={"images": "hires_image"}, scale=2
@@ -446,10 +444,10 @@ class TestElementRequestNormalizerInputs:
         ]
         assert request_set.base_config.base_config["scale"] == 2
 
-    def test_build_element_requests_preserves_sample_mapping_scopes(self, mock_sdata_image):
+    def test_build_element_requests_preserves_sample_mapping_scopes(self, sdata_image):
         """Sample mappings retain each sample scope and nested selector."""
         _, request_set, _ = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             element_type="images",
             sampleid={"test": {"elements": "hires_image"}, "test2": None},
         )
@@ -461,12 +459,10 @@ class TestElementRequestNormalizerInputs:
             ElementRequest(sampleid="test2"),
         ]
 
-    def test_build_element_requests_preserves_nested_sample_element_config(
-        self, mock_sdata_image
-    ):
+    def test_build_element_requests_preserves_nested_sample_element_config(self, sdata_image):
         """Nested sample element configs become scoped element requests."""
         _, request_set, _ = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             element_type="shapes",
             sampleid={
                 "test": {
@@ -481,10 +477,10 @@ class TestElementRequestNormalizerInputs:
             ElementRequest(name="cells", element_id="shapes", sampleid="test")
         ]
 
-    def test_build_element_requests_normalizes_element_mapping_config(self, mock_sdata_image):
+    def test_build_element_requests_normalizes_element_mapping_config(self, sdata_image):
         """Element mapping aliases and kwargs become global element requests."""
         _, request_set, _ = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             element_type="images",
             sampleid="test",
             images={"main": {"element_id": "hires_image", "scale": 0.5}},

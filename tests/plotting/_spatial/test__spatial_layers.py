@@ -16,27 +16,27 @@ from sidus.tools.handlers._handler import get_element_handler
 class TestImageLayer:
     """Coverage for image layer show behavior and renderer delegation."""
 
-    def test_raises_lookup_error_when_no_images_are_selected(self, mock_sdata, plot_context):
+    def test_raises_lookup_error_when_no_images_are_selected(self, sdata, plot_context):
         """ImageLayer.show should raise useful error when images are absent."""
         image_layer = ImageLayer()
-        ehandler = get_element_handler(mock_sdata, shapes="test_shapes")
+        ehandler = get_element_handler(sdata, shapes="test_shapes")
         with pytest.raises(ElementLookupError, match="No 'images' found"):
             image_layer.show(ehandler, plot_context)
 
     @pytest.mark.parametrize(
-        ("mock_sdata_image", "image_names"),
+        ("sdata_image", "image_names"),
         [
             pytest.param(1, ["test_hires_image"], id="one-image"),
             pytest.param(2, ["test_hires_image", "test_1_image"], id="two-images"),
         ],
-        indirect=["mock_sdata_image"],
+        indirect=["sdata_image"],
     )
     def test_renders_every_selected_image_element(
-        self, mock_sdata_image, image_names, plot_context
+        self, sdata_image, image_names, plot_context
     ):
         """Image layer draws one image per selected element id."""
         image_layer = ImageLayer()
-        ehandler = get_element_handler(mock_sdata_image, images=image_names)
+        ehandler = get_element_handler(sdata_image, images=image_names)
         #
         image_layer.show(ehandler, plot_context)
         #
@@ -47,26 +47,22 @@ class TestImageLayer:
 class TestShapesLayer:
     """Coverage for shapes layer error/skip/delegate behavior."""
 
-    def test_raises_lookup_error_when_no_shapes_are_selected(
-        self, mock_sdata_image, plot_context
-    ):
+    def test_raises_lookup_error_when_no_shapes_are_selected(self, sdata_image, plot_context):
         """ShapesLayer.show should raise useful error when shapes are absent."""
         shape_layer = ShapesLayer()
-        ehandler = get_element_handler(mock_sdata_image, images="test_hires_image")
+        ehandler = get_element_handler(sdata_image, images="test_hires_image")
         with pytest.raises(ElementLookupError, match="No 'shapes' found"):
             shape_layer.show(ehandler, plot_context)
 
-    def test_skips_empty_shape_frames_and_renders_non_empty_ones(
-        self, mock_sdata, plot_context
-    ):
+    def test_skips_empty_shape_frames_and_renders_non_empty_ones(self, sdata, plot_context):
         """A selection that filters an element to no rows gets no renderer.
 
         The non-empty element is still drawn.
         """
         shape_layer = ShapesLayer()
-        mock_sdata["other_shapes"] = mock_sdata["test_shapes"]
+        sdata["other_shapes"] = sdata["test_shapes"]
         ehandler = get_element_handler(
-            mock_sdata,
+            sdata,
             shapes={"test_shapes": {}, "other_shapes": {"where": {"phenotype": "missing"}}},
         )
         #
@@ -79,18 +75,18 @@ class TestShapesLayer:
 class TestPointsLayer:
     """Coverage for points layer error/keep/delegate behavior."""
 
-    def test_raises_lookup_error_when_no_points_are_selected(self, mock_sdata, plot_context):
+    def test_raises_lookup_error_when_no_points_are_selected(self, sdata, plot_context):
         """PointsLayer.show should raise useful error when points are absent."""
         points_layer = PointsLayer()
-        ehandler = get_element_handler(mock_sdata, shapes="test_shapes")
+        ehandler = get_element_handler(sdata, shapes="test_shapes")
         with pytest.raises(ElementLookupError, match="No 'points' found"):
             points_layer.show(ehandler, plot_context)
 
-    def test_renders_every_selected_points_element(self, mock_sdata, plot_context):
+    def test_renders_every_selected_points_element(self, sdata, plot_context):
         """Two selected points elements each get a renderer and a drawn image."""
         points_layer = PointsLayer()
-        mock_sdata["other_points"] = mock_sdata["test_points"]
-        ehandler = get_element_handler(mock_sdata, points=["test_points", "other_points"])
+        sdata["other_points"] = sdata["test_points"]
+        ehandler = get_element_handler(sdata, points=["test_points", "other_points"])
         #
         points_layer.show(ehandler, plot_context)
         #
@@ -98,7 +94,7 @@ class TestPointsLayer:
         assert len(plot_context.ax.images) == 2
 
     def test_keeps_a_draw_nothing_renderer_when_the_selection_is_empty(
-        self, mock_sdata, plot_context
+        self, sdata, plot_context
     ):
         """An empty selection leaves a draw-nothing renderer rather than being dropped.
 
@@ -106,9 +102,7 @@ class TestPointsLayer:
         about it; how many passes that costs is the renderer's own contract.
         """
         points_layer = PointsLayer()
-        ehandler = get_element_handler(
-            mock_sdata, points="test_points", where={"genes": "missing"}
-        )
+        ehandler = get_element_handler(sdata, points="test_points", where={"genes": "missing"})
         #
         points_layer.show(ehandler, plot_context)
         #

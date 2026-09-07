@@ -163,9 +163,9 @@ class TestValidateCoordinateSystemConsistency:
         )
         assert result == "cs1"
 
-    def test_elements_none_scans_all_element_types(self, mock_sdata_image):
+    def test_elements_none_scans_all_element_types(self, sdata_image):
         """`elements=None` scans images, labels, shapes, and points, not tables."""
-        assert _validate_coordinate_system_consistency(mock_sdata_image, None) == "global"
+        assert _validate_coordinate_system_consistency(sdata_image, None) == "global"
 
     def test_should_return_list_for_multiple_common_coordinate_systems(self):
         """Multiple shared, non-`global` coordinate systems return a sorted list."""

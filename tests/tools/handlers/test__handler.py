@@ -17,10 +17,10 @@ from sidus.utils._spatial import BBox
 class TestElementHandler:
     """Tests for local-scope construction and convenience input path."""
 
-    def test_should_construct_handler_from_resolved_local_scope(self, mock_sdata_image):
+    def test_should_construct_handler_from_resolved_local_scope(self, sdata_image):
         """Resolved constructor should preserve scoped typed handlers."""
         sdata, request_set, context_request = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             sampleid="test",
             element_type=None,
             images="hires_image",
@@ -40,10 +40,10 @@ class TestElementHandler:
         assert all(e.element_type == DataElementType.SHAPES for e in handler.shapes)
         assert all(e.element_type == DataElementType.POINTS for e in handler.points)
 
-    def test_constructor_should_copy_element_sequence_to_list(self, mock_sdata_image):
+    def test_constructor_should_copy_element_sequence_to_list(self, sdata_image):
         """Constructor should accept a sequence and store a list copy."""
         sdata, request_set, context_request = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             sampleid="test",
             element_type="images",
             images="hires_image",
@@ -60,12 +60,10 @@ class TestElementHandler:
         assert isinstance(handler.elements, list)
         assert [e.element_id for e in handler.elements] == [e.element_id for e in elements]
 
-    def test_from_inputs_should_remain_explicit_convenience_resolution_path(
-        self, mock_sdata_image
-    ):
+    def test_from_inputs_should_remain_explicit_convenience_resolution_path(self, sdata_image):
         """from_inputs should resolve and construct equivalent local scope."""
         from_inputs_handler = ElementHandler.from_inputs(
-            data=mock_sdata_image,
+            data=sdata_image,
             sampleid="test",
             element_type="images",
             images="hires_image",
@@ -73,7 +71,7 @@ class TestElementHandler:
         assert len(from_inputs_handler.elements) == 1
         #
         sdata, request_set, context_request = build_element_requests(
-            data=mock_sdata_image,
+            data=sdata_image,
             sampleid="test",
             element_type="images",
             images="hires_image",
@@ -95,27 +93,27 @@ class TestElementHandler:
         handler = ElementHandler(SpatialData(), [], SpatialContext())
         assert not handler.elements
 
-    def test_get_global_bounds_should_return_input_bbox(self, mock_sdata_image):
+    def test_get_global_bounds_should_return_input_bbox(self, sdata_image):
         """Explicit input bbox should be returned without mutating context."""
-        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
+        handler = ElementHandler.from_inputs(data=sdata_image, sampleid="test")
 
         out = handler.get_global_bounds(bbox=(1, 2, 3, 4))
 
         assert out == BBox.from_input((1, 2, 3, 4))
         assert handler.context.bounds is None
 
-    def test_get_global_bounds_should_return_cached_context_bounds(self, mock_sdata_image):
+    def test_get_global_bounds_should_return_cached_context_bounds(self, sdata_image):
         """Cached context bounds should be preferred before recomputation."""
-        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
+        handler = ElementHandler.from_inputs(data=sdata_image, sampleid="test")
         handler.context.bounds = (0, 10, 0, 20)
 
         out = handler.get_global_bounds()
 
         assert out == BBox.from_input((0, 10, 0, 20))
 
-    def test_set_global_bounds_should_aggregate_spatial_elements(self, mock_sdata_image):
+    def test_set_global_bounds_should_aggregate_spatial_elements(self, sdata_image):
         """Spatial extent should aggregate bbox/bounds across spatial types."""
-        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
+        handler = ElementHandler.from_inputs(data=sdata_image, sampleid="test")
         for element in handler.elements:
             if element.element_type == DataElementType.TABLES:
                 continue
@@ -131,9 +129,9 @@ class TestElementHandler:
 
         assert handler.context.bounds == BBox.from_input((-5, 20, 0, 30))
 
-    def test_set_global_bounds_should_ignore_tables(self, mock_sdata_image):
+    def test_set_global_bounds_should_ignore_tables(self, sdata_image):
         """Tables should not be considered when aggregating spatial extent."""
-        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
+        handler = ElementHandler.from_inputs(data=sdata_image, sampleid="test")
 
         spatial = [e for e in handler.elements if e.element_type != DataElementType.TABLES]
         assert spatial
@@ -152,10 +150,10 @@ class TestElementHandler:
         with pytest.raises(ValueError, match=r"No elements found for provided inputs.*"):
             handler.set_global_bounds()
 
-    def test_add_elements_appends_new_elements_and_invalidates_bounds(self, mock_sdata_image):
+    def test_add_elements_appends_new_elements_and_invalidates_bounds(self, sdata_image):
         """New element ids extend the handler and clear cached global bounds."""
         handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, element_type="images", images="hires_image"
+            data=sdata_image, element_type="images", images="hires_image"
         )
         handler.context.bounds = (0, 10, 0, 10)
         _, new_elements, _ = resolve_elements(
@@ -168,10 +166,10 @@ class TestElementHandler:
         assert [e.element_id for e in handler.shapes.elements] == ["test_shapes"]
         assert handler.context.bounds is None
 
-    def test_add_elements_replaces_an_existing_element_by_id(self, mock_sdata_image):
+    def test_add_elements_replaces_an_existing_element_by_id(self, sdata_image):
         """An element with a held id replaces the original in both element lists."""
         handler = ElementHandler.from_inputs(
-            data=mock_sdata_image, element_type="shapes", shapes="shapes", sampleid="test"
+            data=sdata_image, element_type="shapes", shapes="shapes", sampleid="test"
         )
         _, new_elements, _ = resolve_elements(
             handler.sdata,
@@ -187,11 +185,9 @@ class TestElementHandler:
         assert handler.shapes.elements == [new_elements[0]]
         assert handler.elements[0].bbox == BBox.from_input((0, 5, 0, 5))
 
-    def test_coordinate_system_change_should_reset_and_recompute_extent(
-        self, mock_sdata_image
-    ):
+    def test_coordinate_system_change_should_reset_and_recompute_extent(self, sdata_image):
         """Coordinate-system changes should clear and allow extent recompute."""
-        handler = ElementHandler.from_inputs(data=mock_sdata_image, sampleid="test")
+        handler = ElementHandler.from_inputs(data=sdata_image, sampleid="test")
 
         spatial = [e for e in handler.elements if e.element_type != DataElementType.TABLES]
         for element in spatial:
