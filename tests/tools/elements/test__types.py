@@ -3,9 +3,7 @@
 import dataclasses
 
 import dask.array as da
-import numpy as np
 import pytest
-from anndata import AnnData
 from xarray import DataArray
 
 from sidus.tools.elements._types import (
@@ -64,22 +62,28 @@ class TestDataElementType:
         assert DataElementType.parse(element_type, as_list=False) == expected
 
     @pytest.mark.parametrize(
-        ("value", "expected"),
+        ("fixture_name", "expected"),
         [
-            (AnnData(np.zeros((1, 1))), "tables"),
-            (DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x")), "images"),
-            (DataArray(da.zeros((2, 2), dtype=int), dims=("y", "x")), "labels"),
-            ("cells", None),
-            (123, None),
+            pytest.param("image", DataElementType.IMAGES, id="DataArray -> images"),
+            pytest.param("image_multiscale", DataElementType.IMAGES, id="DataTree -> images"),
+            pytest.param("cell_shapes", DataElementType.SHAPES, id="GeoDataFrame -> shapes"),
+            pytest.param("points", DataElementType.POINTS, id="dask DataFrame -> points"),
+            pytest.param("adata", DataElementType.TABLES, id="AnnData -> tables"),
         ],
     )
-    def test_from_data_identifies_supported_values(self, value, expected):
+    def test_from_data_identifies_supported_values(
+        self, request: pytest.FixtureRequest, fixture_name, expected
+    ):
         """from_data detects direct elements by element type."""
-        out = DataElementType.from_data(value, expected)
-        if expected is not None:
-            assert out == DataElementType(expected)
-        else:
-            assert out is None
+        obj = request.getfixturevalue(fixture_name)
+        out = DataElementType.from_data(obj, expected)
+        assert out == DataElementType(expected)
+
+    @pytest.mark.parametrize(("name", "expected"), [("cells", None), (123, None)])
+    def test_from_data_returns_none_for_unsupported_values(self, name, expected):
+        """from_data returns None for unsupported values."""
+        out = DataElementType.from_data(name, expected)
+        assert out is None
 
     def test_from_data_rejects_conflicting_element_type(self):
         """Direct elements must match method-level type constraints."""
