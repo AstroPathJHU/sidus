@@ -6,7 +6,9 @@ Style construction rules live in ``test__shapes_styles.py``.
 """
 
 import warnings
-from typing import ClassVar
+from collections.abc import MutableMapping
+from types import MappingProxyType
+from typing import Any
 
 import dask.base
 import dask.dataframe as dd
@@ -25,6 +27,7 @@ from spatialdata.transformations import Scale, get_transformation, set_transform
 from spatialdata.transformations.transformations import Identity
 
 from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -46,14 +49,17 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
-from tests._factories import SpatialDataConfig, create_sdata
+from tests._factories import (
+    CellPolygonConfig,
+    SpotPolygonConfig,
+    create_polygons,
+)
 
 
 def _factory(sdata, plot_context, style=None):
     """Build a ShapesRendererFactory over the ``test_shapes`` element."""
-    shapes_handler = ShapesHandler.from_inputs(sdata, shapes="test_shapes")
     return ShapesRendererFactory(
-        shapes=shapes_handler,
+        shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
         plot_context=plot_context,
         style=style or ShapeStyle(),
     )
@@ -61,15 +67,12 @@ def _factory(sdata, plot_context, style=None):
 
 def _datashader_factory(sdata, plot_context, style=None, categorical=None):
     """Resolve a datashader renderer for ``test_shapes`` through the factory."""
-    shapes_handler = ShapesHandler.from_inputs(
-        sdata, shapes={"test_shapes": {"name": "shape"}}
-    )
     style = style or ShapeStyle()
     style.backend = "datashader"
     style.categorical = categorical
 
     return ShapesRendererFactory(
-        shapes=shapes_handler,
+        shapes=ShapesHandler.from_inputs(sdata, shapes={"test_shapes": {"name": "shape"}}),
         plot_context=plot_context,
         style=style,
     ).resolve_renderer("test_shapes", sdata["test_shapes"])
@@ -78,31 +81,45 @@ def _datashader_factory(sdata, plot_context, style=None, categorical=None):
 class TestGeometryRenderer:
     """Validate boundary line-collection rendering for geometry shapes."""
 
-    def test_skips_boundary_lines_when_all_geometries_are_points(
-        self, spot_shapes, plot_context
-    ):
-        """Point geometries have empty boundaries, so a render draws no line collection."""
-        style = GeomStyle(column="group")
-        renderer = GeometryRenderer(data=spot_shapes, style=style, plot_context=plot_context)
-        renderer.render()
-        assert plot_context.ax.collections
-        assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
-
-
-class TestGeometryRendererBoundaryColors:
-    """Column-coloured outlines must agree with the fills they trace."""
-
-    #: Equal fill and edge alpha so the two RGBA arrays are directly comparable.
-    MATCHED_ALPHA: ClassVar[dict[str, float]] = {"alpha": 0.6, "edgealpha": 0.6}
+    def _style(
+        self,
+        column="phenotype",
+        kwargs: MutableMapping[str, Any] = MappingProxyType({}),
+        **extra,
+    ) -> ShapeStyle:
+        """A style with a column and a matched alpha for the fill and outline."""
+        kwargs = dict(kwargs)
+        kwargs.setdefault("alpha", 0.6)
+        kwargs.setdefault("edgealpha", 0.6)
+        return ShapeStyle(column=column, kwargs=kwargs, **extra)
 
     @staticmethod
-    def _drawn_colors(ax) -> tuple[np.ndarray, np.ndarray]:
+    def _assert_drawn_colors(
+        plot_context: PlotContext, renderer: GeometryRenderer, test_len: int | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Return the polygon fill RGBA and the boundary outline RGBA drawn on ``ax``."""
-        for collection in ax.collections:
+        __tracebackhide__ = True  # pylint: disable=unused-variable
+        #
+        renderer.render()
+        #
+        for collection in plot_context.ax.collections:
             collection.update_scalarmappable()
-        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
-        outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
-        return fills[0].get_facecolors(), outlines[0].get_edgecolors()
+        fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
+        fills, outlines = fills[0].get_facecolors(), outlines[0].get_edgecolors()
+        assert np.allclose(fills, outlines)
+        if test_len is not None:
+            assert len(outlines) == test_len
+
+    def test_matches_outlines_to_fills_for_string_column(self, sdata, plot_context):
+        """The previously safe plain-string column must keep agreeing."""
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=self._style(),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        self._assert_drawn_colors(plot_context, renderer)
 
     def test_matches_outlines_to_fills_for_non_lexicographic_categories(
         self, sdata, plot_context
@@ -112,109 +129,82 @@ class TestGeometryRendererBoundaryColors:
         shapes["phenotype"] = pd.Categorical(
             shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
         )
-        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=self._style(),
+        ).resolve_renderer("test_shapes", shapes)
         #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert np.allclose(fills, outlines)
+        self._assert_drawn_colors(plot_context, renderer)
 
-    def test_matches_outlines_to_fills_for_string_column(self, sdata, plot_context):
-        """The previously safe plain-string column must keep agreeing."""
-        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert np.allclose(fills, outlines)
-
-    def test_matches_outlines_to_fills_for_continuous_column(self, sdata, plot_context):
-        """Continuous outlines must share the fills' full-column normalization."""
-        shapes = sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        style = ShapeStyle(column="score", categorical=False, kwargs=dict(self.MATCHED_ALPHA))
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert np.allclose(fills, outlines)
-
-    def test_keeps_outline_scale_when_a_category_has_no_polygons(self, sdata, plot_context):
-        """A category drawn only as points must not rescale the polygon outlines."""
+    def test_maintain_correct_outline_rendering_when_cats_are_missing_or_geoms_mixed(
+        self, sdata, plot_context
+    ):
+        """A category as points does not rescale polygons; missing cats are not outlined."""
         shapes = sdata["test_shapes"]
         shapes["phenotype"] = pd.Categorical(
             shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
         )
+        #
         without_boundary = shapes["phenotype"] == "Macrophage"
         shapes.loc[without_boundary, "geometry"] = shapes.loc[
             without_boundary, "geometry"
         ].centroid
-        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert np.allclose(fills, outlines)
-
-    def test_leaves_geometries_with_a_missing_category_unoutlined(self, sdata, plot_context):
-        """A geometry the fill skips for a missing value must not be outlined."""
-        shapes = sdata["test_shapes"]
-        shapes["phenotype"] = pd.Categorical(
-            shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
-        )
         shapes.loc[shapes.index[:2], "phenotype"] = None
-        style = ShapeStyle(column="phenotype", kwargs=dict(self.MATCHED_ALPHA))
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
+        #
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=self._style(),
+        ).resolve_renderer("test_shapes", shapes)
+        #
+        self._assert_drawn_colors(
+            plot_context, renderer, test_len=len(shapes.index) - (2 + sum(without_boundary))
         )
-        #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert len(outlines) == len(shapes.index) - 2
-        assert np.allclose(fills, outlines)
 
-    def test_normalizes_outlines_over_explicit_vmin_and_vmax(self, sdata, plot_context):
-        """Explicit colour limits reach the fill, so the outlines must share them."""
-        shapes = sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        style = ShapeStyle(
-            column="score",
-            categorical=False,
-            kwargs={**self.MATCHED_ALPHA, "vmin": 0.0, "vmax": 100.0},
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param({}, id="default"),
+            pytest.param({"vmin": 0.0, "vmax": 100.0}, id="explicit_limits"),
+        ],
+    )
+    def test_matches_outlines_to_fills_for_continuous_column(self, plot_context, kwargs):
+        """Continuous outlines must share the fills' full-column normalization."""
+        sdata = create_polygons(
+            CellPolygonConfig(as_spatialdata=True, cols={"score": np.arange(6, dtype=float)})
         )
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=self._style(column="score", categorical=False, kwargs=kwargs),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        self._assert_drawn_colors(plot_context, renderer)
+
+    def test_skips_boundary_lines_when_all_geometries_are_points(
+        self, spot_shapes, plot_context
+    ):
+        """Point geometries have empty boundaries, so a render draws no line collection."""
+        renderer = GeometryRenderer(
+            data=spot_shapes, style=GeomStyle(column="group"), plot_context=plot_context
         )
-        #
-        render.render()
-        #
-        fills, outlines = self._drawn_colors(plot_context.ax)
-        assert np.allclose(fills, outlines)
+        renderer.render()
+        assert plot_context.ax.collections
+        assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
 
     @pytest.mark.parametrize("edgealpha", [0.4, 1.0])
     def test_draws_column_boundaries_at_the_configured_edge_alpha(
         self, sdata, plot_context, edgealpha
     ):
         """Column-coloured boundaries must use ``edgealpha`` unchanged."""
-        style = ShapeStyle(column="phenotype", kwargs={"edgealpha": edgealpha})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=self._style(kwargs={"edgealpha": edgealpha}),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
         #
-        render.render()
+        renderer.render()
         #
         outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
         assert len(outlines) == 1
@@ -224,42 +214,51 @@ class TestGeometryRendererBoundaryColors:
 class TestDatashaderRenderer:
     """Validate aggregation renderer behavior."""
 
-    @pytest.mark.parametrize("agg_func", [None, "mean", "sum", "count"])
-    def test_renders_continuous_column_when_agg_varies(self, plot_context, agg_func):
-        """A continuous column renders one image for the default and named aggs."""
-        sdata_spots = create_sdata(SpatialDataConfig(with_spots=True))
+    @pytest.mark.parametrize(
+        ("agg_func", "categorical"),
+        [
+            (None, False),
+            ("mean", False),
+            ("sum", False),
+            ("count", False),
+            (None, True),
+            ("count", True),
+        ],
+    )
+    def test_renders_discrete_or_continuous_column_when_agg_varies_drops_na(
+        self, plot_context, agg_func, categorical
+    ):
+        """A column renders one image for the default and named aggs."""
         rng = np.random.default_rng(seed=42)
-        sdata_spots["test_shapes"]["value"] = rng.random(len(sdata_spots["test_shapes"]))
-        style = DatashaderStyle(column="value", agg=agg_func)
-        render = _datashader_factory(sdata_spots, plot_context, style=style, categorical=False)
-        render.render()
+        sdata_spots = create_polygons(
+            SpotPolygonConfig(as_spatialdata=True, cols={"score": rng.random(6, dtype=float)})
+        )
+        sdata_spots["test_shapes"].loc["test_spot_1", "score"] = pd.NA
+        #
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata_spots, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(
+                column="score", agg=agg_func, categorical=categorical, backend="datashader"
+            ),
+        ).resolve_renderer("test_shapes", sdata_spots["test_shapes"])
+        data = renderer.resolve_data_values()
+        renderer.render()
         assert len(plot_context.ax.images) == 1
-
-    @pytest.mark.parametrize("agg_func", [None, "count"])
-    def test_renders_discrete_column_when_agg_varies(self, plot_context, agg_func):
-        """A discrete column renders one image for the default and count aggs."""
-        style = DiscreteDatashaderStyle(column="phenotype", agg=agg_func)
-        sdata_spots = create_sdata(SpatialDataConfig(with_spots=True))
-        render = _datashader_factory(sdata_spots, plot_context, style=style, categorical=True)
-        render.render()
-        assert len(plot_context.ax.images) == 1
-
-    def test_drops_na_rows_when_the_agg_column_has_missing_values(self, sdata, plot_context):
-        """Renderer should remove NA rows from selected aggregation column."""
-        sdata["test_shapes"].loc[:, "data"] = np.arange(len(sdata["test_shapes"]))
-        sdata["test_shapes"].loc["test_cell_1", "data"] = pd.NA
-        style = DatashaderStyle(column="data")
-        render = _datashader_factory(sdata, plot_context, style=style)
-        data = render.resolve_data_values()
-        assert len(sdata["test_shapes"]) == 4
-        assert len(data) == 3
+        assert len(sdata_spots["test_shapes"]) == 6
+        assert len(data) == 5
 
     def test_keeps_stored_polygons_when_resolving_data_values(self, sdata, plot_context):
         """Centroid conversion happens on a per-render copy, not the stored frame."""
-        render = _datashader_factory(sdata, plot_context, style=DatashaderStyle())
-        out = render.resolve_data_values()
+        renderer = ShapesRendererFactory(
+            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(backend="datashader"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        out = renderer.resolve_data_values()
         assert (out.geometry.geom_type == "Point").all()
-        assert (render.data.geometry.geom_type == "Polygon").all()
+        assert (renderer.data.geometry.geom_type == "Polygon").all()
 
 
 class TestDatashaderCanvasDerivesFromElement:
@@ -724,7 +723,6 @@ class TestPointsRendererFactoryColourColumn:
         def compute_calls():
             return sum(spy.call_count for spy in spies)
 
-        #
         factory.resolve_renderer("test_points", panno)
         #
         assert compute_calls() == expected
