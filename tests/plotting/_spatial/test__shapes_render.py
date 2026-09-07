@@ -516,7 +516,7 @@ class TestShapesRendererFactoryScheme:
         which two close bins can share.
         """
         shapes = sdata["test_shapes"]
-        shapes["score"] = [0.0010, 0.0011, 0.0012, 0.0013, 0.0090, 0.0091, 0.0092, 0.0093]
+        shapes["score"] = [0.0010, 0.0013, 0.0090, 0.0093]
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 4})
         render = _factory(sdata, plot_context, style=style).resolve_renderer(
             "test_shapes", sdata["test_shapes"]
