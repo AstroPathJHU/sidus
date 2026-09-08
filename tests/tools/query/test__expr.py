@@ -74,7 +74,7 @@ class TestAsProjection:
             "mapping-input",
         ],
     )
-    def test_every_projection_shape_builds_or_raises(
+    def test_projection_builds_or_raises_when_given_valid_or_invalid_shape(
         self, column, reduction, fields, expected
     ):
         """Each accepted shape builds a projection; competing keys or a mapping raise instead."""
@@ -112,7 +112,7 @@ class TestColumnConstruction:
             pytest.param("score", "g", None, "obs", "g", id="id-column-pinned-on-obs"),
         ],
     )
-    def test_column_key_resolves_the_lookup(
+    def test_column_key_resolves_the_lookup_when_field_inputs_are_derived(
         self, field, id_column, layer_name, table_key, expected
     ):
         """The key identifying a column is derived from its field inputs.

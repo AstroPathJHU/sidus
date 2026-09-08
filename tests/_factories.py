@@ -287,6 +287,7 @@ class PolygonConfig:
     phenotypes: list[str] | None = None
     regions: list[str] | None = None
     region_id: str = "region"
+    score: bool = True
     cols: Mapping[str, Any] = MappingProxyType({})
     offset: float = 0.0
     poly_id: str = "default"
@@ -366,6 +367,8 @@ def create_polygons(config: PolygonConfig) -> gpd.GeoDataFrame | SpatialData:
     if config.phenotypes is not None:
         gdf["phenotype"] = rng.choice(config.phenotypes, config.count)
         gdf["immune"] = gdf["phenotype"] != "Tumor"
+    if config.score:
+        gdf["score"] = rng.random(config.count, dtype=float)
     if config.regions is not None:
         gdf[config.region_id] = rng.choice(config.regions, config.count)
     for name, data in config.cols.items():

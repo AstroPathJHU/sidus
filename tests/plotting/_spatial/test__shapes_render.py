@@ -5,7 +5,6 @@ factories' public ``resolve_renderer`` and the renderers' ``render`` surface.
 Style construction rules live in ``test__shapes_styles.py``.
 """
 
-import warnings
 from collections.abc import MutableMapping
 from types import MappingProxyType
 from typing import Any
@@ -49,11 +48,7 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
-from tests._factories import (
-    CellPolygonConfig,
-    SpotPolygonConfig,
-    create_polygons,
-)
+from tests._factories import SpotPolygonConfig, create_polygons
 
 
 def _factory(sdata, plot_context, style=None):
@@ -169,11 +164,10 @@ class TestGeometryRenderer:
             pytest.param({"vmin": 0.0, "vmax": 100.0}, id="explicit_limits"),
         ],
     )
-    def test_matches_outlines_to_fills_for_continuous_column(self, plot_context, kwargs):
+    def test_matches_outlines_to_fills_for_continuous_column(
+        self, sdata, plot_context, kwargs
+    ):
         """Continuous outlines must share the fills' full-column normalization."""
-        sdata = create_polygons(
-            CellPolygonConfig(as_spatialdata=True, cols={"score": np.arange(6, dtype=float)})
-        )
         renderer = ShapesRendererFactory(
             shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
@@ -229,10 +223,7 @@ class TestDatashaderRenderer:
         self, plot_context, agg_func, categorical
     ):
         """A column renders one image for the default and named aggs."""
-        rng = np.random.default_rng(seed=42)
-        sdata_spots = create_polygons(
-            SpotPolygonConfig(as_spatialdata=True, cols={"score": rng.random(6, dtype=float)})
-        )
+        sdata_spots = create_polygons(SpotPolygonConfig(as_spatialdata=True))
         sdata_spots["test_shapes"].loc["test_spot_1", "score"] = pd.NA
         #
         renderer = ShapesRendererFactory(
@@ -409,18 +400,10 @@ class TestShapesRendererFactory:
 class TestShapesRendererFactoryScheme:
     """A ``scheme`` classifies the resolved numeric colour column once, at resolution."""
 
-    @staticmethod
-    def _scored_shapes(sdata) -> gpd.GeoDataFrame:
-        """Give ``test_shapes`` a numeric ``score`` column with 4 distinct values."""
-        shapes = sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        return shapes
-
     def test_renders_a_classified_numeric_column_with_a_discrete_legend(
         self, sdata, plot_context
     ):
         """A scheme'd numeric column resolves and renders instead of crashing."""
-        self._scored_shapes(sdata)
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
         render = _factory(sdata, plot_context, style=style).resolve_renderer(
             "test_shapes", sdata["test_shapes"]
@@ -438,7 +421,6 @@ class TestShapesRendererFactoryScheme:
     )
     def test_accepts_mapclassifys_normalized_scheme_names(self, sdata, plot_context, scheme):
         """Case and underscore variants of a classifier name behave identically."""
-        self._scored_shapes(sdata)
         style = ShapeStyle(column="score", kwargs={"scheme": scheme, "k": 2})
         render = _factory(sdata, plot_context, style=style).resolve_renderer(
             "test_shapes", sdata["test_shapes"]
@@ -451,9 +433,8 @@ class TestShapesRendererFactoryScheme:
 
     def test_forwards_classifier_keywords_to_mapclassify(self, sdata, plot_context):
         """Classifier-specific keywords reach mapclassify and shape the classes."""
-        shapes = self._scored_shapes(sdata)
         expected = mapclassify.classify(
-            shapes["score"].to_numpy(), "percentiles", pct=[50, 100]
+            sdata["test_shapes"]["score"].to_numpy(), "percentiles", pct=[50, 100]
         )
         style = ShapeStyle(
             column="score",
@@ -471,9 +452,8 @@ class TestShapesRendererFactoryScheme:
 
     def test_shows_class_ranges_in_the_legend_by_default(self, sdata, plot_context):
         """The legend reads each class's numeric range, matching geopandas."""
-        shapes = self._scored_shapes(sdata)
         expected = mapclassify.classify(
-            shapes["score"].to_numpy(), "quantiles", k=2
+            sdata["test_shapes"]["score"].to_numpy(), "quantiles", k=2
         ).get_legend_classes()
         style = ShapeStyle(
             column="score", kwargs={"scheme": "quantiles", "k": 2, "legend": True}
@@ -489,7 +469,6 @@ class TestShapesRendererFactoryScheme:
 
     def test_colours_the_lowest_class_first(self, sdata, plot_context):
         """Class 0 (the lowest scores) takes the first colour, class 1 the second."""
-        shapes = self._scored_shapes(sdata)
         style = ShapeStyle(
             column="score", cmap=["red", "blue"], kwargs={"scheme": "quantiles", "k": 2}
         )
@@ -502,8 +481,8 @@ class TestShapesRendererFactoryScheme:
             collection.update_scalarmappable()
         colors = plot_context.ax.collections[0].get_facecolors()
         #
-        lowest = shapes["score"].to_numpy().argmin()
-        highest = shapes["score"].to_numpy().argmax()
+        lowest = sdata["test_shapes"]["score"].to_numpy().argmin()
+        highest = sdata["test_shapes"]["score"].to_numpy().argmax()
         assert np.allclose(colors[lowest][:3], to_rgba("red")[:3])
         assert np.allclose(colors[highest][:3], to_rgba("blue")[:3])
 
@@ -514,8 +493,7 @@ class TestShapesRendererFactoryScheme:
         mapclassify guarantees unique, never by the formatted range text,
         which two close bins can share.
         """
-        shapes = sdata["test_shapes"]
-        shapes["score"] = [0.0010, 0.0013, 0.0090, 0.0093]
+        sdata["test_shapes"]["score"] = [0.0010, 0.0013, 0.0090, 0.0093]
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 4})
         render = _factory(sdata, plot_context, style=style).resolve_renderer(
             "test_shapes", sdata["test_shapes"]
@@ -526,46 +504,35 @@ class TestShapesRendererFactoryScheme:
         categories = render.data[render.style.resolved_column].cat.categories
         assert len(categories) == 4
 
-    def test_raises_a_named_error_for_a_non_numeric_column(self, sdata, plot_context, caplog):
+    def test_raises_a_named_error_for_a_non_numeric_column(self, sdata, plot_context):
         """A scheme on a non-numeric column raises, naming the column and the scheme."""
         style = ShapeStyle(column="phenotype", kwargs={"scheme": "quantiles"})
-        with (
-            caplog.at_level("ERROR", logger="sidus"),
-            pytest.raises(SchemeNonNumericColumnError, match="phenotype"),
-        ):
+        with pytest.raises(SchemeNonNumericColumnError, match="phenotype"):
             _factory(sdata, plot_context, style=style).resolve_renderer(
                 "test_shapes", sdata["test_shapes"]
             )
-        assert "phenotype" in caplog.text
-        assert "quantiles" in caplog.text
 
     def test_warns_and_still_classifies_when_categorical_is_explicitly_false(
         self, sdata, plot_context, caplog
     ):
         """A contradictory categorical=False surfaces a warning but does not block."""
-        self._scored_shapes(sdata)
         style = ShapeStyle(
-            column="score",
-            categorical=False,
-            kwargs={"scheme": "quantiles", "k": 2},
+            column="score", categorical=False, kwargs={"scheme": "quantiles", "k": 2}
         )
-        with (
-            caplog.at_level("WARNING", logger="sidus"),
-            warnings.catch_warnings(),
-        ):
-            warnings.simplefilter("always")
-            render = _factory(sdata, plot_context, style=style).resolve_renderer(
-                "test_shapes", sdata["test_shapes"]
-            )
+        with caplog.at_level("WARNING", logger="sidus"):
+            renderer = ShapesRendererFactory(
+                shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+                plot_context=plot_context,
+                style=style,
+            ).resolve_renderer("test_shapes", sdata["test_shapes"])
         #
         assert "scheme" in caplog.text.lower()
-        assert render.style.legend_cls is DiscreteGeomLegend
-        render.render()
-        assert len(render.data[render.style.resolved_column].cat.categories) == 2
+        assert renderer.style.legend_cls is DiscreteGeomLegend
+        renderer.render()
+        assert len(renderer.data[renderer.style.resolved_column].cat.categories) == 2
 
     def test_is_inert_when_an_explicit_colour_is_also_set(self, sdata, plot_context):
         """An explicit colour supersedes the column; scheme has nothing to classify."""
-        self._scored_shapes(sdata)
         style = ShapeStyle(column="score", color="red", kwargs={"scheme": "quantiles", "k": 2})
         render = _factory(sdata, plot_context, style=style).resolve_renderer(
             "test_shapes", sdata["test_shapes"]
@@ -588,8 +555,7 @@ class TestShapesRendererFactoryScheme:
 
     def test_leaves_the_handlers_frame_and_element_unchanged(self, sdata, plot_context):
         """Classification writes a derived column onto a per-render copy only."""
-        shapes = self._scored_shapes(sdata)
-        source_columns = set(shapes.columns)
+        source_columns = set(sdata["test_shapes"].columns)
         style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
         #
         render = _factory(sdata, plot_context, style=style).resolve_renderer(

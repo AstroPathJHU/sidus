@@ -123,7 +123,7 @@ class TestAggConstruction:
             pytest.param((None, "any"), "any", None, id="any-over-an-unnamed-column"),
         ],
     )
-    def test_aggregator_forwards_to_the_agg_node(
+    def test_aggregator_forwards_to_the_agg_node_when_given_same_parameters(
         self, build, expected_operator, expected_column
     ):
         """`agg` builds the same node as `Agg` given the same field and operator."""

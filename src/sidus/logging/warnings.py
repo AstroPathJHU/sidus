@@ -29,7 +29,7 @@ def sidus_warning(_logger: logging.Logger = sidus_logger) -> Generator[None, Non
         _logger.warning(formatted_warning)
 
     with warnings.catch_warnings():
-        warnings.simplefilter("default", DeprecationWarning)
+        warnings.simplefilter("always")
         warnings.showwarning = sidus_show_warning
         yield
 
