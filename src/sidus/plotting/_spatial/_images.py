@@ -110,10 +110,10 @@ class ImageStyle(SpatialStyleBase):
             )
             #
             if extents[0] < viewport_size[0] or extents[1] < viewport_size[1]:
-                return previous if previous is not None else scale
+                return scale if previous is None else previous
             previous = scale
         #
-        return previous if previous is not None else scale
+        return scale if previous is None else previous
 
 
 class ImageRenderer(SpatialPlotRenderer[DataArray, ImageStyle]):

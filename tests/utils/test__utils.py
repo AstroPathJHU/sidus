@@ -16,7 +16,6 @@ from sidus.utils._utils import (
     StratifiedSampler,
     _as_2d,
     _as_list,
-    _categorical_col_to_df,
     _column_to_category,
     _get_index_name,
     _get_std_label,
@@ -102,25 +101,22 @@ class TestPythonUtils:
 
         # A DataFrame column selected by `col` is converted to category dtype.
         df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
-        out = _series_to_category(df, col="y")
+        out = _series_to_category(df.copy(), col="y")
         assert isinstance(out.dtype, pd.CategoricalDtype)
         assert list(out) == ["c", "d"]
 
-        # Without `col`, the first DataFrame column is converted.
-        df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
-        out = _series_to_category(df)
-        assert list(out) == ["a", "b"]
+        # raises without `col`.
+        with pytest.raises(ValueError, match="name must be provided"):
+            _series_to_category(df.copy())
 
         # The named column is cast to category dtype in place.
         df = pd.DataFrame({"g": ["a", "b", "a"]})
         _column_to_category(df, "g")
         assert isinstance(df["g"].dtype, pd.CategoricalDtype)
 
-        # A missing column name leaves the DataFrame unchanged.
-        df = pd.DataFrame({"g": ["a", "b"]})
-        _column_to_category(df, "missing")
-        assert list(df.columns) == ["g"]
-        assert not isinstance(df["g"].dtype, pd.CategoricalDtype)
+        # A missing column raises a ValueError.
+        with pytest.raises(ValueError, match="it must exist"):
+            _column_to_category(df.copy(), "missing")
 
 
 @dataclass
@@ -246,35 +242,6 @@ class TestIsDiscrete:
 
         assert _is_discrete(df, col="few") is True
         assert _is_discrete(df, col="many") is False
-
-
-class TestCategoricalColToDf:
-    """Tests for `_categorical_col_to_df`."""
-
-    def test_assigns_ndarray_input_directly(self):
-        """A raw ndarray is assigned to the DataFrame without categorization."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, np.array([1.0, 2.0, 3.0]))
-
-        assert list(df["color"]) == [1.0, 2.0, 3.0]
-        assert df["color"].dtype != "category"
-
-    def test_adds_discrete_series_as_category_column(self):
-        """A discrete Series is added as a categorical column."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, pd.Series(["a", "b", "a"]))
-
-        assert isinstance(df["color"].dtype, pd.CategoricalDtype)
-
-    def test_is_a_no_op_for_non_discrete_series(self):
-        """A non-discrete Series is not added as a column."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, pd.Series(range(60)), nunique=50)
-
-        assert "color" not in df.columns
 
 
 class TestAs2d:

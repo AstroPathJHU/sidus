@@ -1,20 +1,10 @@
 """plotting constants for defaults and things."""
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import ClassVar
 
 import numpy as np
 import panel as pn
-
-
-class PlotBackend(StrEnum):
-    """Supported color export targets."""
-
-    GEOPANDAS = "geopandas"
-    DATASHADER = "datashader"
-    BOKEH = "bokeh"
-    IMAGE = "image"
 
 
 @dataclass

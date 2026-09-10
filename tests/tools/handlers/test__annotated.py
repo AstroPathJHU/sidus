@@ -102,12 +102,12 @@ class TestShapesHandler:
 
     def test_should_use_explicit_bbox_if_provided(self, sdata):
         """`get_shapes` uses explicit bounding box if provided."""
-        bbox = (1, 3, 1, 4)
+        bbox = (1, 3, 1, 3)
         shape_handler = ShapesHandler.from_inputs(
             sdata,
             sampleid="test",
             shapes="test_shapes",
-            column="phenotype",
+            column="score",
             bbox=bbox,
         )
         shapes = shape_handler.get_shapes()
@@ -117,10 +117,11 @@ class TestShapesHandler:
         bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
         assert bbox_out == bbox
         #
-        assert shape.shape == (4, 6)
+        assert shape.shape == (3, 7)
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox
+        assert sdata["test_shapes"].shape == (4, 6)
 
 
 class TestPointsHandler:

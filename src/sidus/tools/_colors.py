@@ -8,11 +8,10 @@ import colorcet as cc
 import dask.array as da
 import matplotlib.colors as mcolors
 import numpy as np
-from dask.base import is_dask_collection
 from matplotlib import colormaps
 from matplotlib.pyplot import get_cmap
 from matplotlib.typing import ColorType
-from pandas import CategoricalDtype, DataFrame
+from pandas import DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
@@ -22,11 +21,12 @@ from sidus.shared._constants import (
     ColorCONST,
     ColorShapes,
     SpatialCONST,
-    plotconst,
 )
 from sidus.shared._constants.pkgconst import SpatialDataCONST
+from sidus.shared._enums import PlotBackend
 from sidus.shared._types import ColorInputType
 from sidus.utils._images import ImageProperties
+from sidus.utils._utils import _is_discrete
 
 
 @dataclass(frozen=True)
@@ -216,7 +216,7 @@ class ColorMapNormalizer:
         #
         self.cmap = self._default_cmap(cmap, values, categorical=categorical)
         #
-        self.values = tuple(values) if values is not None else None
+        self.values = None if values is None else tuple(values)
         self.n_colors = self._init_n_colors(n_colors)
         self._column_name = column_name.lower() if column_name else None
         self.categorical = categorical
@@ -243,10 +243,7 @@ class ColorMapNormalizer:
             rng = np.random.default_rng(0)
             return rng.random((100, 3)).tolist()
         #
-        if categorical:
-            return ColorCONST.DEFAULT_CATEGORICAL
-        #
-        return ColorCONST.DEFAULT_CONTINUOUS
+        return ColorCONST.DEFAULT_CATEGORICAL if categorical else ColorCONST.DEFAULT_CONTINUOUS
 
     def _dataframe_to_mapping(self, cmap: DataFrame) -> Mapping[str, ColorType | np.ndarray]:
         """Convert a DataFrame with 'color' and value columns into a mapping.
@@ -420,19 +417,6 @@ class ColorMapNormalizer:
         return np.asarray(self._color_rgbs(), dtype=float)
 
 
-def _safe_compute(value: da.Array | np.ndarray) -> np.ndarray:
-    """Compute the value if it is a Dask collection, otherwise return as is.
-
-    Args:
-        value: A Dask array or NumPy array.
-
-    Returns:
-        The computed NumPy array if the input was a Dask array, otherwise
-        the original NumPy array.
-    """
-    return value.compute() if is_dask_collection(value) else value
-
-
 class DataFrameColorMapNormalizer:
     """Compatibility facade for spatial colormap handling."""
 
@@ -441,61 +425,63 @@ class DataFrameColorMapNormalizer:
         cmap: ColorInputType | None = None,
         column: str | None = None,
         data_df: DataFrame | None = None,
-        plotting_backend: str | plotconst.PlotBackend = plotconst.PlotBackend.GEOPANDAS,
+        plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
         *,
         categorical: bool = True,
+        categories: Sequence[str | int | float] | None = None,
     ) -> None:
         self.cmap = cmap
         self._column = column
         self._data_df = data_df
         self._plotting_backend = plotting_backend
-        self._categorical = _safe_compute(_safe_compute(categorical))
-        self._values = self._values_from_column()
+        self._categorical = categorical
+        self._values = self._values_from_column(categories)
 
-    def _values_from_column(self) -> tuple:
+    def _values_from_column(self, categories: Sequence[str | int | float] | None) -> tuple:
         """Get unique values from the specified column in the data DataFrame."""
-        if self._column is None or self._column == "index":
-            return None
-        df = self._data_df.rename(columns=str.lower)
-        col = self._column.lower()
+        categories = categories if categories is None else tuple(categories)
 
-        values = df[col]
+        if (
+            categories is not None
+            or self._column is None
+            or self._column == "index"
+            or not self._categorical
+        ):
+            return categories
 
-        if isinstance(values.dtype, CategoricalDtype):
-            # Dask categoricals may have unknown categories until computed.
-            if is_dask_collection(values) and not values.cat.known:
-                values = values.cat.as_known()
+        is_discrete, categories = _is_discrete(
+            self._data_df, col=self._column, return_categories=True
+        )
+        if not (not is_discrete or bool(categories)):
+            msg = (
+                f"Column {self._column!r} is categorical but has no non-null unique values. "
+                "Please check the column data or column filters."
+            )
+            raise ValueError(msg)
 
-            categories = values.cat.categories
-            categories = _safe_compute(categories)
+        if is_discrete != self._categorical:
+            msg = (
+                f"Column {self._column!r} is {'categorical' if is_discrete else 'continuous'}, "
+                f"but categorical={self._categorical!r} was requested. "
+                "Please check the column data or adjust the categorical flag."
+            )
+            raise ValueError(msg)
 
-            return tuple(categories.tolist())
-
-        uniques = values.dropna().unique()
-        uniques = _safe_compute(uniques)
-
-        return tuple(sorted(uniques.tolist()))
+        return categories
 
     def _n_colors(self) -> int | None:
         """Determine the number of colors needed from values or column."""
-        if not self._categorical:
-            return None
-        if self._values is not None:
-            values = _safe_compute(self._values)
-            return len(values)
-
-        if self._column is not None:
-            values = self._data_df[self._column]
-            return int(_safe_compute(values.nunique()))
-
-        return int(_safe_compute(self._data_df.index.size))
+        return None if not self._categorical or self._values is None else len(self._values)
 
     def validate_cmap(self) -> None:
         """Validate and export the colormap for the configured backend."""
-        if self._column is None and isinstance(self.cmap, Mapping | DataFrame):
+        if (self._column is None or not self._categorical) and isinstance(
+            self.cmap, Mapping | DataFrame
+        ):
             msg = (
                 f"cmap={self.cmap!r} is a mapping or dataframe. A 'column' "
-                f"must be provided, but got column={self._column!r}."
+                f"must be provided and the requested cmap must be categorical, "
+                f"but got column={self._column!r} with categorical={self._categorical!r}."
             )
             raise ValueError(msg)
         #
@@ -507,15 +493,15 @@ class DataFrameColorMapNormalizer:
             column_name=self._column,
         )
         #
-        if self._plotting_backend == plotconst.PlotBackend.GEOPANDAS:
+        if self._plotting_backend == PlotBackend.GEOPANDAS:
             return normalizer.to_geopandas()
-        if self._plotting_backend == plotconst.PlotBackend.DATASHADER:
+        if self._plotting_backend == PlotBackend.DATASHADER:
             return normalizer.to_datashader()
-        if self._plotting_backend == plotconst.PlotBackend.BOKEH:
+        if self._plotting_backend == PlotBackend.BOKEH:
             return normalizer.to_bokeh()
         msg = (
             f"Unsupported plotting_backend={self._plotting_backend!r}. "
-            f"Supported backends are: {[b.value for b in plotconst.PlotBackend]}."
+            f"Supported backends are: {[b.value for b in PlotBackend]}."
         )
         raise ValueError(msg)
 
@@ -524,7 +510,7 @@ def validate_dataframe_cmap(
     cmap: ColorInputType | None = None,
     column: str | None = None,
     data_df: DataFrame | None = None,
-    plotting_backend: str | plotconst.PlotBackend = plotconst.PlotBackend.GEOPANDAS,
+    plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
     *,
     categorical: bool = True,
 ) -> str | list | mcolors.Colormap | dict[str, Any]:

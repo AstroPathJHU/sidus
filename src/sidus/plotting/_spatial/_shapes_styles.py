@@ -18,6 +18,7 @@ from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
+from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
@@ -58,8 +59,9 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     classification_kwds: dict[str, Any] = field(default_factory=dict)
     """
-    Classifier-specific keyword arguments forwarded to
-    :func:`mapclassify.classify` (e.g. ``pct`` for ``"percentiles"``).
+    Classifier-specific keyword arguments forwarded to :func:`mapclassify.classify`
+
+    For example, `pct` for `"percentiles"`.
     """
     cmap: str | Colormap | None = None
     """
@@ -69,20 +71,21 @@ class SpatialObjectStyle(SpatialStyleBase):
 
         - a list of colors
         - a valid color map
-        - the name of a valid ``matplotlib`` colormap
-        - a mapping with keys for ``column`` categories and values
-            specifying the colors
+        - the name of a valid `matplotlib` colormap
+        - a mapping with keys for `column` categories and values specifying the colors
         - a :class:`~pandas.DataFrame` with a color column and a column
-            the same name as ``column`` input for the categories.
+            the same name as `column` input for the categories.
 
     """
-    column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = field(
-        default=None
+    column: InitVar[str | Projection | Predicate | Mapping[str, Any] | list | tuple | None] = (
+        field(default=None)
     )
     """
     Optional column name to use for coloring shape elements.
     """
-    where: str | Predicate | Mapping[str, Any] | list | tuple | None = field(default=None)
+    where: InitVar[str | Predicate | Mapping[str, Any] | list | tuple | None] = field(
+        default=None
+    )
     """
     Optional set of where filters to apply to the shape data.
 
@@ -99,6 +102,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Threshold for number of geometries to switch to datashader
     """
+    categories: list[str] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
         if self.column is not None or self.where is not None:
@@ -106,7 +110,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         self.column = self.where = None
         self.resolve_column()
 
-    def _get_filter_label(self, where: Where) -> str:
+    def _get_filter_label(self, where: Where) -> str | None:
         """Get a label for a filter based on its column."""
         column = ", ".join(Query(where=where).get_labels("where")) or None
         sub_values = where.value
@@ -119,11 +123,11 @@ class SpatialObjectStyle(SpatialStyleBase):
         else:
             values_str = str(sub_values)
         #
-        return f"{column}: {values_str}"
+        return values_str if column is None else f"{column}: {values_str}"
 
     def plot_title(
         self, elements: list[ShapesElement], samples: list[str] | None = None
-    ) -> str:
+    ) -> str | None:
         """The title for a plot based on the elements being plotted.
 
         Uses the input values to create a descriptive title based on input
@@ -146,17 +150,19 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column and column is not None:
+            if column is not None:
                 column_label = _get_std_title(", ".join(map(str, column)))
                 ganno_label += f" -\n color by: {column_label}"
             #
             if where is not None:
                 ganno_label += "; filtered on: "
-                filter_labels = [
+                _labels = [
                     self._get_filter_label(group_set)
                     for group_set in walk_filtered(where, Where)
                 ]
-                ganno_label += _get_std_title("; ".join(filter_labels))
+                ganno_label += _get_std_title(
+                    "; ".join([label for label in _labels if label is not None])
+                )
             #
             plot_name.append(ganno_label)
         #
@@ -164,6 +170,23 @@ class SpatialObjectStyle(SpatialStyleBase):
             plot_name.append(f"Sample ID: {samples}")
         #
         return "\n".join(plot_name) if plot_name else None
+
+    def resolve_cmap(self, anno: GeoDataFrame | dd.DataFrame) -> None:
+        """Sets up defaults for the colors of all elements.
+
+        Either color or column can be used, color supercedes.
+
+        If 'color' input is passed, will plot colors normally.
+        Otherwise use 'tab10' colormap, also enables use of a list of colors.
+        """
+        return validate_dataframe_cmap(
+            cmap=self.cmap,
+            column=self.resolved_column,
+            data_df=anno,
+            plotting_backend=self.backend,
+            categorical=self.categorical,
+            categories=self.categories,
+        )
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -178,8 +201,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     def resolve_column(self) -> None:
         """Resolve the column name for coloring shape elements."""
         # parsed initially by style._merge_dicts in style.from_element
-        column_filter = self.query.labels
-        self.resolved_column = column_filter[0] if column_filter else None
+        self.resolved_column = self.query.labels[0] if self.query.labels else None
 
 
 @dataclass(repr=False)
@@ -311,23 +333,20 @@ class GeomStyle(ShapeStyle):
     """
     Lower bound of the color scale when coloring shapes by a continuous column.
 
-    When ``None``, the scale starts at the column's minimum value. Fills and
+    When `None`, the scale starts at the column's minimum value. Fills and
     their boundary outlines share the same limits.
     """
     vmax: float | None = None
     """
     Upper bound of the color scale when coloring shapes by a continuous column.
 
-    When ``None``, the scale ends at the column's maximum value. Fills and
+    When `None`, the scale ends at the column's maximum value. Fills and
     their boundary outlines share the same limits.
     """
 
     # pylint: disable=arguments-differ
     def __post_init__(
-        self,
-        as_datashader: bool,
-        as_geopandas: bool,
-        legend_kwargs: Mapping[str, Any],
+        self, as_datashader: bool, as_geopandas: bool, legend_kwargs: Mapping[str, Any]
     ) -> None:
         super().__post_init__(as_datashader, as_geopandas)
         legend_kwds = {"legend": self.legend, **legend_kwargs, **self.legend_kwds}
@@ -341,7 +360,7 @@ class GeomStyle(ShapeStyle):
         """Hook for point-like geometry styles to resolve marker sizes.
 
         Returns the frame unchanged; point-like subclasses return a shallow
-        copy carrying resolved geometry instead of mutating ``data``.
+        copy carrying resolved geometry instead of mutating `data`.
         """
         return data
 
@@ -431,7 +450,7 @@ class PointsGeomStyle(GeomStyle):
     """
     Marker size for point-like geometry elements.
 
-    If ``None`` and a radius column is present, geometries are buffered by the
+    If `None` and a radius column is present, geometries are buffered by the
     scaled radius rather than passing a marker size to geopandas.
     """
     markerscaling: float = 1.0
@@ -442,10 +461,10 @@ class PointsGeomStyle(GeomStyle):
     """
     Whether to use the radius column for point-like geometry elements.
 
-    If ``True`` and a radius column is present, geometries are buffered by the
-    scaled radius rather than passing a marker size to geopandas. If ``False``,
+    If `True` and a radius column is present, geometries are buffered by the
+    scaled radius rather than passing a marker size to geopandas. If `False`,
     the radius column is scaled by the markerscaling factor instead. Setting as
-    ``False`` will plot as points vs polygons, this improves performance but
+    `False` will plot as points vs polygons, this improves performance but
     the size will not scale with the coordinate system.
     """
 
@@ -484,10 +503,10 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     """
     Whether to use the radius column for cell point elements.
 
-    If ``True`` and a radius column is present, geometries are buffered by the
-    scaled radius rather than passing a marker size to geopandas. If ``False``,
+    If `True` and a radius column is present, geometries are buffered by the
+    scaled radius rather than passing a marker size to geopandas. If `False`,
     the radius column is scaled by the markerscaling factor instead. Setting as
-    ``False`` will plot as points vs polygons, this improves performance but
+    `False` will plot as points vs polygons, this improves performance but
     the size will not scale with the coordinate system.
     """
 
@@ -600,10 +619,10 @@ class DatashaderStyle(ShapeStyle):
     """
     Maximum opacity for shaded data.
 
-    A value up to ``1.0`` is an opacity fraction and scales onto datashader's
-    ``0``-``255`` range, so ``1`` is fully opaque and ``0.5`` is half. A value
-    above ``1`` is a datashader opacity and is cast to an integer. Values
-    outside ``[0, 255]`` raise :class:`~.AlphaRangeError`.
+    A value up to `1.0` is an opacity fraction and scales onto datashader's
+    `0`-`255` range, so `1` is fully opaque and `0.5` is half. A value
+    above `1` is a datashader opacity and is cast to an integer. Values
+    outside `[0, 255]` raise :class:`~.AlphaRangeError`.
     """
     min_alpha: float = 40
     """
@@ -722,8 +741,8 @@ class DatashaderStyle(ShapeStyle):
     def _to_datashader_alpha(self, name: str, value: float) -> int:
         """Read one opacity input in the unit its own value implies.
 
-        The unit follows the value, so an ``int`` and a ``float`` of the same
-        magnitude mean the same opacity. Datashader's raw ``1`` is unreachable
+        The unit follows the value, so an `int` and a `float` of the same
+        magnitude mean the same opacity. Datashader's raw `1` is unreachable
         as a result; it is indistinguishable from a fully opaque fraction.
         """
         if not 0 <= value <= self.MAX_ALPHA:

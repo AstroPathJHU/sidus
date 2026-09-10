@@ -6,11 +6,12 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+import dask.array as da
 import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 from dask import is_dask_collection
-from geopandas import GeoDataFrame
+from geopandas import GeoDataFrame, GeoSeries
 from numpy.random import MT19937, SeedSequence
 from numpy.random import RandomState as NumpyRand
 from packaging.version import Version
@@ -60,9 +61,7 @@ def _as_2d(arr: float | list | tuple | np.ndarray, dtype: type | None = None) ->
             is inferred from the input array.
     """
     arr = np.asarray(arr, dtype=dtype)
-    if arr.ndim == 0 or arr.size == 1:
-        return np.repeat(arr, 2)
-    return arr
+    return np.repeat(arr, 2) if arr.ndim == 0 or arr.size == 1 else arr
 
 
 def _is_seq(value: Any) -> bool:
@@ -99,19 +98,171 @@ def _as_list(value: Any, *, allow_none: bool = False) -> list:
     return list(value) if _is_seq(value) else [value]
 
 
-def _series_to_category(series: pd.DataFrame | pd.Series, col: str | None = None) -> pd.Series:
+def _safe_compute(value: da.Array | np.ndarray) -> np.ndarray:
+    """Compute the value if it is a Dask collection, otherwise return as is.
+
+    Args:
+        value: A Dask array or NumPy array.
+
+    Returns:
+        The computed NumPy array if the input was a Dask array, otherwise
+        the original NumPy array.
+    """
+    return value.compute() if is_dask_collection(value) else value
+
+
+class SeriesUtils:
+    """Utility methods for working with pandas, dask, and geopandas Series."""
+
+    def __init__(
+        self,
+        data: pd.DataFrame | dd.DataFrame | GeoDataFrame | pd.Series | dd.Series | GeoSeries,
+        col: str | None = None,
+        *,
+        dropna: bool = False,
+    ) -> None:
+        self.data = data
+        self.col = col
+        self.dropna = dropna
+        self._series_item: pd.Series | dd.Series | GeoSeries | None = None
+
+    @property
+    def _series(self) -> pd.Series | dd.Series | GeoSeries:
+        """Return the series corresponding to the column if data is a DataFrame."""
+        if self._series_item is not None:
+            return self._series_item
+        if isinstance(self.data, pd.Series | dd.Series | GeoSeries):
+            self._series_item = self.data.dropna() if self.dropna else self.data
+            return self._series_item
+        if self.col is None or self.col not in self.data.columns:
+            msg = (
+                f"Invalid column name {self.col}: Column name must be "
+                "provided when input is a DataFrame and it must exist."
+            )
+            raise ValueError(msg)
+        self._series_item = (
+            self.data[self.col].dropna() if self.dropna else self.data[self.col]
+        )
+        return self._series_item
+
+    @property
+    def is_discrete_dtype(self) -> bool:
+        """Check if the series has a discrete dtype."""
+        return isinstance(self._series.dtype, pd.CategoricalDtype) or is_string_dtype(
+            self._series.dtype
+        )
+
+    def to_category(
+        self, categories: list[str] | None = None, *, as_string: bool = True
+    ) -> pd.Series | dd.Series | GeoSeries:
+        """Convert the series to a categorical type if not already done."""
+        if isinstance(self._series.dtype, pd.CategoricalDtype):
+            return self._series
+        series = self._series.astype(str) if as_string else self._series
+        return (
+            series.astype("category")
+            if categories is None
+            else series.astype(pd.CategoricalDtype(categories))
+        )
+
+    def _make_categories_known(self) -> pd.Series | GeoSeries | dd.Series:
+        """Convert a dask series to known categories if it is categorical and unknown."""
+        if (
+            is_dask_collection(self._series)
+            and isinstance(self._series.dtype, pd.CategoricalDtype)
+            and not self._series.cat.known
+        ):
+            return self._series.cat.as_known()
+
+        return self._series
+
+    def _is_discrete_from_dtype(self, *, return_n: bool, return_categories: bool) -> bool:
+        """Check if the series is discrete based on its dtype."""
+        if not return_n and not return_categories:
+            return self.is_discrete_dtype
+        categories = (
+            _safe_compute(self._series.unique()).tolist() if return_categories else None
+        )
+        if not return_n:
+            return self.is_discrete_dtype, categories
+        n = (
+            _safe_compute(int(self._series.nunique(dropna=False)))
+            if categories is None
+            else len(categories)
+        )
+        return (
+            (self.is_discrete_dtype, n, categories)
+            if return_categories
+            else (self.is_discrete_dtype, n)
+        )
+
+    def _categories_and_count_from_nunique(
+        self, nunique: int, *, return_categories: bool
+    ) -> list[str] | None:
+        """Return the categories if the series is discrete based on its number of unique values."""
+        if not is_dask_collection(self._series):
+            count = int(self._series.nunique(dropna=False))
+            return (
+                self._series.unique().tolist()
+                if count < nunique and return_categories
+                else None
+            ), count
+        #
+        categories = self._series.unique().head(nunique, npartitions=-1, compute=False)
+        computed_categories = categories.compute().tolist()
+        return computed_categories, len(computed_categories)
+
+    def _is_discrete_from_nunique(
+        self, nunique: int, *, return_n: bool, return_categories: bool
+    ) -> bool:
+        """Check if the series is discrete based on its number of unique values."""
+        categories, count = self._categories_and_count_from_nunique(
+            nunique, return_categories=return_categories
+        )
+        discrete = count < nunique
+        if not return_n and not return_categories:
+            return discrete
+        if return_n and return_categories:
+            return (discrete, count, categories if discrete else None)
+        return (discrete, count) if return_n else (discrete, categories if discrete else None)
+
+    def is_discrete(
+        self, nunique: int = 50, *, return_n: bool = False, return_categories: bool = False
+    ) -> bool:
+        """Determine if the series contains discrete values.
+
+        A series is considered discrete if it is categorical, string, or has a
+        small number of unique values.
+        """
+        if self.is_discrete_dtype:
+            return self._is_discrete_from_dtype(
+                return_n=return_n, return_categories=return_categories
+            )
+        return self._is_discrete_from_nunique(
+            nunique=nunique, return_n=return_n, return_categories=return_categories
+        )
+
+
+def _series_to_category(
+    series: pd.DataFrame | pd.Series,
+    col: str | None = None,
+    categories: list[str] | None = None,
+    *,
+    as_string: bool = True,
+) -> pd.Series:
     """Convert a series to category if not already done."""
-    if isinstance(series, pd.DataFrame):
-        series = series.iloc[:, 0] if col is None else series[col]
-    if not isinstance(series.dtype, pd.CategoricalDtype):
-        return series.astype(str).astype("category")
-    return series
+    return SeriesUtils(series, col).to_category(categories, as_string=as_string)
 
 
-def _column_to_category(df: pd.DataFrame, col: str | None = None) -> None:
+def _column_to_category(
+    df: pd.DataFrame,
+    col: str | None = None,
+    categories: list[str] | None = None,
+    *,
+    as_string: bool = True,
+) -> None:
     """Convert a data frame column to category if not already done."""
-    if col in df.columns and not isinstance(df[col].dtype, pd.CategoricalDtype):
-        df[col] = df[col].astype(str).astype("category")
+    df[col] = _series_to_category(df, col, categories, as_string=as_string)
 
 
 def _is_discrete(
@@ -120,48 +271,17 @@ def _is_discrete(
     col: str | None = None,
     *,
     return_n: bool = False,
-) -> bool | tuple[bool, int]:
+    return_categories: bool = False,
+    dropna: bool = False,
+) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
     """Determine if a pandas or dask series contains discrete values.
 
     A column is considered discrete if it is categorical, string, or has a
     small number of unique values.
     """
-    if isinstance(series, (pd.DataFrame, dd.DataFrame)):
-        series = series.iloc[:, 0] if col is None else series[col]
-    #
-    if isinstance(series.dtype, pd.CategoricalDtype) or is_string_dtype(series):
-        return (True, 0) if return_n else True
-    #
-    n_unique = series.nunique()
-    if is_dask_collection(n_unique):
-        n_unique = n_unique.compute()
-    #
-    is_discrete = bool(n_unique < nunique)
-    return (is_discrete, n_unique) if return_n else is_discrete
-
-
-def _categorical_col_to_df(
-    df: pd.DataFrame,
-    series: pd.DataFrame | pd.Series | np.ndarray,
-    nunique: int = 50,
-    col_name: str = "color",
-) -> None:
-    """Add a column to a DataFrame and type as category if discrete.
-
-    Args:
-        df: The DataFrame containing the column.
-        series: The series or ndarray to add as a column.
-        nunique: The number of unique values to consider for discrete
-            categorization.
-        col_name: The name of the column to add.
-
-    Returns:
-        The DataFrame with the specified column converted to the target dtype.
-    """
-    if isinstance(series, np.ndarray):
-        df[col_name] = series
-    elif _is_discrete(series, nunique=nunique):
-        df[col_name] = _series_to_category(series)
+    return SeriesUtils(series, col, dropna=dropna).is_discrete(
+        nunique=nunique, return_n=return_n, return_categories=return_categories
+    )
 
 
 def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:

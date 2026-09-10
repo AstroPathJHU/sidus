@@ -11,7 +11,6 @@ import datashader.transfer_functions as tf
 import mapclassify
 import numpy as np
 import pandas as pd
-from dask import is_dask_collection
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
@@ -39,8 +38,8 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.shared._constants import plotconst
+from sidus.shared._enums import PlotBackend
 from sidus.shared._features import Annotation, Cell, SpatialFeatureType, Spot
-from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
     apply_transforms_to_geodataframe,
@@ -55,16 +54,34 @@ from sidus.utils._spatial import (
     bbox_from_points_model,
     bbox_from_shapes_model,
 )
-from sidus.utils._utils import _column_to_category, _is_discrete
+from sidus.utils._utils import (
+    _column_to_category,
+    _get_index_name,
+    _is_discrete,
+    _safe_compute,
+)
 
 
 class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     """Class for plotting the shapes as geometries."""
 
+    _cmap: Colormap | None = None
+
     def resolve_data_values(self) -> GeoDataFrame:
         """Apply coordinate transformation to data values for geopandas."""
+        data = (
+            self.data.dropna(subset=[self.style.resolved_column])
+            if self.style.resolved_column
+            else self.data
+        )
+        #
+        if self.style.categorical:
+            _column_to_category(
+                data, self.style.resolved_column, self.style.categories, as_string=False
+            )
+        #
         return apply_transforms_to_geodataframe(
-            self.style.resolve_geometries(self.data),
+            self.style.resolve_geometries(data),
             self.plot_context.context.coordinate_system,
         )
 
@@ -148,8 +165,11 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     def render(self) -> None:
         """Plot the geometries on the axis."""
         data = self.resolve_data_values()
+        #
         if data.empty:
             return
+        #
+        self._cmap = self.style.resolve_cmap(data)
         # plot the geometries
         data.plot(ax=self.plot_context.ax, **self.style.to_kwargs())
         self._plot_boundaries(data)
@@ -291,6 +311,12 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         data = self.TRANSFORMER[type(data)](data, self.plot_context.context.coordinate_system)
         if self.style.resolved_column:
             data = data.dropna(subset=[self.style.resolved_column])
+        #
+        if self.style.categorical:
+            _column_to_category(
+                data, self.style.resolved_column, self.style.categories, as_string=False
+            )
+        #
         self._resolve_cache_keys(data)
         return data
 
@@ -321,6 +347,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         data = self.resolve_data_values()
         if self.n_points is None or self.n_points == 0:
             return
+        self._cmap = self.style.resolve_cmap(data)
         agg_function = self.style.get_agg_func(data)
         # Create Datashader canvas and apply aggregation
         canvas = self._get_canvas()
@@ -370,26 +397,8 @@ class AnnotatedRendererFactory:
     def _classify_column(self, ganno: GeoDataFrame) -> GeoDataFrame:
         """Classify the resolved colour column with ``style.scheme``, if requested.
 
-        Runs mapclassify's functional ``classify`` interface on the resolved
-        colour column and swaps ``resolved_column`` to the per-observation
-        class ids, materialized as an ordered categorical whose category
-        order is bin order. Categories are the classifier's own bin edges,
-        which mapclassify guarantees unique; the range text a legend shows
-        travels separately as a default ``legend_kwds["labels"]``, following
-        geopandas' own split between plotted values and legend text, so
-        classes whose ranges format identically at the display precision
-        cannot collide into one category. Missing values classify to a
-        missing category, matching how the source column already renders.
-        The classification always wins over the discreteness decision that
-        follows, even against an explicit ``categorical=False``. A no-op
-        when no scheme is set or no column is resolved, so an explicit
-        colour already superseding the column stays inert. Assigns the
-        derived column onto ``ganno`` directly, relying on the caller
-        already handing over a per-render copy rather than the handler's
-        own frame.
-
-        Returns:
-            ``ganno``, unchanged or carrying the derived column.
+        Runs `mapclassify.classify` on the resolved colour column setting a new
+        `resolved_column`, as an ordered categorical by bin edges.
         """
         if self.style.scheme is None or self.style.resolved_column is None:
             return ganno
@@ -408,6 +417,9 @@ class AnnotatedRendererFactory:
             raise SchemeNonNumericColumnError(self.style.resolved_column, self.style.scheme)
         #
         notna = column.notna().to_numpy()
+        if not notna:
+            return ganno
+        #
         classifier_kwds = {"k": self.style.k, **self.style.classification_kwds}
         classifier_kwds = {k: v for k, v in classifier_kwds.items() if v is not None}
         classifier = mapclassify.classify(
@@ -429,51 +441,28 @@ class AnnotatedRendererFactory:
         return ganno
 
     def _is_discrete(
-        self, ganno: GeoDataFrame | dd.DataFrame, *, return_n: bool = False
-    ) -> bool | tuple[bool, int]:
+        self, anno: GeoDataFrame | dd.DataFrame
+    ) -> tuple[bool, list[str] | None, bool]:
         #
         if self.style.resolved_column is None:
-            return (False, None) if return_n else False
+            return False, None
         #
+        if self.style.categorical is None:
+            discrete, categories = _is_discrete(
+                anno, col=self.style.resolved_column, return_categories=True, dropna=True
+            )
+            return discrete, categories, (not discrete or bool(categories))
+        #
+        values = anno[self.style.resolved_column]
         if self.style.categorical is True:
-            return self.style.categorical, None if return_n else True
+            categories = _safe_compute(values.dropna().unique()).to_list()
+            return self.style.categorical, categories, bool(categories)
         #
-        if self.style.categorical is False:
-            if not return_n:
-                return self.style.categorical
-            n_unique = ganno[self.style.resolved_column].nunique()
-            if is_dask_collection(n_unique):
-                n_unique = n_unique.compute()
-            return self.style.categorical, n_unique
-        #
-        return _is_discrete(ganno[self.style.resolved_column], return_n=return_n)
+        return self.style.categorical, None, _safe_compute(values.notnull().any())
 
-    def _resolve_cmap(
-        self, ganno: GeoDataFrame | dd.DataFrame, backend: str, *, discrete: bool = True
-    ) -> None:
-        """Sets up defaults for the colors of all elements.
-
-        Either color or column can be used, color supercedes.
-
-        If 'color' input is passed, will plot colors normally.
-        Otherwise use 'tab10' colormap, also enables use of a list of colors.
-        """
-        if backend == plotconst.PlotBackend.GEOPANDAS and self.style.color is not None:
-            return
-        #
-        self.style.cmap = validate_dataframe_cmap(
-            cmap=self.style.cmap,
-            column=self.style.resolved_column,
-            data_df=ganno,
-            plotting_backend=backend,
-            categorical=discrete,
-        )
-
-    def _resolve_datashader_style(
-        self, *, discrete: bool
-    ) -> DatashaderStyle | DiscreteDatashaderStyle:
+    def _resolve_datashader_style(self) -> DatashaderStyle | DiscreteDatashaderStyle:
         """Resolve style for datashader plotting."""
-        return DiscreteDatashaderStyle if discrete else DatashaderStyle
+        return DiscreteDatashaderStyle if self.style.categorical else DatashaderStyle
 
 
 class ShapesRendererFactory(AnnotatedRendererFactory):
@@ -493,7 +482,9 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     ) -> None:
         super().__init__(shapes, plot_context, style)
 
-    def _get_shape_key(self, ganno: GeoDataFrame) -> tuple[GeoDataFrame, str]:
+    def _get_shape_key(
+        self, ganno: GeoDataFrame
+    ) -> tuple[str | None, SpatialFeatureType | None]:
         """Checks if geometries fall into a category which has default settings saved.
 
         Cell geometeries are identified by having a "cellid" or "cell_id" column,
@@ -501,12 +492,12 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         having a "spotid" or "spot_id" column. All other shapes fallback to the
         defualt settings. This is a case sensitive check.
         """
-        gcols = ganno.columns
+        data_keys = [*_get_index_name(ganno), *ganno.columns]
         for default_type in (Annotation, Cell, Spot):
             for key in default_type.instance_ids:
-                if key in gcols:
-                    return ganno[ganno[key].notna()].copy(), default_type.feature_type
-        return ganno.copy(), None
+                if key in data_keys:
+                    return key, default_type.feature_type
+        return None, None
 
     def _update_shapes_style(self, element_id: str, shape_type: str) -> None:
         """Update style and optionally re-resolve image properties."""
@@ -526,25 +517,22 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         )
 
     def _resolve_column_for_shapes(
-        self, ganno: GeoDataFrame, shape_type: SpatialFeatureType
+        self, shape_key: str | None, shape_type: SpatialFeatureType | None
     ) -> None:
         """Resolve column for shapes based on shape type."""
         self.style.resolve_column()
-        column = self.style.resolved_column if self.style.color is None else None
         #
         if (
             shape_type == Annotation.feature_type
             and self.style.color is None
-            and column is None
+            and self.style.resolved_column is None
         ):
-            for key in Annotation.instance_ids:
-                if key in ganno.columns:
-                    column = key
-        #
-        self.style.resolved_column = column
+            self.style.resolved_column = shape_key
+        elif self.style.color is not None:
+            self.style.resolved_column = None
 
     def _resolve_geopandas_style(
-        self, ganno: GeoDataFrame, shape_type: str
+        self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
     ) -> (
         GeomStyle
         | AnnoGeomsStyle
@@ -573,53 +561,41 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         self, element_id: str, ganno: GeoDataFrame
     ) -> GeometryRenderer | DatashaderRenderer | None:
         """Resolve shape key, style, and merged kwargs for one element."""
-        shape_clone, shape_type = self._get_shape_key(ganno)
+        shape_key, shape_type = self._get_shape_key(ganno)
         #
         self._update_shapes_style(element_id, shape_type)
-        self._resolve_column_for_shapes(shape_clone, shape_type)
-        #
-        if (
-            self.style.resolved_column is not None
-            and shape_clone[self.style.resolved_column].isnull().all()
-        ):
-            return None
-        #
-        shape_clone = self._classify_column(shape_clone)
+        self._resolve_column_for_shapes(shape_key, shape_type)
         #
         if self.style.backend == "auto":
             if (
-                len(shape_clone.index) >= self.style.datashader_threshold
+                len(ganno.index) >= self.style.datashader_threshold
                 and self.style.scheme is None
             ):
-                self.style.backend = plotconst.PlotBackend.DATASHADER
+                self.style.backend = PlotBackend.DATASHADER
             else:
-                self.style.backend = plotconst.PlotBackend.GEOPANDAS
+                self.style.backend = PlotBackend.GEOPANDAS
         #
-        discrete = self._is_discrete(shape_clone)
+        self.style.categorical, self.style.categories, has_values = self._is_discrete(ganno)
+        if not has_values:
+            return None
         #
-        if self.style.backend == plotconst.PlotBackend.GEOPANDAS:
-            if discrete:
-                _column_to_category(shape_clone, self.style.resolved_column)
-            self._resolve_cmap(shape_clone, self.style.backend, discrete=discrete)
-            #
-            style_cls = self._resolve_geopandas_style(shape_clone, shape_type)
+        if self.style.backend == PlotBackend.GEOPANDAS:
+            style_cls = self._resolve_geopandas_style(ganno, shape_type)
             render_cls = GeometryRenderer
             self.style.kwargs["legend_cls"] = (
-                DiscreteGeomLegend if discrete else ContinuousGeomLegend
+                DiscreteGeomLegend if self.style.categorical else ContinuousGeomLegend
             )
-        elif self.style.backend == plotconst.PlotBackend.DATASHADER:
-            #
-            style_cls = self._resolve_datashader_style(discrete=discrete)
+        elif self.style.backend == PlotBackend.DATASHADER:
+            style_cls = self._resolve_datashader_style()
             render_cls = DatashaderRenderer
-            self._resolve_cmap(shape_clone, self.style.backend, discrete=discrete)
-            #
         else:
             msg = f"Unsupported backend '{self.style.backend}' for shapes plotting."
             raise ValueError(msg)
         #
         style = style_cls.from_inputs(**self.style.style_update_kwargs())
         style.resolved_column = self.style.resolved_column
-        return render_cls(shape_clone, style, self.plot_context)
+        style.categories = self.style.categories
+        return render_cls(ganno, style, self.plot_context)
 
 
 class PointsRendererFactory(AnnotatedRendererFactory):
@@ -656,26 +632,11 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         self._update_points_style(element_id)
         self.style.resolve_column()
         #
-        discrete, n = self._is_discrete(panno, return_n=True)
-        series = panno[self.style.resolved_column] if discrete else None
+        self.style.categorical, self.style.categories, has_values = self._is_discrete(panno)
+        if not has_values:
+            return None
         #
-        if not discrete:
-            if n == 0:
-                return None
-        elif isinstance(series.dtype, CategoricalDtype) and series.cat.known:
-            if series.isnull().all().compute():
-                return None
-        else:
-            categories = sorted(series.dropna().unique().compute().tolist())
-            if not categories:
-                return None
-            retyped = panno.copy()
-            retyped[self.style.resolved_column] = series.astype(CategoricalDtype(categories))
-            panno = retyped
-
-        #
-        self._resolve_cmap(panno, plotconst.PlotBackend.DATASHADER, discrete=discrete)
-        #
-        style_cls = self._resolve_datashader_style(discrete=discrete)
+        style_cls = self._resolve_datashader_style()
         style = style_cls.from_inputs(**self.style.style_update_kwargs())
+        style.categories = self.style.categories
         return DatashaderRenderer(panno, style, self.plot_context)
