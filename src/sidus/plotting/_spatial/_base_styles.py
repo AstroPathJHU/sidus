@@ -58,8 +58,9 @@ class SpatialStyleBase:
         based on user-provided inputs, such as default values or style presets.
         """
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        _ = fld_kwargs.pop("resolved_column", None)
-        return cls(**fld_kwargs)
+        init_fields = [fld.name for fld in fields(cls) if not fld.init]
+        init_kwargs = {k: v for k, v in fld_kwargs.items() if k not in init_fields}
+        return cls(**init_kwargs)
 
     @classmethod
     def from_element(

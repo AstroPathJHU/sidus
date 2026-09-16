@@ -40,7 +40,36 @@ class TestGetStdTitle:
         assert _get_std_label(" My Label ", "score") == "my_label_score"
 
 
-class TestPythonUtils:
+class TestAs2d:
+    """Tests for `_as_2d`."""
+
+    @pytest.mark.parametrize(
+        ("arr", "expected"),
+        [
+            pytest.param(3, [3, 3], id="scalar"),
+            pytest.param([3], [3, 3], id="one-element-list"),
+            pytest.param([3, 4], [3, 4], id="two-element-list-passthrough"),
+        ],
+    )
+    def test_broadcasts_scalar_or_one_element_input_to_length_two(self, arr, expected):
+        """Scalar and 1-element inputs are repeated to length 2; 2-element inputs pass through."""
+        out = _as_2d(arr)
+
+        assert out.tolist() == expected
+        assert out.ndim == 1
+
+    def test_dtype_is_inferred_from_input_when_not_given(self):
+        """Without an explicit dtype, the output dtype matches the input."""
+        assert _as_2d([3]).dtype == np.asarray([3]).dtype
+
+    def test_dtype_argument_overrides_inferred_dtype(self):
+        """An explicit dtype is applied to the output array."""
+        out = _as_2d(3, dtype=float)
+
+        assert out.dtype == np.float64
+
+
+class TestSequenceUtils:
     """Tests for internal python helper functions."""
 
     @pytest.mark.parametrize(
@@ -90,14 +119,20 @@ class TestPythonUtils:
         """`allow_none` substitutes `[None]` for None or empty-sequence input."""
         assert _as_list(value, allow_none=allow_none) == expected
 
+
+class TestSeriesUtils:
+    """Tests for utility functions related to pandas Series."""
+
     def test_converts_series_to_category(self):
         """A non-categorical Series is converted to category dtype."""
         out = _series_to_category(pd.Series(["a", "b", "a"]))
         assert isinstance(out.dtype, pd.CategoricalDtype)
 
-        # An already-categorical Series is returned as-is.
+        # An already-categorical Series
         series = pd.Series(["a", "b"]).astype("category")
-        assert _series_to_category(series) is series
+        out = _series_to_category(series)
+        assert isinstance(out.dtype, pd.CategoricalDtype)
+        assert list(out) == ["a", "b"]
 
         # A DataFrame column selected by `col` is converted to category dtype.
         df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
@@ -117,6 +152,57 @@ class TestPythonUtils:
         # A missing column raises a ValueError.
         with pytest.raises(ValueError, match="it must exist"):
             _column_to_category(df.copy(), "missing")
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(["a", "b", "a"], True, id="string"),
+            pytest.param([1, 2, 1, 2], True, id="few-unique-int"),
+            pytest.param(list(range(60)), False, id="many-unique-int"),
+        ],
+    )
+    @pytest.mark.parametrize("as_dask", [False, True], ids=["pandas", "dask"])
+    def test_returns_plain_bool_when_series_backend_varies(self, values, expected, as_dask):
+        """Categorical, string, or few-unique columns are discrete for pandas and dask."""
+        frame = pd.DataFrame({"col": values})
+        if as_dask:
+            frame = dd.from_pandas(frame, npartitions=2)
+        #
+        out = _is_discrete(frame["col"])
+        #
+        assert out is expected
+
+    def test_selects_column_from_dataframe_input(self):
+        """A DataFrame input uses the `col` argument to pick the evaluated column."""
+        values = list(range(60))
+        df = pd.DataFrame({"few": (values[:4] * 15)[:60], "many": values})
+
+        assert _is_discrete(df, col="few") is True
+        assert _is_discrete(df, col="many") is False
+
+
+class TestGetIndexName:
+    """Tests for `_get_index_name`."""
+
+    def test_returns_named_levels_of_pandas_multiindex(self):
+        """Only named MultiIndex levels are returned; unnamed levels are dropped."""
+        index = pd.MultiIndex.from_tuples([(1, "a")], names=["sample", None])
+        df = pd.DataFrame({"v": [1]}, index=index)
+
+        assert _get_index_name(df) == ["sample"]
+
+    def test_returns_dask_index_name(self):
+        """A Dask DataFrame's single index name is returned."""
+        df = pd.DataFrame({"v": [1, 2]}, index=pd.Index([0, 1], name="obs_id"))
+        ddf = dd.from_pandas(df, npartitions=1)
+
+        assert _get_index_name(ddf) == ["obs_id"]
+
+    def test_returns_geodataframe_index_name(self):
+        """A GeoDataFrame's index name is returned like any other pandas index."""
+        gdf = GeoDataFrame({"geometry": [Point(0, 0)]}, index=pd.Index([0], name="cell_id"))
+
+        assert _get_index_name(gdf) == ["cell_id"]
 
 
 @dataclass
@@ -213,66 +299,6 @@ class TestParseDataclassFields:
             _parse_dataclass_fields(object, {"name": "sample"})
 
 
-class TestIsDiscrete:
-    """Tests for `_is_discrete` on pandas and dask series."""
-
-    @pytest.mark.parametrize(
-        ("values", "expected"),
-        [
-            pytest.param(["a", "b", "a"], True, id="string"),
-            pytest.param([1, 2, 1, 2], True, id="few-unique-int"),
-            pytest.param(list(range(60)), False, id="many-unique-int"),
-        ],
-    )
-    @pytest.mark.parametrize("as_dask", [False, True], ids=["pandas", "dask"])
-    def test_returns_plain_bool_when_series_backend_varies(self, values, expected, as_dask):
-        """Categorical, string, or few-unique columns are discrete for pandas and dask."""
-        frame = pd.DataFrame({"col": values})
-        if as_dask:
-            frame = dd.from_pandas(frame, npartitions=2)
-        #
-        out = _is_discrete(frame["col"])
-        #
-        assert out is expected
-
-    def test_selects_column_from_dataframe_input(self):
-        """A DataFrame input uses the `col` argument to pick the evaluated column."""
-        values = list(range(60))
-        df = pd.DataFrame({"few": (values[:4] * 15)[:60], "many": values})
-
-        assert _is_discrete(df, col="few") is True
-        assert _is_discrete(df, col="many") is False
-
-
-class TestAs2d:
-    """Tests for `_as_2d`."""
-
-    @pytest.mark.parametrize(
-        ("arr", "expected"),
-        [
-            pytest.param(3, [3, 3], id="scalar"),
-            pytest.param([3], [3, 3], id="one-element-list"),
-            pytest.param([3, 4], [3, 4], id="two-element-list-passthrough"),
-        ],
-    )
-    def test_broadcasts_scalar_or_one_element_input_to_length_two(self, arr, expected):
-        """Scalar and 1-element inputs are repeated to length 2; 2-element inputs pass through."""
-        out = _as_2d(arr)
-
-        assert out.tolist() == expected
-        assert out.ndim == 1
-
-    def test_dtype_is_inferred_from_input_when_not_given(self):
-        """Without an explicit dtype, the output dtype matches the input."""
-        assert _as_2d([3]).dtype == np.asarray([3]).dtype
-
-    def test_dtype_argument_overrides_inferred_dtype(self):
-        """An explicit dtype is applied to the output array."""
-        out = _as_2d(3, dtype=float)
-
-        assert out.dtype == np.float64
-
-
 class TestZeroPaddedDataframe:
     """Tests for `zero_padded_dataframe`."""
 
@@ -334,30 +360,6 @@ class TestZeroPaddedDataframe:
 
         assert out is df
         assert isinstance(out["group"].dtype, pd.CategoricalDtype)
-
-
-class TestGetIndexName:
-    """Tests for `_get_index_name`."""
-
-    def test_returns_named_levels_of_pandas_multiindex(self):
-        """Only named MultiIndex levels are returned; unnamed levels are dropped."""
-        index = pd.MultiIndex.from_tuples([(1, "a")], names=["sample", None])
-        df = pd.DataFrame({"v": [1]}, index=index)
-
-        assert _get_index_name(df) == ["sample"]
-
-    def test_returns_dask_index_name(self):
-        """A Dask DataFrame's single index name is returned."""
-        df = pd.DataFrame({"v": [1, 2]}, index=pd.Index([0, 1], name="obs_id"))
-        ddf = dd.from_pandas(df, npartitions=1)
-
-        assert _get_index_name(ddf) == ["obs_id"]
-
-    def test_returns_geodataframe_index_name(self):
-        """A GeoDataFrame's index name is returned like any other pandas index."""
-        gdf = GeoDataFrame({"geometry": [Point(0, 0)]}, index=pd.Index([0], name="cell_id"))
-
-        assert _get_index_name(gdf) == ["cell_id"]
 
 
 class TestStratifiedSamplerValidateGroupbyGroups:

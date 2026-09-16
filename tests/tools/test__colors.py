@@ -30,88 +30,38 @@ def _assert_backend_output(
     expected_rgbs: tuple[tuple[float, float, float], ...],
 ) -> None:
     """Assert normalized colors match the requested backend format."""
+    if backend == "datashader":
+        rescaled = [tuple(round(c * 255) for c in rgb) for rgb in expected_rgbs]
+        expected_rgbs = dict(zip(("b", "a"), rescaled, strict=True))
+    if backend == "bokeh":
+        expected_rgbs = [mcolors.to_hex(rgb) for rgb in expected_rgbs]
     if backend == "geopandas":
         assert isinstance(out, mcolors.ListedColormap)
-        np.testing.assert_allclose(out.colors, expected_rgbs)
-        return
-    #
-    if backend == "datashader":
-        assert out == dict(
-            zip(
-                ("a", "b"),
-                [tuple(round(channel * 255) for channel in rgb) for rgb in expected_rgbs],
-                strict=True,
-            )
-        )
-        return
-    #
-    if backend == "bokeh":
-        assert out == [mcolors.to_hex(rgb) for rgb in expected_rgbs]
-        return
-    #
-    if backend == "image":
-        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
-        return
-    #
-    msg = f"Unhandled backend {backend!r}."
-    raise AssertionError(msg)
+    if backend in ("geopandas", "image"):
+        np.testing.assert_allclose(out, expected_rgbs)
+    else:
+        assert out == expected_rgbs
 
 
-CMAP_INPUT_CASES = [
-    pytest.param(
-        pd.DataFrame(
-            {
-                "group": ["b", "a"],
-                "layer": ["b", "a"],
-                "color": ["#0000ff", "#ff0000"],
-            }
-        ),
-        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        id="dataframe",
-    ),
-    pytest.param(
-        "tab10",
-        tuple(mcolors.to_rgb(color) for color in get_cmap("tab10").colors[:2]),
-        id="cmap-string",
-    ),
-    pytest.param(
-        mcolors.ListedColormap(["red", "blue"], name="red_blue"),
-        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        id="matplotlib-colormap",
-    ),
-    pytest.param(["red", "blue"], ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)), id="matplotlib-colors"),
-    pytest.param(
-        [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)],
-        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        id="float-rgb-list",
-    ),
-    pytest.param(
-        ((255, 0, 0), (0, 0, 255)), ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)), id="byte-rgb-tuple"
-    ),
-    pytest.param(
-        np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
-        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        id="float-rgb-array",
-    ),
-]
+@pytest.fixture
+def dataframe_cmap() -> pd.DataFrame:
+    """Return a simple blue-red hex color pair."""
+    return pd.DataFrame(
+        {
+            "group": ["b", "a"],
+            "layer": ["b", "a"],
+            "color": ["#0000ff", "#ff0000"],
+        }
+    )
 
-INTEGER_CMAP_INPUT_CASES = [
-    pytest.param(
-        pd.DataFrame(
-            {
-                "group": [2, 1],
-                "layer": [2, 1],
-                "color": ["#0000ff", "#ff0000"],
-            }
-        ),
-        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        id="dataframe",
-    ),
-    pytest.param(
-        {1: "#ff0000", 2: "#0000ff"}, ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)), id="mapping"
-    ),
-    *CMAP_INPUT_CASES[1:],
-]
+
+def _expected_rgbs(cmap):
+    """Return the expected RGB values for a given cmap input."""
+    return (
+        ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        if not isinstance(cmap, str)
+        else tuple(mcolors.to_rgb(color) for color in get_cmap("tab10").colors[:2])
+    )
 
 
 class TestNormalizeColorValue:
@@ -142,26 +92,60 @@ class TestNormalizeColorValue:
 class TestColorMapNormalizer:
     """Coverage for normalized maps and backend exports."""
 
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_normalize_supported_color_map_input_types(self, cmap, expected_rgbs):
+    @pytest.mark.parametrize("backend", PlotBackend)
+    @pytest.mark.parametrize(
+        "cmap",
+        [
+            pytest.param(
+                pd.DataFrame(
+                    {
+                        "group": ["b", "a"],
+                        "layer": ["b", "a"],
+                        "color": ["#ff0000", "#0000ff"],
+                    }
+                ),
+                id="dataframe",
+            ),
+            pytest.param("tab10", id="cmap-string"),
+            pytest.param(
+                mcolors.ListedColormap(["red", "blue"], name="red_blue"),
+                id="matplotlib-colormap",
+            ),
+            pytest.param(["red", "blue"], id="matplotlib-colors"),
+            pytest.param([(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)], id="float-rgb-list"),
+            pytest.param(((255, 0, 0), (0, 0, 255)), id="byte-rgb-tuple"),
+            pytest.param(np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), id="float-rgb-array"),
+        ],
+    )
+    def test_normalize_supported_color_map_input_types(self, cmap, backend):
         """Supported cmap inputs should normalize to NormalizedColorMaps."""
-        out = ColorMapNormalizer(
-            cmap, values=("a", "b"), n_colors=2, column_name="group"
-        ).normalize()
-        assert out.values == ("a", "b")
+        expected_rgbs = _expected_rgbs(cmap)
+        normalizer = ColorMapNormalizer(
+            cmap, values=("b", "a"), n_colors=2, column_name="group"
+        )
+        out = normalizer.normalize()
+        assert out.values == ("b", "a")
         np.testing.assert_allclose([color.rgb for color in out.colors], expected_rgbs)
 
-    @pytest.mark.parametrize("backend", PlotBackend)
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_export_supported_color_map_input_types_through_all_backends(
-        self, cmap, expected_rgbs, backend
-    ):
-        """Supported cmap inputs should export through every backend."""
-        normalizer = ColorMapNormalizer(
-            cmap, values=("a", "b"), n_colors=2, column_name="group"
-        )
         out = getattr(normalizer, backend.alias)()
-        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
+        if backend == "datashader":
+            rescaled = [tuple(round(c * 255) for c in rgb) for rgb in expected_rgbs]
+            expected_rgbs = dict(zip(("b", "a"), rescaled, strict=True))
+        if backend == "bokeh":
+            expected_rgbs = [mcolors.to_hex(rgb) for rgb in expected_rgbs]
+        if backend == "geopandas":
+            assert isinstance(out, mcolors.ListedColormap)
+            out = out.colors
+        if backend in ("geopandas", "image"):
+            np.testing.assert_allclose(out, expected_rgbs)
+        else:
+            assert out == expected_rgbs
+
+    def test_bokeh_backend_returns_hex_colors(self):
+        """Bokeh backend should return hex colors."""
+        cmap = {"a": "#ff0000", "b": "#0000ff"}
+        out = ColorMapNormalizer(cmap, values=["b", "a"]).to_bokeh()
+        assert out == ["#0000ff", "#ff0000"]
 
     def test_sort_when_mapping_keys_are_not_provided(self):
         """Mapping-backed categories should use sorted keys without values."""
@@ -183,41 +167,29 @@ class TestColorMapNormalizer:
             ColorMapNormalizer(cmap, values=["a", "b", "c"]).normalize()
 
     @pytest.mark.parametrize(
-        ("cmap", "column_name", "match"),
+        ("column_name", "match"),
         [
-            (
-                pd.DataFrame(
-                    {
-                        "group": ["b", "a"],
-                        "layer": ["b", "a"],
-                        "color": ["#0000ff", "#ff0000"],
-                    }
-                ),
-                None,
-                "but got column_name=None",
-            ),
-            (
-                pd.DataFrame({"group": ["a"], "fill": ["#ff0000"]}),
-                "group",
-                "must contain a 'color' column",
-            ),
-            (
-                pd.DataFrame(
-                    {
-                        "group": ["b", "a"],
-                        "layer": ["b", "a"],
-                        "color": ["#0000ff", "#ff0000"],
-                    }
-                ),
-                "missing",
-                "specified by column_name",
-            ),
+            (None, "but got column_name=None"),
+            ("missing", "specified by column_name"),
         ],
     )
-    def test_raise_when_dataframe_color_map_schema_is_invalid(self, cmap, column_name, match):
-        """DataFrame cmap inputs require a color and column_name column."""
+    def test_raise_when_dataframe_colormap_schema_is_invalid(
+        self, dataframe_cmap, column_name, match
+    ):
+        """DataFrame cmap inputs require a column_name column."""
         with pytest.raises(ValueError, match=match):
-            ColorMapNormalizer(cmap, values=("a", "b"), column_name=column_name).normalize()
+            ColorMapNormalizer(
+                dataframe_cmap, values=("a", "b"), column_name=column_name
+            ).normalize()
+
+    def test_raise_when_dataframe_colormap_is_missing_color_column(self):
+        """DataFrame cmap inputs require a color and column_name column."""
+        with pytest.raises(ValueError, match="must contain a 'color' column"):
+            ColorMapNormalizer(
+                pd.DataFrame({"group": ["a"], "fill": ["#ff0000"]}),
+                values=("a", "b"),
+                column_name="group",
+            ).normalize()
 
     def test_raise_when_user_list_is_too_short(self):
         """User-provided lists should not be auto-extended."""
@@ -228,136 +200,137 @@ class TestColorMapNormalizer:
 class TestDataFrameColorMapNormalizer:
     """Coverage for dataframe-aware plotting color map normalization."""
 
-    @pytest.mark.parametrize("backend", DATAFRAME_BACKENDS)
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_validate_supported_color_map_input_types_through_all_backends(
-        self, cmap, expected_rgbs, backend
-    ):
-        """Supported cmap inputs should export through dataframe backends."""
-        out = DataFrameColorMapNormalizer(
-            cmap=cmap,
-            column="group",
-            data_df=pd.DataFrame({"group": ["b", "a"]}),
-            plotting_backend=backend,
-        ).validate_cmap()
-        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
+    @pytest.fixture(autouse=True)
+    def _setup_dataframe(self) -> pd.DataFrame:
+        """Create a simple dataframe with a categorical column."""
+        self.data = pd.DataFrame(
+            {"group": pd.Categorical(["b", "a"], categories=["b", "a"], ordered=True)}
+        )
 
     @pytest.mark.parametrize("backend", DATAFRAME_BACKENDS)
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_validate_dataframe_cmap_wrapper_through_all_backends(
-        self, cmap, expected_rgbs, backend
+    @pytest.mark.parametrize(
+        "cmap",
+        [
+            pytest.param(
+                pd.DataFrame(
+                    {
+                        "group": ["b", "a"],
+                        "layer": ["b", "a"],
+                        "color": ["#ff0000", "#0000ff"],
+                    }
+                ),
+                id="dataframe",
+            ),
+            pytest.param("tab10", id="cmap-string"),
+            pytest.param(
+                mcolors.ListedColormap(["red", "blue"], name="red_blue"),
+                id="matplotlib-colormap",
+            ),
+            pytest.param(["red", "blue"], id="matplotlib-colors"),
+            pytest.param([(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)], id="float-rgb-list"),
+            pytest.param(((255, 0, 0), (0, 0, 255)), id="byte-rgb-tuple"),
+            pytest.param(np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), id="float-rgb-array"),
+        ],
+    )
+    def test_validate_supported_color_map_input_types_through_all_backends(
+        self, cmap, backend
     ):
-        """The public dataframe cmap wrapper should preserve backend exports."""
+        """Supported cmap inputs should export through dataframe backends."""
+        expected_rgbs = _expected_rgbs(cmap)
+        #
         out = validate_dataframe_cmap(
             cmap=cmap,
             column="group",
-            data_df=pd.DataFrame({"group": ["b", "a"]}),
+            data_df=self.data,
             plotting_backend=backend,
+            categories=["b", "a"],
         )
-        _assert_backend_output(out, backend=backend, expected_rgbs=expected_rgbs)
+        #
+        if backend == "datashader":
+            rescaled = [tuple(round(c * 255) for c in rgb) for rgb in expected_rgbs]
+            expected_rgbs = dict(zip(("b", "a"), rescaled, strict=True))
+        if backend == "bokeh":
+            expected_rgbs = [mcolors.to_hex(rgb) for rgb in expected_rgbs]
+        if backend == "geopandas":
+            assert isinstance(out, mcolors.ListedColormap)
+            np.testing.assert_allclose(out.colors, expected_rgbs)
+        else:
+            assert out == expected_rgbs
 
-    def test_preserve_categorical_order_when_dataframe_column_is_categorical(
-        self,
-    ):
-        """Categorical columns should define value order for dataframe cmaps."""
-        data_df = pd.DataFrame(
-            {"group": pd.Categorical(["b", "a"], categories=["b", "a"], ordered=True)}
-        )
-        out = DataFrameColorMapNormalizer(
-            cmap=pd.DataFrame(
-                {
-                    "group": ["b", "a"],
-                    "layer": ["b", "a"],
-                    "color": ["#0000ff", "#ff0000"],
-                }
-            ),
-            column="group",
-            data_df=data_df,
-            plotting_backend="bokeh",
-        ).validate_cmap()
-        assert out == ["#0000ff", "#ff0000"]
-
-    def test_raise_when_dataframe_or_mapping_color_map_has_no_column(self):
+    def test_raise_when_dataframe_or_mapping_color_map_has_no_column(self, dataframe_cmap):
         """DataFrame and mapping cmaps require a column for value alignment."""
         with pytest.raises(ValueError, match="is a mapping or dataframe"):
-            DataFrameColorMapNormalizer(
-                cmap=pd.DataFrame(
-                    {
-                        "group": ["b", "a"],
-                        "layer": ["b", "a"],
-                        "color": ["#0000ff", "#ff0000"],
-                    }
-                ),
-                data_df=pd.DataFrame({"group": ["b", "a"]}),
-            ).validate_cmap()
+            DataFrameColorMapNormalizer(cmap=dataframe_cmap, data_df=self.data).validate_cmap()
 
-    def test_raise_when_plotting_backend_is_unsupported(self):
+    def test_raise_when_plotting_backend_is_unsupported(self, dataframe_cmap):
         """Only geopandas, datashader, and bokeh dataframe exports are valid."""
+        df_normalizer = DataFrameColorMapNormalizer(
+            cmap=dataframe_cmap, column="group", data_df=self.data, plotting_backend="unknown"
+        )
         with pytest.raises(ValueError, match="Unsupported plotting_backend"):
-            DataFrameColorMapNormalizer(
-                cmap=pd.DataFrame(
-                    {
-                        "group": ["b", "a"],
-                        "layer": ["b", "a"],
-                        "color": ["#0000ff", "#ff0000"],
-                    }
-                ),
-                column="group",
-                data_df=pd.DataFrame({"group": ["b", "a"]}),
-                plotting_backend="unknown",
-            ).validate_cmap()
+            df_normalizer.validate_cmap()
 
 
 class TestImageColorMapNormalizer:
     """Coverage for image color map normalization."""
 
     @pytest.mark.parametrize(
-        ("normalizer_factory", "values"),
+        "cmap",
         [
+            pytest.param("tab10", id="cmap-string"),
             pytest.param(
-                lambda cmap, values: ImageColorMapNormalizer(
-                    cmap, values=values, n_channels=2
-                ).validate_cmap(),
-                ("a", "b"),
-                id="class-string-values",
+                mcolors.ListedColormap(["red", "blue"], name="red_blue"),
+                id="matplotlib-colormap",
             ),
-            pytest.param(
-                lambda cmap, values: validate_image_cmap(cmap, values=values, n_colors=2),
-                ("a", "b"),
-                id="wrapper-string-values",
-            ),
+            pytest.param(["red", "blue"], id="matplotlib-colors"),
+            pytest.param([(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)], id="float-rgb-list"),
+            pytest.param(((255, 0, 0), (0, 0, 255)), id="byte-rgb-tuple"),
+            pytest.param(np.asarray([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), id="float-rgb-array"),
         ],
     )
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), CMAP_INPUT_CASES)
-    def test_normalize_supported_color_map_input_types_to_image_matrix(
-        self, cmap, expected_rgbs, normalizer_factory, values
-    ):
+    def test_normalize_supported_color_map_input_types_to_image_matrix(self, cmap):
         """Supported cmap inputs should normalize through image pathways."""
-        out = normalizer_factory(cmap, values)
-        _assert_backend_output(out, backend="image", expected_rgbs=expected_rgbs)
+        expected_rgbs = _expected_rgbs(cmap)
+        out = ImageColorMapNormalizer(cmap, values=("a", "b"), n_channels=2).validate_cmap()
+        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
+        #
+        out = validate_image_cmap(cmap, values=("a", "b"), n_colors=2)
+        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
 
     @pytest.mark.parametrize(
-        "normalizer_factory",
+        "values",
         [
-            pytest.param(
-                lambda cmap, values: ImageColorMapNormalizer(
-                    cmap, values=values, n_channels=2
-                ).validate_cmap(),
-                id="class",
-            ),
-            pytest.param(
-                lambda cmap, values: validate_image_cmap(cmap, values=values, n_colors=2),
-                id="wrapper",
-            ),
+            pytest.param(("a", "b"), id="string-values"),
+            pytest.param((1, 2), id="integer-values"),
         ],
     )
-    @pytest.mark.parametrize(("cmap", "expected_rgbs"), INTEGER_CMAP_INPUT_CASES)
-    def test_normalize_supported_color_map_input_types_with_integer_values(
-        self, cmap, expected_rgbs, normalizer_factory
-    ):
-        """Image cmap inputs should normalize when values are integers."""
-        out = normalizer_factory(cmap, (1, 2))
-        _assert_backend_output(out, backend="image", expected_rgbs=expected_rgbs)
+    def test_normalize_dataframe_colormap_input_types_to_image_matrix(self, values):
+        """DataFrame-based colormap inputs should normalize through image pathways."""
+        expected_rgbs = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        colors = ["#ff0000", "#0000ff"]
+        df_cmap = pd.DataFrame({"group": values, "layer": values, "color": colors})
+        out = ImageColorMapNormalizer(df_cmap, values=values, n_channels=2).validate_cmap()
+        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
+        #
+        out = validate_image_cmap(df_cmap, values=values, n_colors=2)
+        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
+        #
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pytest.param(("a", "b"), id="string-values"),
+            pytest.param((1, 2), id="integer-values"),
+        ],
+    )
+    def test_normalize_mapping_colormap_input_types_to_image_matrix(self, values):
+        """Mapping-based colormap inputs should normalize through image pathways."""
+        expected_rgbs = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        colors = ["#ff0000", "#0000ff"]
+        cmap = dict(zip(values, colors, strict=True))
+        #
+        out = validate_image_cmap(cmap, values=values, n_colors=2)
+        np.testing.assert_allclose(out, np.asarray(expected_rgbs))
 
     @pytest.mark.parametrize("n_channels", sorted(MIFDEFCONST.MIXING_MATRIX))
     @pytest.mark.parametrize(

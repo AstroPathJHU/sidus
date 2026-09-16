@@ -24,7 +24,7 @@ from sidus.tools.query._expr import Predicate, Projection, Where
 from sidus.tools.query._query import Query
 from sidus.tools.query._utils import walk_filtered
 from sidus.tools.spatial import _geom_to_point, _is_point
-from sidus.utils._utils import _get_std_title
+from sidus.utils._utils import _column_to_category, _get_std_title
 
 
 @dataclass(repr=False)
@@ -102,12 +102,18 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Threshold for number of geometries to switch to datashader
     """
-    categories: list[str] = field(default_factory=list, init=False)
+    categories: list[str] | None = field(default_factory=list, init=False)
+    """
+    List of present categories in the column for coloring shape elements.
+    """
 
-    def __post_init__(self) -> None:
-        if self.column is not None or self.where is not None:
-            self.query = Query(column=self.column, where=self.where)
-        self.column = self.where = None
+    def __post_init__(
+        self,
+        column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None,
+        where: str | Predicate | Mapping[str, Any] | list | tuple | None,
+    ) -> None:
+        if column is not None or where is not None:
+            self.query = Query(column=column, where=where)
         self.resolve_column()
 
     def _get_filter_label(self, where: Where) -> str | None:
@@ -179,6 +185,8 @@ class SpatialObjectStyle(SpatialStyleBase):
         If 'color' input is passed, will plot colors normally.
         Otherwise use 'tab10' colormap, also enables use of a list of colors.
         """
+        if self.categorical:
+            _column_to_category(anno, self.resolved_column, self.categories, as_string=False)
         return validate_dataframe_cmap(
             cmap=self.cmap,
             column=self.resolved_column,
@@ -192,7 +200,6 @@ class SpatialObjectStyle(SpatialStyleBase):
         """Convert to a dictionary of keyword arguments for plotting."""
         return {
             "categorical": self.categorical,
-            "cmap": self.cmap,
             "column": self.resolved_column,
             "color": self.color,
             **self.kwargs,
@@ -264,11 +271,13 @@ class ShapeStyle(SpatialObjectStyle):
 
     def __post_init__(
         self,
+        column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None,
+        where: str | Predicate | Mapping[str, Any] | list | tuple | None,
         as_datashader: bool = False,  # noqa: RUF033
         as_geopandas: bool = False,  # noqa: RUF033
     ) -> None:
         #
-        super().__post_init__()
+        super().__post_init__(column, where)
         #
         for name, val in [("datashader", as_datashader), ("geopandas", as_geopandas)]:
             if val:
@@ -346,9 +355,14 @@ class GeomStyle(ShapeStyle):
 
     # pylint: disable=arguments-differ
     def __post_init__(
-        self, as_datashader: bool, as_geopandas: bool, legend_kwargs: Mapping[str, Any]
+        self,
+        column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None,
+        where: str | Predicate | Mapping[str, Any] | list | tuple | None,
+        as_datashader: bool,
+        as_geopandas: bool,
+        legend_kwargs: Mapping[str, Any],
     ) -> None:
-        super().__post_init__(as_datashader, as_geopandas)
+        super().__post_init__(column, where, as_datashader, as_geopandas)
         legend_kwds = {"legend": self.legend, **legend_kwargs, **self.legend_kwds}
         kwargs = self.legend_cls.from_inputs(**legend_kwds)
         self.legend_kwds = kwargs.to_legend_kwds()
@@ -796,8 +810,6 @@ class DatashaderStyle(ShapeStyle):
             "name": self.name,
             "color_baseline": self.color_baseline,
             "rescale_discrete_levels": self.rescale_discrete_levels,
-            "color_key": self.color_key,
-            "cmap": self.cmap,
         }
 
 

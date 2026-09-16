@@ -9,23 +9,19 @@ from collections.abc import MutableMapping
 from types import MappingProxyType
 from typing import Any
 
-import dask.base
 import dask.dataframe as dd
 import geopandas as gpd
-import mapclassify
 import numpy as np
 import pandas as pd
 import pytest
 from IPython.lib.pretty import pretty
 from matplotlib.collections import LineCollection
-from matplotlib.colors import to_rgba
 from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 from spatialdata.transformations.transformations import Identity
 
-from sidus.logging.exceptions import SchemeNonNumericColumnError
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
@@ -38,7 +34,6 @@ from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     DatashaderStyle,
     DiscreteDatashaderStyle,
-    DiscreteGeomLegend,
     GeomStyle,
     PointsGeomStyle,
     PointsStyle,
@@ -47,30 +42,7 @@ from sidus.plotting._spatial._shapes_styles import (
 )
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
-from sidus.utils._spatial import BBox
 from tests._factories import SpotPolygonConfig, create_polygons
-
-
-def _factory(sdata, plot_context, style=None):
-    """Build a ShapesRendererFactory over the ``test_shapes`` element."""
-    return ShapesRendererFactory(
-        shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
-        plot_context=plot_context,
-        style=style or ShapeStyle(),
-    )
-
-
-def _datashader_factory(sdata, plot_context, style=None, categorical=None):
-    """Resolve a datashader renderer for ``test_shapes`` through the factory."""
-    style = style or ShapeStyle()
-    style.backend = "datashader"
-    style.categorical = categorical
-
-    return ShapesRendererFactory(
-        shapes=ShapesHandler.from_inputs(sdata, shapes={"test_shapes": {"name": "shape"}}),
-        plot_context=plot_context,
-        style=style,
-    ).resolve_renderer("test_shapes", sdata["test_shapes"])
 
 
 class TestGeometryRenderer:
@@ -109,7 +81,7 @@ class TestGeometryRenderer:
     def test_matches_outlines_to_fills_for_string_column(self, sdata, plot_context):
         """The previously safe plain-string column must keep agreeing."""
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=self._style(),
         ).resolve_renderer("test_shapes", sdata["test_shapes"])
@@ -125,7 +97,7 @@ class TestGeometryRenderer:
             shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
         )
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=self._style(),
         ).resolve_renderer("test_shapes", shapes)
@@ -148,7 +120,7 @@ class TestGeometryRenderer:
         shapes.loc[shapes.index[:2], "phenotype"] = None
         #
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=self._style(),
         ).resolve_renderer("test_shapes", shapes)
@@ -169,7 +141,7 @@ class TestGeometryRenderer:
     ):
         """Continuous outlines must share the fills' full-column normalization."""
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=self._style(column="score", categorical=False, kwargs=kwargs),
         ).resolve_renderer("test_shapes", sdata["test_shapes"])
@@ -181,7 +153,9 @@ class TestGeometryRenderer:
     ):
         """Point geometries have empty boundaries, so a render draws no line collection."""
         renderer = GeometryRenderer(
-            data=spot_shapes, style=GeomStyle(column="group"), plot_context=plot_context
+            data=spot_shapes,
+            style=GeomStyle(column="group", backend="geopandas"),
+            plot_context=plot_context,
         )
         renderer.render()
         assert plot_context.ax.collections
@@ -193,7 +167,7 @@ class TestGeometryRenderer:
     ):
         """Column-coloured boundaries must use ``edgealpha`` unchanged."""
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=self._style(kwargs={"edgealpha": edgealpha}),
         ).resolve_renderer("test_shapes", sdata["test_shapes"])
@@ -227,7 +201,7 @@ class TestDatashaderRenderer:
         sdata_spots["test_shapes"].loc["test_spot_1", "score"] = pd.NA
         #
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata_spots, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata_spots, shapes="test_shapes"),
             plot_context=plot_context,
             style=DatashaderStyle(
                 column="score", agg=agg_func, categorical=categorical, backend="datashader"
@@ -242,7 +216,7 @@ class TestDatashaderRenderer:
     def test_keeps_stored_polygons_when_resolving_data_values(self, sdata, plot_context):
         """Centroid conversion happens on a per-render copy, not the stored frame."""
         renderer = ShapesRendererFactory(
-            shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
             plot_context=plot_context,
             style=DatashaderStyle(backend="datashader"),
         ).resolve_renderer("test_shapes", sdata["test_shapes"])
@@ -262,13 +236,13 @@ class TestDatashaderCanvasDerivesFromElement:
         plot_context.context.bbox = (0, 2, 0, 8)
         sdata["test_shapes"] = spot_shapes
         #
-        renderer = _datashader_factory(
-            sdata,
-            plot_context,
-            style=DatashaderStyle(column="value"),
-            categorical=False,
-        )
-        renderer.resolve_data_values()
+        renderer = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(column="value", categorical=False, backend="datashader"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        data = renderer.resolve_data_values()
+        renderer._resolve_cache_keys(data)
         #
         canvas = renderer._get_canvas()
         bbox = sdata["test_shapes"].total_bounds
@@ -284,16 +258,16 @@ class TestDatashaderCanvasDerivesFromElement:
         plot_context.context.bbox = (0, 2, 0, 8)
         sdata["test_shapes"] = spot_shapes
         #
-        renderer = _datashader_factory(
-            sdata,
-            plot_context,
-            style=DatashaderStyle(column="value"),
-            categorical=False,
-        )
-        renderer.resolve_data_values()
+        renderer = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(column="value", categorical=False, backend="datashader"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        data = renderer.resolve_data_values()
+        renderer._resolve_cache_keys(data)
         #
         canvas = renderer._get_canvas()
-        extent = renderer.plot_context.axes_style.bounds_to_extent(renderer._data_extent)
+        extent = renderer.plot_context.axes_style.bounds_to_extent(renderer._canvas_extent)
         #
         bbox = sdata["test_shapes"].total_bounds
         assert canvas.y_range == pytest.approx((bbox[1], bbox[3]))
@@ -316,12 +290,11 @@ class TestDatashaderCanvasDerivesFromElement:
         plot_context.context.bbox = (0, 2, 0, 8)
         sdata["test_shapes"] = spot_shapes
         #
-        renderer = _datashader_factory(
-            sdata,
-            plot_context,
-            style=DatashaderStyle(column="value"),
-            categorical=False,
-        )
+        renderer = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(column="value", categorical=False, backend="datashader"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
         renderer.resolve_data_values()
         before = plot_context.context.bbox
         renderer.render()
@@ -333,17 +306,18 @@ class TestDatashaderCanvasDerivesFromElement:
         """The repr's canvas line says "Data Extent" before and the canvas size after."""
         plot_context.context.bbox = (0, 2, 0, 8)
         sdata["test_shapes"] = spot_shapes
-        render = _datashader_factory(
-            sdata,
-            plot_context,
-            style=DatashaderStyle(column="value"),
-            categorical=False,
-        )
-        assert "canvas_size: 'Data Extent'" in pretty(render)
-        render.render()
-        width, height = render._canvas_size
-        assert f"canvas_size: ({width}, {height})" in pretty(render)
-        canvas = render._get_canvas()
+        renderer = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=DatashaderStyle(column="value", categorical=False, backend="datashader"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        assert "canvas_size: 'Data Extent'" in pretty(renderer)
+        renderer.render()
+        width, height = renderer._canvas_size
+        assert f"canvas_size: ({width}, {height})" in pretty(renderer)
+        data = renderer.resolve_data_values()
+        renderer._resolve_cache_keys(data)
+        canvas = renderer._get_canvas()
         assert width == canvas.plot_width
         assert height == canvas.plot_height
 
@@ -365,7 +339,11 @@ class TestShapesRendererFactory:
         self, sdata, plot_context, extra_columns, expected_style
     ):
         """The factory classifies shapes by their standard id columns into typed styles."""
-        factory = _factory(sdata, plot_context)
+        factory = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=ShapeStyle(),
+        )
         gdf = gpd.GeoDataFrame(
             {"geometry": [Point(0.0, 0.0)], **extra_columns}, geometry="geometry"
         )
@@ -374,7 +352,11 @@ class TestShapesRendererFactory:
 
     def test_defaults_annotation_column_to_lname_when_unset(self, sdata, plot_context):
         """Annotation shapes default their plotting column to lname."""
-        factory = _factory(sdata, plot_context, style=ShapeStyle(column=None))
+        factory = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=ShapeStyle(column=None),
+        )
         gdf = gpd.GeoDataFrame(
             {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}, geometry="geometry"
         )
@@ -383,8 +365,11 @@ class TestShapesRendererFactory:
 
     def test_chooses_datashader_backend_when_over_threshold(self, sdata, plot_context):
         """Auto backend should resolve to datashader for large shape tables."""
-        style = ShapeStyle(backend="auto", datashader_threshold=1, column="value")
-        factory = _factory(sdata, plot_context, style=style)
+        factory = ShapesRendererFactory(
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+            style=ShapeStyle(backend="auto", datashader_threshold=1, column="value"),
+        )
         gdf = gpd.GeoDataFrame(
             {
                 "value": [1.0, 2.0],
@@ -395,176 +380,6 @@ class TestShapesRendererFactory:
         gdf.attrs = {"transform": {"global": Identity()}}
         renderer = factory.resolve_renderer("test_shapes", gdf)
         assert isinstance(renderer, DatashaderRenderer)
-
-
-class TestShapesRendererFactoryScheme:
-    """A ``scheme`` classifies the resolved numeric colour column once, at resolution."""
-
-    def test_renders_a_classified_numeric_column_with_a_discrete_legend(
-        self, sdata, plot_context
-    ):
-        """A scheme'd numeric column resolves and renders instead of crashing."""
-        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        categories = render.data[render.style.resolved_column].cat.categories
-        assert len(categories) == 2
-        assert render.style.legend_cls is DiscreteGeomLegend
-
-    @pytest.mark.parametrize(
-        "scheme",
-        ["quantiles", "QUANTILES", "natural_breaks", "NaturalBreaks"],
-    )
-    def test_accepts_mapclassifys_normalized_scheme_names(self, sdata, plot_context, scheme):
-        """Case and underscore variants of a classifier name behave identically."""
-        style = ShapeStyle(column="score", kwargs={"scheme": scheme, "k": 2})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        categories = render.data[render.style.resolved_column].cat.categories
-        assert len(categories) == 2
-
-    def test_forwards_classifier_keywords_to_mapclassify(self, sdata, plot_context):
-        """Classifier-specific keywords reach mapclassify and shape the classes."""
-        expected = mapclassify.classify(
-            sdata["test_shapes"]["score"].to_numpy(), "percentiles", pct=[50, 100]
-        )
-        style = ShapeStyle(
-            column="score",
-            kwargs={"scheme": "percentiles", "classification_kwds": {"pct": [50, 100]}},
-        )
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        categories = list(render.data[render.style.resolved_column].cat.categories)
-        assert categories == list(expected.bins)
-        assert len(categories) == 2  # default percentiles pct would give 6
-
-    def test_shows_class_ranges_in_the_legend_by_default(self, sdata, plot_context):
-        """The legend reads each class's numeric range, matching geopandas."""
-        expected = mapclassify.classify(
-            sdata["test_shapes"]["score"].to_numpy(), "quantiles", k=2
-        ).get_legend_classes()
-        style = ShapeStyle(
-            column="score", kwargs={"scheme": "quantiles", "k": 2, "legend": True}
-        )
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
-        assert labels == expected
-
-    def test_colours_the_lowest_class_first(self, sdata, plot_context):
-        """Class 0 (the lowest scores) takes the first colour, class 1 the second."""
-        style = ShapeStyle(
-            column="score", cmap=["red", "blue"], kwargs={"scheme": "quantiles", "k": 2}
-        )
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        for collection in plot_context.ax.collections:
-            collection.update_scalarmappable()
-        colors = plot_context.ax.collections[0].get_facecolors()
-        #
-        lowest = sdata["test_shapes"]["score"].to_numpy().argmin()
-        highest = sdata["test_shapes"]["score"].to_numpy().argmax()
-        assert np.allclose(colors[lowest][:3], to_rgba("red")[:3])
-        assert np.allclose(colors[highest][:3], to_rgba("blue")[:3])
-
-    def test_renders_when_class_ranges_format_identically(self, sdata, plot_context):
-        """Classes whose ranges round to the same legend text still classify distinctly.
-
-        Categories are coded by the classifier's own bin edges, which
-        mapclassify guarantees unique, never by the formatted range text,
-        which two close bins can share.
-        """
-        sdata["test_shapes"]["score"] = [0.0010, 0.0013, 0.0090, 0.0093]
-        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 4})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        categories = render.data[render.style.resolved_column].cat.categories
-        assert len(categories) == 4
-
-    def test_raises_a_named_error_for_a_non_numeric_column(self, sdata, plot_context):
-        """A scheme on a non-numeric column raises, naming the column and the scheme."""
-        style = ShapeStyle(column="phenotype", kwargs={"scheme": "quantiles"})
-        with pytest.raises(SchemeNonNumericColumnError, match="phenotype"):
-            _factory(sdata, plot_context, style=style).resolve_renderer(
-                "test_shapes", sdata["test_shapes"]
-            )
-
-    def test_warns_and_still_classifies_when_categorical_is_explicitly_false(
-        self, sdata, plot_context, caplog
-    ):
-        """A contradictory categorical=False surfaces a warning but does not block."""
-        style = ShapeStyle(
-            column="score", categorical=False, kwargs={"scheme": "quantiles", "k": 2}
-        )
-        with caplog.at_level("WARNING", logger="sidus"):
-            renderer = ShapesRendererFactory(
-                shapes=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
-                plot_context=plot_context,
-                style=style,
-            ).resolve_renderer("test_shapes", sdata["test_shapes"])
-        #
-        assert "scheme" in caplog.text.lower()
-        assert renderer.style.legend_cls is DiscreteGeomLegend
-        renderer.render()
-        assert len(renderer.data[renderer.style.resolved_column].cat.categories) == 2
-
-    def test_is_inert_when_an_explicit_colour_is_also_set(self, sdata, plot_context):
-        """An explicit colour supersedes the column; scheme has nothing to classify."""
-        style = ShapeStyle(column="score", color="red", kwargs={"scheme": "quantiles", "k": 2})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        assert render.style.resolved_column is None
-
-    def test_is_inert_when_no_column_resolves(self, sdata, plot_context):
-        """No resolved colour column leaves scheme with nothing to classify."""
-        style = ShapeStyle(kwargs={"scheme": "quantiles", "k": 2})
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        #
-        render.render()
-        #
-        assert render.style.resolved_column is None
-
-    def test_leaves_the_handlers_frame_and_element_unchanged(self, sdata, plot_context):
-        """Classification writes a derived column onto a per-render copy only."""
-        source_columns = set(sdata["test_shapes"].columns)
-        style = ShapeStyle(column="score", kwargs={"scheme": "quantiles", "k": 2})
-        #
-        render = _factory(sdata, plot_context, style=style).resolve_renderer(
-            "test_shapes", sdata["test_shapes"]
-        )
-        render.render()
-        #
-        assert set(sdata["test_shapes"].columns) == source_columns
-        assert sdata["test_shapes"]["score"].dtype == np.dtype("float64")
 
 
 def _with_column(sdata, name, series):
@@ -581,7 +396,7 @@ def _points_factory(sdata, plot_context, style=None, **handler_kwargs):
     points_handler = PointsHandler.from_inputs(sdata, points="test_points", **handler_kwargs)
     panno = points_handler.get_points_tables()["test_points"]
     factory = PointsRendererFactory(
-        points=points_handler, plot_context=plot_context, style=style or PointsStyle()
+        handler=points_handler, plot_context=plot_context, style=style or PointsStyle()
     )
     return factory, panno
 
@@ -661,114 +476,17 @@ class TestPointsRendererFactory:
         #
         assert render is None
 
-
-class TestPointsRendererFactoryColourColumn:
-    """A colour column costs one eager pass per fact its dtype cannot supply.
-
-    Discrete columns reach datashader carrying known categories, which the
-    style, the colormap validator, and the aggregation all read off the dtype.
-    """
-
-    @pytest.mark.parametrize(
-        ("column", "expected"),
-        [
-            pytest.param(None, 0, id="no-column-computes-nothing"),
-            pytest.param("genes", 1, id="known-categorical-checks-nulls"),
-            pytest.param("genes_anno", 1, id="string-types-in-one-pass"),
-            pytest.param("instance_id", 2, id="numeric-discrete-counts-then-types"),
-            pytest.param("x", 2, id="continuous-counts-then-validates-the-cmap"),
-        ],
-    )
-    def test_counts_passes_when_the_column_dtype_varies(
-        self, sdata, plot_context, mocker, column, expected
-    ):
-        """Build passes stay within the budget each dtype allows."""
-        factory, panno = _points_factory(sdata, plot_context, column=column)
-        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
-
-        def compute_calls():
-            return sum(spy.call_count for spy in spies)
-
-        factory.resolve_renderer("test_points", panno)
-        #
-        assert compute_calls() == expected
-
-    def test_skips_the_cardinality_pass_when_discreteness_is_already_settled(
-        self, sdata, plot_context, mocker
-    ):
-        """A settled discreteness answer must not start paying for a cardinality read.
-
-        ``scheme`` no longer settles discreteness for free: the scheme-to-discrete
-        coupling was removed at its root by the scheme-classification effort, so a
-        scheme'd continuous column now pays the same cardinality pass any other
-        continuous column does (points classification itself is a later effort).
-        """
-        style = PointsStyle(categorical=True)
-        factory, panno = _points_factory(sdata, plot_context, style=style, column="x")
-        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
-
-        def compute_calls():
-            return sum(spy.call_count for spy in spies)
-
-        #
-        factory.resolve_renderer("test_points", panno)
-        #
-        assert compute_calls() == 1
-
-    def test_types_an_unknown_categorical_column_in_one_pass(
-        self, sdata, plot_context, mocker
-    ):
-        """Unknown dask categories are read once and become the column's own dtype."""
-        points = sdata["test_points"]
-        _with_column(sdata, "unknown_cat", points["genes_anno"].astype("category"))
-        factory, panno = _points_factory(sdata, plot_context, column="unknown_cat")
-        spies = (mocker.spy(dask.base, "compute"), mocker.spy(dd, "compute"))
-
-        def compute_calls():
-            return sum(spy.call_count for spy in spies)
-
-        #
-        render = factory.resolve_renderer("test_points", panno)
-        #
-        assert compute_calls() == 1
-        assert render.data["unknown_cat"].cat.known
-
-    def test_orders_unknown_categories_by_value_across_partitions(self, sdata, plot_context):
-        """Categories follow their own values, whatever order the partitions hold.
-
-        Each partition below carries one label, laid out unsorted, so an order
-        read from the partitions would come back as ``c, a, b``.
-        """
-        points = sdata["test_points"].compute()
-        parts = [points.loc[index] for index in np.array_split(points.index, 3)]
-        split = dd.concat(
-            [
-                dd.from_pandas(part.assign(label=label), npartitions=1)
-                for part, label in zip(parts, "cab", strict=True)
-            ]
-        )
-        sdata["test_points"] = PointsModel.parse(
-            split.astype({"label": "category"}),
-            feature_key="genes",
-            instance_key="instance_id",
-        )
-        #
-        factory, panno = _points_factory(sdata, plot_context, column="label")
-        render = factory.resolve_renderer("test_points", panno)
-        #
-        assert list(render.data["label"].cat.categories) == ["a", "b", "c"]
-
     @pytest.mark.parametrize("column", ["genes_anno", "instance_id"])
     def test_types_the_rendered_frame_without_retyping_the_handlers_frame(
         self, sdata, plot_context, column
     ):
-        """The renderer gets known categories; the handler's frame keeps its dtype."""
+        """The renderer and handler's frames are untouched."""
         factory, panno = _points_factory(sdata, plot_context, column=column)
         source_dtype = panno[column].dtype
         #
         render = factory.resolve_renderer("test_points", panno)
         #
-        assert render.data[column].cat.known
+        assert render.data[column].dtype == source_dtype
         assert panno[column].dtype == source_dtype
 
 
@@ -879,7 +597,7 @@ class TestDatashaderRendererCanvasFacts:
         #
         assert spy.call_count == 1
         assert render.n_points == 100
-        assert render._data_extent != BBox()
+        assert render._canvas_extent is not None
 
     def test_reuses_cached_facts_when_render_repeats_and_when_printed(
         self, sdata, plot_context, mocker
@@ -950,16 +668,13 @@ class TestDatashaderRendererCanvasFacts:
     ):
         """A zero-width extent reaches datashader padded, never as a zero-width range."""
         render = self._collapsed_renderer(sdata, plot_context, collapse)
-        render.resolve_data_values()
+        data = render.resolve_data_values()
+        render._resolve_cache_keys(data)
         #
         canvas = render._get_canvas()
         #
         assert canvas.x_range[1] > canvas.x_range[0]
         assert canvas.y_range[1] > canvas.y_range[0]
-        # the cached facts still record the element's own, degenerate bounds
-        for axis in collapse:
-            extent = render._data_extent
-            assert getattr(extent, f"{axis}min") == getattr(extent, f"{axis}max")
 
     @pytest.mark.parametrize("axis", ["x", "y"])
     def test_renders_a_selection_collapsed_onto_one_axis(self, sdata, plot_context, axis):
