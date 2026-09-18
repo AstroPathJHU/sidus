@@ -15,7 +15,7 @@ from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
-from sidus.logging.exceptions._base_exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._constants import (
     DCONST,
     MIFDEFCONST,

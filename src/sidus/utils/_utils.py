@@ -184,7 +184,9 @@ class SeriesUtils:
             return self._series
         #
         series = self._series.astype(str) if as_string else self._series
-        categories = map(str, categories) if categories is not None else None
+        categories = (
+            list(map(str, categories)) if as_string and categories is not None else categories
+        )
         #
         return (
             series.astype("category")
@@ -203,7 +205,7 @@ class SeriesUtils:
         if not return_n and not return_categories:
             return self.is_discrete_dtype
         if not return_categories:
-            return True, map(int, _safe_compute(self._series.nunique(dropna=False)))
+            return True, int(_safe_compute(self._series.nunique(dropna=False)))
         categories = _safe_compute(self._series.unique()).tolist()
         return (True, len(categories), categories) if return_n else (True, categories)
 

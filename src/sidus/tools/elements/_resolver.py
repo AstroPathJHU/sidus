@@ -6,7 +6,7 @@ from typing import Any, Self
 
 from spatialdata import SpatialData
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions import SidusValueError
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (

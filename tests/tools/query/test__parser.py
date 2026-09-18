@@ -15,7 +15,7 @@ Test classes follow the source order of ``_parser.py``, ending with
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Column, Join, Logical
 from sidus.tools.query._parser import _ParseQueryInput
 from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator

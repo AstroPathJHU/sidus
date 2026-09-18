@@ -15,7 +15,7 @@ from spatialdata import SpatialData
 from spatialdata.models import TableModel, get_table_keys
 
 from sidus.logging import LOGDEFS
-from sidus.logging.exceptions._base_exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._constants import (
     DCONST,
     MODALITYCONST,

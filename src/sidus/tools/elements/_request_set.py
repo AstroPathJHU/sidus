@@ -8,7 +8,7 @@ from uuid import UUID
 from anndata import AnnData
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions import SidusValueError
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._expr import Column

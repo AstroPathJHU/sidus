@@ -20,7 +20,7 @@ from typing import Any, ClassVar
 
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools.query._expr import (
     Column,

@@ -36,7 +36,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions._base_exceptions import OperationInputError, SidusValueError
+from sidus.logging.exceptions import OperationInputError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools.query._types import (

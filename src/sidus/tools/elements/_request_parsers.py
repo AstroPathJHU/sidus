@@ -8,10 +8,11 @@ from typing import Any, ClassVar
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 
-from sidus.logging.exceptions import AnnotationTableLookupError, SidusValueError
-from sidus.logging.exceptions._element_lookup import (
+from sidus.logging.exceptions import (
+    AnnotationTableLookupError,
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
+    SidusValueError,
 )
 from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
