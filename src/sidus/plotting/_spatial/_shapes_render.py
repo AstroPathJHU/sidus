@@ -68,8 +68,6 @@ from sidus.utils._utils import (
 class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     """Class for plotting the shapes as geometries."""
 
-    _cmap: Colormap | None = None
-
     def resolve_data_values(self) -> GeoDataFrame:
         """Apply coordinate transformation to data values for geopandas."""
         data = (
@@ -343,7 +341,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
             self._validate_span_for_colorize(agg, cmap)
         #
         kwargs = self.style.to_kwargs()
-        kwargs.setdefault("color_key", cmap)
+        kwargs.setdefault("color_key", self.style.color_key or cmap)
         #
         return uint32_to_uint8(tf.shade(agg, cmap=cmap, **kwargs).data)
 

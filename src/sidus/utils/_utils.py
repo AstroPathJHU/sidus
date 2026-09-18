@@ -168,8 +168,10 @@ class SeriesUtils:
     ) -> pd.Series | dd.Series | GeoSeries:
         """Convert the series to a categorical type if not already done.
 
+        Unorder categoricals are sorted alphabetically.
+
         Args:
-            categories: Optional; a list of categories to use for the categorical
+            categories: A list of categories to use for the categorical
                 type. If series is already categorical, this argument is ignored.
             as_string: If True, convert the series to string before converting to
                 categorical. This is useful for non-string types that should be

@@ -1,5 +1,9 @@
 # pylint: skip-file
-"""my conftest."""
+"""A conftest file for pytest to set up fixtures and configuration for tests.
+
+Contains fixtures for SpatialData instances, SpatialData elements, and other
+test-related utilities, as well as configuration for the test environment.
+"""
 
 import matplotlib as mpl
 

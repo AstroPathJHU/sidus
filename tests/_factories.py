@@ -1,9 +1,8 @@
 """Configurable factories for generating deterministic test data.
 
-This module provides dataclass configurations and factory functions for
-creating test data with controlled variations (shapes, channels, scales,
-sample sizes, etc.). All random generation uses a fixed seed for
-reproducibility.
+This module provides dataclass configurations and factory functions for creating test
+data with controlled variations (shapes, channels, scales, sample sizes, etc.). All
+random generation uses a fixed seed for reproducibility.
 """
 
 from collections.abc import Mapping

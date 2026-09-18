@@ -1,4 +1,4 @@
-"""circuss warnings."""
+"""sidus warnings."""
 
 import functools
 import io

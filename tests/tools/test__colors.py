@@ -23,26 +23,6 @@ from sidus.tools._colors import (
 )
 
 
-def _assert_backend_output(
-    out,
-    *,
-    backend: str,
-    expected_rgbs: tuple[tuple[float, float, float], ...],
-) -> None:
-    """Assert normalized colors match the requested backend format."""
-    if backend == "datashader":
-        rescaled = [tuple(round(c * 255) for c in rgb) for rgb in expected_rgbs]
-        expected_rgbs = dict(zip(("b", "a"), rescaled, strict=True))
-    if backend == "bokeh":
-        expected_rgbs = [mcolors.to_hex(rgb) for rgb in expected_rgbs]
-    if backend == "geopandas":
-        assert isinstance(out, mcolors.ListedColormap)
-    if backend in ("geopandas", "image"):
-        np.testing.assert_allclose(out, expected_rgbs)
-    else:
-        assert out == expected_rgbs
-
-
 @pytest.fixture
 def dataframe_cmap() -> pd.DataFrame:
     """Return a simple blue-red hex color pair."""
@@ -120,9 +100,7 @@ class TestColorMapNormalizer:
     def test_normalize_supported_color_map_input_types(self, cmap, backend):
         """Supported cmap inputs should normalize to NormalizedColorMaps."""
         expected_rgbs = _expected_rgbs(cmap)
-        normalizer = ColorMapNormalizer(
-            cmap, values=("b", "a"), n_colors=2, column_name="group"
-        )
+        normalizer = ColorMapNormalizer(cmap, present_cats=("b", "a"), column_name="group")
         out = normalizer.normalize()
         assert out.values == ("b", "a")
         np.testing.assert_allclose([color.rgb for color in out.colors], expected_rgbs)
@@ -144,7 +122,7 @@ class TestColorMapNormalizer:
     def test_bokeh_backend_returns_hex_colors(self):
         """Bokeh backend should return hex colors."""
         cmap = {"a": "#ff0000", "b": "#0000ff"}
-        out = ColorMapNormalizer(cmap, values=["b", "a"]).to_bokeh()
+        out = ColorMapNormalizer(cmap, present_cats=["b", "a"]).to_bokeh()
         assert out == ["#0000ff", "#ff0000"]
 
     def test_sort_when_mapping_keys_are_not_provided(self):
@@ -156,7 +134,7 @@ class TestColorMapNormalizer:
     def test_ignore_extra_mapping_keys_when_values_are_provided(self):
         """Extra mapping keys should not affect required value alignment."""
         cmap = {"a": "#ff0000", "b": "#0000ff", "extra": "#00ff00"}
-        out = ColorMapNormalizer(cmap, values=["b", "a"]).normalize()
+        out = ColorMapNormalizer(cmap, present_cats=["b", "a"]).normalize()
         assert out.values == ("b", "a")
         assert [color.hex for color in out.colors] == ["#0000ff", "#ff0000"]
 
@@ -164,13 +142,13 @@ class TestColorMapNormalizer:
         """Mapping-backed cmaps require a color for each value."""
         cmap = {"a": "#ff0000", "b": "#0000ff"}
         with pytest.raises(ValueError, match="A color must be provided "):
-            ColorMapNormalizer(cmap, values=["a", "b", "c"]).normalize()
+            ColorMapNormalizer(cmap, present_cats=["a", "b", "c"]).normalize()
 
     @pytest.mark.parametrize(
         ("column_name", "match"),
         [
-            (None, "but got column_name=None"),
-            ("missing", "specified by column_name"),
+            (None, "Got column_name='none'"),
+            ("missing", "Got column_name='missing'"),
         ],
     )
     def test_raise_when_dataframe_colormap_schema_is_invalid(
@@ -179,22 +157,22 @@ class TestColorMapNormalizer:
         """DataFrame cmap inputs require a column_name column."""
         with pytest.raises(ValueError, match=match):
             ColorMapNormalizer(
-                dataframe_cmap, values=("a", "b"), column_name=column_name
+                dataframe_cmap, present_cats=("a", "b"), column_name=column_name
             ).normalize()
 
     def test_raise_when_dataframe_colormap_is_missing_color_column(self):
         """DataFrame cmap inputs require a color and column_name column."""
-        with pytest.raises(ValueError, match="must contain a 'color' column"):
+        with pytest.raises(ValueError, match="both a 'color' column and a column"):
             ColorMapNormalizer(
                 pd.DataFrame({"group": ["a"], "fill": ["#ff0000"]}),
-                values=("a", "b"),
+                present_cats=("a", "b"),
                 column_name="group",
             ).normalize()
 
     def test_raise_when_user_list_is_too_short(self):
         """User-provided lists should not be auto-extended."""
         with pytest.raises(ValueError, match="2 but n_colors=3"):
-            ColorMapNormalizer(["red", "blue"], n_colors=3).normalize()
+            ColorMapNormalizer(["red", "blue"], present_cats=("a", "b", "c")).normalize()
 
 
 class TestDataFrameColorMapNormalizer:
@@ -240,10 +218,10 @@ class TestDataFrameColorMapNormalizer:
         #
         out = validate_dataframe_cmap(
             cmap=cmap,
-            column="group",
+            column_name="group",
             data_df=self.data,
             plotting_backend=backend,
-            categories=["b", "a"],
+            present_cats=["b", "a"],
         )
         #
         if backend == "datashader":
@@ -257,17 +235,15 @@ class TestDataFrameColorMapNormalizer:
         else:
             assert out == expected_rgbs
 
-    def test_raise_when_dataframe_or_mapping_color_map_has_no_column(self, dataframe_cmap):
-        """DataFrame and mapping cmaps require a column for value alignment."""
-        with pytest.raises(ValueError, match="is a mapping or dataframe"):
-            DataFrameColorMapNormalizer(cmap=dataframe_cmap, data_df=self.data).validate_cmap()
-
     def test_raise_when_plotting_backend_is_unsupported(self, dataframe_cmap):
         """Only geopandas, datashader, and bokeh dataframe exports are valid."""
         df_normalizer = DataFrameColorMapNormalizer(
-            cmap=dataframe_cmap, column="group", data_df=self.data, plotting_backend="unknown"
+            cmap=dataframe_cmap,
+            column_name="group",
+            data_df=self.data,
+            plotting_backend="unknown",
         )
-        with pytest.raises(ValueError, match="Unsupported plotting_backend"):
+        with pytest.raises(ValueError, match="Invalid PlotBackend 'unknown'"):
             df_normalizer.validate_cmap()
 
 
@@ -291,10 +267,10 @@ class TestImageColorMapNormalizer:
     def test_normalize_supported_color_map_input_types_to_image_matrix(self, cmap):
         """Supported cmap inputs should normalize through image pathways."""
         expected_rgbs = _expected_rgbs(cmap)
-        out = ImageColorMapNormalizer(cmap, values=("a", "b"), n_channels=2).validate_cmap()
+        out = ImageColorMapNormalizer(cmap, channels=("a", "b")).validate_cmap()
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
         #
-        out = validate_image_cmap(cmap, values=("a", "b"), n_colors=2)
+        out = validate_image_cmap(cmap, channels=("a", "b"))
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
 
     @pytest.mark.parametrize(
@@ -309,10 +285,10 @@ class TestImageColorMapNormalizer:
         expected_rgbs = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
         colors = ["#ff0000", "#0000ff"]
         df_cmap = pd.DataFrame({"group": values, "layer": values, "color": colors})
-        out = ImageColorMapNormalizer(df_cmap, values=values, n_channels=2).validate_cmap()
+        out = ImageColorMapNormalizer(df_cmap, channels=values).validate_cmap()
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
         #
-        out = validate_image_cmap(df_cmap, values=values, n_colors=2)
+        out = validate_image_cmap(df_cmap, channels=values)
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
         #
 
@@ -329,7 +305,7 @@ class TestImageColorMapNormalizer:
         colors = ["#ff0000", "#0000ff"]
         cmap = dict(zip(values, colors, strict=True))
         #
-        out = validate_image_cmap(cmap, values=values, n_colors=2)
+        out = validate_image_cmap(cmap, channels=values)
         np.testing.assert_allclose(out, np.asarray(expected_rgbs))
 
     @pytest.mark.parametrize("n_channels", sorted(MIFDEFCONST.MIXING_MATRIX))
@@ -352,9 +328,7 @@ class TestImageColorMapNormalizer:
         """Default image cmaps should use exact known mixing matrices."""
         values = values_factory(n_channels)
 
-        out = ImageColorMapNormalizer(
-            None, values=values, n_channels=n_channels
-        ).validate_cmap()
+        out = ImageColorMapNormalizer(None, channels=values).validate_cmap()
 
         expected = np.asarray(
             [mcolors.to_rgb(color) for color in MIFDEFCONST.MIXING_MATRIX[n_channels].values()]
@@ -363,7 +337,7 @@ class TestImageColorMapNormalizer:
 
     def test_extend_default_image_cmap_when_needed(self):
         """Default image palettes may be extended beyond nine channels."""
-        out = validate_image_cmap(None, n_colors=10)
+        out = validate_image_cmap(None, channels=tuple(f"marker_{i}" for i in range(10)))
         assert out.shape == (10, 3)
 
 
@@ -386,22 +360,22 @@ class TestReshapeParamToNdim:
     )
     def test_reshape_numpy_vector_to_channel_axis(self, channel_axis, expected_shape):
         """NumPy vectors should reshape for channel-axis broadcasting."""
-        values = np.asarray([1.0, 2.0, 3.0])
+        channels = np.asarray([1.0, 2.0, 3.0])
 
-        out = _reshape_param_to_ndim(values, ndim=3, channel_axis=channel_axis)
+        out = _reshape_param_to_ndim(channels, ndim=3, channel_axis=channel_axis)
 
         assert out.shape == expected_shape
-        np.testing.assert_array_equal(out.ravel(), values)
+        np.testing.assert_array_equal(out.ravel(), channels)
 
     def test_reshape_dask_vector_lazily_to_channel_axis(self):
         """Dask vectors should stay lazy and reshape like NumPy vectors."""
-        values = da.from_array(np.asarray([1.0, 2.0, 3.0]), chunks=(3,))
+        channels = da.from_array(np.asarray([1.0, 2.0, 3.0]), chunks=(3,))
 
-        out = _reshape_param_to_ndim(values, ndim=4, channel_axis=1)
+        out = _reshape_param_to_ndim(channels, ndim=4, channel_axis=1)
 
         assert isinstance(out, da.Array)
         assert out.shape == (1, 3, 1, 1)
-        np.testing.assert_array_equal(out.compute().ravel(), values.compute())
+        np.testing.assert_array_equal(out.compute().ravel(), channels.compute())
 
 
 class TestMultiChannelAsinhNorm:

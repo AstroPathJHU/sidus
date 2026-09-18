@@ -1,4 +1,9 @@
-"""my conftest."""
+"""Helper functions for testing sidus.
+
+Contains functions that setup specific use cases (`_translated_cs`, `_scaled_cs`), also
+set up to carry reusable assertions functions as needed, and carries deprecated functions
+which load data from disk (these are being phased out).
+"""
 
 from warnings import catch_warnings, simplefilter
 

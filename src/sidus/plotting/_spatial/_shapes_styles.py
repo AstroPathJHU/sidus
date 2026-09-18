@@ -102,7 +102,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Threshold for number of geometries to switch to datashader
     """
-    categories: list[str] | None = field(default_factory=list, init=False)
+    categories: list[str] | None = field(default=None, init=False)
     """
     List of present categories in the column for coloring shape elements.
     """
@@ -180,20 +180,22 @@ class SpatialObjectStyle(SpatialStyleBase):
     def resolve_cmap(self, anno: GeoDataFrame | dd.DataFrame) -> None:
         """Sets up defaults for the colors of all elements.
 
-        Either color or column can be used, color supercedes.
+        Returns the colormap based on the backend and the column type (categorical or
+        continuous). By default, uses the 'tab10' colormap for categories and 'viridis'
+        for continuous data. The colormap validation accepts a dictionary, a list of colors,
+        or a valid colormap name.
 
-        If 'color' input is passed, will plot colors normally.
-        Otherwise use 'tab10' colormap, also enables use of a list of colors.
+        It also converts categorical columns to categorical dtype and sorts unordered
+        categoricals on the renderers copy of the data.
         """
         if self.categorical:
             _column_to_category(anno, self.resolved_column, self.categories, as_string=False)
         return validate_dataframe_cmap(
             cmap=self.cmap,
-            column=self.resolved_column,
+            column_name=self.resolved_column,
             data_df=anno,
             plotting_backend=self.backend,
-            categorical=self.categorical,
-            categories=self.categories,
+            present_cats=self.categories,
         )
 
     def to_kwargs(self) -> dict[str, Any]:
@@ -294,8 +296,8 @@ class ShapeStyle(SpatialObjectStyle):
 class GeomStyle(ShapeStyle):
     """Style for shape display in spatial plots.
 
-    See the :meth:`geopandas.GeoDataFrame.plot` documentation for
-    details on available keyword arguments for shape plotting.
+    See the :meth:`geopandas.GeoDataFrame.plot` documentation for details on available
+    keyword arguments for shape plotting.
     """
 
     alpha: float = 0.75

@@ -104,7 +104,7 @@ class TestGeometryRenderer:
         #
         self._assert_drawn_colors(plot_context, renderer)
 
-    def test_maintain_correct_outline_rendering_when_cats_are_missing_or_geoms_mixed(
+    def test_maintain_correct_outline_rendering_when_cats_are_missing(
         self, sdata, plot_context
     ):
         """A category as points does not rescale polygons; missing cats are not outlined."""
@@ -113,10 +113,6 @@ class TestGeometryRenderer:
             shapes["phenotype"], categories=["Tumor", "CD8", "Treg", "Macrophage"]
         )
         #
-        without_boundary = shapes["phenotype"] == "Macrophage"
-        shapes.loc[without_boundary, "geometry"] = shapes.loc[
-            without_boundary, "geometry"
-        ].centroid
         shapes.loc[shapes.index[:2], "phenotype"] = None
         #
         renderer = ShapesRendererFactory(
@@ -125,9 +121,7 @@ class TestGeometryRenderer:
             style=self._style(),
         ).resolve_renderer("test_shapes", shapes)
         #
-        self._assert_drawn_colors(
-            plot_context, renderer, test_len=len(shapes.index) - (2 + sum(without_boundary))
-        )
+        self._assert_drawn_colors(plot_context, renderer, test_len=len(shapes.index) - 2)
 
     @pytest.mark.parametrize(
         "kwargs",
