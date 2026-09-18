@@ -101,7 +101,7 @@ class TestColorMapNormalizer:
         """Supported cmap inputs should normalize to NormalizedColorMaps."""
         expected_rgbs = _expected_rgbs(cmap)
         normalizer = ColorMapNormalizer(cmap, present_cats=("b", "a"), column_name="group")
-        out = normalizer.normalize()
+        out = normalizer._normalize()
         assert out.values == ("b", "a")
         np.testing.assert_allclose([color.rgb for color in out.colors], expected_rgbs)
 
@@ -128,13 +128,13 @@ class TestColorMapNormalizer:
     def test_sort_when_mapping_keys_are_not_provided(self):
         """Mapping-backed categories should use sorted keys without values."""
         cmap = {"b": "#0000ff", "a": "#ff0000"}
-        out = ColorMapNormalizer(cmap).normalize()
+        out = ColorMapNormalizer(cmap)._normalize()
         assert out.values == ("a", "b")
 
     def test_ignore_extra_mapping_keys_when_values_are_provided(self):
         """Extra mapping keys should not affect required value alignment."""
         cmap = {"a": "#ff0000", "b": "#0000ff", "extra": "#00ff00"}
-        out = ColorMapNormalizer(cmap, present_cats=["b", "a"]).normalize()
+        out = ColorMapNormalizer(cmap, present_cats=["b", "a"])._normalize()
         assert out.values == ("b", "a")
         assert [color.hex for color in out.colors] == ["#0000ff", "#ff0000"]
 
@@ -142,12 +142,12 @@ class TestColorMapNormalizer:
         """Mapping-backed cmaps require a color for each value."""
         cmap = {"a": "#ff0000", "b": "#0000ff"}
         with pytest.raises(ValueError, match="A color must be provided "):
-            ColorMapNormalizer(cmap, present_cats=["a", "b", "c"]).normalize()
+            ColorMapNormalizer(cmap, present_cats=["a", "b", "c"])._normalize()
 
     @pytest.mark.parametrize(
         ("column_name", "match"),
         [
-            (None, "Got column_name='none'"),
+            (None, "Got column_name=None"),
             ("missing", "Got column_name='missing'"),
         ],
     )
@@ -158,7 +158,7 @@ class TestColorMapNormalizer:
         with pytest.raises(ValueError, match=match):
             ColorMapNormalizer(
                 dataframe_cmap, present_cats=("a", "b"), column_name=column_name
-            ).normalize()
+            )._normalize()
 
     def test_raise_when_dataframe_colormap_is_missing_color_column(self):
         """DataFrame cmap inputs require a color and column_name column."""
@@ -167,12 +167,12 @@ class TestColorMapNormalizer:
                 pd.DataFrame({"group": ["a"], "fill": ["#ff0000"]}),
                 present_cats=("a", "b"),
                 column_name="group",
-            ).normalize()
+            )._normalize()
 
     def test_raise_when_user_list_is_too_short(self):
         """User-provided lists should not be auto-extended."""
         with pytest.raises(ValueError, match="2 but n_colors=3"):
-            ColorMapNormalizer(["red", "blue"], present_cats=("a", "b", "c")).normalize()
+            ColorMapNormalizer(["red", "blue"], present_cats=("a", "b", "c"))._normalize()
 
 
 class TestDataFrameColorMapNormalizer:

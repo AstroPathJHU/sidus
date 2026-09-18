@@ -15,6 +15,7 @@ from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
+from sidus.logging.exceptions._base_exceptions import SidusTypeError
 from sidus.shared._constants import (
     DCONST,
     MIFDEFCONST,
@@ -77,7 +78,7 @@ class Color:
 class NormalizedColorMap:
     """Backend-independent normalized color map data."""
 
-    colors: tuple[Color]
+    colors: tuple[Color, ...]
     values: tuple[str | int | float | None, ...] | None = None
     source: ColorInputType | None = None
     is_mapping: bool = False
@@ -96,7 +97,7 @@ class ColorSelector:
     @staticmethod
     def _unique_hex(
         colors: Sequence[ColorType | np.ndarray] | None,
-    ) -> list[str]:
+    ) -> set[str]:
         """Convert colors to ordered unique hex strings."""
         if len(colors) == 0:
             return set()
@@ -122,11 +123,9 @@ class ColorSelector:
         fallback_cmap = [] if fallback_cmap is None else fallback_cmap
         #
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
-            msg = (
-                "colormap must be a string or Matplotlib Colormap, got "
-                f"{type(fallback_cmap).__name__!r}"
-            )
-            raise TypeError(msg)
+            argname = "fallback_cmap"
+            expected = "string or Matplotlib Colormap"
+            raise SidusTypeError(argname, expected, fallback_cmap)
         #
         if isinstance(fallback_cmap, mcolors.Colormap):
             fallback_cmap = fallback_cmap.name
@@ -226,8 +225,7 @@ class ColorMapNormalizer:
         #
         self._categories = None if categories is None else tuple(categories)
         self._present_cats = self._categories if present_cats is None else tuple(present_cats)
-        self.n_colors = None if self._present_cats is None else len(self._present_cats)
-        self._column_name = str(column_name).lower()
+        self._column_name = None if column_name is None else str(column_name).lower()
         #
         self.cmap = self._default_cmap() if cmap is None else cmap
 
@@ -250,7 +248,11 @@ class ColorMapNormalizer:
         df = cmap.copy()
         df.columns = df.columns.str.lower()
         #
-        if self.COLOR_KEY not in df or self._column_name not in df.columns:
+        if (
+            self.COLOR_KEY not in df
+            or self._column_name is None
+            or self._column_name not in df.columns
+        ):
             msg = (
                 "A DataFrame `cmap` requires both a 'color' column and a column specified by "
                 f"`column_name`. Got column_name={self._column_name!r} and DataFrame with "
@@ -340,13 +342,10 @@ class ColorMapNormalizer:
             colors=Color.to_tuples(colors_in), values=self._present_cats, source=self.cmap
         )
 
-    def normalize(
-        self,
-        cmap: mcolors.Colormap | Sequence[ColorType | np.ndarray] | np.ndarray | None = None,
-    ) -> NormalizedColorMap:
+    def _normalize(self) -> NormalizedColorMap:
         """Normalize the input color map."""
         #
-        cmap = cmap or self.cmap
+        cmap = self.cmap
         #
         if isinstance(cmap, DataFrame):
             cmap = self._dataframe_to_mapping(cmap)
@@ -374,7 +373,7 @@ class ColorMapNormalizer:
 
     def _color_rgbs(self) -> list[tuple[float, float, float]]:
         """Return normalized RGB colors from the resolved color map."""
-        return [color.rgb for color in self.normalize().colors]
+        return [color.rgb for color in self._normalize().colors]
 
     def to_geopandas(self) -> mcolors.Colormap:
         """Export a Matplotlib colormap for GeoPandas."""
@@ -389,7 +388,7 @@ class ColorMapNormalizer:
         if continuous_cmap is not None:
             return continuous_cmap
         #
-        cmap = self.normalize()
+        cmap = self._normalize()
         #
         colors = [tuple(round(c * 255) for c in color.rgb) for color in cmap.colors]
         if cmap.values is None:
@@ -405,7 +404,7 @@ class ColorMapNormalizer:
 
     def to_bokeh(self) -> list[str]:
         """Export a bokeh-compatible list of hex colors."""
-        return [color.hex for color in self.normalize().colors]
+        return [color.hex for color in self._normalize().colors]
 
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""
@@ -441,7 +440,7 @@ class DataFrameColorMapNormalizer:
             else None
         )
 
-    def validate_cmap(self) -> None:
+    def validate_cmap(self) -> str | list | mcolors.Colormap | dict[str, Any]:
         """Validate and export the colormap for the configured backend."""
         if (
             self._column_name is None
@@ -491,7 +490,7 @@ class ImageColorMapNormalizer:
     def __init__(
         self,
         cmap: ColorInputType | None,
-        channels: tuple[str | int | float | None, ...] | None,
+        channels: tuple[str | int | float, ...],
         layer_column_name: str = DCONST.LAYER,
         fallback_cmap: str | mcolors.Colormap | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ) -> None:
@@ -502,22 +501,24 @@ class ImageColorMapNormalizer:
         self.cmap = self._handle_default_cmap() if cmap is None else cmap
 
     @property
-    def n_channels(self) -> int | None:
+    def n_channels(self) -> int:
         """Return the number of channels based on the provided values."""
-        return None if self.channels is None else len(self.channels)
+        return len(self.channels)
 
     def _handle_default_cmap(self) -> ColorInputType:
-        #
+        """Handle the default colormap based on the number of channels.
+
+        .. note::
+
+            A string color map draws from an 8 key pallet while an integer colormap
+            draws from a 9 key pallet. This may change in the future for consistency.
+        """
         if self.n_channels in MIFDEFCONST.MIXING_MATRIX:
             return list(MIFDEFCONST.MIXING_MATRIX[self.n_channels].values())
         # check if 'values' are integers / string integers or proper string labels.
-        if self.channels is None:
-            is_int_values = True
-        else:
-            is_int_values = all(
-                isinstance(v, int) or (isinstance(v, str) and v.isdigit())
-                for v in self.channels
-            )
+        is_int_values = all(
+            isinstance(v, int) or (isinstance(v, str) and v.isdigit()) for v in self.channels
+        )
         #
         max_color = ColorShapes.MAX_DEFAULT_COLORS.value
         key = max_color if is_int_values else max_color - 1
@@ -586,23 +587,30 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     Designed for arrays shaped (..., c), for example (y, x, c).
 
-    The transform is approximately::
-
-        f(x) = scaling * arcsinh(x / linear_width)
-
-    followed by linear normalization in transformed space::
+    Linear normalization is applied in transformed space::
 
         y = (f(x) - f(vmin)) / (f(vmax) - f(vmin))
 
+    Then the transform is applied, approximately::
+
+        f(x) = arcsinh(x * linear_width) / arcsinh(linear_width)
+
     Args:
         linear_width: Effective width of the linear region around zero.
-        vmin: Per-channel lower limits. If None, limits
-            are estimated independently for each channel.
-        vmax: Per-channel upper limits. If None, limits
-            are estimated independently for each channel.
+        vmin: Per-channel lower limits. If None, limits are estimated independently for each
+            channel.
+        vmax: Per-channel upper limits. If None, limits are estimated independently for each
+            channel.
         channel_axis: Axis corresponding to channels.
-        clip: If True, values below vmin map to 0 and values above vmax map
-            to 1.
+        clip: If True, values below vmin map to 0 and values above vmax map to 1.
+
+    .. note::
+
+        The transformation is different than the matplotlib implementation. In their
+        implementation, the transformation is applied first (before normalization) and the
+        transformation is applied as arcsinh(x / linear_width). This implementation normalizes
+        the transformation by the arcsinh of the linear width, which ensures that the output
+        is in the range [0, 1] for all input values.
     """
 
     def __init__(
@@ -615,7 +623,7 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
         clip: bool = False,
     ) -> None:
         if linear_width <= 0:
-            msg = f"'scaling' and 'linear_width' must be positive, got {linear_width=!r}."
+            msg = f"'linear_width' must be positive, got {linear_width=!r}."
             raise ValueError(msg)
 
         super().__init__(vmin=vmin, vmax=vmax, clip=clip)

@@ -182,7 +182,10 @@ class SeriesUtils:
             if not self._series.cat.ordered:
                 return self._series.cat.set_categories(categories.sort_values())
             return self._series
+        #
         series = self._series.astype(str) if as_string else self._series
+        categories = map(str, categories) if categories is not None else None
+        #
         return (
             series.astype("category")
             if categories is None
@@ -200,7 +203,7 @@ class SeriesUtils:
         if not return_n and not return_categories:
             return self.is_discrete_dtype
         if not return_categories:
-            return True, _safe_compute(int(self._series.nunique(dropna=False)))
+            return True, map(int, _safe_compute(self._series.nunique(dropna=False)))
         categories = _safe_compute(self._series.unique()).tolist()
         return (True, len(categories), categories) if return_n else (True, categories)
 
@@ -238,7 +241,7 @@ class SeriesUtils:
 
     def _is_discrete_from_nunique(
         self, nunique: int, *, return_n: bool, return_categories: bool
-    ) -> bool:
+    ) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
         """Check if the series is discrete based on its number of unique values."""
         categories, count = self._categories_and_count_from_nunique(
             nunique, return_categories=return_categories
@@ -252,7 +255,7 @@ class SeriesUtils:
 
     def is_discrete(
         self, nunique: int = 50, *, return_n: bool = False, return_categories: bool = False
-    ) -> bool:
+    ) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
         """Determine if the series contains discrete values.
 
         A series is considered discrete if it is categorical, string, or has a
