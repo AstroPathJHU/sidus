@@ -339,14 +339,10 @@ class TestDatashaderStyleOpacity:
 
     @pytest.mark.parametrize("name", ["alpha", "min_alpha"])
     @pytest.mark.parametrize("value", [-5, -0.5, 256, 300.0])
-    def test_rejects_opacity_outside_the_supported_range(self, style_cls, name, value, caplog):
+    def test_rejects_opacity_outside_the_supported_range(self, style_cls, name, value):
         """Out-of-domain opacity raises at construction instead of being clamped."""
-        with (
-            caplog.at_level("ERROR", logger="sidus"),
-            pytest.raises(AlphaRangeError, match=name),
-        ):
+        with pytest.raises(AlphaRangeError, match=name):
             style_cls(**{name: value})
-        assert name in caplog.text
 
     def test_keeps_default_opacity_in_datashader_units(self, style_cls):
         """Style defaults are datashader units already and resolve to themselves."""

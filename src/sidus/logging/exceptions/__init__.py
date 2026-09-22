@@ -1,7 +1,11 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import RNAAnalysisInputError
-from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions._base_exceptions import (
+    OperationInputError,
+    SidusTypeError,
+    SidusValueError,
+)
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
     DirectElementAssignmentError,
@@ -9,6 +13,7 @@ from sidus.logging.exceptions._element_lookup import (
     ElementInputTypeError,
     ElementLookupError,
     ElementTypeError,
+    InvalidTableNameConsistencyError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
@@ -46,9 +51,11 @@ __all__ = [
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",
+    "InvalidTableNameConsistencyError",
     "MalformedDocstringSubstitutionError",
     "MissingHighResImageError",
     "MissingLowResImageError",
+    "OperationInputError",
     "RNAAnalysisInputError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",

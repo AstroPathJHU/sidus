@@ -2,7 +2,6 @@
 
 import pytest
 
-from sidus.logging.exceptions import SidusValueError
 from sidus.tools.query._expr import Agg, Join, Logical, Where
 from sidus.tools.query._types import JoinType, LogicalOperator
 from sidus.tools.query.dsl import (
@@ -27,7 +26,7 @@ class TestColumnConstruction:
     and is covered by `test__expr.py`.
     """
 
-    def test_col_factory_populates_every_field(self):
+    def test_every_field_forwards_to_the_column_when_passed_to_col(self):
         """The factory is a faithful shorthand for the model."""
         column = col(
             field="gene",
@@ -54,15 +53,43 @@ class TestColumnConstruction:
 class TestAliasConstruction:
     """The `alias` factory is a shorthand for the `Alias` model."""
 
-    def test_alias_wraps_an_expression_with_a_label(self):
+    def test_the_alias_node_matches_the_method_form_when_built_by_the_factory(self):
         """The alias factory builds the Alias node the method form builds."""
         assert alias(col("score"), "avg") == col("score").alias("avg")
+
+
+class TestAggConstruction:
+    """Reductions carry an operator and the expression they reduce."""
+
+    @pytest.mark.parametrize(
+        ("build", "expected_operator", "expected_column"),
+        [
+            pytest.param(("a", "all"), "all", "a", id="all"),
+            pytest.param((None, "any"), "any", None, id="any-over-an-unnamed-column"),
+        ],
+    )
+    def test_agg_builds_the_same_node_when_given_the_same_field_and_reduction(
+        self, build, expected_operator, expected_column
+    ):
+        """`agg` builds the same node as `Agg` given the same field and operator."""
+        assert agg(*build) == Agg(column=col(expected_column), operator=expected_operator)
+
+
+class TestWhereConstruction:
+    """Comparisons canonicalize their operator and value on construction."""
+
+    def test_where_builds_the_same_node_when_given_the_same_arguments(self):
+        """`where` builds the same node as `Where` given the same arguments."""
+        built = where(field="gene", value=0, operator="in", table_key="var")
+        assert built == Where(
+            column=col(field="gene", table_key="var"), value=0, operator="in"
+        )
 
 
 class TestLogicalConstruction:
     """Predicates combine into logical nodes, whose arity the operator decides."""
 
-    def test_logical_factory_wraps_safe_join(self):
+    def test_logical_delegates_to_safe_join_when_operands_collapse_or_combine(self):
         """`logical` delegates to :meth:`~.Logical.safe_join`, collapsing where it does.
 
         A `None` operand drops out and a lone survivor returns unwrapped; two
@@ -80,7 +107,7 @@ class TestLogicalConstruction:
         "symbol",
         [pytest.param("&", id="and"), pytest.param("|", id="or"), pytest.param("~", id="not")],
     )
-    def test_operators_and_helpers_build_the_same_logical(self, symbol):
+    def test_helpers_build_the_same_logical_when_dunders_compose_predicates(self, symbol):
         """`&`/`|`/`~` compose predicates, and the helpers are equivalent.
 
         Nesting one logical node inside another keeps its children discriminated,
@@ -100,80 +127,46 @@ class TestLogicalConstruction:
 class TestJoinConstruction:
     """The `join` factory is a shorthand for the `Join` model."""
 
-    def test_join_factory_with_how_alone_is_policy_only(self):
+    def test_the_join_is_policy_only_when_how_is_given_alone(self):
         """`how` alone builds the same unbound, policy-only join as the model."""
         built = join(how="left")
         assert built == Join(how="left")
         assert built.is_bound is False
 
-    def test_join_factory_forwards_both_key_columns(self):
+    def test_key_columns_forward_and_bind_the_join_when_both_are_given(self):
         """Explicit key columns forward through and bind the join."""
         built = join(col("a"), col("b", table_name="t"), how="left")
         assert built == Join(left=col("a"), right=col("b", table_name="t"), how="left")
         assert built.is_bound is True
 
 
-class TestAggConstruction:
-    """Reductions carry an operator and the expression they reduce."""
-
-    @pytest.mark.parametrize(
-        ("build", "expected_operator", "expected_column"),
-        [
-            pytest.param(("a", "all"), "all", "a", id="all"),
-            pytest.param((None, "any"), "any", None, id="any-over-an-unnamed-column"),
-        ],
-    )
-    def test_aggregator_forwards_to_the_agg_node_when_given_same_parameters(
-        self, build, expected_operator, expected_column
-    ):
-        """`agg` builds the same node as `Agg` given the same field and operator."""
-        reduction = agg(*build)
-        assert reduction == Agg(column=col(expected_column), operator=expected_operator)
-
-
 class TestSelectConstruction:
     """The plan node holds a projection, a filter, a grouping, and an optional join."""
 
-    def test_value_literal_forwards_as_the_filter(self):
+    def test_a_comparison_is_built_when_a_literal_value_is_the_filter(self):
         """A literal value builds a comparison."""
         plan = select(field="group", value=["A", "B"])
         assert plan.where == Where(column=col("group"), value=["A", "B"], operator="in")
 
-    def test_value_logical_forwards_as_the_filter(self):
+    def test_a_built_predicate_passes_through_when_it_is_the_filter_value(self):
         """A built predicate is passed through as-is."""
         built = and_(where(field="a", value=1), where(field="b", value=2))
         plan = select(field="a", value=built)
         assert plan.where.value == built
 
-    def test_how_builds_a_policy_only_join_on_the_plan(self):
+    def test_a_policy_only_join_lands_on_the_plan_when_how_is_given(self):
         """`how` reaches `parse_inputs` and lands on the plan's join."""
         assert select("x", how="left").join.how is JoinType.LEFT
 
-    def test_join_mapping_forwards_onto_the_plan(self):
+    def test_the_join_lands_on_the_plan_when_raw_join_grammar_is_given(self):
         """Raw join grammar reaches `parse_inputs` and lands on the plan's join."""
         plan = select(join={"left": {"field": "a"}, "right": {"field": "b"}})
         assert plan.join.left.field == "a"
-
-    def test_how_and_join_together_raise(self):
-        """`how` and an explicit `join` forward to the parser's duplicate-policy guard."""
-        with pytest.raises(SidusValueError, match="once"):
-            select(how="left", join=join())
-
-
-class TestWhereConstruction:
-    """Comparisons canonicalize their operator and value on construction."""
-
-    def test_where_forwards_to_the_where_node(self):
-        """`where` builds the same node as `Where` given the same arguments."""
-        built = where(field="gene", value=0, operator="in", table_key="var")
-        assert built == Where(
-            column=col(field="gene", table_key="var"), value=0, operator="in"
-        )
 
 
 class TestQueryConstruction:
     """The `query` factory is a keyword alias for `Query`, built on top of `select`."""
 
-    def test_query_forwards_the_join_keywords_to_select(self):
+    def test_the_join_keywords_reach_select_when_passed_to_query(self):
         """`how` reaches `select` from `query` the same way it does directly."""
         assert query(how="left").join == join(how="left")

@@ -33,13 +33,13 @@ from sidus.utils._images import ImageProperties
 class Color:
     """One color stored as normalized RGB and stable hex."""
 
-    rgb: tuple[float, float, float]
-    hex: str
+    rgb: tuple[float, float, float] | None
+    hex: str | None
 
     @classmethod
     def from_color_input(cls, color: ColorType | np.ndarray) -> Self:
         """Normalize one color into float RGB and hex representations."""
-        if color is None:
+        if color is None or (isinstance(color, float) and np.isnan(color)):
             return cls(rgb=None, hex=None)
 
         if isinstance(color, str):
@@ -98,7 +98,7 @@ class ColorSelector:
     def _unique_hex(
         colors: Sequence[ColorType | np.ndarray] | None,
     ) -> set[str]:
-        """Convert colors to ordered unique hex strings."""
+        """Convert colors to a set of unique lowercase hex strings."""
         if len(colors) == 0:
             return set()
         return {mcolors.to_hex(c).lower() for c in colors}
@@ -587,13 +587,13 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     Designed for arrays shaped (..., c), for example (y, x, c).
 
-    Linear normalization is applied in transformed space::
+    Values are first normalized linearly, per channel, into ``[0, 1]``::
 
-        y = (f(x) - f(vmin)) / (f(vmax) - f(vmin))
+        y = (x - vmin) / (vmax - vmin)
 
-    Then the transform is applied, approximately::
+    then the asinh transform is applied to the normalized values::
 
-        f(x) = arcsinh(x * linear_width) / arcsinh(linear_width)
+        f(y) = arcsinh(y * linear_width) / arcsinh(linear_width)
 
     Args:
         linear_width: Effective width of the linear region around zero.

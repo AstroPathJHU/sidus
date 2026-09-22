@@ -262,11 +262,9 @@ def image_multiscale() -> DataTree:
 
 @pytest.fixture
 def sdata(request) -> SpatialData:
-    """Create a SpatialData instance with a table, shapes, and points.
+    """A SpatialData instance with a table, shapes, and points.
 
     Accepts `param` from `request` as a boolean to include `sidus` attributes in the table.
-
-    Details for columns, names, and shape in `tests._factories.SpatialDataConfig`.
     """
     with_attrs = getattr(request, "param", True)
     return create_sdata(SpatialDataConfig(table_config=AnnDataConfig(with_attrs=with_attrs)))
@@ -274,10 +272,7 @@ def sdata(request) -> SpatialData:
 
 @pytest.fixture
 def sdata_image(image: DataArray, request: pytest.FixtureRequest) -> SpatialData:
-    """Create a SpatialData with a table, shapes, points, and image.
-
-    Details for columns, names, and shape in `tests._factories.SpatialDataConfig`.
-    """
+    """A SpatialData instance with a table, shapes, points, and image."""
     n_images = getattr(request, "param", 1)
     sdata = create_sdata(SpatialDataConfig(image=image))
     if n_images > 1:
@@ -288,12 +283,9 @@ def sdata_image(image: DataArray, request: pytest.FixtureRequest) -> SpatialData
 
 @pytest.fixture
 def sdata_multiscale() -> SpatialData:
-    """Create a SpatialData instance with a multiscale image.
+    """A SpatialData instance with a multiscale image, table, shapes, and points.
 
     The image is 2048x2048 with scale factors (2, 2); scales of 2048/1024/512 pixels.
-
-    Details for columns, names, and shape in `tests._factories.SpatialDataConfig` and
-    `tests._factories.ImageConfig`.
     """
     image = create_image(ImageConfig(shape=(2048, 2048), multiscale=True))
     return create_sdata(SpatialDataConfig(image=image))

@@ -1,4 +1,9 @@
-"""tests for the external cluster expressions modules."""
+"""tests for the external cluster expressions modules.
+
+This module needs to be phased out and replaced with updated formatting
+and submodule specific tests. The current tests are a holdover from the original
+implementations.
+"""
 
 import pytest
 
@@ -9,7 +14,6 @@ from sidus import io
 @pytest.mark.slow
 def test_basic_sc_qc_metrics(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
-    #
     sp = io.load_project(project_path=datafiles, modality="visium")
     ext.sc_qc_metrics(sp)
     # make sure it does fail if already run
@@ -20,7 +24,6 @@ def test_basic_sc_qc_metrics(datafiles):
 @pytest.mark.slow
 def test_basic_preprocess(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
-    #
     sp = io.load_project(project_path=datafiles, modality="visium")
     #
     ext.preprocess(sp, on_project=False)
@@ -35,7 +38,6 @@ def test_basic_preprocess(datafiles):
 @pytest.mark.slow
 def test_basic_sc_leiden(datafiles):
     """Test initialization of spatial sample, check some of the properties."""
-    #
     sample = io.load_project(project_path=datafiles, modality="visium")
     #
     ext.preprocess(sample)

@@ -1,4 +1,4 @@
-"""Base class for Sidus exceptions with consistent error logging.
+"""Base class for `sidus` exceptions with consistent error logging.
 
 Makes it easier to log consistently and to capture if needed to ignore.
 """
@@ -8,8 +8,27 @@ from typing import Any, ClassVar
 from sidus.logging.sidus_logging import sidus_logger
 
 
-class SidusTypeError(TypeError):
-    """Base class for Sidus type errors with consistent error logging.
+class SidusError(Exception):
+    """Base class for all exceptions in the astropathdb package."""
+
+    def __init__(self, message: str) -> None:
+        sidus_logger.error(message)
+        super().__init__(message)
+
+
+class SidusValueError(SidusError, ValueError):
+    """Base class for `sidus` value errors with consistent error logging."""
+
+    def __init__(self, msg: str, base: tuple | list) -> None:
+        base = [base] if not isinstance(base, tuple | list) else base
+        super().__init__(msg % base)
+
+
+class SidusBaseTypeError(SidusError):
+    """Base class for `sidus` type errors with consistent error logging.
+
+    This base is used by `SidusTypeError` and `pydantic` `SidusValidationError` since the
+    `pydantic` validation error must be raised as a `ValueError`.
 
     Args:
         argument_name: The name of the argument that caused the error.
@@ -29,21 +48,11 @@ class SidusTypeError(TypeError):
     ) -> None:
         _type = type(input_value).__name__ if possible_type is None else possible_type
         base = (argument_name, expected_type, input_value, _type)
-        sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
         super().__init__(self.SIDUS_TYPE_ERROR % base)
 
 
-class SidusValueError(ValueError):
-    """Base class for Sidus value errors with consistent error logging."""
-
-    def __init__(self, msg: str, base: tuple | list) -> None:
-        base = [base] if not isinstance(base, tuple | list) else base
-        sidus_logger.error(msg, *base)
-        super().__init__(msg % base)
-
-
-class SidusValidationError(ValueError):
-    """Base class for Sidus type errors with consistent error logging.
+class SidusTypeError(SidusBaseTypeError, TypeError):
+    """Base class for a `sidus` `TypeError` with consistent error logging.
 
     Args:
         argument_name: The name of the argument that caused the error.
@@ -52,19 +61,16 @@ class SidusValidationError(ValueError):
         possible_type: The type of the argument that caused the error.
     """
 
-    SIDUS_TYPE_ERROR = "Invalid input for '%s'. Expected %s. Got '%s' of type '%s'."
 
-    def __init__(
-        self,
-        argument_name: str,
-        expected_type: str,
-        input_value: Any,
-        possible_type: type | None = None,
-    ) -> None:
-        _type = possible_type if input_value is None else type(input_value).__name__
-        base = (argument_name, expected_type, input_value, _type)
-        sidus_logger.error(self.SIDUS_TYPE_ERROR, *base)
-        super().__init__(self.SIDUS_TYPE_ERROR % base)
+class SidusValidationError(SidusBaseTypeError, ValueError):
+    """Base class for a `sidus` `ValidationError` with consistent error logging.
+
+    Args:
+        argument_name: The name of the argument that caused the error.
+        expected_type: The expected type of the argument.
+        input_value: The value of the argument that caused the error.
+        possible_type: The type of the argument that caused the error.
+    """
 
 
 class OperationInputError(SidusValidationError):
