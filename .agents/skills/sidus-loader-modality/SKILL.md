@@ -5,7 +5,7 @@ description: Add or modify Sidus data loaders and modality support. Use when wor
 
 # Sidus Loader and Modality Work
 
-Use this skill when changing loader behavior or adding modality support. Do use this skill unless the requested change explicitly affects data loaders or makes changes to the `src/sidus/io/` directory.
+Use this skill when changing loader behavior or adding modality support. Do not use this skill unless the requested change explicitly affects data loaders or makes changes to the `src/sidus/io/` directory.
 
 ## 1. Inspect existing loader patterns
 

@@ -27,7 +27,7 @@ The extent a plot draws into — figure size, resolution, and bounding box. Rend
 that capture the viewport are stale when it changes.
 _Avoid_: view
 
-**Auto bbox**:
+**Spatial extent**:
 The plot extent resolved as the union of element bounds when the user supplies none.
 Resolved once and then carried: adding elements does not widen it, and changing it is
 a deliberate spatial-context update (which invalidates renderers) or a context reset.
@@ -79,6 +79,6 @@ from resolved information. Converges on the same resolved Join as an explicit on
 The module above the query engines that consumes a resolved Join and combines labeled
 per-engine results. Engines only ever see join-free sub-plans.
 
-**Frame engine**:
+**Spatial frame engine**:
 The query engine adapter over spatial frames (GeoDataFrame, dask DataFrame).
-_Avoid_: spatial engine, dataframe backend
+_Avoid_: dataframe backend, frame engine
