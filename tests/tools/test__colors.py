@@ -655,10 +655,6 @@ class TestMultiChannelAsinhNorm:
 
         np.testing.assert_allclose(norm(values), expected, atol=1e-6)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="per-channel vmin and vmax are documented but the matplotlib base rejects them",
-    )
     def test_accepts_per_channel_limits(self, values):
         """A sequence of limits, one per channel, normalizes like the autoscaled limits."""
         norm = MultiChannelAsinhNorm(linear_width=2.0, vmin=[0.0, 5.0], vmax=[4.0, 40.0])

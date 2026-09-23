@@ -582,6 +582,9 @@ def _reshape_param_to_ndim(
     return value.reshape(shape)
 
 
+type ChannelLimit = float | Sequence[float] | np.ndarray | da.Array
+
+
 class MultiChannelAsinhNorm(mcolors.Normalize):
     """Multichannel version of matplotlib.colors.AsinhNorm.
 
@@ -597,10 +600,10 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
 
     Args:
         linear_width: Effective width of the linear region around zero.
-        vmin: Per-channel lower limits. If None, limits are estimated independently for each
-            channel.
-        vmax: Per-channel upper limits. If None, limits are estimated independently for each
-            channel.
+        vmin: Lower limit, either one scalar shared by every channel or one value per
+            channel. If None, limits are estimated independently for each channel.
+        vmax: Upper limit, either one scalar shared by every channel or one value per
+            channel. If None, limits are estimated independently for each channel.
         channel_axis: Axis corresponding to channels.
         clip: If True, values below vmin map to 0 and values above vmax map to 1.
 
@@ -616,8 +619,8 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
     def __init__(
         self,
         linear_width: float = 1.0,
-        vmin: float | None = None,
-        vmax: float | None = None,
+        vmin: ChannelLimit | None = None,
+        vmax: ChannelLimit | None = None,
         *,
         channel_axis: int = -1,
         clip: bool = False,
@@ -626,10 +629,34 @@ class MultiChannelAsinhNorm(mcolors.Normalize):
             msg = f"'linear_width' must be positive, got {linear_width=!r}."
             raise ValueError(msg)
 
-        super().__init__(vmin=vmin, vmax=vmax, clip=clip)
+        # Normalize coerces limits to scalars, so this norm stores them itself.
+        super().__init__(vmin=None, vmax=None, clip=clip)
+        self._vmin = vmin
+        self._vmax = vmax
 
         self.linear_width = float(linear_width)
         self.channel_axis = int(channel_axis)
+
+    @property
+    def vmin(self) -> ChannelLimit | None:
+        """Lower limit, either one scalar or one value per channel."""
+        return self._vmin
+
+    @vmin.setter
+    def vmin(self, value: ChannelLimit | None) -> None:
+        # Normalize compares before notifying, which is ambiguous for per-channel limits.
+        self._vmin = value
+        self._changed()
+
+    @property
+    def vmax(self) -> ChannelLimit | None:
+        """Upper limit, either one scalar or one value per channel."""
+        return self._vmax
+
+    @vmax.setter
+    def vmax(self, value: ChannelLimit | None) -> None:
+        self._vmax = value
+        self._changed()
 
     def _transform(self, x: np.ndarray | da.Array) -> np.ndarray | da.Array:
         arcsinh = da.arcsinh if isinstance(x, da.Array) else np.arcsinh
