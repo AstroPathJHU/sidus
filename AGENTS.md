@@ -21,13 +21,11 @@
 - Use `sidus_element_label()` from `src/sidus/utils/sdata_utils.py` and `resolve_elements()` from `src/sidus/tools/elements/_resolver.py` rather than creating parallel lookup logic.
 - Loaders must call `update_sidus_attrs()` (`src/sidus/utils/_tables.py`) so tables carry `datatype_key`, `modality_key`, `merged_key`, and `sampleid_key` metadata in `uns`. Downstream code, especially `sidus.tools.handlers._tables.TablesHandler`, infers behavior from these attrs. Treat metadata drift as a breaking change.
 - Constants in `shared/_constants` dataclasses; exceptions in `logging/exceptions/` following the `SidusTypeError` / `SidusValueError` log-then-raise pattern; warnings via `WARN` + `logging.warnings`.
-- Tests use real objects via fixtures and factories, `mocker` not `monkeypatch`, parametrization, and `caplog` on logger `sidus` for logger-routed warnings and deprecations.
 
 ## Preferred implementation patterns
 
 - Keep public module functions as thin wrappers around classes. Example: `analysis.metrics.score_vars()` delegates to `GetMetrics`.
 - Prefer the typed handlers for behavior tied to SpatialData elements or tables: `ImageHandler`, `ShapesHandler`, `TablesHandler`, and `TablesAnalyzer` from `sidus.tools.handlers`; `PointsHandler` from `sidus.tools.handlers._annotated`.
-- When an input-classification defect originates in a shared predicate or helper, fix it at that shared seam.
 
 ## Finish criteria
 

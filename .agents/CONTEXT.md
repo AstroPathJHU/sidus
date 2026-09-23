@@ -32,7 +32,6 @@ The plot extent resolved as the union of element bounds when the user supplies n
 Resolved once and then carried: adding elements does not widen it, and changing it is
 a deliberate spatial-context update (which invalidates renderers) or a context reset.
 A user-supplied bbox is kept and takes precedence over the resolved union.
-_Avoid_: computed bbox, global bounds
 
 **Canvas**:
 The raster grid one points element is datashaded onto. Its extent comes from the

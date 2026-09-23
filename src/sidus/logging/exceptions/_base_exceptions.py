@@ -9,7 +9,7 @@ from sidus.logging.sidus_logging import sidus_logger
 
 
 class SidusError(Exception):
-    """Base class for all exceptions in the astropathdb package."""
+    """Base class for all exceptions in the sidus package."""
 
     def __init__(self, message: str) -> None:
         sidus_logger.error(message)
