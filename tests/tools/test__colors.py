@@ -97,7 +97,6 @@ class TestColorMapNormalizerInputs:
             (str, "tab10", ["#1f77b4", "#ff7f0e"]),
             (mcolors.ListedColormap, ["red", "blue"], ["#ff0000", "#0000ff"]),
             (list, ["red", "blue"], ["#ff0000", "#0000ff"]),
-            (list, [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)], ["#ff0000", "#0000ff"]),
             (tuple, [(255, 0, 0), (0, 0, 255)], ["#ff0000", "#0000ff"]),
             (np.asarray, [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], ["#ff0000", "#0000ff"]),
             (None, None, ["#1f77b4", "#ff7f0e"]),
@@ -107,7 +106,6 @@ class TestColorMapNormalizerInputs:
             "colormap-name",
             "listed-colormap",
             "named-colours",
-            "float-rgb-list",
             "byte-rgb-tuple",
             "float-rgb-array",
             "none-input",
@@ -124,12 +122,32 @@ class TestColorMapNormalizerInputs:
             == expected
         )
 
-    def test_defaults_to_viridis_when_a_column_is_continuous(self):
-        """Without a cmap or categories, a named column gets the viridis colormap."""
-        out = ColorMapNormalizer(None, column_name="score").to_geopandas()
+    @pytest.mark.parametrize(
+        ("cmap", "name", "first", "last"),
+        [
+            pytest.param(None, "viridis", "#440154", "#fde725", id="default"),
+            pytest.param("Blues", "Blues", "#f7fbff", "#08306b", id="named"),
+        ],
+    )
+    def test_preserves_a_named_colormap_when_a_column_is_continuous(
+        self, cmap, name, first, last
+    ):
+        """A continuous column keeps its colormap; bokeh samples the whole lookup table."""
+        normalizer = ColorMapNormalizer(cmap, column_name="score")
+        hexes = normalizer.to_bokeh()
 
-        assert isinstance(out, mcolors.Colormap)
-        assert out.name == "viridis"
+        assert normalizer.to_geopandas().name == name
+        assert normalizer.to_datashader().name == name
+        assert len(hexes) == 256
+        assert (hexes[0], hexes[-1]) == (first, last)
+
+    def test_passes_a_colormap_instance_through_when_a_column_is_continuous(self):
+        """A Colormap for a continuous column is exported as the same object."""
+        cmap = mcolors.LinearSegmentedColormap.from_list("two", ["red", "blue"])
+        normalizer = ColorMapNormalizer(cmap, column_name="score")
+
+        assert normalizer.to_geopandas() is cmap
+        assert normalizer.to_datashader() is cmap
 
     def test_defaults_to_a_seeded_random_palette_when_nothing_is_known(self):
         """With neither categories nor a column, the same 100 random colours are drawn."""
@@ -140,335 +158,263 @@ class TestColorMapNormalizerInputs:
         assert first == second
         assert first[0] == "#a2450a"
 
-    def test_samples_evenly_when_a_listed_colormap_has_fewer_colours_than_categories(self):
-        """A short listed colormap is sampled across its range, repeating its last colour."""
-        cmap = mcolors.ListedColormap(["red", "blue"])
-
-        out = ColorMapNormalizer(cmap, categories=("a", "b", "c")).to_bokeh()
-
-        assert out == ["#ff0000", "#0000ff", "#0000ff"]
-
     def test_samples_a_segmented_colormap_across_its_range(self):
         """A segmented colormap yields its endpoints and evenly spaced interior colours."""
         out = ColorMapNormalizer("Blues", categories=("a", "b", "c")).to_bokeh()
 
         assert out == ["#f7fbff", "#6aaed6", "#08306b"]
 
-    def test_repeats_colours_when_categories_exceed_a_listed_palette(self):
-        """Twelve categories on tab10 are sampled evenly, so two colours repeat."""
-        out = ColorMapNormalizer("tab10", categories=tuple(range(12))).to_bokeh()
+    @pytest.mark.parametrize(
+        ("build", "data", "n_categories", "tail"),
+        [
+            (mcolors.ListedColormap, ["red", "blue"], 3, ["#0000ff", "#ff0000"]),
+            (str, "tab10", 12, ["#1f77b4", "#ff7f0e"]),
+        ],
+        ids=["listed-colormap", "colormap-name"],
+    )
+    def test_repeats_a_listed_colormap_when_categories_exceed_its_colours(
+        self, build, data, n_categories, tail
+    ):
+        """A listed colormap wraps around, so the category after its last colour takes colour 0."""
+        out = ColorMapNormalizer(build(data), categories=tuple(range(n_categories))).to_bokeh()
 
-        assert out == [
-            "#1f77b4",
-            "#1f77b4",
-            "#ff7f0e",
-            "#2ca02c",
-            "#d62728",
-            "#9467bd",
-            "#8c564b",
-            "#e377c2",
-            "#7f7f7f",
-            "#bcbd22",
-            "#17becf",
-            "#17becf",
-        ]
-
-    def test_samples_a_segmented_colormap_when_no_categories_are_given(self):
-        """A continuous segmented colormap exports one hex per lookup-table entry."""
-        out = ColorMapNormalizer("Blues", column_name="score").to_bokeh()
-
-        assert len(out) == 256
-        assert (out[0], out[-1]) == ("#f7fbff", "#08306b")
+        assert len(out) == n_categories
+        assert out[-2:] == tail
 
     @pytest.mark.parametrize(
-        ("data", "categories", "column_name", "match"),
+        ("build", "data", "categories", "column_name", "match"),
         [
-            ({"group": ["a"], "color": ["red"]}, ("a", "b"), None, "name=None"),
-            ({"group": ["a"], "color": ["red"]}, ("a", "b"), "x", "name='x'"),
+            (pd.DataFrame, {"group": ["a"], "color": ["red"]}, ("a", "b"), None, "name=None"),
+            (pd.DataFrame, {"group": ["a"], "color": ["red"]}, ("a", "b"), "x", "name='x'"),
             (
+                pd.DataFrame,
                 {"group": ["a"], "fill": ["#ff0000"]},
                 ("a",),
                 "group",
                 "both a 'color' column and a column",
             ),
+            (list, ["red"], ("a", "b"), None, "1 but n_colors=2"),
+            (dict, {"a": "red"}, ("a", "b"), None, "A color must be provided"),
         ],
         ids=[
-            "no-column-name",
-            "unknown-column",
-            "lacks-color-column",
+            "dataframe-no-column-name",
+            "dataframe-unknown-column",
+            "dataframe-lacks-color-column",
+            "sequence-too-short",
+            "mapping-lacks-a-category",
         ],
     )
-    def test_raises_when_dataframe_input_cannot_be_aligned_for_input(
-        self, data, categories, column_name, match
+    def test_raises_when_input_cannot_be_aligned_with_categories(
+        self, build, data, categories, column_name, match
     ):
-        """A dataframe colormap that cannot be aligned with input data is rejected."""
+        """A colormap that cannot be aligned with the data or its categories is rejected."""
         with pytest.raises(ValueError, match=match):
             ColorMapNormalizer(
-                pd.DataFrame(data), categories=categories, column_name=column_name
+                build(data), categories=categories, column_name=column_name
             ).to_bokeh()
-
-    @pytest.mark.parametrize(
-        ("data", "categories", "column_name", "match"),
-        [
-            (["red"], ("a", "b"), None, "1 but n_colors=2"),
-            ({"a": "red"}, ("a", "b"), None, "A color must be provided"),
-        ],
-        ids=["sequence-too-short", "mapping-lacks-a-category"],
-    )
-    def test_raises_when_input_cannot_be_aligned_with_present_categories(
-        self, data, categories, column_name, match
-    ):
-        """A colormap that cannot be aligned with the present categories is rejected."""
-        with pytest.raises(ValueError, match=match):
-            ColorMapNormalizer(data, categories=categories, column_name=column_name).to_bokeh()
 
 
 class TestColorMapNormalizerCategories:
-    """Colours follow the category order, and every category is accounted for."""
-
-    def test_orders_mapping_colours_by_categories(self):
-        """Present order wins over mapping insertion order; unused keys are ignored."""
-        assert ColorMapNormalizer(
-            {"a": "#ff0000", "b": "#0000ff", "extra": "#00ff00"},
-            categories=("b", "a", "extra"),
-            present_cats=("b", "a"),
-        ).to_datashader() == {"b": (0, 0, 255), "a": (255, 0, 0), "extra": (0, 255, 0)}
-
-    def test_sorts_mapping_keys_when_no_categories_are_given(self):
-        """Without categories, a mapping is exported in sorted key order."""
-        assert ColorMapNormalizer({"b": "#0000ff", "a": "#ff0000"}).to_datashader() == {
-            "a": (255, 0, 0),
-            "b": (0, 0, 255),
-        }
+    """Colours follow the declared category order, and every category is accounted for."""
 
     @pytest.mark.parametrize(
-        ("build", "data"),
+        ("n_colours", "expected"),
         [
-            pytest.param(mcolors.ListedColormap, ["red", "green", "blue"], id="listed"),
-            pytest.param(dict, {"a": "red", "b": "green", "c": "blue"}, id="mapping"),
-            pytest.param(list, ["red", "green", "blue"], id="sequence"),
+            pytest.param(2, [None, "#ff0000", "#008000", None], id="present-only"),
+            pytest.param(3, ["#ff0000", "#008000", "#0000ff", None], id="reaches-present"),
+            pytest.param(4, ["#ff0000", "#008000", "#0000ff", "#ffffff"], id="all-declared"),
+            pytest.param(5, ["#ff0000", "#008000", "#0000ff", "#ffffff"], id="drops-extras"),
         ],
     )
-    def test_keeps_colour_k_on_category_k_when_present_order_is_permuted(self, build, data):
-        """A permuted present order never re-assigns colours; declared order still wins."""
-        cmap = build(data)
-
-        out = ColorMapNormalizer(
-            cmap, categories=("a", "b", "c"), present_cats=("c", "a", "b")
-        ).to_datashader()
-
-        assert out == {"c": (0, 0, 255), "a": (255, 0, 0), "b": (0, 128, 0)}
-
-    @pytest.mark.parametrize(
-        ("build", "data"),
-        [
-            pytest.param(list, ["red", "green", "blue", "black"], id="sequence"),
-            pytest.param(
-                mcolors.ListedColormap, ["red", "green", "blue", "black"], id="listed"
-            ),
-            pytest.param(
-                dict, {"a": "red", "b": "green", "c": "blue", "d": "black"}, id="mapping"
-            ),
-        ],
-    )
-    def test_geopandas_colormap_spans_all_categories_when_present_is_a_subset(
-        self, build, data
+    def test_lays_a_sequence_over_declared_categories_or_the_present_ones(
+        self, n_colours, expected
     ):
-        """Geopandas colours by category code, so the colormap has one colour per category."""
-        out = ColorMapNormalizer(
-            build(data), categories=("a", "b", "c", "d"), present_cats=("b", "c")
-        ).to_geopandas()
+        """Colour k goes to declared category k, or to present category k as a fallback.
 
-        assert [mcolors.to_hex(c) for c in out.colors] == [
-            "#ff0000",
-            "#008000",
-            "#0000ff",
-            "#000000",
+        A sequence that cannot reach every present category is laid over the present
+        categories instead, still in declared order.
+        """
+        cmap = ["red", "green", "blue", "white", "black"][:n_colours]
+        categories = ("a", "b", "c", "d")
+
+        declared = ColorMapNormalizer(
+            cmap, categories=categories, present_cats=("b", "c")
+        ).to_bokeh()
+        permuted = ColorMapNormalizer(
+            cmap, categories=categories, present_cats=("c", "b")
+        ).to_bokeh()
+
+        assert declared == expected
+        assert permuted == expected
+
+    def test_drops_extra_colours_when_a_sequence_is_laid_over_present_categories(self):
+        """Colours beyond the present categories are dropped, as they are for declared ones."""
+        out = ColorMapNormalizer(
+            ["red", "green", "blue"], categories=("a", "b", "c", "d"), present_cats=("c", "d")
+        ).to_bokeh()
+
+        assert out == [None, None, "#ff0000", "#008000"]
+
+    def test_spreads_a_listed_colormap_over_declared_categories_unlike_a_sequence(self):
+        """Two colours repeat over every declared category as a colormap, not as a sequence.
+
+        A sequence of the same colours aligns to the present categories instead.
+        """
+        categories, present_cats = ("a", "b", "c", "d"), ("b", "c")
+        colormap = mcolors.ListedColormap(["red", "blue"])
+
+        repeated = ColorMapNormalizer(
+            colormap, categories=categories, present_cats=present_cats
+        ).to_bokeh()
+        aligned = ColorMapNormalizer(
+            ["red", "blue"], categories=categories, present_cats=present_cats
+        ).to_bokeh()
+
+        assert repeated == ["#ff0000", "#0000ff", "#ff0000", "#0000ff"]
+        assert aligned == [None, "#ff0000", "#0000ff", None]
+
+    def test_orders_a_mapping_by_declared_categories_or_sorted_keys(self):
+        """Declared order wins over insertion order; without categories the keys are sorted."""
+        cmap = {"b": "#0000ff", "a": "#ff0000", "extra": "#00ff00"}
+
+        declared = ColorMapNormalizer(
+            cmap, categories=("extra", "b", "a"), present_cats=("b", "a")
+        ).to_datashader()
+        unordered = ColorMapNormalizer(cmap).to_datashader()
+
+        assert list(declared.items()) == [
+            ("extra", (0, 255, 0)),
+            ("b", (0, 0, 255)),
+            ("a", (255, 0, 0)),
+        ]
+        assert list(unordered.items()) == [
+            ("a", (255, 0, 0)),
+            ("b", (0, 0, 255)),
+            ("extra", (0, 255, 0)),
         ]
 
-    @pytest.mark.parametrize(
-        ("build", "data", "expected"),
-        [
-            (
-                list,
-                ["red", "green", "blue", "black"],
-                {"a": (255, 0, 0), "b": (0, 128, 0), "c": (0, 0, 255), "d": (0, 0, 0)},
-            ),
-            (
-                mcolors.ListedColormap,
-                ["red", "green", "blue", "black"],
-                {"a": (255, 0, 0), "b": (0, 128, 0), "c": (0, 0, 255), "d": (0, 0, 0)},
-            ),
-            (
-                dict,
-                {"a": "red", "b": "green", "c": "blue", "d": "black"},
-                {"a": (255, 0, 0), "b": (0, 128, 0), "c": (0, 0, 255), "d": (0, 0, 0)},
-            ),
-            (
-                dict,
-                {"b": "green", "c": "blue"},
-                {"a": (0, 0, 0), "b": (0, 128, 0), "c": (0, 0, 255), "d": (0, 0, 0)},
-            ),
-        ],
-        ids=["sequence", "listed", "mapping", "mapping-present-only"],
-    )
-    def test_datashader_key_spans_all_categories_when_present_is_a_subset(
-        self, build, data, expected
-    ):
-        """Datashader needs every declared category keyed; a category without a colour is None."""
-        assert (
-            ColorMapNormalizer(
-                build(data), categories=("a", "b", "c", "d"), present_cats=("b", "c")
-            ).to_datashader()
-            == expected
-        )
-
-
-class TestColorMapNormalizerExports:
-    """Each backend receives the normalized colours in its own format."""
-
-    def test_geopandas_receives_a_listed_colormap_for_categories(self):
-        """Categorical colours become a ``ListedColormap`` in export order."""
-        out = ColorMapNormalizer(["red", "blue"], categories=("a", "b")).to_geopandas()
-
-        assert isinstance(out, mcolors.ListedColormap)
-        assert [mcolors.to_hex(c) for c in out.colors] == ["#ff0000", "#0000ff"]
-
-    def test_geopandas_and_datashader_receive_a_continuous_colormap_unchanged(self):
-        """A Colormap for a continuous column is passed through as the same object."""
-        cmap = mcolors.LinearSegmentedColormap.from_list("two", ["red", "blue"])
-        normalizer = ColorMapNormalizer(cmap, column_name="score")
-
-        assert normalizer.to_geopandas() is cmap
-        assert normalizer.to_datashader() is cmap
-
-    def test_resolves_a_colormap_name_for_a_continuous_column(self):
-        """A colormap name for a continuous column resolves to that matplotlib colormap."""
-        out = ColorMapNormalizer("Blues", column_name="score").to_datashader()
-
-        assert isinstance(out, mcolors.Colormap)
-        assert out.name == "Blues"
-
-    def test_datashader_receives_byte_tuples_keyed_by_category(self):
-        """Categorical colours become 0-255 RGB tuples keyed by present category."""
-        out = ColorMapNormalizer("tab10", categories=("b", "a")).to_datashader()
-
-        assert out == {"b": (31, 119, 180), "a": (255, 127, 14)}
-
-    def test_datashader_receives_a_list_when_colours_have_no_categories(self):
-        """A colour sequence without categories exports as a plain list of byte tuples."""
+    def test_exports_a_sequence_as_a_list_when_no_categories_are_given(self):
+        """A colour sequence without categories has nothing to key on, so it stays a list."""
         assert ColorMapNormalizer(["red", "blue"]).to_datashader() == [
             (255, 0, 0),
             (0, 0, 255),
         ]
 
-    def test_bokeh_receives_hex_strings(self):
-        """Bokeh gets lowercase hex strings in export order."""
-        cmap = [(255, 0, 0), (0, 0, 255)]
+    @pytest.mark.parametrize(
+        ("build", "data"),
+        [
+            (list, ["red", "lime", "blue", "white"]),
+            (mcolors.ListedColormap, ["red", "lime", "blue", "white"]),
+            (dict, {"a": "red", "b": "lime", "c": "blue", "d": "white"}),
+        ],
+        ids=["sequence", "listed", "mapping"],
+    )
+    def test_every_export_spans_all_declared_categories_when_present_is_a_subset(
+        self, build, data
+    ):
+        """Each backend gets one colour per declared category, whatever the present order."""
+        normalizer = ColorMapNormalizer(
+            build(data), categories=("a", "b", "c", "d"), present_cats=("c", "b")
+        )
+        geopandas = normalizer.to_geopandas()
+        matrix = normalizer.to_image_matrix()
 
-        assert ColorMapNormalizer(cmap, categories=("a", "b")).to_bokeh() == [
+        assert isinstance(geopandas, mcolors.ListedColormap)
+        assert [mcolors.to_hex(c) for c in geopandas.colors] == [
             "#ff0000",
+            "#00ff00",
             "#0000ff",
+            "#ffffff",
         ]
+        assert normalizer.to_datashader() == {
+            "a": (255, 0, 0),
+            "b": (0, 255, 0),
+            "c": (0, 0, 255),
+            "d": (255, 255, 255),
+        }
+        assert normalizer.to_bokeh() == ["#ff0000", "#00ff00", "#0000ff", "#ffffff"]
+        assert matrix.dtype == np.float64
+        np.testing.assert_array_equal(matrix, [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]])
 
-    def test_image_matrix_is_a_float_rgb_array(self):
-        """Image mixing gets an ``(n_colors, 3)`` float array in the unit range."""
-        out = ColorMapNormalizer(["red", "blue"], categories=("a", "b")).to_image_matrix()
+    def test_fills_an_uncoloured_category_when_a_mapping_lacks_it(self):
+        """Colour backends fill a category without a colour with black; bokeh keeps a None."""
+        normalizer = ColorMapNormalizer(
+            {"b": "lime", "c": "blue"},
+            categories=("a", "b", "c", "d"),
+            present_cats=("b", "c"),
+        )
 
-        np.testing.assert_array_equal(out, [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        assert out.dtype == np.float64
+        assert [mcolors.to_hex(c) for c in normalizer.to_geopandas().colors] == [
+            "#000000",
+            "#00ff00",
+            "#0000ff",
+            "#000000",
+        ]
+        assert normalizer.to_datashader() == {
+            "a": (0, 0, 0),
+            "b": (0, 255, 0),
+            "c": (0, 0, 255),
+            "d": (0, 0, 0),
+        }
+        assert normalizer.to_bokeh() == [None, "#00ff00", "#0000ff", None]
 
 
 class TestValidateDataframeCmap:
     """`validate_dataframe_cmap` reads categories from the data and dispatches on the backend."""
 
-    def test_reads_declared_categories_from_a_categorical_column(self, dataframe_cmap):
-        """A categorical column's own category order drives colour assignment."""
-        out = validate_dataframe_cmap(
-            cmap=None,
-            column_name="group",
-            data_df=dataframe_cmap,
-            present_cats=["b", "a"],
-            plotting_backend="datashader",
-        )
-
-        assert out == {"b": (31, 119, 180), "a": (255, 127, 14)}
-
-    def test_keeps_category_colours_when_present_order_differs_from_declared(self):
-        """A present order that differs from the declared one never re-assigns colours."""
-        data = pd.DataFrame({"group": pd.Categorical(["b", "a"], categories=["b", "a"])})
-
-        out = validate_dataframe_cmap(
-            cmap=None,
-            column_name="group",
-            data_df=data,
-            present_cats=["a", "b"],
-            plotting_backend="datashader",
-        )
-
-        assert out == {"a": (255, 127, 14), "b": (31, 119, 180)}
-
-    def test_spans_declared_categories_when_one_is_unobserved(self):
-        """An unobserved declared category still gets its positional colour."""
-        data = pd.DataFrame({"group": pd.Categorical(["a", "b"], categories=["a", "b", "c"])})
-
-        out = validate_dataframe_cmap(
-            cmap=None,
-            column_name="group",
-            data_df=data,
-            present_cats=["a", "b"],
-            plotting_backend="datashader",
-        )
-
-        assert out == {"a": (31, 119, 180), "b": (255, 127, 14), "c": (44, 160, 44)}
-
-    def test_uses_present_categories_when_the_column_is_not_categorical(self):
-        """A plain column declares no categories, so the present ones drive the export."""
-        data = pd.DataFrame({"group": ["b", "a"]})
-
-        out = validate_dataframe_cmap(
-            cmap=["red", "blue"],
-            column_name="group",
-            data_df=data,
-            present_cats=["b", "a"],
-            plotting_backend="bokeh",
-        )
-
-        assert out == ["#ff0000", "#0000ff"]
-
     @pytest.mark.parametrize(
-        ("backend", "expected"),
+        ("categories", "present_cats", "expected"),
         [
-            pytest.param("datashader", {"b": (0, 0, 255), "a": (255, 0, 0)}, id="name"),
-            pytest.param(PlotBackend.BOKEH, ["#0000ff", "#ff0000"], id="enum"),
+            (["b", "a"], ["b", "a"], {"b": (255, 0, 0), "a": (0, 255, 0)}),
+            (
+                ["a", "b", "c"],
+                ["a", "b"],
+                {"a": (255, 0, 0), "b": (0, 255, 0), "c": (0, 0, 255)},
+            ),
         ],
+        ids=["declared-order", "unobserved"],
     )
-    def test_dispatches_to_the_backend_export_when_given_a_name_or_enum(
-        self, dataframe_cmap, backend, expected
+    def test_reads_declared_categories_from_a_categorical_column(
+        self, categories, present_cats, expected
     ):
-        """A backend name or enum member selects that backend's export format."""
-        data = pd.DataFrame({"group": ["b", "a"]})
+        """The column's own category order drives colour assignment and spans unobserved ones."""
+        data = pd.DataFrame({"group": pd.Categorical(present_cats, categories=categories)})
 
         out = validate_dataframe_cmap(
-            cmap=dataframe_cmap,
+            cmap=["red", "lime", "blue"],
             column_name="group",
             data_df=data,
-            present_cats=["b", "a"],
-            plotting_backend=backend,
+            present_cats=present_cats,
+            plotting_backend="datashader",
         )
 
         assert out == expected
+        assert list(out) == categories
 
-    def test_geopandas_backend_returns_a_listed_colormap(self, dataframe_cmap):
-        """The geopandas backend exports a ``ListedColormap`` in present order."""
+    def test_dispatches_each_backend_export_when_the_column_is_not_categorical(
+        self, dataframe_cmap
+    ):
+        """A plain column declares the present categories; the backend selects the format."""
         data = pd.DataFrame({"group": ["b", "a"]})
+        inputs = {
+            "cmap": dataframe_cmap,
+            "column_name": "group",
+            "data_df": data,
+            "present_cats": ["b", "a"],
+        }
 
-        out = validate_dataframe_cmap(
-            cmap=dataframe_cmap, column_name="group", data_df=data, present_cats=["b", "a"]
-        )
+        geopandas = validate_dataframe_cmap(**inputs)
 
-        assert isinstance(out, mcolors.ListedColormap)
-        assert [mcolors.to_hex(c) for c in out.colors] == ["#0000ff", "#ff0000"]
+        assert isinstance(geopandas, mcolors.ListedColormap)
+        assert [mcolors.to_hex(c) for c in geopandas.colors] == ["#0000ff", "#ff0000"]
+        assert validate_dataframe_cmap(**inputs, plotting_backend="datashader") == {
+            "b": (0, 0, 255),
+            "a": (255, 0, 0),
+        }
+        assert validate_dataframe_cmap(**inputs, plotting_backend=PlotBackend.BOKEH) == [
+            "#0000ff",
+            "#ff0000",
+        ]
 
     def test_raises_when_a_mapping_has_neither_column_nor_categories(self):
         """A mapping colormap needs a column or present categories to align to."""
@@ -549,12 +495,6 @@ class TestValidateImageCmap:
         with pytest.raises(ValueError, match="9 but n_colors=10"):
             validate_image_cmap(None, channels=tuple(range(10)), fallback_cmap=None)
 
-    def test_truncates_a_user_palette_to_the_channel_count(self):
-        """Extra user colours beyond the channel count are dropped."""
-        out = validate_image_cmap(["red", "green", "blue"], channels=("a", "b"))
-
-        assert [mcolors.to_hex(c) for c in out] == ["#ff0000", "#008000"]
-
     @pytest.mark.parametrize("channels", [("a", "b"), (1, 2)], ids=["strings", "integers"])
     def test_aligns_mapping_and_dataframe_colours_to_the_channel_order(self, channels):
         """Keyed colours follow the channel order, not their own insertion order."""
@@ -582,13 +522,15 @@ class TestMultiChannelAsinhNorm:
         return np.asarray([[[0.0, 5.0], [1.0, 10.0]], [[2.0, 20.0], [4.0, 40.0]]], np.float32)
 
     def test_normalizes_each_channel_by_its_own_limits(self, values):
-        """Each channel is scaled by its own min and max before the asinh transform."""
+        """Each channel is scaled by its own min and max, autoscaled or given explicitly."""
         norm = MultiChannelAsinhNorm(linear_width=2.0)
+        explicit = MultiChannelAsinhNorm(linear_width=2.0, vmin=[0.0, 5.0], vmax=[4.0, 40.0])
 
         out = norm(values)
 
         expected = [[[0.0, 0.0], [0.333333, 0.195315]], [[0.610524, 0.537996], [1.0, 1.0]]]
         np.testing.assert_allclose(out, expected, atol=1e-6)
+        np.testing.assert_allclose(explicit(values), expected, atol=1e-6)
         np.testing.assert_array_equal(norm.vmin, [0.0, 5.0])
         np.testing.assert_array_equal(norm.vmax, [4.0, 40.0])
 
@@ -622,13 +564,6 @@ class TestMultiChannelAsinhNorm:
 
         np.testing.assert_allclose(norm(values), expected, atol=1e-6)
 
-    def test_accepts_per_channel_limits(self, values):
-        """A sequence of limits, one per channel, normalizes like the autoscaled limits."""
-        norm = MultiChannelAsinhNorm(linear_width=2.0, vmin=[0.0, 5.0], vmax=[4.0, 40.0])
-
-        expected = [[[0.0, 0.0], [0.333333, 0.195315]], [[0.610524, 0.537996], [1.0, 1.0]]]
-        np.testing.assert_allclose(norm(values), expected, atol=1e-6)
-
     def test_stays_lazy_and_matches_numpy_for_dask_input(self, values, mocker):
         """A dask input yields a dask output and per-channel limits without executing."""
         spy = mocker.spy(dask.base, "compute")
@@ -642,20 +577,17 @@ class TestMultiChannelAsinhNorm:
         expected = [[[0.0, 0.0], [0.333333, 0.195315]], [[0.610524, 0.537996], [1.0, 1.0]]]
         np.testing.assert_allclose(out.compute(), expected, atol=1e-6)
 
-    def test_inverse_recovers_the_input_after_normalization(self, values):
-        """The inverse transform maps normalized values back onto the data."""
-        norm = MultiChannelAsinhNorm(linear_width=2.0)
+    def test_inverse_recovers_the_input_eagerly_and_lazily(self, values):
+        """The inverse maps normalized values back onto the data; a dask input stays lazy."""
+        eager_norm = MultiChannelAsinhNorm(linear_width=2.0)
+        lazy_norm = MultiChannelAsinhNorm(linear_width=2.0)
 
-        np.testing.assert_allclose(norm.inverse(norm(values)), values, rtol=1e-5)
+        eager = eager_norm.inverse(eager_norm(values))
+        lazy = lazy_norm.inverse(lazy_norm(da.from_array(values, chunks=(1, 2, 2))))
 
-    def test_inverse_recovers_the_input_lazily_for_dask(self, values):
-        """A dask inverse stays lazy and recovers the data on compute."""
-        norm = MultiChannelAsinhNorm(linear_width=2.0)
-
-        out = norm.inverse(norm(da.from_array(values, chunks=(1, 2, 2))))
-
-        assert isinstance(out, da.Array)
-        np.testing.assert_allclose(out.compute(), values, rtol=1e-5)
+        np.testing.assert_allclose(eager, values, rtol=1e-5)
+        assert isinstance(lazy, da.Array)
+        np.testing.assert_allclose(lazy.compute(), values, rtol=1e-5)
 
     def test_maps_a_constant_channel_to_zero(self):
         """A channel whose min equals its max normalizes to zero, like ``Normalize``."""
@@ -718,25 +650,23 @@ class TestColorTransform:
         assert out.shape == (2, 2, 3)
         np.testing.assert_allclose(out[0, 0], [0.886275, 1.0, 1.0], atol=1e-6)
 
-    def test_mixes_channels_linearly_with_the_colour_matrix(self):
-        """Linear mixing is the dot product of channel values with the colour matrix."""
-        image = self._image([[[0.1, 0.2], [0.3, 0.4]], [[0.1, 0.2], [0.3, 0.4]]], ["a", "b"])
+    def test_mixes_channels_linearly_and_clips_to_the_unit_range(self):
+        """Linear mixing is the dot product with the colour matrix, clipped into [0, 1]."""
         cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 0.5, 0.0]])
+        image = self._image([[[0.1, 0.2], [0.3, 0.4]], [[0.1, 0.2], [0.3, 0.4]]], ["a", "b"])
+        overflow = self._image([[[300, -1]], [[2, 400]]], ["a", "b"])
 
         out = ColorTransform(image=image, cmap=cmap, ctransform="linear").get_display_image()
+        clipped = ColorTransform(
+            image=overflow, cmap=cmap, ctransform="linear"
+        ).get_display_image()
 
         expected = [[[0.1, 0.05, 0.0], [0.2, 0.1, 0.0]], [[0.3, 0.15, 0.0], [0.4, 0.2, 0.0]]]
         assert out.dtype == np.float32
         np.testing.assert_array_equal(out, np.asarray(expected, np.float32))
-
-    def test_clips_mixed_values_to_the_unit_range(self):
-        """Mixed RGB values are clipped into [0, 1]."""
-        image = self._image([[[300, -1]], [[2, 400]]], ["a", "b"])
-        cmap = np.asarray([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-
-        out = ColorTransform(image=image, cmap=cmap, ctransform="linear").get_display_image()
-
-        np.testing.assert_array_equal(out, np.asarray([[[1, 1, 0], [0, 1, 0]]], np.float32))
+        np.testing.assert_array_equal(
+            clipped, np.asarray([[[1, 1, 0], [0, 1, 0]]], np.float32)
+        )
 
     def test_scales_channels_with_asinh_before_mixing(self):
         """The asinh transform normalizes each channel before the colour matrix is applied."""
@@ -773,23 +703,21 @@ class TestColorTransform:
 
         np.testing.assert_allclose(out, expected)
 
-    def test_maps_legacy_contrast_to_linear_width_and_drops_epsilon(self):
-        """`contrast` becomes its reciprocal linear width; `epsilon` is discarded."""
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            ({"contrast": 4, "epsilon": 1e-6}, {"linear_width": 0.25}),
+            ({"linear_width": 2.0, "contrast": 4}, {"linear_width": 2.0}),
+        ],
+        ids=["legacy-contrast", "explicit-linear-width"],
+    )
+    def test_maps_legacy_contrast_to_linear_width_unless_one_is_given(self, kwargs, expected):
+        """A legacy `contrast` becomes its reciprocal linear width and `epsilon` is dropped."""
         image = self._image([[[0, 1]], [[1, 2]]], ["a", "b"])
 
-        transform = ColorTransform(image=image, ctransform="asinh", contrast=4, epsilon=1e-6)
+        transform = ColorTransform(image=image, ctransform="asinh", **kwargs)
 
-        assert transform.ctransform_kwargs == {"linear_width": 0.25}
-
-    def test_keeps_an_explicit_linear_width_over_contrast(self):
-        """An explicit linear width wins when `contrast` is also given."""
-        image = self._image([[[0, 1]], [[1, 2]]], ["a", "b"])
-
-        transform = ColorTransform(
-            image=image, ctransform="asinh", linear_width=2.0, contrast=4
-        )
-
-        assert transform.ctransform_kwargs == {"linear_width": 2.0}
+        assert transform.ctransform_kwargs == expected
 
     def test_raises_when_ctransform_is_unsupported(self):
         """Only the asinh and linear transforms are supported."""

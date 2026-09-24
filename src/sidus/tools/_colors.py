@@ -343,7 +343,7 @@ class ColorMapNormalizer:
         if not all(declared.get(c, len(cmap)) < len(cmap) for c in self._present_cats):
             # Mode 2: colour k -> k-th present category, in declared order.
             present = [c for c in self._categories if c in self._present_cats]
-            lookup = dict(zip(present, cmap, strict=True))
+            lookup = dict(zip(present, cmap, strict=False))
             colors = [lookup.get(c) for c in self._categories]
         return NormalizedColorMap(colors=Color.to_tuples(colors), values=self._categories)
 
