@@ -33,6 +33,8 @@ Before completing a code change, verify that naming conventions, sidus table att
 
 ## Agent docs
 
-- **Issue tracker**: issues live as local markdown files under `.agents/issues/<feature-slug>/`. See `.agents/docs/issue-tracker.md`. Context for active work lives in these feature directories (`spec.md`, `context.md`, `issues/NN-*.md`); when work changes their state, update the relevant spec or tickets before completing the task.
+- **Issue tracker**: issues live as local markdown files under `.agents/issues/<feature-slug>/`. See `.agents/docs/issue-tracker.md`. When a spec or issue is named in a task, update the relevant spec or tickets before completing it.
 - **Triage labels**: default vocabulary is `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `.agents/docs/triage-labels.md`.
 - **Domain docs**: `.agents/CONTEXT.md` holds the canonical vocabulary — terms to use in code and discussion. ADRs in `.agents/docs/adr/`. See `.agents/docs/domain.md`.
+
+Issues and specs are only created upon request. Review the referenced markdown files before editing or creating.

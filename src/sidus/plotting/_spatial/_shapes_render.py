@@ -102,7 +102,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         vmax = vmax if self.style.vmax is None else self.style.vmax
         return values, (vmin, vmax)
 
-    def _plot_boundaries_from_column(self, data: GeoDataFrame, cmap: Colormap | None) -> None:
+    def _plot_boundaries_from_column(self, data: GeoDataFrame, cmap: Colormap) -> None:
         """Plot boundaries colored by the same coding the fills use.
 
         Each boundary line takes its own geometry's color value, normalized
@@ -306,7 +306,11 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
     def _validate_span_for_colorize(
         self,
         agg: Any,
-        cmap: Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | Colormap,
+        cmap: (
+            Colormap
+            | Mapping[str | int | float, tuple[int, int, int]]
+            | list[tuple[int, int, int]]
+        ),
     ) -> None:
         """Handle colors and check the data span for datashader is valid."""
         if isinstance(cmap, Colormap):

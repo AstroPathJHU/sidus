@@ -11,13 +11,13 @@ import datashader as ds
 from geopandas import GeoDataFrame
 from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
-from pandas import CategoricalDtype
 
 from sidus.logging.exceptions import AlphaRangeError
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
+from sidus.shared._types import ColorInputType
 from sidus.tools._colors import validate_dataframe_cmap
 from sidus.tools.elements._elements import ShapesElement
 from sidus.tools.query._expr import Predicate, Projection, Where
@@ -63,7 +63,7 @@ class SpatialObjectStyle(SpatialStyleBase):
 
     For example, `pct` for `"percentiles"`.
     """
-    cmap: str | Colormap | None = None
+    cmap: ColorInputType | None = None
     """
     Colormap for coloring shape elements.
 
@@ -102,7 +102,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Threshold for number of geometries to switch to datashader
     """
-    categories: list[str] | None = field(default=None, init=False)
+    categories: list[str | int | float] | None = field(default=None, init=False)
     """
     List of present categories in the column for coloring shape elements.
     """
@@ -177,7 +177,13 @@ class SpatialObjectStyle(SpatialStyleBase):
         #
         return "\n".join(plot_name) if plot_name else None
 
-    def resolve_cmap(self, anno: GeoDataFrame | dd.DataFrame) -> None:
+    def resolve_cmap(
+        self, anno: GeoDataFrame | dd.DataFrame
+    ) -> (
+        Colormap
+        | Mapping[str | int | float, tuple[int, int, int]]
+        | list[tuple[int, int, int]]
+    ):
         """Sets up defaults for the colors of all elements.
 
         Returns the colormap based on the backend and the column type (categorical or
@@ -845,11 +851,6 @@ class DiscreteDatashaderStyle(DatashaderStyle):
         """Get the discrete aggregation function for datashader."""
         if "agg" in ganno:
             return ganno.get("agg")
-        #
-        column_data = ganno[self.resolved_column]
-        #
-        if not isinstance(column_data.dtype, CategoricalDtype):
-            ganno[self.resolved_column] = column_data.astype("category")
         #
         if self.agg is None:
             return ds.by(self.resolved_column, ds.count())

@@ -6,6 +6,7 @@ how the renderer factory picks between the classes is covered in
 ``_shapes_styles.py``.
 """
 
+import datashader as ds
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -359,14 +360,14 @@ class TestDiscreteDatashaderStyleAgg:
         with pytest.raises(ValueError, match="Invalid agg method"):
             DiscreteDatashaderStyle(agg="mean")
 
-    def test_converts_column_to_category_and_aggregates_by_count(self):
-        """Coerce non-categorical columns then aggregate with by/count."""
+    def test_aggregates_by_count_when_column_is_categorical(self):
+        """A categorical column is grouped by its categories and counted."""
         style = DiscreteDatashaderStyle(column="label")
-        data = pd.DataFrame({"label": ["a", "b", "a"]})
+        data = pd.DataFrame({"label": pd.Categorical(["a", "b", "a"])})
         agg = style.get_agg_func(data)
-        assert str(data["label"].dtype) == "category"
-        assert "by" in repr(agg).lower()
-        assert "count" in repr(agg).lower()
+        assert isinstance(agg, ds.by)
+        assert agg.cat_column == "label"
+        assert isinstance(agg.reduction, ds.count)
 
     def test_uses_callable_agg_with_the_resolved_column(self):
         """Allow a callable to supply a custom discrete reduction."""
