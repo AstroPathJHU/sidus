@@ -75,6 +75,7 @@ class ColorCONST:
     DEFAULT_FALLBACK_CMAP: ClassVar[str] = "cet_glasbey_dark"
     DEFAULT_CATEGORICAL: ClassVar[str] = "tab10"
     DEFAULT_CONTINUOUS: ClassVar[str] = "viridis"
+    NA_COLOR: ClassVar[tuple[float, float, float]] = (0.0, 0.0, 0.0)
     #
     R: ClassVar[str] = "r"
     G: ClassVar[str] = "g"

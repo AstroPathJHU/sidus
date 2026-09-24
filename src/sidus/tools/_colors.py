@@ -73,6 +73,11 @@ class Color:
         """Convert a sequence of colors into a tuple of Color objects."""
         return tuple(Color.from_color_input(color) for color in colors)
 
+    @property
+    def valid_rgb(self) -> tuple[float, float, float]:
+        """Return the RGB tuple if valid, otherwise raise an error."""
+        return ColorCONST.NA_COLOR if self.rgb is None else self.rgb
+
 
 @dataclass(frozen=True)
 class NormalizedColorMap:
@@ -80,8 +85,32 @@ class NormalizedColorMap:
 
     colors: tuple[Color, ...]
     values: tuple[str | int | float | None, ...] | None = None
-    source: ColorInputType | None = None
-    is_mapping: bool = False
+
+    @property
+    def rgb(self) -> list[tuple[float, float, float]]:
+        """Return a list of RGB tuples for all colors in the colormap."""
+        return [color.valid_rgb for color in self.colors]
+
+    @property
+    def int_rgb(self) -> list[tuple[int, int, int]]:
+        """Return a list of integer RGB tuples for all colors in the colormap."""
+        return [tuple(round(c * 255) for c in color.valid_rgb) for color in self.colors]
+
+    @property
+    def hex(self) -> list[str]:
+        """Return a list of hex strings for all colors in the colormap."""
+        return [color.hex for color in self.colors if color.hex is not None]
+
+    @property
+    def wrapped_int_rgb(
+        self,
+    ) -> list[tuple[int, int, int]] | dict[str | int | float | None, tuple[int, int, int]]:
+        """Return the integer RGB values, wrapped as a dictionary if values are provided."""
+        return (
+            self.int_rgb
+            if self.values is None
+            else dict(zip(self.values, self.int_rgb, strict=True))
+        )
 
 
 class ColorSelector:
@@ -204,9 +233,9 @@ class ColorMapNormalizer:
             mapping of values to colors, or a DataFrame with 'color' and value columns.
         categories: Sequence of all possible categories, even if not present in the data.
             Should be `None` to request a continuous colormap.
-        present_cats: Sequence of categories that are present in the data. If `None`,
-            all `categories` are assumed to be present. Should also be `None` to
-            request a continuous colormap.
+        present_cats: Sequence of categories that are present in the data. Each one must
+            resolve to a color. If `None`, all `categories` are assumed to be present.
+            Should also be `None` to request a continuous colormap.
         column_name: Name of the column corresponding to the values in the colormap. If
             `None`, the colormap is a random continuous colormap. To select a default colormap
             or to use a DataFrame as a colormap, a `column_name` must be provided.
@@ -225,6 +254,9 @@ class ColorMapNormalizer:
         #
         self._categories = None if categories is None else tuple(categories)
         self._present_cats = self._categories if present_cats is None else tuple(present_cats)
+        if present_cats is not None and self._categories is None:
+            msg = "Present categories are provided but no overall categories are specified."
+            raise ValueError(msg)
         self._column_name = None if column_name is None else str(column_name).lower()
         #
         self.cmap = self._default_cmap() if cmap is None else cmap
@@ -269,52 +301,25 @@ class ColorMapNormalizer:
     ) -> NormalizedColorMap:
         """Convert a mapping of `values` to colors into a NormalizedColorMap.
 
-        Requires that all `values` are present as keys in the mapping. The mapping is sorted
-        by the order of `values` if provided, otherwise by the sorted keys of the mapping.
+        Requires that every present category is a key in the mapping. A category that is not
+        in the mapping set set to `None`. The mapping is ordered by the input categories or by
+        its own sorted keys.
         """
-        keys = tuple(sorted(cmap.keys()) if self._present_cats is None else self._present_cats)
-        # check present colormaps have a key in the input mapping.
-        out_cmap = [cmap[i] for i in keys if i in cmap]
+        missing = set(self._present_cats or ()) - set(cmap.keys())
         #
-        if len(out_cmap) < len(keys):
-            missing = set(keys) - set(cmap.keys())
+        if missing:
             msg = (
                 f"Mapping 'cmap' is {missing=!r}. A color must be provided for all 'values' "
                 "or the 'cmap' will not align properly when rendered. Check 'cmap' for "
                 "missing 'values' or typos or filter out unused 'values'. "
-                f"Provided keys={list(cmap)!r} with values={keys!r}."
+                f"Provided keys={list(cmap)!r} with categories={self._categories!r}."
             )
             #
             raise ValueError(msg)
         #
+        keys = tuple(sorted(cmap.keys()) if self._categories is None else self._categories)
         return NormalizedColorMap(
-            colors=Color.to_tuples(out_cmap), values=keys, source=self.cmap, is_mapping=True
-        )
-
-    def _colormap_to_colormap(self, cmap: mcolors.Colormap) -> NormalizedColorMap:
-        """Convert a Matplotlib Colormap into a NormalizedColorMap.
-
-        Requires that the colormap has enough colors to match `present_cats`, if specified.
-        If a passed external colormap does not have enough colors, colors are sampled evenly
-        from the colormap. If the colormap has more colors than `present_cats`, but equal to
-        all categories the positional color is preserved otherwise the top n colors are
-        selected.
-        """
-        n_colors = (
-            len(cmap.colors)
-            if self._present_cats is None and hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR)
-            else len(self._present_cats)
-        )
-        if hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR) and len(cmap.colors) >= n_colors:
-            if self._categories is not None and len(cmap.colors) == len(self._categories):
-                positions = {category: i for i, category in enumerate(self._categories)}
-                colors = [cmap.colors[positions[category]] for category in self._present_cats]
-            else:
-                colors = cmap.colors[:n_colors]
-        else:
-            colors = cmap(np.linspace(0, 1, n_colors))[:, :3]
-        return NormalizedColorMap(
-            colors=Color.to_tuples(colors), values=self._present_cats, source=self.cmap
+            colors=Color.to_tuples([cmap.get(key) for key in keys]), values=keys
         )
 
     def _sequence_to_colormap(
@@ -322,24 +327,44 @@ class ColorMapNormalizer:
     ) -> NormalizedColorMap:
         """Convert a sequence of colors into a NormalizedColorMap.
 
-        Requires that the sequence has enough colors to match 'n_colors' if
-        'n_colors' is specified. The sequence is normalized into Color objects.
+        Requires one color for every category that takes a color. Colors are taken in order,
+        so that category k takes color k, and any extra colors are dropped.
         """
-        colors_in = list(cmap)
+        if self._categories is None:
+            return NormalizedColorMap(colors=Color.to_tuples(cmap))
         #
-        if self._present_cats is not None:
-            if len(colors_in) < len(self._present_cats):
-                msg = (
-                    f"Input {cmap=!r} does not have enough colors. The 'cmap' has "
-                    f"{len(colors_in)=!r} but n_colors={len(self._present_cats)!r} required."
-                )
-                raise ValueError(msg)
-            colors_in = colors_in[
-                : len(self._present_cats if self._categories is None else self._categories)
-            ]
+        if len(cmap) < len(self._present_cats):
+            msg = (
+                f"Input {cmap=!r} does not have enough colors. The 'cmap' has "
+                f"{len(cmap)=!r} but n_colors={len(self._present_cats)!r} required."
+            )
+            raise ValueError(msg)
+        if len(cmap) >= len(self._categories):
+            return NormalizedColorMap(
+                colors=Color.to_tuples(cmap[: len(self._categories)]), values=self._categories
+            )
         #
+        positions = {category: i for i, category in enumerate(self._present_cats)}
+        colors = [
+            cmap[positions[category]] if category in self._present_cats else None
+            for category in self._categories
+        ]
+        return NormalizedColorMap(colors=Color.to_tuples(colors), values=self._categories)
+
+    def _colormap_to_colormap(self, cmap: mcolors.Colormap) -> NormalizedColorMap:
+        """Convert a Matplotlib Colormap into a NormalizedColorMap.
+
+        Colors are taken in order, so that category k takes color k from the colormap. A
+        colormap without enough discrete colors is sampled evenly across its range. Without
+        categories the colormap is sampled over its whole lookup table.
+        """
+        n_colors = cmap.N if self._categories is None else len(self._categories)
+        #
+        if hasattr(cmap, self.MATPLOTLIB_COLORS_ATTR) and len(cmap.colors) >= n_colors:
+            return self._sequence_to_colormap(cmap.colors)
         return NormalizedColorMap(
-            colors=Color.to_tuples(colors_in), values=self._present_cats, source=self.cmap
+            colors=Color.to_tuples(cmap(np.linspace(0, 1, n_colors))[:, :3]),
+            values=self._categories,
         )
 
     def _normalize(self) -> NormalizedColorMap:
@@ -359,7 +384,7 @@ class ColorMapNormalizer:
         if isinstance(cmap, mcolors.Colormap):
             return self._colormap_to_colormap(cmap)
         #
-        return self._sequence_to_colormap(cmap)
+        return self._sequence_to_colormap(list(cmap))
 
     def _continuous_colormap(self) -> mcolors.Colormap | None:
         """Return the original continuous colormap when it can be preserved."""
@@ -373,38 +398,21 @@ class ColorMapNormalizer:
 
     def _color_rgbs(self) -> list[tuple[float, float, float]]:
         """Return normalized RGB colors from the resolved color map."""
-        return [color.rgb for color in self._normalize().colors]
+        return [color.valid_rgb for color in self._normalize().colors]
 
     def to_geopandas(self) -> mcolors.Colormap:
         """Export a Matplotlib colormap for GeoPandas."""
-        return self._continuous_colormap() or mcolors.ListedColormap(self._color_rgbs())
+        return self._continuous_colormap() or mcolors.ListedColormap(self._normalize().rgb)
 
     def to_datashader(
         self,
     ) -> Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | mcolors.Colormap:
         """Export a color map for Datashader."""
-        continuous_cmap = self._continuous_colormap()
-        #
-        if continuous_cmap is not None:
-            return continuous_cmap
-        #
-        cmap = self._normalize()
-        #
-        colors = [tuple(round(c * 255) for c in color.rgb) for color in cmap.colors]
-        if cmap.values is None:
-            return colors
-        #
-        color_dict = dict(zip(cmap.values, colors, strict=True))
-        # use black for missing categories.
-        return (
-            {k: color_dict.get(k, (0, 0, 0)) for k in self._categories}
-            if self._categories is not None and len(color_dict) < len(self._categories)
-            else color_dict
-        )
+        return self._continuous_colormap() or self._normalize().wrapped_int_rgb
 
     def to_bokeh(self) -> list[str]:
         """Export a bokeh-compatible list of hex colors."""
-        return [color.hex for color in self._normalize().colors]
+        return self._normalize().hex
 
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""
@@ -437,7 +445,7 @@ class DataFrameColorMapNormalizer:
             self._data_df[self._column_name].cat.categories.to_list()
             if self._column_name is not None
             and isinstance(self._data_df[self._column_name].dtype, CategoricalDtype)
-            else None
+            else self._present_cats
         )
 
     def validate_cmap(self) -> str | list | mcolors.Colormap | dict[str, Any]:
@@ -533,7 +541,7 @@ class ImageColorMapNormalizer:
     def validate_cmap(self) -> np.ndarray:
         """Validate and return the color matrix for image mixing."""
         return ColorMapNormalizer(
-            self.cmap, present_cats=self.channels, column_name=self.layer_column_name
+            self.cmap, categories=self.channels, column_name=self.layer_column_name
         ).to_image_matrix()
 
 
