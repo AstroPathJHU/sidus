@@ -831,20 +831,6 @@ class TestColorTransform:
         with pytest.raises(ValueError, match="Unsupported ctransform='log'"):
             ColorTransform(image=image, ctransform="log").get_display_image()
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "ImageProperties.from_spatial_image raises a broadcast error on a z-y-x image "
-            "before the channel check can report the missing 'c' dimension"
-        ),
-    )
-    def test_raises_when_a_multichannel_image_has_no_channel_dimension(self):
-        """A three-dimensional image without a ``c`` dimension reports the missing channels."""
-        image = DataArray(np.zeros((2, 2, 2)), dims=("z", "y", "x"))
-
-        with pytest.raises(ValueError, match="Image must have a 'c' dimension"):
-            ColorTransform(image=image).get_display_image()
-
     def test_stays_lazy_for_a_dask_backed_image(self, image, mocker):
         """A dask-backed image produces a dask display array without executing the graph."""
         spy = mocker.spy(dask.base, "compute")

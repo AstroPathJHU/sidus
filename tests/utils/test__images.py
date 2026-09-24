@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from xarray import DataArray, Variable
 
+from sidus.logging.exceptions import ImageDimensionalityError
 from sidus.utils import _images as iu
 from tests._factories import ImageConfig, create_image
 
@@ -12,25 +13,10 @@ from tests._factories import ImageConfig, create_image
 class TestImageProperties:
     """Tests for `ImageProperties`."""
 
-    @pytest.mark.parametrize(
-        ("ndim", "dims"),
-        [(3, ("c", "y", "x")), (4, ("c", "z", "y", "x"))],
-    )
-    def test_imageproperties(self, ndim, dims):
-        """Test ImageProperties."""
-        image = create_image(ImageConfig(ndim=ndim, dims=dims))
-        #
-        assert image.ndim == ndim
-        #
-        props = iu.ImageProperties.from_spatial_image(image)
-        #
-        assert props.ndim == ndim - 1
-        assert np.allclose(props.origin, np.array([0.5] * (ndim - 1)))
-        assert np.allclose(props.spacing, np.array([1.0] * (ndim - 1)))
-
-    def test_default_spacing_and_origin_should_be_numpy_arrays(self):
-        """Unset spacing/origin default to numpy arrays, not raw lists."""
+    def test_defaults_to_unit_spacing_and_zero_origin_when_unset(self):
+        """Unset spacing, origin, and direction default to numpy arrays, not raw lists."""
         props = iu.ImageProperties(shape=(10, 20))
+
         assert isinstance(props.spacing, np.ndarray)
         assert isinstance(props.origin, np.ndarray)
         assert props.as_dict == {
@@ -38,24 +24,45 @@ class TestImageProperties:
             "origin": [0.0, 0.0],
             "direction": [[1.0, 0.0], [0.0, 1.0]],
         }
-        bbox = props.bbox_physical
-        assert np.allclose(bbox, [[-0.5, 9.5], [-0.5, 19.5]])
 
-    def test_affine_should_build_homogeneous_matrix_from_direction_spacing_origin(self):
-        """Affine combines direction, spacing (columns), and origin (last column)."""
-        direction = np.array([[0.0, -1.0], [1.0, 0.0]])
-        props = iu.ImageProperties(spacing=(2.0, 3.0), origin=[5.0, 6.0], direction=direction)
-        expected = np.array(
-            [
-                [0.0, -3.0, 5.0],
-                [2.0, 0.0, 6.0],
-                [0.0, 0.0, 1.0],
-            ]
-        )
-        assert np.allclose(props.affine, expected)
+    @pytest.mark.parametrize(
+        ("kwargs", "error", "match"),
+        [
+            pytest.param(
+                {"ndim": 2, "shape": (10, 20, 30)},
+                ValueError,
+                "Shape must be a tuple or list",
+                id="shape",
+            ),
+            pytest.param(
+                {"ndim": 2, "direction": [[1.0]]},
+                ValueError,
+                "Direction must be None",
+                id="direction",
+            ),
+            pytest.param(
+                {"ndim": 2, "spacing": [1.0]},
+                ValueError,
+                "Spacing must be None",
+                id="spacing",
+            ),
+            pytest.param(
+                {"ndim": 1},
+                ImageDimensionalityError,
+                "Unsupported spatial dimensionality: 1",
+                id="ndim",
+            ),
+        ],
+    )
+    def test_raises_when_a_property_disagrees_with_the_declared_ndim(
+        self, kwargs, error, match
+    ):
+        """Every property must agree with the spatial dimensionality it is built against."""
+        with pytest.raises(error, match=match):
+            iu.ImageProperties(**kwargs)
 
-    def test_from_affine_should_round_trip_rotated_anisotropic_affine(self):
-        """from_affine recovers direction/origin from a rotated anisotropic affine."""
+    def test_recovers_direction_and_origin_when_the_affine_is_rotated_and_anisotropic(self):
+        """`from_affine` splits a rotated anisotropic affine back into its parts."""
         affine = np.array(
             [
                 [0.0, -2.0, 0.0, 5.0],
@@ -64,18 +71,19 @@ class TestImageProperties:
                 [0.0, 0.0, 0.0, 1.0],
             ]
         )
+
         props = iu.ImageProperties.from_affine(affine, ndim=2)
-        assert np.allclose(props.affine[:2, :2], affine[:2, :2])
-        assert np.allclose(props.origin, affine[:2, 3])
 
-    def test_from_affine_should_raise_for_zooms_mismatch(self):
-        """A zooms argument inconsistent with the affine spacing raises ValueError."""
-        affine = np.eye(3)
+        np.testing.assert_allclose(props.affine[:2, :2], affine[:2, :2])
+        np.testing.assert_allclose(props.origin, affine[:2, 3])
+
+    def test_raises_when_zooms_disagree_with_the_affine_spacing(self):
+        """A zooms argument inconsistent with the affine spacing is rejected."""
         with pytest.raises(ValueError, match="does not match header zooms"):
-            iu.ImageProperties.from_affine(affine, zooms=[2.0, 2.0, 2.0])
+            iu.ImageProperties.from_affine(np.eye(3), zooms=[2.0, 2.0, 2.0])
 
-    def test_from_ras_affine_should_flip_sign_of_first_two_rows(self):
-        """RAS-to-LPS conversion negates the first two rows before extraction."""
+    def test_negates_the_first_two_rows_when_the_affine_is_ras(self):
+        """`from_ras_affine` converts RAS to LPS before extracting the origin."""
         affine = np.array(
             [
                 [1.0, 0.0, 0.0, 5.0],
@@ -84,59 +92,128 @@ class TestImageProperties:
                 [0.0, 0.0, 0.0, 1.0],
             ]
         )
+
         props = iu.ImageProperties.from_ras_affine(affine, ndim=2)
-        assert np.allclose(props.origin, [-5.0, -6.0])
 
-    def test_axes_should_include_z_only_for_3d(self):
-        """The axes list includes a z entry only when ndim represents 3D data."""
-        axes_2d = iu.ImageProperties(ndim=2).axes
-        axes_3d = iu.ImageProperties(ndim=3).axes
-        assert [a["name"] for a in axes_2d] == ["c", "y", "x"]
-        assert [a["name"] for a in axes_3d] == ["c", "z", "y", "x"]
+        np.testing.assert_allclose(props.origin, [-5.0, -6.0])
 
-    def test_shape_setter_should_reject_wrong_length(self):
-        """Shape must match ndim in length."""
-        with pytest.raises(ValueError, match="Shape must be a tuple or list"):
-            iu.ImageProperties(ndim=2, shape=(10, 20, 30))
+    @pytest.mark.parametrize(
+        ("dims", "shape", "ndim", "pixel_shape", "channels"),
+        [
+            pytest.param(("c", "y", "x"), (2, 3, 4), 2, (3, 4), (0, 1), id="channel-2d"),
+            pytest.param(
+                ("c", "z", "y", "x"), (2, 3, 4, 5), 3, (3, 4, 5), (0, 1), id="channel-3d"
+            ),
+            pytest.param(("y", "x"), (4, 5), 2, (4, 5), None, id="no-channel-2d"),
+            pytest.param(("z", "y", "x"), (2, 3, 4), 3, (2, 3, 4), None, id="no-channel-3d"),
+        ],
+    )
+    def test_derives_spatial_properties_when_the_image_dims_vary(
+        self, dims, shape, ndim, pixel_shape, channels
+    ):
+        """Only non-``c`` dims count as spatial, and a missing ``c`` reports no channels."""
+        image = DataArray(np.zeros(shape), dims=dims)
 
-    def test_direction_setter_should_reject_undersized_input(self):
-        """Direction smaller than (ndim, ndim) raises ValueError."""
-        with pytest.raises(ValueError, match="Direction must be None"):
-            iu.ImageProperties(ndim=2, direction=[[1.0]])
+        props = iu.ImageProperties.from_spatial_image(image)
 
-    def test_spacing_setter_should_reject_undersized_input(self):
-        """Spacing shorter than ndim raises ValueError."""
-        with pytest.raises(ValueError, match="Spacing must be None"):
-            iu.ImageProperties(ndim=2, spacing=[1.0])
+        assert props.ndim == ndim
+        assert props.shape == pixel_shape
+        assert props.channels == channels
 
-    def test_bbox_pixel_should_span_zero_to_shape(self):
-        """Pixel bounding box spans [0, shape) along each dimension."""
+    def test_reads_channel_names_when_the_image_declares_channel_coordinates(self):
+        """Channel coordinates are reported as-is instead of positional indices."""
+        image = create_image(ImageConfig(ndim=3, dims=("c", "y", "x"), n_channels=3))
+
+        props = iu.ImageProperties.from_spatial_image(image)
+
+        assert props.channels == ("Channel_0", "Channel_1", "Channel_2")
+
+    @pytest.mark.parametrize(
+        ("coords", "origin", "spacing"),
+        [
+            pytest.param(None, [0.5, 0.5], [1.0, 1.0], id="zero-based-recentred"),
+            pytest.param(
+                {"y": [10.0, 12.0, 14.0], "x": [100.0, 102.0, 104.0, 106.0]},
+                [10.0, 100.0],
+                [2.0, 2.0],
+                id="non-zero-kept",
+            ),
+        ],
+    )
+    def test_reads_origin_and_spacing_from_the_image_coordinates(
+        self, coords, origin, spacing
+    ):
+        """A zero-based image is re-centred on pixel centres; other origins are kept."""
+        image = DataArray(np.zeros((1, 3, 4)), dims=("c", "y", "x"), coords=coords)
+
+        props = iu.ImageProperties.from_spatial_image(image)
+
+        np.testing.assert_allclose(props.origin, origin)
+        np.testing.assert_allclose(props.spacing, spacing)
+
+    def test_returns_default_properties_when_the_image_is_none(self):
+        """A missing image yields the default 2D properties."""
+        props = iu.ImageProperties.from_spatial_image(None)
+
+        assert props.ndim == 2
+        assert props.shape is None
+        np.testing.assert_allclose(props.origin, [0.0, 0.0])
+
+    @pytest.mark.parametrize(
+        ("dims", "shape", "match"),
+        [
+            pytest.param(("c", "x"), (2, 4), "dimensionality: 1", id="one-spatial-dim"),
+            pytest.param(
+                ("c", "t", "z", "y", "x"),
+                (2, 3, 4, 5, 6),
+                "dimensionality: 4",
+                id="four-spatial-dims",
+            ),
+        ],
+    )
+    def test_raises_when_the_image_has_an_unsupported_spatial_dim_count(
+        self, dims, shape, match
+    ):
+        """An image with fewer than two or more than three spatial dims is rejected."""
+        image = DataArray(np.zeros(shape), dims=dims)
+
+        with pytest.raises(ImageDimensionalityError, match=match):
+            iu.ImageProperties.from_spatial_image(image)
+
+    @pytest.mark.parametrize(
+        ("ndim", "names"),
+        [
+            pytest.param(2, ["c", "y", "x"], id="2d"),
+            pytest.param(3, ["c", "z", "y", "x"], id="3d"),
+        ],
+    )
+    def test_lists_axes_when_ndim_varies(self, ndim, names):
+        """The axes list always leads with ``c`` and includes ``z`` only for 3D."""
+        assert [a["name"] for a in iu.ImageProperties(ndim=ndim).axes] == names
+
+    def test_returns_pixel_and_physical_bounds_when_shape_is_set(self):
+        """Pixel bounds span [0, shape); physical bounds extend half a pixel past centres."""
         props = iu.ImageProperties(shape=(10, 20))
-        assert np.array_equal(props.bbox_pixel, np.array([[0, 10], [0, 20]]))
+
+        np.testing.assert_array_equal(props.bbox_pixel, [[0, 10], [0, 20]])
+        np.testing.assert_allclose(props.bbox_physical, [[-0.5, 9.5], [-0.5, 19.5]])
 
     @pytest.mark.parametrize("bbox_attr", ["bbox_physical", "bbox_pixel"])
-    def test_bbox_should_raise_when_shape_unset(self, bbox_attr):
+    def test_raises_when_bounds_are_requested_without_a_shape(self, bbox_attr):
         """Both bounding-box properties require shape to be set."""
         props = iu.ImageProperties()
+
         with pytest.raises(ValueError, match="Shape must be set"):
             getattr(props, bbox_attr)
 
-    def test_from_spatial_image_none_should_return_default_properties(self):
-        """Passing None returns default 2D ImageProperties."""
-        props = iu.ImageProperties.from_spatial_image(None)
-        assert props.ndim == 2
-        assert np.allclose(props.origin, [0.0, 0.0])
+    def test_builds_an_affine_from_direction_spacing_and_origin(self):
+        """The affine scales the direction columns by spacing and carries origin last."""
+        direction = np.array([[0.0, -1.0], [1.0, 0.0]])
+        props = iu.ImageProperties(spacing=(2.0, 3.0), origin=[5.0, 6.0], direction=direction)
 
-    def test_from_spatial_image_should_use_actual_origin_when_nonzero(self):
-        """Non-zero coordinate origins are used as-is (no re-centering)."""
-        image = DataArray(
-            np.zeros((1, 3, 4)),
-            dims=("c", "y", "x"),
-            coords={"y": [10.0, 12.0, 14.0], "x": [100.0, 102.0, 104.0, 106.0]},
+        np.testing.assert_allclose(
+            props.affine, [[0.0, -3.0, 5.0], [2.0, 0.0, 6.0], [0.0, 0.0, 1.0]]
         )
-        props = iu.ImageProperties.from_spatial_image(image)
-        assert np.allclose(props.origin, [10.0, 100.0])
-        assert np.allclose(props.spacing, [2.0, 2.0])
 
 
 # pylint: disable=protected-access

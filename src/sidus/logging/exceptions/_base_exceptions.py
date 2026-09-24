@@ -19,8 +19,7 @@ class SidusError(Exception):
 class SidusValueError(SidusError, ValueError):
     """Base class for `sidus` value errors with consistent error logging."""
 
-    def __init__(self, msg: str, base: tuple | list) -> None:
-        base = [base] if not isinstance(base, tuple | list) else base
+    def __init__(self, msg: str, base: Any = ()) -> None:
         super().__init__(msg % base)
 
 

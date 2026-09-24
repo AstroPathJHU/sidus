@@ -177,7 +177,10 @@ class SeriesUtils:
                 categorical. This is useful for non-string types that should be
                 treated as discrete values.
         """
-        if isinstance(self._series.dtype, pd.CategoricalDtype):
+        if isinstance(self._series.dtype, pd.CategoricalDtype) and (
+            not is_dask_collection(self._series)
+            or (is_dask_collection(self._series) and self._series.cat.known)
+        ):
             categories = self._series.cat.categories
             if not self._series.cat.ordered:
                 return self._series.cat.set_categories(categories.sort_values())

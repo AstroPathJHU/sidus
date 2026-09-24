@@ -94,7 +94,7 @@ class SpatialPlot:
     ) -> None:
         #
         if ax is not None and fig_kwargs:
-            raise AxesInputError(tuple(fig_kwargs))
+            raise AxesInputError((tuple(fig_kwargs),))
         #
         imvisible: bool | None = axes_kwargs.pop("imvisible", None)
         #

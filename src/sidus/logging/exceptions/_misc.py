@@ -1,6 +1,7 @@
 """Miscellaneous exceptions for sidus."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
@@ -65,3 +66,14 @@ class MalformedDocstringSubstitutionError(SidusValueError):
         name = getattr(obj, "__qualname__", None) or repr(obj)
         base = (name, ", ".join(fragments))
         super().__init__(self.MALFORMED_SUBSTITUTION, base)
+
+
+class ImageDimensionalityError(SidusValueError):
+    """Raised when image properties do not describe a supported spatial dimensionality."""
+
+    UNSUPPORTED_NDIM = (
+        "Unsupported spatial dimensionality: %r. Supported dimensionality is 2 or 3."
+    )
+
+    def __init__(self, ndim: Any) -> None:
+        super().__init__(self.UNSUPPORTED_NDIM, ndim)

@@ -18,6 +18,7 @@ from sidus.logging.exceptions._element_lookup import (
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
+    ImageDimensionalityError,
     MalformedDocstringSubstitutionError,
 )
 from sidus.logging.exceptions._paths import (
@@ -48,6 +49,7 @@ __all__ = [
     "ElementLookupError",
     "ElementTypeError",
     "ImageCropTooSmallError",
+    "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",
