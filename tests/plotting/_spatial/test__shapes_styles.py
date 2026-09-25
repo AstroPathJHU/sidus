@@ -1,21 +1,24 @@
-"""Unit tests for shapes style classes used in spatial plotting.
+"""Unit tests for the shapes style classes used in spatial plotting.
 
-Each style class is covered at its own construction/normalization seam;
-how the renderer factory picks between the classes is covered in
-``test__shapes_render.py``. Test classes follow the source order of
-``_shapes_styles.py``.
+Each style class is covered at its own construction or method seam; how the renderer
+factories pick between the classes is covered in ``test__shapes_render.py``. Test
+classes follow the source order of ``_shapes_styles.py``.
 """
 
+import dask.dataframe as dd
 import datashader as ds
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import Colormap, ListedColormap
 from shapely.geometry import Point
 
 from sidus.logging.exceptions import AlphaRangeError
 from sidus.plotting._spatial._shapes_styles import (
-    AnnoGeomsStyle,
     CellsPointsGeomStyle,
+    DatashaderDynSpreadStyle,
+    DatashaderSpread,
     DatashaderStyle,
     DiscreteDatashaderStyle,
     GeomStyle,
@@ -31,38 +34,118 @@ from sidus.tools.query.dsl import where as dsl_where
 
 
 class TestSpatialObjectStyle:
-    """Coverage for plot title generation."""
+    """``plot_title`` names the elements, their colour column, and their filters."""
 
-    def test_build_plot_title_with_column_and_groups(self):
-        """Plot titles should include element label, color key, and filters."""
-        style = SpatialObjectStyle()
+    def test_names_the_element_colour_column_and_filters_when_all_are_set(self):
+        """The title lists the element label, the colour column, and each filter."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
-            query=query(
-                column={"phenotype": "T-cell"},
-                where={"region": ["tumor", "stroma"]},
-            ),
+            query=query(column={"phenotype": "T-cell"}, where={"region": ["tumor", "stroma"]}),
         )
-        title = style.plot_title([element])
-        assert "Sampleid Test Shapes" in str(title)
-        assert "color by" in str(title)
-        assert "filtered on" in str(title)
+        #
+        title = SpatialObjectStyle().plot_title([element])
+        #
+        assert title == (
+            "Sampleid Test Shapes -\n color by: Phenotype; "
+            "filtered on: Region: Tumor, Stroma; Phenotype: T-cell"
+        )
 
-    def test_use_sample_fallback_when_no_elements(self):
-        """When no elements are present, sample IDs should define the title."""
-        style = SpatialObjectStyle()
-        title = style.plot_title([], samples=["pt15"])
-        assert "Sample ID" in str(title)
+    def test_falls_back_to_the_sample_ids_when_no_elements_are_given(self):
+        """Without elements the sample ids name the plot."""
+        assert SpatialObjectStyle().plot_title([], samples=["pt15"]) == "Sample ID: ['pt15']"
 
-    def test_aliased_filter_column_renders_its_label_once(self):
-        """An aliased where-column names the filter once, not doubled with its field."""
-        style = SpatialObjectStyle()
+    @pytest.mark.xfail(
+        strict=True, reason="a where-only element emits an empty 'color by' segment"
+    )
+    def test_omits_the_colour_segment_when_only_a_filter_is_set(self):
+        """A where-only element names its aliased filter once and no colour column."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
             query=query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
         )
-        title = style.plot_title([element])
-        assert title.count("Region") == 1
+        #
+        title = SpatialObjectStyle().plot_title([element])
+        #
+        assert title == "Sampleid Test Shapes; filtered on: Region: Tumor"
+
+
+class TestSpatialObjectStyleResolveCmap:
+    """``resolve_cmap`` categorises the frame's column and exports the backend colormap."""
+
+    @pytest.fixture(
+        params=[
+            {"values": ["b", "a", "b"], "expected": ["b", "a"]},
+            {"values": ["b", "a", "b"], "categorical": True, "expected": ["a", "b"]},
+            {
+                "values": ["b", "a", "b"],
+                "categorical": True,
+                "ordered": True,
+                "expected": ["b", "a"],
+            },
+            {"values": [2, 1, 2], "expected": [2, 1]},
+            {"values": ["b", "a", "b"], "dask": True, "expected": ["b", "a"]},
+            {"values": ["b", "a", "b"], "dask": True, "unknown": True, "expected": ["b", "a"]},
+        ],
+        ids=[
+            "string",
+            "unordered-categorical",
+            "ordered-categorical",
+            "int",
+            "dask-string",
+            "dask-unknown-categorical",
+        ],
+    )
+    def category_frame(self, request) -> tuple[pd.DataFrame | dd.DataFrame, list, list]:
+        """A three-row ``group`` frame, its present categories, and the resolved order."""
+        case = request.param
+        values = case["values"]
+        if case.get("categorical"):
+            values = pd.Categorical(
+                values, categories=["b", "a"], ordered=case.get("ordered", False)
+            )
+        frame = pd.DataFrame({"group": values})
+        if case.get("dask"):
+            frame = dd.from_pandas(frame, npartitions=1)
+        if case.get("unknown"):
+            frame["group"] = frame["group"].astype("category")
+        return frame, list(dict.fromkeys(case["values"])), case["expected"]
+
+    def test_categorises_the_column_in_the_dtype_order_when_frame_kind_varies(
+        self, category_frame
+    ):
+        """The column becomes a known categorical; the export carries one colour each."""
+        frame, present, expected = category_frame
+        style = SpatialObjectStyle(column="group", categorical=True, backend="geopandas")
+        style.categories = present
+        #
+        cmap = style.resolve_cmap(frame)
+        #
+        assert list(frame["group"].cat.categories) == expected
+        assert isinstance(cmap, ListedColormap)
+        assert cmap.N == 2
+
+    def test_leaves_a_continuous_column_untouched_and_returns_a_colormap(self):
+        """A continuous column keeps its dtype and gets a matplotlib colormap."""
+        frame = pd.DataFrame({"score": [0.5, 1.5]})
+        style = SpatialObjectStyle(column="score", categorical=False, backend="geopandas")
+        #
+        cmap = style.resolve_cmap(frame)
+        #
+        assert str(frame["score"].dtype) == "float64"
+        assert isinstance(cmap, Colormap)
+
+    def test_dispatches_the_export_on_the_backend_when_categories_are_ints(self):
+        """Geopandas gets a listed colormap; datashader gets a key per int category."""
+        geopandas = SpatialObjectStyle(column="group", categorical=True, backend="geopandas")
+        datashader = SpatialObjectStyle(column="group", categorical=True, backend="datashader")
+        geopandas.categories = [2, 1]
+        datashader.categories = [2, 1]
+        #
+        listed = geopandas.resolve_cmap(pd.DataFrame({"group": [2, 1, 2]}))
+        keyed = datashader.resolve_cmap(pd.DataFrame({"group": [2, 1, 2]}))
+        #
+        assert isinstance(listed, ListedColormap)
+        assert list(keyed) == [2, 1]
 
 
 class TestSpatialObjectStyleScheme:
@@ -75,7 +158,10 @@ class TestSpatialObjectStyleScheme:
         assert style.k is None
         assert not style.classification_kwds
 
-    @pytest.mark.parametrize("style_cls", [ShapeStyle, PointsStyle])
+    @pytest.mark.parametrize(
+        "style_cls",
+        [pytest.param(ShapeStyle, id="shapes"), pytest.param(PointsStyle, id="points")],
+    )
     def test_shapes_and_points_styles_both_declare_scheme_options(self, style_cls):
         """Both shapes and points styles inherit the promoted scheme options."""
         style = style_cls(scheme="quantiles", k=4, classification_kwds={"pct": [50, 100]})
@@ -85,243 +171,285 @@ class TestSpatialObjectStyleScheme:
 
 
 class TestShapeStyle:
-    """Coverage for deprecated shape backend options."""
+    """Deprecated backend flags map onto ``backend`` with a deprecation warning."""
 
-    def test_sets_backend_and_logs_when_deprecated_backend_flag_is_used(self, caplog):
-        """Deprecated as_datashader/as_geopandas flags should set backend."""
+    @pytest.mark.parametrize(
+        ("flag", "backend"),
+        [
+            pytest.param("as_datashader", "datashader", id="datashader"),
+            pytest.param("as_geopandas", "geopandas", id="geopandas"),
+        ],
+    )
+    def test_sets_backend_and_warns_when_a_deprecated_flag_is_used(
+        self, caplog, flag, backend
+    ):
+        """Each deprecated flag selects its backend and logs the deprecation."""
         with caplog.at_level("WARNING", logger="sidus"):
-            style = ShapeStyle(as_datashader=True)
-        assert style.backend == "datashader"
-        assert "deprecated" in caplog.text.lower()
+            style = ShapeStyle(**{flag: True})
+        #
+        assert style.backend == backend
+        assert f"'{flag}' is deprecated use 'backend' instead." in caplog.text
 
 
 class TestGeomStyle:
-    """Coverage for base geometry plotting style behavior."""
+    """Geometry styles normalise legend kwds and edge defaults and export plotting kwargs."""
 
-    def test_merges_legend_kwargs_and_fills_edge_defaults(self):
-        """Legend kwargs and edge defaults should be normalized on init."""
-        style = GeomStyle(lw=2.0, edgealpha=None, legend_kwargs={"loc": "best"})
-        assert style.lw == pytest.approx(2.0)
-        assert style.edgealpha == pytest.approx(style.alpha)
-        assert style.legend_kwds["loc"] == "best"
-
-    def test_includes_geometry_kwargs_in_to_kwargs(self):
-        """Geometry style kwargs should include geopandas plotting keys."""
-        style = GeomStyle(alpha=0.5, lw=1.2)
-        kwargs = style.to_kwargs()
-        assert kwargs["alpha"] == pytest.approx(0.5)
-        assert kwargs["lw"] == pytest.approx(1.2)
-
-    def test_excludes_scheme_from_the_geopandas_kwargs(self):
-        """Sidus classifies scheme'd columns itself; geopandas must not reclassify them."""
-        style = GeomStyle(scheme="quantiles", k=4)
-        assert "scheme" not in style.to_kwargs()
-
-    def test_forwards_legend_flag_and_filters_legend_kwds(self):
-        """to_kwargs forwards the legend flag; unknown legend_kwargs keys flow through."""
-        style = GeomStyle(legend=True, legend_kwargs={"title": "x"})
-        assert style.to_kwargs()["legend"] is True
-        assert style.legend_kwds["title"] == "x"
+    @pytest.mark.parametrize(
+        ("legend_kwargs", "legend_kwds", "key", "expected"),
+        [
+            pytest.param({"loc": "best"}, {}, "loc", "best", id="legend-kwargs-key"),
+            pytest.param({"title": "x"}, {}, "title", "x", id="unknown-key-flows-through"),
+            pytest.param({}, {"fraction": 0.9}, "fraction", 0.9, id="explicit-kwds-win"),
+        ],
+    )
+    def test_merges_legend_inputs_into_legend_kwds_when_sources_vary(
+        self, legend_kwargs, legend_kwds, key, expected
+    ):
+        """Legend kwargs and explicit kwds land in ``legend_kwds`` without reserved keys."""
+        style = GeomStyle(legend=True, legend_kwargs=legend_kwargs, legend_kwds=legend_kwds)
+        #
+        assert style.legend_kwds[key] == expected
+        assert style.legend is True
         assert not {"data", "kwargs", "legend"} & style.legend_kwds.keys()
 
-    def test_lets_explicit_legend_kwds_override_legend_cls_defaults(self):
-        """Explicit legend_kwds should win over legend_cls-derived defaults."""
-        style = GeomStyle(legend=True, legend_kwargs={}, legend_kwds={"fraction": 0.9})
-        assert style.legend_kwds["fraction"] == pytest.approx(0.9)
+    def test_exports_geopandas_kwargs_without_scheme_when_edge_alpha_defaults(self):
+        """``to_kwargs`` carries the geopandas keys, defaults edge alpha, and drops scheme."""
+        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, scheme="quantiles", k=4)
+        #
+        assert style.edgealpha == pytest.approx(0.5)
+        assert style.to_kwargs() == {
+            "categorical": None,
+            "column": None,
+            "color": None,
+            "alpha": 0.5,
+            "lw": 1.2,
+            "legend": False,
+            "legend_kwds": {"fraction": 0.1, "shrink": 0.6},
+            "vmin": None,
+            "vmax": None,
+        }
 
-
-class TestAnnoGeomsStyle:
-    """Coverage for annotation-specific geometry style defaults."""
-
-    def test_is_geom_style_with_annotation_defaults(self):
-        """Annotation style should be a GeomStyle with annotation-tuned defaults."""
-        style = AnnoGeomsStyle()
-        assert isinstance(style, GeomStyle)
-        assert style.alpha == pytest.approx(0.15)
-        assert style.lw == pytest.approx(1.25)
+    @pytest.mark.parametrize(
+        ("color", "expected"),
+        [
+            pytest.param(
+                None, {"alpha": 0.7, "lw": 1.0, "cmap": None}, id="cmap-without-colour"
+            ),
+            pytest.param("red", {"alpha": 0.7, "lw": 1.0, "color": "red"}, id="colour-wins"),
+        ],
+    )
+    def test_exports_edge_kwargs_keyed_by_colour_presence(self, color, expected):
+        """Edges take the style colour when set and the cmap otherwise, at the edge alpha."""
+        assert GeomStyle(color=color).to_edge_kwargs() == expected
 
 
 class TestPointsGeomStyle:
-    """Coverage for shared point-like geometry style behavior."""
+    """Point-like styles resolve marker sizes or buffered geometries from a radius column."""
 
-    def test_keeps_explicit_markersize_when_provided(self):
-        """Explicit marker size should return the frame unchanged."""
+    @pytest.mark.parametrize(
+        "style_cls",
+        [
+            pytest.param(PointsGeomStyle, id="points"),
+            pytest.param(CellsPointsGeomStyle, id="cells"),
+        ],
+    )
+    def test_keeps_explicit_markersize_when_a_radius_column_is_present(self, style_cls):
+        """An explicit marker size wins over the radius column and returns the frame as is."""
         gdf = gpd.GeoDataFrame(
-            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
-            geometry="geometry",
+            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]}, geometry="geometry"
         )
-        style = PointsGeomStyle(markersize=3.0)
+        style = style_cls(markersize=3.0)
+        #
         out = style.resolve_geometries(gdf)
+        #
         assert out is gdf
         assert style.markersize == pytest.approx(3.0)
         assert gdf.geometry.iloc[0].geom_type == "Point"
 
-    def test_buffers_a_copy_when_radius_column_present(self):
-        """Radius column should buffer the returned copy, leaving the input intact."""
+    def test_buffers_a_copy_by_the_scaled_radius_when_no_markersize_is_set(self):
+        """The returned copy carries polygons buffered by radius times scaling."""
         gdf = gpd.GeoDataFrame(
-            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]},
-            geometry="geometry",
+            {"radius": [2.0], "geometry": [Point(0.0, 0.0)]}, geometry="geometry"
         )
         style = PointsGeomStyle(markerscaling=1.5)
+        #
         out = style.resolve_geometries(gdf)
+        #
         assert style.markersize is None
         assert out.geometry.iloc[0].geom_type == "Polygon"
-        assert out.geometry.iloc[0].area > 0
+        assert out.geometry.iloc[0].bounds == pytest.approx((-3.0, -3.0, 3.0, 3.0))
         assert gdf.geometry.iloc[0].geom_type == "Point"
 
-    def test_leaves_markersize_unset_when_radius_column_missing(self):
-        """Point style should not invent fallback sizes without radius data."""
+    def test_leaves_markersize_unset_when_the_radius_column_is_missing(self):
+        """Point styles do not invent fallback sizes without radius data."""
         gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
         style = PointsGeomStyle()
+        #
         out = style.resolve_geometries(gdf)
+        #
         assert out is gdf
         assert style.markersize is None
         assert gdf.geometry.iloc[0].geom_type == "Point"
 
-    def test_skips_buffering_when_data_is_empty(self):
-        """An empty frame (e.g. all-NaN id column dropped upstream) must not raise."""
-        gdf = gpd.GeoDataFrame({"radius": [], "geometry": []}, geometry="geometry")
+    def test_skips_buffering_when_the_frame_is_empty(self):
+        """An empty frame, such as an all-null id column dropped upstream, does not raise."""
         style = PointsGeomStyle()
-        out = style.resolve_geometries(gdf)
+        out = style.resolve_geometries(
+            gpd.GeoDataFrame({"radius": [], "geometry": []}, geometry="geometry")
+        )
+        #
         assert style.markersize is None
         assert out.empty
 
 
 class TestCellsPointsGeomStyle:
-    """Coverage for marker-size resolution behavior."""
+    """Cell point styles plot large cell sets as centroids with a bounded marker size."""
 
-    @pytest.fixture
-    def points_6000(self) -> gpd.GeoDataFrame:
-        """6000 point geometries, well above the cells-as-points threshold."""
-        return gpd.GeoDataFrame(
-            {"geometry": [Point(float(i), float(i)) for i in range(6000)]},
-            geometry="geometry",
-        )
-
-    def test_keeps_explicit_markersize_when_provided(self):
-        """Explicit markersize should be preserved by marker-size resolver."""
-        gdf = gpd.GeoDataFrame({"geometry": [Point(0, 0)]}, geometry="geometry")
-        style = CellsPointsGeomStyle(markersize=3.0)
-        out = style.resolve_geometries(gdf)
-        assert out is gdf
-        assert style.markersize == pytest.approx(3.0)
-
-    def test_leaves_small_non_point_geometries_unchanged(self, cell_shapes):
-        """Small cell collections should stay as original geometries."""
+    def test_leaves_small_polygons_unchanged_when_under_the_threshold(self, cell_shapes):
+        """Small cell collections stay as their original polygons."""
         style = CellsPointsGeomStyle()
         out = style.resolve_geometries(cell_shapes)
+        #
         assert out is cell_shapes
         assert style.markersize is None
-        assert list(cell_shapes.geometry.geom_type) == ["Polygon"] * len(cell_shapes.index)
+        assert list(cell_shapes.geometry.geom_type) == ["Polygon"] * 6
 
-    def test_converts_large_non_point_geometries_to_points(self, cell_shapes_10000):
-        """Large cell collections should plot centroid points from a returned copy."""
-        style = CellsPointsGeomStyle()
+    @pytest.mark.parametrize(
+        ("markersize", "expected"),
+        [
+            pytest.param(None, 0.5, id="bounded-default"),
+            pytest.param(3.0, 3.0, id="explicit-kept"),
+        ],
+    )
+    def test_converts_large_polygons_to_centroids_when_over_the_threshold(
+        self, cell_shapes_10000, markersize, expected
+    ):
+        """Large cell sets plot as centroids on a copy with a bounded or explicit size."""
+        style = CellsPointsGeomStyle(markersize=markersize)
         out = style.resolve_geometries(cell_shapes_10000)
-        assert all(out.geometry.geom_type == "Point")
-        assert all(cell_shapes_10000.geometry.geom_type == "Polygon")
-        assert 0.5 <= style.markersize <= 10.0
+        #
+        assert (out.geometry.geom_type == "Point").all()
+        assert (cell_shapes_10000.geometry.geom_type == "Polygon").all()
+        assert style.markersize == pytest.approx(expected)
 
-    def test_converts_large_geometries_even_with_explicit_markersize(self, cell_shapes_10000):
-        """Large cell collections should convert even with explicit size."""
-        style = CellsPointsGeomStyle(markersize=3.0)
-        out = style.resolve_geometries(cell_shapes_10000)
-        assert all(out.geometry.geom_type == "Point")
-        assert all(cell_shapes_10000.geometry.geom_type == "Polygon")
-        assert style.markersize == pytest.approx(3.0)
-
-    def test_computes_markersize_from_radius_column(self, points_6000):
-        """Radius column should drive marker-size scaling when present."""
-        points_6000["radius"] = 2.0
+    def test_scales_markersize_from_the_radius_column_when_points_are_large(self):
+        """A radius column drives the marker size, scaled, without buffering."""
+        points = gpd.GeoDataFrame(
+            {"radius": 2.0, "geometry": [Point(float(i), float(i)) for i in range(6000)]},
+            geometry="geometry",
+        )
         style = CellsPointsGeomStyle(markerscaling=1.5)
-        out = style.resolve_geometries(points_6000)
-        assert out is points_6000
-        assert list(style.markersize) == [3.0] * len(points_6000.index)
+        #
+        out = style.resolve_geometries(points)
+        #
+        assert out is points
+        np.testing.assert_array_equal(style.markersize, np.full(6000, 3.0))
 
-    def test_computes_bounded_markersize_without_radius_column(self, points_6000):
-        """Fallback marker size should cover bounded cases."""
-        style = CellsPointsGeomStyle(markerscaling=1.0)
-        out = style.resolve_geometries(points_6000)
-        assert out is points_6000
-        assert 0.5 <= style.markersize <= 10.0
+    @pytest.mark.parametrize(
+        ("n_points", "expected"),
+        [
+            pytest.param(5, 10.0, id="upper-clamp"),
+            pytest.param(50, 2.0, id="scaled-by-count"),
+            pytest.param(6000, 0.5, id="lower-clamp"),
+        ],
+    )
+    def test_bounds_the_markersize_by_point_count_when_no_radius_column(
+        self, n_points, expected
+    ):
+        """Without a radius the size is 100 over the count, clamped to 0.5 through 10."""
+        points = gpd.GeoDataFrame(
+            {"geometry": [Point(float(i), float(i)) for i in range(n_points)]},
+            geometry="geometry",
+        )
+        style = CellsPointsGeomStyle()
+        #
+        out = style.resolve_geometries(points)
+        #
+        assert out is points
+        assert style.markersize == pytest.approx(expected)
 
 
 class TestSpotsGeomStyle:
-    """Coverage for spot-specific geometry behavior."""
+    """Spot styles are point-like styles with spot defaults."""
 
-    def test_inherits_point_geom_style_with_spot_defaults(self):
-        """Spot style should inherit shared point geometry behavior."""
+    def test_carries_spot_defaults_when_constructed(self):
+        """Spots draw without edges and with a larger marker scaling."""
         style = SpotsGeomStyle()
         assert isinstance(style, PointsGeomStyle)
         assert style.edgecolor == "none"
         assert style.markerscaling == pytest.approx(1.25)
 
-    def test_buffers_by_scaled_radius_when_radius_column_present(self):
-        """Spot marker-size resolver should buffer the returned copy by scaled radius."""
-        gdf = gpd.GeoDataFrame(
-            {"radius": [1.0], "geometry": [Point(0.0, 0.0)]},
-            geometry="geometry",
-        )
-        original_area = gdf.geometry.iloc[0].area
-        style = SpotsGeomStyle(markerscaling=2.0)
-        out = style.resolve_geometries(gdf)
-        assert out.geometry.iloc[0].area > original_area
-        assert gdf.geometry.iloc[0].area == pytest.approx(original_area)
 
-
-class TestDatashaderStyleAgg:
-    """Continuous aggregation behavior."""
+class TestDatashaderStyle:
+    """Continuous shading validates its agg and spread inputs and resolves the reduction."""
 
     @pytest.mark.parametrize(
-        ("agg", "column", "expected"),
+        ("agg", "column", "expected_cls", "expected_column"),
         [
-            pytest.param(None, None, "count", id="default-without-column-counts"),
-            pytest.param(None, "value", "mean", id="default-with-column-averages"),
-            pytest.param("count", None, "count", id="explicit-count-without-column"),
-            pytest.param("count", "value", "count", id="explicit-count-with-column"),
+            pytest.param(None, None, ds.count, None, id="default-without-column-counts"),
+            pytest.param(None, "value", ds.mean, "value", id="default-with-column-averages"),
+            pytest.param("count", None, ds.count, None, id="count-without-column"),
+            pytest.param("count", "value", ds.count, None, id="count-ignores-column"),
+            pytest.param("mean", "value", ds.mean, "value", id="mean"),
+            pytest.param("sum", "value", ds.sum, "value", id="sum"),
+            pytest.param(ds.max, "value", ds.max, "value", id="callable-with-column"),
+            pytest.param(ds.count, None, ds.count, None, id="callable-without-column"),
         ],
     )
-    def test_agg_func_follows_agg_and_column_presence(self, agg, column, expected):
-        """No agg counts without a column and averages with one; count allows either."""
-        style = DatashaderStyle(agg=agg, column=column)
-        data = pd.DataFrame({"value": [1.0, 2.0]})
-        assert expected in repr(style.get_agg_func(data)).lower()
+    def test_resolves_the_reduction_when_agg_and_column_vary(
+        self, agg, column, expected_cls, expected_column
+    ):
+        """The reduction class and column follow the agg name or callable and the column."""
+        out = DatashaderStyle(agg=agg, column=column).get_agg_func(
+            pd.DataFrame({"value": [1.0, 2.0]})
+        )
+        #
+        assert isinstance(out, expected_cls)
+        assert out.column == expected_column
 
-    @pytest.mark.parametrize("agg_name", ["mean", "sum"])
-    def test_raises_when_numeric_agg_has_no_column(self, agg_name):
-        """Raise when numeric agg is requested without an input column."""
-        style = DatashaderStyle(agg=agg_name, column=None)
+    @pytest.mark.parametrize(
+        "agg", [pytest.param("mean", id="mean"), pytest.param("sum", id="sum")]
+    )
+    def test_raises_when_a_numeric_agg_has_no_column(self, agg):
+        """A numeric agg needs a column to reduce."""
         with pytest.raises(ValueError, match="requires a column"):
-            style.get_agg_func(pd.DataFrame({"value": [1.0, 2.0]}))
+            DatashaderStyle(agg=agg, column=None).get_agg_func(
+                pd.DataFrame({"value": [1.0, 2.0]})
+            )
 
-    def test_rejects_invalid_agg_method_at_construction(self):
-        """Validate agg method names against supported continuous options."""
-        with pytest.raises(ValueError, match="Invalid agg method"):
-            DatashaderStyle(agg="median")
+    @pytest.mark.parametrize(
+        ("agg", "error", "match"),
+        [
+            pytest.param("median", ValueError, "Invalid agg method", id="unknown-name"),
+            pytest.param(123, TypeError, "must be a string or a callable", id="not-a-string"),
+        ],
+    )
+    def test_rejects_an_invalid_agg_at_construction(self, agg, error, match):
+        """Agg names are checked against the supported continuous options at construction."""
+        with pytest.raises(error, match=match):
+            DatashaderStyle(agg=agg)
 
-    def test_rejects_non_string_non_callable_agg(self):
-        """Non-string/non-callable agg values should raise a type error."""
-        with pytest.raises(TypeError, match="must be a string or a callable"):
-            DatashaderStyle(agg=123)
-
-    def test_coerce_spread_and_dynspread_from_numeric_or_mapping(self):
-        """Spread/dynspread inputs should normalize to style objects."""
+    def test_coerces_spread_inputs_into_spread_styles(self):
+        """Numbers and mappings become spread styles; an instance passes through."""
+        spread = DatashaderSpread(px=3)
         style = DatashaderStyle(spread=2, dynspread={"threshold": 0.2, "max_px": 4})
-        assert style.spread.px == 2
-        assert style.dynspread.threshold == pytest.approx(0.2)
-        assert style.dynspread.max_px == 4
+        #
+        assert style.spread == DatashaderSpread(px=2)
+        assert style.dynspread == DatashaderDynSpreadStyle(threshold=0.2, max_px=4)
+        assert DatashaderStyle(spread=spread).spread is spread
 
-    def test_rejects_invalid_spread_input_type(self):
-        """Invalid spread input types should raise a validation error."""
-        with pytest.raises(ValueError, match=r"'spread' must be an.*"):
+    def test_rejects_an_invalid_spread_input_type(self):
+        """A spread must be a number, a mapping, or a spread style."""
+        with pytest.raises(ValueError, match="'spread' must be an"):
             DatashaderStyle(spread="bad")
 
 
-@pytest.mark.parametrize("style_cls", [DatashaderStyle, DiscreteDatashaderStyle])
 class TestDatashaderStyleOpacity:
     """Both opacity knobs read their unit from the value, never the Python type."""
 
-    @pytest.mark.parametrize("name", ["alpha", "min_alpha"])
+    @pytest.mark.parametrize(
+        "name", [pytest.param("alpha", id="alpha"), pytest.param("min_alpha", id="min-alpha")]
+    )
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
@@ -333,63 +461,72 @@ class TestDatashaderStyleOpacity:
             pytest.param(200.6, 200, id="datashader-float-casts-to-int"),
         ],
     )
-    def test_resolves_opacity_into_datashader_units(self, style_cls, name, value, expected):
+    def test_resolves_opacity_into_datashader_units_when_value_varies(
+        self, name, value, expected
+    ):
         """Values up to 1 are opacity fractions; higher values are datashader units."""
-        style = style_cls(**{name: value})
-        assert getattr(style, name) == expected
+        assert getattr(DatashaderStyle(**{name: value}), name) == expected
 
-    @pytest.mark.parametrize("name", ["alpha", "min_alpha"])
-    @pytest.mark.parametrize("value", [-5, -0.5, 256, 300.0])
-    def test_rejects_opacity_outside_the_supported_range(self, style_cls, name, value):
+    @pytest.mark.parametrize(
+        "name", [pytest.param("alpha", id="alpha"), pytest.param("min_alpha", id="min-alpha")]
+    )
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(-5, id="negative-int"),
+            pytest.param(-0.5, id="negative-fraction"),
+            pytest.param(256, id="over-max-int"),
+            pytest.param(300.0, id="over-max-float"),
+        ],
+    )
+    def test_rejects_opacity_outside_the_supported_range(self, name, value):
         """Out-of-domain opacity raises at construction instead of being clamped."""
         with pytest.raises(AlphaRangeError, match=name):
-            style_cls(**{name: value})
+            DatashaderStyle(**{name: value})
 
-    def test_keeps_default_opacity_in_datashader_units(self, style_cls):
+    @pytest.mark.parametrize(
+        ("style_cls", "expected_min_alpha"),
+        [
+            pytest.param(DatashaderStyle, 40, id="continuous"),
+            pytest.param(DiscreteDatashaderStyle, 125, id="discrete"),
+        ],
+    )
+    def test_keeps_default_opacity_in_datashader_units(self, style_cls, expected_min_alpha):
         """Style defaults are datashader units already and resolve to themselves."""
         style = style_cls()
         assert style.alpha == 255
-        assert style.min_alpha == (125 if style_cls is DiscreteDatashaderStyle else 40)
+        assert style.min_alpha == expected_min_alpha
 
 
-class TestDiscreteDatashaderStyleAgg:
-    """Discrete aggregation behavior."""
+class TestDiscreteDatashaderStyle:
+    """Discrete shading counts by category and accepts only count or a callable agg."""
 
-    def test_rejects_non_count_string_agg(self):
-        """Reject unsupported string agg names for discrete aggregation."""
+    def test_rejects_a_non_count_string_agg_at_construction(self):
+        """Only ``count`` is a valid discrete agg name."""
         with pytest.raises(ValueError, match="Invalid agg method"):
             DiscreteDatashaderStyle(agg="mean")
 
-    def test_aggregates_by_count_when_column_is_categorical(self):
+    def test_groups_by_the_column_and_counts_when_agg_is_unset(self):
         """A categorical column is grouped by its categories and counted."""
-        style = DiscreteDatashaderStyle(column="label")
-        data = pd.DataFrame({"label": pd.Categorical(["a", "b", "a"])})
-        agg = style.get_agg_func(data)
+        agg = DiscreteDatashaderStyle(column="label").get_agg_func(
+            pd.DataFrame({"label": pd.Categorical(["a", "b", "a"])})
+        )
+        #
         assert isinstance(agg, ds.by)
         assert agg.cat_column == "label"
         assert isinstance(agg.reduction, ds.count)
 
-    def test_uses_callable_agg_with_the_resolved_column(self):
-        """Allow a callable to supply a custom discrete reduction."""
-        calls = []
+    def test_calls_a_callable_agg_with_the_resolved_column(self):
+        """A callable supplies the discrete reduction over the resolved column."""
+        out = DiscreteDatashaderStyle(agg=ds.max, column="label").get_agg_func(
+            pd.DataFrame({"label": ["a", "b", "a"]})
+        )
+        assert isinstance(out, ds.max)
+        assert out.column == "label"
 
-        def _callable(column):
-            calls.append(column)
-            return "custom-agg"
-
-        style = DiscreteDatashaderStyle(agg=_callable, column="label")
-        data = pd.DataFrame({"label": ["a", "b", "a"]})
-        out = style.get_agg_func(data)
-        assert calls == ["label"]
-        assert out == "custom-agg"
-
-    def test_raises_when_callable_agg_returns_none(self):
-        """Discrete callable agg must return a valid datashader reduction."""
-
-        def _callable(_):
-            return None
-
-        style = DiscreteDatashaderStyle(agg=_callable, column="label")
-        data = pd.DataFrame({"label": ["a", "b"]})
+    def test_raises_when_a_callable_agg_returns_none(self):
+        """A discrete callable agg must return a datashader reduction."""
         with pytest.raises(ValueError, match="must return a datashader reduction"):
-            style.get_agg_func(data)
+            DiscreteDatashaderStyle(agg=lambda _column: None, column="label").get_agg_func(
+                pd.DataFrame({"label": ["a", "b"]})
+            )

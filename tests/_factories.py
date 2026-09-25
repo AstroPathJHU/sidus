@@ -396,6 +396,9 @@ class PointsConfig:
         second: An optional metadata column to use.
         annos: The number of unique annotations to generate.
         instance_key: Column name for instance IDs. Defaults to "instance_id".
+        cols: Extra columns added to the points before parsing, keyed by column name.
+            Each value must have length `count`; typed pandas series keep their dtype.
+        npartitions: Number of Dask partitions for the parsed points.
         as_spatialdata: Return as a spatialdata instance or just return the dask DataFrame.
         seed: Random seed for reproducible data generation.
     """
@@ -407,6 +410,8 @@ class PointsConfig:
     second: str = "genes_anno"
     annos: int = 300
     instance_key: str = "instance_id"
+    cols: Mapping[str, Any] = MappingProxyType({})
+    npartitions: int = 1
     as_spatialdata: bool = False
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
 
@@ -427,6 +432,13 @@ def create_points(config: PointsConfig) -> dd.DataFrame | SpatialData:
             "sampleid": [config.sampleid] * arr.shape[0],
         },
     )
+    for name, data in config.cols.items():
+        annotation[name] = data
+    # a partitioned frame carries its coordinates and a known feature key into parse
+    if config.npartitions > 1:
+        frame = pd.concat([pd.DataFrame(arr, columns=["x", "y"]), annotation], axis=1)
+        frame[config.feature_key] = frame[config.feature_key].astype("category")
+        arr, annotation = dd.from_pandas(frame, npartitions=config.npartitions), None
     points = PointsModel.parse(
         arr,
         annotation=annotation,

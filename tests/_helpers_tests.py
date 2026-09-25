@@ -9,6 +9,8 @@ from warnings import catch_warnings, simplefilter
 
 import awkward as ak
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.collections import LineCollection
 from spatialdata.transformations import Scale, set_transformation
 from spatialdata.transformations._utils import _set_transformations
 from spatialdata.transformations.transformations import Affine
@@ -33,6 +35,24 @@ def _scaled_cs(element, *, cs: str = "scaled", sx: float = 10.0, sy: float = 10.
     """Attach a Scale transform for a coordinate system, alongside existing transforms."""
     set_transformation(element, Scale([sx, sy], axes=("x", "y")), cs)
     return element
+
+
+def assert_fills_match_outlines(ax: Axes, n_outlines: int | None = None) -> None:
+    """Assert the boundary outlines drawn on ``ax`` carry the RGBA of the polygon fills.
+
+    Compares the face colours of the first fill collection with the edge colours of the
+    first ``LineCollection`` once both have resolved their scalar mappables. When
+    ``n_outlines`` is given, that many outlines must have been drawn.
+    """
+    __tracebackhide__ = True  # pylint: disable=unused-variable
+    for collection in ax.collections:
+        collection.update_scalarmappable()
+    fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+    outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
+    fill_colors, outline_colors = fills[0].get_facecolors(), outlines[0].get_edgecolors()
+    np.testing.assert_allclose(outline_colors, fill_colors)
+    if n_outlines is not None:
+        assert len(outline_colors) == n_outlines
 
 
 def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
