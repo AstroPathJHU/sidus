@@ -239,22 +239,9 @@ class SpatialPlot:
     def _resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler.
 
-        Sets the :attr:`~._ehandler` to a an :class:`~.ElementHandler` with the resolved
-        requests. It will return if already set and not consumed by a :meth:`~.show` call.
-        The handler is rebuilt when a layer is added (new requests). A key part of this
-        method is to ensure that cohesion of the spatial context remains across multiple
-        resolves. The three spatial contexts (plot, resolved, and handler) are aliases for
-        each other, updating one of them updates the rest. This allows the user to filter
-        candidate elements for plotting
-
-        The coordinate system is updated to the resolved context after a resolve, which is the
-        only thing a resolved context can change on its own. Setting the coordinate system to
-        `False` with `update_spatial_context` is what would let the resolver do that, otherwise
-        the resolved context and any updates are pinned to it from changes to the plot context.
-        The best way to update that is through the spatial context update method. The bbox and
-        bounds are cleared if the coordinate system changes, the renderers are also cleared
-        so that any resolved bounds information can be rebuilt. The source for the bounds is
-        set in `show` by `initialize_extent`.
+        Sets the ``ehandler`` attribute to an :class:`~.ElementHandler` with the resolved
+        element requests. Will clear the renderers if the coordinate system changes. Ensures
+        that the spatial context is shared between the plot context and resolved context.
         """
         elements, resolved_context = self._resolver.resolve()
         # if the plot context hasn't been set (the first run), then carry the resolved.

@@ -85,12 +85,10 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     def _column_values_and_span(self, data: GeoDataFrame) -> tuple[Any, tuple[Any, Any]]:
         """Return the column's color values and the span the fill normalizes over.
 
-        Discrete columns are categorical by the time the renderer resolves, so
-        their codes and full ``0..n_categories - 1`` span are the coding the
-        fill is drawn with; continuous columns span the whole column. Missing
-        values come back as ``NaN`` from either branch, marking the geometries
-        the fill leaves undrawn. Explicit ``vmin``/``vmax`` kwargs reach the
-        fill, so they override the column's own span here too.
+        Discrete columns are categorical by the time the renderer resolves, so their codes and
+        full `0..n_categories - 1` span are used for the fill; continuous columns span the whole
+        column. Missing values are returned as `NaN` from either branch, which are skipped.
+        Explicit `vmin`/`vmax` kwargs override the column's span.
         """
         column = data[self.style.resolved_column]
         if isinstance(column.dtype, CategoricalDtype):
@@ -106,12 +104,10 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     def _plot_boundaries_from_column(self, data: GeoDataFrame, cmap: Colormap) -> None:
         """Plot boundaries colored by the same coding the fills use.
 
-        Each boundary line takes its own geometry's color value, normalized
-        over the full column, so an outline always matches its fill even when
-        the category order is not lexicographic or a category has no
-        boundary-bearing geometry. Geometries the fill skips for a missing
-        color value are left unoutlined rather than drawn at the low end of
-        the scale, and a missing geometry draws no outline.
+        Each boundary line takes its own geometry's color value, normalized over the full
+        column. An outline always matches its fill even when the category order is not
+        lexicographic or a category has no boundary-bearing geometry. Missing fill values
+        and missing geometries draw no outline.
         """
         groups, span = self._column_values_and_span(data)
         #
@@ -149,7 +145,6 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         data = self.resolve_data_values()
         if data.empty:
             return
-        #
         data = self.style.resolve_values(data)
         cmap = self.style.resolve_cmap(data, self.BACKEND)
         # plot the geometries
@@ -296,7 +291,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
     def _get_canvas(self) -> ds.Canvas:
         """Create a Datashader canvas based on bounding box.
 
-        The canvas always aggregates over ascending ranges (row 0 at ``ymin``);
+        The canvas always aggregates over ascending ranges (row 0 at `ymin`);
         the extent maps that raster onto the axes for the configured origin.
         """
         width, height = self._canvas_size
@@ -319,7 +314,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         """Raise when a continuous colormap would shade a zero-width span of values.
 
         Empty pixels are masked by datashader's own rule: zero for boolean and
-        unsigned-integer aggregates such as ``count``, ``NaN`` otherwise. A canvas with
+        unsigned-integer aggregates such as `count`, `NaN` otherwise. A canvas with
         no shaded pixel is left to datashader, which draws it transparent; a constant
         span would instead shade every pixel transparent behind a runtime warning.
         """
@@ -429,8 +424,6 @@ class AnnotatedRendererFactory(ABC):
         self, element_type: DataElementType, element_id: str, shape_type: str | None = None
     ) -> None:
         """Update style and optionally re-resolve image properties."""
-        #
-
         if isinstance(self.handler, ElementRequest):
             data_element = BaseElement.from_inputs(
                 element_type=element_type,
@@ -467,9 +460,6 @@ class AnnotatedRendererFactory(ABC):
             self.style.categorical = False
             return True
         #
-        # A scheme'd column is discrete by construction: skip discreteness discovery
-        # and validate its dtype instead. The actual classification happens at render
-        # time (see SpatialObjectStyle.resolve_values), for a points column as well.
         if self.style.scheme is not None:
             return self._validate_scheme_column(anno)
         #
@@ -492,15 +482,12 @@ class AnnotatedRendererFactory(ABC):
     def _validate_scheme_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
         """Validate a scheme'd column's dtype without discovering its categories.
 
-        Marks the column discrete by construction, so the actual classification
-        (:meth:`~.SpatialObjectStyle.resolve_values`) settles its categories at
-        render time. Raises the named error before any data is read when the
-        column is not numeric — a dtype check that reads no values, so it costs
-        no compute for a lazy column either — and warns when an explicit
-        ``categorical=False`` contradicts the scheme, classifying anyway. Pays
-        only the non-null reduction a declared-continuous column already pays
-        elsewhere in this method, so an all-null scheme'd column still yields no
-        renderer.
+        Marks the column discrete, the actual classification settles its categories in render.
+        Raises when the column is not numeric and warns when an explicit `categorical=False`
+        contradicts the scheme.
+
+        Raises:
+            SchemeNonNumericColumnError: If the column is not numeric.
         """
         column = anno[self.style.resolved_column]
         if not is_numeric_dtype(column):

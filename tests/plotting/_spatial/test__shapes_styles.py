@@ -155,6 +155,50 @@ class TestSpatialObjectStyleResolveValues:
         assert style.bin_edges is not None
         assert style.range_labels is not None
 
+    @pytest.mark.parametrize("npartitions", [1, 3], ids=["one-partition", "three-partitions"])
+    def test_classifies_a_lazy_column_into_known_categories_when_partitions_vary(
+        self, npartitions
+    ):
+        """A dask column classifies partition-wise into the same known, ordered categories."""
+        frame = dd.from_pandas(
+            pd.DataFrame({"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]}),
+            npartitions=npartitions,
+        )
+        style = SpatialObjectStyle(column="score", scheme="quantiles", k=4)
+        #
+        out = style.resolve_values(frame)
+        #
+        np.testing.assert_allclose(style.bin_edges, [2.75, 4.5, 6.25, 8.0])
+        assert out["score"].cat.known
+        assert list(out["score"].cat.categories) == style.bin_edges
+        np.testing.assert_array_equal(
+            out["score"].cat.codes.compute().to_numpy(), [0, 0, 1, 1, 2, 2, 3, 3]
+        )
+
+    def test_collapses_a_repeated_bin_edge_into_one_class(self):
+        """A classifier repeating an edge opens an always-empty class, which is dropped."""
+        frame = pd.DataFrame({"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        style = SpatialObjectStyle(
+            column="score", scheme="userdefined", classification_kwds={"bins": [2, 2, 4, 6]}
+        )
+        #
+        out = style.resolve_values(frame)
+        #
+        assert style.bin_edges == [2, 4, 6]
+        assert style.categories == [2, 4, 6]
+        assert style.range_labels == ["1.00, 2.00", "2.00, 4.00", "4.00, 6.00"]
+        np.testing.assert_array_equal(out["score"].cat.codes.to_numpy(), [0, 0, 1, 1, 2, 2])
+
+    def test_keeps_the_first_fit_when_a_later_frame_carries_other_values(self):
+        """The classes fit once; a later frame is looked up against the same edges."""
+        style = SpatialObjectStyle(column="score", scheme="quantiles", k=3)
+        style.resolve_values(pd.DataFrame({"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]}))
+        #
+        out = style.resolve_values(pd.DataFrame({"score": [100.0, 200.0, 300.0]}))
+        #
+        np.testing.assert_allclose(style.bin_edges, [2.666667, 4.333333, 6.0], rtol=1e-6)
+        np.testing.assert_array_equal(out["score"].cat.codes.to_numpy(), [2, 2, 2])
+
 
 class TestSpatialObjectStyleResolveCmap:
     """``resolve_cmap`` exports the backend colormap for an already-typed column."""

@@ -225,13 +225,12 @@ scheme before any data is read.
 - **The colour column is replaced in place, under its own name, by an ordered
   categorical of all bin edges.** The categories are every bin edge in bin order, so
   the categorical codes are the class ids and every class is a category whether or not
-  it is present. An in-memory frame takes the class array the fit already produced,
-  with no second pass. A lazy frame applies a partition-wise lookup of each value
-  against the bin edges, right-inclusive as mapclassify's own lookup is, with an
-  explicit ordered categorical dtype, so the column carries known categories and no
-  extra pass is needed. Missing values are already dropped from the per-render frame
-  before classification. The column name does not change, so no derived-column prefix
-  exists and the private prefix constant is removed.
+  it is present. Both frame kinds look each value up against the bin edges,
+  right-inclusive as mapclassify's own lookup is: an in-memory frame directly, a lazy
+  frame partition-wise with an explicit ordered categorical dtype, so the column
+  carries known categories and no extra pass is needed. Missing values are already
+  dropped from the per-render frame before classification. The column name does not
+  change, so no derived-column prefix exists and the private prefix constant is removed.
 
 - **Present classes drive colour resolution; all classes drive the dtype.** The style's
   present-categories field holds the bin edges of the classes with observations. The
