@@ -226,7 +226,7 @@ class TestGeometryRenderer:
         ]
         assert style.categories == pytest.approx(present)
         legend_labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
-        assert legend_labels == expected.get_legend_classes()
+        assert legend_labels == [c[1:-1] for c in expected.get_legend_classes()]
         assert len(legend_labels) == expected.k
         #
         fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
@@ -237,6 +237,60 @@ class TestGeometryRenderer:
             same_class = expected.yb[i] == expected.yb[i + 1]
             assert np.array_equal(facecolors[i], facecolors[i + 1]) == same_class
         assert_fills_match_outlines(plot_context.ax, n_outlines=len(scores))
+
+    def test_dedupes_degenerate_bin_edges_from_zero_inflated_data_when_scheme_is_set(
+        self, plot_context
+    ):
+        """A `boxplot` fit that repeats a bin edge on zero-inflated data still renders."""
+        scores = [
+            -9.0,
+            -6.0,
+            -2.0,
+            -1.5,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.2,
+            0.5,
+            2.5,
+            3.4,
+            3.7,
+            8.5,
+            9.5,
+            10.5,
+            13.5,
+            13.7,
+            200.0,
+        ]
+        shapes = create_polygons(CellPolygonConfig(count=len(scores), cols={"score": scores}))
+        style = GeomStyle(column="score", scheme="boxplot")
+        expected = mapclassify.classify(np.asarray(scores), "boxplot")
+        # the fixture data is degenerate: the zero-inflation collapses two of
+        # mapclassify's own bin edges to the same value, opening an empty class.
+        assert len(set(expected.bins)) < len(expected.bins)
+        unique_edges: list[float] = []
+        old_to_new: list[int] = []
+        for edge in expected.bins:
+            if not unique_edges or edge != unique_edges[-1]:
+                unique_edges.append(edge)
+            old_to_new.append(len(unique_edges) - 1)
+        #
+        renderer = GeometryRenderer(shapes, style, plot_context)
+        renderer.render()
+        #
+        np.testing.assert_allclose(style.bin_edges, unique_edges)
+        assert all(a < b for a, b in zip(style.bin_edges, style.bin_edges[1:], strict=False))
+        # a fresh per-render frame applies the already-fitted classes without refitting
+        applied = style.resolve_values(renderer.resolve_data_values())
+        expected_codes = np.asarray(old_to_new)[expected.yb]
+        np.testing.assert_array_equal(applied["score"].cat.codes.to_numpy(), expected_codes)
 
     def test_classifies_the_per_render_column_and_keeps_present_categories_a_subset(
         self, plot_context
@@ -316,7 +370,7 @@ class TestGeometryRenderer:
         expected_labels = (
             [str(class_id) for class_id in range(expected.k)]
             if expect_bare_ids
-            else expected.get_legend_classes()
+            else [c[1:-1] for c in expected.get_legend_classes()]
         )
         assert legend_labels == expected_labels
 
