@@ -596,7 +596,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         return GeomStyle
 
     def _resolve_backend(
-        self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
+        self, anno: GeoDataFrame, anno_type: SpatialFeatureType | None
     ) -> tuple[
         type[GeomStyle] | type[DatashaderStyle],
         type[GeometryRenderer] | type[DatashaderRenderer],
@@ -608,12 +608,12 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         #
         if self.style.backend == PlotBackend.DATASHADER or (
             self.style.backend == "auto"
-            and len(ganno.index) >= self.style.datashader_threshold
+            and len(anno.index) >= self.style.datashader_threshold
             and self.style.scheme is None
         ):
             return self._resolve_datashader_style(), DatashaderRenderer
         #
-        return self._resolve_geopandas_style(ganno, shape_type), GeometryRenderer
+        return self._resolve_geopandas_style(anno, anno_type), GeometryRenderer
 
     def resolve_renderer(
         self, element_id: str, ganno: GeoDataFrame
