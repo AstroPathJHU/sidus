@@ -126,11 +126,11 @@ class ColorSelector:
     @staticmethod
     def _unique_hex(
         colors: list[ColorType | np.ndarray] | None,
-    ) -> set[str]:
-        """Convert colors to a set of unique lowercase hex strings."""
+    ) -> list[str]:
+        """Convert colors to unique lowercase hex strings, in their given order."""
         if len(colors) == 0:
-            return set()
-        return {mcolors.to_hex(c).lower() for c in colors}
+            return []
+        return list(dict.fromkeys(mcolors.to_hex(c).lower() for c in colors))
 
     @staticmethod
     def _colors_to_lab(
@@ -159,11 +159,12 @@ class ColorSelector:
         self,
         fallback_cmap: str | mcolors.Colormap,
         base_colors: list[ColorType | np.ndarray] | None = None,
-    ) -> set[str]:
-        """Return the ``fallback_cmap`` hex colors, excluding ``base_colors``.
+    ) -> list[str]:
+        """Return ``fallback_cmap``'s hex colors in colormap order, less ``base_colors``.
 
         The colormap is read by index, so listed and segmented colormaps both yield
-        their ``N`` entries.
+        their ``N`` entries. Keeping the colormap's own order, rather than a hash
+        order, makes a selection reproducible across processes.
         """
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
             argname = "fallback_cmap"
@@ -171,9 +172,13 @@ class ColorSelector:
             raise SidusTypeError(argname, expected, fallback_cmap)
         #
         cmap = self._resolve_colormap(fallback_cmap)
-        colors = self._unique_hex(list(cmap(np.arange(cmap.N))))
+        excluded = set(self._unique_hex(base_colors or []))
         #
-        return colors - self._unique_hex(base_colors or [])
+        return [
+            color
+            for color in self._unique_hex(list(cmap(np.arange(cmap.N))))
+            if color not in excluded
+        ]
 
     def select_distinct_colors(
         self,
@@ -181,14 +186,17 @@ class ColorSelector:
         cmap: Sequence[ColorType | np.ndarray] | str | None = None,
         fallback_cmap: str | mcolors.Colormap = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ) -> list[str]:
-        """Select distinct hex colors from a colormap."""
+        """Select distinct hex colors from a colormap.
+
+        Candidates are visited in ``fallback_cmap`` order, so the same inputs select
+        the same colors in every process.
+        """
         selected = [] if cmap is None else list(cmap)
         selected_lab = self._colors_to_lab(selected)
         candidate_colors = self._valid_cmap_hex_colors(fallback_cmap, selected)
         #
         if not selected:
-            selected = list(candidate_colors)[:n_colors]
-            return selected[:n_colors]
+            return candidate_colors[:n_colors]
         #
         candidate_lab = self._colors_to_lab(candidate_colors)
         #

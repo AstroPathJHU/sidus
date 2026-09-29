@@ -45,10 +45,9 @@ geopandas. The promotion above means the points style declares `scheme` before t
 `04` makes it work on a lazy frame; that window is not a regression, because points
 cannot be classified at all today, but ticket `01` is not "scheme works everywhere".
 
-**Blocked by:** The `colour-fixes` effort (`../../colour-fixes/spec.md`) landing. This
-effort is sequenced after it, and scheme'd boundary colour agreement then falls out of
-that effort's "boundaries reuse the fill's coding" contract with no scheme-specific
-boundary work here. Ticket `03` of that effort reworks the same renderer factory.
+**Blocked by:** None. Scheme'd boundary colour agreement falls out of the geometry
+renderer's existing "boundaries reuse the fill's coding" contract, so there is no
+scheme-specific boundary work here.
 
 **Skills:** `sidus-dataflow-management`, `sidus-exception`, `sidus-documentation`
 

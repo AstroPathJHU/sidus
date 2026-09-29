@@ -3,6 +3,7 @@
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import InitVar, dataclass, field
+from numbers import Real
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal
 
@@ -12,7 +13,7 @@ from geopandas import GeoDataFrame
 from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
 
-from sidus.logging.exceptions import AlphaRangeError
+from sidus.logging.exceptions import AlphaOrderError, AlphaRangeError, SidusTypeError
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import LegendStyle, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
@@ -640,13 +641,16 @@ class DatashaderStyle(ShapeStyle):
     A value up to `1.0` is an opacity fraction and scales onto datashader's
     `0`-`255` range, so `1` is fully opaque and `0.5` is half. A value
     above `1` is a datashader opacity and is cast to an integer. Values
-    outside `[0, 255]` raise :class:`~.AlphaRangeError`.
+    outside `[0, 255]` raise :class:`~.AlphaRangeError`; a non-numeric
+    value raises :class:`~.SidusTypeError`.
     """
     min_alpha: float = 40
     """
     Minimum opacity for shaded data.
 
-    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`.
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha` and
+    must not exceed it once both are on datashader's scale; a larger value
+    raises :class:`~.AlphaOrderError`.
     """
     span: tuple[float, float] | None = None
     """
@@ -719,6 +723,9 @@ class DatashaderStyle(ShapeStyle):
         #
         self.alpha = self._to_datashader_alpha("alpha", self.alpha)
         self.min_alpha = self._to_datashader_alpha("min_alpha", self.min_alpha)
+        #
+        if self.min_alpha > self.alpha:
+            raise AlphaOrderError(self.min_alpha, self.alpha)
 
     def _validate_agg_function(self) -> None:
         """Validate the 'agg' parameter to ensure it's valid."""
@@ -758,8 +765,11 @@ class DatashaderStyle(ShapeStyle):
 
         The unit follows the value, so an `int` and a `float` of the same
         magnitude mean the same opacity. Datashader's raw `1` is unreachable
-        as a result; it is indistinguishable from a fully opaque fraction.
+        as a result; it is indistinguishable from a fully opaque fraction. A
+        non-numeric value is rejected before its range is read.
         """
+        if not isinstance(value, Real):
+            raise SidusTypeError(name, "a number", value)
         if not 0 <= value <= self.MAX_ALPHA:
             raise AlphaRangeError(name, value)
         #
@@ -832,7 +842,9 @@ class DiscreteDatashaderStyle(DatashaderStyle):
     """
     Minimum opacity for shaded discrete data.
 
-    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`.
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha` and
+    must not exceed it. The default sits just under half opacity, so an
+    `alpha` below `0.5` needs a lower `min_alpha` alongside it.
     """
     cat_type: bool = True
     """

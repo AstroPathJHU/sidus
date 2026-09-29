@@ -14,7 +14,7 @@ import pytest
 from matplotlib.colors import Colormap, ListedColormap
 from shapely.geometry import Point
 
-from sidus.logging.exceptions import AlphaRangeError
+from sidus.logging.exceptions import AlphaOrderError, AlphaRangeError, SidusTypeError
 from sidus.plotting._spatial._shapes_styles import (
     CellsPointsGeomStyle,
     DatashaderDynSpreadStyle,
@@ -449,10 +449,14 @@ class TestDatashaderStyle:
 
 
 class TestDatashaderStyleOpacity:
-    """Both opacity knobs read their unit from the value, never the Python type."""
+    """Opacity units follow the value, and the floor never exceeds the ceiling."""
 
     @pytest.mark.parametrize(
-        "name", [pytest.param("alpha", id="alpha"), pytest.param("min_alpha", id="min-alpha")]
+        ("name", "other"),
+        [
+            pytest.param("alpha", {"min_alpha": 0}, id="alpha"),
+            pytest.param("min_alpha", {}, id="min-alpha"),
+        ],
     )
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -466,10 +470,10 @@ class TestDatashaderStyleOpacity:
         ],
     )
     def test_resolves_opacity_into_datashader_units_when_value_varies(
-        self, name, value, expected
+        self, name, other, value, expected
     ):
         """Values up to 1 are opacity fractions; higher values are datashader units."""
-        assert getattr(DatashaderStyle(**{name: value}), name) == expected
+        assert getattr(DatashaderStyle(**{name: value}, **other), name) == expected
 
     @pytest.mark.parametrize(
         "name", [pytest.param("alpha", id="alpha"), pytest.param("min_alpha", id="min-alpha")]
@@ -487,6 +491,36 @@ class TestDatashaderStyleOpacity:
         """Out-of-domain opacity raises at construction instead of being clamped."""
         with pytest.raises(AlphaRangeError, match=name):
             DatashaderStyle(**{name: value})
+
+    @pytest.mark.parametrize(
+        "name", [pytest.param("alpha", id="alpha"), pytest.param("min_alpha", id="min-alpha")]
+    )
+    @pytest.mark.parametrize(
+        "value", [pytest.param("1", id="string"), pytest.param(None, id="none")]
+    )
+    def test_rejects_a_non_numeric_opacity(self, name, value):
+        """A non-numeric opacity raises a sidus type error, not a bare comparison error."""
+        with pytest.raises(SidusTypeError, match=f"Invalid input type for '{name}'"):
+            DatashaderStyle(**{name: value})
+
+    @pytest.mark.parametrize(
+        ("style_cls", "opacity"),
+        [
+            pytest.param(DiscreteDatashaderStyle, {"alpha": 0.4}, id="discrete-default-floor"),
+            pytest.param(DatashaderStyle, {"alpha": 100, "min_alpha": 200}, id="datashader"),
+            pytest.param(DatashaderStyle, {"alpha": 0.5, "min_alpha": 0.6}, id="fractions"),
+            pytest.param(DatashaderStyle, {"alpha": 0.5, "min_alpha": 200}, id="mixed-units"),
+        ],
+    )
+    def test_rejects_min_alpha_above_alpha_when_units_vary(self, style_cls, opacity):
+        """A floor above the ceiling inverts the density ramp, so construction rejects it."""
+        with pytest.raises(AlphaOrderError, match="must not exceed"):
+            style_cls(**opacity)
+
+    def test_accepts_min_alpha_equal_to_alpha(self):
+        """A flat opacity ramp is a valid pair."""
+        style = DatashaderStyle(alpha=0.5, min_alpha=0.5)
+        assert (style.alpha, style.min_alpha) == (127, 127)
 
     @pytest.mark.parametrize(
         ("style_cls", "expected_min_alpha"),

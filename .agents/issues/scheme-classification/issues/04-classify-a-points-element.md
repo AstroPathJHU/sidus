@@ -16,9 +16,7 @@ user's behalf; mapclassify's sampled schemes remain available by name. As in tic
 SpatialData element are untouched, so repeated `show()` stays stable.
 
 **Blocked by:** `01` (the classification step, the derived-column contract, and the
-style options this extends). Ticket `03` of the `colour-fixes` effort casts discrete
-points colour columns to known categoricals in the same factory — sequence the edits
-to avoid collision.
+style options this extends).
 
 **Skills:** `sidus-dataflow-management`
 

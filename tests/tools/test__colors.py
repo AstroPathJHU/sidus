@@ -124,6 +124,20 @@ class TestColorSelector:
         assert selected[0] is cmap[0]
         assert len(selected) == 3
 
+    def test_selects_the_leading_colormap_entries_when_no_base_colours_are_given(self):
+        """Without base colours the palette is the colormap's first entries, in order."""
+        selected = ColorSelector().select_distinct_colors(4, fallback_cmap="cet_glasbey_dark")
+
+        assert selected == ["#d70000", "#8c3cff", "#028800", "#00acc7"]
+
+    def test_walks_the_colormap_in_order_when_a_base_colour_is_excluded(self):
+        """A base colour in the colormap is skipped and the walk keeps colormap order."""
+        selected = ColorSelector().select_distinct_colors(
+            3, cmap=["#d70000"], fallback_cmap="cet_glasbey_dark"
+        )
+
+        assert selected == ["#d70000", "#8c3cff", "#028800"]
+
     @pytest.mark.parametrize(
         ("fallback_cmap", "error", "match"),
         [

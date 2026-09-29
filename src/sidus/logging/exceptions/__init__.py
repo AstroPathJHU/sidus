@@ -28,6 +28,7 @@ from sidus.logging.exceptions._paths import (
     MissingLowResImageError,
 )
 from sidus.logging.exceptions._plotting import (
+    AlphaOrderError,
     AlphaRangeError,
     AxesInputError,
     ImageCropTooSmallError,
@@ -36,6 +37,7 @@ from sidus.logging.exceptions._plotting import (
 from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
 
 __all__ = [
+    "AlphaOrderError",
     "AlphaRangeError",
     "AnnotationTableLookupError",
     "AxesInputError",

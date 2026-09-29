@@ -29,6 +29,19 @@ class AlphaRangeError(SidusValueError):
         super().__init__(self.ALPHA_RANGE, (name, value))
 
 
+class AlphaOrderError(SidusValueError):
+    """Raised when a datashader minimum opacity exceeds the maximum opacity."""
+
+    ALPHA_ORDER = (
+        "'min_alpha' must not exceed 'alpha' on datashader's opacity scale, or denser "
+        "pixels render more transparent. Got min_alpha=%r and alpha=%r; lower "
+        "'min_alpha' or raise 'alpha'."
+    )
+
+    def __init__(self, min_alpha: int, alpha: int) -> None:
+        super().__init__(self.ALPHA_ORDER, (min_alpha, alpha))
+
+
 class SchemeNonNumericColumnError(SidusValueError):
     """Raised when ``scheme`` classification is requested on a non-numeric column."""
 

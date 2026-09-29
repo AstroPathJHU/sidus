@@ -3,21 +3,16 @@
 Status: ready-for-agent
 
 Redesign `scheme` for spatial shape and point colouring as a sidus-native
-classification step. The decision, live-probe evidence, and history are recorded in the
-2026-08-25 plotting review triage's resolved grilling ticket — read it before
-implementing:
-
-- [`scheme` and discrete-column coupling](../plotting-review-triage/issues/06-scheme-discrete-coupling.md)
+classification step.
 
 Broken into four tickets under `issues/`: `01` classifies a numeric column at
-renderer resolution (the tracer bullet, and the only one with a blocking edge — it
-waits on the colour-fixes effort), then `02` legend label modes, `03` datashader
+renderer resolution (the tracer bullet), then `02` legend label modes, `03` datashader
 routing, and `04` points classification each depend on `01` alone.
 
 Vocabulary (renderer, resolved state, selection, plot schema) is defined in
-`.agents/CONTEXT.md`. Constraints carried from the triage map: root causes only, no
-downstream guards; changes stay inside the plotting subpackage; every verification
-command goes through `uv run`; warnings are errors in pytest.
+`.agents/CONTEXT.md`. Constraints: root causes only, no downstream guards; changes stay
+inside the plotting subpackage; every verification command goes through `uv run`;
+warnings are errors in pytest.
 
 ## Problem Statement
 
@@ -217,11 +212,11 @@ scheme, instead of the scipy `TypeError`.
   module and exported from the exceptions package, following `AxesInputError` — the
   closest prior art, since both report a bad user input reaching a plot — with the
   message constant on the exception class rather than on the factory. This is the same
-  idiom the `colour-fixes` effort adopted for its alpha-domain error, so the plotting
-  input errors stay discoverable in one place. This does not reopen the triage's
-  no-entry-validation decision: that decision governs kwargs sidus passes through to a
-  backend, and sidus now owns the classify call itself. Unknown scheme *names* are left
-  to mapclassify, whose error already lists the valid classifiers.
+  idiom `AlphaRangeError` uses, so the plotting input errors stay discoverable in one
+  place. This does not reopen the standing decision against eager entry validation of
+  backend kwargs: that decision governs kwargs sidus passes through to a backend, and
+  sidus now owns the classify call itself. Unknown scheme *names* are left to
+  mapclassify, whose error already lists the valid classifiers.
 
 - **A `scheme` with no resolved colour column is a silent no-op**, preserving the
   existing rule that an explicit colour supersedes a column.
@@ -241,9 +236,9 @@ scheme, instead of the scipy `TypeError`.
   established and leaving repeated `show()` stable. Its name is deterministic, derived
   from the source column with a sidus-private prefix defined in the plot constants.
 
-- **Sequencing.** This effort lands after `../colour-fixes/spec.md`. Boundary colour
-  agreement for scheme'd elements then follows from that spec's "boundaries reuse the
-  fill's coding" contract, with no scheme-specific boundary work in this effort.
+- **No scheme-specific boundary work.** Boundary colour agreement for scheme'd elements
+  follows from the geometry renderer's existing "boundaries reuse the fill's coding"
+  contract.
 
 - **Scope fence.** Changes stay inside the plotting subpackage, with one carve-out:
   the plotting exceptions module and its package export, for the named error above.
@@ -311,31 +306,28 @@ scheme, instead of the scipy `TypeError`.
 
 ## Out of Scope
 
-- The colour-fixes effort's two contracts (boundary colour agreement, datashader alpha
-  units) — specced at `../colour-fixes/spec.md`. This effort depends on the boundary
-  contract landing but does not implement or modify it.
-- The renderer lifecycle fixes (their own effort, since completed and its ticket
-  directory removed) and the points render cost tickets (`../points-render-cost/`)
-  — separate efforts on the same subpackage.
-- Eager entry validation of backend kwargs, closed as unwanted in the triage. The only
-  validation added here is the colour column's dtype at the classification step sidus
-  itself executes.
+- The boundary colour agreement and datashader alpha unit contracts, which this effort
+  relies on but does not implement or modify.
+- Renderer lifecycle and points render cost behaviour — separate concerns on the same
+  subpackage.
+- Eager entry validation of backend kwargs, which remains unwanted. The only validation
+  added here is the colour column's dtype at the classification step sidus itself
+  executes.
 - Classification anywhere outside spatial plotting: no classification is exposed on the
   handlers, the analysis subpackage, or the interactive holoviews plots.
 - Sidus-side mirroring of the mapclassify registry — no curated scheme list, no name
   pre-validation, no per-classifier parameter enumeration.
 - Migrating the plotting subpackage's other bare stdlib raises to the Sidus exception
-  pattern (closed out of scope in the triage). The exceptions carve-out above covers
-  only the classification error this effort introduces.
+  pattern. The exceptions carve-out above covers only the classification error this
+  effort introduces.
 - Automatic sampling or downsampling policies for large elements.
-- Deterministic channel colour palettes, closed out of the triage's scope.
+- Deterministic channel colour palettes.
 - Tutorial, notebook, and documentation updates beyond the docstrings for the new and
   moved style options.
 
 ## Further Notes
 
-- A `scheme` kwarg on a continuous points column now costs more than it did
-  (noticed while implementing `colour-fixes` ticket 03, 2026-09-02). `scheme`
+- A `scheme` kwarg on a continuous points column now costs more than it did. `scheme`
   settles discreteness to `True` without reading the data, so the points factory
   retypes the column onto a known `CategoricalDtype` — for a continuous column
   that is a category per distinct value, embedded in the graph and shipped per
@@ -343,9 +335,8 @@ scheme, instead of the scipy `TypeError`.
   validator. The coupling this spec removes is what makes a continuous column
   take that path at all, so the amplification goes away with it; no interim
   patch is wanted on the old seam.
-- The full decision trail, including the declined alternatives (dropping `scheme`
-  support, and passing numeric data plus `scheme` straight through to geopandas), lives
-  in the triage map at `../plotting-review-triage/map.md` and its resolved ticket 06.
+- Declined alternatives: dropping `scheme` support, and passing numeric data plus
+  `scheme` straight through to geopandas.
 - Historical context from Ben: the original contract routed category codes passed as
   columns and coloured them categorically — data values and colours both categorical.
   The scheme-to-discrete coupling was a hack for one specific use case; it broke and was
@@ -362,5 +353,4 @@ scheme, instead of the scipy `TypeError`.
   that **owns** the behaviour, internal seams included, with higher entry points pinned
   only for their delta". Nothing had been implemented, so the section was rewritten in
   place rather than amended; the behaviours pinned are unchanged, only where they are
-  pinned. The `colour-fixes` effort records the same move as an amendment because a
-  ticket there had already landed and its pins had to be physically relocated.
+  pinned.
