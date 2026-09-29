@@ -627,6 +627,59 @@ class TestDatashaderRendererPoints:
         #
         assert str(renderer.data[column].dtype) == expected_dtype
 
+    def test_draws_one_image_from_a_classified_lazy_frame_when_scheme_is_set(
+        self, plot_context
+    ):
+        """A scheme'd points frame classifies lazily and draws through the discrete style."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        points = create_points(PointsConfig(count=6, cols={"score": scores}))
+        style = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=3)
+        renderer = DatashaderRenderer(points, style, plot_context)
+        #
+        renderer.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=3)
+        np.testing.assert_allclose(style.bin_edges, expected.bins)
+        # a fresh per-render frame applies the already-fitted classes without refitting
+        applied = style.resolve_values(renderer.resolve_data_values())
+        dtype = CategoricalDtype(style.bin_edges, ordered=True)
+        assert applied["score"].dtype == dtype
+        assert applied["score"].cat.known
+
+    def test_fits_and_materializes_once_across_repeated_renders_of_one_renderer(
+        self, plot_context, mocker
+    ):
+        """A second render on the same renderer reuses the fitted classes without recomputing."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        points = create_points(PointsConfig(count=6, cols={"score": scores}))
+        style = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=3)
+        renderer = DatashaderRenderer(points, style, plot_context)
+        classify_spy = mocker.spy(mapclassify, "classify")
+        compute_spy = mocker.spy(sp.dd, "compute")
+        #
+        renderer.render()
+        computed_after_first_render = compute_spy.call_count
+        renderer.render()
+        #
+        assert classify_spy.call_count == 1
+        assert compute_spy.call_count == computed_after_first_render
+
+    def test_classifies_the_same_regardless_of_partition_count(self, plot_context):
+        """Bin edges follow the values and parameters only, matching mapclassify's own fit."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+        single = create_points(PointsConfig(count=8, cols={"score": scores}))
+        split = create_points(PointsConfig(count=8, cols={"score": scores}, npartitions=3))
+        style_single = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=4)
+        style_split = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=4)
+        #
+        DatashaderRenderer(single, style_single, plot_context).render()
+        DatashaderRenderer(split, style_split, plot_context).render()
+        #
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=4)
+        np.testing.assert_allclose(style_single.bin_edges, expected.bins)
+        np.testing.assert_allclose(style_split.bin_edges, expected.bins)
+
 
 class TestShapesRendererFactory:
     """``resolve_renderer`` resolves the style, backend, and renderer for a shapes frame."""
@@ -1008,3 +1061,19 @@ class TestPointsRendererFactory:
         ).resolve_renderer("test_points", points.assign(empty=empty))
         #
         assert renderer is None
+
+    def test_resolves_a_scheme_column_as_discrete_without_reading_its_values(
+        self, handler, plot_context
+    ):
+        """A scheme'd points column settles as discrete and keeps the given frame untouched."""
+        points = create_points(PointsConfig(count=100, cols={"score": np.arange(100.0)}))
+        renderer = PointsRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=PointsStyle(column="score", scheme="quantiles", k=3),
+        ).resolve_renderer("test_points", points)
+        #
+        assert isinstance(renderer, DatashaderRenderer)
+        assert isinstance(renderer.style, DiscreteDatashaderStyle)
+        assert renderer.data is points
+        assert str(points["score"].dtype) == "float64"

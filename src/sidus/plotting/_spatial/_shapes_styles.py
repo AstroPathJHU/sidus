@@ -248,38 +248,72 @@ class SpatialObjectStyle(SpatialStyleBase):
         the colour column in place, under its own name, with an ordered categorical
         whose categories are the classifier's bin edges in bin order (`bin_edges`);
         a later call on the same style applies those already-fitted bins without
-        refitting. Without a `scheme`, an already-discrete colour column is retyped to
-        a categorical dtype instead, the step :meth:`resolve_cmap` performed before
+        refitting. An in-memory `GeoDataFrame` selection classifies directly from the
+        fit; a lazy `dd.DataFrame` selection (points) fits on one materialization of
+        its non-null colour values and then applies the fitted bins partition-wise.
+        Without a `scheme`, an already-discrete colour column is retyped to a
+        categorical dtype instead, the step :meth:`resolve_cmap` performed before
         this method existed.
 
         The fitted facts memoize onto this style, so a renderer that calls this method
-        more than once, as a re-`show()` does, fits only on the first call. Scheme
-        classification runs for an in-memory `GeoDataFrame` selection only; a lazy
-        points selection is classified by a later change and is returned unclassified
-        here.
+        more than once, as a re-`show()` does, fits only on the first call.
         """
         if self.resolved_column is None:
             return data
         #
-        if self.scheme is not None and isinstance(data, GeoDataFrame):
+        if self.scheme is not None:
             return self._resolve_scheme_column(data)
         #
         if self.categorical:
             _column_to_category(data, self.resolved_column, self.categories, as_string=False)
         return data
 
-    def _resolve_scheme_column(self, data: GeoDataFrame) -> GeoDataFrame:
-        """Classify the colour column in place with this style's `scheme`."""
-        column = data[self.resolved_column]
-        codes = (
-            self._fit_scheme(column.to_numpy())
-            if self.bin_edges is None
-            else self._apply_scheme(column.to_numpy())
-        )
-        data[self.resolved_column] = pd.Categorical.from_codes(
-            codes, categories=self.bin_edges, ordered=True
+    def _resolve_scheme_column(
+        self, data: GeoDataFrame | dd.DataFrame
+    ) -> GeoDataFrame | dd.DataFrame:
+        """Classify the colour column in place with this style's `scheme`.
+
+        An in-memory frame takes the class array the fit already produces, with no
+        second pass. A lazy frame fits on one materialization of its non-null colour
+        values, then looks each partition's values up against the memoized bin
+        edges, so only the edges, never the fitted classifier, reach the dask graph.
+        """
+        if isinstance(data, GeoDataFrame):
+            column = data[self.resolved_column]
+            codes = (
+                self._fit_scheme(column.to_numpy())
+                if self.bin_edges is None
+                else self._apply_scheme(column.to_numpy())
+            )
+            data[self.resolved_column] = pd.Categorical.from_codes(
+                codes, categories=self.bin_edges, ordered=True
+            )
+            return data
+        #
+        if self.bin_edges is None:
+            (values,) = dd.compute(data[self.resolved_column])
+            self._fit_scheme(values.to_numpy())
+        #
+        dtype = pd.CategoricalDtype(self.bin_edges, ordered=True)
+        data[self.resolved_column] = data[self.resolved_column].map_partitions(
+            self._classify_partition, self.bin_edges, meta=(self.resolved_column, dtype)
         )
         return data
+
+    @staticmethod
+    def _classify_partition(values: pd.Series, bin_edges: list[float]) -> pd.Series:
+        """Classify one dask partition's values against the given bin edges.
+
+        Right-inclusive, matching :meth:`_apply_scheme`'s in-memory lookup. A
+        `staticmethod` so a partition task carries only the plain bin edges into
+        the dask graph, never the fitted classifier or the rest of this style.
+        """
+        codes = np.digitize(values.to_numpy(), bin_edges, right=True)
+        codes = np.minimum(codes, len(bin_edges) - 1)
+        return pd.Series(
+            pd.Categorical.from_codes(codes, categories=bin_edges, ordered=True),
+            index=values.index,
+        )
 
     def _fit_scheme(self, values: np.ndarray) -> np.ndarray:
         """Fit `scheme` on `values` once, memoizing its bin edges and legend facts."""

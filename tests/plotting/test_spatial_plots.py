@@ -629,6 +629,25 @@ class TestSpatialPlotShowWithPointsShapes:
         assert len({tuple(c) for c in first}) == 2
         assert len(viz._shapes.renderers["test_shapes"].style.bin_edges) == 2
 
+    def test_reshow_draws_the_same_classification_for_a_scheme_on_points(self, sdata):
+        """Two successive show() calls on a scheme'd points column draw the same classes."""
+        points = sdata["test_points"]
+        points["score"] = points["x"] * 2.0
+        viz = SpatialPlot(
+            data=sdata,
+            points="test_points",
+            column="score",
+            points_kwargs={"scheme": "quantiles", "k": 2},
+        )
+        #
+        _, ax = viz.show()
+        first = ax.images[0].get_array().copy()
+        _, ax = viz.show()
+        second = ax.images[0].get_array()
+        #
+        np.testing.assert_array_equal(first, second)
+        assert len(viz._points.renderers["test_points"].style.bin_edges) == 2
+
     def test_reuses_the_cached_spot_renderer_without_compounding_buffering(self):
         """Repeated show() redraws the same buffered spot area instead of compounding.
 

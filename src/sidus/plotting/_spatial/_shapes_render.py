@@ -467,10 +467,10 @@ class AnnotatedRendererFactory(ABC):
             self.style.categorical = False
             return True
         #
-        # A scheme'd in-memory column is discrete by construction: skip discreteness
-        # discovery and validate its dtype instead. A lazy (points) column is left to
-        # the branches below unchanged; classifying it is a later change.
-        if self.style.scheme is not None and isinstance(anno, GeoDataFrame):
+        # A scheme'd column is discrete by construction: skip discreteness discovery
+        # and validate its dtype instead. The actual classification happens at render
+        # time (see SpatialObjectStyle.resolve_values), for a points column as well.
+        if self.style.scheme is not None:
             return self._validate_scheme_column(anno)
         #
         if self.style.categorical is None:
@@ -489,16 +489,18 @@ class AnnotatedRendererFactory(ABC):
         )
         return bool(self.style.categories)
 
-    def _validate_scheme_column(self, anno: GeoDataFrame) -> bool:
+    def _validate_scheme_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
         """Validate a scheme'd column's dtype without discovering its categories.
 
         Marks the column discrete by construction, so the actual classification
         (:meth:`~.SpatialObjectStyle.resolve_values`) settles its categories at
         render time. Raises the named error before any data is read when the
-        column is not numeric, and warns when an explicit ``categorical=False``
-        contradicts the scheme, classifying anyway. Pays only the non-null
-        reduction a declared-continuous column already pays elsewhere in this
-        method, so an all-null scheme'd column still yields no renderer.
+        column is not numeric — a dtype check that reads no values, so it costs
+        no compute for a lazy column either — and warns when an explicit
+        ``categorical=False`` contradicts the scheme, classifying anyway. Pays
+        only the non-null reduction a declared-continuous column already pays
+        elsewhere in this method, so an all-null scheme'd column still yields no
+        renderer.
         """
         column = anno[self.style.resolved_column]
         if not is_numeric_dtype(column):
