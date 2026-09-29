@@ -7,6 +7,7 @@ of ``_shapes_render.py``; style construction rules live in ``test__shapes_styles
 """
 
 import geopandas as gpd
+import mapclassify
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,6 +17,8 @@ from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 
+from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -25,6 +28,7 @@ from sidus.plotting._spatial._shapes_render import (
 from sidus.plotting._spatial._shapes_styles import (
     AnnoGeomsStyle,
     CellsPointsGeomStyle,
+    CellsPolygonGeomStyle,
     ContinuousGeomLegend,
     DatashaderStyle,
     DiscreteDatashaderStyle,
@@ -35,6 +39,7 @@ from sidus.plotting._spatial._shapes_styles import (
     ShapeStyle,
     SpotsGeomStyle,
 )
+from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
@@ -175,6 +180,221 @@ class TestGeometryRenderer:
         #
         assert not plot_context.ax.collections
 
+    @pytest.mark.parametrize(
+        ("scheme", "classification_kwds", "scores"),
+        [
+            pytest.param(
+                "quantiles", {"k": 3}, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], id="quantiles"
+            ),
+            pytest.param(
+                "percentiles",
+                {"pct": [50, 100]},
+                [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                id="percentiles-kwds",
+            ),
+            pytest.param(
+                "userdefined",
+                {"bins": [2, 4, 6, 100]},
+                [1.0, 2.0, 3.0, 3.5, 8.0, 9.0],
+                id="userdefined-empty-class",
+            ),
+        ],
+    )
+    def test_classifies_in_class_order_with_a_discrete_legend_when_scheme_is_set(
+        self, plot_context, scheme, classification_kwds, scores
+    ):
+        """A scheme'd numeric column draws its fitted classes, lowest class first."""
+        shapes = create_polygons(CellPolygonConfig(count=len(scores), cols={"score": scores}))
+        k = classification_kwds.get("k")
+        style = GeomStyle(
+            column="score",
+            scheme=scheme,
+            k=k,
+            classification_kwds={n: v for n, v in classification_kwds.items() if n != "k"},
+            legend=True,
+            legend_cls=DiscreteGeomLegend,
+            alpha=0.6,
+            edgealpha=0.6,
+        )
+        expected = mapclassify.classify(np.asarray(scores), scheme, **classification_kwds)
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        np.testing.assert_allclose(style.bin_edges, expected.bins)
+        present = [
+            edge for edge, count in zip(expected.bins, expected.counts, strict=True) if count
+        ]
+        assert style.categories == pytest.approx(present)
+        legend_labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
+        assert legend_labels == [c[1:-1] for c in expected.get_legend_classes()]
+        assert len(legend_labels) == expected.k
+        #
+        fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
+        # facecolors are drawn in row order: rows in the same class share a colour
+        # and rows in different classes do not, so classes read lowest first.
+        facecolors = fills[0].get_facecolors()
+        for i in range(len(scores) - 1):
+            same_class = expected.yb[i] == expected.yb[i + 1]
+            assert np.array_equal(facecolors[i], facecolors[i + 1]) == same_class
+        assert_fills_match_outlines(plot_context.ax, n_outlines=len(scores))
+
+    def test_dedupes_degenerate_bin_edges_from_zero_inflated_data_when_scheme_is_set(
+        self, plot_context
+    ):
+        """A `boxplot` fit that repeats a bin edge on zero-inflated data still renders."""
+        scores = [
+            -9.0,
+            -6.0,
+            -2.0,
+            -1.5,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.2,
+            0.5,
+            2.5,
+            3.4,
+            3.7,
+            8.5,
+            9.5,
+            10.5,
+            13.5,
+            13.7,
+            200.0,
+        ]
+        shapes = create_polygons(CellPolygonConfig(count=len(scores), cols={"score": scores}))
+        style = GeomStyle(column="score", scheme="boxplot")
+        expected = mapclassify.classify(np.asarray(scores), "boxplot")
+        # the fixture data is degenerate: the zero-inflation collapses two of
+        # mapclassify's own bin edges to the same value, opening an empty class.
+        assert len(set(expected.bins)) < len(expected.bins)
+        unique_edges: list[float] = []
+        old_to_new: list[int] = []
+        for edge in expected.bins:
+            if not unique_edges or edge != unique_edges[-1]:
+                unique_edges.append(edge)
+            old_to_new.append(len(unique_edges) - 1)
+        #
+        renderer = GeometryRenderer(shapes, style, plot_context)
+        renderer.render()
+        #
+        np.testing.assert_allclose(style.bin_edges, unique_edges)
+        assert all(a < b for a, b in zip(style.bin_edges, style.bin_edges[1:], strict=False))
+        # a fresh per-render frame applies the already-fitted classes without refitting
+        applied = style.resolve_values(renderer.resolve_data_values())
+        expected_codes = np.asarray(old_to_new)[expected.yb]
+        np.testing.assert_array_equal(applied["score"].cat.codes.to_numpy(), expected_codes)
+
+    def test_classifies_the_per_render_column_and_keeps_present_categories_a_subset(
+        self, plot_context
+    ):
+        """The drawn column is an ordered categorical of every bin edge, present or not."""
+        scores = [1.0, 2.0, 3.0, 3.5, 8.0, 9.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        style = GeomStyle(
+            column="score", scheme="userdefined", classification_kwds={"bins": [2, 4, 6, 100]}
+        )
+        renderer = GeometryRenderer(shapes, style, plot_context)
+        #
+        renderer.render()
+        #
+        # a fresh per-render frame applies the already-fitted classes without refitting
+        applied = style.resolve_values(renderer.resolve_data_values())
+        assert applied["score"].dtype == CategoricalDtype(style.bin_edges, ordered=True)
+        assert list(applied["score"].cat.categories) == style.bin_edges
+        assert style.categories == [2, 4, 100]
+        assert set(style.categories) < set(style.bin_edges)
+
+    def test_fits_once_across_repeated_renders_of_one_renderer(self, plot_context, mocker):
+        """A second render on the same renderer reuses the fitted classes."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        style = GeomStyle(column="score", scheme="quantiles", k=3)
+        renderer = GeometryRenderer(shapes, style, plot_context)
+        spy = mocker.spy(mapclassify, "classify")
+        #
+        renderer.render()
+        renderer.render()
+        #
+        assert spy.call_count == 1
+
+    @pytest.mark.parametrize(
+        "scheme", ["equal_interval", "equalinterval", "EqualInterval", "Equal_Interval"]
+    )
+    def test_accepts_classifier_names_in_any_form_mapclassify_normalizes(
+        self, plot_context, scheme
+    ):
+        """Every case and underscore form of a scheme name fits the same classes."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+        shapes = create_polygons(CellPolygonConfig(count=8, cols={"score": scores}))
+        style = GeomStyle(column="score", scheme=scheme, k=4)
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        expected = mapclassify.classify(np.asarray(scores), "equalinterval", k=4)
+        np.testing.assert_allclose(style.bin_edges, expected.bins)
+
+    @pytest.mark.parametrize(
+        ("scheme_labels", "expect_bare_ids"),
+        [
+            pytest.param("ranges", False, id="ranges-read-boundary-text"),
+            pytest.param("classes", True, id="classes-read-bare-ids"),
+        ],
+    )
+    def test_labels_the_legend_by_scheme_labels_mode(
+        self, plot_context, scheme_labels, expect_bare_ids
+    ):
+        """`scheme_labels` selects range text or bare class ids for the drawn legend."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        style = GeomStyle(
+            column="score",
+            scheme="quantiles",
+            k=3,
+            scheme_labels=scheme_labels,
+            legend=True,
+            legend_cls=DiscreteGeomLegend,
+        )
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=3)
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        legend_labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
+        expected_labels = (
+            [str(class_id) for class_id in range(expected.k)]
+            if expect_bare_ids
+            else [c[1:-1] for c in expected.get_legend_classes()]
+        )
+        assert legend_labels == expected_labels
+
+    def test_keeps_identical_facecolors_across_label_modes(self):
+        """Switching `scheme_labels` changes legend text only, never a drawn colour."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        facecolors = []
+        for scheme_labels in ("ranges", "classes"):
+            context = PlotContext(
+                context=SpatialContext(
+                    coordinate_system="global", bbox=BBox.from_input((0.0, 2.0, 0.0, 2.0))
+                )
+            )
+            context.create_axes()
+            style = GeomStyle(
+                column="score", scheme="quantiles", k=3, scheme_labels=scheme_labels
+            )
+            GeometryRenderer(shapes, style, context).render()
+            fills = [c for c in context.ax.collections if not isinstance(c, LineCollection)]
+            facecolors.append(fills[0].get_facecolors())
+        #
+        np.testing.assert_array_equal(facecolors[0], facecolors[1])
+
 
 class TestDatashaderRendererShapes:
     """``render`` rasterises a shapes frame onto a canvas derived from the element."""
@@ -292,6 +512,21 @@ class TestDatashaderRendererShapes:
         ).render()
         #
         assert len(self.plot_context.ax.images) == 1
+
+    def test_draws_one_image_from_a_classified_frame_when_scheme_is_set(self):
+        """A scheme'd shapes frame classifies and draws through the discrete style."""
+        shapes = create_polygons(
+            SpotPolygonConfig(count=6, cols={"value": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        )
+        style = DiscreteDatashaderStyle(column="value", scheme="quantiles", k=3)
+        #
+        DatashaderRenderer(shapes, style, self.plot_context).render()
+        #
+        assert len(self.plot_context.ax.images) == 1
+        expected = mapclassify.classify(
+            np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), "quantiles", k=3
+        )
+        np.testing.assert_allclose(style.bin_edges, expected.bins)
 
 
 class TestDatashaderRendererPoints:
@@ -446,6 +681,59 @@ class TestDatashaderRendererPoints:
         #
         assert str(renderer.data[column].dtype) == expected_dtype
 
+    def test_draws_one_image_from_a_classified_lazy_frame_when_scheme_is_set(
+        self, plot_context
+    ):
+        """A scheme'd points frame classifies lazily and draws through the discrete style."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        points = create_points(PointsConfig(count=6, cols={"score": scores}))
+        style = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=3)
+        renderer = DatashaderRenderer(points, style, plot_context)
+        #
+        renderer.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=3)
+        np.testing.assert_allclose(style.bin_edges, expected.bins)
+        # a fresh per-render frame applies the already-fitted classes without refitting
+        applied = style.resolve_values(renderer.resolve_data_values())
+        dtype = CategoricalDtype(style.bin_edges, ordered=True)
+        assert applied["score"].dtype == dtype
+        assert applied["score"].cat.known
+
+    def test_fits_and_materializes_once_across_repeated_renders_of_one_renderer(
+        self, plot_context, mocker
+    ):
+        """A second render on the same renderer reuses the fitted classes without recomputing."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        points = create_points(PointsConfig(count=6, cols={"score": scores}))
+        style = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=3)
+        renderer = DatashaderRenderer(points, style, plot_context)
+        classify_spy = mocker.spy(mapclassify, "classify")
+        compute_spy = mocker.spy(sp.dd, "compute")
+        #
+        renderer.render()
+        computed_after_first_render = compute_spy.call_count
+        renderer.render()
+        #
+        assert classify_spy.call_count == 1
+        assert compute_spy.call_count == computed_after_first_render
+
+    def test_classifies_the_same_regardless_of_partition_count(self, plot_context):
+        """Bin edges follow the values and parameters only, matching mapclassify's own fit."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+        single = create_points(PointsConfig(count=8, cols={"score": scores}))
+        split = create_points(PointsConfig(count=8, cols={"score": scores}, npartitions=3))
+        style_single = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=4)
+        style_split = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=4)
+        #
+        DatashaderRenderer(single, style_single, plot_context).render()
+        DatashaderRenderer(split, style_split, plot_context).render()
+        #
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=4)
+        np.testing.assert_allclose(style_single.bin_edges, expected.bins)
+        np.testing.assert_allclose(style_split.bin_edges, expected.bins)
+
 
 class TestShapesRendererFactory:
     """``resolve_renderer`` resolves the style, backend, and renderer for a shapes frame."""
@@ -577,6 +865,136 @@ class TestShapesRendererFactory:
         #
         assert renderer is None
 
+    def test_resolves_a_scheme_column_as_discrete_without_reading_its_values(
+        self, sdata, handler, plot_context
+    ):
+        """A scheme'd column settles as discrete and keeps the given frame untouched."""
+        shapes = sdata["test_shapes"]
+        renderer = ShapesRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=ShapeStyle(column="score", scheme="quantiles", k=3),
+        ).resolve_renderer("test_shapes", shapes)
+        #
+        assert renderer.style.categorical is True
+        assert renderer.style.legend_cls is DiscreteGeomLegend
+        assert renderer.data is shapes
+        assert str(shapes["score"].dtype) == "float64"
+
+    def test_raises_the_named_error_for_a_non_numeric_scheme_column(
+        self, handler, plot_context
+    ):
+        """A `scheme` on a non-numeric column raises before any data is read."""
+        shapes = create_polygons(
+            CellPolygonConfig(count=4, cols={"phenotype": ["a", "b", "c", "d"]})
+        )
+        factory = ShapesRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=ShapeStyle(column="phenotype", scheme="quantiles"),
+        )
+        #
+        with pytest.raises(SchemeNonNumericColumnError, match=r"phenotype.*quantiles"):
+            factory.resolve_renderer("test_shapes", shapes)
+
+    def test_warns_and_classifies_anyway_when_categorical_false_conflicts_with_scheme(
+        self, sdata, handler, plot_context, caplog
+    ):
+        """An explicit `categorical=False` alongside a scheme warns and resolves discrete."""
+        with caplog.at_level("WARNING", logger="sidus"):
+            renderer = ShapesRendererFactory(
+                handler=handler,
+                plot_context=plot_context,
+                style=ShapeStyle(column="score", scheme="quantiles", k=3, categorical=False),
+            ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        assert renderer.style.categorical is True
+        assert "'scheme' classifies 'score'" in caplog.text
+
+    @pytest.mark.parametrize(
+        "style_kwargs",
+        [
+            pytest.param({"column": "phenotype", "color": "red"}, id="explicit-colour"),
+            pytest.param({"column": None}, id="no-resolved-column"),
+        ],
+    )
+    def test_is_inert_when_a_scheme_has_no_column_to_classify(
+        self, sdata, handler, plot_context, style_kwargs
+    ):
+        """A scheme alongside an explicit colour, or with no column, does not classify."""
+        renderer = ShapesRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=ShapeStyle(scheme="quantiles", **style_kwargs),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        assert renderer.style.resolved_column is None
+
+    def test_returns_none_when_a_scheme_column_is_all_null(self, sdata, handler, plot_context):
+        """A scheme'd column with no values still leaves nothing to colour by."""
+        renderer = ShapesRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=ShapeStyle(column="score", scheme="quantiles"),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"].assign(score=np.nan))
+        #
+        assert renderer is None
+
+    @pytest.mark.parametrize(
+        ("backend", "threshold", "expected_renderer", "expected_style"),
+        [
+            pytest.param(
+                "auto",
+                1,
+                DatashaderRenderer,
+                DiscreteDatashaderStyle,
+                id="auto-over-threshold",
+            ),
+            pytest.param(
+                "auto", 100, GeometryRenderer, CellsPolygonGeomStyle, id="auto-under-threshold"
+            ),
+            pytest.param(
+                "geopandas",
+                1,
+                GeometryRenderer,
+                CellsPolygonGeomStyle,
+                id="explicit-geopandas",
+            ),
+            pytest.param(
+                "datashader",
+                100,
+                DatashaderRenderer,
+                DiscreteDatashaderStyle,
+                id="explicit-datashader",
+            ),
+        ],
+    )
+    def test_routes_a_scheme_column_when_backend_and_threshold_vary(
+        self,
+        sdata,
+        handler,
+        plot_context,
+        backend,
+        threshold,
+        expected_renderer,
+        expected_style,
+    ):
+        """A scheme routes like any discrete column: threshold or explicit backend decide."""
+        renderer = ShapesRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=ShapeStyle(
+                column="score",
+                scheme="quantiles",
+                k=3,
+                backend=backend,
+                datashader_threshold=threshold,
+            ),
+        ).resolve_renderer("test_shapes", sdata["test_shapes"])
+        #
+        assert isinstance(renderer, expected_renderer)
+        assert isinstance(renderer.style, expected_style)
+
 
 class TestPointsRendererFactory:
     """``resolve_renderer`` resolves the datashader style for a dask points frame."""
@@ -697,3 +1115,19 @@ class TestPointsRendererFactory:
         ).resolve_renderer("test_points", points.assign(empty=empty))
         #
         assert renderer is None
+
+    def test_resolves_a_scheme_column_as_discrete_without_reading_its_values(
+        self, handler, plot_context
+    ):
+        """A scheme'd points column settles as discrete and keeps the given frame untouched."""
+        points = create_points(PointsConfig(count=100, cols={"score": np.arange(100.0)}))
+        renderer = PointsRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=PointsStyle(column="score", scheme="quantiles", k=3),
+        ).resolve_renderer("test_points", points)
+        #
+        assert isinstance(renderer, DatashaderRenderer)
+        assert isinstance(renderer.style, DiscreteDatashaderStyle)
+        assert renderer.data is points
+        assert str(points["score"].dtype) == "float64"

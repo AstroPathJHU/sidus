@@ -59,53 +59,53 @@ so there is no scheme-specific boundary work here.
 **Skills:** `sidus-dataflow-management`, `sidus-exceptions`, `sidus-documentation`,
 `sidus-pytest-conventions`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A numeric column with a scheme renders the requested number of classes, coloured
+- [x] A numeric column with a scheme renders the requested number of classes, coloured
       in class order, lowest class first, with a discrete legend, pinned at the renderer
       seam through a directly constructed geometry renderer holding a style with
       `scheme` set, following the shapes-render suite's renderer-class tests that inject
       resolved style facts.
-- [ ] After a render the resolved style carries every bin edge in bin order and the bin
+- [x] After a render the resolved style carries every bin edge in bin order and the bin
       edges of the present classes; the per-render column is an ordered categorical of
       all bin edges under its own name; an empty class keeps its legend entry.
-- [ ] Legend text shows each class's numeric range by default, read off the axes the
+- [x] Legend text shows each class's numeric range by default, read off the axes the
       render drew; outlines match fills for a classified column.
-- [ ] Classifier names are accepted in the forms mapclassify's registry normalizes, and
+- [x] Classifier names are accepted in the forms mapclassify's registry normalizes, and
       classifier-specific keywords reach mapclassify, asserted against mapclassify's own
       fit on the same values.
-- [ ] Two renders of one renderer fit once, pinned with the shapes-render suite's
+- [x] Two renders of one renderer fit once, pinned with the shapes-render suite's
       `mocker.spy` pattern.
-- [ ] The datashader renderer draws one image from a classified in-memory frame through
+- [x] The datashader renderer draws one image from a classified in-memory frame through
       the discrete datashader style.
-- [ ] At the shapes factory's renderer-resolution seam: a scheme'd column resolves with
+- [x] At the shapes factory's renderer-resolution seam: a scheme'd column resolves with
       the discrete legend class and discrete style classes; `scheme` with
       `categorical=False` warns through the logger and still resolves as discrete; a
       non-numeric column raises the named plotting exception, asserted by its own type;
       a scheme alongside an explicit colour, or with no resolved column, is inert; an
       all-null column yields no renderer; the frame handed to the renderer is the given
       frame with its dtype unchanged.
-- [ ] Routing at the same seam, beside its existing backend-threshold pin: a scheme'd
+- [x] Routing at the same seam, beside its existing backend-threshold pin: a scheme'd
       element above the datashader threshold resolves the datashader renderer and the
       discrete datashader style, one below it stays on geopandas, and an explicit backend
       is honoured in both directions.
-- [ ] `resolve_cmap` no longer retypes the frame; `resolve_values` is the documented
+- [x] `resolve_cmap` no longer retypes the frame; `resolve_values` is the documented
       owner of that step for classified and plain categorical columns alike, and the
       shapes-styles suite pins that `scheme` stays absent from the kwargs the geopandas
       backend receives while the range labels are present in them.
-- [ ] The plot-level suite gains only its delta: a `scheme` in `shapes_kwargs` reaches
+- [x] The plot-level suite gains only its delta: a `scheme` in `shapes_kwargs` reaches
       the resolved style and yields the requested class count after a show, and the
       existing re-show pin gains a class-count assertion so it cannot pass on an
       unclassified column.
-- [ ] The dead factory classification step, the private column prefix constant, and the
+- [x] The dead factory classification step, the private column prefix constant, and the
       datashader gate are deleted; backend selection references no scheme.
-- [ ] `scheme`, the class count, and the classifier keywords remain documented,
+- [x] `scheme`, the class count, and the classifier keywords remain documented,
       type-hinted options on the shared spatial-object style base, with docstrings that
       describe the classified column's categories and the render-time facts.
-- [ ] No edits outside the plotting subpackage beyond removing the prefix constant from
+- [x] No edits outside the plotting subpackage beyond removing the prefix constant from
       the plot constants; the shared discreteness predicate, the shared colour tools,
       the series utilities, and the element handlers are untouched.
-- [ ] Targeted pytest and ruff pass warnings-clean, with test data that avoids the tied
+- [x] Targeted pytest and ruff pass warnings-clean, with test data that avoids the tied
       values that make mapclassify warn.
 
 ## Comments
@@ -139,3 +139,5 @@ so there is no scheme-specific boundary work here.
   removal and routing pins were folded in. The field promotion, the geopandas
   non-forwarding, the named exception, the `WARN` conflict constant, and the
   shapes-styles pins from the first implementation still stand.
+- Landed 2026-09-29 as commit `7b67c01` on the scheme-classification integration
+  branch, with ticket `03`'s routing pins; code-review fixes in `966d10c`.

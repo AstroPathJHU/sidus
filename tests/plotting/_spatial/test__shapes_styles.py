@@ -69,8 +69,8 @@ class TestSpatialObjectStyle:
         assert title == "Sampleid Test Shapes; filtered on: Region: Tumor"
 
 
-class TestSpatialObjectStyleResolveCmap:
-    """``resolve_cmap`` categorises the frame's column and exports the backend colormap."""
+class TestSpatialObjectStyleResolveValues:
+    """``resolve_values`` retypes or classifies the per-render frame's colour column."""
 
     @pytest.fixture(
         params=[
@@ -113,14 +113,62 @@ class TestSpatialObjectStyleResolveCmap:
     def test_categorises_the_column_in_the_dtype_order_when_frame_kind_varies(
         self, category_frame
     ):
-        """The column becomes a known categorical; the export carries one colour each."""
+        """A declared-categorical column becomes a known categorical, in dtype order."""
         frame, present, expected = category_frame
         style = SpatialObjectStyle(column="group", categorical=True)
         style.categories = present
         #
+        out = style.resolve_values(frame)
+        #
+        assert list(out["group"].cat.categories) == expected
+
+    def test_leaves_a_continuous_column_untouched(self):
+        """A declared-continuous column keeps its dtype."""
+        frame = pd.DataFrame({"score": [0.5, 1.5]})
+        style = SpatialObjectStyle(column="score", categorical=False)
+        #
+        out = style.resolve_values(frame)
+        #
+        assert str(out["score"].dtype) == "float64"
+
+    def test_is_a_no_op_without_a_resolved_column(self):
+        """With no colour column there is nothing to retype or classify."""
+        frame = pd.DataFrame({"score": [0.5, 1.5]})
+        style = SpatialObjectStyle()
+        #
+        out = style.resolve_values(frame)
+        #
+        assert out is frame
+
+    def test_classifies_a_geodataframe_column_with_a_scheme(self):
+        """A `scheme`'d `GeoDataFrame` column becomes an ordered categorical of bin edges."""
+        frame = gpd.GeoDataFrame(
+            {"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]},
+            geometry=[Point(i, i) for i in range(6)],
+        )
+        style = SpatialObjectStyle(column="score", scheme="quantiles", k=3)
+        #
+        out = style.resolve_values(frame)
+        #
+        assert list(out["score"].cat.categories) == style.bin_edges
+        assert out["score"].cat.ordered is True
+        assert style.bin_edges is not None
+        assert style.range_labels is not None
+
+
+class TestSpatialObjectStyleResolveCmap:
+    """``resolve_cmap`` exports the backend colormap for an already-typed column."""
+
+    def test_exports_a_listed_colormap_sized_to_the_dtype_categories(self):
+        """An already-categorical column exports one colour per dtype category."""
+        style = SpatialObjectStyle(column="group", categorical=True)
+        style.categories = ["a", "b"]
+        frame = style.resolve_values(
+            pd.DataFrame({"group": pd.Categorical(["b", "a", "b"], categories=["b", "a"])})
+        )
+        #
         cmap = style.resolve_cmap(frame, backend="geopandas")
         #
-        assert list(frame["group"].cat.categories) == expected
         assert isinstance(cmap, ListedColormap)
         assert cmap.N == 2
 
@@ -161,6 +209,7 @@ class TestSpatialObjectStyleScheme:
         assert style.scheme is None
         assert style.k is None
         assert not style.classification_kwds
+        assert style.scheme_labels == "ranges"
 
     @pytest.mark.parametrize(
         "style_cls",
@@ -168,10 +217,16 @@ class TestSpatialObjectStyleScheme:
     )
     def test_shapes_and_points_styles_both_declare_scheme_options(self, style_cls):
         """Both shapes and points styles inherit the promoted scheme options."""
-        style = style_cls(scheme="quantiles", k=4, classification_kwds={"pct": [50, 100]})
+        style = style_cls(
+            scheme="quantiles",
+            k=4,
+            classification_kwds={"pct": [50, 100]},
+            scheme_labels="classes",
+        )
         assert style.scheme == "quantiles"
         assert style.k == 4
         assert style.classification_kwds == {"pct": [50, 100]}
+        assert style.scheme_labels == "classes"
 
 
 class TestShapeStyle:
@@ -245,6 +300,41 @@ class TestGeomStyle:
     def test_exports_edge_kwargs_keyed_by_colour_presence(self, color, expected):
         """Edges take the style colour when set and the cmap otherwise, at the edge alpha."""
         assert GeomStyle(color=color).to_edge_kwargs(None) == expected
+
+    def test_injects_fitted_range_labels_into_legend_kwds_without_scheme(self):
+        """A fitted `scheme` keeps its range labels out of the stored ``legend_kwds``."""
+        style = GeomStyle(column="score", scheme="quantiles", k=3)
+        frame = gpd.GeoDataFrame(
+            {"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]},
+            geometry=[Point(i, i) for i in range(6)],
+        )
+        style.resolve_values(frame)
+        #
+        kwargs = style.to_kwargs()
+        #
+        assert "scheme" not in kwargs
+        assert kwargs["legend_kwds"]["labels"] == style.range_labels
+        assert "labels" not in style.legend_kwds
+
+    @pytest.mark.parametrize(
+        ("scheme_labels", "expected"),
+        [
+            pytest.param("ranges", None, id="ranges-use-range-labels"),
+            pytest.param("classes", ["0", "1", "2"], id="classes-use-bare-ids"),
+        ],
+    )
+    def test_dumps_the_labels_scheme_labels_selects_into_legend_kwds(
+        self, scheme_labels, expected
+    ):
+        """`scheme_labels` chooses range text or bare class ids in the kwargs dump."""
+        style = GeomStyle(column="score", scheme="quantiles", k=3, scheme_labels=scheme_labels)
+        frame = gpd.GeoDataFrame(
+            {"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]},
+            geometry=[Point(i, i) for i in range(6)],
+        )
+        style.resolve_values(frame)
+        #
+        assert style.to_kwargs()["legend_kwds"]["labels"] == (expected or style.range_labels)
 
 
 class TestPointsGeomStyle:

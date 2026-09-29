@@ -21,19 +21,24 @@ the kwargs injection it labels through).
 
 **Skills:** `sidus-documentation`, `sidus-pytest-conventions`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `scheme_labels` is a documented, type-hinted style option on the shared
+- [x] `scheme_labels` is a documented, type-hinted style option on the shared
       spatial-object style base, defaulting to `"ranges"` and accepting `"classes"`,
       reaching the shapes and points styles alike, pinned at the shapes-styles seam that
       owns style construction, with the chosen labels present in the geopandas kwargs
       dump.
-- [ ] Class mode produces legend text of bare class ids and range mode produces the
+- [x] Class mode produces legend text of bare class ids and range mode produces the
       class boundary text, both read off the axes at the renderer seam, where the
       geopandas legend is drawn, through a directly constructed geometry renderer.
-- [ ] For identical data, both modes render identical per-geometry RGBA, pinned at the
+- [x] For identical data, both modes render identical per-geometry RGBA, pinned at the
       same renderer seam, since this is the contract that makes the option safe.
-- [ ] No label-mode matrix is added to the plot-level suite; the renderer and style
+- [x] No label-mode matrix is added to the plot-level suite; the renderer and style
       seams own it.
-- [ ] No edits outside the plotting subpackage; targeted pytest and ruff pass
+- [x] No edits outside the plotting subpackage; targeted pytest and ruff pass
       warnings-clean.
+
+## Comments
+
+- Landed 2026-09-29 as commit `3d349c4` on the scheme-classification integration
+  branch; range labels bracket-stripped for geopandas parity in `966d10c`.

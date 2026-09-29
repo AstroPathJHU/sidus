@@ -9,9 +9,7 @@ from typing import Any, ClassVar
 import dask.dataframe as dd
 import datashader as ds
 import datashader.transfer_functions as tf
-import mapclassify
 import numpy as np
-import pandas as pd
 from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
@@ -152,6 +150,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         if data.empty:
             return
         #
+        data = self.style.resolve_values(data)
         cmap = self.style.resolve_cmap(data, self.BACKEND)
         # plot the geometries
         data.plot(ax=self.plot_context.ax, cmap=cmap, **self.style.to_kwargs())
@@ -344,6 +343,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
 
     def _render_to_canvas(self, data: dd.DataFrame | GeoDataFrame) -> Any:
         """Aggregate the data onto the canvas."""
+        data = self.style.resolve_values(data)
         cmap = self.style.resolve_cmap(data, self.BACKEND)
         #
         agg_function = self.style.get_agg_func(data)
@@ -467,6 +467,12 @@ class AnnotatedRendererFactory(ABC):
             self.style.categorical = False
             return True
         #
+        # A scheme'd column is discrete by construction: skip discreteness discovery
+        # and validate its dtype instead. The actual classification happens at render
+        # time (see SpatialObjectStyle.resolve_values), for a points column as well.
+        if self.style.scheme is not None:
+            return self._validate_scheme_column(anno)
+        #
         if self.style.categorical is None:
             self.style.categorical, self.style.categories = _is_discrete(
                 anno, col=self.style.resolved_column, return_categories=True, dropna=True
@@ -483,6 +489,33 @@ class AnnotatedRendererFactory(ABC):
         )
         return bool(self.style.categories)
 
+    def _validate_scheme_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
+        """Validate a scheme'd column's dtype without discovering its categories.
+
+        Marks the column discrete by construction, so the actual classification
+        (:meth:`~.SpatialObjectStyle.resolve_values`) settles its categories at
+        render time. Raises the named error before any data is read when the
+        column is not numeric — a dtype check that reads no values, so it costs
+        no compute for a lazy column either — and warns when an explicit
+        ``categorical=False`` contradicts the scheme, classifying anyway. Pays
+        only the non-null reduction a declared-continuous column already pays
+        elsewhere in this method, so an all-null scheme'd column still yields no
+        renderer.
+        """
+        column = anno[self.style.resolved_column]
+        if not is_numeric_dtype(column):
+            raise SchemeNonNumericColumnError(self.style.resolved_column, self.style.scheme)
+        #
+        if self.style.categorical is False:
+            with sidus_warning():
+                warnings.warn(
+                    WARN.SCHEME_CATEGORICAL_CONFLICT % self.style.resolved_column,
+                    UserWarning,
+                    stacklevel=2,
+                )
+        self.style.categorical = True
+        return _safe_compute(column.notnull().any())
+
     @abstractmethod
     def _resolve_backend(
         self, anno: GeoDataFrame | dd.DataFrame, anno_type: SpatialFeatureType | None
@@ -495,52 +528,6 @@ class AnnotatedRendererFactory(ABC):
     def _resolve_datashader_style(self) -> type[DatashaderStyle]:
         """Resolve style for datashader plotting."""
         return DiscreteDatashaderStyle if self.style.categorical else DatashaderStyle
-
-    def _classify_column(self, ganno: GeoDataFrame) -> GeoDataFrame:
-        """Classify the resolved colour column with ``style.scheme``, if requested.
-
-        Runs `mapclassify.classify` on the resolved colour column setting a new
-        `resolved_column`, as an ordered categorical by bin edges.
-        """
-        if self.style.scheme is None or self.style.resolved_column is None:
-            return ganno
-        #
-        if self.style.categorical is False:
-            with sidus_warning():
-                warnings.warn(
-                    WARN.SCHEME_CATEGORICAL_CONFLICT % self.style.resolved_column,
-                    UserWarning,
-                    stacklevel=2,
-                )
-        self.style.categorical = True
-        #
-        column = ganno[self.style.resolved_column]
-        if not is_numeric_dtype(column):
-            raise SchemeNonNumericColumnError(self.style.resolved_column, self.style.scheme)
-        #
-        notna = column.notna().to_numpy()
-        if not notna:
-            return ganno
-        #
-        classifier_kwds = {"k": self.style.k, **self.style.classification_kwds}
-        classifier_kwds = {k: v for k, v in classifier_kwds.items() if v is not None}
-        classifier = mapclassify.classify(
-            column.to_numpy()[notna], self.style.scheme, **classifier_kwds
-        )
-        #
-        codes = np.full(len(column), -1, dtype="int64")
-        codes[notna] = classifier.yb
-        derived = pd.Categorical.from_codes(codes, categories=classifier.bins, ordered=True)
-        #
-        derived_column = (
-            f"{plotconst.SpatialPlotDefaults.SCHEME_COLUMN_PREFIX}{self.style.resolved_column}"
-        )
-        ganno[derived_column] = derived
-        self.style.resolved_column = derived_column
-        #
-        legend_kwds = self.style.kwargs.setdefault("legend_kwds", {})
-        legend_kwds.setdefault("labels", classifier.get_legend_classes())
-        return ganno
 
     def _resolve_renderer(
         self, element_type: DataElementType, element_id: str, anno: GeoDataFrame | dd.DataFrame
@@ -607,9 +594,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             raise ValueError(msg)
         #
         if self.style.backend == PlotBackend.DATASHADER or (
-            self.style.backend == "auto"
-            and len(anno.index) >= self.style.datashader_threshold
-            and self.style.scheme is None
+            self.style.backend == "auto" and len(anno.index) >= self.style.datashader_threshold
         ):
             return self._resolve_datashader_style(), DatashaderRenderer
         #

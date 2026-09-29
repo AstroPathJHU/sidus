@@ -9,6 +9,9 @@ from typing import Any, ClassVar, Literal
 
 import dask.dataframe as dd
 import datashader as ds
+import mapclassify
+import numpy as np
+import pandas as pd
 from geopandas import GeoDataFrame
 from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
@@ -26,6 +29,18 @@ from sidus.tools.query._query import Query
 from sidus.tools.query._utils import walk_filtered
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._utils import _column_to_category, _get_std_title
+
+
+def _digitize_and_clamp(values: np.ndarray, bin_edges: list[float]) -> np.ndarray:
+    """Look `values` up against `bin_edges`, right-inclusive, clamped to the last class.
+
+    Matches `mapclassify`'s own `find_bin` lookup for values within the classifier's
+    fitted range: a value above the highest edge clamps to the top class rather than
+    falling outside it. The clamp never alters a fitted value, because every
+    classifier's own edges already reach at least the data maximum.
+    """
+    codes = np.digitize(values, bin_edges, right=True)
+    return np.minimum(codes, len(bin_edges) - 1)
 
 
 @dataclass(repr=False)
@@ -53,6 +68,16 @@ class SpatialObjectStyle(SpatialStyleBase):
     scheme: str | None = None
     """
     A `mapclassify` scheme to render as a corresponding choropleth plot.
+
+    Fitting materializes the whole colour column on the driver and classifies it
+    single-threaded, so an element's size bounds the fit's cost; `"fisherjenks"` and
+    `"naturalbreaks"` scale super-linearly with that size, and `mapclassify`'s sampled
+    variants (for example `"fisherjenkssampled"`, `"jenkscaspallsampled"`) are
+    available by name for a large element. Each element drawn on one axes fits its
+    own classes, and the axes legend shows only the last element drawn. `"naturalbreaks"`
+    and `"maxp"` classify through a k-means step that draws on `mapclassify`'s own
+    global random state, so repeated fits of the same data can land on different
+    classes between runs.
     """
     k: int | None = None
     """
@@ -63,6 +88,16 @@ class SpatialObjectStyle(SpatialStyleBase):
     Classifier-specific keyword arguments forwarded to :func:`mapclassify.classify`
 
     For example, `pct` for `"percentiles"`.
+    """
+    scheme_labels: Literal["ranges", "classes"] = "ranges"
+    """
+    How a `scheme`'d column's legend labels each class.
+
+    `"ranges"`, the default, labels every class with `range_labels`' numeric range
+    text, matching what `geopandas` shows by default. `"classes"` labels every class
+    with its bare class id instead. Both modes label every class, including one with
+    no observations, and change legend text only: category order, codes, and the
+    colour any observation receives are identical in both modes.
     """
     cmap: ColorInputType | None = None
     """
@@ -105,7 +140,34 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     categories: list[str | int | float] | None = field(default=None, init=False)
     """
-    List of present categories in the column for coloring shape elements.
+    Present categories in the column for coloring shape elements.
+
+    For a plain categorical column, every category with at least one row. For a
+    `scheme`'d column, the bin edges (see `bin_edges`) of the classes with at
+    least one row. Render-time state: `None` until a renderer resolves this
+    style's values.
+    """
+    bin_edges: list[float] | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
+    """
+    Every `scheme` bin edge, in bin order.
+
+    The categories of the classified colour column: one entry per class,
+    whether or not the class has an observation. Fitted once by the first
+    renderer to resolve this style's values with a `scheme` set; `None`
+    otherwise and until then.
+    """
+    range_labels: list[str] | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
+    """
+    The `scheme` classifier's numeric range label for each class, in bin order.
+
+    Each label is `mapclassify`'s own range text for that class with its outer
+    bracket character stripped, matching what `geopandas` shows in its scheme
+    legend by default. Fitted alongside `bin_edges` and reaches the geopandas
+    legend as its `labels` keyword. `None` otherwise and until then.
     """
 
     def __post_init__(
@@ -192,11 +254,9 @@ class SpatialObjectStyle(SpatialStyleBase):
         for continuous data. The colormap validation accepts a dictionary, a list of colors,
         or a valid colormap name.
 
-        It also converts categorical columns to categorical dtype and sorts unordered
-        categoricals on the renderers copy of the data.
+        Call :meth:`~.SpatialObjectStyle.resolve_values` on the frame first; this
+        method reads the column's dtype and `categories` without retyping them.
         """
-        if self.categorical:
-            _column_to_category(anno, self.resolved_column, self.categories, as_string=False)
         return validate_dataframe_cmap(
             data_df=anno,
             column_name=self.resolved_column,
@@ -204,6 +264,123 @@ class SpatialObjectStyle(SpatialStyleBase):
             plotting_backend=backend,
             present_cats=self.categories,
         )
+
+    def resolve_values(self, data: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
+        """Make the per-render frame's colour column the categorical the backend draws.
+
+        A `scheme` fits `mapclassify.classify` on this style's first call and replaces
+        the colour column in place, under its own name, with an ordered categorical
+        whose categories are the classifier's bin edges in bin order (`bin_edges`);
+        a later call on the same style applies those already-fitted bins without
+        refitting. An in-memory `GeoDataFrame` selection classifies directly from the
+        fit; a lazy `dd.DataFrame` selection (points) fits on one materialization of
+        its non-null colour values and then applies the fitted bins partition-wise.
+        Without a `scheme`, an already-discrete colour column is retyped instead to
+        the categorical dtype :meth:`~.SpatialObjectStyle.resolve_cmap` reads.
+
+        The fitted facts memoize onto this style, so a renderer that calls this method
+        more than once, as a re-`show()` does, fits only on the first call.
+        """
+        if self.resolved_column is None:
+            return data
+        #
+        if self.scheme is not None:
+            return self._resolve_scheme_column(data)
+        #
+        if self.categorical:
+            _column_to_category(data, self.resolved_column, self.categories, as_string=False)
+        return data
+
+    def _resolve_scheme_column(
+        self, data: GeoDataFrame | dd.DataFrame
+    ) -> GeoDataFrame | dd.DataFrame:
+        """Classify the colour column in place with this style's `scheme`.
+
+        An in-memory frame takes the class array the fit already produces, with no
+        second pass. A lazy frame fits on one materialization of its non-null colour
+        values, then looks each partition's values up against the memoized bin
+        edges, so only the edges, never the fitted classifier, reach the dask graph.
+        """
+        if isinstance(data, GeoDataFrame):
+            column = data[self.resolved_column]
+            codes = (
+                self._fit_scheme(column.to_numpy())
+                if self.bin_edges is None
+                else self._apply_scheme(column.to_numpy())
+            )
+            data[self.resolved_column] = pd.Categorical.from_codes(
+                codes, categories=self.bin_edges, ordered=True
+            )
+            return data
+        #
+        if self.bin_edges is None:
+            (values,) = dd.compute(data[self.resolved_column])
+            self._fit_scheme(values.to_numpy())
+        #
+        dtype = pd.CategoricalDtype(self.bin_edges, ordered=True)
+        data[self.resolved_column] = data[self.resolved_column].map_partitions(
+            self._classify_partition, self.bin_edges, meta=(self.resolved_column, dtype)
+        )
+        return data
+
+    @staticmethod
+    def _classify_partition(values: pd.Series, bin_edges: list[float]) -> pd.Series:
+        """Classify one dask partition's values against the given bin edges.
+
+        Calls the module-level :func:`~._digitize_and_clamp`, matching
+        :meth:`~.SpatialObjectStyle._apply_scheme`'s in-memory lookup. A
+        `staticmethod` so a partition task carries only the plain bin edges into
+        the dask graph, never the fitted classifier or the rest of this style.
+        """
+        codes = _digitize_and_clamp(values.to_numpy(), bin_edges)
+        return pd.Series(
+            pd.Categorical.from_codes(codes, categories=bin_edges, ordered=True),
+            index=values.index,
+        )
+
+    def _fit_scheme(self, values: np.ndarray) -> np.ndarray:
+        """Fit `scheme` on `values` once, memoizing its bin edges and legend facts.
+
+        Zero-inflated or constant data can make `mapclassify` repeat a bin edge; a
+        repeated edge's class is always empty, so this keeps only the first
+        occurrence of each edge, drops the repeats together with their range
+        labels, and remaps the fitted class codes through that same collapse
+        rather than re-digitizing `values`.
+        """
+        classifier_kwds = {"k": self.k, **self.classification_kwds}
+        classifier_kwds = {name: v for name, v in classifier_kwds.items() if v is not None}
+        classifier = mapclassify.classify(values, self.scheme, **classifier_kwds)
+        #
+        bin_edges = list(classifier.bins)
+        range_labels = [label[1:-1] for label in classifier.get_legend_classes()]
+        #
+        unique_edges: list[float] = []
+        old_to_new: list[int] = []
+        kept_labels: list[str] = []
+        for edge, label in zip(bin_edges, range_labels, strict=True):
+            if not unique_edges or edge != unique_edges[-1]:
+                unique_edges.append(edge)
+                kept_labels.append(label)
+            old_to_new.append(len(unique_edges) - 1)
+        #
+        counts = np.zeros(len(unique_edges), dtype=int)
+        for old_index, count in enumerate(classifier.counts):
+            counts[old_to_new[old_index]] += count
+        #
+        self.bin_edges = unique_edges
+        self.range_labels = kept_labels
+        self.categories = [
+            edge for edge, count in zip(unique_edges, counts, strict=True) if count
+        ]
+        return np.asarray(old_to_new)[classifier.yb]
+
+    def _apply_scheme(self, values: np.ndarray) -> np.ndarray:
+        """Bin `values` against the already-fitted `bin_edges`, without refitting.
+
+        Calls the module-level :func:`~._digitize_and_clamp` for the
+        right-inclusive lookup.
+        """
+        return _digitize_and_clamp(values, self.bin_edges)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -389,12 +566,20 @@ class GeomStyle(ShapeStyle):
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
+        legend_kwds = self.legend_kwds
+        if self.range_labels is not None:
+            labels = (
+                self.range_labels
+                if self.scheme_labels == "ranges"
+                else [str(class_id) for class_id in range(len(self.range_labels))]
+            )
+            legend_kwds = {**legend_kwds, "labels": labels}
         kwargs.update(
             {
                 "alpha": self.alpha,
                 "lw": self.lw,
                 "legend": self.legend,
-                "legend_kwds": self.legend_kwds,
+                "legend_kwds": legend_kwds,
                 "vmin": self.vmin,
                 "vmax": self.vmax,
             }
