@@ -266,14 +266,32 @@ class TestDatashaderRendererShapes:
         height, width = self.plot_context.ax.images[0].get_array().shape[:2]
         assert f"canvas_size: ({width}, {height})" in pretty(self.renderer)
 
-    def test_raises_when_a_continuous_column_has_zero_span(self):
-        """A constant colour column cannot be normalised onto a continuous colormap."""
+    @pytest.mark.parametrize(
+        ("rows", "value", "agg"),
+        [
+            pytest.param(4, 1.0, None, id="constant-mean"),
+            pytest.param(4, 0.0, None, id="all-zero-mean"),
+            pytest.param(1, 1.0, "count", id="single-pixel-count"),
+        ],
+    )
+    def test_raises_when_a_continuous_colormap_has_zero_span(self, rows, value, agg):
+        """Shaded values with no spread cannot be normalised onto a continuous colormap."""
         with pytest.raises(ValueError, match=r"span of ds\.agg was zero"):
             DatashaderRenderer(
-                self.shapes.assign(value=1.0),
-                DatashaderStyle(column="value", categorical=False),
+                self.shapes.iloc[:rows].assign(value=value),
+                DatashaderStyle(column="value", categorical=False, agg=agg),
                 self.plot_context,
             ).render()
+
+    def test_renders_when_zero_is_a_shaded_value_of_a_mean_aggregate(self):
+        """Only empty pixels leave the span, so zeros beside one other value still draw."""
+        DatashaderRenderer(
+            self.shapes.assign(value=[0.0, 0.0, 5.0, 5.0]),
+            DatashaderStyle(column="value", categorical=False),
+            self.plot_context,
+        ).render()
+        #
+        assert len(self.plot_context.ax.images) == 1
 
 
 class TestDatashaderRendererPoints:
@@ -524,7 +542,7 @@ class TestShapesRendererFactory:
     @pytest.mark.parametrize(
         ("column", "declared", "categorical", "categories", "legend_cls"),
         [
-            ("phenotype", None, True, ["b", "a"], DiscreteGeomLegend),
+            ("phenotype", None, True, ["a", "b"], DiscreteGeomLegend),
             ("score", False, False, None, ContinuousGeomLegend),
         ],
         ids=["discrete-column", "declared-continuous-column"],
@@ -587,6 +605,28 @@ class TestPointsRendererFactory:
         #
         assert isinstance(renderer, DatashaderRenderer)
         assert isinstance(renderer.style, expected_style)
+
+    @pytest.mark.parametrize(
+        ("declared", "npartitions"),
+        [
+            pytest.param(None, 1, id="discovered-one-partition"),
+            pytest.param(None, 3, id="discovered-three-partitions"),
+            pytest.param(True, 3, id="declared-three-partitions"),
+        ],
+    )
+    def test_resolves_categories_in_value_order_when_partition_count_varies(
+        self, sdata, handler, plot_context, declared, npartitions
+    ):
+        """Discovered or declared, the present categories come back sorted on any layout."""
+        renderer = PointsRendererFactory(
+            handler=handler,
+            plot_context=plot_context,
+            style=PointsStyle(column="instance_id", categorical=declared),
+        ).resolve_renderer(
+            "test_points", sdata["test_points"].repartition(npartitions=npartitions)
+        )
+        #
+        assert renderer.style.categories == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
     @pytest.mark.parametrize(
         ("column", "expected_dtype"),

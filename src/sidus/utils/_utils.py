@@ -204,6 +204,18 @@ class SeriesUtils:
             else series.astype(pd.CategoricalDtype(categories))
         )
 
+    def unique_categories(self, limit: int | None = None) -> list[str | int | float]:
+        """Return the unique values of the series in category order, computed once.
+
+        Categorical series follow their declared category order; other series sort by
+        value with missing values last. A dask series reads at most `limit` unique
+        values, so its result is complete only when fewer than `limit` come back.
+        """
+        unique = self._series.unique()
+        if limit is not None and is_dask_collection(unique):
+            unique = unique.head(limit, npartitions=-1, compute=False)
+        return pd.Index(_safe_compute(unique)).sort_values().tolist()
+
     def _is_discrete_from_dtype(
         self, *, return_n: bool, return_categories: bool
     ) -> (
@@ -221,7 +233,7 @@ class SeriesUtils:
             return self.is_discrete_dtype
         if not return_categories:
             return True, int(_safe_compute(self._series.nunique(dropna=False)))
-        categories = _safe_compute(self._series.unique()).tolist()
+        categories = self.unique_categories()
         return (True, len(categories), categories) if return_n else (True, categories)
 
     def _categories_and_count_from_nunique(
@@ -245,16 +257,12 @@ class SeriesUtils:
         if not is_dask_collection(self._series):
             count = int(self._series.nunique(dropna=False))
             categories = (
-                self._series.unique().tolist()
-                if count < nunique and return_categories
-                else None
+                self.unique_categories() if count < nunique and return_categories else None
             )
             return categories, count
         #
-        categories = self._series.unique().head(nunique, npartitions=-1, compute=False)
-        computed_categories = categories.compute().tolist()
-        #
-        return computed_categories, len(computed_categories)
+        categories = self.unique_categories(limit=nunique)
+        return categories, len(categories)
 
     def _is_discrete_from_nunique(
         self, nunique: int, *, return_n: bool, return_categories: bool
@@ -291,7 +299,7 @@ class SeriesUtils:
         For a dask series, the number of unique values (n) and categories are capped at the
         nunique argument. The actual number of unique values may be larger than nunique if
         continuous. The categories are returned only if the series is considered discrete
-        (n < nunique).
+        (n < nunique), in the order of :meth:`~.SeriesUtils.unique_categories`.
         """
         if self.is_discrete_dtype:
             return self._is_discrete_from_dtype(
@@ -349,6 +357,20 @@ def _is_discrete(
     return SeriesUtils(series, col, dropna=dropna).is_discrete(
         nunique=nunique, return_n=return_n, return_categories=return_categories
     )
+
+
+def _unique_categories(
+    series: pd.DataFrame | pd.Series | dd.DataFrame | dd.Series,
+    col: str | None = None,
+    *,
+    dropna: bool = False,
+    limit: int | None = None,
+) -> list[str | int | float]:
+    """Return the unique values of a pandas or dask series in category order.
+
+    See :meth:`.SeriesUtils.unique_categories` for the ordering and the `limit` cap.
+    """
+    return SeriesUtils(series, col, dropna=dropna).unique_categories(limit)
 
 
 def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:

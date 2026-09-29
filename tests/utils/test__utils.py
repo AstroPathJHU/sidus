@@ -25,6 +25,7 @@ from sidus.utils._utils import (
     _is_seq,
     _parse_dataclass_fields,
     _series_to_category,
+    _unique_categories,
     zero_padded_dataframe,
 )
 
@@ -237,7 +238,7 @@ class TestIsDiscrete:
     @pytest.mark.parametrize(
         ("col", "expected", "expected_n", "expected_n_dropna", "expected_categories"),
         [
-            pytest.param("text", True, 3, 2, ["b", "a"], id="string-dtype"),
+            pytest.param("text", True, 3, 2, ["a", "b"], id="string-dtype"),
             pytest.param("cat", True, 2, 2, ["x", "y"], id="categorical-dtype"),
             pytest.param("few", True, 3, 2, [1.0, 2.0], id="few-unique-numeric"),
             pytest.param("many", False, 60, 60, None, id="many-unique-numeric"),
@@ -269,12 +270,58 @@ class TestIsDiscrete:
         discrete, count, categories = _is_discrete(
             ddf, col="few", return_n=True, return_categories=True, dropna=True
         )
-        assert (discrete, count, sorted(categories)) == (True, 2, [1.0, 2.0])
+        assert (discrete, count, categories) == (True, 2, [1.0, 2.0])
         assert spy.call_count == 1
         # a continuous column reports at most `nunique` uniques and no categories
         assert _is_discrete(
             ddf, col="many", nunique=50, return_n=True, return_categories=True
         ) == (False, 50, None)
+
+
+class TestUniqueCategories:
+    """`_unique_categories` returns present values in an order that ignores row layout."""
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(["b", "a", "c", "b"], ["a", "b", "c"], id="strings"),
+            pytest.param([3, 1, 2, 3], [1, 2, 3], id="integers"),
+        ],
+    )
+    def test_orders_values_by_value_when_row_layout_varies(self, values, expected):
+        """Forward, reversed, and any partition count give the same category order."""
+        frame = pd.DataFrame({"g": values})
+        layouts = [
+            frame,
+            frame.iloc[::-1],
+            dd.from_pandas(frame, npartitions=1),
+            dd.from_pandas(frame, npartitions=3),
+        ]
+
+        assert [_unique_categories(layout, "g") for layout in layouts] == [expected] * 4
+
+    def test_keeps_the_declared_order_when_the_series_is_categorical(self):
+        """A categorical series follows its dtype's category order, eagerly and lazily."""
+        series = pd.Series(pd.Categorical(["b", "a", "c"], categories=["c", "b", "a"]))
+
+        assert _unique_categories(series) == ["c", "b", "a"]
+        assert _unique_categories(dd.from_pandas(series, npartitions=2)) == ["c", "b", "a"]
+
+    def test_places_missing_values_last_unless_dropped(self):
+        """A missing value sorts last and `dropna` removes it."""
+        series = pd.Series([2.0, None, 1.0])
+        kept = _unique_categories(series)
+
+        assert kept[:2] == [1.0, 2.0]
+        assert np.isnan(kept[2])
+        assert _unique_categories(series, dropna=True) == [1.0, 2.0]
+
+    def test_caps_the_values_read_from_a_dask_series_at_the_limit(self):
+        """A dask series yields at most `limit` values; without one it reads them all."""
+        ddf = dd.from_pandas(pd.DataFrame({"g": np.arange(6)}), npartitions=2)
+
+        assert len(_unique_categories(ddf, "g", limit=4)) == 4
+        assert _unique_categories(ddf, "g") == [0, 1, 2, 3, 4, 5]
 
 
 class TestGetIndexName:

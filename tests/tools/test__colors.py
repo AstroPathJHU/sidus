@@ -5,13 +5,16 @@ import dask.base
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib import colormaps
 from matplotlib import colors as mcolors
 from xarray import DataArray
 
+from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._enums import PlotBackend
 from sidus.tools._colors import (
     Color,
     ColorMapNormalizer,
+    ColorSelector,
     ColorTransform,
     MultiChannelAsinhNorm,
     validate_dataframe_cmap,
@@ -81,6 +84,59 @@ class TestColor:
         """``None`` and NaN are missing colours and normalize to empty RGB and hex."""
         assert Color.from_color_input(None) == Color(rgb=None, hex=None)
         assert Color.from_color_input(np.nan) == Color(rgb=None, hex=None)
+
+
+class TestColorSelector:
+    """`ColorSelector.select_distinct_colors` extends a palette from a fallback colormap."""
+
+    @pytest.mark.parametrize(
+        "fallback_cmap",
+        [
+            pytest.param("cet_glasbey", id="matplotlib-registered"),
+            pytest.param("glasbey", id="colorcet-name"),
+            pytest.param("jet", id="segmented"),
+            pytest.param(colormaps["cet_glasbey"], id="colormap-instance"),
+        ],
+    )
+    def test_extends_the_palette_when_the_fallback_form_varies(self, fallback_cmap):
+        """Registered, colorcet, segmented, and instance colormaps all supply hex colours."""
+        selected = ColorSelector().select_distinct_colors(
+            3, cmap=["#ff0000"], fallback_cmap=fallback_cmap
+        )
+
+        assert selected[0] == "#ff0000"
+        assert len(selected) == 3
+        assert all(mcolors.to_hex(color) == color for color in selected[1:])
+
+    @pytest.mark.parametrize(
+        "cmap",
+        [
+            pytest.param(["red"], id="named"),
+            pytest.param([np.asarray([1.0, 0.0, 0.0])], id="ndarray"),
+        ],
+    )
+    def test_keeps_base_colours_as_given_when_their_form_varies(self, cmap):
+        """Base colours of any form lead the selection and are excluded from the fallback."""
+        selected = ColorSelector().select_distinct_colors(
+            3, cmap=cmap, fallback_cmap="cet_glasbey"
+        )
+
+        assert selected[0] is cmap[0]
+        assert len(selected) == 3
+
+    @pytest.mark.parametrize(
+        ("fallback_cmap", "error", "match"),
+        [
+            pytest.param("no_such_map", ValueError, "Unknown colormap", id="unknown-name"),
+            pytest.param(3, SidusTypeError, "fallback_cmap", id="not-a-colormap"),
+        ],
+    )
+    def test_raises_when_the_fallback_cannot_be_resolved(self, fallback_cmap, error, match):
+        """An unknown name or a non-colormap value is rejected before any colour is drawn."""
+        with pytest.raises(error, match=match):
+            ColorSelector().select_distinct_colors(
+                3, cmap=["#ff0000"], fallback_cmap=fallback_cmap
+            )
 
 
 class TestColorMapNormalizerInputs:

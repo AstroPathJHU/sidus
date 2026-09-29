@@ -143,27 +143,37 @@ class ColorSelector:
         rgb = np.asarray([mcolors.to_rgb(c) for c in colors], dtype=float)
         return skicolor.rgb2lab(rgb[:, None, :])[:, 0, :]
 
+    @staticmethod
+    def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
+        """Resolve a colormap name through the matplotlib registry, then colorcet's."""
+        if isinstance(cmap, mcolors.Colormap):
+            return cmap
+        if cmap in colormaps:
+            return colormaps[cmap]
+        if cmap in cc.cm:
+            return cc.cm[cmap]
+        msg = f"Unknown colormap={cmap!r}"
+        raise ValueError(msg)
+
     def _valid_cmap_hex_colors(
         self,
         fallback_cmap: str | mcolors.Colormap,
         base_colors: list[ColorType | np.ndarray] | None = None,
     ) -> set[str]:
-        """Return the ``fallback_cmap`` hex colors, excluding ``base_colors``."""
+        """Return the ``fallback_cmap`` hex colors, excluding ``base_colors``.
+
+        The colormap is read by index, so listed and segmented colormaps both yield
+        their ``N`` entries.
+        """
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
             argname = "fallback_cmap"
             expected = "string or Matplotlib Colormap"
             raise SidusTypeError(argname, expected, fallback_cmap)
         #
-        if isinstance(fallback_cmap, mcolors.Colormap):
-            fallback_cmap = fallback_cmap.name
+        cmap = self._resolve_colormap(fallback_cmap)
+        colors = self._unique_hex(list(cmap(np.arange(cmap.N))))
         #
-        if fallback_cmap not in list(colormaps) and fallback_cmap not in cc.palette:
-            msg = f"Unknown colormap={fallback_cmap!r}"
-            raise ValueError(msg)
-        #
-        cmap = self._unique_hex(get_cmap(fallback_cmap).colors)
-        #
-        return cmap - set(base_colors or [])
+        return colors - self._unique_hex(base_colors or [])
 
     def select_distinct_colors(
         self,

@@ -62,6 +62,7 @@ from sidus.utils._utils import (
     _get_index_name,
     _is_discrete,
     _safe_compute,
+    _unique_categories,
 )
 
 
@@ -316,17 +317,30 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
             | list[tuple[int, int, int]]
         ),
     ) -> None:
-        """Check the data span for datashader is valid."""
-        if isinstance(cmap, Colormap):
-            masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
-            span = np.nanmin(masked_data), np.nanmax(masked_data)
-            if span[0] == span[1]:
-                span_error_msg = (
-                    f"The span of ds.agg was zero ({span=}), cannot "
-                    "apply cmap. Use a larger scale, listed cmap, or "
-                    "backend='geopandas' to plot as geoms."
-                )
-                raise ValueError(span_error_msg)
+        """Raise when a continuous colormap would shade a zero-width span of values.
+
+        Empty pixels are masked by datashader's own rule: zero for boolean and
+        unsigned-integer aggregates such as ``count``, ``NaN`` otherwise. A canvas with
+        no shaded pixel is left to datashader, which draws it transparent; a constant
+        span would instead shade every pixel transparent behind a runtime warning.
+        """
+        if not isinstance(cmap, Colormap):
+            return
+        #
+        data = agg.data
+        empty = data == 0 if data.dtype.kind in "bu" else np.isnan(data)
+        values = data[~empty]
+        span = (float(values.min()), float(values.max())) if values.size else None
+        #
+        if span is None or span[0] != span[1]:
+            return
+        #
+        span_error_msg = (
+            f"The span of ds.agg was zero ({span=}), cannot "
+            "apply cmap. Use a larger scale, listed cmap, or "
+            "backend='geopandas' to plot as geoms."
+        )
+        raise ValueError(span_error_msg)
 
     def _render_to_canvas(self, data: dd.DataFrame | GeoDataFrame) -> Any:
         """Aggregate the data onto the canvas."""
@@ -464,7 +478,9 @@ class AnnotatedRendererFactory(ABC):
         if not self.style.categorical:
             return _safe_compute(values.notnull().any())
         #
-        self.style.categories = _safe_compute(values.dropna().unique()).tolist()
+        self.style.categories = _unique_categories(
+            anno, self.style.resolved_column, dropna=True
+        )
         return bool(self.style.categories)
 
     @abstractmethod
