@@ -588,6 +588,18 @@ class TestSpatialPlotShowWithPointsShapes:
         viz.show(shapes_kwargs={"column": "phenotype"})
         assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
 
+    def test_classifies_when_show_receives_a_scheme_in_shapes_kwargs(self, sdata):
+        """show(shapes_kwargs={"scheme": ...}) reaches the style and fits the requested k."""
+        shapes = sdata["test_shapes"]
+        shapes["score"] = np.arange(len(shapes.index), dtype=float)
+        viz = SpatialPlot(data=sdata, shapes="test_shapes", column="score")
+        #
+        viz.show(shapes_kwargs={"scheme": "quantiles", "k": 2})
+        #
+        style = viz._shapes.renderers["test_shapes"].style
+        assert style.resolved_column == "score"
+        assert len(style.bin_edges) == 2
+
     def test_reshow_draws_the_same_classification_for_a_scheme(self, sdata):
         """Two successive show() calls on a scheme'd column draw the same classes."""
         shapes = sdata["test_shapes"]
@@ -612,6 +624,10 @@ class TestSpatialPlotShowWithPointsShapes:
         second = _fill_colors(ax)
         #
         assert np.allclose(first, second)
+        # a merely continuous re-render would also draw identical colours twice;
+        # pin the class count so this cannot pass on an unclassified column.
+        assert len({tuple(c) for c in first}) == 2
+        assert len(viz._shapes.renderers["test_shapes"].style.bin_edges) == 2
 
     def test_reuses_the_cached_spot_renderer_without_compounding_buffering(self):
         """Repeated show() redraws the same buffered spot area instead of compounding.

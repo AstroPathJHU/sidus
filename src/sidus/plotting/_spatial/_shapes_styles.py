@@ -9,6 +9,9 @@ from typing import Any, ClassVar, Literal
 
 import dask.dataframe as dd
 import datashader as ds
+import mapclassify
+import numpy as np
+import pandas as pd
 from geopandas import GeoDataFrame
 from matplotlib.colors import Colormap
 from matplotlib.typing import ColorType
@@ -105,7 +108,32 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     categories: list[str | int | float] | None = field(default=None, init=False)
     """
-    List of present categories in the column for coloring shape elements.
+    Present categories in the column for coloring shape elements.
+
+    For a plain categorical column, every category with at least one row. For a
+    `scheme`'d column, the bin edges (see `bin_edges`) of the classes with at
+    least one row. Render-time state: `None` until a renderer resolves this
+    style's values.
+    """
+    bin_edges: list[float] | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
+    """
+    Every `scheme` bin edge, in bin order.
+
+    The categories of the classified colour column: one entry per class,
+    whether or not the class has an observation. Fitted once by the first
+    renderer to resolve this style's values with a `scheme` set; `None`
+    otherwise and until then.
+    """
+    range_labels: list[str] | None = field(
+        default=None, init=False, repr=False, compare=False, hash=False
+    )
+    """
+    The `scheme` classifier's numeric range label for each class, in bin order.
+
+    Fitted alongside `bin_edges` and reaches the geopandas legend as its
+    `labels` keyword. `None` otherwise and until then.
     """
 
     def __post_init__(
@@ -192,11 +220,9 @@ class SpatialObjectStyle(SpatialStyleBase):
         for continuous data. The colormap validation accepts a dictionary, a list of colors,
         or a valid colormap name.
 
-        It also converts categorical columns to categorical dtype and sorts unordered
-        categoricals on the renderers copy of the data.
+        Call :meth:`resolve_values` on the frame first; this method reads the column's
+        dtype and `categories` but no longer retypes it.
         """
-        if self.categorical:
-            _column_to_category(anno, self.resolved_column, self.categories, as_string=False)
         return validate_dataframe_cmap(
             data_df=anno,
             column_name=self.resolved_column,
@@ -204,6 +230,70 @@ class SpatialObjectStyle(SpatialStyleBase):
             plotting_backend=backend,
             present_cats=self.categories,
         )
+
+    def resolve_values(self, data: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
+        """Make the per-render frame's colour column the categorical the backend draws.
+
+        A `scheme` fits `mapclassify.classify` on this style's first call and replaces
+        the colour column in place, under its own name, with an ordered categorical
+        whose categories are the classifier's bin edges in bin order (`bin_edges`);
+        a later call on the same style applies those already-fitted bins without
+        refitting. Without a `scheme`, an already-discrete colour column is retyped to
+        a categorical dtype instead, the step :meth:`resolve_cmap` performed before
+        this method existed.
+
+        The fitted facts memoize onto this style, so a renderer that calls this method
+        more than once, as a re-`show()` does, fits only on the first call. Scheme
+        classification runs for an in-memory `GeoDataFrame` selection only; a lazy
+        points selection is classified by a later change and is returned unclassified
+        here.
+        """
+        if self.resolved_column is None:
+            return data
+        #
+        if self.scheme is not None and isinstance(data, GeoDataFrame):
+            return self._resolve_scheme_column(data)
+        #
+        if self.categorical:
+            _column_to_category(data, self.resolved_column, self.categories, as_string=False)
+        return data
+
+    def _resolve_scheme_column(self, data: GeoDataFrame) -> GeoDataFrame:
+        """Classify the colour column in place with this style's `scheme`."""
+        column = data[self.resolved_column]
+        codes = (
+            self._fit_scheme(column.to_numpy())
+            if self.bin_edges is None
+            else self._apply_scheme(column.to_numpy())
+        )
+        data[self.resolved_column] = pd.Categorical.from_codes(
+            codes, categories=self.bin_edges, ordered=True
+        )
+        return data
+
+    def _fit_scheme(self, values: np.ndarray) -> np.ndarray:
+        """Fit `scheme` on `values` once, memoizing its bin edges and legend facts."""
+        classifier_kwds = {"k": self.k, **self.classification_kwds}
+        classifier_kwds = {name: v for name, v in classifier_kwds.items() if v is not None}
+        classifier = mapclassify.classify(values, self.scheme, **classifier_kwds)
+        #
+        self.bin_edges = list(classifier.bins)
+        self.categories = [
+            edge
+            for edge, count in zip(self.bin_edges, classifier.counts, strict=True)
+            if count
+        ]
+        self.range_labels = classifier.get_legend_classes()
+        return classifier.yb
+
+    def _apply_scheme(self, values: np.ndarray) -> np.ndarray:
+        """Bin `values` against the already-fitted `bin_edges`, without refitting.
+
+        Right-inclusive, matching `mapclassify`'s own lookup: a value above the
+        highest edge clamps to the top class rather than falling outside it.
+        """
+        codes = np.digitize(values, self.bin_edges, right=True)
+        return np.minimum(codes, len(self.bin_edges) - 1)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
@@ -389,12 +479,15 @@ class GeomStyle(ShapeStyle):
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
+        legend_kwds = self.legend_kwds
+        if self.range_labels is not None:
+            legend_kwds = {**legend_kwds, "labels": self.range_labels}
         kwargs.update(
             {
                 "alpha": self.alpha,
                 "lw": self.lw,
                 "legend": self.legend,
-                "legend_kwds": self.legend_kwds,
+                "legend_kwds": legend_kwds,
                 "vmin": self.vmin,
                 "vmax": self.vmax,
             }
