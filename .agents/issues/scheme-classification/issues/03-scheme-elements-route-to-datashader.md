@@ -14,7 +14,7 @@ route a stringified column into datashader.
 
 **Skills:** None
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 - [ ] A scheme'd shapes element above the datashader threshold resolves the datashader
       renderer and the discrete datashader style — pinned at the shapes factory's
@@ -25,3 +25,11 @@ route a stringified column into datashader.
 - [ ] The routing matrix lives only at that seam; no routing pins are added to the
       plot-level or style suites.
 - [ ] Targeted pytest and ruff pass warnings-clean.
+
+## Comments
+
+- Folded into `01` on 2026-09-29. With classification re-planned as a value-resolution
+  step both renderers perform, removing the gate is the only thing that keeps a
+  classified shapes frame off datashader, so ticket `01` deletes the gate and carries
+  this ticket's routing pins. Closed as wontfix in its own right; its checklist lands
+  through `01`.

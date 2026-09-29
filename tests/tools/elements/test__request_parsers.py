@@ -77,6 +77,7 @@ class TestElementSelector:
     def test_valid_element_keys_behavior(self, sdata_image, global_element_type, element_type):
         """valid_element_keys returns keys for populated element mappings."""
         selector = _ElementSelector(sdata_image, element_type=global_element_type)
+        # pylint: disable=protected-access
         assert selector._valid_element_keys(element_type, strict=False) == [
             "test_hires_image",
             "test_lowres_image",
@@ -468,7 +469,7 @@ class TestAnnotatedParserMisaligned:
         #
         sdata["test_2_rna"] = test_2_table
         sdata["test_2_shapes"] = test_2_shapes
-        #
+        # pylint: disable=attribute-defined-outside-init
         self.sdata = sdata
 
     @pytest.mark.parametrize(

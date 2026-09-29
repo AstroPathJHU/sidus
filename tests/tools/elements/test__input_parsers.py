@@ -149,6 +149,7 @@ class TestElementInputParser:
         """Unsupported direct element objects raise TypeError."""
         element_ids = dict.fromkeys(DataElementType, None)
         with pytest.raises(TypeError, match="Expected SpatialData, AnnData, DataArray"):
+            # pylint: disable=protected-access
             _InputParser._parse_direct_element_input(object(), element_ids)
 
 
@@ -238,7 +239,7 @@ class TestElementRequestNormalizerDirectInput:
         nrm = ElementRequestNormalizer(
             sdata=sdata, context=SpatialContext(coordinate_system=False)
         )
-
+        # pylint: disable=protected-access
         sample_base, sample_elements = nrm._normalize_samples(
             {"sampleA": {"elements": {"img": image_multiscale}}}
         )
@@ -310,6 +311,7 @@ class TestElementRequestNormalizerSamplesElements:
                 "elements": {"cells": {"element_type": "shapes"}},
             }
         }
+        # pylint: disable=protected-access
         sample_base, sample_elements = self.nrm._normalize_samples(sample_input)
 
         assert list(sample_base) == ["sampleA"]
@@ -335,6 +337,7 @@ class TestElementRequestNormalizerSamplesElements:
     )
     def test_normalize_samples_normalizes_integer_sampleid(self, sampleid, expected, column):
         """Integer sample IDs are converted to string request sample IDs."""
+        # pylint: disable=protected-access
         sample_base, sample_elements = self.nrm._normalize_samples(sampleid)
 
         assert list(sample_base) == expected
@@ -351,7 +354,7 @@ class TestElementRequestNormalizerSamplesElements:
             element_type="images",
             context=SpatialContext(coordinate_system=False),
         )
-
+        # pylint: disable=protected-access
         element_configs = nrm._normalize_elements(
             {
                 "images": "hires_image",
