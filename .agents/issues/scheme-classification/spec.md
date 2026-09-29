@@ -1,6 +1,6 @@
 # Scheme classification
 
-Status: ready-for-agent
+Status: done
 
 Redesign `scheme` for spatial shape and point colouring as a sidus-native
 classification step.

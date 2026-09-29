@@ -23,24 +23,29 @@ memoized bin edges, and the style options this extends).
 
 **Skills:** `sidus-dataflow-management`, `sidus-pytest-conventions`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A scheme'd points element resolves the discrete datashader style and renderer at
+- [x] A scheme'd points element resolves the discrete datashader style and renderer at
       the points factory's renderer-resolution seam, and the frame handed to the
       renderer is the given frame with its colour column's dtype unchanged.
-- [ ] The datashader renderer draws one image from a classified lazy frame, pinned at
+- [x] The datashader renderer draws one image from a classified lazy frame, pinned at
       the renderer seam through a directly constructed renderer holding a points style
       with `scheme` set, and the classified per-render column carries known categories
       equal to every bin edge in bin order.
-- [ ] Classification of a lazy frame materializes the colour column once, pinned at the
+- [x] Classification of a lazy frame materializes the colour column once, pinned at the
       same seam following the shapes-render suite's existing `mocker.spy` pass-count
       pattern; two renders of one renderer fit once.
-- [ ] The same values and parameters yield the same bin edges regardless of partition
+- [x] The same values and parameters yield the same bin edges regardless of partition
       count, and those edges equal mapclassify's own fit on the same values.
-- [ ] The plot-level suite adds only its delta: a scheme'd points plot survives a
+- [x] The plot-level suite adds only its delta: a scheme'd points plot survives a
       repeated `show()` with the same classification.
-- [ ] Ticket `01`'s in-memory matrix is not restated here; the points factory and
+- [x] Ticket `01`'s in-memory matrix is not restated here; the points factory and
       datashader renderer are pinned for the lazy path's delta only.
-- [ ] No edits outside the plotting subpackage; targeted pytest and ruff pass
+- [x] No edits outside the plotting subpackage; targeted pytest and ruff pass
       warnings-clean, with test data that avoids the tied values that make mapclassify
       warn.
+
+## Comments
+
+- Landed 2026-09-29 as commit `1c0fb6d` on the scheme-classification integration
+  branch; the shared digitize-and-clamp helper arrived in `966d10c`.
