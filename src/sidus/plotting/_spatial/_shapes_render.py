@@ -112,7 +112,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         the category order is not lexicographic or a category has no
         boundary-bearing geometry. Geometries the fill skips for a missing
         color value are left unoutlined rather than drawn at the low end of
-        the scale.
+        the scale, and a missing geometry draws no outline.
         """
         groups, span = self._column_values_and_span(data)
         #
@@ -120,7 +120,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         colors = []
         #
         for geom, group in zip(data.geometry, groups, strict=True):
-            if isna(group) or geom.boundary.is_empty:
+            if geom is None or isna(group) or geom.boundary.is_empty:
                 continue
             if hasattr(geom.boundary, "geoms"):
                 for line in geom.boundary.geoms:
@@ -471,19 +471,12 @@ class AnnotatedRendererFactory(ABC):
     def _resolve_backend(
         self, anno: GeoDataFrame | dd.DataFrame, anno_type: SpatialFeatureType | None
     ) -> tuple[
-        GeomStyle
-        | AnnoGeomsStyle
-        | CellsPolygonGeomStyle
-        | PointsGeomStyle
-        | CellsPointsGeomStyle
-        | SpotsGeomStyle
-        | DatashaderStyle
-        | DiscreteDatashaderStyle,
+        type[GeomStyle] | type[DatashaderStyle],
         type[GeometryRenderer] | type[DatashaderRenderer],
     ]:
         """Resolve backend for shapes plotting."""
 
-    def _resolve_datashader_style(self) -> DatashaderStyle | DiscreteDatashaderStyle:
+    def _resolve_datashader_style(self) -> type[DatashaderStyle]:
         """Resolve style for datashader plotting."""
         return DiscreteDatashaderStyle if self.style.categorical else DatashaderStyle
 
@@ -566,14 +559,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
 
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
-    ) -> (
-        GeomStyle
-        | AnnoGeomsStyle
-        | CellsPolygonGeomStyle
-        | PointsGeomStyle
-        | CellsPointsGeomStyle
-        | SpotsGeomStyle
-    ):
+    ) -> type[GeomStyle]:
         """Resolve style for geopandas plotting."""
         self.style.kwargs["legend_cls"] = (
             DiscreteGeomLegend if self.style.categorical else ContinuousGeomLegend
@@ -596,14 +582,7 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
     def _resolve_backend(
         self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
     ) -> tuple[
-        GeomStyle
-        | AnnoGeomsStyle
-        | CellsPolygonGeomStyle
-        | PointsGeomStyle
-        | CellsPointsGeomStyle
-        | SpotsGeomStyle
-        | DatashaderStyle
-        | DiscreteDatashaderStyle,
+        type[GeomStyle] | type[DatashaderStyle],
         type[GeometryRenderer] | type[DatashaderRenderer],
     ]:
         """Resolve backend for shapes plotting."""
@@ -632,7 +611,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
 
     def _resolve_backend(
         self, _anno: dd.DataFrame, _anno_type: SpatialFeatureType | None
-    ) -> tuple[DatashaderStyle | DiscreteDatashaderStyle, type[DatashaderRenderer]]:
+    ) -> tuple[type[DatashaderStyle], type[DatashaderRenderer]]:
         """Resolve backend for points plotting."""
         return self._resolve_datashader_style(), DatashaderRenderer
 

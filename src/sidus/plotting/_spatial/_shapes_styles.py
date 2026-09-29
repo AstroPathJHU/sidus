@@ -736,10 +736,11 @@ class DatashaderStyle(ShapeStyle):
 
     def _validate_spread(
         self,
-        val: float | DatashaderSpread | dict[str, str | int] | None,
-        cls: type[DatashaderSpread],
+        val: float | DatashaderSpread | DatashaderDynSpreadStyle | dict[str, str | int] | None,
+        cls: type[DatashaderSpread] | type[DatashaderDynSpreadStyle],
         name: str,
-    ) -> float | DatashaderSpread | None:
+    ) -> DatashaderSpread | DatashaderDynSpreadStyle | None:
+        """Coerce a spread input into its style dataclass, raising for other types."""
         if val is None or isinstance(val, cls):
             return val
         if isinstance(val, (int, float)):

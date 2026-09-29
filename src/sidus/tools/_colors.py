@@ -145,10 +145,10 @@ class ColorSelector:
 
     def _valid_cmap_hex_colors(
         self,
-        fallback_cmap: str | None = None,
+        fallback_cmap: str | mcolors.Colormap,
         base_colors: list[ColorType | np.ndarray] | None = None,
-    ) -> list[str]:
-        """Return hex colors from ``cmap``, excluding defaults."""
+    ) -> set[str]:
+        """Return the ``fallback_cmap`` hex colors, excluding ``base_colors``."""
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
             argname = "fallback_cmap"
             expected = "string or Matplotlib Colormap"
@@ -169,7 +169,7 @@ class ColorSelector:
         self,
         n_colors: int = 3,
         cmap: Sequence[ColorType | np.ndarray] | str | None = None,
-        fallback_cmap: str | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
+        fallback_cmap: str | mcolors.Colormap = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ) -> list[str]:
         """Select distinct hex colors from a colormap."""
         selected = [] if cmap is None else list(cmap)
@@ -207,8 +207,8 @@ class ColorMapNormalizer:
     internal representation, then exports them into formats for plotting backends,
     including GeoPandas, Datashader, and Bokeh.
 
-    If there are no input `categories` or `cmap`, it generates a random colormap. The default
-    categorical colormap is "tab10" and the default continuous colormap is "viridis".
+    Without a `cmap`, the default is "tab10" when `categories` are given and "viridis" when
+    only a `column_name` is given. Without either, the default is a random colormap.
 
     For continuous data, string and :class:`matplotlib.colors.Colormap` instances are
     preserved. For categorical data, the number of colors is determined by the number
@@ -325,8 +325,16 @@ class ColorMapNormalizer:
     ) -> NormalizedColorMap:
         """Convert a sequence of colors into a NormalizedColorMap.
 
-        Requires one color for every category that takes a color. Colors are taken in order,
-        so that category k takes color k, and any extra colors are dropped.
+        Requires at least one color per present category. Colors are aligned by position
+        in one of two modes, chosen by the length of the sequence:
+
+        - Declared mode, when every present category sits within the first ``len(cmap)``
+          declared categories: declared category k takes color k and extra colors are
+          dropped.
+        - Present mode, otherwise: the k-th present category, in declared order, takes
+          color k and absent categories take no color.
+
+        Adding or removing colors can switch the mode and recolor a category.
         """
         if self._categories is None:
             return NormalizedColorMap(colors=Color.to_tuples(cmap))
@@ -437,9 +445,6 @@ class DataFrameColorMapNormalizer:
         self._column_name = column_name
         self._data_df = data_df
         self._plotting_backend = plotting_backend
-        """
-        The categories that are present in the column.
-        """
 
     def _categories_from_column(self) -> list[str | int | float] | None:
         """All categories present in the column's cat.categories."""

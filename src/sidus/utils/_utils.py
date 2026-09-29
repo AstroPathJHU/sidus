@@ -112,7 +112,14 @@ def _safe_compute(value: da.Array | np.ndarray) -> np.ndarray:
 
 
 class SeriesUtils:
-    """Utility methods for working with pandas, dask, and geopandas Series."""
+    """Utility methods for working with pandas, dask, and geopandas Series.
+
+    Args:
+        data: A series, or a frame holding the series in column `col`.
+        col: The column to read when `data` is a frame.
+        dropna: Whether to exclude missing values before counting or collecting
+            categories. When `False`, a missing value counts as one category.
+    """
 
     def __init__(
         self,
@@ -164,7 +171,7 @@ class SeriesUtils:
         return self._series
 
     def to_category(
-        self, categories: list[str] | None = None, *, as_string: bool = True
+        self, categories: list[str | int | float] | None = None, *, as_string: bool = True
     ) -> pd.Series | dd.Series | GeoSeries:
         """Convert the series to a categorical type if not already done.
 
@@ -199,7 +206,12 @@ class SeriesUtils:
 
     def _is_discrete_from_dtype(
         self, *, return_n: bool, return_categories: bool
-    ) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
+    ) -> (
+        bool
+        | tuple[bool, int]
+        | tuple[bool, list[str | int | float]]
+        | tuple[bool, int, list[str | int | float]]
+    ):
         """Check if the series is discrete based on its dtype.
 
         Always returns the actual number of unique values and categories since the
@@ -214,8 +226,8 @@ class SeriesUtils:
 
     def _categories_and_count_from_nunique(
         self, nunique: int, *, return_categories: bool
-    ) -> list[str] | None:
-        """Return categories if the series if it is discrete.
+    ) -> tuple[list[str | int | float] | None, int]:
+        """Return the unique categories, if discrete and requested, and their count.
 
         Checks if the series is discrete based on its number of unique values.
 
@@ -246,7 +258,12 @@ class SeriesUtils:
 
     def _is_discrete_from_nunique(
         self, nunique: int, *, return_n: bool, return_categories: bool
-    ) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
+    ) -> (
+        bool
+        | tuple[bool, int]
+        | tuple[bool, list[str | int | float]]
+        | tuple[bool, int, list[str | int | float]]
+    ):
         """Check if the series is discrete based on its number of unique values."""
         categories, count = self._categories_and_count_from_nunique(
             nunique, return_categories=return_categories
@@ -260,7 +277,12 @@ class SeriesUtils:
 
     def is_discrete(
         self, nunique: int = 50, *, return_n: bool = False, return_categories: bool = False
-    ) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
+    ) -> (
+        bool
+        | tuple[bool, int]
+        | tuple[bool, list[str | int | float]]
+        | tuple[bool, int, list[str | int | float]]
+    ):
         """Determine if the series contains discrete values.
 
         A series is considered discrete if it is categorical, string, or has a
@@ -283,7 +305,7 @@ class SeriesUtils:
 def _series_to_category(
     series: pd.DataFrame | pd.Series,
     col: str | None = None,
-    categories: list[str] | None = None,
+    categories: list[str | int | float] | None = None,
     *,
     as_string: bool = True,
 ) -> pd.Series:
@@ -294,7 +316,7 @@ def _series_to_category(
 def _column_to_category(
     df: pd.DataFrame,
     col: str | None = None,
-    categories: list[str] | None = None,
+    categories: list[str | int | float] | None = None,
     *,
     as_string: bool = True,
 ) -> None:
@@ -310,11 +332,19 @@ def _is_discrete(
     return_n: bool = False,
     return_categories: bool = False,
     dropna: bool = False,
-) -> bool | tuple[bool, int] | tuple[bool, list[str]] | tuple[bool, int, list[str]]:
+) -> (
+    bool
+    | tuple[bool, int]
+    | tuple[bool, list[str | int | float]]
+    | tuple[bool, int, list[str | int | float]]
+):
     """Determine if a pandas or dask series contains discrete values.
 
     A column is considered discrete if it is categorical, string, or has a
-    small number of unique values.
+    small number of unique values. With `dropna`, missing values are excluded
+    before counting; otherwise a missing value counts as one category.
+
+    See :meth:`.SeriesUtils.is_discrete` for the return forms.
     """
     return SeriesUtils(series, col, dropna=dropna).is_discrete(
         nunique=nunique, return_n=return_n, return_categories=return_categories
