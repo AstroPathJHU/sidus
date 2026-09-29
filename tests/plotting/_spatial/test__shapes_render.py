@@ -1,345 +1,754 @@
-"""Tests for datashader shapes rendering aggregation behavior."""
+"""Tests for the shapes renderers and the factories that resolve them.
+
+Renderer classes construct ``GeometryRenderer`` and ``DatashaderRenderer`` directly
+from a style and an element frame and pin what ``render`` draws. Factory classes pin
+what ``resolve_renderer`` resolves and never render. Classes follow the source order
+of ``_shapes_render.py``; style construction and ``scheme`` classification rules live
+in ``test__shapes_styles.py``.
+"""
+
+from functools import partial
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from IPython.lib.pretty import pretty
+from matplotlib.collections import LineCollection
+from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
-from spatialdata.transformations import Scale, get_transformation, set_transformation
-from spatialdata.transformations.transformations import Identity
 
+from sidus.logging.exceptions import SchemeNonNumericColumnError
 from sidus.plotting._spatial._shapes_render import (
-    DatashaderRender,
+    DatashaderRenderer,
+    GeometryRenderer,
     PointsRendererFactory,
     ShapesRendererFactory,
 )
 from sidus.plotting._spatial._shapes_styles import (
+    AnnoGeomsStyle,
+    CellsPointsGeomStyle,
+    CellsPolygonGeomStyle,
+    ContinuousGeomLegend,
     DatashaderStyle,
     DiscreteDatashaderStyle,
+    DiscreteGeomLegend,
+    GeomStyle,
+    PointsGeomStyle,
     PointsStyle,
     ShapeStyle,
+    SpotsGeomStyle,
 )
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.utils import _spatial as sp
+from sidus.utils._spatial import BBox
+from tests._factories import (
+    CellPolygonConfig,
+    PointsConfig,
+    SpotPolygonConfig,
+    create_points,
+    create_polygons,
+)
+from tests._helpers_tests import _scaled_cs, assert_fills_match_outlines
 
-# pylint: disable=protected-access
-
-
-def _factory(mock_sdata, plot_context, style=None):
-    """Build a ShapesRenderer with mocked shape handlers."""
-    shapes_handler = ShapesHandler.from_inputs(mock_sdata, shapes="test_shapes")
-    return ShapesRendererFactory(
-        shapes=shapes_handler,
-        plot_context=plot_context,
-        style=style or ShapeStyle(),
-    )
-
-
-def _datashader_factory(mock_sdata, plot_context, ganno, style=None, categorical=None):
-    """Build a ShapesRenderer with mocked shape handlers."""
-    mock_sdata["shape_id"] = ganno
-    shapes_handler = ShapesHandler.from_inputs(
-        mock_sdata, shapes={"shape_id": {"name": "shape"}}
-    )
-    #
-    style = style or ShapeStyle()
-    style.backend = "datashader"
-    style.categorical = categorical
-    #
-    return ShapesRendererFactory(
-        shapes=shapes_handler,
-        plot_context=plot_context,
-        style=style,
-    ).resolve_renderer("shape_id", ganno)
+# the first three tab10 colours at the alpha the scheme tests draw with
+CLASS_COLORS = [
+    (0.1216, 0.4667, 0.7059, 0.6),
+    (1.0, 0.498, 0.0549, 0.6),
+    (0.1725, 0.6275, 0.1725, 0.6),
+]
 
 
-class TestDatashaderRenderContinuous:
-    """Validate continuous aggregation renderer behavior."""
+class TestGeometryRenderer:
+    """``render`` draws fills and column-coded outlines for geometry shapes."""
 
-    def test_should_render_continuous_column_with_datashader(
-        self, points_gdf, plot_context, mock_sdata
+    def test_matches_outlines_to_fills_when_an_absent_dtype_category_widens_the_span(
+        self, plot_context
     ):
-        """Continuous column data should render as an image on the axis."""
-        style = DatashaderStyle(data=points_gdf, column="value")
-        plot_context.context.bbox = (0, 256, 0, 256)
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=False
+        """Outlines normalize over the dtype's categories, not the ones a row carries."""
+        values = pd.Categorical(
+            ["Treg", "Tumor", "CD8", "Tumor"],
+            categories=["Tumor", "CD8", "Treg", "Macrophage"],
+            ordered=True,
         )
-        render.render()
-        assert len(plot_context.ax.images) == 1
+        style = GeomStyle(column="phenotype", categorical=True, alpha=0.6, edgealpha=0.6)
+        style.categories = ["Treg", "Tumor", "CD8"]
+        #
+        GeometryRenderer(
+            create_polygons(CellPolygonConfig(count=4, cols={"phenotype": values})),
+            style,
+            plot_context,
+        ).render()
+        #
+        assert_fills_match_outlines(plot_context.ax, n_outlines=4)
 
-    @pytest.mark.parametrize("agg_func", [None, "mean", "sum"])
-    def test_should_render_continuous_agg_without_error(
-        self, points_gdf, plot_context, agg_func, mock_sdata
-    ):
-        """Continuous agg=None should render without raising errors."""
-        style = DatashaderStyle(data=points_gdf, column="value", agg=agg_func)
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=False
+    def test_skips_outlines_for_rows_missing_a_colour_value_or_a_geometry(self, plot_context):
+        """Neither a missing colour value nor a missing geometry draws an outline."""
+        shapes = create_polygons(
+            CellPolygonConfig(count=4, cols={"phenotype": ["Treg", None, "CD8", "Tumor"]})
         )
-        plot_context.context.bbox = (0, 256, 0, 256)
-        render.render()
-        assert len(plot_context.ax.images) >= 1
-
-    def test_should_render_continuous_agg_count_without_error(
-        self, points_gdf, plot_context, mock_sdata
-    ):
-        """Continuous agg='count' should render without raising errors."""
-        points_gdf = points_gdf.copy()
-        # Create non-uniform bin counts so count aggregation has non-zero span.
-        points_gdf.loc[1, "geometry"] = points_gdf.loc[0, "geometry"]
-
-        style = DatashaderStyle(data=points_gdf, column="value", agg="count")
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=False
-        )
-        plot_context.context.bbox = (0, 256, 0, 256)
-        render.render()
-        assert len(plot_context.ax.images) >= 1
-
-
-class TestDatashaderRenderDiscrete:
-    """Validate discrete aggregation renderer behavior."""
-
-    def test_should_render_discrete_column_with_datashader(
-        self, points_gdf, plot_context, mock_sdata
-    ):
-        """Discrete column data should render and coerce group dtype."""
-        style = DiscreteDatashaderStyle(data=points_gdf, column="group")
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=True
-        )
-        plot_context.context.bbox = (0, 256, 0, 256)
-
-        render.render()
-
-        assert len(plot_context.ax.images) == 1
-        assert str(render.style.data["group"].dtype) == "category"
-
-    @pytest.mark.parametrize("agg_func", [None, "count"])
-    def test_should_render_discrete_agg_without_error(
-        self, points_gdf, plot_context, agg_func, mock_sdata
-    ):
-        """Discrete agg=None should render without raising errors."""
-        style = DiscreteDatashaderStyle(data=points_gdf, column="group", agg=agg_func)
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=True
-        )
-        plot_context.context.bbox = (0, 256, 0, 256)
-        render.render()
-        assert len(plot_context.ax.images) >= 1
-
-
-class TestDatashaderRenderEdgeCases:
-    """Validate edge cases for datashader shapes rendering."""
-
-    def test_should_drop_na_before_building_agg_for_column(
-        self, points_gdf, plot_context, mock_sdata
-    ):
-        """Renderer should remove NA rows from selected aggregation column."""
-        points_gdf = points_gdf.copy()
-        points_gdf.loc[0, "value"] = pd.NA
-
-        style = DatashaderStyle(data=points_gdf, column="value")
-        render = _datashader_factory(mock_sdata, plot_context, points_gdf, style=style)
-        plot_context.context.bbox = (0, 256, 0, 256)
-
-        render.render()
-
-        assert len(render.style.data) == 3
+        shapes.loc[shapes.index[2], "geometry"] = None
+        style = GeomStyle(column="phenotype", categorical=True, alpha=0.6, edgealpha=0.6)
+        style.categories = ["Treg", "Tumor", "CD8"]
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        assert_fills_match_outlines(plot_context.ax, n_outlines=2)
 
     @pytest.mark.parametrize(
-        ("origin", "expected_extent"),
+        "limits",
         [
-            ("upper", (0.0, 256.0, 256.0, 0.0)),
-            ("lower", (0.0, 256.0, 0.0, 256.0)),
+            pytest.param({}, id="default"),
+            pytest.param({"vmin": 0.0, "vmax": 100.0}, id="explicit-limits"),
         ],
     )
-    def test_should_place_canvas_row_zero_at_ymin_for_origin(
-        self, points_gdf, plot_context, mock_sdata, origin, expected_extent
+    def test_matches_outlines_to_fills_when_column_is_continuous(
+        self, cell_shapes, plot_context, limits
     ):
-        """Datashader row 0 is ymin; imshow extent must honor the origin."""
-        plot_context.update_styles(origin=origin)
-        style = DatashaderStyle(data=points_gdf, column="value")
-        render = _datashader_factory(
-            mock_sdata, plot_context, points_gdf, style=style, categorical=False
+        """Outlines share the fills' full-column normalization and any explicit limits."""
+        style = GeomStyle(
+            column="score", categorical=False, alpha=0.6, edgealpha=0.6, **limits
         )
-        canvas, extent = render._get_canvas()
-        # the canvas aggregates with an ascending y range regardless of origin
-        assert canvas.y_range == (0.0, 256.0)
-        assert extent == pytest.approx(expected_extent)
         #
-        render.render()
+        GeometryRenderer(cell_shapes, style, plot_context).render()
+        #
+        assert_fills_match_outlines(plot_context.ax, n_outlines=6)
+
+    def test_skips_boundary_lines_when_all_geometries_are_points(
+        self, spot_shapes, plot_context
+    ):
+        """Point geometries have empty boundaries, so a render draws no line collection."""
+        style = GeomStyle(column="group", categorical=True)
+        style.categories = ["a", "b"]
+        #
+        GeometryRenderer(spot_shapes, style, plot_context).render()
+        #
+        assert plot_context.ax.collections
+        assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
+
+    def test_draws_column_boundaries_at_the_edge_alpha_when_column_is_set(
+        self, cell_shapes, plot_context
+    ):
+        """Column-coloured boundaries take ``edgealpha``, not the fills' ``alpha``."""
+        style = GeomStyle(column="phenotype", categorical=True, alpha=0.9, edgealpha=0.4)
+        style.categories = ["CD8", "Treg", "Tumor", "Macrophage"]
+        #
+        GeometryRenderer(cell_shapes, style, plot_context).render()
+        #
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
+        assert len(outlines) == 1
+        assert outlines[0].get_alpha() == pytest.approx(0.4)
+
+    def test_draws_boundaries_in_the_style_colour_when_no_column_is_set(
+        self, cell_shapes, plot_context
+    ):
+        """Without a column the boundary pass uses the style colour at the edge alpha."""
+        GeometryRenderer(
+            cell_shapes, GeomStyle(color="red", edgealpha=0.6), plot_context
+        ).render()
+        #
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
+        assert len(outlines) == 1
+        assert {tuple(row) for row in outlines[0].get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+
+    def test_draws_nothing_when_the_selection_is_empty(self, cell_shapes, plot_context):
+        """An empty frame renders no collections on the axes."""
+        GeometryRenderer(
+            cell_shapes.iloc[:0], GeomStyle(column="score", categorical=False), plot_context
+        ).render()
+        #
+        assert not plot_context.ax.collections
+
+    @pytest.mark.parametrize(
+        ("scheme_labels", "expected_labels"),
+        [
+            pytest.param("ranges", ["1.00, 2.67", "2.67, 4.33", "4.33, 6.00"], id="ranges"),
+            pytest.param("classes", ["0", "1", "2"], id="classes"),
+        ],
+    )
+    def test_draws_scheme_classes_lowest_first_whichever_labels_are_selected(
+        self, plot_context, scheme_labels, expected_labels
+    ):
+        """A scheme'd column draws one colour per class, lowest first, under either mode."""
+        shapes = create_polygons(
+            CellPolygonConfig(count=6, cols={"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        )
+        style = GeomStyle(
+            column="score",
+            scheme="quantiles",
+            k=3,
+            scheme_labels=scheme_labels,
+            legend=True,
+            legend_cls=DiscreteGeomLegend,
+            alpha=0.6,
+            edgealpha=0.6,
+        )
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        assert_fills_match_outlines(plot_context.ax, n_outlines=6)
+        assert [t.get_text() for t in plot_context.ax.get_legend().get_texts()] == (
+            expected_labels
+        )
+        fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
+        np.testing.assert_allclose(
+            fills[0].get_facecolors(),
+            [CLASS_COLORS[i] for i in (0, 0, 1, 1, 2, 2)],
+            atol=1e-4,
+        )
+
+
+class TestDatashaderRendererShapes:
+    """``render`` rasterises a shapes frame onto a canvas derived from the element."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, spot_shapes, plot_context):
+        """A continuous renderer over four spots, drawn into the fixture viewport."""
+        # pylint: disable=attribute-defined-outside-init
+        self.plot_context = plot_context
+        self.shapes = spot_shapes
+        self.renderer = DatashaderRenderer(
+            spot_shapes, DatashaderStyle(column="value", categorical=False), plot_context
+        )
+
+    @pytest.mark.parametrize(
+        ("style_cls", "categorical", "categories"),
+        [
+            pytest.param(DatashaderStyle, False, None, id="continuous"),
+            pytest.param(
+                DiscreteDatashaderStyle, True, [2.0, 3.0, 4.0, 5.0, 6.0], id="discrete"
+            ),
+        ],
+    )
+    def test_renders_one_image_from_the_non_null_rows_when_shading_kind_varies(
+        self, style_cls, categorical, categories
+    ):
+        """Either shading draws one image from the rows whose colour value is present."""
+        shapes = create_polygons(
+            SpotPolygonConfig(count=6, cols={"value": [np.nan, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        )
+        style = style_cls(column="value", categorical=categorical)
+        style.categories = categories
+        renderer = DatashaderRenderer(shapes, style, self.plot_context)
+        #
+        renderer.render()
+        #
+        assert len(self.plot_context.ax.images) == 1
+        assert len(renderer.resolve_data_values().index) == 5
+
+    def test_keeps_stored_polygons_when_resolving_data_values(self, cell_shapes):
+        """Centroid conversion lands on a per-render copy, not the stored frame."""
+        renderer = DatashaderRenderer(cell_shapes, DatashaderStyle(), self.plot_context)
+        #
+        out = renderer.resolve_data_values()
+        #
+        assert (out.geometry.geom_type == "Point").all()
+        assert (renderer.data.geometry.geom_type == "Polygon").all()
+
+    def test_draws_at_the_element_extent_and_reports_its_canvas_size(self):
+        """The image spans the element's bounds and the repr reads the drawn size after."""
+        xmin, ymin, xmax, ymax = self.shapes.total_bounds
+        assert "canvas_size: 'Data Extent'" in pretty(self.renderer)
+        #
+        self.renderer.render()
+        #
+        image = self.plot_context.ax.images[0]
+        height, width = image.get_array().shape[:2]
+        assert image.get_extent() == pytest.approx((xmin, xmax, ymax, ymin))
+        assert self.plot_context.context.bbox == BBox(xmin=0.0, xmax=2.0, ymin=0.0, ymax=2.0)
+        assert f"canvas_size: ({width}, {height})" in pretty(self.renderer)
+
+    def test_places_row_zero_at_ymin_for_either_origin(self):
+        """The raster is identical for both origins; only the imshow extent flips."""
+        xmin, ymin, xmax, ymax = self.shapes.total_bounds
+        #
+        self.renderer.render()
+        self.plot_context.update_styles(origin="lower")
+        self.renderer.render()
+        #
+        upper, lower = self.plot_context.ax.images
+        assert (upper.origin, lower.origin) == ("upper", "lower")
+        assert upper.get_extent() == pytest.approx((xmin, xmax, ymax, ymin))
+        assert lower.get_extent() == pytest.approx((xmin, xmax, ymin, ymax))
+        np.testing.assert_array_equal(lower.get_array(), upper.get_array())
+
+    @pytest.mark.parametrize(
+        ("rows", "value", "agg"),
+        [
+            pytest.param(4, 1.0, None, id="constant-mean"),
+            pytest.param(4, 0.0, None, id="all-zero-mean"),
+            pytest.param(1, 1.0, "count", id="single-pixel-count"),
+        ],
+    )
+    def test_raises_when_a_continuous_colormap_has_zero_span(self, rows, value, agg):
+        """Shaded values with no spread cannot be normalised onto a continuous colormap."""
+        with pytest.raises(ValueError, match=r"span of ds\.agg was zero"):
+            DatashaderRenderer(
+                self.shapes.iloc[:rows].assign(value=value),
+                DatashaderStyle(column="value", categorical=False, agg=agg),
+                self.plot_context,
+            ).render()
+
+    def test_renders_when_zero_is_a_shaded_value_of_a_mean_aggregate(self):
+        """Only empty pixels leave the span, so zeros beside one other value still draw."""
+        DatashaderRenderer(
+            self.shapes.assign(value=[0.0, 0.0, 5.0, 5.0]),
+            DatashaderStyle(column="value", categorical=False),
+            self.plot_context,
+        ).render()
+        #
+        assert len(self.plot_context.ax.images) == 1
+
+    def test_draws_one_image_from_a_classified_frame_when_scheme_is_set(self):
+        """A scheme'd shapes frame classifies and draws through the discrete style."""
+        shapes = create_polygons(
+            SpotPolygonConfig(count=6, cols={"value": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        )
+        style = DiscreteDatashaderStyle(column="value", scheme="quantiles", k=3)
+        #
+        DatashaderRenderer(shapes, style, self.plot_context).render()
+        #
+        assert len(self.plot_context.ax.images) == 1
+        np.testing.assert_allclose(style.bin_edges, [2.666667, 4.333333, 6.0], rtol=1e-6)
+
+
+class TestDatashaderRendererPoints:
+    """``render`` rasterises a dask points frame lazily onto an element-derived canvas."""
+
+    def test_draws_at_the_element_extent_in_the_plotting_coordinate_system(
+        self, points, plot_context
+    ):
+        """One image spans the element bounds, transformed into the plotting system."""
+        DatashaderRenderer(points, DatashaderStyle(), plot_context).render()
+        plot_context.context.coordinate_system = "scaled"
+        DatashaderRenderer(_scaled_cs(points), DatashaderStyle(), plot_context).render()
+        #
+        plain, scaled = plot_context.ax.images
+        assert plain.get_extent() == pytest.approx((-2.132, 2.142, 2.914, -1.727), abs=1e-3)
+        assert scaled.get_extent() == pytest.approx((-21.32, 21.42, 29.14, -17.27), abs=1e-2)
+        assert (plain.get_array()[..., 3] > 0).any()
+
+    @pytest.mark.parametrize(
+        ("column", "categories", "expected_dtype"),
+        [
+            ("genes", ["CD8", "Treg", "Tumor", "Macrophage"], "category"),
+            ("instance_id", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "int64"),
+        ],
+        ids=["string-column", "int-column"],
+    )
+    def test_draws_one_image_without_retyping_the_stored_frame_when_a_column_is_categorised(
+        self, points, plot_context, column, categories, expected_dtype
+    ):
+        """Categorisation lands on the resolved copy, never on the renderer's stored frame."""
+        style = DiscreteDatashaderStyle(column=column, categorical=True)
+        style.categories = categories
+        renderer = DatashaderRenderer(points, style, plot_context)
+        #
+        renderer.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
+        assert str(renderer.data[column].dtype) == expected_dtype
+
+    def test_draws_and_counts_only_the_rows_whose_colour_value_is_present(self, plot_context):
+        """Null colour rows are dropped before aggregation and left out of the cached count."""
+        score = np.r_[np.full(8, np.nan), np.arange(92.0)]
+        renderer = DatashaderRenderer(
+            create_points(PointsConfig(count=100, cols={"score": score})),
+            DatashaderStyle(column="score", categorical=False),
+            plot_context,
+        )
+        #
+        renderer.render()
+        #
+        drawn = renderer.resolve_data_values()
+        height, width = plot_context.ax.images[0].get_array().shape[:2]
+        assert renderer.n_points == 92
+        assert len(drawn.index) == 92
+        assert not drawn["score"].isnull().any().compute()
+        assert f"canvas_size: ({width}, {height})" in pretty(renderer)
+
+    def test_renders_the_same_pixels_when_only_a_later_partition_matches(self, plot_context):
+        """A selection with an empty first partition draws what a single partition draws."""
+        flag = [0] * 50 + [1] * 50
+        single = create_points(PointsConfig(count=100, cols={"flag": flag}))
+        split = create_points(PointsConfig(count=100, cols={"flag": flag}, npartitions=2))
+        #
+        DatashaderRenderer(
+            single[single["flag"] == 1], DatashaderStyle(), plot_context
+        ).render()
+        DatashaderRenderer(split[split["flag"] == 1], DatashaderStyle(), plot_context).render()
+        #
+        first, second = (image.get_array() for image in plot_context.ax.images)
+        assert (first[..., 3] > 0).any()
+        np.testing.assert_array_equal(second, first)
+
+    def test_spreads_pixels_when_spread_is_set(self, points, plot_context):
+        """A spread renders strictly more opaque pixels than the same frame without it."""
+        DatashaderRenderer(points, DatashaderStyle(), plot_context).render()
+        DatashaderRenderer(points, DatashaderStyle(spread=2), plot_context).render()
+        #
+        plain, spread = (image.get_array()[..., 3] > 0 for image in plot_context.ax.images)
+        assert spread.sum() > plain.sum()
+
+    def test_computes_the_canvas_facts_once_across_repeated_renders(
+        self, points, plot_context, mocker
+    ):
+        """First render pays a single fused execution and caches both canvas facts."""
+        renderer = DatashaderRenderer(points, DatashaderStyle(), plot_context)
+        spy = mocker.spy(sp.dd, "compute")
+        #
+        renderer.render()
+        renderer.render()
+        pretty(renderer)
+        #
+        first, second = (image.get_array() for image in plot_context.ax.images)
+        assert spy.call_count == 1
+        assert renderer.n_points == 100
+        np.testing.assert_array_equal(second, first)
+
+    def test_draws_nothing_and_still_prints_when_the_selection_is_empty(
+        self, points, plot_context
+    ):
+        """An empty selection caches a zero count, draws nothing, and prints its placeholder."""
+        renderer = DatashaderRenderer(
+            points[points["genes"] == "missing"], DatashaderStyle(), plot_context
+        )
+        #
+        renderer.render()
+        #
+        assert renderer.n_points == 0
+        assert not plot_context.ax.images
+        assert "canvas_size: 'Data Extent'" in pretty(renderer)
+
+    @pytest.mark.parametrize(
+        "coords",
+        [
+            pytest.param([(4.0, 4.0), (4.0, 4.0)], id="single-point-extent"),
+            pytest.param([(4.0, 0.0), (4.0, 2.0)], id="collapsed-onto-one-x"),
+            pytest.param([(0.0, 4.0), (2.0, 4.0)], id="collapsed-onto-one-y"),
+        ],
+    )
+    def test_renders_when_the_element_extent_is_degenerate(self, plot_context, coords):
+        """A zero-width extent is padded so the element still draws into a positive range."""
+        points = PointsModel.parse(np.array(coords))
+        DatashaderRenderer(points, DatashaderStyle(), plot_context).render()
+        #
         image = plot_context.ax.images[0]
-        assert image.origin == origin
-        assert image.get_extent() == pytest.approx(expected_extent)
+        xmin, xmax, ymax, ymin = image.get_extent()
+        assert len(plot_context.ax.images) == 1
+        assert xmax > xmin
+        assert ymax > ymin
+        assert (image.get_array()[..., 3] > 0).any()
+
+    def test_materialises_a_classified_lazy_column_once_across_repeated_renders(
+        self, plot_context, mocker
+    ):
+        """A scheme'd points column is computed once and the fitted classes drawn twice."""
+        points = create_points(
+            PointsConfig(count=6, cols={"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+        )
+        style = DiscreteDatashaderStyle(column="score", scheme="quantiles", k=3)
+        renderer = DatashaderRenderer(points, style, plot_context)
+        spy = mocker.spy(sp.dd.Series, "compute")
+        #
+        renderer.render()
+        renderer.render()
+        #
+        assert spy.call_count == 1
+        assert len(plot_context.ax.images) == 2
+        np.testing.assert_allclose(style.bin_edges, [2.666667, 4.333333, 6.0], rtol=1e-6)
 
 
 class TestShapesRendererFactory:
-    """Validate renderer selection and shape key resolution behavior."""
+    """``resolve_renderer`` resolves the style, backend, and renderer for a shapes frame."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, sdata, plot_context):
+        """A factory bound to the fixture's ``test_shapes`` element and viewport."""
+        # pylint: disable=attribute-defined-outside-init
+        self.shapes = sdata["test_shapes"]
+        self.factory = partial(
+            ShapesRendererFactory,
+            handler=ShapesHandler.from_inputs(sdata, shapes="test_shapes"),
+            plot_context=plot_context,
+        )
 
     @pytest.mark.parametrize(
-        ("column_name", "expected"),
+        ("extra_columns", "expected_style"),
         [
-            ("lname", "annotations"),
-            ("cellid", "cells"),
-            ("cell_id", "cells"),
-            ("spot_id", "spots"),
-            (None, None),
+            pytest.param({"lname": ["x"]}, AnnoGeomsStyle, id="annotation-by-lname"),
+            pytest.param({"cellid": ["x"]}, CellsPointsGeomStyle, id="cells-by-cellid"),
+            pytest.param({"cell_id": ["x"]}, CellsPointsGeomStyle, id="cells-by-cell-id"),
+            pytest.param({"spot_id": ["x"]}, SpotsGeomStyle, id="spots-by-spot-id"),
+            pytest.param({}, PointsGeomStyle, id="no-id-column-plain-points"),
         ],
     )
-    def test_should_detect_shape_key_from_columns(
-        self, mock_sdata, plot_context, column_name, expected
+    def test_resolves_the_style_class_when_shape_id_columns_vary(
+        self, extra_columns, expected_style
     ):
-        """Factory should classify shape types from standard id columns."""
-        factory = _factory(mock_sdata, plot_context)
-        data = {"geometry": [Point(0.0, 0.0)]}
-        if column_name is not None:
-            data[column_name] = ["x"]
-        gdf = gpd.GeoDataFrame(data, geometry="geometry")
-        _, out_type = factory._get_shape_key(gdf)
-        assert out_type == expected
-
-    def test_should_resolve_default_annotation_column_when_unset(
-        self, mock_sdata, plot_context
-    ):
-        """Annotation shapes should default plotting column to lname."""
-        factory = _factory(mock_sdata, plot_context, style=ShapeStyle(column=None))
-        data = {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}
-        gdf = gpd.GeoDataFrame(data, geometry="geometry")
-        factory._resolve_column_for_shapes(gdf, "annotations")
-        assert factory.style.resolved_column == "lname"
-
-    def test_should_choose_datashader_backend_when_over_threshold(
-        self, mock_sdata, plot_context
-    ):
-        """Auto backend should resolve to datashader for large shape tables."""
-        style = ShapeStyle(backend="auto", datashader_threshold=1, column="value")
-        factory = _factory(mock_sdata, plot_context, style=style)
-        gdf = gpd.GeoDataFrame(
-            {
-                "value": [1.0, 2.0],
-                "geometry": [Point(0.0, 0.0), Point(1.0, 1.0)],
-            },
-            geometry="geometry",
+        """The factory classifies shapes by their standard id columns into typed styles."""
+        shapes = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], **extra_columns}, geometry="geometry"
         )
-        gdf.attrs = {"transform": {"global": Identity()}}
-        renderer = factory.resolve_renderer("test_shapes", gdf)
-        assert isinstance(renderer, DatashaderRender)
+        #
+        renderer = self.factory(style=ShapeStyle()).resolve_renderer("test_shapes", shapes)
+        #
+        assert isinstance(renderer.style, expected_style)
 
-    def test_should_return_none_when_selected_column_is_all_nan(
-        self, mock_sdata, plot_context
-    ):
-        """Factory should skip rendering when color column is all NA."""
-        style = ShapeStyle(column="value", backend="geopandas")
-        factory = _factory(mock_sdata, plot_context, style=style)
-        gdf = gpd.GeoDataFrame(
-            {"value": [pd.NA], "geometry": [Point(0.0, 0.0)]},
-            geometry="geometry",
+    def test_defaults_the_column_to_lname_when_shapes_are_annotations(self):
+        """Annotation shapes colour by their layer name unless a column is given."""
+        shapes = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}, geometry="geometry"
         )
-        out = factory.resolve_renderer("test_shapes", gdf)
-        assert out is None
+        #
+        renderer = self.factory(style=ShapeStyle(column=None)).resolve_renderer(
+            "test_shapes", shapes
+        )
+        #
+        assert renderer.style.resolved_column == "lname"
 
-
-def _with_column(sdata, name, series):
-    """Replace ``test_points`` with a copy carrying an extra column (dask drops attrs)."""
-    points = sdata["test_points"]
-    sdata["test_points"] = PointsModel.parse(
-        points.assign(**{name: series}),
-        transformations=get_transformation(points, get_all=True),
+    @pytest.mark.parametrize(
+        ("backend", "threshold", "expected_renderer"),
+        [
+            pytest.param("auto", 1, DatashaderRenderer, id="auto-over-threshold"),
+            pytest.param("auto", 100, GeometryRenderer, id="auto-under-threshold"),
+            pytest.param("geopandas", 1, GeometryRenderer, id="explicit-geopandas"),
+            pytest.param("datashader", 100, DatashaderRenderer, id="explicit-datashader"),
+        ],
     )
+    def test_resolves_the_renderer_when_backend_and_threshold_vary(
+        self, backend, threshold, expected_renderer
+    ):
+        """Auto picks datashader at the threshold; an explicit backend ignores it."""
+        style = ShapeStyle(backend=backend, datashader_threshold=threshold, column="score")
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert isinstance(renderer, expected_renderer)
 
+    def test_raises_when_the_backend_is_unsupported(self):
+        """Only geopandas, datashader, and auto resolve for shapes."""
+        factory = self.factory(style=ShapeStyle(backend="unknown", column="score"))
+        #
+        with pytest.raises(ValueError, match="Unsupported backend"):
+            factory.resolve_renderer("test_shapes", self.shapes)
 
-def _points_renderer(mock_sdata, plot_context, **handler_kwargs):
-    """Resolve the points renderer for ``test_points`` through the handler."""
-    points_handler = PointsHandler.from_inputs(
-        mock_sdata, points="test_points", **handler_kwargs
+    def test_drops_the_column_and_leaves_a_scheme_inert_when_a_colour_is_set(self):
+        """A style colour wins over the colour column, leaving a scheme nothing to classify."""
+        style = ShapeStyle(column="phenotype", color="red", scheme="quantiles")
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert renderer.style.resolved_column is None
+        assert renderer.style.color == "red"
+
+    def test_is_inert_when_a_scheme_has_no_column_to_classify(self):
+        """A scheme without a colour column resolves a renderer that colours by nothing."""
+        style = ShapeStyle(column=None, scheme="quantiles")
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert renderer.style.resolved_column is None
+
+    @pytest.mark.parametrize(
+        ("column", "declared", "categorical", "categories", "legend_cls"),
+        [
+            ("phenotype", None, True, ["a", "b"], DiscreteGeomLegend),
+            ("score", False, False, None, ContinuousGeomLegend),
+        ],
+        ids=["discrete-column", "declared-continuous-column"],
     )
-    panno = points_handler.get_points_tables()["test_points"]
-    factory = PointsRendererFactory(
-        points=points_handler, plot_context=plot_context, style=PointsStyle()
+    def test_resolves_column_facts_when_column_kind_varies(
+        self, column, declared, categorical, categories, legend_cls
+    ):
+        """The resolved style carries the column kind, its present categories, and legend."""
+        shapes = create_polygons(
+            CellPolygonConfig(count=4, cols={"phenotype": ["b", "a", "b", "a"]})
+        )
+        style = ShapeStyle(column=column, categorical=declared)
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", shapes)
+        #
+        assert renderer.style.resolved_column == column
+        assert renderer.style.categorical is categorical
+        assert renderer.style.categories == categories
+        assert renderer.style.legend_cls is legend_cls
+
+    @pytest.mark.parametrize(
+        "scheme",
+        [pytest.param(None, id="plain-column"), pytest.param("quantiles", id="scheme-column")],
     )
-    return factory.resolve_renderer("test_points", panno)
+    def test_returns_none_when_the_colour_column_is_all_null(self, scheme):
+        """A column with no values leaves nothing to colour by, classified or not."""
+        style = ShapeStyle(column="score", scheme=scheme)
+        #
+        renderer = self.factory(style=style).resolve_renderer(
+            "test_shapes", self.shapes.assign(score=np.nan)
+        )
+        #
+        assert renderer is None
+
+    def test_resolves_a_scheme_column_as_discrete_without_reading_its_values(self):
+        """A scheme'd column settles as discrete and keeps the given frame untouched."""
+        style = ShapeStyle(column="score", scheme="quantiles", k=3)
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert renderer.style.categorical is True
+        assert renderer.style.legend_cls is DiscreteGeomLegend
+        assert renderer.data is self.shapes
+        assert str(self.shapes["score"].dtype) == "float64"
+
+    def test_raises_the_named_error_for_a_non_numeric_scheme_column(self):
+        """A `scheme` on a non-numeric column raises before any data is read."""
+        shapes = create_polygons(
+            CellPolygonConfig(count=4, cols={"phenotype": ["a", "b", "c", "d"]})
+        )
+        factory = self.factory(style=ShapeStyle(column="phenotype", scheme="quantiles"))
+        #
+        with pytest.raises(SchemeNonNumericColumnError, match=r"phenotype.*quantiles"):
+            factory.resolve_renderer("test_shapes", shapes)
+
+    def test_warns_and_classifies_anyway_when_categorical_false_conflicts_with_scheme(
+        self, caplog
+    ):
+        """An explicit `categorical=False` alongside a scheme warns and resolves discrete."""
+        style = ShapeStyle(column="score", scheme="quantiles", k=3, categorical=False)
+        #
+        with caplog.at_level("WARNING", logger="sidus"):
+            renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert renderer.style.categorical is True
+        assert "'scheme' classifies 'score'" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("threshold", "expected_renderer", "expected_style"),
+        [
+            pytest.param(1, DatashaderRenderer, DiscreteDatashaderStyle, id="over-threshold"),
+            pytest.param(100, GeometryRenderer, CellsPolygonGeomStyle, id="under-threshold"),
+        ],
+    )
+    def test_routes_a_scheme_column_by_the_datashader_threshold(
+        self, threshold, expected_renderer, expected_style
+    ):
+        """A scheme routes like any discrete column: the threshold decides the backend."""
+        style = ShapeStyle(
+            column="score", scheme="quantiles", k=3, datashader_threshold=threshold
+        )
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_shapes", self.shapes)
+        #
+        assert isinstance(renderer, expected_renderer)
+        assert isinstance(renderer.style, expected_style)
 
 
 class TestPointsRendererFactory:
-    """Validate style resolution for dask points elements."""
+    """``resolve_renderer`` resolves the datashader style for a dask points frame."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, sdata, plot_context):
+        """A factory bound to the fixture's ``test_points`` element and viewport."""
+        # pylint: disable=attribute-defined-outside-init
+        self.points = sdata["test_points"]
+        self.factory = partial(
+            PointsRendererFactory,
+            handler=PointsHandler.from_inputs(sdata, points="test_points"),
+            plot_context=plot_context,
+        )
 
     @pytest.mark.parametrize(
         ("column", "expected_style"),
         [
-            pytest.param(None, "DatashaderStyle", id="no-column"),
-            pytest.param("x", "DatashaderStyle", id="continuous-column"),
-            pytest.param("instance_id", "DiscreteDatashaderStyle", id="few-unique-int-column"),
-            pytest.param("genes", "DiscreteDatashaderStyle", id="string-column"),
+            pytest.param(None, DatashaderStyle, id="no-column"),
+            pytest.param("x", DatashaderStyle, id="continuous-column"),
+            pytest.param("instance_id", DiscreteDatashaderStyle, id="few-unique-int-column"),
+            pytest.param("genes", DiscreteDatashaderStyle, id="categorical-column"),
         ],
     )
-    def test_resolves_datashader_style_when_column_varies(
-        self, mock_sdata, plot_context, column, expected_style
-    ):
-        """The style is discrete for string or few-unique columns and continuous otherwise."""
-        render = _points_renderer(mock_sdata, plot_context, column=column)
-        #
-        assert isinstance(render, DatashaderRender)
-        assert type(render.style).__name__ == expected_style
-        assert render.style.resolved_column == column
-        assert "global" in get_transformation(render.style.data, get_all=True)
-
-    def test_returns_none_when_selected_column_is_all_null(self, mock_sdata, plot_context):
-        """No renderer is created when the coloring column has no values."""
-        points = mock_sdata["test_points"]
-        _with_column(mock_sdata, "empty", points["x"] * np.nan)
-        #
-        render = _points_renderer(mock_sdata, plot_context, column="empty")
-        #
-        assert render is None
-
-
-class TestDatashaderRenderPoints:
-    """Validate rendering of dask points elements."""
-
-    @pytest.mark.parametrize("column", [None, "genes", "instance_id"])
-    def test_renders_image_when_column_varies(self, mock_sdata, plot_context, column):
-        """Rendering draws one image spanning the context bbox for any column type."""
-        render = _points_renderer(mock_sdata, plot_context, column=column)
-        raw_x = mock_sdata["test_points"]["x"].compute()
-        raw_y = mock_sdata["test_points"]["y"].compute()
-        plot_context.context.bbox = (min(raw_x), max(raw_x), min(raw_y), max(raw_y))
-        # default origin is "upper": row 0 (ymin) is drawn at the top slot
-        expected_extent = (min(raw_x), max(raw_x), max(raw_y), min(raw_y))
-        #
-        render.render()
-        #
-        assert len(plot_context.ax.images) == 1
-        np.testing.assert_allclose(plot_context.ax.images[0].get_extent(), expected_extent)
-        assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
-
-    def test_renders_transformed_coordinates_when_coordinate_system_is_scaled(
-        self, mock_sdata, plot_context
-    ):
-        """Points are transformed into the plotting coordinate system before shading."""
-        set_transformation(
-            mock_sdata["test_points"], Scale([10, 10], axes=("x", "y")), "scaled"
+    def test_resolves_the_datashader_style_when_column_varies(self, column, expected_style):
+        """Categorical or few-unique columns get the discrete style, others the continuous."""
+        renderer = self.factory(style=PointsStyle(column=column)).resolve_renderer(
+            "test_points", self.points
         )
-        raw_x = mock_sdata["test_points"]["x"].compute()
-        plot_context.context.coordinate_system = "scaled"
-        render = _points_renderer(mock_sdata, plot_context, coordinate_system="scaled")
         #
-        render.render()
-        #
-        np.testing.assert_allclose(render.style.data["x"].compute(), raw_x * 10)
-        assert len(plot_context.ax.images) == 1
+        assert isinstance(renderer, DatashaderRenderer)
+        assert isinstance(renderer.style, expected_style)
 
-    def test_drops_null_rows_when_column_has_missing_values(self, mock_sdata, plot_context):
-        """Rows with a null coloring value are removed before aggregation."""
-        points = mock_sdata["test_points"]
-        score = points["x"].where(points["instance_id"] > 0)
-        n_valid = int(score.notnull().sum().compute())
-        _with_column(mock_sdata, "score", score)
-        render = _points_renderer(mock_sdata, plot_context, column="score")
+    @pytest.mark.parametrize(
+        "declared", [pytest.param(None, id="discovered"), pytest.param(True, id="declared")]
+    )
+    def test_resolves_categories_in_value_order_when_discovered_or_declared(self, declared):
+        """Discovered or declared, the present categories come back sorted."""
+        style = PointsStyle(column="instance_id", categorical=declared)
         #
-        render.render()
+        renderer = self.factory(style=style).resolve_renderer("test_points", self.points)
         #
-        assert 0 < n_valid < 100
-        assert len(render.style.data.index) == n_valid
-        assert not render.style.data["score"].isnull().any().compute()
+        assert renderer.style.categories == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+    @pytest.mark.parametrize(
+        ("column", "expected_dtype"),
+        [
+            pytest.param("genes_anno", "string", id="string-column"),
+            pytest.param("instance_id", "int64", id="int-column"),
+        ],
+    )
+    def test_keeps_the_frame_and_its_dtype_when_resolving(self, column, expected_dtype):
+        """Resolution hands the renderer the given frame without retyping its column."""
+        renderer = self.factory(style=PointsStyle(column=column)).resolve_renderer(
+            "test_points", self.points
+        )
+        #
+        assert renderer.data is self.points
+        assert str(self.points[column].dtype) == expected_dtype
+
+    @pytest.mark.parametrize(
+        ("dtype", "categorical"),
+        [
+            pytest.param("float64", None, id="numeric"),
+            pytest.param("string", None, id="string"),
+            pytest.param("category", None, id="categorical-without-categories"),
+            pytest.param("float64", False, id="numeric-declared-continuous"),
+        ],
+    )
+    def test_returns_none_when_the_colour_column_is_all_null(self, dtype, categorical):
+        """A column with no values leaves nothing to colour by, so no renderer is built."""
+        points = create_points(
+            PointsConfig(count=100, cols={"empty": pd.Series([None] * 100, dtype=dtype)})
+        )
+        style = PointsStyle(column="empty", categorical=categorical)
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_points", points)
+        #
+        assert renderer is None
+
+    def test_returns_none_when_an_all_null_column_carries_declared_or_unknown_categories(self):
+        """Declared and unknown categories are not values: there is nothing to colour by."""
+        declared = create_points(
+            PointsConfig(
+                count=100,
+                cols={"empty": pd.Series([None] * 100, dtype=CategoricalDtype(["absent"]))},
+            )
+        )
+        unknown = self.points.assign(
+            empty=self.points["genes_anno"].where(self.points["x"].isnull()).astype("category")
+        )
+        #
+        for points in (declared, unknown):
+            resolved = self.factory(style=PointsStyle(column="empty")).resolve_renderer(
+                "test_points", points
+            )
+            assert resolved is None
+
+    def test_resolves_a_scheme_column_as_discrete_without_reading_its_values(self):
+        """A scheme'd points column settles as discrete and keeps the given frame untouched."""
+        points = create_points(PointsConfig(count=100, cols={"score": np.arange(100.0)}))
+        style = PointsStyle(column="score", scheme="quantiles", k=3)
+        #
+        renderer = self.factory(style=style).resolve_renderer("test_points", points)
+        #
+        assert isinstance(renderer, DatashaderRenderer)
+        assert isinstance(renderer.style, DiscreteDatashaderStyle)
+        assert renderer.data is points
+        assert str(points["score"].dtype) == "float64"

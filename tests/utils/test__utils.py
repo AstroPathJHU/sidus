@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+import dask.base
 import dask.dataframe as dd
 import numpy as np
 import pandas as pd
@@ -16,7 +17,6 @@ from sidus.utils._utils import (
     StratifiedSampler,
     _as_2d,
     _as_list,
-    _categorical_col_to_df,
     _column_to_category,
     _get_index_name,
     _get_std_label,
@@ -25,23 +25,61 @@ from sidus.utils._utils import (
     _is_seq,
     _parse_dataclass_fields,
     _series_to_category,
+    _unique_categories,
     zero_padded_dataframe,
 )
 
 
-class TestGetStdTitle:
-    """Tests for `_get_std_title`."""
+class TestGetStdLabelTitle:
+    """A label id and title normalization tests."""
 
-    def test_formats_title_from_underscored_string(self):
-        """Underscores become spaces and lowercase words are capitalized."""
-        assert _get_std_title("my_title") == "My Title"
-        assert _get_std_title("myTitle_ABC") == "myTitle ABC"
-        assert _get_std_title(123) == "123"
-        # The label id is normalized then joined with the extension.
+    def test_normalizes_label_and_appends_extension(self):
+        """Whitespace is trimmed, inner spaces become underscores, the extension is appended."""
         assert _get_std_label(" My Label ", "score") == "my_label_score"
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param("my_title", "My Title", id="underscored"),
+            pytest.param("myTitle_ABC", "myTitle ABC", id="mixed-case-preserved"),
+            pytest.param(123, "123", id="non-string"),
+        ],
+    )
+    def test_formats_title_when_input_varies(self, value, expected):
+        """Underscores become spaces; words already holding a capital letter are kept."""
+        assert _get_std_title(value) == expected
 
-class TestPythonUtils:
+
+class TestAs2d:
+    """Tests for `_as_2d`."""
+
+    @pytest.mark.parametrize(
+        ("arr", "expected"),
+        [
+            pytest.param(3, [3, 3], id="scalar"),
+            pytest.param([3], [3, 3], id="one-element-list"),
+            pytest.param([3, 4], [3, 4], id="two-element-list-passthrough"),
+        ],
+    )
+    def test_broadcasts_scalar_or_one_element_input_to_length_two(self, arr, expected):
+        """Scalar and 1-element inputs are repeated to length 2; 2-element inputs pass through."""
+        out = _as_2d(arr)
+
+        assert out.tolist() == expected
+        assert out.ndim == 1
+
+    def test_dtype_is_inferred_from_input_when_not_given(self):
+        """Without an explicit dtype, the output dtype matches the input."""
+        assert _as_2d([3]).dtype == np.asarray([3]).dtype
+
+    def test_dtype_argument_overrides_inferred_dtype(self):
+        """An explicit dtype is applied to the output array."""
+        out = _as_2d(3, dtype=float)
+
+        assert out.dtype == np.float64
+
+
+class TestSequenceUtils:
     """Tests for internal python helper functions."""
 
     @pytest.mark.parametrize(
@@ -91,36 +129,223 @@ class TestPythonUtils:
         """`allow_none` substitutes `[None]` for None or empty-sequence input."""
         assert _as_list(value, allow_none=allow_none) == expected
 
-    def test_converts_series_to_category(self):
-        """A non-categorical Series is converted to category dtype."""
-        out = _series_to_category(pd.Series(["a", "b", "a"]))
-        assert isinstance(out.dtype, pd.CategoricalDtype)
 
-        # An already-categorical Series is returned as-is.
-        series = pd.Series(["a", "b"]).astype("category")
-        assert _series_to_category(series) is series
+class TestSeriesToCategory:
+    """`_series_to_category` converts a Series, or a DataFrame column, to a categorical."""
 
-        # A DataFrame column selected by `col` is converted to category dtype.
-        df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
+    @pytest.mark.parametrize(
+        ("values", "categories", "as_string", "expected_categories", "expected_values"),
+        [
+            (["b", "a", "b"], None, True, ["a", "b"], ["b", "a", "b"]),
+            ([2, 1, 2], None, True, ["1", "2"], ["2", "1", "2"]),
+            ([2.0, 1.0], None, False, [1.0, 2.0], [2.0, 1.0]),
+            (["b", "a"], ["b", "a", "c"], True, ["b", "a", "c"], ["b", "a"]),
+            ([2, 1], [2, 1], True, ["2", "1"], ["2", "1"]),
+            ([2, 1], [2, 1], False, [2, 1], [2, 1]),
+        ],
+        ids=[
+            "strings-sorted",
+            "ints-stringified",
+            "floats-kept-numeric",
+            "explicit-order",
+            "explicit-ints-stringified",
+            "explicit-ints-kept-numeric",
+        ],
+    )
+    def test_converts_series_when_categories_and_as_string_vary(
+        self, values, categories, as_string, expected_categories, expected_values
+    ):
+        """Categories sort unless given; values stringify unless `as_string` is off."""
+        out = _series_to_category(
+            pd.Series(values), categories=categories, as_string=as_string
+        )
+
+        assert out.cat.categories.tolist() == expected_categories
+        assert out.tolist() == expected_values
+
+    @pytest.mark.parametrize(
+        ("ordered", "expected_categories"),
+        [
+            pytest.param(False, ["a", "b"], id="unordered-sorted"),
+            pytest.param(True, ["b", "a"], id="ordered-preserved"),
+        ],
+    )
+    def test_sorts_a_categorical_only_when_unordered(self, ordered, expected_categories):
+        """A categorical keeps its values and order flag; `categories` is ignored for it."""
+        series = pd.Series(pd.Categorical(["b", "a"], categories=["b", "a"], ordered=ordered))
+
+        out = _series_to_category(series, categories=["z"])
+
+        assert out.cat.categories.tolist() == expected_categories
+        assert out.tolist() == ["b", "a"]
+        assert out.cat.ordered is ordered
+
+    def test_selects_column_when_input_is_a_dataframe(self):
+        """A DataFrame input converts the column named by `col`; a dask frame stays lazy."""
+        df = pd.DataFrame({"x": ["a", "b"], "y": ["d", "c"]})
+        ddf = dd.from_pandas(df, npartitions=2)
+
         out = _series_to_category(df, col="y")
-        assert isinstance(out.dtype, pd.CategoricalDtype)
-        assert list(out) == ["c", "d"]
+        lazy = _series_to_category(ddf, col="y")
 
-        # Without `col`, the first DataFrame column is converted.
-        df = pd.DataFrame({"x": ["a", "b"], "y": ["c", "d"]})
-        out = _series_to_category(df)
-        assert list(out) == ["a", "b"]
+        assert out.cat.categories.tolist() == ["c", "d"]
+        assert out.tolist() == ["d", "c"]
+        assert isinstance(lazy, dd.Series)
+        assert isinstance(lazy.dtype, pd.CategoricalDtype)
+        assert lazy.compute().tolist() == ["d", "c"]
 
-        # The named column is cast to category dtype in place.
-        df = pd.DataFrame({"g": ["a", "b", "a"]})
-        _column_to_category(df, "g")
-        assert isinstance(df["g"].dtype, pd.CategoricalDtype)
+    @pytest.mark.parametrize("col", [None, "missing"], ids=["no-col", "unknown-col"])
+    def test_raises_when_dataframe_column_cannot_be_resolved(self, col):
+        """A DataFrame input needs `col` to name an existing column."""
+        with pytest.raises(ValueError, match="Column name must be provided"):
+            _series_to_category(pd.DataFrame({"x": ["a", "b"]}), col=col)
 
-        # A missing column name leaves the DataFrame unchanged.
-        df = pd.DataFrame({"g": ["a", "b"]})
-        _column_to_category(df, "missing")
-        assert list(df.columns) == ["g"]
-        assert not isinstance(df["g"].dtype, pd.CategoricalDtype)
+
+class TestColumnToCategory:
+    """`_column_to_category` converts a DataFrame column in place."""
+
+    def test_replaces_column_in_place_and_forwards_options(self):
+        """The named column is cast in place with the given categories; others are untouched."""
+        df = pd.DataFrame({"n": [2.0, 1.0], "v": [1, 2]})
+
+        _column_to_category(df, "n", categories=[2.0, 1.0], as_string=False)
+
+        assert df["n"].cat.categories.tolist() == [2.0, 1.0]
+        assert df["n"].tolist() == [2.0, 1.0]
+        assert df["v"].tolist() == [1, 2]
+
+    def test_raises_when_column_is_missing(self):
+        """A missing column raises instead of silently skipping the conversion."""
+        with pytest.raises(ValueError, match="it must exist"):
+            _column_to_category(pd.DataFrame({"g": ["a"]}), "missing")
+
+
+class TestIsDiscrete:
+    """`_is_discrete` classifies a column by dtype, then by cardinality."""
+
+    @pytest.fixture
+    def frame(self):
+        """Sixty rows with string, categorical, few-unique, and many-unique columns."""
+        return pd.DataFrame(
+            {
+                "text": ["b", None, "a", "b"] * 15,
+                "cat": pd.Categorical(["x", "y", "x", "y"] * 15),
+                "few": [1.0, 2.0, None, 1.0] * 15,
+                "many": np.arange(60.0),
+            }
+        )
+
+    @pytest.mark.parametrize(
+        ("col", "expected", "expected_n", "expected_n_dropna", "expected_categories"),
+        [
+            pytest.param("text", True, 3, 2, ["a", "b"], id="string-dtype"),
+            pytest.param("cat", True, 2, 2, ["x", "y"], id="categorical-dtype"),
+            pytest.param("few", True, 3, 2, [1.0, 2.0], id="few-unique-numeric"),
+            pytest.param("many", False, 60, 60, None, id="many-unique-numeric"),
+        ],
+    )
+    def test_classifies_column_by_dtype_then_cardinality(
+        self, frame, col, expected, expected_n, expected_n_dropna, expected_categories
+    ):
+        """Dtype then cardinality settle discreteness; nulls count unless dropped."""
+        assert _is_discrete(frame, col=col) is expected
+        assert _is_discrete(frame, col=col, return_n=True) == (expected, expected_n)
+        assert _is_discrete(
+            frame, col=col, return_n=True, return_categories=True, dropna=True
+        ) == (expected, expected_n_dropna, expected_categories)
+
+    def test_accepts_a_bare_series_with_dropna(self, frame):
+        """A Series input needs no `col`; `dropna` removes nulls before counting."""
+        assert _is_discrete(frame["few"], return_n=True, dropna=True) == (True, 2)
+
+    def test_computes_dask_graph_once_when_column_is_numeric(self, frame, mocker):
+        """A dask column computes only when numeric, once, with uniques capped at `nunique`."""
+        spy = mocker.spy(dask.base, "compute")
+        ddf = dd.from_pandas(frame, npartitions=2)
+        # dtype settles discreteness without executing the graph
+        assert _is_discrete(ddf, col="text") is True
+        assert _is_discrete(ddf, col="cat") is True
+        spy.assert_not_called()
+        # a numeric column resolves count and categories in one execution
+        discrete, count, categories = _is_discrete(
+            ddf, col="few", return_n=True, return_categories=True, dropna=True
+        )
+        assert (discrete, count, categories) == (True, 2, [1.0, 2.0])
+        assert spy.call_count == 1
+        # a continuous column reports at most `nunique` uniques and no categories
+        assert _is_discrete(
+            ddf, col="many", nunique=50, return_n=True, return_categories=True
+        ) == (False, 50, None)
+
+
+class TestUniqueCategories:
+    """`_unique_categories` returns present values in an order that ignores row layout."""
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(["b", "a", "c", "b"], ["a", "b", "c"], id="strings"),
+            pytest.param([3, 1, 2, 3], [1, 2, 3], id="integers"),
+        ],
+    )
+    def test_orders_values_by_value_when_row_layout_varies(self, values, expected):
+        """Forward, reversed, and any partition count give the same category order."""
+        frame = pd.DataFrame({"g": values})
+        layouts = [
+            frame,
+            frame.iloc[::-1],
+            dd.from_pandas(frame, npartitions=1),
+            dd.from_pandas(frame, npartitions=3),
+        ]
+
+        assert [_unique_categories(layout, "g") for layout in layouts] == [expected] * 4
+
+    def test_keeps_the_declared_order_when_the_series_is_categorical(self):
+        """A categorical series follows its dtype's category order, eagerly and lazily."""
+        series = pd.Series(pd.Categorical(["b", "a", "c"], categories=["c", "b", "a"]))
+
+        assert _unique_categories(series) == ["c", "b", "a"]
+        assert _unique_categories(dd.from_pandas(series, npartitions=2)) == ["c", "b", "a"]
+
+    def test_places_missing_values_last_unless_dropped(self):
+        """A missing value sorts last and `dropna` removes it."""
+        series = pd.Series([2.0, None, 1.0])
+        kept = _unique_categories(series)
+
+        assert kept[:2] == [1.0, 2.0]
+        assert np.isnan(kept[2])
+        assert _unique_categories(series, dropna=True) == [1.0, 2.0]
+
+    def test_caps_the_values_read_from_a_dask_series_at_the_limit(self):
+        """A dask series yields at most `limit` values; without one it reads them all."""
+        ddf = dd.from_pandas(pd.DataFrame({"g": np.arange(6)}), npartitions=2)
+
+        assert len(_unique_categories(ddf, "g", limit=4)) == 4
+        assert _unique_categories(ddf, "g") == [0, 1, 2, 3, 4, 5]
+
+
+class TestGetIndexName:
+    """Tests for `_get_index_name`."""
+
+    def test_returns_named_levels_of_pandas_multiindex(self):
+        """Only named MultiIndex levels are returned; unnamed levels are dropped."""
+        index = pd.MultiIndex.from_tuples([(1, "a")], names=["sample", None])
+        df = pd.DataFrame({"v": [1]}, index=index)
+
+        assert _get_index_name(df) == ["sample"]
+
+    def test_returns_dask_index_name(self):
+        """A Dask DataFrame's single index name is returned."""
+        df = pd.DataFrame({"v": [1, 2]}, index=pd.Index([0, 1], name="obs_id"))
+        ddf = dd.from_pandas(df, npartitions=1)
+
+        assert _get_index_name(ddf) == ["obs_id"]
+
+    def test_returns_geodataframe_index_name(self):
+        """A GeoDataFrame's index name is returned like any other pandas index."""
+        gdf = GeoDataFrame({"geometry": [Point(0, 0)]}, index=pd.Index([0], name="cell_id"))
+
+        assert _get_index_name(gdf) == ["cell_id"]
 
 
 @dataclass
@@ -217,95 +442,6 @@ class TestParseDataclassFields:
             _parse_dataclass_fields(object, {"name": "sample"})
 
 
-class TestIsDiscrete:
-    """Tests for `_is_discrete` on pandas and dask series."""
-
-    @pytest.mark.parametrize(
-        ("values", "expected"),
-        [
-            pytest.param(["a", "b", "a"], True, id="string"),
-            pytest.param([1, 2, 1, 2], True, id="few-unique-int"),
-            pytest.param(list(range(60)), False, id="many-unique-int"),
-        ],
-    )
-    @pytest.mark.parametrize("as_dask", [False, True], ids=["pandas", "dask"])
-    def test_returns_plain_bool_when_series_backend_varies(self, values, expected, as_dask):
-        """Categorical, string, or few-unique columns are discrete for pandas and dask."""
-        frame = pd.DataFrame({"col": values})
-        if as_dask:
-            frame = dd.from_pandas(frame, npartitions=2)
-        #
-        out = _is_discrete(frame["col"])
-        #
-        assert out is expected
-
-    def test_selects_column_from_dataframe_input(self):
-        """A DataFrame input uses the `col` argument to pick the evaluated column."""
-        values = list(range(60))
-        df = pd.DataFrame({"few": (values[:4] * 15)[:60], "many": values})
-
-        assert _is_discrete(df, col="few") is True
-        assert _is_discrete(df, col="many") is False
-
-
-class TestCategoricalColToDf:
-    """Tests for `_categorical_col_to_df`."""
-
-    def test_assigns_ndarray_input_directly(self):
-        """A raw ndarray is assigned to the DataFrame without categorization."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, np.array([1.0, 2.0, 3.0]))
-
-        assert list(df["color"]) == [1.0, 2.0, 3.0]
-        assert df["color"].dtype != "category"
-
-    def test_adds_discrete_series_as_category_column(self):
-        """A discrete Series is added as a categorical column."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, pd.Series(["a", "b", "a"]))
-
-        assert isinstance(df["color"].dtype, pd.CategoricalDtype)
-
-    def test_is_a_no_op_for_non_discrete_series(self):
-        """A non-discrete Series is not added as a column."""
-        df = pd.DataFrame({"x": [1, 2, 3]})
-
-        _categorical_col_to_df(df, pd.Series(range(60)), nunique=50)
-
-        assert "color" not in df.columns
-
-
-class TestAs2d:
-    """Tests for `_as_2d`."""
-
-    @pytest.mark.parametrize(
-        ("arr", "expected"),
-        [
-            pytest.param(3, [3, 3], id="scalar"),
-            pytest.param([3], [3, 3], id="one-element-list"),
-            pytest.param([3, 4], [3, 4], id="two-element-list-passthrough"),
-        ],
-    )
-    def test_broadcasts_scalar_or_one_element_input_to_length_two(self, arr, expected):
-        """Scalar and 1-element inputs are repeated to length 2; 2-element inputs pass through."""
-        out = _as_2d(arr)
-
-        assert out.tolist() == expected
-        assert out.ndim == 1
-
-    def test_dtype_is_inferred_from_input_when_not_given(self):
-        """Without an explicit dtype, the output dtype matches the input."""
-        assert _as_2d([3]).dtype == np.asarray([3]).dtype
-
-    def test_dtype_argument_overrides_inferred_dtype(self):
-        """An explicit dtype is applied to the output array."""
-        out = _as_2d(3, dtype=float)
-
-        assert out.dtype == np.float64
-
-
 class TestZeroPaddedDataframe:
     """Tests for `zero_padded_dataframe`."""
 
@@ -367,30 +503,6 @@ class TestZeroPaddedDataframe:
 
         assert out is df
         assert isinstance(out["group"].dtype, pd.CategoricalDtype)
-
-
-class TestGetIndexName:
-    """Tests for `_get_index_name`."""
-
-    def test_returns_named_levels_of_pandas_multiindex(self):
-        """Only named MultiIndex levels are returned; unnamed levels are dropped."""
-        index = pd.MultiIndex.from_tuples([(1, "a")], names=["sample", None])
-        df = pd.DataFrame({"v": [1]}, index=index)
-
-        assert _get_index_name(df) == ["sample"]
-
-    def test_returns_dask_index_name(self):
-        """A Dask DataFrame's single index name is returned."""
-        df = pd.DataFrame({"v": [1, 2]}, index=pd.Index([0, 1], name="obs_id"))
-        ddf = dd.from_pandas(df, npartitions=1)
-
-        assert _get_index_name(ddf) == ["obs_id"]
-
-    def test_returns_geodataframe_index_name(self):
-        """A GeoDataFrame's index name is returned like any other pandas index."""
-        gdf = GeoDataFrame({"geometry": [Point(0, 0)]}, index=pd.Index([0], name="cell_id"))
-
-        assert _get_index_name(gdf) == ["cell_id"]
 
 
 class TestStratifiedSamplerValidateGroupbyGroups:

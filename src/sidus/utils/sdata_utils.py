@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from re import compile as re_compile
 from re import escape as re_escape
 
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import DCONST, SIDUSCONST
 from sidus.utils._utils import _as_list
 
@@ -38,25 +39,18 @@ def _validate_lookup_element_input(
 ) -> None:
     """Validates the input to lookup element."""
     if label is None and sampleid is None:
-        msg = (
-            "Either element 'label' or 'sampleid' must "
-            f"be provided for lookup in '{element_name}'."
-        )
-        raise ValueError(msg)
+        msg = "Either element 'label' or 'sampleid' must be provided for lookup in %r."
+        raise SidusValueError(msg, element_name)
     #
     if label is not None and not isinstance(label, str):
-        msg = (
-            "Lookup element 'label' must be a string, got "
-            f"expected 'label' of '{label}' with type '{type(label)}'"
-        )
-        raise TypeError(msg)
+        argname = "label"
+        expected = "a string"
+        raise SidusTypeError(argname, expected, label)
     #
     if sampleid is not None and not isinstance(sampleid, (str, int)):
-        msg = (
-            "Lookup element 'sampleid' must be a string or int, got "
-            f"expected 'sampleid' of '{sampleid}' with type '{type(sampleid)}'"
-        )
-        raise TypeError(msg)
+        argname = "sampleid"
+        expected = "a string or int"
+        raise SidusTypeError(argname, expected, sampleid)
 
 
 def _validate_lookup_elements(
@@ -74,25 +68,24 @@ def _validate_lookup_elements(
         return output
     #
     if not output:
-        msg = (
-            "Could not find any matching elements for"
-            f" 'label': '{label}', 'sampleid': '{sampleid}' in '{element_name}'"
-        )
-        raise ValueError(msg)
+        msg = "Could not find any matching elements for 'label': %r, 'sampleid': %r in %r"
+        raise SidusValueError(msg, (label, sampleid, element_name))
     #
     if expected is True:
         return output
     #
     if not isinstance(expected, int):
-        msg = f"'expected' must be None, bool, or int, got '{type(expected)}'"
-        raise TypeError(msg)
+        argname = "expected"
+        expected_type = "None, bool, or int"
+        raise SidusTypeError(argname, expected_type, expected)
     #
     if len(output) != expected:
         msg = (
-            f"Expected '{expected}' elements, but found '{len(output)}' elements: "
-            f"{output} 'label': '{label}', 'sampleid': '{sampleid}' in '{element_name}'"
+            "Expected %r elements, but found %r elements: %r 'label': %r, 'sampleid': %r in %r"
         )
-        raise ValueError(msg)
+        raise SidusValueError(
+            msg, (expected, len(output), output, label, sampleid, element_name)
+        )
     #
     return output
 

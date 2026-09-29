@@ -25,6 +25,9 @@ class SpatialCONST:
     LABEL_NDIMS_2D: ClassVar[int] = 2
     LABEL_DIMS_3D: ClassVar[tuple[str, str, str]] = (Z, Y, X)
     LABEL_NDIMS_3D: ClassVar[int] = 3
+    SPATIAL_AXES: ClassVar[tuple[str, str, str]] = (Z, Y, X)
+    SPATIAL_NDIMS_ALLOW: ClassVar[tuple[int, int]] = (LABEL_NDIMS_2D, LABEL_NDIMS_3D)
+    """Spatial dimensionality supported for an image, excluding the channel dimension."""
     #
     IMAGE_DIMS_2D: ClassVar[tuple[str, str]] = (C, Y, X)
     NDIMS_2D: ClassVar[int] = 3
@@ -72,6 +75,7 @@ class ColorCONST:
     DEFAULT_FALLBACK_CMAP: ClassVar[str] = "cet_glasbey_dark"
     DEFAULT_CATEGORICAL: ClassVar[str] = "tab10"
     DEFAULT_CONTINUOUS: ClassVar[str] = "viridis"
+    NA_COLOR: ClassVar[tuple[float, float, float]] = (0.0, 0.0, 0.0)
     #
     R: ClassVar[str] = "r"
     G: ClassVar[str] = "g"
@@ -139,13 +143,14 @@ class QueryCONST:
     SELECT: ClassVar[str] = "select"
     WHERE: ClassVar[str] = "where"
     JOIN: ClassVar[str] = "join"
+    HOW: ClassVar[str] = "how"
     AGG: ClassVar[str] = "agg"
     DTYPE: ClassVar[str] = "dtype"
     ALIAS: ClassVar[str] = "alias"
     COLUMN: ClassVar[str] = "column"
     GROUPBY: ClassVar[str] = "groupby"
     #
-    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY)
+    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY, JOIN)
     """Clause names for the select clause keys.
 
     These will be replaced by the enums in ``expr`` when they are all implemented.

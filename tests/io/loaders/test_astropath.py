@@ -26,8 +26,8 @@ class TestLoadAstroPath:
         spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
 
         # element-wise checks: no tables, one annotation shape, no points
-        assert len(spatialobj.tables) == 0
-        assert len(spatialobj.points) == 0
+        assert not spatialobj.tables
+        assert not spatialobj.points
         #
         if test_path == "sampleid" and slideid is not None:
             assert "sampleid_1_annotations" not in spatialobj.shapes

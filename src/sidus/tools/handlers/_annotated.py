@@ -23,7 +23,7 @@ from sidus.tools.elements._request_parsers import _validate_table_name_consisten
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.tools.handlers._tables import TablesHandler
-from sidus.utils._spatial import BBox, bbox_from_points_model
+from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_model
 
 
 class AnnotatedHandler(DataHandlerBase):
@@ -142,8 +142,7 @@ class ShapesHandler(AnnotatedHandler):
             return
         #
         element: GeoDataFrame = self.get_element(element_id=element_id)
-        xmin, ymin, xmax, ymax = element.total_bounds
-        bbox = BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+        bbox = bbox_from_shapes_model(element)
         transforms = self.get_transformation(element_id, element_object=element)
         #
         bbox = transform_bbox(bbox, transforms)

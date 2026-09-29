@@ -1,14 +1,17 @@
-"""my conftest."""
+"""Helper functions for testing sidus.
 
-from collections.abc import Mapping
+Contains functions that setup specific use cases (`_translated_cs`, `_scaled_cs`), also
+set up to carry reusable assertions functions as needed, and carries deprecated functions
+which load data from disk (these are being phased out).
+"""
+
 from warnings import catch_warnings, simplefilter
 
 import awkward as ak
-import geopandas as gpd
 import numpy as np
-import pandas as pd
-import pytest
-from spatialdata import SpatialData
+from matplotlib.axes import Axes
+from matplotlib.collections import LineCollection
+from spatialdata.transformations import Scale, set_transformation
 from spatialdata.transformations._utils import _set_transformations
 from spatialdata.transformations.transformations import Affine
 from spatialdata_io import visium as visum_rna_io
@@ -18,44 +21,6 @@ from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
 from sidus.utils._tables import rename_table_with_sampleid
-from tests._data import ConfigSettings
-from tests._factories import (
-    AnnDataConfig,
-    PointsConfig,
-    PolygonConfig,
-    copy_and_update_anndata,
-    create_anndata,
-    create_points,
-    create_polygons,
-)
-
-
-def parametrize_with_names(argnames, argvalues, **kwargs):
-    """A helper function to parametrize tests with informative IDs.
-
-    This function allows you to provide a comma-separated string of argument
-    names (e.g., "arg1,arg2") and a list of argument values. It will generate
-    test IDs in the format "arg1:value1,arg2:value2" for each set of argument
-    values, making it easier to identify which test case corresponds to which
-    parameters when running tests.
-    """
-    # Split names into a list (e.g., "val,val2" -> ["val", "val2"])
-    names = [name.strip() for name in argnames.split(",")]
-
-    # Calculate total number of individual values we expect to process
-    # for the ID function (rows * columns)
-    names_consumable = names * len(argvalues)
-
-    def idfn(value):
-        # Pop the first name off the list to match the current value
-        argname = names_consumable.pop(0)
-        return f"{argname}:{value}"
-
-    # Only apply our custom ID function if the user didn't provide one
-    if "ids" not in kwargs:
-        kwargs["ids"] = idfn
-
-    return pytest.mark.parametrize(argnames, argvalues, **kwargs)
 
 
 def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: float = -5.0):
@@ -66,187 +31,32 @@ def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: f
     return image
 
 
-def _test_polygons(
-    sampleid="test", count=3, n_extra_samples=1, offset=0.0
-) -> gpd.GeoDataFrame:
-    """Create a GeoDataFrame with synthetic polygon geometries for testing.
+def _scaled_cs(element, *, cs: str = "scaled", sx: float = 10.0, sy: float = 10.0):
+    """Attach a Scale transform for a coordinate system, alongside existing transforms."""
+    set_transformation(element, Scale([sx, sy], axes=("x", "y")), cs)
+    return element
 
-    This is a backward-compatible wrapper around the factory function.
-    For new code, use create_polygons() from _factories directly.
 
-    Returns:
-        GeoDataFrame with geometry column and cell metadata columns.
+def assert_fills_match_outlines(ax: Axes, n_outlines: int | None = None) -> None:
+    """Assert the boundary outlines drawn on ``ax`` carry the RGBA of the polygon fills.
+
+    Compares the face colours of the first fill collection with the edge colours of the
+    first ``LineCollection`` once both have resolved their scalar mappables. When
+    ``n_outlines`` is given, that many outlines must have been drawn.
     """
-    sampleids = [sampleid] + [f"S_{i + 1}" for i in range(n_extra_samples)]
-    #
-    polygons = []
-    for i, sample in enumerate(sampleids):
-        config = PolygonConfig(
-            sampleid=sample, count=count, seed=ConfigSettings.DEFAULT_RANDOM_SEED
-        )
-        polygons.append(create_polygons(config, offset=float(i) + offset))
-    #
-    return pd.concat(polygons)
-
-
-def _mock_sdata(
-    image=None,
-    sampleid="test",
-    dtype="rna",
-    obs_cols: str | Mapping[str, list] = "total_counts",
-    *,
-    with_attrs=True,
-    n_cells=4,
-    n_extra_samples=1,
-    include_awkward=False,
-    points_table: bool = False,
-):
-    """Helper to create SpatialData with two tables, images, and one shape.
-
-    This function creates a SpatialData object with the following structure:
-        - One table with n_cells rows, containing specified obs_cols (default is
-          "total_counts").
-        - One mock table with the same number of rows and an additional column.
-          "another_column" that is pointed to the "dummy_shapes" region.
-        - One polygon shape GeoDataFrame with n_cells geometries.
-          The default columns are "sampleid", "cell_id", "phenotype", "immune", "region",
-          "geometry".
-        - A points Dask DataFrame with n_cells points, which can be used
-            for testing point-based analyses. Has the columns
-            "sampleid", "cell_id", "genes", "genes_anno", "instance_id", "x", "y".
-        - Optional image data if provided.
-        - Optional table annotating the points element, when `points_table` is True.
-
-    Args:
-        image: Optional image data to include in the SpatialData.
-        sampleid: Sample identifier for the data.
-        dtype: Data type for the table (default is "rna").
-        obs_cols: Column(s) to include in the table's obs. Can be a string or a
-            mapping of column names to values.
-        with_attrs: If True, update the SpatialData with sidus attributes.
-        n_cells: Number of cells (rows) in the table.
-        n_extra_samples: Number of extra samples to create in the polygon
-            shape and the table.
-        include_awkward: If True, include an awkward array in the table's obsm.
-        points_table: If True, add one extra table named
-            "<sampleid>_points_table" that annotates the points element via
-            its "instance_id" column (region "<sampleid>_points").
-    """
-    polygon_config = _test_polygons(
-        sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples
-    )
-    points_config = create_points(PointsConfig(sampleid=sampleid, count=100))
-    #
-    instance_ids = polygon_config.query("sampleid == @sampleid").index
-    #
-    table = create_anndata(
-        AnnDataConfig(
-            sampleid=sampleid,
-            dtype=dtype,
-            obs_cols=obs_cols,
-            n_cells=n_cells,
-            instance_ids=instance_ids.array,
-            with_attrs=with_attrs,
-            include_awkward=include_awkward,
-            regions=f"{sampleid}_shapes",
-        )
-    )
-    #
-    dummy = create_anndata(
-        AnnDataConfig(
-            sampleid="dummy",
-            dtype=dtype,
-            obs_cols={
-                "total_counts": [i * 5 for i in range(1, n_cells + 1)],
-                "regions": [f"{sampleid}_shapes"] * n_cells,
-                "another_column": np.arange(n_cells, dtype=float),
-            },
-            n_cells=n_cells,
-            instance_ids=instance_ids.array,
-            with_attrs=with_attrs,
-            regions="dummy_shapes",
-            include_awkward=include_awkward,
-        )
-    )
-    #
-    elements = {
-        f"{sampleid}_{dtype}": table,
-        "dummy": dummy,
-        f"{sampleid}_shapes": polygon_config,
-        "dummy_shapes": polygon_config.copy(),
-        f"{sampleid}_points": points_config,
-    }
-    if points_table:
-        elements[f"{sampleid}_points_table"] = create_anndata(
-            AnnDataConfig(
-                sampleid=sampleid,
-                dtype=dtype,
-                obs_cols=obs_cols,
-                n_cells=n_cells,
-                with_attrs=with_attrs,
-                regions=f"{sampleid}_points",
-                instance_key="instance_id",
-                instance_ids=list(range(n_cells)),
-                include_awkward=include_awkward,
-            )
-        )
-    if image is not None:
-        elements[f"{sampleid}_hires_image"] = image
-        elements[f"{sampleid}_lowres_image"] = image
-
-    _test_polygons(sampleid=sampleid, count=n_cells, n_extra_samples=n_extra_samples)
-    return SpatialData.init_from_elements(elements)
-
-
-def _mock_sdata_misaligned(
-    image=None,
-    sampleid="test",
-    sampleid_2="test_2",
-    dtype="rna",
-    obs_cols: str | Mapping[str, list] = "total_counts",
-    *,
-    n_cells=50,
-    n_extra_samples=1,
-):
-    """Adds a second table and shape to mock_sdata with misaligned shapes.
-
-    The shapes are misaligned with the table, meaning that the instance_key
-    in the shapes does not match the instance_key in the table.
-    """
-    sdata = _mock_sdata(
-        image=image,
-        sampleid=sampleid,
-        dtype=dtype,
-        obs_cols=obs_cols,
-        n_cells=n_cells,
-        n_extra_samples=n_extra_samples,
-    )
-    #
-    test_2_table = copy_and_update_anndata(
-        sdata[f"{sampleid}_{dtype}"],
-        AnnDataConfig(
-            sampleid=sampleid_2,
-            dtype=dtype,
-            n_cells=n_cells,
-            with_attrs=True,
-            instance_prefix=f"{sampleid_2}_spots_",
-            instance_key="spots_id",
-            regions=f"{sampleid_2}_shapes",
-        ),
-    )
-    #
-    test_2_shapes = sdata[f"{sampleid}_shapes"].copy()
-    test_2_shapes["spots_id"] = test_2_table.obs["spots_id"]
-    test_2_shapes = test_2_shapes.set_index("spots_id")
-    #
-    sdata[f"{sampleid_2}_{dtype}"] = test_2_table
-    sdata[f"{sampleid_2}_shapes"] = test_2_shapes
-    #
-    return sdata
+    __tracebackhide__ = True  # pylint: disable=unused-variable
+    for collection in ax.collections:
+        collection.update_scalarmappable()
+    fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+    outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
+    fill_colors, outline_colors = fills[0].get_facecolors(), outlines[0].get_edgecolors()
+    np.testing.assert_allclose(outline_colors, fill_colors)
+    if n_outlines is not None:
+        assert len(outline_colors) == n_outlines
 
 
 def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
-    """A spatial data object for pt15."""
+    """A spatial data object for pt15; phasing out."""
     sample_path = datafiles / sampleid
     #
     with catch_warnings():
@@ -266,7 +76,7 @@ def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):
 
 
 def load_astropath_plotting_sdata(sampleid, datafiles):
-    """Load astropath sdata object."""
+    """Load astropath sdata object; phasing out."""
     sample_path = datafiles / sampleid
     return io.load_astropath(
         1, sample_path, slideid=sampleid, image=True, cells_table=True, cells_boundaries=True
@@ -282,7 +92,7 @@ def preprocessed_sample(
     rank_groups=False,
     awkward_array=False,
 ):
-    """Load and preprocess the visium sample."""
+    """Load and preprocess the visium sample; phasing out."""
     sample_path = datafiles / sampleid
     sample = io.load_visium(sampleid, sample_path, datatype="rna")
     ext.preprocess(sample)

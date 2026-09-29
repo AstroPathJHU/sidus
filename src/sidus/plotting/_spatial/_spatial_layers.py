@@ -7,8 +7,10 @@ from typing import Any
 
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
-from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
+from sidus.plotting._spatial._images import ImageRenderer, ImageRendererFactory, ImageStyle
 from sidus.plotting._spatial._shapes_render import (
+    DatashaderRenderer,
+    GeometryRenderer,
     PointsRendererFactory,
     ShapesRendererFactory,
 )
@@ -26,7 +28,7 @@ class SpatialLayer:
     )
 
     def __init__(self) -> None:
-        self.renderers: dict[str, Any] = {}
+        self.renderers: dict[str, GeometryRenderer | DatashaderRenderer | ImageRenderer] = {}
         self.style: SpatialStyleBase = SpatialStyleBase()
 
     @abstractmethod
@@ -117,7 +119,7 @@ class ShapesLayer(SpatialLayer):
         shapes_kwargs: MutableMapping[str, Any] = MappingProxyType({}),
     ) -> None:
         super().__init__()
-        self.style = ShapeStyle.from_inputs(**legend_kwargs, **shapes_kwargs)
+        self.style = ShapeStyle.from_inputs(**{**legend_kwargs, **shapes_kwargs})
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""
@@ -152,14 +154,11 @@ class PointsLayer(SpatialLayer):
         self.style = PointsStyle.from_inputs(**points_kwargs)
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
-        """Helper method to resolve renderers for all images in the handler."""
-        #
+        """Helper method to resolve renderers for all points elements in the handler."""
         _renderer = self.get_renderer(ehandler, plot_context)
         points_data = ehandler.points.get_points_tables()
         #
         for element_id, panno in points_data.items():
-            if panno.head(n=1).empty:
-                continue
             render_cls = _renderer.resolve_renderer(element_id, panno)
             if render_cls is not None:
                 self.renderers[element_id] = render_cls

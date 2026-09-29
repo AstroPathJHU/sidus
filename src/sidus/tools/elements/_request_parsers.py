@@ -8,10 +8,11 @@ from typing import Any, ClassVar
 from spatialdata import SpatialData
 from spatialdata.models import get_table_keys
 
-from sidus.logging.exceptions import AnnotationTableLookupError
-from sidus.logging.exceptions._element_lookup import (
+from sidus.logging.exceptions import (
+    AnnotationTableLookupError,
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
+    SidusValueError,
 )
 from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
@@ -22,7 +23,6 @@ from sidus.tools.elements._elements import (
     ElementRequest,
     PointsElement,
     ShapesElement,
-    SpatialContext,
     TablesElement,
 )
 from sidus.tools.elements._request_set import ElementCandidate
@@ -112,8 +112,8 @@ class _ElementSelector:
             return list(possible_elements)
         #
         if strict and self.element_type is not None and element_type in self.element_type:
-            msg = f"Could not find any '{element_type}' elements in the SpatialData input."
-            raise ValueError(msg)
+            msg = "Could not find any '%s' elements in the SpatialData input."
+            raise SidusValueError(msg, (element_type,))
         #
         return []
 
@@ -172,11 +172,12 @@ class _ElementSelector:
             out.extend(self._safe_lookup_element(request, element_type=et, strict=False))
         #
         if self.strict and not out:
+            base = (request.element_id, request.sampleid)
             msg = (
-                f"Could not find any matching elements for 'label': '{request.element_id}', "
-                f"sampleid: '{request.sampleid}' in any element types."
+                "Could not find any matching elements for 'label': %r, "
+                "sampleid: %r in any element types."
             )
-            raise ValueError(msg)
+            raise SidusValueError(msg, base)
         #
         return out
 
@@ -188,29 +189,11 @@ class _ElementParser:
         self,
         sdata: SpatialData,
         element_type: DataElementType | None = None,
-        context: SpatialContext | None = None,
         *,
         strict: bool = False,
     ) -> None:
-        self.context = context or SpatialContext()
         self.sdata = sdata
         self._element_selector = _ElementSelector(sdata, element_type, strict=strict)
-
-    def _merge_configs(
-        self, element_type: DataElementType, candidate: ElementCandidate
-    ) -> dict[str, Any]:
-        """Merge configs with later sample/element precedence.
-
-        Configs follow selection precedence: sample-element, sample-base, element-wise,
-        then global. Spatial context is applied only to non-table elements.
-        """
-        if DataElementType.is_type(element_type, DataElementType.TABLES):
-            return candidate.merged_config
-        return {
-            "coordinate_system": self.context.coordinate_system,
-            "bbox": self.context.bbox,
-            **candidate.merged_config,
-        }
 
     def _is_not_table_dtype(
         self,
@@ -255,7 +238,7 @@ class _ElementParser:
         requests return ``None`` when query targets or dtype filters exclude the
         resolved table.
         """
-        merged = self._merge_configs(element_type, candidate)
+        merged = candidate.merged_config.copy()
         #
         if element_type == DataElementType.TABLES:
             if self._is_not_table_dtype(element_id, candidate, merged, element):

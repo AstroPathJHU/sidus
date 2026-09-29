@@ -8,6 +8,7 @@ from uuid import UUID
 from anndata import AnnData
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
+from sidus.logging.exceptions import SidusValueError
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._expr import Column
@@ -113,12 +114,12 @@ class ElementCandidate(BaseModel):
         spellings merged into a single plan -- so the highest-precedence level
         carrying one shadows the rest entirely.
         """
-        effective = [
+        effective_query = [
             (config.query, idx)
             for (idx, config) in zip(ConfigurationSource, self.candidate_configs, strict=True)
             if config.query
         ]
-        return effective[0] if effective else None
+        return effective_query[0] if effective_query else None
 
     def mark_query_attached(self, idx: ConfigurationSource, query: Query) -> None:
         """Record that this candidate stored a query on a final element."""
@@ -195,7 +196,7 @@ class ElementRequestSet(BaseModel):
             sample_string = ", ".join(sorted(str(sid) for sid in sample_ids))
             element_string = ", ".join(sorted(str(eid) for eid in element_ids))
             base = (sampleid, sample_string, element_string)
-            raise ValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE % base)
+            raise SidusValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE, base)
         #
         self._samples_sampleids = {r.sampleid for r in self.sample if r.sampleid is not None}
         self._candidates = defaultdict(list)
@@ -215,7 +216,7 @@ class ElementRequestSet(BaseModel):
                 continue
             #
             base = (sample.sampleid, [generic_request[sample.sampleid], sample])
-            raise ValueError(SAMPLE_BASELINE_MISMATCH % base)
+            raise SidusValueError(SAMPLE_BASELINE_MISMATCH, base)
         #
         generic_request.setdefault(None, ElementRequest())
         self._sample_defaults = generic_request
@@ -332,7 +333,7 @@ class ElementRequestSet(BaseModel):
         if not sets:
             sets = [e for e in elements if self._elements_match(e, sample, 2)]
         if len(sets) > 1:
-            raise ValueError(MULTIPLE_ELEMENT_MATCH % (sampleid, sets))
+            raise SidusValueError(MULTIPLE_ELEMENT_MATCH, (sampleid, sets))
         base = sets[0] if sets else ElementRequest()
         merged = self.merge(base, sample, sampleid=sampleid)
         self._add_candidate(merged, sample, base)
@@ -447,13 +448,20 @@ class ResolvedValidator:
     """A small class to encapsulate the valiation logic for resolved elements."""
 
     QUERIES_NO_ELEMENTS = "No elements were selected, but queries were requested: %s."
-
+    NO_ELEMENTS = (
+        "No elements were resolved for the requested element selector(s): %s. "
+        "Please check the element selector(s) and try again."
+    )
     MISSING_ELEMENTS = (
         "Could not find any matching elements for requested element "
-        "selectors: %s. The following requested selectors resolved "
+        "selector(s): %s. The following requested selectors resolved "
         "to at least one element: %s."
     )
     MISSING_QUERIES = "Some queries for requested elements were not resolved: %s."
+    MISSING_QUERY = (
+        "The query for the added element could not be resolved to an element. "
+        "Key: %r - query: %r."
+    )
 
     def __init__(self, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
         """Initialize the validator with a request set."""
@@ -463,51 +471,55 @@ class ResolvedValidator:
     def _format_missing_queries(self, missing: Sequence) -> str:
         """Format a list of missing queries into a human-readable string."""
         return "; ".join(
-            f"source input level:'{idx}' - resolution key:'{resolution_key!r}' "
-            f"- query keys:'{queries}'."
+            f"source input level:'{idx}' - source key:'{resolution_key!r}' "
+            f"- query: '{queries}'."
             for (idx, _), (resolution_key, queries) in missing
         )
 
-    def _validate_requested_elements(
-        self,
-        sampleid: str | None,
-        requested: (
-            Sequence[tuple[DataElementType | None, str | None, str | None, str | None]] | None
-        ),
-    ) -> None:
-        """Validate that explicit requested selectors resolved at least once."""
+    def _validate_queries_no_elements(self) -> None:
+        """Validate the condition where no elements were selected, but queries requested."""
         if any(self.request_set.candidate_query_index) and not any(
             self._resolved_keys.values()
         ):
             missing = self._format_missing_queries(
                 self.request_set.candidate_query_index.items()
             )
-            raise ValueError(self.QUERIES_NO_ELEMENTS % missing)
-        missing = tuple(key for key in requested if key not in self._resolved_keys[sampleid])
-        if not missing:
-            return
-        raise ValueError(self.MISSING_ELEMENTS % (missing, self._resolved_keys[sampleid]))
+            raise SidusValueError(self.QUERIES_NO_ELEMENTS, (missing,))
 
     def _iter_resolution_keys(
         self,
-    ) -> Generator[
-        tuple[
-            str | None,
-            tuple[tuple[DataElementType | None, str | None, str | None, str | None], ...],
-        ]
-    ]:
-        """Iterate over all candidates across samples."""
-        for sampleid, candidates in self.request_set.candidates.items():
-            yield (
-                sampleid,
-                tuple(
-                    dict.fromkeys(
-                        candidate.request.resolution_key
-                        for candidate in candidates
-                        if candidate.request.element_id is not None
-                    )
-                ),
-            )
+    ) -> Generator[tuple[DataElementType | None, str | None, str | None]]:
+        """Iterate across samples."""
+        for candidates in self.request_set.candidates.values():
+            for candidate in candidates:
+                if candidate.request.element_id is None:
+                    continue
+                element_type, element_id, _, name = candidate.request.resolution_key
+                yield (element_type, element_id, name)
+
+    def _validate_requested_elements(self) -> None:
+        """Validate that explicit requested selectors resolved at least once."""
+        resolved = {
+            (element_type, element_id, name)
+            for keys in self._resolved_keys.values()
+            for element_type, element_id, _, name in keys
+        }
+        missing = tuple(
+            dict.fromkeys(key for key in self._iter_resolution_keys() if key not in resolved)
+        )
+        if not missing:
+            return
+        if not resolved:
+            raise SidusValueError(self.NO_ELEMENTS, (missing,))
+        raise SidusValueError(self.MISSING_ELEMENTS, (missing, resolved))
+
+    def _iter_resolved_queries(
+        self,
+    ) -> Generator[tuple[ConfigurationSource, UUID], None, None]:
+        """Iter over all resolved queries across samples."""
+        for sample_candidates in self.request_set.candidates.values():
+            for candidate in sample_candidates:
+                yield from candidate.attached_query_index
 
     def _validate_queries(self) -> None:
         """Validate that attached field queries resolved to a final element.
@@ -516,29 +528,42 @@ class ResolvedValidator:
             ValueError: If any requested column/where query did not attach to
                 a resolved element.
         """
-        resolved_queries = {
-            token
-            for sample_candidates in self.request_set.candidates.values()
-            for candidate in sample_candidates
-            for token in candidate.attached_query_index
-        }
-        #
+        resolved = set(self._iter_resolved_queries())
+        requests = self.request_set.candidate_query_index
         missing = tuple(
-            (query, data)
-            for query, data in self.request_set.candidate_query_index.items()
-            if query not in resolved_queries
+            (query, data) for query, data in requests.items() if query not in resolved
         )
-        #
         if not missing:
             return
-        #
-        details = self._format_missing_queries(missing)
-        raise ValueError(self.MISSING_QUERIES % details)
+        raise SidusValueError(self.MISSING_QUERIES, (self._format_missing_queries(missing),))
 
     @classmethod
     def validate(cls, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
         """Validate that all requested elements and queries resolved at least once."""
         validator = cls(request_set, resolved_keys)
-        for sampleid, requested in validator._iter_resolution_keys():
-            validator._validate_requested_elements(sampleid, requested)
+        validator._validate_queries_no_elements()
+        validator._validate_requested_elements()
         validator._validate_queries()
+
+    def _missing_element_or_query(self, request: ElementRequest) -> None:
+        """Validate that a single resolved request produced at least one element."""
+        key = request.resolution_key
+        if not any(self._resolved_keys.values()):
+            raise SidusValueError(self.NO_ELEMENTS, (key,))
+        if not request.kwargs.query:
+            return
+        # if a query was added in the request, check that it resolved to an element
+        requested = (ConfigurationSource.ELEMENT, request.kwargs.query.source_token)
+        if not any(token == requested for token in self._iter_resolved_queries()):
+            raise SidusValueError(self.MISSING_QUERY, (request.resolution_key, requested))
+
+    @classmethod
+    def validate_requested_element(
+        cls,
+        request_set: ElementRequestSet,
+        resolved_keys: defaultdict,
+        new_request: ElementRequest,
+    ) -> None:
+        """Validate that a single resolved request produced at least one element."""
+        validator = cls(request_set, resolved_keys)
+        validator._missing_element_or_query(new_request)

@@ -6,21 +6,19 @@ from dataclasses import InitVar, asdict, dataclass, field, fields
 from types import MappingProxyType
 from typing import Any, Self
 
-import dask.dataframe as dd
 import matplotlib.pyplot as plt
 from cycler import Cycler, cycler
-from geopandas import GeoDataFrame
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.typing import ColorType
-from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.tools.query._expr import Expr
 from sidus.tools.query._query import Query
+from sidus.utils._spatial import BBox
 from sidus.utils._utils import _parse_dataclass_fields
 
 
@@ -47,34 +45,26 @@ class SpatialStyleBase:
             - For styling data shading properties in spatial plots.
     """
 
-    data: GeoDataFrame | DataArray | DataTree | dd.DataFrame = None
-    """
-    Field to hold data relevant to the style.
-
-    e.g. a GeoDataFrame for shape styles or a DataArray
-    for image styles.
-    """
     kwargs: dict[str, Any] = field(default_factory=dict)
     """
     Field defaults for the plotting style backend.
     """
 
     @classmethod
-    def from_inputs(cls, data: Any | None = None, **kwargs) -> Self:
+    def from_inputs(cls, **kwargs) -> Self:
         """Factory method to create a Style instance from user inputs.
 
         This method can be extended to include logic for resolving styles
         based on user-provided inputs, such as default values or style presets.
         """
         fld_kwargs = _parse_dataclass_fields(cls, kwargs)
-        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
-        _ = fld_kwargs.pop("resolved_column", None)
-        return cls(data=data, **fld_kwargs)
+        init_fields = [fld.name for fld in fields(cls) if not fld.init]
+        init_kwargs = {k: v for k, v in fld_kwargs.items() if k not in init_fields}
+        return cls(**init_kwargs)
 
     @classmethod
     def from_element(
         cls,
-        data: Any | None = None,
         element: BaseElement | None = None,
         style: Self | None = None,
         sub_key: str | None = None,
@@ -109,11 +99,7 @@ class SpatialStyleBase:
         merged_kwargs = cls._merge_dicts(
             style_dict, style_kwargs, element_kwargs, element_kwargs_in_style
         )
-        fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
-        data, fld_kwargs = cls._resolve_datakey(data, fld_kwargs)
-        _ = fld_kwargs.pop("resolved_column", None)
-        #
-        return cls(data=data, **fld_kwargs)
+        return cls.from_inputs(**merged_kwargs)
 
     @classmethod
     def from_style(cls, style: Self | None = None, **kwargs) -> Self:
@@ -130,10 +116,8 @@ class SpatialStyleBase:
         """
         style_dict = {} if style is None else style.style_update_kwargs()
         style_kwargs = style_dict.pop("kwargs", {})
-        #
         merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
         fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
-        #
         return cls(**fld_kwargs)
 
     def style_update_kwargs(self) -> dict[str, Any]:
@@ -141,33 +125,22 @@ class SpatialStyleBase:
         return {fld.name: getattr(self, fld.name) for fld in fields(self) if fld.init}
 
     @staticmethod
-    def _resolve_datakey(
-        data: Any | None, fld_kwargs: dict[str, Any]
-    ) -> tuple[Any | None, dict[str, Any]]:
-        #
-        fld_data = fld_kwargs.pop("data", None)
-        data = data if data is not None else fld_data
-        #
-        return data, fld_kwargs
-
-    @staticmethod
     def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
-        """Merge multiple dictionaries, giving precedence to earlier ones."""
+        """Merge multiple dictionaries, giving precedence to later ones."""
         out = {}
         #
         for config in dicts:
             if not config:
                 continue
             for key, value in config.items():
-                if key in ("where", "column", "query"):
-                    if (
-                        (isinstance(value, Query) and value.labels)
-                        or (isinstance(value, list | tuple) and value)
-                        or (isinstance(value, Expr) and value is not None)
-                    ):
-                        out[key] = value
-                elif value is not None:
-                    out[key] = value
+                if value is None:
+                    continue
+                if key in ("where", "column", "query") and (
+                    (isinstance(value, Query | list | tuple) and not value)
+                    or (isinstance(value, Expr) and value is None)
+                ):
+                    continue
+                out[key] = value
                 #
         return out
 
@@ -184,7 +157,7 @@ class SpatialStyleBase:
         valid_flds = {
             k: v
             for k, v in flds_dict.items()
-            if v is not None and not (isinstance(v, Mapping) and not v) and k != "data"
+            if v is not None and not (isinstance(v, Mapping) and not v)
         }
         #
         for idx, (fld, value) in enumerate(valid_flds.items()):
@@ -272,55 +245,37 @@ class FontSizeStyle:
             return
         #
         setter = getattr(ax, f"set_{element}", None)
-        element_text = getattr(ax, f"get_{element}", None)()
+        getter = getattr(ax, f"get_{element}", None)
+        if setter is None or getter is None:
+            return
         #
-        if setter is not None and element_text is not None:
-            setter(element_text, fontsize=fontsize, color=color)
+        setter(getter(), fontsize=fontsize)
+        if color is not None:
+            setter(getter(), color=color)
 
     def _handle_tick_fontsize(
         self,
         ax: Axes,
         tick_id: str,
         color: ColorType | None = None,
-        max_tick: int | None = None,
     ) -> None:
         """Handle setting font size for tick labels."""
         element = f"{tick_id}ticks"
         #
-        tick_min, tick_max = getattr(ax, f"get_{tick_id}lim")()
-        # invert if needed
-        if tick_max < tick_min:
-            tick_min, tick_max = tick_max, tick_min
-        # bound to max input
-        if max_tick is not None:
-            tick_max = max_tick
-        # bound to tick limits
-        ticks = [
-            tick for tick in getattr(ax, f"get_{element}")() if tick_min <= tick <= tick_max
-        ]
-        getattr(ax, f"set_{element}")(ticks)
-
         fontsize_key = self._used_for.get(element)
         fontsize = getattr(self, fontsize_key) if fontsize_key else None
 
-        if fontsize is None:
-            return
-        #
-        ax.tick_params(axis=tick_id, labelsize=fontsize, color=color)
+        if fontsize is not None:
+            ax.tick_params(axis=tick_id, labelsize=fontsize)
+        if color is not None:
+            ax.tick_params(axis=tick_id, labelcolor=color, color=color)
 
-    def handle_fontsizes(
-        self,
-        ax: Axes,
-        color: ColorType | None = None,
-        xmax_tick: int | None = None,
-        ymax_tick: int | None = None,
-    ) -> None:
+    def handle_fontsizes(self, ax: Axes, color: ColorType | None = None) -> None:
         """Set font sizes for all elements on the given axes."""
         for element in self._used_for:
             if element in ["xticks", "yticks"]:
                 tick_id = element[0]
-                max_tick = xmax_tick if tick_id == "x" else ymax_tick
-                self._handle_tick_fontsize(ax, tick_id, color=color, max_tick=max_tick)
+                self._handle_tick_fontsize(ax, tick_id, color=color)
             else:
                 self._set_fontsize(ax, element, color=color)
 
@@ -360,6 +315,12 @@ class SpatialFigure(SpatialStyleBase):
     """
     Layout setting for the figure.
     """
+
+    @property
+    def viewport_size(self) -> tuple[float, float]:
+        """Viewport size in pixels as ``(height, width)``."""
+        w, h = self.figsize
+        return (h * self.dpi, w * self.dpi)
 
     def create_figure(self) -> Figure:
         """Create a Matplotlib Figure with the specified style Style."""
@@ -441,9 +402,7 @@ class SpatialAxes(SpatialStyleBase):
         kwargs["fontsize"] = self.fontsize_style.fontsize
         return kwargs
 
-    def bounds_to_extent(
-        self, xmin: float, xmax: float, ymin: float, ymax: float
-    ) -> list[float]:
+    def bounds_to_extent(self, bbox: BBox) -> list[float]:
         """Convert bounding box to an extent for the current origin.
 
         Follows matplotlib ``imshow`` semantics: with ``origin="upper"`` row 0
@@ -454,19 +413,16 @@ class SpatialAxes(SpatialStyleBase):
         used for ``ax.set_ylim`` so rasters and vector geometries agree.
 
         Args:
-            xmin: Minimum x-coordinate of the bounding box.
-            xmax: Maximum x-coordinate of the bounding box.
-            ymin: Minimum y-coordinate of the bounding box.
-            ymax: Maximum y-coordinate of the bounding box.
+            bbox: The bounding box to convert to an extent.
 
         Returns:
             A list of ``[left, right, bottom, top]`` suitable for imshow extent
             and axis limits.
         """
         if self.origin == "upper":
-            return [xmin, xmax, ymax, ymin]
+            return [bbox.xmin, bbox.xmax, bbox.ymax, bbox.ymin]
         if self.origin == "lower":
-            return [xmin, xmax, ymin, ymax]
+            return [bbox.xmin, bbox.xmax, bbox.ymin, bbox.ymax]
         origin_error_msg = f"Invalid origin '{self.origin}'. Must be 'upper' or 'lower'."
         raise ValueError(origin_error_msg)
 
@@ -489,14 +445,25 @@ class LegendStyle(SpatialStyleBase):
         """
         return {"legend": self.legend, "legend_kwargs": self.kwargs}
 
+    def to_legend_kwds(self) -> dict[str, Any]:
+        """Convert to a dictionary of keyword arguments for legend display.
+
+        This method can be extended in specific Style subclasses to include
+        logic for converting style attributes into the appropriate format for
+        the plotting backend.
+        """
+        kwargs = {k: v for k, v in asdict(self).items() if k not in ["kwargs", "legend"]}
+        return {**kwargs, **self.kwargs}
+
 
 @dataclass
 class PlotContext:
     """Context for spatial plotting, coordinate system and bounding box."""
 
-    context: SpatialContext | None = None
+    context: SpatialContext = field(default_factory=SpatialContext)
     """
-    Resolved spatial context for elements selected.
+    Spatial context for elements selected.
+
     Includes coordinate system, bounding box, and total bounds.
     """
     ax: Axes | None = None
@@ -542,17 +509,68 @@ class PlotContext:
         self.legend_style = LegendStyle.from_inputs(**legend_kwargs)
         self.axes_style = SpatialAxes.from_inputs(**axes_kwargs)
 
-    @property
-    def viewport_size(self) -> tuple[float, float]:
-        """Compute the viewport size in pixels based on figure size and DPI.
-
-        Returns:
-            Tuple of (height, width) in pixels.
-        """
-        w, h = self.fig_style.figsize
-        dpi = self.fig_style.dpi
+    def _get_label_color(self) -> ColorType:
+        """Determine the label color based on figure facecolor."""
+        if self.axes_style.label_color is not None:
+            return self.axes_style.label_color
         #
-        return (h * dpi, w * dpi)
+        facecolor = self.fig_style.facecolor
+        return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
+
+    def handle_fontsizes(self) -> None:
+        """Set font sizes for all elements on the current axes."""
+        self.create_axes()
+        label_color = self._get_label_color()
+        self.axes_style.fontsize_style.handle_fontsizes(self.ax, color=label_color)
+
+    def toggle_axes_visibility(self) -> None:
+        """Toggle axes visibility based on the style setting."""
+        if self.axes_style.axes_visible:
+            self.ax.axis("on")
+        else:
+            self.ax.axis("off")
+
+    def create_axes(self) -> None:
+        """Create Matplotlib `Axes` for plotting, applying style settings."""
+        if self.ax is not None:
+            if self.figure is None:
+                self.figure = self.ax.figure
+                self.fig_style = SpatialFigure.from_figure(self.figure)
+            return
+        #
+        if self.figure is None:
+            self.figure = self.fig_style.create_figure()
+        #
+        self.ax = self.figure.add_subplot(111)
+
+    def set_axes_extent(self) -> None:
+        """Set the extent of the current axes."""
+        self.create_axes()
+        extent = self.axes_style.bounds_to_extent(self.context.bounds)
+        self.ax.set_xlim(extent[0], extent[1])
+        self.ax.set_ylim(extent[2], extent[3])
+
+    def set_axes(self, ax: Axes | None = None) -> None:
+        """Sets the Matplotlib `Axes` if provided as `ax` or `None` otherwise.
+
+        If an `Axes` is provided, it will be used for plotting, nothing is cleared the axes is
+        taken to be one that should be added to and managed externally. The figure is picked
+        up in :meth:`~.create_axes` which reads the figure from the axes if set.
+
+        If not provided, it sets `Axes` to `None` so that the :meth:`~.create_axes` method
+        can create a new `figure` and axes for plotting.
+        """
+        self.figure = None
+        self.ax = ax
+
+    def viewport_differs(self, ax: Axes | None, fig_kwargs: Mapping[str, Any]) -> bool:
+        """Whether an external axes' figure implies a different viewport size."""
+        if "figsize" in fig_kwargs or "dpi" in fig_kwargs:
+            return True
+        if ax is None:
+            return False
+        test = SpatialFigure.from_figure(ax.figure).viewport_size
+        return test != self.fig_style.viewport_size
 
     def update_styles(
         self,
@@ -567,58 +585,3 @@ class PlotContext:
             self.legend_style = LegendStyle.from_style(self.legend_style, **legend_kwargs)
         if axes_kwargs:
             self.axes_style = SpatialAxes.from_style(self.axes_style, **axes_kwargs)
-
-    def toggle_axes_visibility(self) -> None:
-        """Toggle axes visibility based on the style setting."""
-        if self.axes_style.axes_visible:
-            self.ax.axis("on")
-        else:
-            self.ax.axis("off")
-
-    def create_axes(self) -> None:
-        """Create Matplotlib Axes for plotting, applying style settings."""
-        if self.ax is not None:
-            if self.figure is None:
-                self.figure = self.ax.figure
-                self.fig_style = SpatialFigure.from_figure(self.figure)
-            return
-        #
-        if self.figure is None:
-            self.figure = self.fig_style.create_figure()
-        #
-        self.ax = self.figure.add_subplot(111)
-
-    def reset_axes(self, ax: Axes | None = None) -> None:
-        """Create a New Matplotlib Axes with the specified style Style."""
-        self.figure = None
-        self.ax = ax
-
-    def _get_label_color(self) -> ColorType:
-        """Determine the label color based on figure facecolor."""
-        if self.axes_style.label_color is not None:
-            return self.axes_style.label_color
-        #
-        facecolor = self.fig_style.facecolor
-        return "white" if facecolor in ["black", "#000000", (0.0, 0.0, 0.0)] else "black"
-
-    def handle_fontsizes(
-        self, xmax_tick: int | None = None, ymax_tick: int | None = None
-    ) -> None:
-        """Set font sizes for all elements on the current axes."""
-        self.create_axes()
-        label_color = self._get_label_color()
-        self.axes_style.fontsize_style.handle_fontsizes(
-            self.ax, color=label_color, xmax_tick=xmax_tick, ymax_tick=ymax_tick
-        )
-
-    def set_axes_extent(self) -> None:
-        """Set the extent of the current axes."""
-        self.create_axes()
-        extent = self.axes_style.bounds_to_extent(
-            self.context.bbox.xmin,
-            self.context.bbox.xmax,
-            self.context.bbox.ymin,
-            self.context.bbox.ymax,
-        )
-        self.ax.set_xlim(extent[0], extent[1])
-        self.ax.set_ylim(extent[2], extent[3])

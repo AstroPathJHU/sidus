@@ -110,3 +110,16 @@ class BaseStrEnumWithAlias(BaseStrEnum):
             f"Expected one of {formatted_members!r}."
         )
         raise ValueError(msg)
+
+
+class PlotBackend(BaseStrEnumWithAlias):
+    """Supported color export targets."""
+
+    GEOPANDAS = "geopandas", "to_geopandas"
+    DATASHADER = "datashader", "to_datashader"
+    BOKEH = "bokeh", "to_bokeh"
+    IMAGE = "image", "to_image_matrix"
+
+
+DATAFRAME_BACKENDS = (PlotBackend.GEOPANDAS, PlotBackend.DATASHADER, PlotBackend.BOKEH)
+"""plot backends that support dataframe-based plotting."""

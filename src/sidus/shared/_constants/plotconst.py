@@ -1,20 +1,10 @@
 """plotting constants for defaults and things."""
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import ClassVar
 
 import numpy as np
 import panel as pn
-
-
-class PlotBackend(StrEnum):
-    """Supported color export targets."""
-
-    GEOPANDAS = "geopandas"
-    DATASHADER = "datashader"
-    BOKEH = "bokeh"
-    IMAGE = "image"
 
 
 @dataclass
@@ -22,7 +12,10 @@ class SpatialPlotDefaults:
     """options for showing shapes."""
 
     FONTSIZE: ClassVar[int] = 6
-    CELLS_AS_POINTS_THRESHOLD: ClassVar[int] = 5000
+    CELLS_AS_POINTS_THRESHOLD: ClassVar[int] = 5_000
+    DATASHADER_THRESHOLD: ClassVar[int] = 5_000
+    MIN_EXTENT_PIXELS: ClassVar[int] = 2
+    DEGENERATE_EXTENT_EXPANDER: ClassVar[float] = 0.05
 
 
 @dataclass

@@ -6,8 +6,10 @@ from typing import Any
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
+from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
+from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
 class _SpatialPlotPrettify:
@@ -43,15 +45,20 @@ class _SpatialPlotPrettify:
 
     @staticmethod
     def repr_plot_settings(p: Any, coordinate_system: str, context: PlotContext) -> None:
-        """Print a string representation of the plot context."""
+        """Print a string representation of the plot context.
+
+        BBox is ``None`` when not provided, convert to "Global Extent" until
+        computed.
+        """
         _SpatialPlotPrettify.repr_with_ref(p, ref="Spatial Context")
         #
+        extent = "Global Extent" if context.context.bounds is None else context.context.bounds
         with p.indent(6):
             p.breakable()
             p.text(f"|- Coordinate System: '{coordinate_system}'")
             p.breakable()
             p.text("|- BBox: ")
-            p.pretty(context.context.bbox)
+            p.pretty(extent)
         #
         _SpatialPlotPrettify.repr_with_ref(p, ref="Settings")
         #
@@ -84,5 +91,25 @@ def _check_imvisible_deprecation(
         if not imvisible:
             return [et for et in elements_to_plot if et != DataElementType.IMAGES]
         if imvisible and DataElementType.IMAGES not in elements_to_plot:
-            elements_to_plot.append(DataElementType.IMAGES)
+            return [*elements_to_plot, DataElementType.IMAGES]
     return elements_to_plot
+
+
+def _get_spatial_context(
+    handler: DataHandlerBase | ElementRequest, spatial_context: SpatialContext
+) -> SpatialContext:
+    """Get the spatial context from the images handler or request.
+
+    Could be used instead of passing the spatial context in the PlotContext
+    to resolve it from the handler or request if not provided. Currently pending.
+    """
+    if spatial_context is None:
+        if isinstance(handler, DataHandlerBase):
+            spatial_context = handler.context
+        else:
+            msg = (
+                "Spatial context must be provided when using an ElementRequest "
+                "for images, as the context cannot be inferred from the request."
+            )
+            raise ValueError(msg)
+    return spatial_context

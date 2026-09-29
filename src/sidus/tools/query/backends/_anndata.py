@@ -882,8 +882,15 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         self._compiler = AnnDataCompiler(data, axis=axis)
 
     def _as_select(self, expr: Expr) -> Select:
-        """Extract the select expression from a general expression."""
-        return expr if isinstance(expr, Select) else Select.model_validate(expr)
+        """Extract the select expression from a general expression.
+
+        A plan carrying a relational join is refused here, so ``select_masks`` and
+        ``on_sampleid`` -- which compile clauses piecemeal rather than the whole plan --
+        never run one.
+        """
+        selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
+        self._compiler.refuse_join(selectable)
+        return selectable
 
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid``, when that is wanted.

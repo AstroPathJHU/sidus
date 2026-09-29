@@ -11,6 +11,7 @@ import dask.array as da
 import numpy as np
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import ImageDimensionalityError
 from sidus.shared._constants.dataconst import ColorShapes, SpatialCONST
 from sidus.utils._math import _deshear_affine
 from sidus.utils._utils import _as_2d
@@ -33,7 +34,8 @@ class ImageProperties:
         spacing: The spacing of the image (tuple of two floats).
         origin: The origin of the image.
         direction: The direction of the image (2x2 matrix).
-        ndim: The number of dimensions (default is 2).
+        ndim: The spatial dimensionality of the image, excluding any channel
+            dimension. Supported values are 2 and 3 (default is 2).
         shape: The pixel shape of the image, one entry per dimension.
         channels: The number of channels, or the channel coordinate values.
 
@@ -164,7 +166,7 @@ class ImageProperties:
             for i in dims
         ]
         #
-        ndim = image.ndim - 1
+        ndim = len(dims)
         #
         if np.allclose(np.array(origin), np.array([0.0] * ndim)):
             origin = [0.5] * ndim
@@ -179,6 +181,17 @@ class ImageProperties:
             channels = None
         #
         return cls(spacing, origin, ndim=ndim, shape=shape, channels=channels)
+
+    @property
+    def ndim(self) -> int:
+        """Get the spatial dimensionality of the image, excluding any channel dimension."""
+        return self.__ndim
+
+    @ndim.setter
+    def ndim(self, value: int) -> None:
+        if value not in SpatialCONST.SPATIAL_NDIMS_ALLOW:
+            raise ImageDimensionalityError(value)
+        self.__ndim = value
 
     @property
     def spacing(self) -> np.ndarray:

@@ -336,7 +336,8 @@ class AstroSample(PathUtils):
         )
         #
         sidus_logger.debug("column to cat")
-        _column_to_category(geoms_df, "sampleid")
+        if "sampleid" in geoms_df.columns:
+            _column_to_category(geoms_df, "sampleid")
         #
         sidus_logger.debug("shapes parser")
         sdata[shape_label] = ShapesModel.parse(

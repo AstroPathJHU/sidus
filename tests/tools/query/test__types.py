@@ -6,22 +6,22 @@ Covers value/alias resolution (shared with ``sidus.shared._enums``) and
 
 import pytest
 
-from sidus.tools.query._types import AggregateOperator, LogicalOperator, Operator
+from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
 
 class TestOperatorConstruction:
     """Every operator enum resolves strings, aliases, and members alike."""
 
-    def test_an_existing_member_resolves_to_itself(self):
+    def test_the_member_resolves_to_itself_when_passed_back_through_its_enum(self):
         """Passing a member back through its enum returns that member."""
         assert Operator(Operator.GT) is Operator.GT
 
     @pytest.mark.parametrize(
         "enum_cls",
-        [Operator, LogicalOperator, AggregateOperator],
-        ids=["comparison", "logical", "aggregate"],
+        [Operator, LogicalOperator, AggregateOperator, JoinType],
+        ids=["comparison", "logical", "aggregate", "join"],
     )
-    def test_every_member_resolves_from_both_spellings(self, enum_cls):
+    def test_every_member_resolves_when_spelled_as_value_alias_or_uppercase(self, enum_cls):
         """Each member answers to its value, its alias when it carries one, and uppercase.
 
         Asserted over the whole vocabulary rather than a sample, so adding a
@@ -48,8 +48,8 @@ class TestOperatorRejection:
 
     @pytest.mark.parametrize(
         "enum_cls",
-        [Operator, LogicalOperator, AggregateOperator],
-        ids=["comparison", "logical", "aggregate"],
+        [Operator, LogicalOperator, AggregateOperator, JoinType],
+        ids=["comparison", "logical", "aggregate", "join"],
     )
     def test_raises_a_vocabulary_error_when_the_operator_is_unknown(self, enum_cls):
         """An alias enum names the value and lists both spellings of every member."""
@@ -73,7 +73,9 @@ class TestIsLogical:
             pytest.param(Operator.BITWISE_AND, None, id="another-enums-member"),
         ],
     )
-    def test_islogical_resolves_or_declines(self, value, expected):
+    def test_islogical_resolves_the_member_when_recognized_and_declines_otherwise(
+        self, value, expected
+    ):
         """Unlike calling the enum, an unrecognized value is ``None``, not a raise.
 
         ``Operator.BITWISE_AND`` declines despite sharing the ``&`` alias: this

@@ -21,6 +21,7 @@ from sidus.utils._spatial import (
     _validate_transform_attrs,
     _validate_transforms,
     bbox_from_points_model,
+    bbox_from_shapes_model,
 )
 
 
@@ -162,9 +163,9 @@ class TestValidateCoordinateSystemConsistency:
         )
         assert result == "cs1"
 
-    def test_elements_none_scans_all_element_types(self, mock_sdata_image):
+    def test_elements_none_scans_all_element_types(self, sdata_image):
         """`elements=None` scans images, labels, shapes, and points, not tables."""
-        assert _validate_coordinate_system_consistency(mock_sdata_image, None) == "global"
+        assert _validate_coordinate_system_consistency(sdata_image, None) == "global"
 
     def test_should_return_list_for_multiple_common_coordinate_systems(self):
         """Multiple shared, non-`global` coordinate systems return a sorted list."""
@@ -369,6 +370,96 @@ class TestBboxFromPointsModel:
         ddf = dd.from_pandas(df, npartitions=1)
         with pytest.raises(ValueError, match="None of the requested axes"):
             bbox_from_points_model(ddf)
+
+
+class TestBboxFromPointsModelWithCounts:
+    """Tests for the fused bounds-and-count entry point of `bbox_from_points_model`."""
+
+    @staticmethod
+    def _frame() -> dd.DataFrame:
+        """Points whose ``value`` column is null exactly where x or y is extreme."""
+        df = pd.DataFrame(
+            {
+                "x": [0.0, 1.0, 5.0, 9.0],
+                "y": [0.0, 2.0, 8.0, 9.0],
+                "value": [np.nan, 1.0, 2.0, np.nan],
+            }
+        )
+        return dd.from_pandas(df, npartitions=2)
+
+    def test_should_return_bounds_and_row_count_in_one_pass(self, mocker):
+        """`with_counts` adds the row count without adding a second graph execution."""
+        plain = bbox_from_points_model(self._frame())
+        spy = mocker.spy(sp.dd, "compute")
+
+        bbox, count = bbox_from_points_model(self._frame(), with_counts=True)
+
+        assert bbox == plain
+        assert count == 4
+        assert spy.call_count == 1
+
+    def test_should_restrict_bounds_and_count_to_non_null_column_rows(self):
+        """A `column` filters both halves of the fused pass to its non-null rows."""
+        bbox, count = bbox_from_points_model(self._frame(), with_counts=True, column="value")
+
+        assert bbox == BBox(ymin=2.0, ymax=8.0, xmin=1.0, xmax=5.0)
+        assert count == 2
+
+    @pytest.mark.parametrize("column", [None, "value"])
+    def test_should_return_an_empty_bbox_and_zero_count_when_no_rows_match(self, column):
+        """An empty selection reports no extent at all rather than degenerate bounds."""
+        df = pd.DataFrame({"x": [], "y": [], "value": []}, dtype=float)
+        ddf = dd.from_pandas(df, npartitions=1)
+
+        bbox, count = bbox_from_points_model(ddf, with_counts=True, column=column)
+
+        assert bbox == BBox()
+        assert count == 0
+
+
+class TestBboxFromShapesModel:
+    """Tests for `bbox_from_shapes_model`."""
+
+    @staticmethod
+    def _shapes_frame() -> gpd.GeoDataFrame:
+        """Two unit squares, the far one carrying a null ``value``."""
+        near = Polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
+        far = Polygon([(4.0, 4.0), (5.0, 4.0), (5.0, 5.0), (4.0, 5.0)])
+        return gpd.GeoDataFrame(
+            {"geometry": [near, far], "value": [1.0, np.nan]}, geometry="geometry"
+        )
+
+    def test_should_compute_bbox_spanning_every_geometry(self):
+        """The plain form spans the union of all geometries."""
+        assert bbox_from_shapes_model(self._shapes_frame()) == BBox(
+            ymin=0.0, ymax=5.0, xmin=0.0, xmax=5.0
+        )
+
+    def test_should_return_bounds_and_shape_count_when_with_counts(self):
+        """`with_counts` adds the geometry count and leaves the bounds unchanged."""
+        bbox, count = bbox_from_shapes_model(self._shapes_frame(), with_counts=True)
+
+        assert bbox == BBox(ymin=0.0, ymax=5.0, xmin=0.0, xmax=5.0)
+        assert count == 2
+
+    def test_should_restrict_bounds_and_count_to_non_null_column_rows(self):
+        """A `column` drops the null-valued geometry from both halves."""
+        bbox, count = bbox_from_shapes_model(
+            self._shapes_frame(), with_counts=True, column="value"
+        )
+
+        assert bbox == BBox(ymin=0.0, ymax=1.0, xmin=0.0, xmax=1.0)
+        assert count == 1
+
+    def test_should_return_an_empty_bbox_and_zero_count_when_no_rows_match(self):
+        """Non-finite total bounds report no extent at all rather than NaN bounds."""
+        gdf = self._shapes_frame()
+        gdf["value"] = np.nan
+
+        bbox, count = bbox_from_shapes_model(gdf, with_counts=True, column="value")
+
+        assert bbox == BBox()
+        assert count == 0
 
 
 class TestGetBboxEdges:

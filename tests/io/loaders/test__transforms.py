@@ -11,6 +11,13 @@ from sidus.io.loaders._transforms import (
     _normalize_transform_parameters,
     validate_transform_dict,
 )
+from tests._factories import create_axes
+
+
+@pytest.fixture
+def axes2d():
+    """Create standard 2D axes configuration for testing."""
+    return create_axes()
 
 
 class TestNormalizeTransformParameters:
@@ -99,10 +106,10 @@ class TestValidateTransformDict:
         with pytest.raises(ValueError, match="Must provide either `image` or `axes`"):
             validate_transform_dict(axes=None, image=None)
 
-    def test_with_image_infers_axes(self, mock_image, mock_image_properties_axes):
+    def test_with_image_infers_axes(self, image):
         """Test axes inferred from image."""
-        axs = mock_image_properties_axes
-        result = validate_transform_dict(image=mock_image, transform={"type": "identity"})
+        axs = create_axes()
+        result = validate_transform_dict(image=image, transform={"type": "identity"})
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"
         #
@@ -112,9 +119,9 @@ class TestValidateTransformDict:
         ngff_result = _get_transformations_from_ngff_dict([result])
         assert ngff_result is not None
 
-    def test_with_displacement(self, mock_image, mock_image_properties_axes):
+    def test_with_displacement(self, image):
         """Test axes inferred from image."""
-        axs = mock_image_properties_axes
+        axs = create_axes()
         transform = {
             "type": "displacements",
             "path": "transforms/field.zarr",
@@ -122,7 +129,7 @@ class TestValidateTransformDict:
             "output": "deformed",
         }
         result = validate_transform_dict(
-            image=mock_image, transform=transform, reference_path="/test/test.zarr"
+            image=image, transform=transform, reference_path="/test/test.zarr"
         )
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "deformed"

@@ -16,7 +16,7 @@ runs:
   using: 'composite'
   steps:
     - name: Free up disk space (Linux)
-      if: runner.os == 'Linux'
+      if: ${{ runner.os == 'Linux' }}
       shell: bash
       run: |
         echo "Disk before cleanup:"
