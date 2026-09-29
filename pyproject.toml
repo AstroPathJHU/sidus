@@ -98,6 +98,7 @@ filterwarnings = [
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
     'ignore:Support for Awkward Arrays is currently experimental', # anndata, obsm ragged fields
+    'ignore:GeoSeries.notna', # geopandas, notna on a series holding empty geometries
 ]
 log_cli = true
 log_cli_level = "INFO"
