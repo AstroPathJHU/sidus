@@ -67,6 +67,16 @@ class SpatialObjectStyle(SpatialStyleBase):
 
     For example, `pct` for `"percentiles"`.
     """
+    scheme_labels: Literal["ranges", "classes"] = "ranges"
+    """
+    How a `scheme`'d column's legend labels each class.
+
+    `"ranges"`, the default, labels every class with the classifier's numeric
+    range text, matching `geopandas`. `"classes"` labels every class with its
+    bare class id instead. Both modes label every class, including one with no
+    observations, and change legend text only: category order, codes, and the
+    colour any observation receives are identical in both modes.
+    """
     cmap: ColorInputType | None = None
     """
     Colormap for coloring shape elements.
@@ -481,7 +491,12 @@ class GeomStyle(ShapeStyle):
         kwargs = super().to_kwargs()
         legend_kwds = self.legend_kwds
         if self.range_labels is not None:
-            legend_kwds = {**legend_kwds, "labels": self.range_labels}
+            labels = (
+                self.range_labels
+                if self.scheme_labels == "ranges"
+                else [str(class_id) for class_id in range(len(self.range_labels))]
+            )
+            legend_kwds = {**legend_kwds, "labels": labels}
         kwargs.update(
             {
                 "alpha": self.alpha,

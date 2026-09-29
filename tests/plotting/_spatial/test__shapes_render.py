@@ -18,6 +18,7 @@ from shapely.geometry import Point
 from spatialdata.models import PointsModel
 
 from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -38,6 +39,7 @@ from sidus.plotting._spatial._shapes_styles import (
     ShapeStyle,
     SpotsGeomStyle,
 )
+from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
@@ -284,6 +286,60 @@ class TestGeometryRenderer:
         #
         expected = mapclassify.classify(np.asarray(scores), "equalinterval", k=4)
         np.testing.assert_allclose(style.bin_edges, expected.bins)
+
+    @pytest.mark.parametrize(
+        ("scheme_labels", "expect_bare_ids"),
+        [
+            pytest.param("ranges", False, id="ranges-read-boundary-text"),
+            pytest.param("classes", True, id="classes-read-bare-ids"),
+        ],
+    )
+    def test_labels_the_legend_by_scheme_labels_mode(
+        self, plot_context, scheme_labels, expect_bare_ids
+    ):
+        """`scheme_labels` selects range text or bare class ids for the drawn legend."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        style = GeomStyle(
+            column="score",
+            scheme="quantiles",
+            k=3,
+            scheme_labels=scheme_labels,
+            legend=True,
+            legend_cls=DiscreteGeomLegend,
+        )
+        expected = mapclassify.classify(np.asarray(scores), "quantiles", k=3)
+        #
+        GeometryRenderer(shapes, style, plot_context).render()
+        #
+        legend_labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
+        expected_labels = (
+            [str(class_id) for class_id in range(expected.k)]
+            if expect_bare_ids
+            else expected.get_legend_classes()
+        )
+        assert legend_labels == expected_labels
+
+    def test_keeps_identical_facecolors_across_label_modes(self):
+        """Switching `scheme_labels` changes legend text only, never a drawn colour."""
+        scores = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        shapes = create_polygons(CellPolygonConfig(count=6, cols={"score": scores}))
+        facecolors = []
+        for scheme_labels in ("ranges", "classes"):
+            context = PlotContext(
+                context=SpatialContext(
+                    coordinate_system="global", bbox=BBox.from_input((0.0, 2.0, 0.0, 2.0))
+                )
+            )
+            context.create_axes()
+            style = GeomStyle(
+                column="score", scheme="quantiles", k=3, scheme_labels=scheme_labels
+            )
+            GeometryRenderer(shapes, style, context).render()
+            fills = [c for c in context.ax.collections if not isinstance(c, LineCollection)]
+            facecolors.append(fills[0].get_facecolors())
+        #
+        np.testing.assert_array_equal(facecolors[0], facecolors[1])
 
 
 class TestDatashaderRendererShapes:

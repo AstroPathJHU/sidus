@@ -209,6 +209,7 @@ class TestSpatialObjectStyleScheme:
         assert style.scheme is None
         assert style.k is None
         assert not style.classification_kwds
+        assert style.scheme_labels == "ranges"
 
     @pytest.mark.parametrize(
         "style_cls",
@@ -216,10 +217,16 @@ class TestSpatialObjectStyleScheme:
     )
     def test_shapes_and_points_styles_both_declare_scheme_options(self, style_cls):
         """Both shapes and points styles inherit the promoted scheme options."""
-        style = style_cls(scheme="quantiles", k=4, classification_kwds={"pct": [50, 100]})
+        style = style_cls(
+            scheme="quantiles",
+            k=4,
+            classification_kwds={"pct": [50, 100]},
+            scheme_labels="classes",
+        )
         assert style.scheme == "quantiles"
         assert style.k == 4
         assert style.classification_kwds == {"pct": [50, 100]}
+        assert style.scheme_labels == "classes"
 
 
 class TestShapeStyle:
@@ -308,6 +315,26 @@ class TestGeomStyle:
         assert "scheme" not in kwargs
         assert kwargs["legend_kwds"]["labels"] == style.range_labels
         assert "labels" not in style.legend_kwds
+
+    @pytest.mark.parametrize(
+        ("scheme_labels", "expected"),
+        [
+            pytest.param("ranges", None, id="ranges-use-range-labels"),
+            pytest.param("classes", ["0", "1", "2"], id="classes-use-bare-ids"),
+        ],
+    )
+    def test_dumps_the_labels_scheme_labels_selects_into_legend_kwds(
+        self, scheme_labels, expected
+    ):
+        """`scheme_labels` chooses range text or bare class ids in the kwargs dump."""
+        style = GeomStyle(column="score", scheme="quantiles", k=3, scheme_labels=scheme_labels)
+        frame = gpd.GeoDataFrame(
+            {"score": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]},
+            geometry=[Point(i, i) for i in range(6)],
+        )
+        style.resolve_values(frame)
+        #
+        assert style.to_kwargs()["legend_kwds"]["labels"] == (expected or style.range_labels)
 
 
 class TestPointsGeomStyle:
