@@ -125,7 +125,7 @@ class ColorSelector:
 
     @staticmethod
     def _unique_hex(
-        colors: Sequence[ColorType | np.ndarray] | None,
+        colors: list[ColorType | np.ndarray] | None,
     ) -> set[str]:
         """Convert colors to a set of unique lowercase hex strings."""
         if len(colors) == 0:
@@ -134,7 +134,7 @@ class ColorSelector:
 
     @staticmethod
     def _colors_to_lab(
-        colors: Sequence[ColorType | np.ndarray] | None,
+        colors: list[ColorType | np.ndarray] | None,
     ) -> np.ndarray:
         """Convert colors to LAB color space."""
         if len(colors) == 0:
@@ -146,7 +146,7 @@ class ColorSelector:
     def _valid_cmap_hex_colors(
         self,
         fallback_cmap: str | None = None,
-        base_colors: Sequence[ColorType | np.ndarray] | None = None,
+        base_colors: list[ColorType | np.ndarray] | None = None,
     ) -> list[str]:
         """Return hex colors from ``cmap``, excluding defaults."""
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
@@ -167,12 +167,12 @@ class ColorSelector:
 
     def select_distinct_colors(
         self,
-        n_colors: int | None = 3,
-        cmap: list[ColorType | np.ndarray] | str | None = None,
+        n_colors: int = 3,
+        cmap: Sequence[ColorType | np.ndarray] | str | None = None,
         fallback_cmap: str | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
     ) -> list[str]:
         """Select distinct hex colors from a colormap."""
-        selected = cmap if cmap is not None else []
+        selected = [] if cmap is None else list(cmap)
         selected_lab = self._colors_to_lab(selected)
         candidate_colors = self._valid_cmap_hex_colors(fallback_cmap, selected)
         #
@@ -404,7 +404,11 @@ class ColorMapNormalizer:
 
     def to_datashader(
         self,
-    ) -> Mapping[str, tuple[int, int, int]] | list[tuple[int, int, int]] | mcolors.Colormap:
+    ) -> (
+        Mapping[str | int | float, tuple[int, int, int]]
+        | list[tuple[int, int, int]]
+        | mcolors.Colormap
+    ):
         """Export a color map for Datashader."""
         return self._continuous_colormap() or self._normalize().wrapped_int_rgb
 
@@ -422,11 +426,11 @@ class DataFrameColorMapNormalizer:
 
     def __init__(
         self,
-        cmap: ColorInputType | None = None,
-        present_cats: Sequence[str | int | float] | None = None,
+        data_df: DataFrame,
         column_name: str | None = None,
-        data_df: DataFrame | None = None,
+        cmap: ColorInputType | None = None,
         plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
+        present_cats: Sequence[str | int | float] | None = None,
     ) -> None:
         self.cmap = cmap
         self._present_cats = present_cats
@@ -474,19 +478,19 @@ class DataFrameColorMapNormalizer:
 
 
 def validate_dataframe_cmap(
-    cmap: ColorInputType | None = None,
-    present_cats: Sequence[str | int | float] | None = None,
+    data_df: DataFrame,
     column_name: str | None = None,
-    data_df: DataFrame | None = None,
+    cmap: ColorInputType | None = None,
     plotting_backend: str | PlotBackend = PlotBackend.GEOPANDAS,
+    present_cats: Sequence[str | int | float] | None = None,
 ) -> str | list | mcolors.Colormap | dict[str, Any]:
     """Validate and prepare a colormap for spatial plotting."""
     return DataFrameColorMapNormalizer(
-        cmap=cmap,
-        present_cats=present_cats,
-        column_name=column_name,
         data_df=data_df,
+        column_name=column_name,
+        cmap=cmap,
         plotting_backend=plotting_backend,
+        present_cats=present_cats,
     ).validate_cmap()
 
 
@@ -544,9 +548,8 @@ class ImageColorMapNormalizer:
 
 
 def validate_image_cmap(
-    cmap: ColorInputType | None = None,
-    *,
-    channels: tuple[str | int | float | None, ...] | None = None,
+    cmap: ColorInputType | None,
+    channels: tuple[str | int | float, ...],
     layer_column_name: str = DCONST.LAYER,
     fallback_cmap: str | mcolors.Colormap | None = ColorCONST.DEFAULT_FALLBACK_CMAP,
 ) -> np.ndarray:

@@ -378,12 +378,12 @@ class TestValidateDataframeCmap:
         self, categories, present_cats, expected
     ):
         """The column's own category order drives colour assignment and spans unobserved ones."""
-        data = pd.DataFrame({"group": pd.Categorical(present_cats, categories=categories)})
-
         out = validate_dataframe_cmap(
             cmap=["red", "lime", "blue"],
             column_name="group",
-            data_df=data,
+            data_df=pd.DataFrame(
+                {"group": pd.Categorical(present_cats, categories=categories)}
+            ),
             present_cats=present_cats,
             plotting_backend="datashader",
         )
@@ -395,11 +395,10 @@ class TestValidateDataframeCmap:
         self, dataframe_cmap
     ):
         """A plain column declares the present categories; the backend selects the format."""
-        data = pd.DataFrame({"group": ["b", "a"]})
         inputs = {
             "cmap": dataframe_cmap,
             "column_name": "group",
-            "data_df": data,
+            "data_df": pd.DataFrame({"group": ["b", "a"]}),
             "present_cats": ["b", "a"],
         }
 
@@ -419,15 +418,17 @@ class TestValidateDataframeCmap:
     def test_raises_when_a_mapping_has_neither_column_nor_categories(self):
         """A mapping colormap needs a column or present categories to align to."""
         with pytest.raises(ValueError, match="Invalid colormap configuration"):
-            validate_dataframe_cmap(cmap={"a": "red"})
+            validate_dataframe_cmap(
+                data_df=pd.DataFrame({"group": ["b", "a"]}), cmap={"a": "red"}
+            )
 
     def test_raises_when_the_backend_is_unsupported(self, dataframe_cmap):
         """Only the PlotBackend members are valid export targets."""
         with pytest.raises(ValueError, match="Invalid PlotBackend 'unknown'"):
             validate_dataframe_cmap(
+                data_df=pd.DataFrame({"group": ["b", "a"]}),
                 cmap=dataframe_cmap,
                 column_name="group",
-                data_df=pd.DataFrame({"group": ["b", "a"]}),
                 plotting_backend="unknown",
             )
 

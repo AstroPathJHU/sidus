@@ -1,7 +1,7 @@
 """Classes for rendering shapes in spatial plots."""
 
 import warnings
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from typing import Any, ClassVar
@@ -67,6 +67,8 @@ from sidus.utils._utils import (
 
 class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
     """Class for plotting the shapes as geometries."""
+
+    BACKEND: ClassVar[str] = "geopandas"
 
     def resolve_data_values(self) -> GeoDataFrame:
         """Apply coordinate transformation to data values for geopandas."""
@@ -149,7 +151,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         if data.empty:
             return
         #
-        cmap = self.style.resolve_cmap(data)
+        cmap = self.style.resolve_cmap(data, self.BACKEND)
         # plot the geometries
         data.plot(ax=self.plot_context.ax, cmap=cmap, **self.style.to_kwargs())
         # skip boundaries if edgecolor is provided or geom is POINT data type
@@ -159,13 +161,15 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         if self.style.resolved_column:
             self._plot_boundaries_from_column(data, cmap=cmap)
         else:
-            data.boundary.plot(ax=self.plot_context.ax, **self.style.to_edge_kwargs())
+            data.boundary.plot(ax=self.plot_context.ax, **self.style.to_edge_kwargs(cmap=cmap))
 
 
 class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, DatashaderStyle]):
     """class for plotting the shapes using datashader."""
 
     _cache_keys: dict[str, Any] | None = None
+
+    BACKEND: ClassVar[str] = "datashader"
 
     TRANSFORMER: ClassVar[
         dict[
@@ -312,7 +316,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
             | list[tuple[int, int, int]]
         ),
     ) -> None:
-        """Handle colors and check the data span for datashader is valid."""
+        """Check the data span for datashader is valid."""
         if isinstance(cmap, Colormap):
             masked_data = np.where(~(agg.data == 0), agg.data, np.nan)
             span = np.nanmin(masked_data), np.nanmax(masked_data)
@@ -326,7 +330,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
 
     def _render_to_canvas(self, data: dd.DataFrame | GeoDataFrame) -> Any:
         """Aggregate the data onto the canvas."""
-        cmap = self.style.resolve_cmap(data)
+        cmap = self.style.resolve_cmap(data, self.BACKEND)
         #
         agg_function = self.style.get_agg_func(data)
         # Create Datashader canvas and apply aggregation
@@ -369,7 +373,7 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
 
-class AnnotatedRendererFactory:
+class AnnotatedRendererFactory(ABC):
     """Factory for resolving style kwargs for shapes plotting.
 
     Args:
@@ -612,10 +616,8 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
             and len(ganno.index) >= self.style.datashader_threshold
             and self.style.scheme is None
         ):
-            self.style.backend = PlotBackend.DATASHADER
             return self._resolve_datashader_style(), DatashaderRenderer
         #
-        self.style.backend = PlotBackend.GEOPANDAS
         return self._resolve_geopandas_style(ganno, shape_type), GeometryRenderer
 
     def resolve_renderer(

@@ -178,7 +178,7 @@ class SpatialObjectStyle(SpatialStyleBase):
         return "\n".join(plot_name) if plot_name else None
 
     def resolve_cmap(
-        self, anno: GeoDataFrame | dd.DataFrame
+        self, anno: GeoDataFrame | dd.DataFrame, backend: str
     ) -> (
         Colormap
         | Mapping[str | int | float, tuple[int, int, int]]
@@ -197,10 +197,10 @@ class SpatialObjectStyle(SpatialStyleBase):
         if self.categorical:
             _column_to_category(anno, self.resolved_column, self.categories, as_string=False)
         return validate_dataframe_cmap(
-            cmap=self.cmap,
-            column_name=self.resolved_column,
             data_df=anno,
-            plotting_backend=self.backend,
+            column_name=self.resolved_column,
+            cmap=self.cmap,
+            plotting_backend=backend,
             present_cats=self.categories,
         )
 
@@ -223,7 +223,7 @@ class SpatialObjectStyle(SpatialStyleBase):
 class PointsStyle(SpatialObjectStyle):
     """Style for point display in spatial plots."""
 
-    backend: str = "datashader"
+    backend: Literal["geopandas", "datashader", "auto"] = "datashader"
 
 
 @dataclass(repr=False)
@@ -284,7 +284,6 @@ class ShapeStyle(SpatialObjectStyle):
         as_datashader: bool = False,  # noqa: RUF033
         as_geopandas: bool = False,  # noqa: RUF033
     ) -> None:
-        #
         super().__post_init__(column, where)
         #
         for name, val in [("datashader", as_datashader), ("geopandas", as_geopandas)]:
@@ -401,7 +400,7 @@ class GeomStyle(ShapeStyle):
         )
         return kwargs
 
-    def to_edge_kwargs(self) -> dict[str, Any]:
+    def to_edge_kwargs(self, cmap: Colormap | None) -> dict[str, Any]:
         """Update the edge kwargs and dump them to a dictionary for downstream."""
         edge_kwargs = {"alpha": self.edgealpha, "lw": self.lw}
         #
@@ -409,7 +408,7 @@ class GeomStyle(ShapeStyle):
             edge_kwargs["color"] = self.color
             return edge_kwargs
         #
-        edge_kwargs["cmap"] = self.cmap
+        edge_kwargs["cmap"] = cmap
         return edge_kwargs
 
 
@@ -575,9 +574,6 @@ class SpotsGeomStyle(PointsGeomStyle):
     """
 
 
-DEFAULT_GEOM_STYLES = {}
-
-
 @dataclass
 class DatashaderSpread:
     """Style for spreading shaded data in spatial plots."""
@@ -705,10 +701,6 @@ class DatashaderStyle(ShapeStyle):
     """
     Optional styles for spreading shaded data values to improve visibility.
     """
-    cat_type: bool = False
-    """
-    Whether the data to shade is categorical/discrete.
-    """
     valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
     MAX_ALPHA: ClassVar[int] = 255
     """
@@ -747,7 +739,7 @@ class DatashaderStyle(ShapeStyle):
         val: float | DatashaderSpread | dict[str, str | int] | None,
         cls: type[DatashaderSpread],
         name: str,
-    ) -> None:
+    ) -> float | DatashaderSpread | None:
         if val is None or isinstance(val, cls):
             return val
         if isinstance(val, (int, float)):

@@ -115,10 +115,10 @@ class TestSpatialObjectStyleResolveCmap:
     ):
         """The column becomes a known categorical; the export carries one colour each."""
         frame, present, expected = category_frame
-        style = SpatialObjectStyle(column="group", categorical=True, backend="geopandas")
+        style = SpatialObjectStyle(column="group", categorical=True)
         style.categories = present
         #
-        cmap = style.resolve_cmap(frame)
+        cmap = style.resolve_cmap(frame, backend="geopandas")
         #
         assert list(frame["group"].cat.categories) == expected
         assert isinstance(cmap, ListedColormap)
@@ -127,22 +127,26 @@ class TestSpatialObjectStyleResolveCmap:
     def test_leaves_a_continuous_column_untouched_and_returns_a_colormap(self):
         """A continuous column keeps its dtype and gets a matplotlib colormap."""
         frame = pd.DataFrame({"score": [0.5, 1.5]})
-        style = SpatialObjectStyle(column="score", categorical=False, backend="geopandas")
+        style = SpatialObjectStyle(column="score", categorical=False)
         #
-        cmap = style.resolve_cmap(frame)
+        cmap = style.resolve_cmap(frame, backend="geopandas")
         #
         assert str(frame["score"].dtype) == "float64"
         assert isinstance(cmap, Colormap)
 
     def test_dispatches_the_export_on_the_backend_when_categories_are_ints(self):
         """Geopandas gets a listed colormap; datashader gets a key per int category."""
-        geopandas = SpatialObjectStyle(column="group", categorical=True, backend="geopandas")
-        datashader = SpatialObjectStyle(column="group", categorical=True, backend="datashader")
+        geopandas = SpatialObjectStyle(column="group", categorical=True)
+        datashader = SpatialObjectStyle(column="group", categorical=True)
         geopandas.categories = [2, 1]
         datashader.categories = [2, 1]
         #
-        listed = geopandas.resolve_cmap(pd.DataFrame({"group": [2, 1, 2]}))
-        keyed = datashader.resolve_cmap(pd.DataFrame({"group": [2, 1, 2]}))
+        listed = geopandas.resolve_cmap(
+            pd.DataFrame({"group": [2, 1, 2]}), backend="geopandas"
+        )
+        keyed = datashader.resolve_cmap(
+            pd.DataFrame({"group": [2, 1, 2]}), backend="datashader"
+        )
         #
         assert isinstance(listed, ListedColormap)
         assert list(keyed) == [2, 1]
@@ -240,7 +244,7 @@ class TestGeomStyle:
     )
     def test_exports_edge_kwargs_keyed_by_colour_presence(self, color, expected):
         """Edges take the style colour when set and the cmap otherwise, at the edge alpha."""
-        assert GeomStyle(color=color).to_edge_kwargs() == expected
+        assert GeomStyle(color=color).to_edge_kwargs(None) == expected
 
 
 class TestPointsGeomStyle:
