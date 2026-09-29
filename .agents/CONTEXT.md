@@ -75,8 +75,11 @@ Shorthand synthesized by the resolver when the relationship is uniquely determin
 from resolved information. Converges on the same resolved Join as an explicit one.
 
 **Coordinator**:
-The module above the query engines that consumes a resolved Join and combines labeled
-per-engine results. Engines only ever see join-free sub-plans.
+The single entry above the query engines for executing any resolved plan over a
+spatial frame. A joined plan it splits into per-engine sub-plans and recombines by
+asking the frame engine to merge; a join-free plan runs on the frame engine alone.
+Engines only ever see join-free sub-plans.
+_Avoid_: orchestrator, executor
 
 **Spatial frame engine**:
 The query engine adapter over spatial frames (GeoDataFrame, dask DataFrame).
