@@ -60,6 +60,12 @@ requested query axis.
 The relation derived from a SpatialData annotation table that decorates a spatial
 relation's instances.
 
+**Annotated frame**:
+A spatial relation's selection carrying the labels its annotation relation contributes,
+aligned on the binding; what the shapes and points handlers return and what a layer
+draws from.
+_Avoid_: annotated table, table annotation
+
 **Instance grain**:
 The per-instance granularity intrinsic to an annotation relation, named by its
 `instance_key`. Never "the right side of a particular join": a row-preserving
@@ -73,6 +79,17 @@ Owns no SpatialData metadata (no table identity, region, or instance key).
 **Implicit join**:
 Shorthand synthesized by the resolver when the relationship is uniquely determined
 from resolved information. Converges on the same resolved Join as an explicit one.
+
+**Annotation match**:
+The resolver's ranked estimate that a table annotates a spatial element, from region
+membership and shared key names. It picks the table and proposes a binding; it does
+not guarantee the rows align.
+_Avoid_: key matching, flexible matching, key correspondence
+
+**Binding**:
+The `left_on`/`right_on` pair a Join aligns on. Proposed by an annotation match or
+supplied explicitly, and verified at execution. Distinct from instance grain.
+_Avoid_: join key (when the grain is meant), key mapping
 
 **Coordinator**:
 The single entry above the query engines for executing any resolved plan over a

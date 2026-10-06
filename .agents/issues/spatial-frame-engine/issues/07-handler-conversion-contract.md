@@ -1,7 +1,7 @@
 # Handler conversion contract
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 03, 04
 
 ## Question
@@ -38,3 +38,119 @@ set, so its position has a cost interplay), and the output guarantees the coordi
 deliberately left here — final index, row order, and column naming checked against
 the probe baseline, including the join-key column the where-only path now surfaces
 and the `select_data` `mask=` parameter removal the conversion completes.
+
+## Answer
+
+Resolved 2026-10-06 (grilling round 1). Graduated ticket 11 (renderer consumption).
+
+### Pipeline: `get_annotated_table`
+
+`get_annotated_table(element_id, bbox=None, scope=None)` keeps its signature and becomes
+the one thin wrapper over the coordinator:
+
+1. Fetch the frame and the element object (`get_element` twice, as today).
+2. `_filter_by_bb` — bbox stays handler-side and runs **first**, so the engine's `data`
+   is already clipped: the in-memory `isin` pushdown sees the smaller key set and the
+   dask `.loc[mask]` stays lazy. Bbox-after-execute would join the whole frame and then
+   clip.
+3. `table_name = _validate_table_name_consistency(element.query)` — **kept in the
+   handler**. The resolver validates too, but a plan can reach the handler without the
+   resolver pipeline (hand-built elements, `add_elements`), and validating here is what
+   lets that seam exist (ADR 0007). The join's right Column participates (ticket 05),
+   so the name comes from table-side columns or the join alike.
+4. Engines, built **per call, directly, no cache, no `from_data`**:
+   `SpatialFrameEngine(anno)`, and `AnnDataEngine(self.sdata[table_name])` when
+   `table_name` is not `None`, else `None`. Caching is premature — the frame engine
+   wraps a bbox-dependent frame and a plan runs once per plot.
+5. `QueryCoordinator(frame_engine, table_engine).execute(element.query.map,
+   sampleid=element.sampleid)`.
+6. `return self._reset_index(anno)`.
+
+Removed: `_query_anno_table_where` (frame-column `Where` is engine work, now with the
+full operator set), `get_table_annotation` (the join is coordinator work), and the
+handler's `TablesHandler` import. Unchanged: `get_shape`/`get_shapes`,
+`get_points_table`/`get_points_tables`, `_filter_by_bb`, `_set_default_bounds`,
+`_reset_index`. `PointsHandler` is exported from `sidus.tools.handlers` beside
+`ShapesHandler`; AGENTS.md's private import path is corrected in the handoff.
+
+### Coordinator amendments (ticket 04)
+
+- `QueryCoordinator(frame_engine, table_engine=None)`: `None` is the spelling of "this
+  plan reads one relation", keeping 04's uniform entry for join-free plans. A plan
+  carrying a Join while `table_engine is None` raises `QueryCoordinationError` (a new
+  case in the same family).
+- `sampleid=element.sampleid` is **always passed**. Under ADR 0001 (loose sampleid) the
+  AnnData side adds a sample `Where` only when the table carries that sample and the
+  plan does not already constrain it, so sample-specific tables are unaffected and a
+  merged project table is restricted to the element's sample before the merge — which
+  is also what lets instance ids that repeat across samples pass the grain rule (06).
+
+### `mask=` removal
+
+Hard removal at all three depths in one handoff ticket: `QueryEngine.select_data(mask=)`
+and `AnnDataEngine.select_data(mask=)`, `Query.data_from_query(mask=)`,
+`TablesHandler.get_data(mask=)`. The annotated handler was the only caller of the
+outermost; no deprecation cycle.
+
+### Output contract, checked against the probe baseline
+
+- **Index**: the `_reset_index` tail rule — a named index not already present as a
+  column becomes a column, and pandas gets a fresh unnamed RangeIndex (baseline). On
+  dask, `reset_index` is lazy and index values are unspecified.
+- **Row order**: the pandas path preserves frame row order (`merge` preserves left-key
+  order for `inner` and `left`). On dask: unspecified; partition order preserved where
+  ticket 09's strategy allows. A soft (visual) guarantee, not a correctness contract.
+- **Columns**: the whole filtered frame (minus annotation-wins collisions, dropped inside
+  the engine's `merge`, ticket 04) followed by the requested labels, in order.
+- **Key columns**: when `left_on == right_on`, exactly one key column (as today). When
+  they differ (explicit joins, compound bindings), **both** key columns are kept — the
+  user asked for that relationship and the annotation key is informative. The engine's
+  `merge` therefore surfaces the annotation key as a column when the names differ
+  rather than consuming it as the alignment index. The interplay with the renderer's
+  feature-type scan is ticket 11.
+- **Policies**: `inner` (default) is a relational inner on the binding; `left` keeps
+  every spatial row and leaves unmatched labels missing. On a where-only annotation
+  side `inner` is the semi-join filter and `left` is a no-op filter (ticket 04).
+- **NaN rows and dtypes — baseline quirks dropped**: a matched row whose label is NaN is
+  **kept** (true inner; the baseline `dropna` could not tell it from "no match");
+  dtypes follow merge semantics — int stays int under `inner`, categorical stays
+  categorical, `left` introduces NaN by ordinary pandas rules. Renderers already
+  `dropna(subset=[resolved_column])`, so visual output is unchanged and categorical
+  detection improves.
+- **Duplicate keys**: frame-side duplicates are **allowed** — many-to-one is the
+  motivating case (many points sharing an `instance_id` annotated by a per-cell table;
+  a cell drawn as two polygons). The baseline raise was a `.loc` setitem artifact.
+  Table-side duplicates are ticket 06's grain rule, not the handler's.
+
+### Dask contract
+
+In scope, with the same contract as pandas: the annotated dask path returns a lazy dask
+frame, the handler never computes, `_reset_index` stays lazy, row order as above. Ticket
+09 receives these as constraints and must support many-to-one merges (frame-side
+duplicates) onto a lazily filtered `data`.
+
+### Ruled out of scope (map)
+
+Renaming `get_annotated_table` / `get_points_table(s)` to glossary-conforming names
+(`table` is reserved for AnnData tables): a deprecation-cycle follow-up, not conversion
+work.
+
+### Graduated from this decision
+
+- New ticket [Renderer consumption of annotated frames](11-renderer-consumption.md):
+  whether plotting changes given preserved dtypes, surviving NaN rows, and the extra key
+  column under differing-name joins. Blocks 08.
+
+## Comments
+
+Grilling round 1 (2026-10-06) settled every bullet in one round. Taken as recommended:
+bbox-first pipeline; per-call direct engine construction with no `from_data`;
+`table_engine=None` for join-free plans; `element.sampleid` always passed; the
+`_reset_index` tail rule and pandas-order guarantee; true-inner NaN handling and dtype
+preservation; frame-side duplicates allowed; the dask contract in scope; method renames
+out of scope; `PointsHandler` exported. Two corrections from the user: the handler
+**keeps** `_validate_table_name_consistency` so a non-resolver seam can exist (ADR 0007
+reading), and when `left_on` ≠ `right_on` **both** key columns stay in the output
+(recommendation had been to drop the annotation key because of the renderer's
+feature-type scan order; that interplay became ticket 11 instead). `mask=` is
+hard-removed at all three depths rather than deprecated on the public wrappers.

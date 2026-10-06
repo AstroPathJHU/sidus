@@ -122,3 +122,9 @@ capability signature to `merge(other, on, how, data=None)`, mirroring
 result as `data`, and `None` means the engine's full frame. The engine's merge also
 owns annotation-wins column-collision handling (drop the colliding frame column,
 never suffix).
+
+[Handler conversion contract](07-handler-conversion-contract.md) (2026-10-06) fixed the
+merged output's key columns: exactly one when `left_on == right_on`, **both** kept when
+the names differ, so `merge` surfaces the annotation key as a column in that case rather
+than consuming it as the alignment index. Frame-side duplicate keys are allowed, so
+`merge` must support many-to-one alignment.

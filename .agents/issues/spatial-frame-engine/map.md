@@ -26,6 +26,10 @@ sessions — no execution happens in this map.
   - V1 join policies: `inner` (default, preserving today's assign-then-dropna
     semantics) and `left`. Both are the minimum of the initial version.
   - SQL appears in the design descriptively only; no SQL adapter in this effort.
+- Standing decision (ticket 05, 2026-10-06; ADR 0007): the resolver *proposes* a
+  binding from an annotation match and stamps `table_name` only; execution re-reads
+  `get_table_keys` and verifies against live data, because plans can reach the
+  coordinator without the resolver.
 - Skills: HITL tickets call `grilling` + `domain-modeling`; consult `codebase-design`
   for seam/interface decisions; `fixture-backed-probe-runs` for probe tasks;
   `sidus-dataflow-management` and `writing-for-agents` when assembling the final spec.
@@ -75,10 +79,32 @@ sessions — no execution happens in this map.
   collisions inside the engine, `right_on`-label validation, and one
   `QueryCoordinationError` family for the five contract violations.
 
+- [Resolver join synthesis seam](issues/05-resolver-join-synthesis.md): synthesis
+  lives in `_AnnotationParser._parse_queries` right after the table is chosen; the
+  match helper returns class plus key pair, ranking consumes the class (today's
+  precedence, no fall-through), synthesis the winner's pair. All six match classes
+  propose a binding (`TABLE_KEYS` needs one shared name or a clean compound; several
+  raise). Resolver stamps `table_name` only; user `instance_key` is verified, never
+  written. Explicit joins fill-never-override, existence-only key checks, join column
+  in table-name consistency, new lowest-precedence `EXPLICIT` candidacy class. No
+  table-side columns → `join=None`; table-side columns ⇔ Join present. One
+  `JoinResolutionError` in `_element_lookup.py` (four cases). Graduated ticket 10.
+
+- [Handler conversion contract](issues/07-handler-conversion-contract.md):
+  `get_annotated_table` is the one thin wrapper — bbox first, handler-side
+  `_validate_table_name_consistency` kept (non-resolver seam), per-call direct engine
+  construction, `QueryCoordinator(frame_engine, table_engine=None)` for join-free plans,
+  `element.sampleid` always passed, `_reset_index` tail. Output: pandas row order and
+  former-index column preserved; one key column when names match, both when they differ;
+  true-inner NaN rows kept and dtypes preserved (baseline quirks dropped); frame-side
+  duplicates allowed. Dask path in scope and lazy. `mask=` hard-removed at all three
+  depths; `_query_anno_table_where` / `get_table_annotation` removed; `PointsHandler`
+  exported. Graduated ticket 11.
+
 ## Not yet specified
 
-- Downstream plotting integration: how `SpatialPlot`/`SubPlots` layers consume the
-  converted handler output — sharpens after the handler conversion contract.
+_Empty — every remaining question is a live ticket (plotting integration graduated to
+[Renderer consumption of annotated frames](issues/11-renderer-consumption.md), 2026-10-06)._
 
 ## Out of scope
 
@@ -94,5 +120,12 @@ sessions — no execution happens in this map.
   expression, e.g. scalar injection of a table aggregate) — refused in V1 splitting;
   a future extension, not conversion work ([Coordinator
   interface](issues/04-coordinator-interface.md) decision, 2026-08-25).
+- A public helper that completes a prebuilt Query's join against an sdata without
+  running the elements resolver — a deferrable thin wrapper over the same seam
+  ([Resolver join synthesis seam](issues/05-resolver-join-synthesis.md), 2026-10-06).
+- Renaming `get_annotated_table` / `get_points_table(s)` to glossary-conforming names
+  (`table` is reserved for AnnData tables) — a deprecation-cycle follow-up, not
+  conversion work ([Handler conversion
+  contract](issues/07-handler-conversion-contract.md), 2026-10-06).
 - Executing the conversion itself — build work happens from the handoff tickets this
   map produces.

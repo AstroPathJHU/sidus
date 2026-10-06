@@ -1,7 +1,7 @@
 # Dask merge execution strategy
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 04
 
 ## Question
@@ -25,3 +25,10 @@ onto a lazily filtered frame, not only the engine's raw frame. The coordinator's
 annotation-read pushdown (an `isin` `Where` rewrite from frame key values) is
 **skipped for dask frames** to preserve the laziness guarantee; whether a lazy
 pushdown variant is worth having is this ticket's call.
+
+Note (from [Handler conversion contract](07-handler-conversion-contract.md), 2026-10-06):
+the annotated dask path is in scope with the handler contract fixed — the merged result
+is a lazy dask frame, the handler never computes, `_reset_index` stays lazy, and row
+order is unspecified (partition order preserved where the strategy allows). The
+strategy must support many-to-one merges (frame-side duplicate keys) onto a lazily
+filtered `data`, and must surface both key columns when `left_on` ≠ `right_on`.

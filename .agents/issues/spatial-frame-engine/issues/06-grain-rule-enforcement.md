@@ -2,7 +2,7 @@
 
 Type: grilling
 Status: open
-Blocked by: 04
+Blocked by: 04, 10
 
 ## Question
 
@@ -25,3 +25,15 @@ multiplication in the merged frame. The coordinator already validates that the
 annotation result's index is labeled by `right_on` (V1 invariant:
 `right_on` equals the output's label key; `instance_key` is never overwritten), which
 gives this ticket a natural runtime checkpoint to hang uniqueness enforcement on.
+
+Note (from [Resolver join synthesis seam](05-resolver-join-synthesis.md), 2026-10-06):
+the resolver stamps `table_name` only and never writes `Column.instance_key`; grain is
+re-read from the table at execution (ADR 0007). The "where output-grain metadata lives"
+bullet therefore depends on [Engine output labeling by binding key](10-engine-output-labeling.md),
+which this ticket is now blocked by.
+
+Note (from [Handler conversion contract](07-handler-conversion-contract.md), 2026-10-06):
+frame-side duplicate keys are **allowed** (many points per `instance_id` annotated by a
+per-cell table is the motivating case), so uniqueness is a table-side rule only, and the
+expected merge shape is many-to-one. The handler always passes `element.sampleid`, so a
+merged project table is sample-restricted before the check runs.

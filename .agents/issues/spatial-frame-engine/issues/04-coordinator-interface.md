@@ -121,3 +121,10 @@ annotation-wins collisions inside the engine's merge, and key-column projection 
 the where-only sub-plan. Facts grounding the round: `select_data`'s `mask=` parameter
 is self-documented as scheduled for removal pending this conversion, and its empty
 projection falls back to the primary matrix.
+
+[Handler conversion contract](07-handler-conversion-contract.md) (2026-10-06) amended the
+constructor to `QueryCoordinator(frame_engine, table_engine=None)` — `None` for a plan
+reading one relation, with a plan carrying a Join while `table_engine is None` raising
+`QueryCoordinationError` — and fixed that the handler always passes `element.sampleid`.
+The `mask=` parameter is hard-removed at all three depths (`select_data`,
+`Query.data_from_query`, `TablesHandler.get_data`).
