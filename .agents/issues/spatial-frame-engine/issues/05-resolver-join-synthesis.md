@@ -1,7 +1,7 @@
 # Resolver join synthesis seam
 
 Type: grilling
-Status: claimed
+Status: open
 Blocked by: 01
 
 ## Question
