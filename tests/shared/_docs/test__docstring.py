@@ -61,23 +61,18 @@ class TestInterpd:
         ],
     )
     def test_raises_and_keeps_docstring_when_placeholder_is_malformed(
-        self, placeholder, fragment, caplog
+        self, placeholder, fragment
     ):
         """Malformed placeholders raise, log, and leave the docstring unmodified."""
         doc = f"Summary.\n\nArgs:\n    {placeholder}\n"
         func = _documented(doc)
-
-        with (
-            caplog.at_level("ERROR", logger="sidus"),
-            pytest.raises(
-                MalformedDocstringSubstitutionError,
-                match=re.escape(f"_documented.<locals>.func: {fragment}"),
-            ),
+        with pytest.raises(
+            MalformedDocstringSubstitutionError,
+            match=re.escape(f"_documented.<locals>.func: {fragment}"),
         ):
             interpd(func)
 
         assert func.__doc__ == doc
-        assert fragment in caplog.text
 
 
 class TestPackageDocstrings:

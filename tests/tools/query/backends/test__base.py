@@ -12,7 +12,7 @@ from sidus.tools.query.dsl import col
 class TestQueryEngineSeam:
     """The engine the front end constructs must satisfy the seam."""
 
-    def test_anndata_engine_matches_the_protocol_parameters(self):
+    def test_the_engine_matches_the_protocol_when_its_parameters_are_compared(self):
         """Each seam operation on the engine matches the protocol's parameters.
 
         Return annotations may narrow per backend; the parameters may not, or
@@ -26,7 +26,7 @@ class TestQueryEngineSeam:
                 assert engine[param_name].kind == param.kind, (name, param_name)
                 assert engine[param_name].default == param.default, (name, param_name)
 
-    def test_default_compile_and_execute_delegate_to_the_compiler(self):
+    def test_compile_and_execute_delegate_to_the_compiler_when_not_overridden(self):
         """The default ``compile``/``execute`` bodies run through ``self._compiler``.
 
         A minimal structural engine, built without ``QueryEngine.__init__``,

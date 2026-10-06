@@ -26,3 +26,6 @@ class WARN:
         "removed in a future version. Use `groups` instead for"
         "filtering."
     )
+    SCHEME_CATEGORICAL_CONFLICT = (
+        "'scheme' classifies '%s' regardless of 'categorical=False'; classifying anyway."
+    )

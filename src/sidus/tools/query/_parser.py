@@ -20,18 +20,19 @@ from typing import Any, ClassVar
 
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools.query._expr import (
     Column,
     Expr,
+    Join,
     Logical,
     Predicate,
     Projection,
     Select,
     Where,
 )
-from sidus.tools.query._types import LogicalOperator, _SelectClauseT
+from sidus.tools.query._types import JoinType, LogicalOperator, _SelectClauseT
 from sidus.utils._utils import _is_seq
 
 
@@ -68,6 +69,12 @@ class _ParseQueryInput:
     mapping that *configures* one column from a mapping that *names* columns.
     """
 
+    DUPLICATE_POLICY: ClassVar[str] = (
+        "Supply the join policy once: got how=%r alongside an explicit join=%r. "
+        "Put 'how' inside the join, or pass 'how' alone."
+    )
+    """Message raised when ``how`` and an explicit ``join`` are both supplied."""
+
     @classmethod
     def _clause_from_expr(
         cls, clause: _SelectClauseT, obj: Expr
@@ -88,6 +95,28 @@ class _ParseQueryInput:
         if isinstance(obj, Select):
             return getattr(obj, clause)
         return obj
+
+    @classmethod
+    def _parse_join(
+        cls, join: Join | Mapping[str, Any] | None, how: str | JoinType | None
+    ) -> Join | None:
+        """Normalize the relational-join inputs into one :class:`~.Join`, or ``None``.
+
+        ``how`` alone is the common case and becomes policy-only ``Join(how=how)``; the
+        resolver supplies its key Columns later. An explicit ``join`` -- a built node or raw
+        join grammar ``{"left": {...}, "right": {...}, "how": ...}`` -- passes through
+        validation as is.
+
+        Raises:
+            SidusValueError: If ``how`` and ``join`` are both given; the policy is stated once.
+        """
+        if join is not None and how is not None:
+            raise SidusValueError(cls.DUPLICATE_POLICY, (how, join))
+        if how is not None:
+            return Join(how=how)
+        if join is None or isinstance(join, Join):
+            return join
+        return Join.model_validate(join)
 
     @classmethod
     def _walk_sequence(
@@ -230,6 +259,8 @@ class _ParseQueryInput:
         where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
         groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
         column_fields: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+        join: Join | Mapping[str, Any] | None = None,
+        how: str | JoinType | None = None,
     ) -> Select:
         """Build a whole plan from raw input.
 
@@ -239,11 +270,18 @@ class _ParseQueryInput:
         accept one column as flattened field inputs alongside an explicit ``column=``, and
         this is where the two rejoin into one tuple.
 
+        ``join`` and ``how`` configure the plan's relational join instead, normalized by
+        :meth:`~._ParseQueryInput._parse_join`. They never pass through the clause walk
+        above, since a join is not predicate or projection grammar.
+
         Args:
             column: The column(s) to select.
             where: The filter(s) to apply.
             groupby: The column(s) to group by.
             column_fields: Additional column field inputs, merged into ``column``.
+            join: An explicit relational join, built or as raw join grammar.
+            how: The join policy for the common annotation case, normalized to a
+                policy-only join.
 
         Returns:
             The assembled plan.
@@ -269,4 +307,6 @@ class _ParseQueryInput:
                 o.extend(list(out) if isinstance(out, tuple) else [out])
                 data[clause_.value] = tuple(o)
         #
+        if (relation := cls._parse_join(join, how)) is not None:
+            data[_SelectClauseT.JOIN.value] = relation
         return Select(**data)

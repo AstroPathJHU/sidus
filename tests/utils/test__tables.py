@@ -33,6 +33,7 @@ from sidus.utils._tables import (
     rename_table_with_sampleid,
     update_sidus_attrs,
 )
+from tests._factories import AnnDataConfig, SpatialDataConfig, create_sdata
 
 
 class TestTableFromSData:
@@ -103,10 +104,21 @@ class TestSidusAttrsTools:
         with pytest.raises(TypeError, match="a SpatialData instance"):
             update_sidus_attrs(sdata)
 
-    def test_update_sidus_attrs_anndata(self, mock_sdata_param):
+    @pytest.mark.parametrize(
+        ("sampleid", "with_attrs"),
+        [
+            pytest.param("test", True, id="default"),
+            pytest.param("test", False, id="no_attrs"),
+            pytest.param("custom", True, id="custom_sampleid"),
+        ],
+    )
+    def test_update_sidus_attrs_anndata(self, sampleid, with_attrs):
         """Calling with an AnnData should set sidus attrs and add sampleid."""
-        sdata, params = mock_sdata_param
-        sampleid = params["sampleid"]
+        sdata = create_sdata(
+            SpatialDataConfig(
+                sampleid=sampleid, table_config=AnnDataConfig(with_attrs=with_attrs)
+            )
+        )
         #
         table = sdata[f"{sampleid}_rna"]
         update_sidus_attrs(table, sampleid=sampleid, datatype="rna", modality="visium")
@@ -125,20 +137,20 @@ class TestSidusAttrsTools:
         assert isinstance(table.obs[sample_col].dtype, CategoricalDtype)
         assert list(table.obs[sample_col].cat.categories) == [sampleid]
 
-    def test_update_sidus_attrs_new_key(self, mock_sdata):
+    def test_update_sidus_attrs_new_key(self, sdata):
         """If table_name differs from sampleid label, the table is renamed."""
         # create a table under a generic key so rename logic is exercised
-        mock_sdata["rna"] = mock_sdata["test_rna"].copy()
-        assert "rna" in mock_sdata
+        sdata["rna"] = sdata["test_rna"].copy()
+        assert "rna" in sdata
 
         # call update to rename "rna" -> "pt16_rna"
         rename_table_with_sampleid(
-            mock_sdata, table_name="rna", datatype="rna", sampleid=["pt1"], force=True
+            sdata, table_name="rna", datatype="rna", sampleid=["pt1"], force=True
         )
-        assert "rna" not in mock_sdata
-        assert "pt1_rna" in mock_sdata
+        assert "rna" not in sdata
+        assert "pt1_rna" in sdata
 
-        returned_table = mock_sdata["pt1_rna"]
+        returned_table = sdata["pt1_rna"]
         attrs = returned_table.uns[SIDUSCONST.ATTRS_KEY]
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col in returned_table.obs.columns
@@ -195,51 +207,49 @@ class TestSidusAttrsTools:
         result = get_sampleid(table)
         assert set(result) == {"pt1", "pt2"}
 
-    def test_raises_when_table_name_missing(self, mock_sdata):
+    def test_raises_when_table_name_missing(self, sdata):
         """A `table_name` absent from the SpatialData raises ValueError."""
         with pytest.raises(ValueError, match="not found in SpatialData"):
-            rename_table_with_sampleid(mock_sdata, table_name="does_not_exist")
+            rename_table_with_sampleid(sdata, table_name="does_not_exist")
 
-    def test_raises_when_sampleid_and_datatype_are_both_missing(self, mock_sdata):
+    def test_raises_when_sampleid_and_datatype_are_both_missing(self, sdata):
         """A table without resolvable sampleid or datatype raises ValueError."""
         df = pd.DataFrame({"cell_id": range(3)})
         df.index = df.index.astype(str)
-        mock_sdata["bare"] = AnnData(obs=df)
+        sdata["bare"] = AnnData(obs=df)
         with pytest.raises(ValueError, match="without both sampleid and datatype"):
-            rename_table_with_sampleid(mock_sdata, table_name="bare")
+            rename_table_with_sampleid(sdata, table_name="bare")
 
-    def test_raises_specific_message_for_multi_element_sampleid_list(self, mock_sdata):
+    def test_raises_specific_message_for_multi_element_sampleid_list(self, sdata):
         """A multi-element sampleid list is ambiguous and names that in the error."""
         df = pd.DataFrame({"cell_id": range(3)})
         df.index = df.index.astype(str)
-        mock_sdata["bare"] = AnnData(obs=df)
+        sdata["bare"] = AnnData(obs=df)
         with pytest.raises(ValueError, match="multi-element list"):
             rename_table_with_sampleid(
-                mock_sdata, table_name="bare", datatype="rna", sampleid=["pt1", "pt2"]
+                sdata, table_name="bare", datatype="rna", sampleid=["pt1", "pt2"]
             )
 
-    def test_is_a_noop_when_table_already_named_for_its_sampleid(self, mock_sdata):
+    def test_is_a_noop_when_table_already_named_for_its_sampleid(self, sdata):
         """A table already named `<sampleid>_<datatype>` is left unrenamed."""
         rename_table_with_sampleid(
-            mock_sdata, table_name="test_rna", sampleid="test", datatype="rna"
+            sdata, table_name="test_rna", sampleid="test", datatype="rna"
         )
-        assert "test_rna" in mock_sdata
+        assert "test_rna" in sdata
 
-    def test_string_sampleid_column_is_converted_to_category(self, mock_sdata):
+    def test_string_sampleid_column_is_converted_to_category(self, sdata):
         """A non-categorical sampleid column on a table does not raise."""
-        sampleid_key = get_sidus_keys(mock_sdata, "test_rna")[2]
-        mock_sdata["test_rna"].obs[sampleid_key] = (
-            mock_sdata["test_rna"].obs[sampleid_key].astype(str)
-        )
-        assert not isinstance(mock_sdata["test_rna"].obs[sampleid_key].dtype, CategoricalDtype)
+        sampleid_key = get_sidus_keys(sdata, "test_rna")[2]
+        sdata["test_rna"].obs[sampleid_key] = sdata["test_rna"].obs[sampleid_key].astype(str)
+        assert not isinstance(sdata["test_rna"].obs[sampleid_key].dtype, CategoricalDtype)
 
-        _, table_datatypes, datatype_samples = _get_table_groups(mock_sdata)
+        _, table_datatypes, datatype_samples = _get_table_groups(sdata)
         assert "test_rna" in table_datatypes["rna"]
         assert "test" in datatype_samples["rna"]
 
-    def test_accepts_a_mapping_of_tables(self, mock_sdata):
+    def test_accepts_a_mapping_of_tables(self, sdata):
         """A plain Mapping[str, AnnData] input is accepted, not only SpatialData."""
-        tables = {"test_rna": mock_sdata["test_rna"]}
+        tables = {"test_rna": sdata["test_rna"]}
         table_groups, table_datatypes, datatype_samples = _get_table_groups(tables)
         assert "test_rna" in table_datatypes["rna"]
         assert table_groups[MODALITYCONST.RNA_MERGED_KEY] == ["test_rna"]
@@ -250,10 +260,10 @@ class TestSidusAttrsTools:
         with pytest.raises(TypeError, match="SpatialData instance or a mapping"):
             _get_table_groups([1, 2, 3])
 
-    def test_raises_key_error_naming_missing_table_and_available_tables(self, mock_sdata):
+    def test_raises_key_error_naming_missing_table_and_available_tables(self, sdata):
         """A missing `table_name` on a SpatialData names the table and what is available."""
         with pytest.raises(KeyError) as exc_info:
-            get_sidus_keys(mock_sdata, table_name="does_not_exist")
+            get_sidus_keys(sdata, table_name="does_not_exist")
         message = str(exc_info.value)
         assert "does_not_exist" in message
         assert "test_rna" in message
@@ -288,140 +298,6 @@ class TestIsTableDtype:
         table = AnnData(obs=pd.DataFrame(index=["a", "b"]))
         update_sidus_attrs(table, datatype=datatype)
         assert is_table_dtype(table, dtype, strict=strict) is expected
-
-
-class TestGetOneTableValueKey:
-    """Tests for `_verify_table_key`."""
-
-    @pytest.mark.parametrize(
-        ("column", "expected"),
-        [
-            ("group", A.obs),
-            ("feature_type", A.var),
-            ("normalized", A.layers),
-            ("embedding", A.obsm),
-            ("loadings", A.varm),
-            ("obsp_matrix", A.obsp),
-            ("varp_matrix", A.varp),
-            ("var1", A.var),
-        ],
-    )
-    def test_returns_accessor_when_source_is_unambiguous(self, mock_adata, column, expected):
-        """An unambiguous source should resolve to its accessor."""
-        result = _verify_table_key(mock_adata, column)
-
-        assert result == expected
-
-    @pytest.mark.parametrize(
-        ("config", "expected"),
-        [  # column, var_column, layer, table_key
-            pytest.param(("shared", None, None, "var"), A.var, id="table key"),
-            pytest.param(("ENSG1", "gene_id", "normalized", None), A.var, id="feature layer"),
-            pytest.param(("missing", None, None, None), None, id="missing optional"),
-            pytest.param(("shared", None, None, None), None, id="shared ambiguous"),
-            pytest.param((None, None, "normalized", None), A.layers, id="from layer only"),
-            pytest.param((None, None, None, None), A.layers, id="from none only"),
-            pytest.param((None, None, "embedding", None), A.obsm, id="layer to obsm"),
-            pytest.param((None, None, None, str(A.layers)), A.layers, id="layer from Acc"),
-        ],
-    )
-    def test_verify_table_key_resolves_configured_value_source(
-        self, mock_adata, config, expected
-    ):
-        """Configured table sources resolve through the table's real accessors."""
-        column = col(*config)
-        assert (
-            _verify_table_key(mock_adata, column.column_key, column.table_key, required=False)
-            == expected
-        )
-
-    def test_duplicate_obs_names_returns_one_accessor(self, mock_adata):
-        """A duplicate obs names should resolve to one accessor."""
-        names = mock_adata.obs_names
-        mock_adata.obs_names = [names[1], *names[1:]]
-        result = _verify_table_key(mock_adata, names[1])
-        assert result == A.obs
-        # alternative path to validation
-        result = _verify_table_key(mock_adata, names[1], table_key=A.obs)
-        assert result == A.obs
-
-    @pytest.mark.parametrize(
-        ("field", "error"),
-        [
-            ("missing", "could not be resolved to a valid location"),
-            ("shared", "was resolved to multiple locations"),
-        ],
-    )
-    def test_get_one_table_value_key_raises_when_strict_source_is_unresolved(
-        self, mock_adata, field, error
-    ):
-        """Strict query execution reports missing and ambiguous sources."""
-        with pytest.raises(KeyError, match=error):
-            _verify_table_key(mock_adata, column_key=field)
-
-    def test_raises_errors_for_invalid_table_key(self, mock_adata):
-        """Passing a non-string or non-accessor table_key should raise."""
-        with pytest.raises(TypeError, match="'table_key'"):
-            _verify_table_key(mock_adata, column_key="group", table_key=123)
-
-
-class TestConcatTables:
-    """Tests for `concat_tables`."""
-
-    def test_concat_samples(self, mock_sdata):
-        """Test concat_tables method works."""
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-        concat_tables(mock_sdata, datatype="rna")
-        assert len(mock_sdata.tables) == 4
-
-    def test_vars_to_keep_joins_columns_and_suffixes_collisions(self, mock_sdata):
-        """`vars_to_keep` columns are joined onto merged `var`, suffixed on collision."""
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        # give pt14 distinct var_col values so anndata's own "unique" var merge drops the
-        # column, exercising the vars_to_keep join adding it back rather than a no-op.
-        mock_sdata["pt14_rna"].var["var_col"] = mock_sdata["pt14_rna"].var["var_col"] + 100
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        merged = concat_tables(
-            mock_sdata,
-            sampleids=["test", "pt14"],
-            vars_to_keep=["var_col"],
-            inplace=False,
-        )
-
-        assert isinstance(merged, AnnData)
-        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
-        assert list(merged.var["var_col_pt14_rna"]) == list(
-            mock_sdata["pt14_rna"].var["var_col"]
-        )
-        assert "merged" not in mock_sdata.tables
-
-    def test_vars_to_keep_handles_column_already_kept_by_concats_own_merge(self, mock_sdata):
-        """A `vars_to_keep` column with identical values across tables does not collide.
-
-        anndata's own `merge="unique"` var-merge already keeps a column when every
-        table agrees on its values, so the join must drop that copy rather than
-        raise "columns overlap but no suffix specified".
-        """
-        mock_sdata["pt14_rna"] = mock_sdata["test_rna"].copy()
-        mock_sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(mock_sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        merged = concat_tables(
-            mock_sdata,
-            sampleids=["test", "pt14"],
-            vars_to_keep=["var_col"],
-            inplace=False,
-        )
-
-        assert isinstance(merged, AnnData)
-        assert list(merged.var["var_col"]) == list(mock_sdata["test_rna"].var["var_col"])
-        assert list(merged.var["var_col_pt14_rna"]) == list(
-            mock_sdata["pt14_rna"].var["var_col"]
-        )
 
 
 class TestGetSpatialKeysFromDataframe:
@@ -464,17 +340,145 @@ class TestGetSpatialKeysFromDataframe:
         result = _get_regions_in_table(table, ganno, instance_key="cell_id")
         assert list(result.index) == ["a", "b"]
 
-    def test_filters_by_column_and_resolves_instance_key_from_table(self, mock_adata):
+    def test_filters_by_column_and_resolves_instance_key_from_table(self, adata):
         """With no `instance_key`, it is resolved from the table and used as a column."""
-        cell_ids = list(mock_adata.obs["cell_id"])
+        cell_ids = list(adata.obs["cell_id"])
         ganno = GeoDataFrame(
             {
                 "cell_id": [*cell_ids[:2], "not_in_table"],
                 "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)],
             }
         )
-        result = _get_regions_in_table(mock_adata, ganno)
+        result = _get_regions_in_table(adata, ganno)
         assert set(result["cell_id"]) == set(cell_ids[:2])
+
+
+class TestGetOneTableValueKey:
+    """Tests for `_verify_table_key`."""
+
+    @pytest.mark.parametrize(
+        ("column", "expected"),
+        [
+            ("group", A.obs),
+            ("feature_type", A.var),
+            ("normalized", A.layers),
+            ("embedding", A.obsm),
+            ("loadings", A.varm),
+            ("obsp_matrix", A.obsp),
+            ("varp_matrix", A.varp),
+            ("var1", A.var),
+        ],
+    )
+    def test_returns_accessor_when_source_is_unambiguous(self, adata, column, expected):
+        """An unambiguous source should resolve to its accessor."""
+        result = _verify_table_key(adata, column)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [  # column, var_column, layer, table_key
+            pytest.param(("shared", None, None, "var"), A.var, id="table key"),
+            pytest.param(("ENSG1", "gene_id", "normalized", None), A.var, id="feature layer"),
+            pytest.param(("missing", None, None, None), None, id="missing optional"),
+            pytest.param(("shared", None, None, None), None, id="shared ambiguous"),
+            pytest.param((None, None, "normalized", None), A.layers, id="from layer only"),
+            pytest.param((None, None, None, None), A.layers, id="from none only"),
+            pytest.param((None, None, "embedding", None), A.obsm, id="layer to obsm"),
+            pytest.param((None, None, None, str(A.layers)), A.layers, id="layer from Acc"),
+        ],
+    )
+    def test_verify_table_key_resolves_configured_value_source(self, adata, config, expected):
+        """Configured table sources resolve through the table's real accessors."""
+        column = col(*config)
+        assert (
+            _verify_table_key(adata, column.column_key, column.table_key, required=False)
+            == expected
+        )
+
+    def test_duplicate_obs_names_returns_one_accessor(self, adata):
+        """A duplicate obs names should resolve to one accessor."""
+        names = adata.obs_names
+        adata.obs_names = [names[1], *names[1:]]
+        result = _verify_table_key(adata, names[1])
+        assert result == A.obs
+        # alternative path to validation
+        result = _verify_table_key(adata, names[1], table_key=A.obs)
+        assert result == A.obs
+
+    @pytest.mark.parametrize(
+        ("field", "error"),
+        [
+            ("missing", "could not be resolved to a valid location"),
+            ("shared", "was resolved to multiple locations"),
+        ],
+    )
+    def test_get_one_table_value_key_raises_when_strict_source_is_unresolved(
+        self, adata, field, error
+    ):
+        """Strict query execution reports missing and ambiguous sources."""
+        with pytest.raises(KeyError, match=error):
+            _verify_table_key(adata, column_key=field)
+
+    def test_raises_errors_for_invalid_table_key(self, adata):
+        """Passing a non-string or non-accessor table_key should raise."""
+        with pytest.raises(TypeError, match="'table_key'"):
+            _verify_table_key(adata, column_key="group", table_key=123)
+
+
+class TestConcatTables:
+    """Tests for `concat_tables`."""
+
+    def test_concat_samples(self, sdata):
+        """Test concat_tables method works."""
+        sdata["pt14_rna"] = sdata["test_rna"].copy()
+        sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
+        concat_tables(sdata, datatype="rna")
+        assert len(sdata.tables) == 4
+
+    def test_vars_to_keep_joins_columns_and_suffixes_collisions(self, sdata):
+        """`vars_to_keep` columns are joined onto merged `var`, suffixed on collision."""
+        sdata["pt14_rna"] = sdata["test_rna"].copy()
+        sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        # give pt14 distinct var_col values so anndata's own "unique" var merge drops the
+        # column, exercising the vars_to_keep join adding it back rather than a no-op.
+        sdata["pt14_rna"].var["var_col"] = sdata["pt14_rna"].var["var_col"] + 100
+        update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        merged = concat_tables(
+            sdata,
+            sampleids=["test", "pt14"],
+            vars_to_keep=["var_col"],
+            inplace=False,
+        )
+
+        assert isinstance(merged, AnnData)
+        assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
+        assert list(merged.var["var_col_pt14_rna"]) == list(sdata["pt14_rna"].var["var_col"])
+        assert "merged" not in sdata.tables
+
+    def test_vars_to_keep_handles_column_already_kept_by_concats_own_merge(self, sdata):
+        """A `vars_to_keep` column with identical values across tables does not collide.
+
+        anndata's own `merge="unique"` var-merge already keeps a column when every
+        table agrees on its values, so the join must drop that copy rather than
+        raise "columns overlap but no suffix specified".
+        """
+        sdata["pt14_rna"] = sdata["test_rna"].copy()
+        sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        merged = concat_tables(
+            sdata,
+            sampleids=["test", "pt14"],
+            vars_to_keep=["var_col"],
+            inplace=False,
+        )
+
+        assert isinstance(merged, AnnData)
+        assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
+        assert list(merged.var["var_col_pt14_rna"]) == list(sdata["pt14_rna"].var["var_col"])
 
 
 class TestAwkwardUtilities:
@@ -519,11 +523,9 @@ class TestAwkwardUtilities:
             (["awk", "b"], ([[None], [2, None], [None, None, 3], []])),
         ],
     )
-    def test_get_awkward_field_from_iter_validates_table(
-        self, mock_adata_awkward, field, expected
-    ):
+    def test_get_awkward_field_from_iter_validates_table(self, adata_awkward, field, expected):
         """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, table=mock_adata_awkward)
+        result = _get_awkward_field_from_iter(field, table=adata_awkward)
         assert isinstance(result, ak.Array)
         assert result.to_list() == expected
 
@@ -535,24 +537,24 @@ class TestAwkwardUtilities:
         ],
     )
     def test_get_awkward_field_from_iter_validates_array(
-        self, mock_adata_awkward: AnnData, field, expected
+        self, adata_awkward: AnnData, field, expected
     ):
         """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, array=mock_adata_awkward.obsm["awk"])
+        result = _get_awkward_field_from_iter(field, array=adata_awkward.obsm["awk"])
         assert isinstance(result, ak.Array)
         assert result.to_list() == expected
 
-    def test_get_awkward_field_from_iter_single_field(self, mock_adata_awkward):
+    def test_get_awkward_field_from_iter_single_field(self, adata_awkward):
         """Getting a single field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter("awk", table=mock_adata_awkward)
+        result = _get_awkward_field_from_iter("awk", table=adata_awkward)
         assert isinstance(result, ak.Array)
-        assert result.to_list() == mock_adata_awkward.obsm["awk"].to_list()
+        assert result.to_list() == adata_awkward.obsm["awk"].to_list()
         #
-        result = _get_awkward_field_from_iter("a", array=mock_adata_awkward.obsm["awk"])
+        result = _get_awkward_field_from_iter("a", array=adata_awkward.obsm["awk"])
         assert isinstance(result, ak.Array)
         assert result.to_list() == [[None], [None, None], [4, 5, None], []]
 
-    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, mock_adata_awkward):
+    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, adata_awkward):
         """Getting an invalid field from an awkward array should raise."""
         # not array or table
         with pytest.raises(ValueError, match="provide either a table or an array"):
@@ -560,23 +562,23 @@ class TestAwkwardUtilities:
         # both table and array provided
         with pytest.raises(ValueError, match="provide either a table or an array"):
             _get_awkward_field_from_iter(
-                "awk:a", table=mock_adata_awkward, array=mock_adata_awkward.obsm["awk"]
+                "awk:a", table=adata_awkward, array=adata_awkward.obsm["awk"]
             )
         # invalid entry point for table
         with pytest.raises(KeyError, match="Field was not found"):
-            _get_awkward_field_from_iter("missing", table=mock_adata_awkward)
+            _get_awkward_field_from_iter("missing", table=adata_awkward)
         # field not in array
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("missing", array=mock_adata_awkward.obsm["awk"])
+            _get_awkward_field_from_iter("missing", array=adata_awkward.obsm["awk"])
 
         # sub field not found
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("awk:missing", table=mock_adata_awkward)
+            _get_awkward_field_from_iter("awk:missing", table=adata_awkward)
 
-    def test_validate_awkward_field_raises_for_invalid_field(self, mock_adata_awkward):
+    def test_validate_awkward_field_raises_for_invalid_field(self, adata_awkward):
         """Validating a field absent from the Awkward array raises KeyError directly."""
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _validate_awkward_field(mock_adata_awkward.obsm["awk"], "missing")
+            _validate_awkward_field(adata_awkward.obsm["awk"], "missing")
 
     def test_equal_offsets_returns_true(self):
         """Two ragged arrays with identical row lengths are compatible."""

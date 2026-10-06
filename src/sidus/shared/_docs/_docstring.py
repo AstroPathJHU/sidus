@@ -8,7 +8,7 @@ import inspect
 import pkgutil
 import re
 from collections import OrderedDict
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from importlib import import_module
 from types import GetSetDescriptorType, MemberDescriptorType, ModuleType
 from typing import Any, ClassVar, MethodDescriptorType, MethodWrapperType
@@ -233,6 +233,10 @@ class _PathsKwdocLoader(_KwdocLoader):
     _base_class_ids: ClassVar[list[str]] = SIDUS_BASE_CLASSES
 
 
+type DocstringTarget = Callable[..., object] | type | classmethod | staticmethod
+"""An object whose docstring can be modified by a documentation decorator."""
+
+
 class _KwdocSubstitution:
     """A `.Substitution` from ``matplotlib``, also includes type annotations.
 
@@ -262,7 +266,10 @@ class _KwdocSubstitution:
         self.params = default_loader()
         self.params.update(SUBSTITUTION_REFS)
 
-    def __call__(self, obj: object) -> object:
+    # pylint: disable=redefined-outer-name
+    def __call__[DocstringTarget: Callable[..., object] | type | classmethod | staticmethod](
+        self, obj: DocstringTarget
+    ) -> DocstringTarget:
         # Method wrappers proxy ``__doc__`` reads to the wrapped function but keep
         # writes on the wrapper, so the function itself is the rewrite target.
         target = obj.__func__ if isinstance(obj, classmethod | staticmethod) else obj

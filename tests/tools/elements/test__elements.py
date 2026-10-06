@@ -160,11 +160,11 @@ class TestElementRequestDirectInput:
     @pytest.mark.parametrize(
         ("fixture_name", "helper"),
         [
-            ("mock_image", image_element),
+            ("image", image_element),
             ("image_multiscale", image_element),
-            ("polygon_small", shape),
-            ("mock_points", point),
-            ("mock_adata", table),
+            ("cell_shapes", shape),
+            ("points", point),
+            ("adata", table),
         ],
     )
     def test_all_elements_can_register_and_dont_raise_on_self_repeat(
@@ -178,9 +178,7 @@ class TestElementRequestDirectInput:
         out.register(sdata)
         assert out.element_id == "test_new"
         assert "test_new" in sdata
-        # duplicate self should not raise, users may want to rerun something and the
-        # workflow updates the users spatialdata so it does not have to be replicated
-        # from disk.
+        # duplicate should not raise, modifies inplace; no failures on rerun.
         out.register(sdata)
 
     def test_should_raise_when_direct_element_key_already_exists(self):
@@ -211,9 +209,9 @@ class TestElementRequestDirectInput:
                 element_type="images", element=image_2, sampleid="sampleA"
             ).register(sdata)
 
-    def test_direct_table_key_uses_singular_table_suffix(self, mock_adata):
+    def test_direct_table_key_uses_singular_table_suffix(self, adata):
         """Generated direct table keys use the singular ``table`` suffix."""
-        out = DirectElementRequest(element_type="tables", element=mock_adata)
+        out = DirectElementRequest(element_type="tables", element=adata)
         assert out.element_id == "input_0_table"
 
     @pytest.mark.parametrize(
@@ -345,7 +343,15 @@ class TestBaseElement:
 class TestSpatialContext:
     """Tests for `SpatialContext` normalization and validation."""
 
-    def test_spatial_context_lifecycle(self):
+    @pytest.mark.parametrize(
+        ("update", "expected"),
+        [
+            ("aligned", "aligned"),
+            (False, None),
+        ],
+        ids=["update to aligned", "update to None"],
+    )
+    def test_spatial_context_lifecycle(self, update, expected):
         """BBox is normalized and cleared when coordinate system changes.
 
         Bounds prefer bbox and also cleared when coordinate system changes.
@@ -357,12 +363,12 @@ class TestSpatialContext:
         assert context.bbox == BBox.from_input([0, 0, 10, 10])
         assert context.bounds == BBox.from_input([0, 0, 10, 10])
 
-        context.coordinate_system = "aligned"
-        assert context.coordinate_system == "aligned"
+        context.coordinate_system = update
+        assert context.coordinate_system == expected
         assert context.bbox is None
         assert context.bounds is None
 
-    def test_create_spatial_context_without_coordinate_system(self, mock_sdata_image):
+    def test_create_spatial_context_without_coordinate_system(self, sdata_image):
         """Spatial context is created and bbox is normalized."""
         #
         elements = [
@@ -370,18 +376,18 @@ class TestSpatialContext:
             ShapesElement.from_inputs(name="y", element_id="test_shapes"),
         ]
         context = SpatialContext.from_resolved_elements(
-            sdata=mock_sdata_image, elements=elements, coordinate_system=False
+            sdata=sdata_image, elements=elements, coordinate_system=False
         )
         assert context.coordinate_system is None
 
-    def test_from_resolved_elements_skips_coordinate_system_for_tables_only(self, mock_sdata):
+    def test_from_resolved_elements_skips_coordinate_system_for_tables_only(self, sdata):
         """Table-only selections should not resolve spatial coordinates."""
         context_request = SpatialContext(
             coordinate_system="global", bbox=[0, 0, 10, 10], bounds=[1, 1, 9, 9]
         )
         elements = [TablesElement(name="table", element_id="test_rna")]
         context = SpatialContext.from_resolved_elements(
-            sdata=mock_sdata, elements=elements, context=context_request
+            sdata=sdata, elements=elements, context=context_request
         )
 
         assert context.coordinate_system is None

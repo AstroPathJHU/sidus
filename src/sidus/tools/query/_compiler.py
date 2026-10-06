@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Literal, NoReturn, Protocol
 from sidus.logging.exceptions import CompileError
 from sidus.shared._constants.dataconst import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ type CompiledExprGeneric = CompiledExpr | type
 """A compiled expression generic passed over the compiler."""
 
 
-class BaseQueryCompiler[CompiledExprGeneric](Protocol):
+class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
     """A compiler that rejects every node with a clear message.
 
     Set up so that subclass backends can support as many or as few methods
@@ -128,9 +128,28 @@ class BaseQueryCompiler[CompiledExprGeneric](Protocol):
     DISPATCH_PREFIX: ClassVar[str] = "compile_"
     """Method-name prefix combined with a node's ``kind`` to dispatch on."""
 
+    JOINED_PLAN: ClassVar[str] = (
+        "%s cannot compile a plan carrying a relational join; joins are resolved above "
+        "the engines and an engine receives join-free sub-plans."
+    )
+    """Message raised when a plan carrying a relational join reaches an engine's compiler."""
+
     def _unsupported(self, expr: Expr) -> NoReturn:
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
+
+    def refuse_join(self, expr: Expr) -> None:
+        """Reject a plan that carries a relational join.
+
+        Joins are resolved above the engines: a coordinator consumes the join and hands each
+        engine a join-free sub-plan, so a join reaching a compiler is a contract violation, not
+        a lowering this backend lacks. A join-capable backend overrides this.
+
+        Raises:
+            NotImplementedError: If ``expr`` is a :class:`~.Select` whose ``join`` is set.
+        """
+        if isinstance(expr, Select) and expr.join is not None:
+            raise NotImplementedError(self.JOINED_PLAN % type(self).__name__)
 
     def compile(self, expr: Expr) -> CompiledExprGeneric:
         """Lower ``expr`` by dispatching on its ``kind`` discriminator.
@@ -141,8 +160,10 @@ class BaseQueryCompiler[CompiledExprGeneric](Protocol):
 
         Raises:
             NotImplementedError: If no ``compile_<kind>`` method exists for
-                ``expr``'s kind, naming the compiler and the node.
+                ``expr``'s kind, naming the compiler and the node, or if the plan carries
+                a relational join (:meth:`~.BaseQueryCompiler.refuse_join`).
         """
+        self.refuse_join(expr)
         kind = getattr(expr, QueryCONST.KIND, None)
         method = None if kind is None else getattr(self, self.DISPATCH_PREFIX + kind, None)
         if method is None:
@@ -186,6 +207,15 @@ class BaseQueryCompiler[CompiledExprGeneric](Protocol):
 
         Raises:
             NotImplementedError: Always, unless a subclass overrides this.
+        """
+        return self._unsupported(expr)
+
+    def compile_join(self, expr: Join) -> CompiledExprGeneric:
+        """Compile a relational join.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this. In-memory engines
+                never do: joins are resolved above the engines by the coordinator.
         """
         return self._unsupported(expr)
 

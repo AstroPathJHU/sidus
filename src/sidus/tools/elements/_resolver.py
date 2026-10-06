@@ -6,6 +6,7 @@ from typing import Any, Self
 
 from spatialdata import SpatialData
 
+from sidus.logging.exceptions import SidusValueError
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
@@ -19,7 +20,10 @@ from sidus.tools.elements._input_parsers import (
     validate_element_properties,
 )
 from sidus.tools.elements._request_parsers import _AnnotationParser, _ElementParser
-from sidus.tools.elements._request_set import ElementRequestSet, ResolvedValidator
+from sidus.tools.elements._request_set import (
+    ElementRequestSet,
+    ResolvedValidator,
+)
 from sidus.tools.elements._types import DataElementType
 
 
@@ -105,6 +109,7 @@ class ElementResolver:
             str | None,
             set[tuple[DataElementType | None, str | None, str | None, str | None]],
         ] = defaultdict(set)
+        self._set_parsers()
 
     @_docstring.interpd
     @classmethod
@@ -153,51 +158,111 @@ class ElementResolver:
 
         Add an element request to the resolver's request set. Requests are merged
         using sample-element, sample-base, element-wise, then global precedence.
-        Use :func:`~.element_request` to create an element request.
+        Use :func:`~.element_request` to create an element request. The requests
+        added here should be typed by an element type already, if the resolver
+        does not have an incoming element type, the type will be added.
 
         Args:
             request: The element request to add.
 
         Raises:
+            SidusValueError: If the request does not carry an element type.
             ValueError: If the request's configuration contains unsupported
                 element properties (see ``allow_extras``).
         """
         direct = request if isinstance(request, DirectElementRequest) else None
         request = request if direct is None else direct.request
         validate_element_properties(request, allow_extras=self._allow_extras)
+        #
+        if request.element_type is None:
+            msg = (
+                "Cannot add request without an element type to resolver with "
+                "element type '%s'. Please specify a single element type for the request."
+            )
+            raise SidusValueError(msg, (self.element_type,))
         if direct is not None:
             direct.register(self.sdata, coordinate_system=self.context.coordinate_system)
+        #
+        if not DataElementType.is_type(request.element_type, self.element_type):
+            self.element_type.append(request.element_type)
+            self._set_parsers()
+        #
         self.request_set.element.append(request)
         return self
 
-    def resolve(self) -> tuple[list[ElementObjectType], SpatialContext]:
-        """Resolve element selections for all samples.
+    def _set_parsers(self) -> None:
+        """Set the request and annotation parsers for this resolver."""
+        self._request_parser = _ElementParser(
+            self.sdata, self.element_type, strict=self._strict
+        )
+        self._annotation_parser = _AnnotationParser(self.sdata)
 
-        Validate coordinate-system consistency during resolution.
-        """
+    def _reset_resolved_state(self) -> None:
+        """Set the resolved state for this round of resolution."""
         self._resolved_keys = defaultdict(set)
         self.request_set.requests_across_samples(self.element_type)
-        #
-        request_parser = _ElementParser(
-            self.sdata, self.element_type, self.context, strict=self._strict
-        )
-        annotation_parser = _AnnotationParser(self.sdata)
-        #
+
+    def _resolve_candidates(
+        self, *, request: ElementRequest | None = None
+    ) -> list[ElementObjectType]:
+        """Resolve candidate requests for all samples."""
         elements = []
         for sampleid, candidate in self.request_set.iter_candidates():
+            if request is not None and candidate.element is not request:
+                continue
             parsed_elements = [
-                annotation_parser.parse_annotations(element, candidate)
-                for element in request_parser.parse_candidate(candidate)
+                self._annotation_parser.parse_annotations(element, candidate)
+                for element in self._request_parser.parse_candidate(candidate)
             ]
             if parsed_elements:
                 self._resolved_keys[sampleid].add(candidate.request.resolution_key)
             elements.extend(parsed_elements)
-        #
+        return elements
+
+    def resolve(
+        self, *, context: SpatialContext | None = None
+    ) -> tuple[list[ElementObjectType], SpatialContext]:
+        """Resolve element selections for all samples."""
+        if context is not None:
+            self.context = context
+        self._reset_resolved_state()
+        elements = self._resolve_candidates()
         ResolvedValidator.validate(self.request_set, self._resolved_keys)
-        resolved_context = SpatialContext.from_resolved_elements(
+        return elements, SpatialContext.from_resolved_elements(
             self.sdata, elements, self.context
         )
-        return elements, resolved_context
+
+    def resolve_request(
+        self, request: ElementRequest | DirectElementRequest
+    ) -> tuple[list[ElementObjectType], SpatialContext]:
+        """Resolve a single element request into typed elements.
+
+        A single request is added to the resolver's request set, and then resolved in the
+        context of all other requests. The resolved elements are returned along with an
+        updated spatial context. A request passed with a query must resolve to at least one
+        element, or an exception is raised. This differs from :func:`~.resolve` because the
+        query is explicitly requested and not attaching it means a specific request went
+        unfulfilled.
+        """
+        element_types = None if self.element_type is None else list(self.element_type)
+        #
+        self.add_request(request)
+        new_request = self.request_set.element[-1]
+        self._reset_resolved_state()
+        try:
+            elements = self._resolve_candidates(request=new_request)
+            ResolvedValidator.validate_requested_element(
+                self.request_set, self._resolved_keys, new_request
+            )
+        except SidusValueError:
+            self.element_type = element_types
+            self.request_set.element.pop()
+            self._set_parsers()
+            raise
+        #
+        return elements, SpatialContext.from_resolved_elements(
+            self.sdata, elements, self.context
+        )
 
 
 @_docstring.interpd

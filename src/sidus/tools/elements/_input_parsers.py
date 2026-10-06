@@ -10,7 +10,6 @@ from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import SidusTypeError
-from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
     DirectElementRequest,
@@ -137,7 +136,6 @@ class _InputParser:
     def parse_input_data(
         cls,
         data: SpatialData | ElementType | None,
-        context: SpatialContext,
         images: ElementInputTypes | DataArray | DataTree | None = None,
         labels: ElementInputTypes | DataArray | DataTree | None = None,
         shapes: ElementInputTypes | GeoDataFrame | None = None,
@@ -149,7 +147,6 @@ class _InputParser:
         Args:
             data: A :class:`~spatialdata.SpatialData` instance, any of the elements it
                 allows, such as an :class:`~xarray.DataArray`, or ``None``.
-            context: Spatial context used for coordinate-system filtering.
             images: Image selectors, configs, or direct raster elements.
             labels: Label selectors, configs, or direct raster elements.
             shapes: Shape selectors, configs, or direct shape elements.
@@ -170,12 +167,6 @@ class _InputParser:
         element_ids = dict(
             zip(DataElementType, [images, labels, shapes, points, tables], strict=True)
         )
-        #
-        if isinstance(data, SpatialData) and isinstance(context.coordinate_system, str):
-            with _suppress_spatialdata_warnings():
-                data = data.filter_by_coordinate_system(
-                    context.coordinate_system, filter_tables=False
-                )
         #
         data = SpatialData() if data is None else data
         #
@@ -248,6 +239,7 @@ class ElementRequestNormalizer:
                 name=name,
                 coordinate_system=self._coordinate_system,
             )
+        #
         return ElementRequest(
             element_type=element_type,
             element_id=element,
@@ -291,7 +283,6 @@ class ElementRequestNormalizer:
         use_keys = not _is_seq(value)
         configs = dict(enumerate(value)) if not use_keys else value
         configs = dict(configs) if _InputParser.is_mapping(configs) else {None: configs}
-        element_type = self.element_type if element_type is None else element_type
         e = [
             self._normalize_request(val, element_type, sampleid, key, use_keys=use_keys)
             for key, val in configs.items()
@@ -327,11 +318,8 @@ class ElementRequestNormalizer:
         for sample, configuration in sample_element_configurations.items():
             sample_elements.extend(
                 self.normalize(configuration.pop("elements", None), sampleid=sample)
-                if _InputParser.is_mapping(configuration)
-                else self.normalize(sampleid=sample)
             )
-            if _InputParser.is_mapping(configuration):
-                validate_element_properties(configuration, allow_extras=self._allow_extras)
+            validate_element_properties(configuration, allow_extras=self._allow_extras)
             sample_configs[sample] = QueryNormalizer.model_validate(configuration)
         return sample_configs, sample_elements
 
@@ -358,9 +346,9 @@ class ElementRequestNormalizer:
         value = [value] if isinstance(value, str | int | ElementRequest) else value
         out = [
             (
-                ElementRequest(sampleid=sample, element_type=self.element_type)
+                ElementRequest(sampleid=sample)
                 if isinstance(sample, str | int)
-                else ElementRequest(element_id=sample, element_type=self.element_type)
+                else ElementRequest(element_id=sample)
             )
             for sample in value
         ]
@@ -477,7 +465,7 @@ def build_element_requests(
     context_request = SpatialContext(bbox=bbox, coordinate_system=coordinate_system)
     #
     sdata, element_ids = _InputParser.parse_input_data(
-        data, context_request, images, labels, shapes, points, tables
+        data, images, labels, shapes, points, tables
     )
     #
     normalizer = ElementRequestNormalizer(

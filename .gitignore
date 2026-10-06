@@ -30,8 +30,8 @@ po/*~
 
 # SciServer files #
 ###################
-astropathdb/creds/sciserver_creds.txt
 SciScript-Python/
+**/*scicreds/**
 
 # Python files #
 ################
@@ -41,7 +41,6 @@ SciScript-Python/
 .pytest_cache/
 .ruff_cache/
 .venv/
-.worktrees/
 _version.py
 __pycache__/
 
@@ -58,7 +57,7 @@ __pycache__/
 /docs/_build
 /docs/_generated
 /_test_notebooks
-/.worktrees
+*worktrees/
 
 # Packages #
 ############
@@ -93,3 +92,8 @@ Thumbs.db
 # MS Office backups #
 #####################
 ~$*.pptx
+
+# Agent extras #
+################
+.agents/reflections/
+scratch/

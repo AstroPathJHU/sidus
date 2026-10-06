@@ -13,7 +13,7 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions import CompileError
 from sidus.tools.query import _expr
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
 from sidus.tools.query._types import AggregateOperator
 from sidus.tools.query.dsl import and_, col, not_, where
 
@@ -84,7 +84,7 @@ class TestCompilerContract:
             and not isinstance(cls.model_fields["kind"].default, PydanticUndefinedType)
         ]
 
-    def test_the_ir_is_pure_data_with_a_method_per_node(self):
+    def test_compilation_stays_the_compilers_job_when_a_node_is_added_to_the_ir(self):
         """Every node kind has a compiler method, and no node owns compilation.
 
         The two halves of one invariant: compilation is the compiler's job, so a
@@ -103,7 +103,7 @@ class TestCompilerContract:
         for cls in self._expr_node_types():
             assert "compile" not in vars(cls), f"{cls.__name__} owns compile()"
 
-    def test_dispatch_reaches_the_method_for_every_kind(self):
+    def test_dispatch_reaches_each_kinds_method_when_a_subclass_overrides_some(self):
         """``BaseCompiler.compile`` routes each node kind to its own method.
 
         A partial subclass shows the dispatch honoring an override and not others,
@@ -127,6 +127,7 @@ class TestCompilerContract:
             where(field="x", value=1),
             and_(where(field="x", value=1), where(field="y", value=2)),
             Agg(column=col("x"), operator=AggregateOperator.ANY),
+            Join(),
             Select(),
         )
         for node in nodes:
@@ -141,7 +142,22 @@ class TestCompilerContract:
         ):
             BareCompiler().compile(col("x"))
 
-    def test_compile_rejects_an_unregistered_kind_by_name(self):
+    def test_the_join_guard_fires_when_the_join_is_on_a_select_not_a_bare_node(self):
+        """A joined ``Select`` refuses either way; a bare ``Join`` gets the plain refusal."""
+        # unbound: no keys resolved yet
+        with pytest.raises(NotImplementedError, match="relational join"):
+            NullCompiler().compile(Select(join=Join()))
+        # bound: both keys present, the right one pinned to a table
+        bound_join = Join(
+            left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
+        )
+        with pytest.raises(NotImplementedError, match="relational join"):
+            NullCompiler().compile(Select(join=bound_join))
+        # a bare Join reaches compile_join directly: refused by kind, not the join guard
+        with pytest.raises(NotImplementedError, match="'join'"):
+            NullCompiler().compile(Join())
+
+    def test_compile_rejects_by_name_when_the_kind_is_unregistered(self):
         """A node with no ``compile_<kind>`` method still fails with the named message.
 
         A different branch from the refusals above: those reach a default method,
@@ -156,7 +172,7 @@ class TestCompilerContract:
         with pytest.raises(NotImplementedError, match="does not support 'rogue'"):
             NullCompiler().compile(Rogue())
 
-    def test_null_compiler_traverses_a_nested_tree(self):
+    def test_the_visitor_reaches_every_node_depth_first_when_the_tree_is_nested(self):
         """A backend-agnostic visitor reaches every node depth-first without a data store."""
         plan = Select(
             column=(
@@ -180,13 +196,13 @@ class TestCompilerContract:
 class TestCompiledExpr:
     """The in-memory artifact carries the metadata callers need."""
 
-    def test_defaults_describe_a_flat_mask(self):
+    def test_the_artifact_describes_a_flat_mask_when_only_fn_and_axis_are_given(self):
         """A plain compiled predicate is a flat, unsourced, callable mask."""
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
         assert (compiled.column_key, compiled.return_type) == (None, "values")
         assert compiled(1) == 1
 
-    def test_an_artifact_without_an_executable_refuses_to_run(self):
+    def test_the_artifact_refuses_to_run_when_it_has_no_executable(self):
         """Calling an artifact that was never given an ``fn`` raises cleanly."""
         with pytest.raises(CompileError, match="has no executable"):
             CompiledExpr(field="score")(1)

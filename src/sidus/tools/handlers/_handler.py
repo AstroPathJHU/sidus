@@ -153,15 +153,17 @@ class ElementHandler:
             xmax=max(box.xmax for box in boxes),
         )
 
+    def initialize_extent(self) -> None:
+        """Initialize the context bounds if not already set."""
+        if self.context.bounds is None:
+            self.set_global_bounds()
+
     def get_global_bounds(self, bbox: BBox | BBoxInputType | None = None) -> BBox | None:
         """Return explicit bbox, cached context bounds, or computed extent."""
         if bbox is not None:
             return BBox.from_input(bbox)
         #
-        if self.context.bounds is not None:
-            return self.context.bounds
-        #
-        self.set_global_bounds()
+        self.initialize_extent()
         return self.context.bounds
 
     def lookup_element(
@@ -220,6 +222,21 @@ class ElementHandler:
         )
         #
         return ElementHandler(sdata=self.sdata, elements=sample_elements, context=context)
+
+    def add_elements(self, elements: list[ElementObjectType]) -> None:
+        """Add elements to the handler's resolved elements."""
+        for element in elements:
+            if element.element_id in self.element_ids:
+                # replace existing element with new one
+                self.elements = [
+                    element if element.element_id == existing.element_id else existing
+                    for existing in self.elements
+                ]
+            else:
+                self.elements.append(element)
+            element_handler = self.handler_for_element_type(element.element_type)
+            element_handler.add_element(element)
+        self.context.bounds = None
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:

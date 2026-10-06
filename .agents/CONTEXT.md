@@ -1,0 +1,86 @@
+# Sidus
+
+Core, modality-agnostic spatial analysis on `SpatialData`, built to scale past 100M
+cells. This glossary records the project's canonical vocabulary; terms scoped to a
+subsystem are grouped under it.
+
+## Language
+
+### Spatial plotting
+
+**Renderer**:
+A cached, per-element drawing artifact derived from a plot's resolved state. Specific
+to plotting; renderers persist until the state they derive from is invalidated.
+_Avoid_: artist, plotter
+
+**Resolved state**:
+The element handler and spatial context a plot resolves its requests into; the source
+renderers derive from.
+
+**Plot schema**:
+The declared set of elements and styles a plot will draw, inspectable via repr before
+anything is rendered.
+_Avoid_: plot spec
+
+**Viewport**:
+The extent a plot draws into — figure size, resolution, and bounding box. Renderers
+that capture the viewport are stale when it changes.
+_Avoid_: view
+
+**Spatial extent**:
+The plot extent resolved as the union of element bounds when the user supplies none.
+Resolved once and then carried: adding elements does not widen it, and changing it is
+a deliberate spatial-context update (which invalidates renderers) or a context reset.
+A user-supplied bbox is kept and takes precedence over the resolved union.
+
+**Canvas**:
+The raster grid one points element is datashaded onto. Its extent comes from the
+element's own bounds and its pixel dimensions from that element's point density; it
+is per-element, deliberately not the viewport (ADR 0006).
+
+**Selection**:
+The rows of one element that survive a plot's filters (`where`, bbox); what a layer
+actually draws. Distinct from the element itself: a selection can be empty while its
+element is not, and emptiness is a property of the whole selection, never of a piece
+of it.
+_Avoid_: filtered element, subset
+
+### Query and relations
+
+**Relation**:
+A table-shaped query result — produced by structured Sidus IR (`Select`) or by an SQL
+statement. What a Join relates.
+_Avoid_: table (reserved for SpatialData/AnnData tables), dataframe
+
+**Spatial relation**:
+The relation backing a resolved spatial element (a shapes or points frame) on the
+requested query axis.
+
+**Annotation relation**:
+The relation derived from a SpatialData annotation table that decorates a spatial
+relation's instances.
+
+**Instance grain**:
+The per-instance granularity intrinsic to an annotation relation, named by its
+`instance_key`. Never "the right side of a particular join": a row-preserving
+expression keeps its source grain; an aggregation may change it and must expose the
+new output key.
+
+**Join**:
+The relationship between two relation results: relations, alignment keys, and policy.
+Owns no SpatialData metadata (no table identity, region, or instance key).
+
+**Implicit join**:
+Shorthand synthesized by the resolver when the relationship is uniquely determined
+from resolved information. Converges on the same resolved Join as an explicit one.
+
+**Coordinator**:
+The single entry above the query engines for executing any resolved plan over a
+spatial frame. A joined plan it splits into per-engine sub-plans and recombines by
+asking the frame engine to merge; a join-free plan runs on the frame engine alone.
+Engines only ever see join-free sub-plans.
+_Avoid_: orchestrator, executor
+
+**Spatial frame engine**:
+The query engine adapter over spatial frames (GeoDataFrame, dask DataFrame).
+_Avoid_: dataframe backend, frame engine

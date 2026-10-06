@@ -7,7 +7,7 @@ from sidus.tools.query._utils import walk, walk_filtered
 class TestExprTraversal:
     """Any node can be walked, and every column in it reached."""
 
-    def test_walk_yields_the_tree_depth_first(self):
+    def test_walk_yields_depth_first_when_a_node_is_nested_or_a_leaf(self):
         """A node is yielded before its children, and tuple fields in order."""
         left = Where(column=Column(field="a"), value=1)
         right = Where(column=Column(field="b"), value=2)
@@ -30,7 +30,7 @@ class TestExprTraversal:
         leaf = Column(field="a", table_key="obs")
         assert list(walk(leaf)) == [leaf]
 
-    def test_walk_filtered_yields_each_reference(self):
+    def test_walk_filtered_yields_every_reference_when_a_column_repeats(self):
         """Every reference to a column is yielded, repeats included."""
         column = Column(field="dup")
         found = walk_filtered(Select(column=(column, column)), Column)

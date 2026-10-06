@@ -13,6 +13,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import AxesInputError
 from sidus.logging.warnings import deprecated_arg_name
 from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
@@ -38,7 +39,6 @@ class SpatialPlot:
         %{labels}s
         %{shapes}s
         %{points}s
-        %{tables}s
         %{coordinate_system}s
         %{bbox}s
         %{column}s
@@ -61,7 +61,6 @@ class SpatialPlot:
             "labels_element_id": "labels",
             "shapes_element_id": "shapes",
             "points_element_id": "points",
-            "table_name": "tables",
             "bb": "bbox",
             "cmap": "imshow_kwargs",
             "ctransform": "imshow_kwargs",
@@ -94,6 +93,18 @@ class SpatialPlot:
         **axes_kwargs,
     ) -> None:
         #
+        if ax is not None and fig_kwargs:
+            raise AxesInputError((tuple(fig_kwargs),))
+        #
+        imvisible: bool | None = axes_kwargs.pop("imvisible", None)
+        #
+        elements_types_to_plot = self._resolve_elements_to_plot(
+            sampleid, images, labels, shapes, points, elements_to_plot
+        )
+        element_types_to_plot = _check_imvisible_deprecation(
+            imvisible=imvisible, elements_to_plot=elements_types_to_plot
+        )
+        #
         self._resolver = ElementResolver.from_inputs(
             data=data,
             sampleid=sampleid,
@@ -106,6 +117,7 @@ class SpatialPlot:
             coordinate_system=coordinate_system,
             bbox=bbox,
             scale=scale,
+            element_type=element_types_to_plot,
             strict=False,
             allow_extras=True,
         )
@@ -114,14 +126,6 @@ class SpatialPlot:
         """
         The :class:`~spatialdata.SpatialData` containing elements to plot.
         """
-        self.ehandler: ElementHandler | None = None
-        """
-        The :class:`~.ElementHandler` containing resolved elements.
-
-        Will be ``None`` until elements are resolved for plotting.
-        """
-        imvisible: bool | None = axes_kwargs.pop("imvisible", None)
-        #
         self.plot_context = PlotContext(
             context=self._resolver.context,
             ax=ax,
@@ -137,13 +141,9 @@ class SpatialPlot:
             shapes_kwargs=shapes_kwargs,
         )
         self._points = PointsLayer(points_kwargs=points_kwargs)
-        elements_types_to_plot = self._resolve_elements_to_plot(
-            sampleid, images, labels, shapes, points, elements_to_plot
-        )
-        self._element_types_to_plot = _check_imvisible_deprecation(
-            imvisible=imvisible, elements_to_plot=elements_types_to_plot
-        )
-        self._rendered = False
+        self._axes_rendered = False
+        """This is the axes rendered state, which gates axes resets and style updates."""
+        self._resolve()
 
     def __str__(self) -> str:
         """Return a concise string representation of this element."""
@@ -154,25 +154,23 @@ class SpatialPlot:
         if cycle:
             p.text(f"{self.__class__.__name__}(...)")
             return
-        self._resolve_renderers()
         p.text(f"{self.__class__.__name__}(")
         _SpatialPlotPrettify.repr_with_ref(p, ref="Elements", breakable=False)
         for element_type in self._element_types_to_plot:
             _SpatialPlotPrettify.repr_for_element_types(
-                p, self.ehandler, element_type, self._layer_for_element_type(element_type)
+                p, self._ehandler, element_type, self._layer_for_element_type(element_type)
             )
         _SpatialPlotPrettify.repr_plot_settings(p, self.coordinate_system, self.plot_context)
 
     @property
     def coordinate_system(self) -> str | None:
         """Return resolved coordinate system for the active plotting context."""
-        if self.ehandler is None:
-            resolution_error_msg = (
-                "Elements are not resolved. Resolve elements "
-                "first to access coordinate system."
-            )
-            raise ValueError(resolution_error_msg)
-        return self.ehandler.coordinate_system
+        return self._ehandler.coordinate_system
+
+    @property
+    def _element_types_to_plot(self) -> list[DataElementType]:
+        """Return the element types to plot."""
+        return self._resolver.element_type
 
     def _resolve_elements_to_plot(
         self,
@@ -185,20 +183,17 @@ class SpatialPlot:
     ) -> list[DataElementType]:
         """Determine which element types to plot based on inputs.
 
-        If ``elements_to_plot`` is provided, it takes precedence. Otherwise, if
-        ``sampleid`` is provided, all spatial element types will be plotted. If
-        neither is provided, element types will be inferred from which of the
-        spatial element inputs are provided. If no spatial element inputs are
-        provided, all spatial element types will be plotted by default.
+        If ``elements_to_plot`` is provided, it takes precedence. Otherwise element types
+        will be inferred from which of the spatial element inputs provided. If a sampleid
+        was passed and images was not in the request it will be added to the list of
+        elements to plot. If no spatial element inputs are provided, all spatial element
+        types will be plotted by default.
         """
         if elements_to_plot is not None:
             elements_to_plot = (
                 elements_to_plot if _is_seq(elements_to_plot) else [elements_to_plot]
             )
             return [DataElementType(et) for et in elements_to_plot]
-        #
-        if sampleid is not None:
-            return DataElementType.spatial()
         #
         elements_to_plot = []
         for element_type, model in zip(
@@ -208,7 +203,10 @@ class SpatialPlot:
                 elements_to_plot.append(element_type)
         #
         if not elements_to_plot:
-            return DataElementType.spatial()
+            return list(DataElementType.spatial())
+        #
+        if sampleid is not None and DataElementType.IMAGES not in elements_to_plot:
+            elements_to_plot.append(DataElementType.IMAGES)
         #
         return elements_to_plot
 
@@ -227,41 +225,49 @@ class SpatialPlot:
         msg = f"Unsupported element type for rendering: {element_type}"
         raise ValueError(msg)
 
+    def _clear_renderers(self, *, viewport_only: bool = False) -> None:
+        """Clear renderers for all elements in the handler."""
+        element_types = (
+            (DataElementType.IMAGES, DataElementType.LABELS)
+            if viewport_only
+            else self._element_types_to_plot
+        )
+        for element_type in element_types:
+            layer = self._layer_for_element_type(element_type)
+            layer.clear_renderers()
+
     def _resolve(self) -> None:
         """Resolve requests to elements and return idempotent handler.
 
-        Sets the ehandler to a an :class:`~.ElementHandler` with the resolved requests.
-        It will return if already set. The handler is reset anytime a layer or setting
-        updates.
+        Sets the ``ehandler`` attribute to an :class:`~.ElementHandler` with the resolved
+        element requests. Will clear the renderers if the coordinate system changes. Ensures
+        that the spatial context is shared between the plot context and resolved context.
         """
-        if self.ehandler is not None:
-            return
-        #
         elements, resolved_context = self._resolver.resolve()
-        self.ehandler = ElementHandler(self.sdata, elements, resolved_context)
-        # set the plot context
-        self.plot_context.context = resolved_context
-        if self.plot_context.context.bbox is None:
-            bbox = self.ehandler.get_global_bounds()
-            self.plot_context.context.bbox = bbox
-
-    def _resolve_renderers(self) -> None:
-        """Resolve renderers for all elements in the handler."""
-        self._resolve()
-        for element_type in self._element_types_to_plot:
-            layer = self._layer_for_element_type(element_type)
-            if self.ehandler.has_elements(element_type):
-                layer.get_renderers(self.ehandler, self.plot_context)
+        # if the plot context hasn't been set (the first run), then carry the resolved.
+        if self.plot_context.context.coordinate_system != resolved_context.coordinate_system:
+            self._clear_renderers()
+        if self.plot_context.context.coordinate_system is None:
+            self.plot_context.context = resolved_context
+        else:
+            self.plot_context.context.coordinate_system = resolved_context.coordinate_system
+        #
+        self._ehandler = ElementHandler(self.sdata, elements, self.plot_context.context)
+        self._resolver.context = self._ehandler.context
 
     def _update_styles(
         self,
+        *,
         ax: Axes | None = None,
+        coordinate_system: str | None = None,
+        bbox: tuple | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
         points_kwargs: Mapping[str, Any] = MappingProxyType({}),
         fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
         legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        reset_context: bool = False,
         **axes_kwargs,
     ) -> None:
         """Update the base styles for the plot context and layers.
@@ -269,137 +275,179 @@ class SpatialPlot:
         Args:
             ax: The axis to display on. If ``None``, the current axis will
                 be used.
+            coordinate_system: A coordinate system to update to.
+            bbox: A bbox to update to.
             imshow_kwargs: Keyword arguments for the image layer style.
             labels_kwargs: Keyword arguments for the labels layer style.
             shapes_kwargs: Keyword arguments for the shapes layer style.
             points_kwargs: Keyword arguments for the points layer style.
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
+            reset_context: Whether to reset the plot context.
             axes_kwargs: Keyword arguments for the axes style.
         """
         if ax is not None and fig_kwargs:
-            msg = (
-                "fig_kwargs cannot be applied when an existing ax is passed "
-                "to SpatialPlot.show(). Set figure properties on ax.figure "
-                "before calling show(), or omit ax and let SpatialPlot create "
-                "the figure."
-            )
-            raise ValueError(msg)
+            raise AxesInputError(tuple(fig_kwargs))
         #
-        if self._rendered or ax is not None:
-            self.plot_context.reset_axes(ax=ax)
+        self.update_spatial_context(bbox, coordinate_system, reset_context=reset_context)
+        #
+        if self._axes_rendered or ax is not None:
+            self.plot_context.set_axes(ax=ax)
+            self._axes_rendered = False
         #
         self.plot_context.update_styles(
             fig_kwargs=fig_kwargs,
             legend_kwargs=legend_kwargs,
             **axes_kwargs,
         )
+        # scale choice is based on the viewport size.
+        if self.plot_context.viewport_differs(ax, fig_kwargs):
+            self._clear_renderers(viewport_only=True)
         #
-        if fig_kwargs and ("figsize" in fig_kwargs or "dpi" in fig_kwargs):
-            self._images.clear_renderers()
-            self._labels.clear_renderers()
+        if legend_kwargs:
+            self._shapes.update_style(**self.plot_context.legend_style.to_kwargs())
         #
         self._images.update_style(**imshow_kwargs)
         self._labels.update_style(**labels_kwargs)
         self._shapes.update_style(**shapes_kwargs)
         self._points.update_style(**points_kwargs)
 
-    def update_images_style(self, **images_kwargs) -> Self:
-        """Update the images settings with additional keyword arguments.
+    def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
+        """Add one request and reset resolved plotting state."""
+        layer = self._layer_for_element_type(element_type)
+        layer.clear_renderers()
+        #
+        request = element_request(element_type, *args, **kwargs)
+        elements, _ = self._resolver.resolve_request(request)
+        self._ehandler.add_elements(elements)
+        #
+        return self
 
-        Override the image arguments passed on constuction or add new arguments
-        to pass to :func:`~matplotlib.pyplot.imshow`.
+    def update_spatial_context(
+        self,
+        bbox: tuple | None = None,
+        coordinate_system: str | None = None,
+        *,
+        reset_context: bool = False,
+    ) -> None:
+        """Update the spatial context for the plot.
+
+        Args:
+            coordinate_system: A coordinate system to update to.
+            bbox: A bbox to update to.
+            reset_context: Whether to reset the plot context.
         """
+        if reset_context:
+            self._ehandler.context.bbox = None
+            self._ehandler.context.bounds = None
+        if coordinate_system is not None:
+            self._ehandler.coordinate_system = coordinate_system
+        if bbox is not None:
+            self._ehandler.context.bbox = bbox
+        if reset_context or bbox is not None or coordinate_system is not None:
+            self._clear_renderers()
+
+    def update_images_style(self, **images_kwargs) -> Self:
+        """Update images style settings by overriding or adding to pre-existing settings."""
         self._images.update_style(**images_kwargs)
         return self
 
     def update_labels_style(self, **labels_kwargs) -> Self:
-        """Update the labels settings with additional keyword arguments.
-
-        Override the labels arguments passed on constuction or add new arguments
-        to pass to the image color transformation or to :func:`~matplotlib.pyplot.imshow`.
-        """
+        """Update labels style settings by overriding or adding to pre-existing settings."""
         self._labels.update_style(**labels_kwargs)
         return self
 
     def update_shapes_style(self, **shapes_kwargs) -> Self:
-        """Update the shapes settings with additional keyword arguments.
-
-        Override the shapes arguments passed on constuction or add new arguments
-        to pass to plotting style used to render this instance.
-        """
+        """Update shapes style settings by overriding or adding to pre-existing settings."""
         self._shapes.update_style(**shapes_kwargs)
         return self
 
     def update_points_style(self, **points_kwargs) -> Self:
-        """Update the points settings with additional keyword arguments.
-
-        Override the points arguments passed on constuction or add new arguments
-        to pass to the plotting method or datashader for rendering.
-        """
+        """Update points style settings by overriding or adding to pre-existing settings."""
         self._points.update_style(**points_kwargs)
         return self
 
-    def _add_layer(self, element_type: DataElementType, *args, **kwargs) -> Self:
-        """Add one request and reset resolved plotting state."""
-        request = element_request(element_type, *args, **kwargs)
-        self._resolver.add_request(request)
-        if self.ehandler is not None:
-            self.ehandler = None
-        #
-        layer = self._layer_for_element_type(element_type)
-        layer.clear_renderers()
-        #
-        if element_type not in self._element_types_to_plot:
-            self._element_types_to_plot.append(element_type)
-        return self
-
     def add_image(self, *args, **kwargs) -> Self:
-        """Add an image request and reset resolved plotting state."""
+        """Add an additional image element to plot."""
         return self._add_layer(DataElementType.IMAGES, *args, **kwargs)
 
     def add_shapes(self, *args, **kwargs) -> Self:
-        """Add a shapes request and reset resolved plotting state."""
+        """Add an additional shapes element to plot."""
         return self._add_layer(DataElementType.SHAPES, *args, **kwargs)
 
     def add_points(self, *args, **kwargs) -> Self:
-        """Add a points request and reset resolved plotting state."""
+        """Add an additional points element to plot."""
         return self._add_layer(DataElementType.POINTS, *args, **kwargs)
 
     def add_labels(self, *args, **kwargs) -> Self:
-        """Add a labels request and reset resolved plotting state."""
+        """Add an additional labels element to plot."""
         return self._add_layer(DataElementType.LABELS, *args, **kwargs)
 
-    def show(self, ax: Axes | None = None, **kwargs) -> tuple[Figure, Axes]:
+    def show(
+        self,
+        ax: Axes | None = None,
+        *,
+        coordinate_system: str | None = None,
+        bbox: tuple | None = None,
+        imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        points_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        fig_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        reset_context: bool = False,
+        **axes_kwargs,
+    ) -> tuple[Figure, Axes]:
         """Show the figure.
 
         Can be called multiple times to update the figure with new styles
-        or elements.
+        or elements. Layers are rendered in order by their element type:
+        images, labels, shapes, points. The images are always the bottom
+        canvas that other layers are drawn on top of.
 
         Args:
             ax: The axis to display on. If ``None``, the current axis will
                 be used.
-            **kwargs: Keyword arguments for updating the base styles of the
-                plot context and layers. See the class docstring for details
-                on the available keyword style arguments.
+            coordinate_system: A coordinate system to update to.
+            bbox: A bbox to update to.
+            imshow_kwargs: Keyword arguments for the image layer style.
+            labels_kwargs: Keyword arguments for the labels layer style.
+            shapes_kwargs: Keyword arguments for the shapes layer style.
+            points_kwargs: Keyword arguments for the points layer style.
+            fig_kwargs: Keyword arguments for the figure style.
+            legend_kwargs: Keyword arguments for the legend style.
+            reset_context: Whether to reset the plot context.
+            **axes_kwargs: Keyword arguments for the axes style.
         """
-        self._update_styles(ax=ax, **kwargs)
+        self._update_styles(
+            ax=ax,
+            coordinate_system=coordinate_system,
+            bbox=bbox,
+            imshow_kwargs=imshow_kwargs,
+            labels_kwargs=labels_kwargs,
+            shapes_kwargs=shapes_kwargs,
+            points_kwargs=points_kwargs,
+            fig_kwargs=fig_kwargs,
+            legend_kwargs=legend_kwargs,
+            reset_context=reset_context,
+            **axes_kwargs,
+        )
         #
-        self._rendered = True
-        #
-        self._resolve()
         self.plot_context.create_axes()
+        self._axes_rendered = True
+        #
+        self._ehandler.initialize_extent()
         #
         for element_type in self._element_types_to_plot:
-            if not self.ehandler.has_elements(element_type):
+            if not self._ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
-            layer.show(self.ehandler, self.plot_context)
+            layer.show(self._ehandler, self.plot_context)
         #
         self.plot_context.ax.set(**self.plot_context.axes_style.kwargs)
+        self.plot_context.set_axes_extent()
         self.plot_context.handle_fontsizes()
         self.plot_context.toggle_axes_visibility()
-        self.plot_context.set_axes_extent()
         #
         return self.plot_context.figure, self.plot_context.ax
 
@@ -422,16 +470,17 @@ class SubPlots:
         self, *args: SpatialPlot, columns: int = 2, set_aspect: bool = True, **kwargs
     ) -> None:
         #
+        if columns < 1:
+            msg = f"columns must be a positive integer, got {columns}."
+            raise ValueError(msg)
+        #
         rows = ceil(len(args) / columns)
         self.fig = plt.figure(**self._fig_defaults(kwargs))
         self.axs = []
         #
         for i, pl in enumerate(args):
-            pl.plot_context.reset_axes(
-                ax=self.fig.add_subplot(rows, columns, i + 1, autoscale_on=True)
-            )
+            pl.show(ax=self.fig.add_subplot(rows, columns, i + 1, autoscale_on=True))
             self.axs.append(pl.plot_context.ax)
-            pl.show()
         #
         if set_aspect:
             for ax in self.axs:

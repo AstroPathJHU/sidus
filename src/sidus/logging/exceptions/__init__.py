@@ -1,7 +1,11 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import RNAAnalysisInputError
-from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions._base_exceptions import (
+    OperationInputError,
+    SidusTypeError,
+    SidusValueError,
+)
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
     DirectElementAssignmentError,
@@ -9,10 +13,12 @@ from sidus.logging.exceptions._element_lookup import (
     ElementInputTypeError,
     ElementLookupError,
     ElementTypeError,
+    InvalidTableNameConsistencyError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
+    ImageDimensionalityError,
     MalformedDocstringSubstitutionError,
 )
 from sidus.logging.exceptions._paths import (
@@ -21,10 +27,20 @@ from sidus.logging.exceptions._paths import (
     MissingHighResImageError,
     MissingLowResImageError,
 )
+from sidus.logging.exceptions._plotting import (
+    AlphaOrderError,
+    AlphaRangeError,
+    AxesInputError,
+    ImageCropTooSmallError,
+    SchemeNonNumericColumnError,
+)
 from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
 
 __all__ = [
+    "AlphaOrderError",
+    "AlphaRangeError",
     "AnnotationTableLookupError",
+    "AxesInputError",
     "ColumnInputError",
     "CompileError",
     "CompileLookUpError",
@@ -34,13 +50,18 @@ __all__ = [
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementTypeError",
+    "ImageCropTooSmallError",
+    "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
     "InvalidDtypeError",
     "InvalidInputPathError",
+    "InvalidTableNameConsistencyError",
     "MalformedDocstringSubstitutionError",
     "MissingHighResImageError",
     "MissingLowResImageError",
+    "OperationInputError",
     "RNAAnalysisInputError",
+    "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
 ]

@@ -1,6 +1,14 @@
 # pylint: skip-file
 
-"""functions to generate test data for tests."""
+"""Classes that hold static test data for tests.
+
+Contains `ConfigSettings`, the reusable configuration settings for factory
+functions that create real data elements. Also contains classes that hold information
+related to loading types of data these are: `Data`, `VisiumData`, `AxesTestData`,
+`AstroPathTestData`, `InFormData`, and `SyntheticTestData`.
+
+`TransformsTestData` holds synthetic OME-ZARR metadata for testing transforms.
+"""
 
 from typing import ClassVar
 

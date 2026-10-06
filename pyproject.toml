@@ -21,6 +21,7 @@ dependencies = [
     "igraph >= 0.11.2",
     "imantics >= 0.1.12",
     "ipython >= 8.6.0",
+    "mapclassify >= 2.11.0",
     "nibabel >= 5.2.0",
     "orjson >= 3.10.7",
     "pyarrow >= 18.0.0, != 21.0.0",
@@ -53,7 +54,6 @@ test = [
     "pylint-pytest >= 1.1.8",
     "pytest >= 8.2.0",
     "pytest-cov >= 6.0.0",
-    "pytest-datafiles >= 3.0.0",
     "pytest-mock >= 3.14.0",
     "ruff >= 0.15.8",
 ]
@@ -98,6 +98,7 @@ filterwarnings = [
     'ignore:Widget.name is deprecated', # panel
     'ignore:button_type is deprecated and ', # panel
     'ignore:Support for Awkward Arrays is currently experimental', # anndata, obsm ragged fields
+    'ignore:GeoSeries.notna', # geopandas, notna on a series holding empty geometries
 ]
 log_cli = true
 log_cli_level = "INFO"
@@ -162,7 +163,7 @@ ignore = [
     "COM812",
     "D107",   # missing docstring in __init__
     "D105",   # missing docstring in magic method
-    "D301",   # use r formatting for docstrings with backslashesß
+    "D301",   # use r formatting for docstrings with backslashes
     "E501",   # line too long, black compatibility
     "PD",
     "PLR2044",
@@ -206,8 +207,6 @@ ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 # same for the spatial data patch
 "src/sidus/shared/_spatialdata_patch.py" = ["SLF001", "PLW1641", "ERA001", "S101"]
 
-"tests/_factories.py" = ["E501"]
-"tests/_data.py" = ["E501"]
 "tests/*" = ["S101", "PLR2004", "SLF001", "ANN"]
 "docs/*" = ["ALL"]
 

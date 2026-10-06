@@ -97,8 +97,7 @@ def _validate_coordinate_system_consistency(
         all elements ("global" preferred when common); or a list of
         coordinate systems when more than one is common to all elements.
     """
-    if coordinate_system is True:
-        coordinate_system = None
+    coordinate_system = None if coordinate_system is True else coordinate_system
     #
     if sdata is None or coordinate_system is False:
         return None
@@ -120,13 +119,16 @@ def _validate_coordinate_system_consistency(
         )
     #
     if coordinate_system is not None:
-        for (
-            element_id,
-            coordinate_systems,
-        ) in element_coordinate_systems.items():
-            if coordinate_system not in coordinate_systems:
-                raise CoordinateSystemError(coordinate_system, element_id)
-        return coordinate_system
+        missing_cs = [
+            element_id
+            for element_id, coordinate_systems in element_coordinate_systems.items()
+            if coordinate_system not in coordinate_systems
+        ]
+        if not missing_cs:
+            return coordinate_system
+        raise CoordinateSystemError(
+            CoordinateSystemError.CS_NOT_IN_SD_ELEMENT, coordinate_system, missing_cs
+        )
     # find common coordinate systems across all elements
     common_coordinate_systems = set.intersection(
         *[
@@ -136,11 +138,9 @@ def _validate_coordinate_system_consistency(
     )
     #
     if len(common_coordinate_systems) == 0:
-        msg = (
-            "No common coordinate system found across elements; found the "
-            f"following coordinate systems: {element_coordinate_systems}"
+        raise CoordinateSystemError(
+            CoordinateSystemError.NO_COMMON_CS, element_coordinate_systems, elements
         )
-        raise ValueError(msg)
     if SpatialDataCONST.GLOBAL_CS in common_coordinate_systems:
         return SpatialDataCONST.GLOBAL_CS
     common_cs = list(common_coordinate_systems)
@@ -172,8 +172,7 @@ def _validate_coordinate_system(
             coordinate system in the list of coordinate systems.
 
     Raises:
-        CoordinateSystemError: If the coordinate system is not found in the
-            element.
+        CoordinateSystemError: If the coordinate system is not found in the element.
 
     Returns:
         The validated coordinate system.
@@ -186,7 +185,11 @@ def _validate_coordinate_system(
     #
     if coordinate_system is not None:
         if coordinate_system not in coordinate_systems:
-            raise CoordinateSystemError(coordinate_system, element)
+            raise CoordinateSystemError(
+                CoordinateSystemError.CS_NOT_IN_ELEMENT,
+                coordinate_system,
+                type(element).__name__,
+            )
         return coordinate_system
     #
     if len(coordinate_systems) == 0:
@@ -308,7 +311,10 @@ class BBox(NamedTuple):
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax).
         """
         if len(bbox) not in (4, 6):
-            msg = f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements."
+            msg = (
+                f"Invalid bbox sequence: {bbox}. Must have 4 or 6 elements. "
+                f"Got {len(bbox)} elements instead."
+            )
             raise ValueError(msg)
         return cls(*bbox)
 
@@ -352,6 +358,22 @@ class BBox(NamedTuple):
             "'zmin', 'zmax'))."
         )
         raise TypeError(msg)
+
+    @classmethod
+    def from_dataframe(cls, mins: tuple[float, ...], maxs: tuple[float, ...]) -> Self:
+        """Create a BBox from a DataFrame with min and max values for x, y, and/or z.
+
+        Both min and max values must be present for an axis to be included in the BBox.
+        """
+        bbox = {
+            f"{axis}{stat}": values[axis]
+            for axis in SpatialCONST.SPATIAL_AXES
+            if axis in mins and axis in maxs
+            for stat, values in (("min", mins), ("max", maxs))
+        }
+        if not np.isfinite(list(bbox.values())).all():
+            return cls()
+        return cls.from_dict(bbox)
 
     @property
     def as_array(self) -> np.ndarray:
@@ -400,24 +422,41 @@ class BBox(NamedTuple):
         #
         return tuple(out_shape.tolist()), _as_2d(out_origin, dtype=np.float64)
 
+    def __bool__(self) -> bool:
+        """Return True if any of the bounding box values are set (not None)."""
+        return any(
+            getattr(self, bound) is not None
+            for bound in ("ymin", "ymax", "xmin", "xmax", "zmin", "zmax")
+        )
+
 
 def bbox_from_points_model(
     ddf: dd.DataFrame,
     axes: tuple[str, str, str] = (SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X),
-) -> BBox:
+    *,
+    with_counts: bool = False,
+    column: str | None = None,
+) -> BBox | tuple[BBox, int]:
     """Calculate the bounding box from a Dask DataFrame of points.
 
     Args:
         ddf: The Dask DataFrame of points to calculate the bounding box for.
         axes: The axes to consider for the bounding box calculation. Axes
             not present in ``ddf.columns`` are dropped.
+        with_counts: If True, compute the number of points in the Dask DataFrame,
+            using the same compute iteration as the bbox computation; returns 0 if empty.
+            If False, do not compute and only the bbox is returned.
+        column: The name of the column to use for filtering points. If provided,
+            only points with non-null values in this column will be considered
+            for the bounding box calculation and count.
 
     Raises:
         ValueError: If none of the requested axes are present in
             ``ddf.columns``.
 
     Returns:
-        The bounding box spanning the requested axes.
+        The bounding box spanning the requested axes; and the number of rows
+        if ``with_counts`` is True.
     """
     present_axes = [ax for ax in axes if ax in ddf.columns]
     if not present_axes:
@@ -427,11 +466,49 @@ def bbox_from_points_model(
         )
         raise ValueError(msg)
     #
-    mins, maxs = dd.compute(ddf[present_axes].min(), ddf[present_axes].max())
-    mins = {f"{ax}min": mins[ax] for ax in present_axes}
-    maxs = {f"{ax}max": maxs[ax] for ax in present_axes}
+    axes = ddf[present_axes]
+    if column is not None:
+        valid = ddf[column].notnull()
+        axes = ddf.loc[valid, present_axes]
     #
-    return BBox.from_dict({**mins, **maxs})
+    if not with_counts:
+        return BBox.from_dataframe(*dd.compute(axes.min(), axes.max()))
+    count = valid.sum() if column is not None else ddf.shape[0]
+    mins, maxs, counts = dd.compute(axes.min(), axes.max(), count)
+    return (BBox(), counts) if counts == 0 else (BBox.from_dataframe(mins, maxs), counts)
+
+
+def bbox_from_shapes_model(
+    gdf: GeoDataFrame, *, with_counts: bool = False, column: str | None = None
+) -> BBox | tuple[BBox, int]:
+    """Calculate the bounding box from a GeoDataFrame of shapes.
+
+    Args:
+        gdf: The GeoDataFrame of shapes to calculate the bounding box for.
+        with_counts: If True, also return the number of shapes in the GeoDataFrame.
+        column: The name of the column to use for filtering shapes. If provided,
+            only shapes with non-null values in this column will be considered
+            for the bounding box calculation and count.
+
+    Returns:
+        The bounding box spanning the shapes; and the number of shapes if
+        ``with_counts`` is True.
+    """
+    if column is not None:
+        valid = gdf[column].notna()
+        geometry = gdf.loc[valid].geometry
+    else:
+        geometry = gdf.geometry
+
+    xmin, ymin, xmax, ymax = geometry.total_bounds
+    bbox = (
+        BBox()
+        if not np.isfinite([xmin, ymin, xmax, ymax]).all()
+        else BBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
+    )
+    if not with_counts:
+        return bbox
+    return (bbox, valid.sum()) if column is not None else (bbox, len(gdf))
 
 
 def _get_bbox_edges(

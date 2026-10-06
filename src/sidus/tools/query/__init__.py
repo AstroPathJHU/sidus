@@ -2,7 +2,7 @@
 
 The public surface has three parts: the expression IR -- :class:`~.Expr` and
 its concrete nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Logical`,
-:class:`~.Agg`, :class:`~.Alias`, :class:`~.Select`), plus the
+:class:`~.Agg`, :class:`~.Alias`, :class:`~.Join`, :class:`~.Select`), plus the
 :data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions
 that type them; :class:`~.Query`, the immutable, provenance-carrying wrapper
 around a :class:`~.Select` root; and the lowercase factories in
@@ -15,6 +15,7 @@ from sidus.tools.query._expr import (
     Column,
     Expr,
     Expression,
+    Join,
     Logical,
     Predicate,
     Projection,
@@ -27,6 +28,7 @@ from sidus.tools.query.dsl import (
     alias,
     and_,
     col,
+    join,
     logical,
     not_,
     or_,
@@ -41,6 +43,7 @@ __all__ = [
     "Column",
     "Expr",
     "Expression",
+    "Join",
     "Logical",
     "Predicate",
     "Projection",
@@ -51,6 +54,7 @@ __all__ = [
     "alias",
     "and_",
     "col",
+    "join",
     "logical",
     "not_",
     "or_",

@@ -2038,6 +2038,22 @@ wheels = [
 ]
 
 [[package]]
+name = "mapclassify"
+version = "2.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "networkx" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/42/6f/eeaeb11eba31c3b68c9819849dc9ec0dc69f743b34c68e03db50d5585af7/mapclassify-2.11.0.tar.gz", hash = "sha256:85dbfe747e5b5aed1f1fd41ef5de0c0ab8322227ee308191a44fff12c59c197d", size = 5745395, upload-time = "2026-08-11T20:09:38.877Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/2d/477fbe5b2dcc1960d28181fb96fb50dd39315ae61a6817351c29ef49f9a1/mapclassify-2.11.0-py3-none-any.whl", hash = "sha256:a510178db75c9b12db3207d748993e0cc5be4132171a4adc42d0b723515352b1", size = 478993, upload-time = "2026-08-11T20:09:36.999Z" },
+]
+
+[[package]]
 name = "markdown"
 version = "3.10.3"
 source = { registry = "https://pypi.org/simple" }
@@ -3688,18 +3704,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pytest-datafiles"
-version = "3.0.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pytest" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/fc/8d/081ba12c1ea4eb1b899eb61b4501136c233492280fdb70343edcdfdf26ce/pytest_datafiles-3.0.1.tar.gz", hash = "sha256:05fc3eef2429fe26ae42283cccb1f3831b53b12d4bd8b4734bf42973d4af6e16", size = 222220, upload-time = "2026-01-04T15:08:23.287Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/23/88880d5dc36eac9696ad40823e37c1fdbfa81a67b9cfd0ed445b3ed7ec54/pytest_datafiles-3.0.1-py3-none-any.whl", hash = "sha256:c48f27a8afec03a482a10587ab5f5ab930ced4cbdeb2e3a2cbcc0323a51d22c7", size = 6357, upload-time = "2026-01-04T15:08:25.132Z" },
-]
-
-[[package]]
 name = "pytest-mock"
 version = "3.15.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4364,6 +4368,7 @@ dependencies = [
     { name = "igraph" },
     { name = "imantics" },
     { name = "ipython" },
+    { name = "mapclassify" },
     { name = "nibabel" },
     { name = "opencv-python" },
     { name = "orjson" },
@@ -4406,7 +4411,6 @@ dev = [
     { name = "pylint-pytest" },
     { name = "pytest" },
     { name = "pytest-cov" },
-    { name = "pytest-datafiles" },
     { name = "pytest-mock" },
     { name = "ruff" },
     { name = "selenium" },
@@ -4439,7 +4443,6 @@ test = [
     { name = "pylint-pytest" },
     { name = "pytest" },
     { name = "pytest-cov" },
-    { name = "pytest-datafiles" },
     { name = "pytest-mock" },
     { name = "ruff" },
 ]
@@ -4457,6 +4460,7 @@ requires-dist = [
     { name = "ipython", specifier = ">=8.6.0" },
     { name = "jupyter", marker = "extra == 'jupyter'", specifier = ">=1.1.1" },
     { name = "jupyter-bokeh", marker = "extra == 'jupyter'", specifier = ">=4.0.5" },
+    { name = "mapclassify", specifier = ">=2.11.0" },
     { name = "nibabel", specifier = ">=5.2.0" },
     { name = "opencv-python", specifier = ">=4.10.0.84" },
     { name = "orjson", specifier = ">=3.10.7" },
@@ -4490,7 +4494,6 @@ dev = [
     { name = "pylint-pytest", specifier = ">=1.1.8" },
     { name = "pytest", specifier = ">=8.2.0" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
-    { name = "pytest-datafiles", specifier = ">=3.0.0" },
     { name = "pytest-mock", specifier = ">=3.14.0" },
     { name = "ruff", specifier = ">=0.15.8" },
     { name = "selenium", specifier = ">=4.9.1" },
@@ -4523,7 +4526,6 @@ test = [
     { name = "pylint-pytest", specifier = ">=1.1.8" },
     { name = "pytest", specifier = ">=8.2.0" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
-    { name = "pytest-datafiles", specifier = ">=3.0.0" },
     { name = "pytest-mock", specifier = ">=3.14.0" },
     { name = "ruff", specifier = ">=0.15.8" },
 ]

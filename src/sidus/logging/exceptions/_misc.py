@@ -1,6 +1,7 @@
 """Miscellaneous exceptions for sidus."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
@@ -19,22 +20,27 @@ class ColumnInputError(TypeError):
         super().__init__(self.COLUMN_INPUT_ERROR % type(col_type))
 
 
-class CoordinateSystemError(ValueError):
+class CoordinateSystemError(SidusValueError):
     """Raised when an invalid coordinate system is passed."""
 
-    COORDINATE_SYSTEM = "Coordinate system %s not found in SpatialData instance."
-
-    COORDINATE_SYSTEM_ELEMENT = (
-        "Coordinate system %s not found in SpatialData instance, element: %s."
+    CS_NOT_IN_ELEMENT = (
+        "The coordinate system was not found in the element. Got coordinate system: %r "
+        "and element of type: %r."
     )
 
-    def __init__(self, cs: str, element_id: str) -> None:
-        if isinstance(element_id, str):
-            sidus_logger.error(self.COORDINATE_SYSTEM_ELEMENT, cs, element_id)
-            super().__init__(self.COORDINATE_SYSTEM_ELEMENT % (cs, element_id))
-        else:
-            sidus_logger.error(self.COORDINATE_SYSTEM, cs)
-            super().__init__(self.COORDINATE_SYSTEM % cs)
+    NO_COMMON_CS = (
+        "No common coordinate system found across elements: %r. The following "
+        "coordinate systems were found across the elements: %r."
+    )
+
+    CS_NOT_IN_SD_ELEMENT = (
+        "The coordinate system was not found in the element(s) for coordinate "
+        "system: %r and element(s): %r. All elements must have the coordinate system "
+        "requested."
+    )
+
+    def __init__(self, msg: str, cs: str, element: str | list[str]) -> None:
+        super().__init__(msg, (cs, element))
 
 
 class DeprecatedAndReplacementArgumentError(SidusValueError):
@@ -60,3 +66,14 @@ class MalformedDocstringSubstitutionError(SidusValueError):
         name = getattr(obj, "__qualname__", None) or repr(obj)
         base = (name, ", ".join(fragments))
         super().__init__(self.MALFORMED_SUBSTITUTION, base)
+
+
+class ImageDimensionalityError(SidusValueError):
+    """Raised when image properties do not describe a supported spatial dimensionality."""
+
+    UNSUPPORTED_NDIM = (
+        "Unsupported spatial dimensionality: %r. Supported dimensionality is 2 or 3."
+    )
+
+    def __init__(self, ndim: Any) -> None:
+        super().__init__(self.UNSUPPORTED_NDIM, ndim)

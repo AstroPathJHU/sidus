@@ -385,5 +385,5 @@ class TestScatterPlot:
         assert spl.colorby == "ENSG00000243485"
         df = spl._get_data_df()
         assert df.shape[1] == 3
-        assert len(spl.param.colorby_groups.objects) == 0
+        assert not spl.param.colorby_groups.objects
         assert spl._get_cmap_sp(df) == "magma"

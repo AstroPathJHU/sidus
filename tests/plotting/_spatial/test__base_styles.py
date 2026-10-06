@@ -1,4 +1,10 @@
-"""Unit tests for base spatial plotting style utilities."""
+"""Unit tests for base spatial plotting style utilities.
+
+Style parsing and merging are covered at the ``SpatialStyleBase`` seam
+(``_merge_dicts`` is its stable internal merge policy); figure and axes
+handling at the ``PlotContext`` seam. Test classes follow the source order of
+``_base_styles.py``.
+"""
 
 import matplotlib.pyplot as plt
 import pytest
@@ -39,51 +45,37 @@ class TestSpatialStyleBase:
             backend="geopandas",
         )
 
-        out = GeomStyle.from_element(
-            data="data", element=element, style=style, sub_key="shapes_kwargs"
-        )
+        out = GeomStyle.from_element(element=element, style=style, sub_key="shapes_kwargs")
 
         assert out.lw == pytest.approx(2.0)
         assert out.color == "red"
         assert out.alpha == pytest.approx(0.2)
 
-    def test_keep_first_column_mapping_when_new_value_is_empty(self):
-        """Special-case merge should keep prior column mapping."""
-        merged = SpatialStyleBase._merge_dicts(
-            {"column": Query({"column": "1"})},
-            {"column": Query()},
-        )
-        assert merged["column"] == Query({"column": "1"})
-        #
-        merged = SpatialStyleBase._merge_dicts(
-            {"column": [{"my_col": "1"}]},
-            {"column": []},
-        )
-        assert merged["column"] == [{"my_col": "1"}]
-
-
-class TestSpatialAxesExtent:
-    """Coverage for origin-aware extent conversion."""
-
     @pytest.mark.parametrize(
-        ("origin", "expected"),
+        ("key", "value"),
         [
-            # matplotlib "upper": row 0 at top, so ymin goes in the top slot.
-            ("upper", [0.0, 10.0, 8.0, 2.0]),
-            # matplotlib "lower": row 0 at bottom, so ymin goes in the bottom slot.
-            ("lower", [0.0, 10.0, 2.0, 8.0]),
+            pytest.param("column", "phenotype", id="str-column"),
+            pytest.param("where", {"region": "tumor"}, id="mapping-where"),
         ],
     )
-    def test_bounds_to_extent_follows_matplotlib_origin(self, origin, expected):
-        """Extent should place ymin where imshow draws row 0 for the origin."""
-        style = SpatialAxes(origin=origin)
-        assert style.bounds_to_extent(0.0, 10.0, 2.0, 8.0) == expected
+    def test_merge_dicts_keeps_non_empty_values(self, key, value):
+        """`_merge_dicts` keeps any non-empty value, not just whitelisted types."""
+        assert SpatialStyleBase._merge_dicts({}, {key: value}) == {key: value}
 
-    def test_bounds_to_extent_raises_for_invalid_origin(self):
-        """Unknown origin values should fail fast."""
-        style = SpatialAxes(origin="middle")
-        with pytest.raises(ValueError, match="Invalid origin 'middle'"):
-            style.bounds_to_extent(0.0, 1.0, 0.0, 1.0)
+    def test_merge_dicts_keeps_a_where_only_query(self):
+        """A query carrying only a filter is non-empty and survives the merge."""
+        query = Query({"where": {"region": "tumor"}})
+        assert SpatialStyleBase._merge_dicts({}, {"query": query}) == {"query": query}
+
+    def test_merge_dicts_drops_empty_values_and_keeps_prior_ones(self):
+        """An empty query or list never overwrites a prior value and adds no key."""
+        prior = {"column": Query({"column": "1"})}
+        assert SpatialStyleBase._merge_dicts(prior, {"column": Query()}) == prior
+        assert not SpatialStyleBase._merge_dicts({}, {"column": Query()})
+        #
+        prior = {"column": [{"my_col": "1"}]}
+        assert SpatialStyleBase._merge_dicts(prior, {"column": []}) == prior
+        assert not SpatialStyleBase._merge_dicts({}, {"column": []})
 
 
 class TestFontSizeStyle:
@@ -104,6 +96,41 @@ class TestFontSizeStyle:
         fs = FontSizeStyle(fontsize=None)
         assert fs.medium is None
         assert fs.small is None
+
+    def test_applies_sizes_when_color_is_none(self):
+        """Font sizing should not fail when no color override is given."""
+        _, ax = plt.subplots()
+        ax.set_title("hi")
+        fs = FontSizeStyle(fontsize=10)
+
+        fs.handle_fontsizes(ax, color=None)
+
+        assert ax.title.get_fontsize() == pytest.approx(fs.small)
+
+
+class TestSpatialAxesExtent:
+    """Coverage for origin-aware extent conversion."""
+
+    @pytest.mark.parametrize(
+        ("origin", "expected"),
+        [
+            # matplotlib "upper": row 0 at top, so ymin goes in the top slot.
+            ("upper", [0.0, 10.0, 8.0, 2.0]),
+            # matplotlib "lower": row 0 at bottom, so ymin goes in the bottom slot.
+            ("lower", [0.0, 10.0, 2.0, 8.0]),
+        ],
+    )
+    def test_bounds_to_extent_follows_matplotlib_origin(self, origin, expected):
+        """Extent should place ymin where imshow draws row 0 for the origin."""
+        style = SpatialAxes(origin=origin)
+        bbox = BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0)
+        assert style.bounds_to_extent(bbox) == expected
+
+    def test_bounds_to_extent_raises_for_invalid_origin(self):
+        """Unknown origin values should fail fast."""
+        style = SpatialAxes(origin="middle")
+        with pytest.raises(ValueError, match="Invalid origin 'middle'"):
+            style.bounds_to_extent(BBox())
 
 
 class TestPlotContext:
@@ -127,8 +154,17 @@ class TestPlotContext:
         plot_context.toggle_axes_visibility()
         assert plot_context.ax.axison is False
 
-    def test_reuse_provided_axes_and_set_figure(self):
-        """When axes are provided, create_axes should reuse their figure."""
+    def test_derives_viewport_size_from_figsize_and_dpi(self):
+        """Viewport size should use (height, width) pixels."""
+        context = SpatialContext(
+            coordinate_system="global",
+            bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
+        )
+        plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
+        assert plot_context.fig_style.viewport_size == (100, 200)
+
+    def test_adopts_a_provided_axes_and_its_figure(self):
+        """A provided ax is reused along with its parent figure."""
         context = SpatialContext(
             coordinate_system="global",
             bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
@@ -138,15 +174,6 @@ class TestPlotContext:
         plot_context.create_axes()
         assert plot_context.ax is ax
         assert plot_context.figure is fig
-
-    def test_compute_viewport_size_from_figsize_and_dpi(self):
-        """Viewport size should use (height, width) pixels."""
-        context = SpatialContext(
-            coordinate_system="global",
-            bbox=BBox.from_input((0.0, 0.0, 1.0, 1.0)),
-        )
-        plot_context = PlotContext(context=context, fig_kwargs={"figsize": (4, 2), "dpi": 50})
-        assert plot_context.viewport_size == (100, 200)
 
     @pytest.mark.parametrize(
         ("origin", "expected_ylim"),
@@ -162,3 +189,18 @@ class TestPlotContext:
         plot_context.set_axes_extent()
         assert plot_context.ax.get_xlim() == pytest.approx((0.0, 10.0))
         assert plot_context.ax.get_ylim() == pytest.approx(expected_ylim)
+
+    def test_colors_tick_labels_to_contrast_a_dark_facecolor(self):
+        """handle_fontsizes derives white tick labels from a black figure facecolor."""
+        context = SpatialContext(
+            coordinate_system="global",
+            bbox=BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0),
+        )
+        plot_context = PlotContext(context=context, fig_kwargs={"facecolor": "black"})
+        plot_context.set_axes_extent()
+        #
+        plot_context.handle_fontsizes()
+        #
+        tick_labels = plot_context.ax.get_xticklabels()
+        assert tick_labels
+        assert all(label.get_color() == "white" for label in tick_labels)
