@@ -128,3 +128,20 @@ merged output's key columns: exactly one when `left_on == right_on`, **both** ke
 the names differ, so `merge` surfaces the annotation key as a column in that case rather
 than consuming it as the alignment index. Frame-side duplicate keys are allowed, so
 `merge` must support many-to-one alignment.
+
+[Dask merge execution strategy](09-dask-merge-execution-strategy.md) (2026-10-06) fixed
+`merge` as a two-branch dispatcher over one pure pandas `_merge_chunk`: in-memory frames
+call it directly, dask frames map it with an explicit `map_partitions` and explicit meta.
+Still one engine with no per-frame adapters; the compiled closures stay single-path. The
+frame-side "results index-labeled by the join key" wording is softened to "key
+addressable by name (column or index name)": the frame engine is always column-wise and
+promotes both keys to columns before merging. `other` may be a pandas or dask container.
+Key dtypes are promoted to a common dtype inside `merge`; a cross-kind mismatch raises a
+new engine-level `SidusTypeError` family (one V1 case).
+
+[Engine output labeling by binding key](10-engine-output-labeling.md) (2026-10-06; ADR
+0009): the labeled-container contract is retired on the annotation side too. Engines
+label nothing; the coordinator projects the binding key, so `other` is a
+`pd.DataFrame | dd.DataFrame` carrying `right_on` as column(s), and the capability is
+`merge(other, left_on, right_on, how, data=None)` — the engine is told both keys rather
+than reading `right_on` off index names. Column-wise execution is unchanged.

@@ -45,6 +45,12 @@ element is not, and emptiness is a property of the whole selection, never of a p
 of it.
 _Avoid_: filtered element, subset
 
+**Feature type**:
+The primitive spatial kind (cells, spots, annotations, ...) a layer styles an element
+as, read from the element's own key columns. A key an annotation relation contributes
+through a join never changes it.
+_Avoid_: shape type, anno type
+
 ### Query and relations
 
 **Relation**:
@@ -88,7 +94,8 @@ _Avoid_: key matching, flexible matching, key correspondence
 
 **Binding**:
 The `left_on`/`right_on` pair a Join aligns on. Proposed by an annotation match or
-supplied explicitly, and verified at execution. Distinct from instance grain.
+supplied explicitly, and verified at execution. Each side's key is a field of that
+side's relation. Distinct from instance grain.
 _Avoid_: join key (when the grain is meant), key mapping
 
 **Coordinator**:

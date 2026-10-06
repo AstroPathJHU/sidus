@@ -128,3 +128,19 @@ reading one relation, with a plan carrying a Join while `table_engine is None` r
 `QueryCoordinationError` — and fixed that the handler always passes `element.sampleid`.
 The `mask=` parameter is hard-removed at all three depths (`select_data`,
 `Query.data_from_query`, `TablesHandler.get_data`).
+
+[Dask merge execution strategy](09-dask-merge-execution-strategy.md) (2026-10-06):
+`merge`'s `other` may be in-memory pandas or a dask collection; the engine carries it as
+one `Delayed` key and keeps the frame side shuffle-free and uncomputed either way (ADR
+0008). The in-memory `isin` pushdown stays in-memory-only; there is no lazy variant. The
+coordinator's frame-side `left_on` validation is metadata-only on dask.
+
+[Engine output labeling by binding key](10-engine-output-labeling.md) (2026-10-06; ADR
+0009): the `right_on` index-label invariant is replaced. The coordinator projects
+`Column(field=right_on, table_name=T)` first in **every** annotation sub-plan (not only
+the where-only case), skipping the add when `right_on` is already an output label;
+normalizes a one-projection result to `pd.DataFrame({right_on: values})`; validates
+`right_on` as column(s) of that relation and `left_on` as column or index level of the
+frame; and calls `merge(other, left_on, right_on, how, data=None)`. One new
+`QueryCoordinationError` case: a user `Column.instance_key` (str, or tuple against
+`(region_key, instance_key)`) that mismatches the live `get_table_keys`.

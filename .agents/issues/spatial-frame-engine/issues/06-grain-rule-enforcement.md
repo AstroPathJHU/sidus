@@ -1,7 +1,7 @@
 # Grain rule enforcement
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 04, 10
 
 ## Question
@@ -37,3 +37,22 @@ frame-side duplicate keys are **allowed** (many points per `instance_id` annotat
 per-cell table is the motivating case), so uniqueness is a table-side rule only, and the
 expected merge shape is many-to-one. The handler always passes `element.sampleid`, so a
 merged project table is sample-restricted before the check runs.
+
+Note (from [Dask merge execution strategy](09-dask-merge-execution-strategy.md),
+2026-10-06; ADR 0008): on dask input the frame side is never computed, so grain
+enforcement and the ADR 0007 row-compatibility checks may read annotation-side values
+and frame-side metadata only. The engine's merge promotes `other`'s index to column(s)
+and uses the former index name(s) as `right_on`, so the annotation container must still
+arrive index-labeled by `right_on` (the ticket 04 invariant).
+
+Note (from [Engine output labeling by binding key](10-engine-output-labeling.md),
+2026-10-06; ADR 0009): correcting the previous note — the annotation relation arrives
+with `right_on` as **column(s)**, never index-labeled; the engine labels nothing. The
+uniqueness rule is a check on the binding (`right_on` column values of the annotation
+relation after sample/region restriction), annotation-side only. Grain is read live by
+the coordinator via `get_table_keys(table).instance_key`, which also verifies any user
+`Column.instance_key` assertion (a `QueryCoordinationError` case); use the declared grain
+in the failure message ("grained by `spot_id`, bound on `cell_id`; aggregate to
+`cell_id`"). No V1 re-graining exists (`groupby` refused by both engines), so "where
+output-grain metadata lives" is answered: nowhere on the plan; a future `groupby`
+declares it. This ticket is left with enforcement point and failure mode.

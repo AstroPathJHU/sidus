@@ -30,6 +30,13 @@ sessions — no execution happens in this map.
   binding from an annotation match and stamps `table_name` only; execution re-reads
   `get_table_keys` and verifies against live data, because plans can reach the
   coordinator without the resolver.
+- Standing decision (ticket 09, 2026-10-06; ADR 0008): the spatial frame side of a
+  merge is never shuffled or computed; the annotation side is broadcast per partition
+  as one lazy key. Grain and row-compatibility checks run on the annotation side only.
+- Standing decision (ticket 10, 2026-10-06; ADR 0009): engines label nothing. The
+  coordinator projects the binding key into every annotation sub-plan, relations carry
+  `right_on` as column(s), and `merge(other, left_on, right_on, how, data=None)` aligns
+  column-to-column. `CompiledExpr.instance_key` is grain tracking only, never a label.
 - Skills: HITL tickets call `grilling` + `domain-modeling`; consult `codebase-design`
   for seam/interface decisions; `fixture-backed-probe-runs` for probe tasks;
   `sidus-dataflow-management` and `writing-for-agents` when assembling the final spec.
@@ -41,6 +48,10 @@ sessions — no execution happens in this map.
   scalar/2-D mask contract, either-or raw-grammar-vs-prebuilt-IR, ragged option types
   with explicit reductions.
 - Glossary: `.agents/CONTEXT.md` (seeded by this effort's charting session).
+- Standing decision (ticket 11, 2026-10-06): the renderer re-executes the handler graph
+  three to four times per draw (column validation, bounds + count, scheme fit, datashader
+  aggregate) with no `persist()`, so the dask merge strategy (ticket 09) must be cheap to
+  re-execute — no global shuffle.
 
 ## Decisions so far
 
@@ -101,10 +112,41 @@ sessions — no execution happens in this map.
   depths; `_query_anno_table_where` / `get_table_annotation` removed; `PointsHandler`
   exported. Graduated ticket 11.
 
+- [Dask merge execution strategy](issues/09-dask-merge-execution-strategy.md):
+  `merge` dispatches on frame type over one pure pandas `_merge_chunk` (dask: explicit
+  `map_partitions` with explicit meta); `other` may be pandas or dask and rides as one
+  `Delayed` key (dask: one-partition repartition), never a literal; always column-wise
+  with both keys promoted; key dtypes promoted to a common dtype, cross-kind refused by
+  a `SidusTypeError` family; no lazy pushdown; frame side never computed (06 inherits);
+  output npartitions preserved, divisions unknown, index unspecified; four laziness
+  tests, no benchmark gate; ADR 0008.
+
+- [Renderer consumption of annotated frames](issues/11-renderer-consumption.md): one
+  plotting change — `_get_anno_key` drops annotation-only key names (`right_on` minus
+  `left_on`) before its unchanged `(Annotation, Cell, Spot)` scan, so the style class
+  follows the frame's own key. Everything else converges on existing paths: joined dtypes
+  take the frame-column branches with no normalization (int legend labels lose `.0`,
+  categoricals keep declared categories); renderer-side `dropna` stays the only NaN
+  handling, so `left` + column draws what `inner` draws; no renderer path computes the
+  dask frame, three to four reductions re-execute the merge, no `persist()`.
+
+- [Engine output labeling by binding key](issues/10-engine-output-labeling.md): the
+  AnnData engine's `instance_key` labeling hook is retired; the coordinator projects
+  `Column(right_on, table_name=T)` first in every annotation sub-plan, normalizes a
+  one-projection result to a frame, and calls `merge(other, left_on, right_on, how,
+  data=None)` on a column-keyed `other` (09's `reset_index` step dropped).
+  `CompiledExpr.instance_key` kept as output-grain tracking copied from the Column;
+  the coordinator verifies a user `instance_key` (str, or tuple vs `(region_key,
+  instance_key)`) against live `get_table_keys` — new `QueryCoordinationError` case;
+  the AnnData compiler addresses a named obs/var index by name (column wins on
+  collision). Ticket 06 checks uniqueness on the `right_on` column(s) and reads grain
+  live; no V1 re-graining.
+
 ## Not yet specified
 
-_Empty — every remaining question is a live ticket (plotting integration graduated to
-[Renderer consumption of annotated frames](issues/11-renderer-consumption.md), 2026-10-06)._
+_Empty — every remaining question is a live ticket. The last fog patch, plotting
+integration, resolved as [Renderer consumption of annotated
+frames](issues/11-renderer-consumption.md) (2026-10-06)._
 
 ## Out of scope
 
@@ -127,5 +169,9 @@ _Empty — every remaining question is a live ticket (plotting integration gradu
   (`table` is reserved for AnnData tables) — a deprecation-cycle follow-up, not
   conversion work ([Handler conversion
   contract](issues/07-handler-conversion-contract.md), 2026-10-06).
+- Drawing unmatched rows of a `left` join in a missing color (geopandas `missing_kwds`;
+  no datashader equivalent) — a plotting feature, not conversion work; with a color
+  column `left` draws what `inner` draws ([Renderer consumption of annotated
+  frames](issues/11-renderer-consumption.md), 2026-10-06).
 - Executing the conversion itself — build work happens from the handoff tickets this
   map produces.
