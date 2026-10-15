@@ -115,14 +115,18 @@ class TestQueryConstruction:
         assert out.join.how is JoinType.LEFT
         assert (out.join.left, out.join.right) == (None, None)
 
-    def test_the_join_stays_unbound_when_raw_grammar_pins_no_table(self):
-        """Raw join grammar builds an unbound join until a table is pinned."""
+    def test_the_join_stays_unresolved_when_raw_grammar_pins_no_table(self):
+        """Raw join grammar with every slot stays unresolved until a table is pinned."""
         raw_join = {
             "left": {"field": "alternative"},
+            "left_on": "alternative",
             "right": {"field": "cell_id", "region_key": "regions"},
+            "right_on": "cell_id",
             "how": "left",
         }
-        assert Query(join=raw_join).join.is_bound is False
+        out = Query(join=raw_join).join
+        assert out.is_resolved is False
+        assert (out.left_on, out.right_on) == ("alternative", "cell_id")
 
     def test_the_config_is_rejected_when_root_is_combined_with_how(self):
         """A ``root`` key sharing one config with ``how`` cannot be split.
@@ -286,15 +290,19 @@ class TestQuerySerialization:
             assert rebuilt == original
             assert type(rebuilt.map.where.value) is type(right)
 
-    def test_the_query_survives_a_round_trip_when_its_join_is_bound(self):
-        """A query whose join is fully bound survives a JSON round trip."""
-        bound_join = Join(
+    def test_the_query_survives_a_round_trip_when_its_join_is_resolved(self):
+        """A query whose join is fully resolved survives a JSON round trip."""
+        resolved_join = Join(
             left=Column(field="cell_id"),
+            left_on="cell_id",
             right=Column(field="cell_id", table_name="t"),
+            right_on="cell_id",
             how="left",
         )
-        original = Query(column="a", join=bound_join)
-        assert Query.model_validate_json(original.model_dump_json()) == original
+        original = Query(column="a", join=resolved_join)
+        restored = Query.model_validate_json(original.model_dump_json())
+        assert restored == original
+        assert restored.join.is_resolved is True
 
 
 class TestDataFromQuery:

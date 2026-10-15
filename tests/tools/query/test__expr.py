@@ -423,47 +423,136 @@ class TestSafeJoin:
 
 
 class TestJoinConstruction:
-    """A join binds a spatial-side key column to a table-side key column under a policy."""
+    """A join carries an evaluation slot and a binding key per side under a policy."""
 
-    def test_the_join_is_unbound_and_inner_when_no_keys_or_policy_are_given(self):
-        """No keys and no policy given, a join is unbound and defaults to ``inner``."""
+    def test_the_join_is_unresolved_and_inner_when_nothing_is_given(self):
+        """No slots and no policy given, a join is unresolved and defaults to ``inner``."""
         join = Join()
-        assert join.is_bound is False
+        assert join.is_resolved is False
         assert join.how == JoinType.INNER
 
-    def test_the_join_carries_the_policy_when_how_is_given_without_keys(self):
-        """``how`` is accepted independently of whether keys are given."""
+    def test_the_join_carries_the_policy_when_how_is_given_alone(self):
+        """``how`` is accepted independently of whether any slot is given."""
         join = Join(how="left")
-        assert join.is_bound is False
+        assert join.is_resolved is False
         assert join.how == JoinType.LEFT
 
-    def test_both_keys_are_accepted_when_their_field_names_differ(self):
-        """The spatial-side and table-side keys are accepted under different field names."""
+    def test_all_five_fields_are_carried_when_the_join_is_explicit(self):
+        """The evaluation slots, the binding keys, and the policy land as given."""
         left = Column(field="cell_id")
         right = Column(field="obs_id", table_name="annotations")
-        join = Join(left=left, right=right)
-        assert (join.left, join.right) == (left, right)
+        join = Join(left=left, left_on="cell_id", right=right, right_on="obs_id", how="left")
+        assert (join.left, join.left_on) == (left, "cell_id")
+        assert (join.right, join.right_on) == (right, "obs_id")
+        assert join.how == JoinType.LEFT
 
-    def test_is_bound_is_true_only_when_the_right_key_names_its_table(self):
-        """Both keys present is not enough; the right key must also name its table."""
-        unpinned = Join(left=Column(field="cell_id"), right=Column(field="cell_id"))
-        assert unpinned.is_bound is False
-        #
-        pinned = Join(
-            left=Column(field="cell_id"),
-            right=Column(field="cell_id", table_name="annotations"),
-        )
-        assert pinned.is_bound is True
+    @pytest.mark.parametrize(
+        "slots",
+        [
+            pytest.param({}, id="no-clause"),
+            pytest.param({"how": "left"}, id="policy-only"),
+            pytest.param({"left_on": "cell_id"}, id="one-binding-key"),
+            pytest.param({"left_on": "cell_id", "right_on": "obs_id"}, id="binding-only"),
+            pytest.param({"left_on": ("r", "id"), "right_on": ("r", "id")}, id="compound"),
+            pytest.param({"right": {"field": "obs_id", "table_name": "t"}}, id="one-side"),
+        ],
+    )
+    def test_a_partial_join_constructs_when_only_some_slots_are_given(self, slots):
+        """Validators check consistency between present parts, never presence."""
+        assert Join(**slots).is_resolved is False
 
-    def test_both_sides_validate_into_columns_when_given_as_raw_mappings(self):
-        """Left and right accept raw mappings, validated through ``Column``."""
+    def test_the_join_raises_when_the_binding_keys_differ_in_arity(self):
+        """A single name on one side and a compound pair on the other cannot align."""
+        with pytest.raises(ValidationError, match="arity"):
+            Join(left_on="cell_id", right_on=("regions", "cell_id"))
+
+    @pytest.mark.parametrize(
+        ("wrap", "field", "on"),
+        [
+            pytest.param("column", "cell_id", "cell_id", id="column-key-matches"),
+            pytest.param("alias", "score", "label", id="alias-label-matches"),
+            pytest.param("agg", "score", "cell_id", id="agg-accepted-as-declared"),
+            pytest.param("column", "cell_id", ("regions", "cell_id"), id="column-in-compound"),
+        ],
+    )
+    def test_a_side_is_accepted_when_its_name_agrees_with_its_binding_key(
+        self, wrap, field, on
+    ):
+        """A bare column or an alias must name its binding key; a reduction is taken as is."""
+        column = Column(field=field, table_name="t")
+        right = {
+            "column": column,
+            "alias": Alias(expression=column, label="label"),
+            "agg": Agg(column=column, operator="any"),
+        }[wrap]
+        assert Join(right=right, right_on=on).right_on == on
+
+    @pytest.mark.parametrize(
+        ("wrap", "on", "match"),
+        [
+            pytest.param("column", "cell_id", "named 'score' but", id="column-key-differs"),
+            pytest.param("alias", "cell_id", "named 'label' but", id="alias-label-differs"),
+            pytest.param("column", ("r", "cell_id"), "named 'score' but", id="off-compound"),
+        ],
+    )
+    def test_the_join_raises_when_a_side_disagrees_with_its_binding_key(self, wrap, on, match):
+        """The name a side evaluates and the key it binds on must be the same column."""
+        column = Column(field="score")
+        left = {"column": column, "alias": Alias(expression=column, label="label")}[wrap]
+        with pytest.raises(ValidationError, match=match):
+            Join(left=left, left_on=on)
+
+    def test_the_column_key_is_compared_when_the_column_is_identified_by_another_field(self):
+        """A column addressed through ``id_column`` is named by that key, not by ``field``."""
+        left = Column(field="ENSG1", var_column="gene_id")
+        assert Join(left=left, left_on="gene_id").left_on == "gene_id"
+
+    @pytest.mark.parametrize(
+        ("wrap", "table_name", "expected"),
+        [
+            pytest.param("column", "annotations", True, id="pinned-column"),
+            pytest.param("column", None, False, id="unpinned-column"),
+            pytest.param("alias", "annotations", True, id="pinned-through-alias"),
+            pytest.param("agg", "annotations", True, id="pinned-through-agg"),
+        ],
+    )
+    def test_is_resolved_turns_on_the_table_pin_when_every_slot_is_present(
+        self, wrap, table_name, expected
+    ):
+        """With every slot present, resolution turns on the right column's table pin."""
+        column = Column(field="cell_id", table_name=table_name)
+        right = {
+            "column": column,
+            "alias": Alias(expression=column, label="cell_id"),
+            "agg": Agg(column=column, operator="any"),
+        }[wrap]
+        left = Column(field="cell_id")
+        join = Join(left=left, left_on="cell_id", right=right, right_on="cell_id")
+        assert join.is_resolved is expected
+
+    @pytest.mark.parametrize("missing", ["left", "left_on", "right", "right_on"])
+    def test_is_resolved_is_false_when_any_slot_is_missing(self, missing):
+        """A pinned right side is not enough; every slot must be present."""
+        slots = {
+            "left": Column(field="cell_id"),
+            "left_on": "cell_id",
+            "right": Column(field="cell_id", table_name="annotations"),
+            "right_on": "cell_id",
+        }
+        slots.pop(missing)
+        assert Join(**slots).is_resolved is False
+
+    def test_a_mapping_side_is_column_grammar_unless_it_carries_a_kind(self):
+        """A kind-less mapping validates as a column; a tagged one as the node it names."""
+        pinned = {"kind": "column", "field": "cell_id", "table_name": "t"}
         join = Join(
-            left={"field": "cell_id"},
-            right={"field": "cell_id", "region_key": "regions", "table_name": "t"},
+            left={"field": "cell_id", "region_key": "regions"},
+            right={"kind": "alias", "expression": pinned, "label": "cell_id"},
         )
-        assert isinstance(join.left, Column)
-        assert isinstance(join.right, Column)
-        assert join.right.region_key == "regions"
+        assert join.left == Column(field="cell_id", region_key="regions")
+        assert join.right == Alias(
+            expression=Column(field="cell_id", table_name="t"), label="cell_id"
+        )
 
     def test_the_join_raises_when_how_is_not_in_the_vocabulary(self):
         """An unrecognized join policy raises through the enum's own vocabulary error."""
@@ -587,19 +676,38 @@ class TestNodeSerialization:
             "join": Join(
                 how="left",
                 left=Column(field="cell_id"),
+                left_on="cell_id",
                 right=Column(field="cell_id", table_name="t"),
+                right_on="cell_id",
             ),
             "select": Select(column=(Column(field="a"),), where=left),
         }[kind]
         assert node.model_dump()["kind"] == kind
         assert type(node).model_validate_json(node.model_dump_json()) == node
 
+    def test_every_join_slot_and_its_node_type_survive_when_the_join_round_trips(self):
+        """A join dumps all five fields and rebuilds each side as its own node class."""
+        pinned = Column(field="cell_id", table_name="t")
+        join = Join(
+            left=Agg(column=Column(field="cell_id"), operator="any"),
+            left_on=("regions", "cell_id"),
+            right=Alias(expression=pinned, label="cell_id"),
+            right_on=("regions", "cell_id"),
+            how="left",
+        )
+        restored = Join.model_validate_json(join.model_dump_json())
+        assert restored == join
+        assert (type(restored.left), type(restored.right)) == (Agg, Alias)
+        assert restored.is_resolved is True
+
     def test_the_join_stays_a_join_node_when_a_select_round_trips(self):
         """A join nested in a select survives the round trip as a ``Join``, not a plain dict."""
         join = Join(
             how="left",
             left=Column(field="cell_id"),
+            left_on="cell_id",
             right=Column(field="cell_id", table_name="t"),
+            right_on="cell_id",
         )
         plan = Select(join=join)
         restored = Select.model_validate(plan.model_dump())

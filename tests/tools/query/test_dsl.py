@@ -128,16 +128,22 @@ class TestJoinConstruction:
     """The `join` factory is a shorthand for the `Join` model."""
 
     def test_the_join_is_policy_only_when_how_is_given_alone(self):
-        """`how` alone builds the same unbound, policy-only join as the model."""
+        """`how` alone builds the same unresolved, policy-only join as the model."""
         built = join(how="left")
         assert built == Join(how="left")
-        assert built.is_bound is False
+        assert built.is_resolved is False
 
-    def test_key_columns_forward_and_bind_the_join_when_both_are_given(self):
-        """Explicit key columns forward through and bind the join."""
-        built = join(col("a"), col("b", table_name="t"), how="left")
-        assert built == Join(left=col("a"), right=col("b", table_name="t"), how="left")
-        assert built.is_bound is True
+    def test_every_slot_forwards_in_signature_order_when_given_positionally(self):
+        """The positional order is ``left, left_on, right, right_on, how``."""
+        built = join(col("a"), "a", col("b", table_name="t"), "b", "left")
+        assert built == Join(
+            left=col("a"),
+            left_on="a",
+            right=col("b", table_name="t"),
+            right_on="b",
+            how="left",
+        )
+        assert built.is_resolved is True
 
 
 class TestSelectConstruction:

@@ -144,6 +144,8 @@ class QueryCONST:
     WHERE: ClassVar[str] = "where"
     JOIN: ClassVar[str] = "join"
     HOW: ClassVar[str] = "how"
+    LEFT: ClassVar[str] = "left"
+    RIGHT: ClassVar[str] = "right"
     AGG: ClassVar[str] = "agg"
     DTYPE: ClassVar[str] = "dtype"
     ALIAS: ClassVar[str] = "alias"
