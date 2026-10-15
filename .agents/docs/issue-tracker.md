@@ -27,7 +27,8 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 - **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
 - **Frontier**: scan `.agents/issues/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
 - **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+- **Resolve**: append the answer under an `## Answer` heading and set `Status: resolved`. Re-read `map.md` immediately before writing to it and insert at an anchor rather than overwriting from a copy loaded earlier; re-scan sibling `Status:` lines for concurrent claims and resolutions before writing cross-ticket notes. Then append a context pointer link to the map's Decisions-so-far. A constraint on another ticket goes in the map's Notes as a dated `Standing decision (ticket NN, date)` bullet naming the target, never into the target's file.
+- **Amend**: when a resolution changes a resolved ticket's answer, append a dated comment under that ticket's `## Comments` linking the amending ticket; the original `## Answer` stays as written.
 
 ## Landing operations
 

@@ -215,11 +215,34 @@ class TestColumnSelection:
         plan = select(column=[col("group").alias("phenotype"), col("score")])
         out = engine.execute(plan)
         assert list(out.columns) == ["phenotype", "score"]
-        # instance key retention
-        out = engine.execute(Select(column=(col("score", instance_key="cell_id").alias("s"),)))
+
+    @pytest.mark.parametrize(
+        ("axis", "name", "expected"),
+        [
+            pytest.param("obs", "obs_id", ["obs1", "obs2", "obs3", "obs4"], id="obs-index"),
+            pytest.param("var", "var_id", ["var1", "var2", "var3"], id="var-index"),
+        ],
+    )
+    def test_the_index_is_read_as_a_named_series_when_the_field_names_it(
+        self, adata, axis, name, expected
+    ):
+        """A field equal to a named axis index reads that index as a Series named by it."""
+        getattr(adata, axis).index.name = name
+        engine = AnnDataEngine(adata, axis=axis)
+        out = engine.execute(col(name))
         assert isinstance(out, pd.Series)
-        assert out.name == "s"
-        np.testing.assert_array_equal(out.index, adata.obs["cell_id"])
+        assert out.name == name
+        np.testing.assert_array_equal(out.to_numpy(), expected)
+        # the index filters like any other field
+        plan = select(column=name, where=where(name, value=expected[1:3], operator="in"))
+        np.testing.assert_array_equal(engine.execute(plan).to_numpy(), expected[1:3])
+
+    def test_the_column_wins_when_the_index_shares_its_name(self, adata):
+        """A name that is both a column and the index name reads the column."""
+        adata.obs.index.name = "group"
+        out = AnnDataEngine(adata).execute(col("group"))
+        assert isinstance(out, pd.Categorical)
+        np.testing.assert_array_equal(np.asarray(out), ["A", "B", "A", "C"])
 
     def test_the_column_is_rejected_when_it_addresses_another_datatype(self, adata):
         """A column addressed at another datatype names nothing here."""
@@ -729,35 +752,49 @@ class TestRaggedReduction:
             AnnDataEngine(adata_awkward).compile(plan)
 
 
-class TestInstanceKeyIndex:
-    """A column's ``instance_key`` labels the projection it belongs to."""
+class TestInstanceKeyTracking:
+    """``CompiledExpr.instance_key`` tracks an asserted grain; it labels nothing."""
 
-    def test_the_projection_carries_the_join_key_when_the_instance_key_is_scalar(self, adata):
-        """The result carries the join key, not the table's own labels."""
-        expr = Select(column=(col("score", instance_key="cell_id"),))
-        out = AnnDataEngine(adata).execute(expr)
-        assert isinstance(out, pd.Series)
-        np.testing.assert_array_equal(out.index, adata.obs["cell_id"])
+    @pytest.mark.parametrize(
+        ("expr", "expected"),
+        [
+            pytest.param(col("score"), None, id="unasserted-stays-none"),
+            pytest.param(col("score", instance_key="cell_id"), "cell_id", id="scalar-copied"),
+            pytest.param(
+                col("score", instance_key=("regions", "cell_id")),
+                ("regions", "cell_id"),
+                id="compound-copied",
+            ),
+            pytest.param(
+                agg("score", "mean", instance_key="cell_id"), None, id="flat-cleared"
+            ),
+            pytest.param(
+                agg(col(layer_name="normalized", instance_key="cell_id"), "any"),
+                None,
+                id="two-dimensional-cleared",
+            ),
+        ],
+    )
+    def test_the_artifact_tracks_the_asserted_grain_when_compiled(self, adata, expr, expected):
+        """The Column's assertion is copied, never declared keys; a flat reduction clears it."""
+        assert AnnDataEngine(adata).compile(expr).instance_key == expected
 
-    def test_the_pair_identifies_rows_when_instance_ids_repeat_across_regions(self, adata):
-        """Instance ids repeat across regions, so the pair is what identifies rows."""
-        plan = Select(column=(col("score", instance_key=("regions", "cell_id")),))
-        expr = AnnDataEngine(adata).compile(plan)
-        out = expr(adata)
-        assert isinstance(out.index, pd.MultiIndex)
-        assert list(out.index.names) == ["regions", "cell_id"]
+    def test_the_grain_is_kept_when_a_ragged_field_reduces(self, adata_awkward):
+        """A ragged reduction stays row-aligned, so the asserted grain survives it."""
+        predicate = where(col("awk:a", instance_key="cell_id"), 5, "eq")
+        compiled = AnnDataEngine(adata_awkward).compile(agg(predicate, "any"))
+        assert compiled.instance_key == "cell_id"
 
-    def test_the_instance_key_is_cleared_when_the_projection_is_a_reduction(self, adata):
-        """A reduction's ``instance_key`` is cleared, so it never labels a projection."""
-        plan = select(
-            column=[
-                agg("score", "mean", instance_key="regions").alias("m"),
-                col("score", instance_key="cell_id").alias("s"),
-            ]
-        )
-        out = AnnDataEngine(adata).execute(plan)
-        assert list(out.columns) == ["m", "s"]
-        np.testing.assert_array_equal(out.index, adata.obs["cell_id"])
+    def test_the_projection_is_unlabeled_when_a_grain_is_asserted(self, adata):
+        """An asserted grain labels neither the bare read nor the frame of several columns."""
+        engine = AnnDataEngine(adata)
+        out = engine.execute(Select(column=(col("score", instance_key="cell_id"),)))
+        assert isinstance(out, pd.api.extensions.ExtensionArray)
+        np.testing.assert_array_equal(np.asarray(out), [1, 2, 3, 4])
+        plan = select(column=[col("group"), col("score", instance_key=("regions", "cell_id"))])
+        frame = engine.execute(plan)
+        assert list(frame.columns) == ["group", "score"]
+        np.testing.assert_array_equal(frame.index, [0, 1, 2, 3])
 
 
 class TestSelectEvaluation:
@@ -829,13 +866,12 @@ class TestSelectEvaluation:
             pytest.param(["A"], [0, 2], id="filtered"),
         ],
     )
-    def test_one_labeled_frame_is_returned_when_several_columns_are_projected(
+    def test_one_frame_is_returned_when_several_columns_are_projected(
         self, adata, value, rows
     ):
-        """A multi-column projection yields one labeled frame, one column per field."""
+        """A multi-column projection yields one frame of named columns, rows keyed by position."""
         predicate = None if value is None else where(field="group", value=value, operator="in")
-        column_data = (col("group"), col("score", instance_key="cell_id"))
-        plan = Select(column=column_data, where=predicate)
+        plan = Select(column=(col("group"), col("score")), where=predicate)
         out = AnnDataEngine(adata).compile(plan)(adata)
         assert isinstance(out, pd.DataFrame)
         assert list(out.columns) == ["group", "score"]
@@ -843,7 +879,7 @@ class TestSelectEvaluation:
             np.asarray(out["group"]), np.asarray(["A", "B", "A", "C"])[rows]
         )
         np.testing.assert_array_equal(np.asarray(out["score"]), np.array([1, 2, 3, 4])[rows])
-        np.testing.assert_array_equal(out.index, adata.obs["cell_id"].to_numpy()[rows])
+        np.testing.assert_array_equal(out.index, rows)
         assert out["score"].dtype.kind in "iuf"
         assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 

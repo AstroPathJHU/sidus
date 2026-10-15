@@ -533,6 +533,22 @@ def _fullfill_required_table_key(
     raise KeyError(msg)
 
 
+def _names_axis_index(
+    table: AnnData,
+    key: acc.MetaAcc | acc.MultiMapAcc | acc.GraphMapAcc | acc.LayerAcc | acc.LayerMapAcc,
+    column_key: str | None,
+) -> bool:
+    """Whether ``column_key`` is the name of, or a value in, the axis index ``key`` addresses.
+
+    Only the ``obs`` and ``var`` frames carry an index; any other key answers ``False``. An
+    unnamed index is matched by value alone.
+    """
+    if key not in (acc.A.obs, acc.A.var):
+        return False
+    index = table[key].index
+    return column_key in index or (index.name is not None and column_key == index.name)
+
+
 def _verify_table_key(
     table: AnnData,
     column_key: str | None = None,
@@ -555,18 +571,20 @@ def _verify_table_key(
         return acc.A.layers
     if resolved_key is not None:
         if (
-            resolved_key in (acc.A.obs, acc.A.var) and column_key in table[resolved_key[None]]
-        ) or resolved_key[column_key] in table:
+            _names_axis_index(table, resolved_key, column_key)
+            or resolved_key[column_key] in table
+        ):
             return resolved_key
         return _fullfill_required_table_key(resolved_key, column_key, required=required)
     #
-    out = [a for a in (acc.A.var, acc.A.obs) if column_key in table[a[None]]]
+    out = [a for a in (acc.A.var, acc.A.obs) if _names_axis_index(table, a, column_key)]
     out.extend(
         [getattr(acc.A, a) for a in acc.A.ATTRS if getattr(acc.A, a)[column_key] in table]
     )
     pfx = column_key.split(":", 1)
     out.extend([getattr(acc.A, a) for a in acc.A.ATTRS if getattr(acc.A, a)[pfx[0]] in table])
-    return _fullfill_required_table_key(out, column_key, required=required)
+    locations = list(dict.fromkeys(out))  # the scans overlap; name each location once
+    return _fullfill_required_table_key(locations, column_key, required=required)
 
 
 def _collect_tables(

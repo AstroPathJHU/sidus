@@ -253,7 +253,11 @@ only layer that holds both relations.
 - A field equal to the obs (or var) index name reads that index as a Series named by it.
   Only a named index is addressable; when a name is both a column and the index name the
   column wins (pandas `df[name]`). Needed because a table-keys match or an explicit
-  `right_on` may name an obs index level.
+  `right_on` may name an obs index level. Two readings recorded at implementation
+  (ticket 13): the Series carries a fresh positional index, like every other read, so a
+  projected index never relabels the frame it sits in; and without a `table_key` an index
+  name resolves like an index value, so a name shared between one axis's index and the
+  other axis's column is ambiguous and needs a `table_key`, as any shared name does.
 - `mask=` is hard-removed at all three depths: the engine protocol's and AnnData engine's
   `select_data`, `Query.data_from_query`, and `TablesHandler.get_data`. The annotated
   handler was the only caller of the outermost; no deprecation cycle. Filtering has one

@@ -396,6 +396,16 @@ class TestGetOneTableValueKey:
             == expected
         )
 
+    @pytest.mark.parametrize(
+        ("axis", "expected"), [("obs", A.obs), ("var", A.var)], ids=["obs-index", "var-index"]
+    )
+    def test_the_axis_resolves_when_the_key_names_its_index(self, adata, axis, expected):
+        """A named obs or var index resolves to its axis by name; an unnamed one is not found."""
+        assert _verify_table_key(adata, "axis_id", required=False) is None
+        getattr(adata, axis).index.name = "axis_id"
+        assert _verify_table_key(adata, "axis_id") == expected
+        assert _verify_table_key(adata, "axis_id", table_key=axis) == expected
+
     def test_duplicate_obs_names_returns_one_accessor(self, adata):
         """A duplicate obs names should resolve to one accessor."""
         names = adata.obs_names
@@ -419,6 +429,17 @@ class TestGetOneTableValueKey:
         """Strict query execution reports missing and ambiguous sources."""
         with pytest.raises(KeyError, match=error):
             _verify_table_key(adata, column_key=field)
+
+    def test_each_location_is_named_once_when_the_ambiguous_key_also_names_an_index(
+        self, adata
+    ):
+        """A key that is a column on both axes and the obs index name reports two locations."""
+        adata.obs.index.name = "shared"
+        with pytest.raises(KeyError, match="multiple locations") as info:
+            _verify_table_key(adata, "shared")
+        message = str(info.value)
+        assert message.count("A.obs") == 1
+        assert message.count("A.var") == 1
 
     def test_raises_errors_for_invalid_table_key(self, adata):
         """Passing a non-string or non-accessor table_key should raise."""

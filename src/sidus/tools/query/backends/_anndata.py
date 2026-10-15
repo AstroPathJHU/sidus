@@ -180,7 +180,7 @@ class _AnnDataExpr(CompiledExpr):
             CompileError: Multiple conditions raise. If the key is missing from the axis or
                 returns a duplicate index for lookup (two row in the id column have the key);
                 the key is a metadata column on its axis, but the query axis is the other;
-                the key is an index on its axis and the query is on the same axis.
+                the key is an index value on its axis and the query is on the same axis.
         """
         table_key = get_query_keys(expr, table, strict=True)
         #
@@ -193,9 +193,9 @@ class _AnnDataExpr(CompiledExpr):
         is_ragged = _is_ragged(column_key, table_key)
         #
         if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
-            if table_key in (ad.A.obs, ad.A.var) and column_key not in table[table_key]:
-                raise CompileLookUpError(column_key, table_key, query_axis, axis)
-            if not is_ragged:
+            if table_key in (ad.A.obs, ad.A.var):
+                column_key = cls._metadata_key(table, table_key, column_key, query_axis)
+            elif not is_ragged:
                 column_key = table_key[column_key]
             index = None
         else:
@@ -214,6 +214,27 @@ class _AnnDataExpr(CompiledExpr):
             field=expr.field,
             is_ragged=is_ragged,
         )
+
+    @staticmethod
+    def _metadata_key(
+        table: AnnData,
+        table_key: ad.MetaAcc,
+        column_key: str,
+        query_axis: Literal["obs", "var"],
+    ) -> ad.AdRef:
+        """Address a column of the ``obs`` or ``var`` frame, or its index by name.
+
+        A column wins over an index of the same name; an unnamed index cannot be addressed.
+
+        Raises:
+            CompileLookUpError: If the field is neither a column nor the index name.
+        """
+        frame = table[table_key]
+        if column_key in frame:
+            return table_key[column_key]
+        if column_key == frame.index.name:
+            return table_key.index
+        raise CompileLookUpError(column_key, table_key, query_axis, table_key.dim)
 
 
 class _AnnDataSelector:
@@ -250,7 +271,7 @@ class _AnnDataSelector:
     @staticmethod
     def data_from_table(
         table: AnnData,
-        column_key: str,
+        column_key: str | ad.AdRef,
         axis: Literal["obs", "var"],
         index: int | None,
         *,
@@ -260,17 +281,20 @@ class _AnnDataSelector:
 
         Args:
             table: The table to read from.
-            column_key: The key of the column to read.
+            column_key: The resolved location to read, or the ragged field name.
             axis: The axis to read from.
             index: The index of the row or column to read.
             is_ragged: Whether the data is ragged.
 
         Returns:
             The uncopied values selected returned as a pandas extension array for
-            metadata, a array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
+            metadata, a ``pd.Series`` named by the index for an axis index addressed by
+            name, an array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
         """
         if is_ragged:
             return _get_awkward_field_from_iter(column_key, table=table)
+        if column_key in (ad.A.obs.index, ad.A.var.index):
+            return pd.Series(table[column_key.acc].index)
         if index is None:
             return _AnnDataSelector._to_dense(table[column_key])
         out = (
@@ -651,69 +675,33 @@ class _SelectEvaluator:
             raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
 
     @staticmethod
-    def _index(
-        data: AnnData, keys: str | tuple[str, str] | None, query_axis: Literal["obs", "var"]
-    ) -> pd.Index | pd.MultiIndex | None:
-        """Label the projection by the key joining this table to its element."""
-        if keys is None:
-            return None
-        df = data.obs if query_axis == AnnDataCONST.OBS else data.var
-        if isinstance(keys, str):
-            return pd.Index(df[keys], name=keys)
-        return pd.MultiIndex.from_arrays([df[key] for key in keys], names=list(keys))
-
-    @staticmethod
-    def _project_single_column(
-        column: _AnnDataExpr,
-        keys: str | tuple[str, str] | None,
-        query_axis: Literal["obs", "var"],
-    ) -> _AnnDataExpr:
-        """Return a single column as its own projection."""
-        if column.is_ragged or (keys is None and column.label is None):
+    def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
+        """Return a single column as its own projection, named when it carries an alias."""
+        if column.is_ragged or column.label is None:
             return column
-        return replace(
-            column,
-            fn=lambda data: pd.Series(
-                column(data),
-                index=_SelectEvaluator._index(data, keys, query_axis),
-                name=column.name,
-            ),
-        )
+        return replace(column, fn=lambda data: pd.Series(column(data), name=column.name))
 
     @staticmethod
-    def project(
-        columns: tuple[_AnnDataExpr, ...], query_axis: Literal["obs", "var"]
-    ) -> _AnnDataExpr:
+    def project(columns: tuple[_AnnDataExpr, ...]) -> _AnnDataExpr:
         """Return one artifact producing the whole projection.
 
-        A single column is returned as-is, unless it carries an alias or an ``instance_key``,
-        in which case it is wrapped in a labeled ``pd.Series``. Several columns are compiled
-        to one ``(n_entities, n_fields)`` frame built at execution time -- a frame because
+        A single column is returned as the bare read, wrapped in a ``pd.Series`` named by
+        its alias when it carries one. Several columns are compiled to one
+        ``(n_entities, n_fields)`` frame built at execution time -- a frame because
         projections routinely mix dtypes, with an explicit one-row index when every column
         reduces to a scalar. Frame columns are named by precedence: alias column, then
-        ``field``, then ``column_key``.
-
-        An ``instance_key`` adds an index to the result by the join key it names.
+        ``field``, then ``column_key``. Nothing labels the rows; a relation is aligned by
+        the keys it projects.
         """
-        column_keys = (
-            column.instance_key for column in columns if column.instance_key is not None
-        )
-        keys = next(column_keys, None)
         if len(columns) == 1:
-            return _SelectEvaluator._project_single_column(columns[0], keys, query_axis)
+            return _SelectEvaluator._project_single_column(columns[0])
         names = [column.name for column in columns]
 
         def _frame(data: AnnData) -> pd.DataFrame:
             read = {at: column(data) for at, column in enumerate(columns)}
             frame = pd.DataFrame(
-                read,
-                index=(
-                    [0]
-                    if all(np.ndim(v) == 0 for v in read.values())
-                    else _SelectEvaluator._index(data, keys, query_axis)
-                ),
+                read, index=[0] if all(np.ndim(v) == 0 for v in read.values()) else None
             )
-
             frame.columns = names
             return frame
 
@@ -842,17 +830,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         if expr.where is None and not columns:
             expr = Select(column=(Column(),))
             columns = tuple(self.compile(column) for column in expr.column)
-            return _SelectEvaluator.project(columns, self.axis)
+            return _SelectEvaluator.project(columns)
         #
         if expr.where is None:
-            return _SelectEvaluator.project(columns, self.axis)
+            return _SelectEvaluator.project(columns)
         #
         mask = self.compile(expr.where)
         _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=True)
         if not columns:
             return mask
         #
-        projected = _SelectEvaluator.project(columns, self.axis)
+        projected = _SelectEvaluator.project(columns)
         if mask.axis is None and not mask.is_ragged:
             return replace(
                 projected,
@@ -936,8 +924,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         Returns:
             The projected values. One projection returns whatever it read; a pandas
-            extension array for metadata, an array for a matrix column, an ``ak.Array`` for
-            a ragged field. Several return a ``(n_entities, n_fields)`` frame, so they sit
+            extension array for metadata, a ``pd.Series`` named by the index for an axis
+            index addressed by name, an array for a matrix column, an ``ak.Array`` for a
+            ragged field. Several return a ``(n_entities, n_fields)`` frame, so they sit
             side by side rather than stacking.
 
         Raises:

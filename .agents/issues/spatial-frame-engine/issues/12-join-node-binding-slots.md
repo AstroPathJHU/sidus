@@ -46,5 +46,4 @@ recorded in the spec's Join IR section:
   `ValueExpression.as_projection`; the parser's raw join grammar is unchanged.
 
 `QueryCONST.LEFT`/`RIGHT` were added for the slot names (`DCONST.LEFT_JOIN`/`RIGHT_JOIN`
-name pandas policies, not slots). Code review (standards + spec axes) ran against
-`61157d1`; review fixes landed in the follow-up commit.
+name pandas policies, not slots).
