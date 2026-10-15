@@ -9,12 +9,27 @@ user `instance_key` is verified against the live table, and a dask annotation re
 is computed exactly once. Spec: Implementation Decisions → Coordinator → Grain rule;
 Testing Decisions seam 4 (the nine grain obligations); ADR 0010.
 
+Prefactor first: the coordinator and spatial frame engine test modules carry duplicate
+frame fixtures, cell ids, and raising scheduler. Share them before the grain tests are
+added, so the new tests build on one copy. The coordinator's frame columns are a subset
+of the spatial frame engine's, with identical values, and a probe confirmed every
+coordinator test passes on the larger set, so neither module needs its own frames.
+
 **Blocked by:** 15 (coordinator executes joined and join-free plans).
 
 **Skills:** sidus-dataflow-management, sidus-exceptions, sidus-pytest-conventions
 
 **Status:** ready-for-agent
 
+- [ ] Prefactor, landed green before any grain work: the GeoDataFrame, multi-partition
+      dask, and either-frame fixtures move to one query-level test conftest visible to
+      both the coordinator and the backend test modules, built from the spatial frame
+      engine's literal column set (score, phenotype, immune, count) and kept
+      function-scoped because tests mutate them in place; the cell ids and literal
+      columns move to the shared static test data; the raising dask scheduler moves to
+      the shared test helpers, since ticket 18's handler tests need it from another
+      subpackage. The coordinator's table fixture and its join, label, and renaming-engine
+      helpers stay local. Both modules' test counts are unchanged and pass.
 - [ ] The annotation-side sequence is complete and ordered: normalize, materialize a dask
       relation once, validate `right_on` present, drop rows with a null in any binding
       component, deduplicate a where-only relation or check a labeled relation for

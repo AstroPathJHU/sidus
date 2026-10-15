@@ -39,6 +39,7 @@ from sidus.logging.exceptions._query import (
     CompileLookUpError,
     InvalidDtypeError,
     MergeKeyTypeError,
+    QueryCoordinationError,
 )
 
 __all__ = [
@@ -66,6 +67,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",
+    "QueryCoordinationError",
     "RNAAnalysisInputError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",

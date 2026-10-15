@@ -18,7 +18,7 @@ The merge itself is a capability the engine owning the spatial frame offers
 the binding keys, and the frame engine executes the join over its own frame.
 """
 
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 import awkward as ak
 import numpy as np
@@ -80,6 +80,7 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
         return compiled(self.data if data is None else data)
 
 
+@runtime_checkable
 class SupportsMerge(Protocol):
     """The join-execution capability of the engine that owns the spatial frame.
 

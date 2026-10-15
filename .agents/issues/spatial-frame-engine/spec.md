@@ -382,6 +382,10 @@ only layer that holds both relations.
   table-addressed; `right` is the annotation side and must be table-pinned
   (`is_resolved`). No metadata-based swapping. A partial Join is refused, never completed
   (no second completion seam).
+  Recorded at implementation (ticket 15): every table-side column of the plan must name
+  the join's table; another `table_name` raises `SIDE_CONTRACT`. A plan without a Join
+  reaches the spatial frame engine whole, so a table-addressed column there raises its
+  `CompileError`.
 - **`Where` splitting**: top-level AND conjuncts partition by side (each conjunct's
   columns single-sided). Any cross-relation predicate is refused: an OR/XOR spanning
   sides, or one `Where` comparing a frame column against a table-side expression.
@@ -394,6 +398,10 @@ only layer that holds both relations.
   appears among the sub-plan's output labels; an aliased key does not count, so both the
   alias and the key come out. A where-only annotation side therefore projects the key as
   its sole projection.
+  Recorded at implementation (ticket 15): "output label" is read literally, so a
+  projection aliased *to* `right_on` (`alias(col("other", table_name=T), right_on)`) is
+  the key by declaration and the key Column is not added, mirroring the Join validator's
+  reading of an alias label as its side's binding (Ben, 2026-10-15).
 - **Annotation-side sequence**: `on_sampleid` → `select_data` → normalize to a relation (a
   1-D result becomes `pd.DataFrame({right_on: values})`; a frame passes through) →
   materialize a dask relation once → validate `right_on` column(s) present → drop null-key

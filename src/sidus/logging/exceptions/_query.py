@@ -65,6 +65,55 @@ class MergeKeyTypeError(SidusTypeError):
         )
 
 
+class QueryCoordinationError(SidusValueError):
+    """Raised when a plan cannot be coordinated across the spatial and annotation engines.
+
+    The message formats are owned by :class:`~.QueryCoordinator`, one per failure case.
+    """
+
+    UNRESOLVED_JOIN: ClassVar[str] = (
+        "The plan's join is not resolved: left=%r, left_on=%r, right=%r, right_on=%r. "
+        "Resolve the plan through the elements resolver or give all four slots; the "
+        "coordinator never completes a join."
+    )
+    """Message raised when a joined plan arrives with a binding slot missing."""
+
+    SIDE_CONTRACT: ClassVar[str] = (
+        "The join breaks the side contract: %s. 'left' is evaluated on the spatial frame "
+        "and must not address a table; 'right' is evaluated on the annotation table and "
+        "must read a column pinned to it by 'table_name'."
+    )
+    """Message raised when a complete join's sides are addressed at the wrong relations."""
+
+    CROSS_RELATION_PREDICATE: ClassVar[str] = (
+        "A %r expression reads both the spatial frame (columns %s) and the annotation "
+        "table (columns %s). Each relation filters itself: combine predicates on "
+        "different relations with a top-level 'and' only."
+    )
+    """Message raised when one conjunct or projection cannot be assigned to one side."""
+
+    MERGE_UNSUPPORTED: ClassVar[str] = (
+        "The frame engine %s cannot merge an annotation relation onto its frame; a joined "
+        "plan needs an engine offering 'merge'."
+    )
+    """Message raised when a joined plan meets a frame engine without the merge capability."""
+
+    TABLE_ENGINE_MISSING: ClassVar[str] = (
+        "The plan joins the table %r, but the coordinator was built without a table "
+        "engine. Pass the engine owning the annotation table as 'table_engine'."
+    )
+    """Message raised when a joined plan meets a coordinator built for one relation."""
+
+    KEY_MISSING: ClassVar[str] = "The binding key %r is not a %s; it carries %s."
+    """Message raised when a binding key is missing from its relation at execution."""
+
+    FRAME_KEY: ClassVar[str] = "column or index level of the spatial frame"
+    """Where a frame-side binding key must be found."""
+
+    TABLE_KEY: ClassVar[str] = "column of the annotation relation"
+    """Where a table-side binding key must be found."""
+
+
 class InvalidDtypeError(SidusValueError):
     """Raised when a field is not found in the table."""
 
