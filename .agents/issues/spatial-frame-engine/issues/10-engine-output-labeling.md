@@ -177,3 +177,11 @@ Round 3 reconciled with [Dask merge execution strategy](09-dask-merge-execution-
 resolved concurrently with an index-labeled `other`: the key stays a column end to end
 and 09's preparation step and contract are amended, rather than the coordinator
 `set_index`-ing a column the engine would immediately `reset_index()`.
+
+[Grain rule enforcement](06-grain-rule-enforcement.md) (2026-10-06; ADR 0010): the
+coordinator's normalization step grows into the annotation-side sequence — normalize to
+a relation; materialize a dask relation once; validate `right_on` present; drop null-key
+rows; deduplicate a where-only relation or check a labeled relation for uniqueness on
+`right_on`; then `merge` with a pandas `other`. The "What ticket 06 reads" section is
+confirmed: uniqueness on the binding column(s), grain live from `get_table_keys` for the
+message, no V1 re-graining.

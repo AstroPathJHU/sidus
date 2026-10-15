@@ -144,3 +144,12 @@ normalizes a one-projection result to `pd.DataFrame({right_on: values})`; valida
 frame; and calls `merge(other, left_on, right_on, how, data=None)`. One new
 `QueryCoordinationError` case: a user `Column.instance_key` (str, or tuple against
 `(region_key, instance_key)`) that mismatches the live `get_table_keys`.
+
+[Grain rule enforcement](06-grain-rule-enforcement.md) (2026-10-06; ADR 0010): the
+"Annotation-read pushdown" bullet is **superseded** — the in-memory `isin` rewrite is
+dropped so pandas and dask frames run one annotation sub-plan and the grain rule has one
+outcome. The annotation side gains, after normalization and before `merge`: materialize a
+dask relation once, drop null-key rows, deduplicate a where-only (key-only) relation, and
+check a labeled relation for uniqueness on `right_on`. One new `QueryCoordinationError`
+case with two ClassVar messages (`GRAIN_FINER_THAN_BINDING`, `GRAIN_VIOLATED`; names
+provisional). `merge` receives `other` as a `pd.DataFrame` only.

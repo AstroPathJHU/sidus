@@ -37,6 +37,11 @@ sessions — no execution happens in this map.
   coordinator projects the binding key into every annotation sub-plan, relations carry
   `right_on` as column(s), and `merge(other, left_on, right_on, how, data=None)` aligns
   column-to-column. `CompiledExpr.instance_key` is grain tracking only, never a label.
+- Standing decision (ticket 06, 2026-10-06; ADR 0010): the grain rule is a property of
+  the annotation relation alone — unique on `right_on` after sample restriction and the
+  user's filter — checked eagerly by the coordinator before `merge`, never against the
+  frame. Null binding keys drop, a where-only relation deduplicates, the `isin` pushdown
+  is gone, and a dask annotation relation is materialized once so `merge` sees pandas.
 - Skills: HITL tickets call `grilling` + `domain-modeling`; consult `codebase-design`
   for seam/interface decisions; `fixture-backed-probe-runs` for probe tasks;
   `sidus-dataflow-management` and `writing-for-agents` when assembling the final spec.
@@ -142,11 +147,21 @@ sessions — no execution happens in this map.
   collision). Ticket 06 checks uniqueness on the `right_on` column(s) and reads grain
   live; no V1 re-graining.
 
+- [Grain rule enforcement](issues/06-grain-rule-enforcement.md): coordinator-only, eager,
+  before `merge` — the annotation relation must be unique on its binding after sample
+  restriction and the user's `Where`; compound keys check the tuple; `inner` and `left`
+  alike. Where-only (semi-join) relations deduplicate instead (`any` semantics); null
+  annotation keys drop before check and merge; frame-side nulls untouched. Raise, no
+  opt-out: one `QueryCoordinationError` case, two messages selected by binding-equals-grain,
+  remedies honest about no V1 in-query aggregation. Ticket 04's `isin` pushdown dropped so
+  pandas and dask agree; a dask annotation relation is computed once and `merge` takes a
+  pandas `other` (amends 09). Nine coordinator-seam tests plus one handler end-to-end.
+  ADR 0010.
+
 ## Not yet specified
 
-_Empty — every remaining question is a live ticket. The last fog patch, plotting
-integration, resolved as [Renderer consumption of annotated
-frames](issues/11-renderer-consumption.md) (2026-10-06)._
+_Empty — every decision ticket is resolved. The only open ticket is [Assemble spec and
+handoff tickets](issues/08-assemble-spec-and-tickets.md), now unblocked (2026-10-06)._
 
 ## Out of scope
 
@@ -173,5 +188,9 @@ frames](issues/11-renderer-consumption.md) (2026-10-06)._
   no datashader equivalent) — a plotting feature, not conversion work; with a color
   column `left` draws what `inner` draws ([Renderer consumption of annotated
   frames](issues/11-renderer-consumption.md), 2026-10-06).
+- An `all`-semantics reduction for a where-only annotation side on a finer-grained
+  table, in-query re-graining via `groupby`, and a lazy grain check for a future dask
+  annotation engine — query features, not conversion work ([Grain rule
+  enforcement](issues/06-grain-rule-enforcement.md), 2026-10-06).
 - Executing the conversion itself — build work happens from the handoff tickets this
   map produces.

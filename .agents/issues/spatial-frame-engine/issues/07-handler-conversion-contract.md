@@ -154,3 +154,10 @@ reading), and when `left_on` ≠ `right_on` **both** key columns stay in the out
 (recommendation had been to drop the annotation key because of the renderer's
 feature-type scan order; that interplay became ticket 11 instead). `mask=` is
 hard-removed at all three depths rather than deprecated on the public wrappers.
+
+[Grain rule enforcement](06-grain-rule-enforcement.md) (2026-10-06; ADR 0010): one
+consequence for the output contract — the annotation relation never carries a null
+binding key (the coordinator drops those rows), so a frame row with a null `left_on` has
+no partner: it drops under `inner` (the baseline's `index.notna()` behavior) and keeps
+null labels under `left`. The where-only semi-join is deduplicated before the merge, so
+`inner` stays a pure filter on a finer-grained table instead of multiplying rows.

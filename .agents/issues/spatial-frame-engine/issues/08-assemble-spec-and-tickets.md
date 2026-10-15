@@ -1,7 +1,7 @@
 # Assemble spec and handoff tickets
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 06, 07, 09, 10, 11
 
 ## Question
@@ -21,3 +21,12 @@ ticket 02's frame-side labeling wording softens to "key addressable by name"; AD
 is referenced. The frame-engine merge implementation ticket carries four tests
 (no-shuffle expr walk, raising-scheduler guard, end-to-end handler laziness, dask-`other`
 laziness) and no benchmark gate.
+
+Note (from [Grain rule enforcement](06-grain-rule-enforcement.md), 2026-10-06; ADR 0010):
+the spec gains a "Grain rule" section under the coordinator — the relation-unique-on-
+binding rule, the semi-join exemption (`any` semantics), null-key dropping, the two
+messages and their honest V1 remedies, and the removal of ticket 04's `isin` pushdown
+paragraph; the frame engine's `merge` contract reads `other: pd.DataFrame`, with the
+dask-relation materialization documented on the coordinator. The coordinator
+implementation ticket carries ticket 06's nine test obligations (including the one moved
+from ticket 09); ADR 0010 is referenced beside 0007–0009.

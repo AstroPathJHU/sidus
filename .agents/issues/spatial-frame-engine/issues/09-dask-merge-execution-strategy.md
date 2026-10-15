@@ -161,3 +161,14 @@ signature is `merge(other, left_on, right_on, how, data=None)`. The annotation-s
 preparation drops its `reset_index()` step and Series acceptance (the coordinator hands
 a frame); the eager key-dtype cast targets the `right_on` column(s). The chunk function,
 `Delayed` carriage, explicit meta, dtype promotion, and every laziness guarantee stand.
+
+[Grain rule enforcement](06-grain-rule-enforcement.md) (2026-10-06; ADR 0010): the grain
+check needs annotation key values, so the coordinator **materializes a dask annotation
+relation once** and `SupportsMerge.merge` narrows to `other: pd.DataFrame`. The dask-`other`
+branch (`repartition(npartitions=1).to_delayed()[0]`, the lazy `astype` from `other._meta`,
+meta built from a dask `other`) is removed; `other` still rides into `map_partitions` as
+one `dask.delayed(other)` key, and the eager key cast targets the pandas column. Test (4)
+moves to the coordinator as "a dask annotation relation is computed exactly once and the
+frame never is". Tests (1)–(3), the chunk function, explicit meta, dtype promotion, the
+no-compute rule on the frame side and ADR 0008 are untouched. V1's AnnData engine returns
+pandas, so no compute is introduced in V1.
