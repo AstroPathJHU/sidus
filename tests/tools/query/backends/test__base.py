@@ -3,16 +3,22 @@
 import inspect
 from typing import Any
 
+import pytest
+
 from sidus.tools.query._expr import Expr
 from sidus.tools.query.backends._anndata import AnnDataEngine
-from sidus.tools.query.backends._base import QueryEngine
+from sidus.tools.query.backends._base import QueryEngine, SupportsMerge
+from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.query.dsl import col
 
 
 class TestQueryEngineSeam:
     """The engine the front end constructs must satisfy the seam."""
 
-    def test_the_engine_matches_the_protocol_when_its_parameters_are_compared(self):
+    @pytest.mark.parametrize("engine_cls", [AnnDataEngine, SpatialFrameEngine])
+    def test_the_engine_matches_the_protocol_when_its_parameters_are_compared(
+        self, engine_cls
+    ):
         """Each seam operation on the engine matches the protocol's parameters.
 
         Return annotations may narrow per backend; the parameters may not, or
@@ -20,11 +26,22 @@ class TestQueryEngineSeam:
         """
         for name in ("select_masks", "select_data", "on_sampleid", "compile", "execute"):
             protocol = inspect.signature(getattr(QueryEngine, name)).parameters
-            engine = inspect.signature(getattr(AnnDataEngine, name)).parameters
+            engine = inspect.signature(getattr(engine_cls, name)).parameters
             assert list(engine) == list(protocol), name
             for param_name, param in protocol.items():
                 assert engine[param_name].kind == param.kind, (name, param_name)
                 assert engine[param_name].default == param.default, (name, param_name)
+
+    def test_the_frame_engine_matches_the_merge_capability_when_its_parameters_are_compared(
+        self,
+    ):
+        """The spatial frame engine's ``merge`` takes the capability protocol's parameters."""
+        protocol = inspect.signature(SupportsMerge.merge).parameters
+        engine = inspect.signature(SpatialFrameEngine.merge).parameters
+        assert list(engine) == list(protocol)
+        for param_name, param in protocol.items():
+            assert engine[param_name].kind == param.kind, param_name
+            assert engine[param_name].default == param.default, param_name
 
     def test_compile_and_execute_delegate_to_the_compiler_when_not_overridden(self):
         """The default ``compile``/``execute`` bodies run through ``self._compiler``.

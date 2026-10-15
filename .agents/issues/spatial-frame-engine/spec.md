@@ -284,7 +284,10 @@ only layer that holds both relations.
   Refused: `groupby` (as the AnnData engine refuses it) and `Join` through the inherited
   refusal. `Agg` mirrors AnnData: a reduction over the row axis yields a scalar that
   broadcasts in `Where` comparisons and mixed projections; a projection of only scalars
-  yields a one-row result. Frame columns are never ragged.
+  yields a one-row result. Frame columns are never ragged. Recorded at implementation
+  (ticket 14): a plan filters before it projects, so a projected reduction summarizes
+  the selected rows, and a filter-only plan returns the whole filtered frame, matching
+  the coordinator's whole-frame semantics.
 - Geometry passes through projections untouched as data. A `Where` addressing the geometry
   column refuses with a `CompileError` message naming the handler-side bbox path.
 - **Strict** error posture: the compiler raises through the existing `CompileError` /
@@ -319,10 +322,16 @@ only layer that holds both relations.
 - Key dtypes are promoted to a common dtype inside `merge`: int32/int64 to int64, string
   variants to one string dtype, a non-categorical annotation key to the frame's known
   categorical dtype. The annotation side is cast eagerly, the frame side lazily inside the
-  chunk. A pair with no promotion (int against str) raises `MergeKeyTypeError`, a
-  `SidusTypeError` family in the query exception module beside `CompileError`, with
-  incompatible key dtypes as its single V1 case. The implementation pins the promotion
-  table with tests, including the unknown-categories dask case.
+  chunk. Recorded at implementation (ticket 14): the frame's dtype is the common one for
+  string variants and a known categorical (annotation keys outside its categories can
+  match nothing and are dropped before the cast, so no null key is manufactured); the
+  frame side is cast only to widen an integer (nullable `Int64` when either side is) or
+  to resolve a dask categorical with unknown categories, which takes a string annotation
+  key's dtype per chunk and refuses any other kind; unsigned 64-bit keys have no signed
+  promotion. A pair with no promotion (int against str) raises
+  `MergeKeyTypeError`, a `SidusTypeError` family in the query exception module beside
+  `CompileError`, with incompatible key dtypes as its single V1 case. The implementation
+  pins the promotion table with tests, including the unknown-categories dask case.
 
 #### Dask execution (ticket 09; ADR 0008)
 

@@ -1,8 +1,8 @@
 """Query-related exceptions for sidus."""
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 
 
 class CompileError(SidusValueError):
@@ -32,6 +32,37 @@ class CompileError(SidusValueError):
         "Cannot compare expressions with incompatible outputs: left is %s; right is "
         "%s. Align the outputs, or reduce one side first."
     )
+
+    TABLE_ADDRESSED: ClassVar[str] = (
+        "Column %r is addressed at the table %r, but a spatial frame engine reads only the "
+        "frame's own columns. Route table-side columns through the annotation engine."
+    )
+    FRAME_FACET: ClassVar[str] = (
+        "Column %r carries %s=%r, which addresses an AnnData table; a spatial frame has "
+        "only its columns and its index."
+    )
+    GEOMETRY_PREDICATE: ClassVar[str] = (
+        "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
+        "Filter by bounding box through the handler's 'bbox' argument instead."
+    )
+
+
+class MergeKeyTypeError(SidusTypeError):
+    """Raised when a merge key pair has no common dtype to promote to."""
+
+    NAME: ClassVar[str] = "right_on' key '%s"
+    EXPECTED: ClassVar[str] = (
+        "a dtype promotable with the frame key '%s' of dtype '%s': integer with integer, "
+        "string with string, or a value of the frame key's categories"
+    )
+
+    def __init__(self, left_on: str, left_dtype: Any, right_on: str, right_dtype: Any) -> None:
+        super().__init__(
+            self.NAME % right_on,
+            self.EXPECTED % (left_on, left_dtype),
+            right_on,
+            possible_type=right_dtype,
+        )
 
 
 class InvalidDtypeError(SidusValueError):

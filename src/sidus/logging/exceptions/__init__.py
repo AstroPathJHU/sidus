@@ -34,7 +34,12 @@ from sidus.logging.exceptions._plotting import (
     ImageCropTooSmallError,
     SchemeNonNumericColumnError,
 )
-from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
+from sidus.logging.exceptions._query import (
+    CompileError,
+    CompileLookUpError,
+    InvalidDtypeError,
+    MergeKeyTypeError,
+)
 
 __all__ = [
     "AlphaOrderError",
@@ -57,6 +62,7 @@ __all__ = [
     "InvalidInputPathError",
     "InvalidTableNameConsistencyError",
     "MalformedDocstringSubstitutionError",
+    "MergeKeyTypeError",
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",

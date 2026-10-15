@@ -12,9 +12,13 @@ coordinator projects the binding key into every sub-plan it hands an engine, so
 each relation carries the keys it aligns on as fields, and relations are merged
 column-to-column on those projected keys. A mask from ``select_masks`` is
 positional along the engine's join axis.
+
+The merge itself is a capability the engine owning the spatial frame offers
+(:class:`~.SupportsMerge`): the coordinator hands it the annotation relation and
+the binding keys, and the frame engine executes the join over its own frame.
 """
 
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import awkward as ak
 import numpy as np
@@ -23,6 +27,7 @@ import pandas as pd
 from sidus.shared._constants import AnnDataCONST
 from sidus.tools.query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools.query._expr import Expr, Select
+from sidus.tools.query._types import JoinType
 
 type DataGeneric = type
 """The input data from the query engine"""
@@ -73,3 +78,37 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
         """Compile ``expr`` and run it against ``data``, defaulting to this table."""
         compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
         return compiled(self.data if data is None else data)
+
+
+class SupportsMerge(Protocol):
+    """The join-execution capability of the engine that owns the spatial frame.
+
+    Joins are resolved above the engines: the coordinator splits a joined plan,
+    runs each side's sub-plan on its own engine, and asks the spatial side to
+    merge the annotation relation onto its frame. Only a spatial frame engine
+    offers this, and the coordinator checks for it before executing a joined
+    plan; every engine's compiler still refuses a plan carrying a
+    :class:`~.Join`.
+    """
+
+    def merge(
+        self,
+        other: pd.DataFrame,
+        left_on: str | tuple[str, str],
+        right_on: str | tuple[str, str],
+        how: JoinType | Literal["inner", "left"],
+        data: Any | None = None,
+    ) -> Any:
+        """Merge the annotation relation ``other`` onto the frame, column-to-column.
+
+        Args:
+            other: The annotation relation: a pandas frame carrying ``right_on`` as
+                column(s) beside the labels it contributes.
+            left_on: The frame-side binding key, a column or the index addressed by name.
+            right_on: The annotation-side binding key, column(s) of ``other``.
+            how: The join policy, ``inner`` or ``left``.
+            data: The frame to merge onto, ``None`` for the engine's full frame.
+
+        Returns:
+            The annotated frame, lazy when ``data`` is.
+        """
