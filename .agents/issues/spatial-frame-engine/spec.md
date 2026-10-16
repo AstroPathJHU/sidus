@@ -1,6 +1,6 @@
 # Spatial frame engine: annotation as a join through the query seam
 
-Status: ready-for-agent
+Status: done
 
 Assembled 2026-10-06 from this effort's map (`map.md`): decision tickets 01–11 and
 ADRs 0007–0010. This document is the single authoritative design; the seed spec
